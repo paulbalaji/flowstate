@@ -233,70 +233,20 @@ pub const Ifd = struct {
     }
 };
 
-pub const Q3View = struct {
-    rotation: Rotation,
-    x: usize,
-    y: usize,
-    w: usize,
-    h: usize,
-
-    pub fn reversed(self: Q3View) bool {
-        return self.rotation == .right or self.rotation == .half;
-    }
-
-    fn init(raw: Ifd, rotation: Rotation) !Q3View {
-        const origin = try raw.read(50719, 3, 2);
-        const extent = try raw.read(50720, 3, 2);
-        var view = Q3View{
-            .rotation = rotation,
-            .x = short(origin, raw.order),
-            .y = short(origin[2..], raw.order),
-            .w = short(extent, raw.order),
-            .h = short(extent[2..], raw.order),
-        };
-        // Keep the original 4 px left and 12 px right sensor margins.
-        if (view.x < 4 or view.y < 4 or 2 * view.x + view.w != 9528 or 2 * view.y + view.h != 6344)
-            return error.UnsupportedDng;
-        if (raw.find(51125) != null) {
-            const crop = try raw.read(51125, 5, 4);
-            var edges: [4]usize = undefined;
-            for (&edges, [_]usize{ view.h, view.w, view.h, view.w }, 0..) |*edge, size, i| {
-                const n = word(crop[8 * i ..], raw.order);
-                const d = word(crop[8 * i + 4 ..], raw.order);
-                if (d == 0 or n > d) return error.UnsupportedDng;
-                edge.* = (size * n + d / 2) / d;
-            }
-            const top, const left, const bottom, const right = edges;
-            if (left >= right or top >= bottom or left + right != view.w or top + bottom != view.h)
-                return error.UnsupportedDng;
-            view.x += left;
-            view.y += top;
-            view.w = right - left;
-            view.h = bottom - top;
-        }
-        if (view.w < 2048 or view.h < 1024 or view.w <= view.h) return error.UnsupportedDng;
-        return view;
-    }
-};
-
-pub fn q3View(data: []const u8) !Q3View {
-    return (try q3Layout(data)).view;
-}
-
-const Q3 = struct { root: Ifd, raw: Ifd, view: Q3View };
+const Q3 = struct { root: Ifd, raw: Ifd, orientation: u16 };
 
 fn q3Layout(data: []const u8) !Q3 {
     const order = try byteOrder(data);
     const main = try Ifd.init(data, order, word(data[4..], order));
     const version = try main.read(50706, 1, 4);
-    const rotation = Rotation.fromRoot(main) catch return error.UnsupportedDng;
-    if (version[0] != 1 or version[1] < 3 or
+    const orientation = short(try main.read(274, 3, 1), order);
+    if (version[0] != 1 or version[1] < 3 or (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8) or
         !std.mem.eql(u8, try main.read(272, 2, 9), "LEICA Q3\x00") or
         !std.mem.eql(u8, try main.read(50708, 2, 9), "LEICA Q3\x00") or
         word(try main.read(254, 4, 1), order) != 1) return error.UnsupportedDng;
 
     // Accept only the verified 60 MP Bayer layout. Do not apply this to
-    // linear DNGs or other Q3 resolution modes.
+    // linear DNGs, digital zoom crops or other Q3 resolution modes.
     const children = try main.read(330, 4, 3);
     const raw = try Ifd.init(data, order, word(children, order));
     for (1..3) |i| {
@@ -307,8 +257,9 @@ fn q3Layout(data: []const u8) !Q3 {
         word(try raw.read(256, 4, 1), order) != 9536 or word(try raw.read(257, 4, 1), order) != 6344 or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
-        !try raw.matches(50829, &.{ 0, 0, 6344, 9536 }) or
-        !try raw.unit(50718, &.{ 1, 1 }) or !try raw.unit(50780, &.{1}) or
+        !try raw.matches(50829, &.{ 0, 0, 6344, 9536 }) or !try raw.matches(50719, &.{ 4, 4 }) or
+        !try raw.matches(50720, &.{ 9520, 6336 }) or !try raw.unit(50718, &.{ 1, 1 }) or
+        !try raw.unit(50780, &.{1}) or !try raw.unit(51125, &.{ 0, 0, 1, 1 }) or
         raw.find(274) != null or raw.find(50710) != null or raw.find(51009) != null) return error.UnsupportedDng;
     if (raw.find(51008) != null) {
         const first = try raw.read(51008, 7, 28);
@@ -317,7 +268,7 @@ fn q3Layout(data: []const u8) !Q3 {
             word(first[12..], .big) != 0 or word(first[16..], .big) != 8)
             return error.UnsupportedDng;
     }
-    return .{ .root = main, .raw = raw, .view = try Q3View.init(raw, rotation) };
+    return .{ .root = main, .raw = raw, .orientation = orientation };
 }
 
 // Original sensor order, before defect correction, black subtraction or crop.
@@ -339,14 +290,14 @@ pub fn q3ImportIso(data: []const u8) !u16 {
     return importIso((try q3Layout(data)).root);
 }
 
-pub export fn sg_q3_profile_supported(bytes: [*]const u8, len: usize) bool {
+pub export fn sg_q3_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
     const data = bytes[0..len];
     const iso = q3ImportIso(data) catch return false;
-    _ = q3Geometry(data) catch return false;
+    if ((q3Geometry(data) catch return false).reversed()) return false;
     _ = q3Calibration(data) catch return false;
     // A strip outside the file is damage, not another layout.
     _ = q3Strip(data) catch |err| if (err != error.InvalidOffset) return false;
-    return iso >= 100 and iso <= 500;
+    return iso >= 100 and iso <= @as(u16, if (imported) 500 else 50000);
 }
 
 pub fn importIso(root: Ifd) !u16 {
@@ -362,7 +313,7 @@ pub const Q3Calibration = struct {
     neutral: [3]f64,
 };
 
-fn q3Matrix(root: Ifd, tag: u16) ![9]f64 {
+pub fn colourMatrix(root: Ifd, tag: u16) ![9]f64 {
     const bytes = try root.read(tag, 10, 9);
     var matrix: [9]f64 = undefined;
     for (&matrix, 0..) |*value, i| {
@@ -418,8 +369,8 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
     if (neutral[1] != 1) return error.UnsupportedDng;
     return .{
         .profile = .{
-            .matrix1 = try q3Matrix(root, 50721),
-            .matrix2 = try q3Matrix(root, 50722),
+            .matrix1 = try colourMatrix(root, 50721),
+            .matrix2 = try colourMatrix(root, 50722),
             .illuminant1 = light1,
             .illuminant2 = light2,
         },
@@ -427,12 +378,22 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
     };
 }
 
-// WarpRectilinear uses indices inside the larger, unrotated active area.
-// Apple decodes the default crop in upright orientation.
-fn q3Geometry(data: []const u8) ![17]f64 {
+// Keep the existing landscape and portrait sampling grids through Bayer
+// interpolation, warp phase rounding and detail. Tags 3 and 6 need one
+// final half turn relative to tags 1 and 8 respectively.
+pub const Q3Geometry = struct {
+    grid: [17]f64,
+    orientation: u16,
+
+    pub fn reversed(self: *const Q3Geometry) bool {
+        return self.orientation == 3 or self.orientation == 6;
+    }
+};
+
+pub fn q3Geometry(data: []const u8) !Q3Geometry {
     const layout = try q3Layout(data);
     const raw = layout.raw;
-    const view = layout.view;
+    const orientation = layout.orientation;
     const list = try raw.read(51022, 7, 184);
     if (!try required(list, 3) or word(list, .big) != 1 or
         word(list[12..], .big) != 0) return error.InvalidWarp;
@@ -454,22 +415,18 @@ fn q3Geometry(data: []const u8) ![17]f64 {
         const center: f64 = @bitCast(std.mem.readInt(u64, params[144 + axis * 8 ..][0..8], .big));
         if (center != 0.5) return error.InvalidCenter;
     }
-    const w: f64 = @floatFromInt(view.w);
-    const h: f64 = @floatFromInt(view.h);
-    const cx: f64 = @floatFromInt(4768 - view.x);
-    const cy: f64 = @floatFromInt(3172 - view.y);
-    result[0..4].* = switch (view.rotation) {
-        .none => .{ w, h, cx, cy },
-        .half => .{ w, h, w - 1 - cx, h - 1 - cy },
-        .left => .{ h, w, cy, w - 1 - cx },
-        .right => .{ h, w, h - 1 - cy, cx },
-    };
+    const cx = 9536 / 2 - 4;
+    const cy = 6344 / 2 - 4;
+    result[0..4].* = if (orientation == 1 or orientation == 3) .{ 9520, 6336, cx, cy } else .{ 6336, 9520, cy, 9520 - 1 - cx };
     result[4] = std.math.hypot(@as(f64, 9536 / 2), @as(f64, 6344 / 2));
-    return result;
+    return .{ .grid = result, .orientation = orientation };
 }
 
+// The external geometry describes the upright crop in pixel indices.
 pub export fn sg_q3_geometry(bytes: [*]const u8, len: usize, values: *[17]f64) bool {
-    values.* = q3Geometry(bytes[0..len]) catch return false;
+    const geometry = q3Geometry(bytes[0..len]) catch return false;
+    if (geometry.reversed()) return false;
+    values.* = geometry.grid;
     return true;
 }
 
@@ -485,7 +442,7 @@ pub fn zrRatio(bytes: []const u8, offset: usize) !f64 {
 const ZrArea = @import("zr_frame.zig").Area;
 pub const ZrLayout = struct { area: ZrArea = ZrArea.fx, rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens };
 
-pub fn zrLayout(data: []const u8) !ZrLayout {
+pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayout {
     if (try byteOrder(data) != .little) return error.UnsupportedNef;
     const main = try Ifd.init(data, .little, word(data[4..], .little));
     const rotation = Rotation.fromRoot(main) catch return error.UnsupportedNef;
@@ -522,8 +479,10 @@ pub fn zrLayout(data: []const u8) !ZrLayout {
     for (area.active(), 0..) |expected, i| {
         if (short(crop[4 + 2 * i ..], .little) != expected) return error.UnsupportedNef;
     }
-    if (!std.mem.startsWith(u8, d, "0100") or (d[4] != 2 and d[4] != 3) or d[5] != 1 or
-        !std.mem.startsWith(u8, ca, "0100\x01\x02") or
+    // In the optional mode Lightroom keeps the lateral CA map and
+    // leaves the green plane unwarped with profile corrections off.
+    const optional = purpose == .profile and std.mem.startsWith(u8, d, "0100\x02\x01");
+    if ((!optional and !std.mem.startsWith(u8, d, "0100\x03\x01")) or !std.mem.startsWith(u8, ca, "0100\x01\x02") or
         !std.mem.startsWith(u8, shift, "0100") or !std.mem.startsWith(u8, compression, "0100\x03\x00") or
         d[16] != 4 or ca[16] != 3 or ca[52] != 3 or
         try zrRatio(d, 8) != 88474.0 / 4096.0 or try zrRatio(ca, 8) != 88474.0 / 4096.0 or
@@ -534,15 +493,11 @@ pub fn zrLayout(data: []const u8) !ZrLayout {
     if (scale <= -1) return error.InvalidWarp;
     const lens = zr_lens.Lens{
         .shift = .{ try zrRatio(shift, 4), try zrRatio(shift, 12) },
-        .radial = .{ 1 / (1 + scale), try zrRatio(d, 36), try zrRatio(d, 28), try zrRatio(d, 20) },
+        .radial = if (optional) .{ 1, 0, 0, 0 } else .{ 1 / (1 + scale), try zrRatio(d, 36), try zrRatio(d, 28), try zrRatio(d, 20) },
         .red = .{ try zrRatio(ca, 44), try zrRatio(ca, 28), try zrRatio(ca, 20) },
         .blue = .{ try zrRatio(ca, 80), try zrRatio(ca, 64), try zrRatio(ca, 56) },
     };
-    // DistortionInfo 2 disables the radial correction. The separate
-    // lateral colour map remains enabled on these captures.
-    var selected = lens;
-    if (d[4] == 2) selected.radial = .{ 1, 0, 0, 0 };
-    return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = selected };
+    return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
 }
 
 fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
@@ -578,7 +533,7 @@ fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
 }
 
 pub export fn sg_zr_rectilinear(bytes: [*]const u8, len: usize, values: *[17]f64) bool {
-    const layout = zrLayout(bytes[0..len]) catch return false;
+    const layout = zrLayout(bytes[0..len], .mandatory) catch return false;
     if (layout.rotation != .none or layout.area.w != ZrArea.fx.w or layout.area.h != ZrArea.fx.h) return false;
     values.* = zrRectilinear(layout.lens) catch return false;
     return true;
@@ -649,18 +604,18 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     try std.testing.expect(sg_zr_rectilinear(&data, data.len, &result));
     for ([_]u8{ 3, 6, 8 }) |tag| {
         data[42] = tag;
-        try std.testing.expectEqual(tag, (try zrLayout(&data)).rotation.tag());
+        try std.testing.expectEqual(tag, (try zrLayout(&data, .profile)).rotation.tag());
         try std.testing.expect(!sg_zr_rectilinear(&data, data.len, &result));
     }
     data[42] = 1;
     // A full-size active crop on a DX strip would overrun its last row.
     put(&data, 142, 4000, .little);
     put(&data, 154, 2672, .little);
-    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data));
+    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .profile));
     put(info, 296, 0x00080008, .little);
     put(info, 300, 2656 * 65536 + 3984, .little);
     info[84] = 2;
-    const dx = try zrLayout(&data);
+    const dx = try zrLayout(&data, .profile);
     try std.testing.expectEqual([4]usize{ 8, 8, 3984, 2656 }, dx.area.active());
     try std.testing.expectEqual([4]f64{ 1, 0, 0, 0 }, dx.lens.radial);
     try std.testing.expect(!sg_zr_rectilinear(&data, data.len, &result));
@@ -675,6 +630,12 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     try std.testing.expectApproxEqAbs(1.03125857275280, result[5], 1e-12);
     try std.testing.expectApproxEqAbs(1.03121153983034, result[9], 1e-12);
     try std.testing.expectApproxEqAbs(1.03130516443355, result[13], 1e-12);
+    info[84] = 2;
+    try std.testing.expect(!sg_zr_rectilinear(&data, data.len, &result));
+    const optional = try zrLayout(&data, .profile);
+    try std.testing.expectEqual([4]f64{ 1, 0, 0, 0 }, optional.lens.radial);
+    try std.testing.expect(optional.lens.red[0] != 0);
+    info[84] = 3;
     // Larger shifts occur in lossless frames. Reject both infeasible
     // shifts and a single channel that would sample beyond the crop.
     zrPair(info, 272, 45, 1);
@@ -922,24 +883,24 @@ test "Q3 upright optical centre and per-channel radial mapping" {
     try std.testing.expect(sg_q3_geometry(&b, b.len, &geometry));
     try std.testing.expectEqualSlices(f64, &.{ 9520, 6336, 4764, 3168 }, geometry[0..4]);
     try std.testing.expectApproxEqAbs(5726.72751229, geometry[4], 1e-7);
+    const landscape = try q3Geometry(&b);
+    b[42] = 3;
+    try std.testing.expectEqual(landscape.grid, (try q3Geometry(&b)).grid);
+    try std.testing.expect(!sg_q3_geometry(&b, b.len, &geometry));
+    b[42] = 6;
+    const portrait = try q3Geometry(&b);
+    try std.testing.expect(!sg_q3_geometry(&b, b.len, &geometry));
     b[42] = 8;
+    try std.testing.expectEqual(portrait.grid, (try q3Geometry(&b)).grid);
     try std.testing.expect(sg_q3_geometry(&b, b.len, &geometry));
     try std.testing.expectEqualSlices(f64, &.{ 6336, 9520, 3168, 4755 }, geometry[0..4]);
     try std.testing.expectEqualSlices(f64, &.{ 1, -0.04, 0, 0, 1, -0.05, 0, 0, 1, -0.06, 0, 0 }, geometry[5..]);
 }
 
-test "Q3 centred digital zoom maps the lens centre into every upright crop" {
+test "Q3 rejects an odd horizontal crop before assigning detail phase" {
     var b = q3Fixture();
-    put(&b, 238, (1588 << 16) | 2384, .little);
-    put(&b, 250, (3168 << 16) | 4760, .little);
-    for ([_]u8{ 1, 3, 6, 8 }, [_][4]f64{
-        .{ 4760, 3168, 2384, 1584 }, .{ 4760, 3168, 2375, 1583 },
-        .{ 3168, 4760, 1583, 2384 }, .{ 3168, 4760, 1584, 2375 },
-    }) |tag, dimensions| {
-        b[42] = tag;
-        try std.testing.expectEqual(dimensions, (try q3Geometry(&b))[0..4].*);
-    }
-    b[42] = 2;
+    put(&b, 238, (4 << 16) | 5, .little);
+    put(&b, 250, (6336 << 16) | 9518, .little);
     try std.testing.expectError(error.UnsupportedDng, q3Geometry(&b));
 }
 
@@ -948,6 +909,11 @@ test "Q3 declines unsupported crops, orientations, opcodes and unbounded maps wi
     var out: [17]f64 = @splat(42);
     const before = out;
     for (0..original.len) |n| try std.testing.expect(!sg_q3_geometry(&original, n, &out));
+    for ([_]u8{ 0, 2, 4, 5, 7, 9 }) |tag| {
+        var b = original;
+        b[42] = tag;
+        try std.testing.expect(!sg_q3_geometry(&b, b.len, &out));
+    }
     for ([_]usize{ 22, 30, 50, 298, 92, 166, 190, 226, 238, 250, 288, 270, 339, 343, 351, 359, 392, 504 }) |offset| {
         var b = original;
         b[offset] ^= 2;
@@ -1045,11 +1011,11 @@ pub fn q3CalibrationFixture() [1092]u8 {
     return b;
 }
 
-test "Q3 desktop profiles require ISO 100 to 500 without restricting calibration" {
+test "Q3 desktop profiles cover continuous ISO ranges without extending import detail" {
     var data: [1110]u8 = @splat(0);
     data[0..1092].* = q3CalibrationFixture();
     try std.testing.expectError(error.MissingTag, q3ImportIso(&data));
-    try std.testing.expect(!sg_q3_profile_supported(&data, data.len));
+    try std.testing.expect(!sg_q3_profile_supported(&data, data.len, false));
     // Move the raw directory two bytes to leave room for IFD0's next pointer.
     @memmove(data[682..880], data[680..878]);
     put(&data, 298, 682, .little);
@@ -1072,10 +1038,11 @@ test "Q3 desktop profiles require ISO 100 to 500 without restricting calibration
             return short(&x, .little) < short(&y, .little);
         }
     }.before);
-    for ([_]u16{ 99, 100, 250, 500, 501 }, [_]bool{ false, true, true, true, false }) |iso, supported| {
+    for ([_]u16{ 99, 100, 250, 500, 501, 8000, 12500, 50000, 50001 }) |iso| {
         field(&file, 1094, .little, 34855, 3, 1, iso);
         try std.testing.expectEqual(iso, try q3ImportIso(&file));
-        try std.testing.expectEqual(supported, sg_q3_profile_supported(&file, file.len));
+        try std.testing.expectEqual(iso >= 100 and iso <= 50000, sg_q3_profile_supported(&file, file.len, false));
+        try std.testing.expectEqual(iso >= 100 and iso <= 500, sg_q3_profile_supported(&file, file.len, true));
     }
     for ([_]u16{ 0, 65535 }) |bad| {
         field(&file, 1094, .little, 34855, 3, 1, bad);
@@ -1083,13 +1050,13 @@ test "Q3 desktop profiles require ISO 100 to 500 without restricting calibration
         _ = try q3Calibration(&file);
     }
     field(&file, 1094, .little, 34855, 3, 1, 100);
-    try std.testing.expect(sg_q3_profile_supported(&file, 1373)); // Truncated strip.
+    try std.testing.expect(sg_q3_profile_supported(&file, 1373, false)); // Truncated strip.
     for (rows) |*row| switch (short(row, .little)) {
         // Another bit depth, compression, strip layout or white level.
         258, 259, 278, 50717 => {
             row[8] ^= 1;
             defer row[8] ^= 1;
-            try std.testing.expect(!sg_q3_profile_supported(&file, file.len));
+            try std.testing.expect(!sg_q3_profile_supported(&file, file.len, false));
         },
         else => {},
     };
@@ -1097,7 +1064,7 @@ test "Q3 desktop profiles require ISO 100 to 500 without restricting calibration
     try std.testing.expectError(error.InvalidDirectory, q3ImportIso(&file));
     field(&file, 1094, .little, 34855, 3, 1, 100);
     file[99] = '2'; // Wrong camera despite a supported ISO.
-    try std.testing.expect(!sg_q3_profile_supported(&file, file.len));
+    try std.testing.expect(!sg_q3_profile_supported(&file, file.len, false));
 }
 
 test "Q3 calibration reads signed matrices and unsigned as-shot neutral" {

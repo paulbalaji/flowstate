@@ -199,9 +199,10 @@ pub fn parse(data: []const u8) !Input {
     return input;
 }
 
-pub export fn sg_5d4_profile_supported(bytes: [*]const u8, len: usize) bool {
+pub export fn sg_5d4_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
     const input = parse(bytes[0..len]) catch return false;
-    return input.uprightIso100();
+    if (imported) return input.uprightIso100();
+    return input.iso >= 100 and input.iso <= 6400;
 }
 
 fn fixture() [4316]u8 {
@@ -265,22 +266,23 @@ fn fixture() [4316]u8 {
     return data;
 }
 
-test "5D IV desktop profiles require upright ISO 100 standard or Dual Pixel RAW" {
+test "5D IV checks continuous controlled ISO range, RAW layout and orientation on the original" {
     var data = fixture();
-    try std.testing.expect(sg_5d4_profile_supported(&data, data.len));
-    try std.testing.expect(!sg_5d4_profile_supported(&data, data.len - 1));
-
-    data[74] = 8;
-    try std.testing.expect(!sg_5d4_profile_supported(&data, data.len));
-    data[74] = 1;
-    @memset(data[3650..3654], 0);
-    const regular = data[0..4311];
-    try std.testing.expect(sg_5d4_profile_supported(regular, regular.len));
-
-    for ([_]u8{ 50, 200 }) |iso| {
-        data[134] = iso;
-        try std.testing.expectEqual(@as(u16, iso), (try parse(regular)).iso);
-        try std.testing.expect(!sg_5d4_profile_supported(regular, regular.len));
+    try std.testing.expect(!sg_5d4_profile_supported(&data, data.len - 1, false));
+    for ([_]bool{ true, false }) |dual| {
+        if (!dual) @memset(data[3650..3654], 0);
+        const raw = if (dual) data[0..] else data[0..4311];
+        for ([_]u16{ 99, 100, 101, 125, 160, 200, 250, 400, 320, 640, 800, 6399, 6400, 6401, 8000 }) |iso| {
+            std.mem.writeInt(u16, data[134..136], iso, .little);
+            try std.testing.expectEqual(iso, (try parse(raw)).iso);
+            const controlled = iso >= 100 and iso <= 6400;
+            try std.testing.expectEqual(controlled, sg_5d4_profile_supported(raw.ptr, raw.len, false));
+            try std.testing.expectEqual(iso == 100, sg_5d4_profile_supported(raw.ptr, raw.len, true));
+            data[74] = 8;
+            try std.testing.expectEqual(controlled, sg_5d4_profile_supported(raw.ptr, raw.len, false));
+            try std.testing.expect(!sg_5d4_profile_supported(raw.ptr, raw.len, true));
+            data[74] = 1;
+        }
     }
 }
 

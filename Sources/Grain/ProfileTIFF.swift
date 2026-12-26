@@ -25,12 +25,14 @@ package enum ProfileCamera: String, Sendable {
         }
         switch self {
         case .canon5d4:
-            guard check({ sg_5d4_profile_supported($0, $1) }) else {
-                throw UnsupportedOriginal("Expected a supported upright full-size 5D Mark IV CR2 at ISO 100.")
+            guard check({ sg_5d4_profile_supported($0, $1, imported) }) else {
+                let scope = imported ? "upright at ISO 100" : "upright or rotated left at ISO 100–6400"
+                throw UnsupportedOriginal("Expected a full-size 5D Mark IV CR2, \(scope).")
             }
             return "Canon EOS 5D Mark IV Adobe Standard"
         case .r6:
-            guard check({ sg_r6_supported($0, $1) }) else { throw UnsupportedOriginal(Self.invalidR6) }
+            var width = 0, height = 0
+            guard check({ sg_r6_dimensions($0, $1, &width, &height) }) else { throw UnsupportedOriginal(Self.invalidR6) }
             guard !r6Lens || check({ sg_r6_lens_supported($0, $1) }) else { throw UnsupportedOriginal(Self.invalidR6Lens) }
             return "Canon EOS R6 Mark III Adobe Standard"
         case .gr3:
@@ -39,21 +41,22 @@ package enum ProfileCamera: String, Sendable {
             }
             return "RICOH GR III Adobe Standard"
         case .q3:
-            guard check({ sg_q3_profile_supported($0, $1) }) else {
-                throw UnsupportedOriginal("Expected a supported 60 MP Leica Q3 DNG at ISO 100–500.")
+            guard check({ sg_q3_profile_supported($0, $1, imported) }) else {
+                let maximum = imported ? 500 : 50000
+                throw UnsupportedOriginal("Expected a supported 60 MP Leica Q3 DNG at ISO 100–\(maximum).")
             }
             return "LEICA Q3 Adobe Standard v2"
         case .a7iv:
-            guard check({ sg_a7iv_profile_supported($0, $1) }) else {
-                throw UnsupportedOriginal("Expected an upright Sony α7 IV ARW, compressed at ISO 250 or lossless at ISO 100.")
+            guard check({ sg_a7iv_profile_supported($0, $1, imported) }) else {
+                throw UnsupportedOriginal("Expected an upright Sony α7 IV ARW, compressed at ISO 100–250 or lossless at ISO 100–6400.")
             }
             guard !imported || check({ sg_a7iv_import_lens($0, $1) != 0 }) else {
                 throw UnsupportedOriginal("Sharpening and noise reduction are not available for this Sony α7 IV lens or capture setting.")
             }
             return "Sony ILCE-7M4 Adobe Standard"
         case .zr:
-            guard check({ sg_zr_profile_supported($0, $1) }) else {
-                throw UnsupportedOriginal("Expected a supported upright lossless Nikon ZR NEF at ISO 100.")
+            guard check({ sg_zr_profile_supported($0, $1, imported) }) else {
+                throw UnsupportedOriginal("Expected a supported upright lossless Nikon ZR NEF at ISO 100–400.")
             }
             return "Nikon ZR Adobe Standard"
         case .iphone:
@@ -68,7 +71,7 @@ package enum ProfileCamera: String, Sendable {
     }
 
     fileprivate static let invalidR6 =
-        "Expected a supported upright lossless R6 Mark III CR3 or converted DNG at ISO 100 with an RF20mm, RF45mm or RF50mm lens."
+        "Expected a lossless R6 Mark III CR3 or converted DNG, upright or rotated left at ISO 100–6400 with a supported RF lens."
     fileprivate static let invalidR6Lens = "Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table."
 }
 
@@ -119,8 +122,11 @@ extension Photo {
     package var exportProfiles: [ExportProfile] {
         guard let camera = profileCamera else { return [] }
         let offerImport = switch camera {
+        case .q3: (100...500).contains(cameraSettings.iso ?? 0)
         case .gr3: (1...65534).contains(cameraSettings.iso ?? 0)
         case .a7iv: SonyShading.supports(self)
+        case .zr: cameraSettings.iso == 100
+        case .canon5d4: cameraSettings.iso == 100 && originalOrientation == 1
         default: camera.supportsImportDetail
         }
         return offerImport ? [.color, .importColor, .monochrome] : [.color, .monochrome]
@@ -131,6 +137,8 @@ extension Photo {
     package var lightroomLook: LightroomLook? {
         guard let camera = profileCamera else { return nil }
         let imported = exportProfiles.contains(.importColor)
+        // Only the ISO 100 ZR import checks mandatory distortion and shading.
+        if camera == .zr && !imported { return nil }
         let corrects = switch camera {
         case .q3, .zr: true
         case .a7iv: imported
@@ -145,13 +153,13 @@ extension Photo {
     // Menu hint only. Recheck the layout and ISO on the verified original.
     package var profileCamera: ProfileCamera? {
         switch (format, camera.trimmingCharacters(in: .whitespacesAndNewlines)) {
-        case ("CR2", "Canon EOS 5D Mark IV") where cameraSettings.iso == 100: .canon5d4
-        case (let type, "Canon EOS R6 Mark III") where (type == "CR3" || type == "DNG") && cameraSettings.iso == 100: .r6
+        case ("CR2", "Canon EOS 5D Mark IV") where (100...6400).contains(cameraSettings.iso ?? 0): .canon5d4
+        case (let type, "Canon EOS R6 Mark III") where (type == "CR3" || type == "DNG") && (100...6400).contains(cameraSettings.iso ?? 0): .r6
         case ("DNG", "RICOH GR III"): .gr3
-        case ("DNG", "LEICA Q3") where (100...500).contains(cameraSettings.iso ?? 0): .q3
+        case ("DNG", "LEICA Q3") where (100...50000).contains(cameraSettings.iso ?? 0): .q3
         case _ where proRAWCandidate: .iphone
-        case ("ARW", "ILCE-7M4") where cameraSettings.iso == 100 || cameraSettings.iso == 250: .a7iv
-        case ("NEF", "NIKON ZR") where cameraSettings.iso == 100 || cameraSettings.iso == 400: .zr
+        case ("ARW", "ILCE-7M4") where (100...6400).contains(cameraSettings.iso ?? 0): .a7iv
+        case ("NEF", "NIKON ZR") where (100...400).contains(cameraSettings.iso ?? 0): .zr
         default: nil
         }
     }
@@ -241,7 +249,9 @@ extension Imaging {
                 if replaySource && look?.monochrome != true {
                     throw Failure("R6 Mark III replay requires controlled Adobe Monochrome.")
                 }
-                (width, height) = sg_raw_portrait(source, bytes.count) ? (4640, 6960) : (6960, 4640)
+                guard sg_r6_dimensions(source, bytes.count, &width, &height) else {
+                    throw Failure(r6Lens ? ProfileCamera.invalidR6Lens : ProfileCamera.invalidR6)
+                }
             case .q3:
                 if replaySource && (imported || detail || monoNeutral || look?.monochrome != true) {
                     throw Failure("Q3 replay requires controlled Adobe Monochrome.")

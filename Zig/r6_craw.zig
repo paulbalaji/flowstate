@@ -5,10 +5,6 @@ const crx = @import("r6_crx.zig");
 const mosaic = @import("r6_mosaic.zig");
 const Bytes = []const u8;
 const Allocator = std.mem.Allocator;
-const width = mosaic.sensor_width / 2;
-const height = mosaic.sensor_height / 2;
-const cols = (width + 7) / 8;
-const rows = height / 2;
 const Bands = [10]Bytes;
 
 fn word(data: Bytes) u32 {
@@ -55,10 +51,16 @@ pub const Tile = struct {
     components: [4]Bands,
 
     pub fn decode(self: Tile, allocator: Allocator, out: []u16) !void {
+        return self.decodeGrid(allocator, out, mosaic.sensor_width / 2, mosaic.sensor_height / 2);
+    }
+
+    fn decodeGrid(self: Tile, allocator: Allocator, out: []u16, comptime width: usize, comptime height: usize) !void {
+        const cols = (width + 7) / 8;
+        const rows = height / 2;
         if (out.len != width * height * 4) return error.InvalidDimensions;
         const grid = try allocator.alloc(i32, cols * rows);
         defer allocator.free(grid);
-        try quantisation(self.grid, grid);
+        try quantisation(self.grid, grid, cols);
         const work = try allocator.alloc(i32, width * height);
         defer allocator.free(work);
         const scratch = try allocator.alloc(i32, width * height);
@@ -90,7 +92,7 @@ pub const Tile = struct {
                 for (0..w) |x| lift(scratch[x..], scratch[top * w + x ..], work[x..], h, w);
             }
             for (0..height) |y| {
-                const start = (2 * y + phase / 2) * mosaic.sensor_width + phase % 2;
+                const start = (2 * y + phase / 2) * (width * 2) + phase % 2;
                 for (work[y * width ..][0..width], 0..) |v, x| out[start + 2 * x] = @intCast(std.math.clamp(v + 8192, 0, 16383));
             }
         }
@@ -99,7 +101,8 @@ pub const Tile = struct {
 
 // One quantiser per 8 columns and 2 rows of a component. Median
 // prediction as in the base band, with a shorter escape and no runs.
-fn quantisation(data: Bytes, grid: []i32) !void {
+fn quantisation(data: Bytes, grid: []i32, cols: usize) !void {
+    const rows = grid.len / cols;
     var state = crx.Coding{ .stream = .{ .bytes = data } };
     for (0..rows) |y| {
         const row = grid[y * cols ..][0..cols];
@@ -121,7 +124,7 @@ fn quantisation(data: Bytes, grid: []i32) !void {
 // neighbourhood a run is followed by a guaranteed non-zero symbol.
 fn detail(data: Bytes, band: []i32, w: usize) !void {
     var state = crx.Coding{ .stream = .{ .bytes = data } };
-    var next: [width / 2]u4 = @splat(0);
+    var next: [mosaic.sensor_width / 4]u4 = @splat(0);
     for (0..band.len / w) |y| {
         const row = band[y * w ..][0..w];
         const prev = band[(y -| 1) * w ..][0..w];
@@ -148,16 +151,26 @@ fn detail(data: Bytes, band: []i32, w: usize) !void {
 }
 
 fn dequantise(band: []i32, w: usize, grid: []const i32, step: usize, diagonal: bool) !void {
-    const base = [_]i32{ 40, 45, 51, 57, 64, 72 };
+    // CRX uses the six inverse-quantiser factors from HEVC (ITU-T H.265,
+    // Table 8-15). The CRX QP mapping was identified in LibRaw crx.cpp
+    // (crxMakeQStep). A six-index rise doubles the step, with 6 fractional
+    // bits. Each cell covers 8 x 2 component samples before subsampling.
+    const units = [_]i32{ 40, 45, 51, 57, 64, 72 };
+    const span = 4 / step;
+    const pitch = (w + span - 1) / span;
     for (0..band.len / w) |y| {
-        const start = y * step * cols;
-        for (band[y * w ..][0..w], 0..) |*v, x| {
-            const i = start + x * step / 4;
-            const q: u32 = @intCast(if (step == 1) grid[i] else (grid[i] + grid[i + cols]) >> 1);
-            const scale = (base[q % 6] << @intCast(q / 6)) >> 6;
-            const factor = @max(1, @divTrunc(if (diagonal) 2 * scale else scale, @as(i32, @intCast(step))));
-            v.* *= factor;
-            if (@abs(v.*) > 65535) return error.BadSample;
+        const row = band[y * w ..][0..w];
+        const start = y * step * pitch;
+        for (grid[start..][0..pitch], 0..) |top, x| {
+            const index: usize = @intCast(if (step == 1) top else @divFloor(top + grid[start + pitch + x], 2));
+            const unit = units[index % 6] << @intCast(index / 6);
+            const horizontal = @divFloor(unit, 64);
+            const divisor: i32 = @intCast(step);
+            const multiplier = @max(1, @divFloor(if (diagonal) horizontal * 2 else horizontal, divisor));
+            for (row[x * span .. @min(w, (x + 1) * span)]) |*v| {
+                v.* *= multiplier;
+                if (@abs(v.*) > 65535) return error.BadSample;
+            }
         }
     }
 }
@@ -202,4 +215,19 @@ test "C-RAW rejects a truncated tile or a band consuming its padding" {
     try std.testing.expectError(error.InvalidBand, payload(&rest, 8, 8));
     rest = "\x00\x00\x00\x00\x00\x00\x00\x01";
     try std.testing.expectError(error.BadPadding, payload(&rest, 8, 1));
+}
+
+test "C-RAW tile reconstructs the four independent Bayer phases across three levels" {
+    // One quantiser column and four rows with no change from the seed.
+    // One LL code per phase (+1, -1, 0, +2), then zero detail at each size.
+    var tile = Tile{ .grid = "\xf0", .components = undefined };
+    for (&tile.components, [_]Bytes{ "\x20", "\x40", "\x80", "\x08" }) |*component, ll| {
+        component.* = .{ ll, "\x80", "\x80", "\x80", "\xf0", "\xf0", "\xf0", "\xff\xf8", "\xff\xf8", "\xff\xf8" };
+    }
+    var raw: [16 * 16]u16 = undefined;
+    try tile.decodeGrid(std.testing.allocator, &raw, 8, 8);
+    for (raw, 0..) |code, i| {
+        const expected = [_][2]u16{ .{ 8193, 8191 }, .{ 8192, 8194 } };
+        try std.testing.expectEqual(expected[i / 16 % 2][i % 2], code);
+    }
 }

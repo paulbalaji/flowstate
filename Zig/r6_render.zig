@@ -1,6 +1,5 @@
-//! Controlled ISO 100 R6 Mark III renders from an original CR3 or its lossless DNG conversion.
+//! Controlled R6 Mark III renders from an original CR3 or its lossless DNG conversion.
 const std = @import("std");
-const Rotation = @import("raw_rotation.zig").Rotation;
 const sdr = @import("sdr_profile.zig");
 const profile = @import("profile_render.zig");
 const headroom = @import("profile_headroom.zig");
@@ -15,54 +14,64 @@ const cr3 = @import("r6_cr3.zig");
 const crx = @import("r6_crx.zig");
 const geometry = @import("r6_geometry.zig");
 
-const Source = struct {
-    rotation: Rotation = .none,
+pub const Source = struct {
     cal: mosaic.Calibration,
     geometry: geometry.Geometry,
     planes: ?crx.Planes,
+
+    pub fn dimensions(self: *const Source) [2]usize {
+        return if (self.cal.rotated) .{ camera.height, camera.width } else .{ camera.width, camera.height };
+    }
 };
 
-fn inspect(data: []const u8) !Source {
-    if (std.mem.startsWith(u8, data, "II")) return .{
-        .cal = try mosaic.calibration(data),
-        .geometry = try geometry.read(data),
-        .planes = null,
-    };
+pub fn inspect(data: []const u8) !Source {
+    if (std.mem.startsWith(u8, data, "II")) {
+        const cal = try mosaic.calibration(data);
+        return .{ .cal = cal, .geometry = try geometry.read(data), .planes = null };
+    }
     const file = try cr3.read(data);
-    return .{ .rotation = file.rotation, .cal = file.cal, .geometry = file.geometry, .planes = file.planes };
+    return .{ .cal = file.cal, .geometry = file.geometry, .planes = file.planes };
 }
 
-export fn sg_r6_supported(bytes: [*]const u8, len: usize) bool {
-    _ = inspect(bytes[0..len]) catch return false;
+export fn sg_r6_dimensions(bytes: [*]const u8, len: usize, width: *usize, height: *usize) bool {
+    const file = inspect(bytes[0..len]) catch return false;
+    width.*, height.* = file.dimensions();
     return true;
 }
 
 // The lens fit covers original CR3 files with three RF lenses.
+fn correctionLens(file: cr3.Frame) !@import("r6_lens.zig").Lens {
+    if (file.cal.levels != .base or file.cal.rotated) return error.UnsupportedLens;
+    return @import("r6_lens.zig").fit(file.calibrated_lens);
+}
+
 export fn sg_r6_lens_supported(bytes: [*]const u8, len: usize) bool {
     const file = cr3.read(bytes[0..len]) catch return false;
-    _ = @import("r6_lens.zig").fit(file.lens) catch return false;
+    _ = correctionLens(file) catch return false;
     return true;
 }
 
 // Keep the extra four columns and two rows outside ActiveArea used in
 // the original CR3 interpolation. Both offsets preserve the RGGB phase.
-fn reconstruct(allocator: std.mem.Allocator, raw: []u16, neutral: RGB) ![]Pixel {
+fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: mosaic.Calibration) ![]Pixel {
     defer allocator.free(raw);
     const w = mosaic.sensor_width - 158;
     const h = mosaic.sensor_height - 96;
     const active = raw[0 .. w * h];
     for (0..h) |y| {
         const row = raw[(y + 96) * mosaic.sensor_width + 158 ..][0..w];
-        for (row, active[y * w ..][0..w]) |sample, *dst| dst.* = @min(sample, 13995);
+        for (row, active[y * w ..][0..w]) |sample, *dst| dst.* = @min(sample, cal.levels.white());
     }
     const rgb = try allocator.alloc(Pixel, active.len);
     errdefer allocator.free(rgb);
-    try @import("bayer.zig").r6(active, w, h, rgb, neutral);
+    switch (cal.levels) {
+        inline else => |s| try @import("bayer.zig").r6(s.black(), s.white(), active, w, h, rgb, cal.neutral),
+    }
     return rgb;
 }
 
 const Transform = @import("profile_probe.zig").Transform;
-fn cameraTransform(p: @import("dcp.zig").Profile, neutral: RGB, diagonal: RGB, signature: []const u8) !Transform {
+pub fn cameraTransform(p: @import("dcp.zig").Profile, neutral: RGB, diagonal: RGB, signature: []const u8) !Transform {
     if (!std.mem.eql(u8, p.calibration_signature, signature) or p.curve != null or p.disable_black)
         return error.InvalidProfile;
     var reference: RGB = undefined;
@@ -77,9 +86,9 @@ fn cameraTransform(p: @import("dcp.zig").Profile, neutral: RGB, diagonal: RGB, s
 // Edited lens-on controls, automatic CA off. A Color Look selects the
 // default sharpening and colour noise settings. Neutral has both at zero.
 export fn sg_r6_lens(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, w: usize, h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize) c_int {
+    if (w != camera.width or h != camera.height) return 1;
     const file = cr3.read(bytes[0..len]) catch return 1;
-    if (!file.rotation.matches(w, h, camera.width, camera.height)) return 1;
-    const lens = @import("r6_lens.zig").fit(file.lens) catch return 1;
+    const lens = correctionLens(file) catch return 1;
     const cal = file.cal;
     const p = @import("dcp.zig").parse(dcp[0..dcp_len]) catch return 4;
     if (!sdr.supportsLook(p.name)) return 4;
@@ -99,12 +108,12 @@ export fn sg_r6_lens(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: 
         defer allocator.free(pixels);
         {
             const raw = crx.decode(allocator, file.planes) catch return 5;
-            const rgb = reconstruct(allocator, raw, cal.neutral) catch return 5;
+            const rgb = reconstruct(allocator, raw, cal) catch return 5;
             defer allocator.free(rgb);
             camera.correct(allocator, rgb, pixels, file.geometry.planes, file.geometry.radius, lens) catch return 5;
         }
-        const black = sdr.estimateBlack(allocator, pixels, camera.width, cal.neutral) catch return 5;
-        @import("camera_chroma.zig").cross(pixels, filtered, camera.width, 0, transform.neutral, true) catch return 5;
+        const black = sdr.estimateBlack(allocator, pixels, w, cal.neutral) catch return 5;
+        @import("camera_chroma.zig").cross(pixels, filtered, w, 0, transform.neutral, true) catch return 5;
         break :blk black;
     };
     var response: profile.Response = undefined;
@@ -120,7 +129,7 @@ export fn sg_r6_lens(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: 
         .look = look,
         .camera = filtered,
         .rgba = rgba[0..count],
-        .width = camera.width,
+        .width = w,
         .transform = transform,
         .ramp = ramp,
         .response = &response,
@@ -128,7 +137,7 @@ export fn sg_r6_lens(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: 
         .decode = decode,
     };
     job.render() catch return 5;
-    return file.rotation.finish(rgba[0..count], camera.width);
+    return 0;
 }
 
 fn expand(pixels: [][4]u16) void {
@@ -146,8 +155,10 @@ export fn sg_r6_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: u
     if (replay_source and !mono) return 8;
     const data = bytes[0..len];
     const file = inspect(data) catch return 1;
-    if (!file.rotation.matches(w, h, camera.width, camera.height)) return 1;
     const cal = file.cal;
+    const width, const height = file.dimensions();
+    if (w != width or h != height) return 1;
+    if ((cal.levels != .base or cal.rotated) and (perturbed or replay_source or table_len == 0 or points_len == 0)) return 1;
     const g = file.geometry;
     // Refuse an unmeasured white balance before the slow decode.
     {
@@ -163,7 +174,7 @@ export fn sg_r6_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: u
         mosaic.decode(allocator, data) catch return 5;
     const output: [*]Pixel = @ptrCast(rgba);
     const floor = blk: {
-        const rgb = reconstruct(allocator, raw, cal.neutral) catch return 5;
+        const rgb = reconstruct(allocator, raw, cal) catch return 5;
         defer allocator.free(rgb);
         break :blk camera.prepare(allocator, rgb, output[0..count], g.planes, g.radius, cal.neutral) catch return 5;
     };
@@ -180,7 +191,28 @@ export fn sg_r6_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: u
     if (mono and !replay_source) {
         @import("mono_contrast.zig").finish(allocator, rgba[0..count], camera.width, if (perturbed) .r6_plus else .r6) catch return 5;
     }
-    return file.rotation.finish(rgba[0..count], camera.width);
+    if (cal.rotated) {
+        const copy = allocator.dupe([4]u16, rgba[0..count]) catch return 5;
+        defer allocator.free(copy);
+        rotateLeft(copy, rgba[0..count], camera.width, camera.height);
+    }
+    return 0;
+}
+
+// Lens correction, the Bayer crop and Monochrome detail all use sensor axes.
+pub fn rotateLeft(src: anytype, dst: anytype, width: usize, height: usize) void {
+    for (0..height) |y| {
+        for (0..width) |x| dst[(width - 1 - x) * height + y] = src[y * width + x];
+    }
+}
+
+test "R6 orientation 8 rotates the finished RGBA frame left" {
+    var pixels: [6][4]u16 = undefined;
+    for (&pixels, 1..) |*p, i| p.* = @splat(@intCast(i));
+    var result: [6][4]u16 = undefined;
+    rotateLeft(&pixels, &result, 3, 2);
+    for (result, [_]u16{ 3, 6, 2, 5, 1, 4 }) |pixel, code|
+        try std.testing.expectEqual(@as([4]u16, @splat(code)), pixel);
 }
 
 test "R6 expands packed ProPhoto RGB in the same buffer" {
@@ -193,7 +225,9 @@ test "R6 expands packed ProPhoto RGB in the same buffer" {
 
 test "R6 rejects unrelated files before touching output" {
     var pixel: [4]u16 = @splat(37);
-    try std.testing.expect(!sg_r6_supported("cr3", 3));
+    var w: usize = 0;
+    var h: usize = 0;
+    try std.testing.expect(!sg_r6_dimensions("cr3", 3, &w, &h));
     try std.testing.expectEqual(@as(c_int, 1), sg_r6_sdr("cr3", 3, "", 0, @ptrCast(&pixel), camera.width, camera.height, null, 0, null, 0, false, true, false));
     try std.testing.expectEqual(@as(c_int, 8), sg_r6_sdr("cr3", 3, "", 0, @ptrCast(&pixel), camera.width, camera.height, null, 0, null, 0, false, false, true));
     try std.testing.expectEqual([4]u16{ 37, 37, 37, 37 }, pixel);
@@ -257,7 +291,7 @@ const Output = enum { color, replay, monochrome };
 
 // Only mix in the hue projection near equal red and blue gains.
 // Taper to the original projection at a five percent difference.
-fn hueWeight(neutral: RGB) u32 {
+pub fn hueWeight(neutral: RGB) u32 {
     const red = neutral[0];
     const blue = neutral[2];
     const difference = @abs(red - blue) / @min(red, blue);
@@ -308,39 +342,78 @@ fn renderProfile(
             !(std.mem.eql(u8, name, "Adobe Standard") and std.mem.eql(u8, p.name, "Adobe Standard v2"))) return 3;
     }
 
-    const allocator = std.heap.page_allocator;
-    // Use the same one-percent scene check as the 5D IV. Isolated
-    // white sites can be real highlights and must not trigger a second pass.
-    var patch = shoulder(transform.neutral, ramp, perturbed, look != null) catch return 2;
-    if (patch.extended) patch.extended = @import("canon_mono.zig").needsShoulder(pixels, camera.width, transform.neutral);
-    // Preserve the original clipped sites and their neighbours for
-    // the detail pass. Only qualifying Color frames need a drop plane.
-    const drops = if (!mono and patch.extended) allocator.alloc(u8, count) catch return 5 else null;
-    defer if (drops) |values| allocator.free(values);
-    if (!mono) patch.extended = false;
     const black = @min(1.0 / 256.0, floor * ramp);
-    var response: profile.Response = undefined;
-    profile.sg_fitted_response(&response);
-    develop(allocator, pixels, drops, .{
+    const patch = shoulder(transform.neutral, ramp, perturbed, look != null) catch return 2;
+    const status = finish(pixels, .{ .planes = planes.*, .radius = radius, .wide = wide }, .{
         .sensor = .{ .r6 = patch },
         .treatment = if (mono) .monochrome else .prophoto,
-        .r6_hue_weight = if (mode == .monochrome and look != null) hueWeight(neutral.*) else 0,
+        .r6_hue_weight = if (mode == .monochrome and look != null) hueWeight(neutral.*) else null,
         .look = look,
         .camera = &.{},
         .rgba = &.{},
         .width = camera.width,
         .transform = transform,
         .ramp = ramp,
-        .response = &response,
+        .response = &sdr.tables().response,
         .black = black,
-    }) catch return 5;
-    if (!mono) detail.apply(allocator, pixels, camera.width, planes.*, radius, wide) catch return 6;
-    if (drops) |values| applyDrops(pixels, values);
+    });
+    if (status != 0) return status;
     info.* = .{
         transform.kelvin,             transform.share,              p.exposure_offset,
         if (p.map1 != null) 1 else 0, if (p.look != null) 1 else 0, 0,
         1,                            black,
     };
+    return 0;
+}
+
+pub fn finish(pixels: []Pixel, g: geometry.Geometry, settings: sdr.Render) c_int {
+    const allocator = std.heap.page_allocator;
+    const mono = settings.treatment == .monochrome;
+    const neutral = settings.recovery_neutral orelse settings.transform.neutral;
+    var job = settings;
+    job.pixels = &.{};
+    // Use the same one-percent scene check as the 5D IV. Isolated
+    // white sites can be real highlights and must not trigger a second pass.
+    const patch = &job.sensor.r6;
+    if (patch.extended) patch.extended = @import("canon_mono.zig").needsShoulder(pixels, camera.width, neutral);
+    const drops = if (!mono and patch.extended) allocator.alloc(u8, count) catch return 5 else null;
+    defer if (drops) |values| allocator.free(values);
+    if (!mono) patch.extended = false;
+    if (job.look != null) job.pooled_black = sdr.prepareShadows(allocator, pixels, camera.width, neutral, job.ramp, job.black, !mono) catch return 5;
+    develop(allocator, pixels, drops, job) catch return 5;
+    if (!mono) detail.apply(allocator, pixels, camera.width, g.planes, g.radius, g.wide) catch return 6;
+    if (drops) |values| applyDrops(pixels, values);
+    return 0;
+}
+
+pub fn prepare(data: []const u8, file: Source, lens: bool, pixels: []Pixel) !f64 {
+    const allocator = std.heap.page_allocator;
+    const correction = if (lens) try correctionLens(try cr3.read(data)) else null;
+    const raw = if (file.planes) |planes| try crx.decode(allocator, planes) else try mosaic.decode(allocator, data);
+    const rgb = try reconstruct(allocator, raw, file.cal);
+    defer allocator.free(rgb);
+    const g = file.geometry;
+    if (correction) |value| {
+        const warped = try allocator.alloc(Pixel, count);
+        defer allocator.free(warped);
+        try camera.correct(allocator, rgb, warped, g.planes, g.radius, value);
+        const floor = try sdr.estimateBlack(allocator, warped, camera.width, file.cal.neutral);
+        try @import("camera_chroma.zig").cross(warped, pixels, camera.width, 0, file.cal.neutral, true);
+        return floor;
+    }
+    return camera.prepare(allocator, rgb, pixels, g.planes, g.radius, file.cal.neutral);
+}
+
+// A lens-corrected import has already run the cross filter in preparation.
+pub fn finishPrepared(settings: sdr.Render, g: geometry.Geometry, plus: bool) c_int {
+    const allocator = std.heap.page_allocator;
+    const pixels = allocator.dupe(Pixel, settings.camera) catch return 5;
+    defer allocator.free(pixels);
+    const status = finish(pixels, g, settings);
+    if (status != 0) return status;
+    for (settings.rgba, pixels) |*dst, rgb| dst.* = rgb ++ [1]u16{65535};
+    if (settings.treatment == .monochrome)
+        @import("mono_contrast.zig").finish(allocator, settings.rgba, camera.width, if (plus) .r6_plus else .r6) catch return 7;
     return 0;
 }
 
@@ -379,7 +452,7 @@ fn develop(allocator: std.mem.Allocator, pixels: []Pixel, drops: ?[]u8, settings
         var job = settings;
         job.camera = filtered[0 .. last - first];
         job.rgba = rgba[0 .. last - first];
-        try @import("camera_chroma.zig").cross(pixels, job.camera, w, first / w, job.transform.neutral, true);
+        try @import("camera_chroma.zig").cross(pixels, job.camera, w, first / w, job.recovery_neutral orelse job.transform.neutral, true);
         for (pixels[start - pending.len .. start], pending) |*dst, src| dst.* = src[0..3].*;
         try job.render();
         if (drops) |values| {

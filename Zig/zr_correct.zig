@@ -21,7 +21,7 @@ pub const Metadata = struct {
 };
 
 pub fn parse(data: []const u8) !Metadata {
-    return metadata(try dng.zrLayout(data));
+    return metadata(try dng.zrLayout(data, .profile));
 }
 
 pub export fn sg_zr_dimensions(bytes: [*]const u8, len: usize, w: *usize, h: *usize) bool {
@@ -30,15 +30,29 @@ pub export fn sg_zr_dimensions(bytes: [*]const u8, len: usize, w: *usize, h: *us
     w.*, h.* = input.rotation.size(crop[2], crop[3]);
     return true;
 }
-pub export fn sg_zr_profile_supported(bytes: [*]const u8, len: usize) bool {
-    const input = parse(bytes[0..len]) catch return false;
+// Recheck the original even if the catalogue reports a different ISO.
+pub export fn sg_zr_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
+    const layout = dng.zrLayout(bytes[0..len], if (imported) .mandatory else .profile) catch return false;
+    if (layout.rotation != .none) return false;
+    if (layout.area.w != frame.width or layout.area.h != frame.height) {
+        if ((layout.records.read(5, 7, 84) catch return false)[4] != 2) return false;
+    }
+    const input = metadata(layout) catch return false;
     _ = losslessRecord(input) catch return false;
-    const iso = dng.importIso(input.root) catch return false;
-    return iso == 100 or iso == 400;
+    return supportsProfile(dng.importIso(input.root) catch return false, imported, input.vignette != null);
 }
 
-test "ZR profile export rejects missing camera metadata" {
-    try std.testing.expect(!sg_zr_profile_supported("", 0));
+pub fn supportsProfile(iso: u16, imported: bool, shading: bool) bool {
+    return if (imported) iso == 100 and shading else iso >= 100 and iso <= 400;
+}
+
+test "ZR profile range is independent of the ISO 100 import calibration" {
+    for ([_]u16{ 0, 99, 100, 101, 200, 320, 400, 401 }) |iso| {
+        try std.testing.expectEqual(iso >= 100 and iso <= 400, supportsProfile(iso, false, false));
+        try std.testing.expectEqual(iso == 100, supportsProfile(iso, true, true));
+        try std.testing.expect(!supportsProfile(iso, true, false));
+    }
+    try std.testing.expect(!sg_zr_profile_supported("", 0, false));
 }
 
 fn metadata(layout: dng.ZrLayout) !Metadata {
@@ -64,12 +78,13 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
 
     // VignetteInfo stores descending powers r^8 through r^0.
     const v = try records.read(6, 7, 116);
-    if (!std.mem.startsWith(u8, v, "0100") or (v[4] != 1 and v[4] != 2) or v[5] != 1 or v[16] != 8 or
+    const disabled = std.mem.startsWith(u8, v, "0100\x02\x01");
+    if ((!disabled and !std.mem.startsWith(u8, v, "0100\x01\x01")) or v[16] != 8 or
         try ratio(v, 8) != 88474.0 / 4096.0 or try ratio(v, 84) != 1)
         return error.UnsupportedNef;
     for ([_]usize{ 28, 44, 60, 76 }) |offset| if (try ratio(v, offset) != 0) return error.UnsupportedNef;
     const strength = try ratio(v, 96);
-    if (strength < 0 or strength > 1 or (v[4] == 2) != (strength == 0)) return error.UnsupportedNef;
+    if (strength < 0 or strength > 1 or (strength == 0) != disabled) return error.UnsupportedNef;
 
     return .{
         .area = layout.area,
@@ -83,11 +98,12 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
     };
 }
 
-// The six matching conversions use white 15892. NEF shading already
-// returns integral camera codes. Round again only after scaling white.
+// The conversions use white 15892. Active shading already returns
+// integral camera codes. Without it the warp may overshoot either end.
 fn scaleWhite(code: f64) u16 {
     const scale = (16383.0 - 1008.0) / (15892.0 - 1008.0);
-    return quantize(@min(65535, code * scale));
+    const sample: f64 = @floatFromInt(quantize(std.math.clamp(code, 0, 65535)));
+    return quantize(@min(65535, sample * scale));
 }
 
 // High Efficiency NEFs share the strip and TIFF compression tag but have
@@ -164,6 +180,8 @@ fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Cam
 }
 
 test "ZR white scaling rounds half to even and saturates after shading" {
+    try std.testing.expectEqual(0, scaleWhite(-1.5));
+    try std.testing.expectEqual(65535, scaleWhite(65600));
     try std.testing.expectEqual(7688, scaleWhite(7442));
     try std.testing.expectEqual(23062, scaleWhite(22326));
     try std.testing.expectEqual(15375, scaleWhite(14884));
@@ -195,7 +213,15 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     try std.testing.expectEqual([5]f64{ 1.0 / 16.0, 2.0 / 16.0, -3.0 / 16.0, 4.0 / 16.0, 3.0 / 8.0 }, input.vignette.?);
     try std.testing.expectError(error.InvalidDimensions, corrected(std.testing.allocator, frame.Area.fx, &.{}, input.lens, input.vignette, .lossless));
 
-    // Disabled shading, unsupported order, odd powers, normalisation and
+    v[4] = 2;
+    try std.testing.expectError(error.UnsupportedNef, metadata(layout));
+    dng.zrPair(v, 96, 0, 1);
+    try std.testing.expect((try metadata(layout)).vignette == null);
+    v[4] = 1;
+    try std.testing.expectError(error.UnsupportedNef, metadata(layout));
+    dng.zrPair(v, 96, 3, 8);
+
+    // Unknown mode, unsupported order, odd powers, normalisation and
     // mismatched green or black levels must all reject the capture.
     for ([_]usize{ 54, 66, 78, 94, 110, 126, 134, 190, 212 }) |offset| {
         info[offset] ^= 1;

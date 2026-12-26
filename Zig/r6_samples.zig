@@ -13,10 +13,12 @@ pub export fn sg_r6_samples(bytes: [*]const u8, len: usize, output: [*]u16, coun
     // validate the recording layout without applying a full-frame map.
     const planes, const is_wide = if (full) blk: {
         const frame = @import("r6_cr3.zig").fromContainer(file) catch return false;
+        if (frame.cal.rotated) return false;
         break :blk .{ frame.planes, frame.geometry.wide };
     } else blk: {
         const camera = identity.read(file) catch return false;
-        break :blk .{ crx.parse(file.raw, file.compressed) catch return false, camera.focal == 20 };
+        if (camera.rotated) return false;
+        break :blk .{ crx.parse(file.raw, file.compressed) catch return false, camera.prime == 20 };
     };
     const allocator = std.heap.page_allocator;
     const samples = if (full)

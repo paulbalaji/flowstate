@@ -143,7 +143,11 @@ fn convert(pixels: []Pixel, width: usize, vertical: bool, gains: [3]u16) void {
             const luma: i32 = pixel[0];
             const cb = @as(i32, pixel[1]) - 16384;
             const cr = @as(i32, pixel[2]) - 16384;
-            const green = luma + ((-778 * cb - 2048 * cr) >> 12);
+            // Canon reduced YCbCr, as documented by Laurent Clévy in
+            // Understanding What is Stored in a Canon RAW .CR2 File (sRAW).
+            // Cb = B - Y and Cr = R - Y. Green removes 0.19 Cb and
+            // 0.5 Cr in Q12. The stored channel gain has unity at 1024.
+            const green = @divFloor(4096 * luma - 778 * cb - 2048 * cr, 4096);
             for (pixel, [3]i32{ luma + cr, green, luma + cb }, gains) |*out, code, gain|
                 out.* = @intCast(std.math.clamp((code * gain) >> 10, 0, 65535));
         }

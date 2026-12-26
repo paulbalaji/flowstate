@@ -75,7 +75,7 @@ fn parseSize(data: []const u8, comptime w: usize, comptime h: usize) !Input {
     const order = try dng.byteOrder(data);
     const offset = dng.word(data[4..], order);
     const root = try dng.Ifd.init(data, order, offset);
-    const end = offset + 6 + root.rows.len * 12;
+    const end = @as(usize, offset) + 6 + root.rows.len * 12;
     const version = try root.read(50706, 1, 4);
     if (version[0] != 1 or version[1] < 3 or version[1] > 7 or
         dng.word(data[end - 4 ..], order) != 0 or
@@ -90,7 +90,7 @@ fn parseSize(data: []const u8, comptime w: usize, comptime h: usize) !Input {
         if (try number(root, 254) != 1) return error.UnsupportedDng;
         const child = dng.word(try root.read(330, 4, 1), order);
         const sub = try dng.Ifd.init(data, order, child);
-        raw_end = child + 6 + sub.rows.len * 12;
+        raw_end = @as(usize, child) + 6 + sub.rows.len * 12;
         if (child < end or dng.word(data[raw_end - 4 ..], order) != 0 or
             sub.find(274) != null or sub.find(330) != null) return error.UnsupportedDng;
         break :blk sub;
@@ -128,7 +128,7 @@ fn parseSize(data: []const u8, comptime w: usize, comptime h: usize) !Input {
         .illuminant1 = 17,
         .illuminant2 = 21,
     };
-    _ = try @import("dcp_neutral.zig").cameraForward(profile, neutral);
+    _ = try @import("dcp_neutral.zig").adaptedForward(profile, neutral);
     return .{ .model = model, .profile = profile, .baseline = baseline, .neutral = neutral, .rotation = rotation, .black = @intCast(black), .bits = bits, .order = order, .strip = strip };
 }
 

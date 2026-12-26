@@ -15,7 +15,7 @@
 #include "delivery.h"
 #include "histogram.h"
 #include "render.h"
-#include "curve.h"
+#include "develop.h"
 #include "catalogue.h"
 
 #ifdef __cplusplus
@@ -47,12 +47,13 @@ int32_t sg_iphone_import(const uint8_t *raw, size_t len, uint16_t *rgba,
 int32_t sg_q3_profile(const uint8_t *bytes, size_t len, const uint8_t *profile,
                       size_t profile_len, uint16_t *rgba, size_t width, size_t height);
 
-// Desktop Q3 profile TIFFs require the 60 MP layout at ISO 100 to 500
+// Desktop Q3 profile TIFFs require the 60 MP layout at ISO 100 to 50000 (import detail to 500)
 // and a matching Adobe Standard v2 DCP. RenderPairs accepts a wider range.
-bool sg_q3_profile_supported(const uint8_t *bytes, size_t len);
+bool sg_q3_profile_supported(const uint8_t *bytes, size_t len, bool imported);
 bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 
-// Prepare Q3, GR III, linear iPhone 18 Pro and supported Sony a7 IV or
+// Prepare Q3, GR III, linear iPhone 18 Pro, full 5D Mark IV and R6 Mark III CR3
+// (including converted DNG), supported Sony a7 IV or
 // lossless Nikon ZR originals. The frame owns RGB16, black calibration
 // and, when another interpolation is needed, a copy of the compressed RAW.
 // ProRAW may also retain its embedded profile. The caller may release
@@ -60,13 +61,28 @@ bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 // On success (0) the caller owns *out. Release each handle once, after
 // outstanding reads finish. On failure *out is unchanged.
 typedef struct sg_raw_frame sg_raw_frame;
-int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, sg_raw_frame **out,
+typedef struct {
+    bool imported;
+    bool detail;
+    bool lens;
+    bool signed_noise;
+    bool zoom;
+    const double *shading_rows; // borrowed during prepare, five doubles per row
+    size_t row_count;
+} sg_raw_input;
+int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
 // Area-average to smaller dimensions. Round the short edge to the nearest pixel.
 // The reduced frame can outlive the source. Use a distinct output slot.
 int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,
                       sg_raw_frame **out);
 void sg_raw_release(sg_raw_frame *frame);
+
+// As Shot camera matrices at 0 EV. Upright opaque ProPhoto RGBA16 at frame size.
+// Missing camera calibration returns 4. No external profile or fallback.
+enum { SG_NEUTRAL = 0, SG_COLOUR = 1, SG_MONOCHROME = 2 };
+int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
+                       uint16_t *rgba, size_t width, size_t height);
 
 // Zero-initialise for As Shot at 0 EV. For a custom white supply both
 // temperature in K (2000..50000) and tint (-150..150). Rendering bounds
@@ -77,6 +93,7 @@ typedef struct {
     double tint;
     bool monochrome;
     bool custom_white;
+    const sg_develop_settings *develop; // NULL for no further edits
 } sg_raw_settings;
 
 // Initialise the sliders within their ranges at 0 EV. As Shot always
@@ -92,8 +109,9 @@ int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
 // pass NULL and zero for both blobs and leave monochrome false.
 // For ProRAW use the matching rear camera profile or pass NULL and zero
 // for all three blobs to edit the embedded Apple profile with monochrome false.
-// Supply disjoint output matching the frame dimensions. rgba_len and
-// row_bytes are bytes. Each row needs width * 8 bytes, with an even stride.
+// Pass the input frame dimensions. For Develop, query sg_develop_size for
+// the output dimensions. Supply disjoint output with an even row_bytes stride
+// of at least output width * 8 bytes. rgba_len is the capacity in bytes.
 // The last row needs no trailing padding. Padding is left untouched.
 // Exposure applies scene gain with a fixed capture shoulder at both sizes.
 // Output is upright opaque ProPhoto RGBA16. Reduced frames share the colour
@@ -117,8 +135,9 @@ int32_t sg_r6_lens(const uint8_t *bytes, size_t len, const uint8_t *profile,
                    const uint8_t *table, size_t table_len, const uint8_t *points,
                    size_t points_len);
 
-// ISO 100 R6 Mark III RAW or C-RAW, or upright lossless DNG conversion, at 0 or +1 EV.
-bool sg_r6_supported(const uint8_t *bytes, size_t len);
+// Controlled R6 Mark III CR3 or DNG. Query the oriented output size first.
+// Neutral, replay and +1 EV require upright ISO 100.
+bool sg_r6_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
 int32_t sg_r6_sdr(const uint8_t *bytes, size_t len, const uint8_t *profile,
                   size_t profile_len, uint16_t *rgba, size_t width, size_t height,
                   const uint8_t *table, size_t table_len, const uint8_t *points,
@@ -198,9 +217,9 @@ int32_t sg_gr3_sdr_replay(const uint8_t *bytes, size_t len, const uint8_t *profi
                           const uint8_t *table, size_t table_len, const uint8_t *points,
                           size_t points_len, bool imported, bool perturbed);
 
-// Desktop 5D Mark IV profile exports require upright full-size ISO 100 CR2,
-// standard or Dual Pixel. Leave imported, perturbed and color_detail false for 0 EV.
-bool sg_5d4_profile_supported(const uint8_t *bytes, size_t len);
+// Full-size CR2, orientations 1 and 8, ISO 100 to 6400.
+// Import detail stays at upright ISO 100.
+bool sg_5d4_profile_supported(const uint8_t *bytes, size_t len, bool imported);
 
 // Same SDR layout and Look inputs. Query the oriented 5D Mark IV crop first.
 bool sg_5d4_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
@@ -215,7 +234,8 @@ int32_t sg_5d4_sdr(const uint8_t *bytes, size_t len, const uint8_t *profile,
 
 // Use the active crop and orientation from the original lossless NEF.
 bool sg_zr_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
-bool sg_zr_profile_supported(const uint8_t *bytes, size_t len);
+// Desktop preflight checks the original NEF layout, correction metadata and ISO 100 to 400.
+bool sg_zr_profile_supported(const uint8_t *bytes, size_t len, bool imported);
 
 // Use the dimensions returned by sg_zr_dimensions.
 // perturbed selects +1 EV for controlled renders only.
@@ -224,8 +244,8 @@ int32_t sg_zr_sdr(const uint8_t *bytes, size_t len, const uint8_t *profile,
                   const uint8_t *table, size_t table_len, const uint8_t *points,
                   size_t points_len, bool monochrome, bool imported, bool perturbed);
 
-// Desktop profile export checks the recording mode, ISO and lateral correction data.
-bool sg_a7iv_profile_supported(const uint8_t *bytes, size_t len);
+// Controlled ARW exports accept ISO 100 to 250 compressed or 100 to 6400 lossless.
+bool sg_a7iv_profile_supported(const uint8_t *bytes, size_t len, bool imported);
 
 // Desktop Import Detail lens selection. 1 for the compressed FE 50mm F2.5 G,
 // 2 for the lossless FE 24-105mm F4 G OSS, 0 for unsupported metadata.
@@ -262,12 +282,6 @@ bool sg_nef_requires_warp(const uint8_t *bytes, size_t len);
 // aligned, non-overlapping buffers. 0 = success, 1 = invalid arguments.
 int32_t sg_focus(const uint8_t *pixels, size_t byte_count, size_t width,
                  size_t height, size_t stride, double *result);
-
-typedef struct {
-    double hue;
-    double saturation;
-    double luminance;
-} sg_control;
 
 // 8 mixer bands (red through magenta), 3 primaries (RGB), 4 wheels
 // (shadows, midtones, highlights, global). mix enables the hue adjustments.

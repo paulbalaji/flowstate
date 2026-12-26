@@ -23,6 +23,7 @@ pub const Container = struct {
     cmt3: Bytes,
     color: Bytes,
     lens: Bytes,
+    corrections: Bytes,
     raw: Bytes,
 };
 
@@ -136,9 +137,9 @@ fn track(movie: *Bytes, id: u32, file: Bytes, lower: *usize) !Track {
 
 // CTMD declares each item's format, ID and length in big endian. The
 // corresponding sample uses little endian and nests maker TIFFs in 0x927c.
-fn makers(t: Track) ![2]Bytes {
+fn makers(t: Track) ![3]Bytes {
     if (t.entry.len != 76 or be32(t.entry[8..]) != 8) return invalid;
-    var out: [2]Bytes = undefined;
+    var out: [3]Bytes = undefined;
     var rest = t.sample;
     for ([_]u16{ 1, 3, 4, 5, 7, 8, 9, 14 }, 0..) |id, i| {
         const desc = t.entry[12 + 8 * i ..];
@@ -149,16 +150,31 @@ fn makers(t: Track) ![2]Bytes {
         rest = rest[size..];
         if (le32(item) != size or le32(item[4..]) != flag + id) return invalid;
         if (id == 8 or id == 9) {
-            const expected = if (id == 8) @as(usize, 106806) else 4346;
-            if (size != expected or le32(item[12..]) != size - 12 or le32(item[16..]) != 0x927c) return invalid;
+            // Item 9 can omit the 12-byte lens entry and its 1500-byte value.
+            const without_lens = id == 9 and size == 4346 - 12 - 1500;
+            const expected: usize = if (id == 8) 106806 else 4346;
+            if ((!without_lens and size != expected) or le32(item[12..]) != size - 12 or le32(item[16..]) != 0x927c) return invalid;
             const maker = item[20..];
-            const count: u16 = if (id == 8) 4 else 5;
+            const count: u16 = if (id == 8 or without_lens) 4 else 5;
             if (le16(maker[8..]) != count) return invalid;
             out[id - 8] = maker;
+        } else if (id == 14) {
+            // Separate copy of the correction counts and seven 23-word arrays.
+            if (size != 12 and (size != 340 or le32(item[8..]) != 0xffff0100)) return invalid;
+            out[2] = item[12..];
         }
     }
     if (rest.len != 0) return invalid;
     return out;
+}
+
+fn lensTable(tiff: Bytes) !Bytes {
+    if (!std.mem.startsWith(u8, tiff, "II*\x00\x08\x00\x00\x00")) return invalid;
+    const value = try optionalField(tiff, 0x4015, 7, 1500);
+    if (le16(tiff[8..]) == 4 and value == null) return &.{};
+    const lens = value orelse return invalid;
+    if (lens.ptr != tiff.ptr + 70) return invalid;
+    return lens;
 }
 
 pub fn parse(file: Bytes) !Container {
@@ -229,10 +245,9 @@ pub fn parse(file: Bytes) !Container {
     if (details.len != 0) return invalid;
 
     const color = try field(tables[0], 0x4001, 3, 3778);
-    const lens = try field(tables[1], 0x4015, 7, 1500);
-    // Item 8 stores a 4608-byte block before ColorData. The lens block
-    // starts immediately after item 9's directory. Reject redirected tags.
-    if (color.ptr != tables[0].ptr + 58 + 4608 or lens.ptr != tables[1].ptr + 70) return invalid;
+    const lens = try lensTable(tables[1]);
+    // Item 8 stores a 4608-byte block before ColorData.
+    if (color.ptr != tables[0].ptr + 58 + 4608) return invalid;
     return .{
         .layout = layout,
         .compressed = compressed,
@@ -241,6 +256,7 @@ pub fn parse(file: Bytes) !Container {
         .cmt3 = cmt3,
         .color = color,
         .lens = lens,
+        .corrections = tables[2],
         .raw = raw.sample,
     };
 }
@@ -271,4 +287,18 @@ test "CTMD maker values stay inside the current item and reject duplicate tags" 
         first ++ "\x15\x00\x00\x00" ++ "12345",
         head ++ "\x02\x00" ++ row ++ "\x22\x00\x00\x00" ++ row ++ "\x22\x00\x00\x00" ++ "12345",
     }) |bad| try std.testing.expectError(invalid, field(bad, 0x4015, 7, 5));
+}
+
+test "CTMD only accepts an absent lens block with the shorter directory" {
+    var tiff: [1570]u8 = @splat(0);
+    @memcpy(tiff[0..8], "II*\x00\x08\x00\x00\x00");
+    tiff[8] = 4;
+    try std.testing.expectEqual(0, (try lensTable(tiff[0..58])).len);
+    tiff[8] = 5;
+    try std.testing.expectError(invalid, lensTable(&tiff));
+    @memcpy(tiff[10..22], "\x15\x40\x07\x00\xdc\x05\x00\x00\x46\x00\x00\x00");
+    try std.testing.expectEqual(1500, (try lensTable(&tiff)).len);
+    try std.testing.expectError(invalid, lensTable(tiff[0..1569]));
+    tiff[18] = 69;
+    try std.testing.expectError(invalid, lensTable(&tiff));
 }

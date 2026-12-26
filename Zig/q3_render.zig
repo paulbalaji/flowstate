@@ -84,6 +84,24 @@ fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void 
                 count = 1;
                 break;
             }
+        } else if (count == 0) {
+            // At high ISO a cluster can cover all four neighbours.
+            // Use the first complete ring with original same-phase samples.
+            for ([_]usize{ 2, 4 }) |radius| {
+                if (x < radius or y < radius or x + radius >= stride or y + radius >= rows) break;
+                var row = y - radius;
+                while (row <= y + radius) : (row += 2) {
+                    var col = x - radius;
+                    while (col <= x + radius) : (col += 2) {
+                        if (row != y - radius and row != y + radius and col != x - radius and col != x + radius) continue;
+                        const value = raw[row * stride + col];
+                        if (value == 0) continue;
+                        sum += value;
+                        count += 1;
+                    }
+                }
+                if (count != 0) break;
+            }
         }
         if (count == 0) return error.InvalidSample;
         try patches.append(allocator, .{ .index = i, .value = @intCast((sum + count / 2) / count) });
@@ -118,26 +136,19 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
     return upright;
 }
 
-pub fn warpRows(frame: []const Camera, output: [*]RGB, w: usize, h: usize, geometry: [17]f64, view: dng.Q3View, y: usize, rows: usize, bicubic: bool) !void {
+pub fn warpRows(frame: []const Camera, output: [*]RGB, w: usize, h: usize, geometry: [17]f64, y: usize, rows: usize, bicubic: bool) !void {
     const rotated = h > w;
-    // Use the existing two sensor phase grids. For 3 and 6 reverse both
-    // axes after interpolation, including the order of strips.
-    const reverse = view.reversed();
-    const left = if (rotated) view.y else view.x;
-    const top = if (rotated) width - view.x - view.w else view.y;
-    const start = if (reverse) h - y - rows else y;
-    const cx = if (reverse) @as(f64, @floatFromInt(w - 1)) - geometry[2] else geometry[2];
-    const cy = if (reverse) @as(f64, @floatFromInt(h - 1)) - geometry[3] else geometry[3];
+    // The 4 px left crop becomes a 12 px top margin after rotation.
+    const top: usize = if (rotated) width - 4 - h else 4;
     const k = [3][4]f64{ geometry[5..9].*, geometry[9..13].*, geometry[13..17].* };
-    if (warp.sg_warp_camera(frame.ptr, if (rotated) height else width, if (rotated) width else height, output, left, top + start, w, rows, cx + @as(f64, @floatFromInt(left)), cy + @as(f64, @floatFromInt(top)), geometry[4], &k, bicubic, rotated) != 0) return error.InvalidWarp;
-    if (reverse) std.mem.reverse(RGB, output[0 .. w * rows]);
+    if (warp.sg_warp_camera(frame.ptr, if (rotated) height else width, if (rotated) width else height, output, 4, top + y, w, rows, geometry[2] + 4, geometry[3] + @as(f64, @floatFromInt(top)), geometry[4], &k, bicubic, rotated) != 0) return error.InvalidWarp;
 }
 
 // The caller supplies a disjoint, tightly packed RGB float output. Width
 // and height must match the upright crop. Discard output on failure.
 pub export fn sg_q3_render(bytes: [*]const u8, len: usize, output: [*]RGB, w: usize, h: usize) c_int {
-    var geometry: [17]f64 = undefined;
-    if (!dng.sg_q3_geometry(bytes, len, &geometry)) return 1;
+    const projection = dng.q3Geometry(bytes[0..len]) catch return 1;
+    const geometry = projection.grid;
     if (w != @as(usize, @intFromFloat(geometry[0])) or h != @as(usize, @intFromFloat(geometry[1]))) return 2;
     const data = bytes[0..len];
     const calibration = dng.q3Calibration(data) catch return 3;
@@ -147,9 +158,9 @@ pub export fn sg_q3_render(bytes: [*]const u8, len: usize, output: [*]RGB, w: us
     const frame = cameraFrame(allocator, data, rotated, calibration.neutral) catch return 5;
     defer allocator.free(frame);
 
-    const view = dng.q3View(data) catch return 1;
-    warpRows(frame, output, w, h, geometry, view, 0, h, false) catch return 6;
+    warpRows(frame, output, w, h, geometry, 0, h, false) catch return 6;
     for (output[0 .. w * h]) |*pixel| pixel.* = develop(pixel.*, &matrix);
+    if (projection.reversed()) std.mem.reverse(RGB, output[0 .. w * h]);
     return 0;
 }
 
@@ -177,25 +188,23 @@ pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const dir = std.Io.Dir.cwd();
     const data = try dir.readFileAlloc(io, args[1], arena, .limited(256 << 20));
-    var geometry: [17]f64 = undefined;
-    if (!dng.sg_q3_geometry(data.ptr, data.len, &geometry)) return error.UnsupportedDng;
+    const geometry = try dng.q3Geometry(data);
     const calibration = try dng.q3Calibration(data);
     const pixels = if (relative)
         try relativeFrame(std.heap.page_allocator, data, false, calibration.neutral, .{})
     else
         try cameraFrame(std.heap.page_allocator, data, false, calibration.neutral);
     defer std.heap.page_allocator.free(pixels);
-    const view = try dng.q3View(data);
     const meta = try std.json.Stringify.valueAlloc(arena, .{
         .model = "LEICA Q3",
-        .orientation = view.rotation.tag(),
+        .orientation = geometry.orientation,
         .width = width,
         .height = height,
         .rawWidth = width,
         .rawHeight = height,
         .left = 0,
         .top = 0,
-        .crop = [4]usize{ view.x, view.y, view.w, view.h },
+        .crop = [4]usize{ 4, 4, 9520, 6336 },
         .black = @as([4]u16, @splat(512)),
         .white = 16383,
         .neutral = calibration.neutral,
@@ -223,6 +232,21 @@ test "Q3 zero markers use original same-colour sites before demosaic" {
 test "Q3 refuses a zero marker with no usable same-colour neighbour" {
     var raw = [_]u16{ 0, 1, 2, 3 };
     try std.testing.expectError(error.InvalidSample, repairDefects(std.testing.allocator, &raw, 2));
+}
+
+test "Q3 repairs clustered markers from the nearest usable original Bayer ring" {
+    var raw: [9 * 9]u16 = @splat(900);
+    for (1..4) |row| {
+        for (1..4) |col| raw[row * 18 + col * 2] = 0;
+    }
+    raw[0] = 916;
+    var inner = raw;
+    inner[2 * 9 + 2] = 100;
+    inner[6 * 9 + 6] = 201;
+    try repairDefects(std.testing.allocator, &inner, 9);
+    try std.testing.expectEqual(151, inner[40]);
+    try repairDefects(std.testing.allocator, &raw, 9);
+    try std.testing.expectEqual(901, raw[40]);
 }
 
 test "Q3 right strip prefers neighbours then original same-phase row samples" {

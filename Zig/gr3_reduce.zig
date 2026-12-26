@@ -4,7 +4,6 @@ const dng = @import("gr3_dng.zig");
 
 pub const width: usize = 2048;
 pub const height: usize = 1366;
-const origin = (dng.top + dng.crop_y) * dng.sensor_width + dng.left + dng.crop_x;
 
 const Axis = struct {
     first: usize,
@@ -156,7 +155,6 @@ test "GR III preview favours the flatter green pair without discarding the other
 }
 
 test "GR III preview follows an affine signal through the first and last footprints" {
-    try std.testing.expectEqual(40 * 6112 + 68, origin);
     var patch: [6 * 6]u16 = undefined;
     const m = Mosaic.init(&patch, 64, 16314);
     for ([_]usize{ 0, 2, width / 2, width - 1 }) |x| {

@@ -19,6 +19,25 @@ pub const Curve = struct {
             const x, const y = raw.at(i);
             knot.* = .{ .x = x, .y = y };
         }
+        return solve(allocator, knots);
+    }
+
+    // User curves can lift black and lower white independently.
+    pub fn fromPoints(allocator: std.mem.Allocator, points: []const @import("curve.zig").Point) !Curve {
+        if (points.len < 2 or points[0].x != 0 or points[points.len - 1].x != 1) return error.InvalidCurve;
+        const knots = try allocator.alloc(Knot, points.len);
+        errdefer allocator.free(knots);
+        var previous: f64 = -1;
+        for (knots, points) |*knot, p| {
+            if (!(p.x > previous and p.x <= 1 and p.y >= 0 and p.y <= 1)) return error.InvalidCurve;
+            knot.* = .{ .x = p.x, .y = p.y };
+            previous = p.x;
+        }
+        return solve(allocator, knots);
+    }
+
+    fn solve(allocator: std.mem.Allocator, knots: []Knot) !Curve {
+        const n = knots.len;
         if (n == 2) return .{ .knots = knots };
 
         // Solve for the interior second derivatives by tridiagonal elimination.

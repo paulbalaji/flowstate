@@ -14,7 +14,7 @@ export fn sg_sony_mono_crop(bytes: ?[*]const u8, len: usize, out: ?[*]u16, out_l
 }
 
 fn decode(input: *const arw.Input, out: [*]u16) c_int {
-    if (input.aps or input.layout != .lossless or input.iso != 12800) return 9;
+    if (input.rotation != .none or input.aps or input.layout != .lossless or input.iso != 12800) return 9;
     const allocator = std.heap.page_allocator;
     const raw = allocator.alloc(u16, lossless.width * lossless.height) catch return 5;
     defer allocator.free(raw);
@@ -45,10 +45,15 @@ test "Sony mosaic probe rejects invalid buffers and truncated ARWs before writin
 test "Sony mosaic probe rejects compressed ARW and other ISO values" {
     var out = [_]u16{512};
     var input: arw.Input = undefined;
+    input.aps = false;
+    input.rotation = .none;
     input.iso = 12800;
     input.layout = .{ .compressed = @splat(0) };
     try std.testing.expectEqual(@as(c_int, 9), decode(&input, &out));
     input.layout = .{ .lossless = @splat(0) };
+    input.rotation = .half;
+    try std.testing.expectEqual(@as(c_int, 9), decode(&input, &out));
+    input.rotation = .none;
     input.iso = 100;
     try std.testing.expectEqual(@as(c_int, 9), decode(&input, &out));
     try std.testing.expectEqual(@as(u16, 512), out[0]);
