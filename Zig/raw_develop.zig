@@ -47,6 +47,7 @@ const Prepared = struct {
     pivot_ev: f64 = tone.middle,
     full_long_edge: usize = 0,
     cube: ?*preview.Cube = null,
+    cache: ?*PreviewCache = null,
 
     // A landscape GR III crop occupies the prefix of the active allocation.
     fn pixels(self: *const Prepared, plane: Plane) []Camera {
@@ -165,6 +166,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, out: ?*?*Prepared,
     frame.colour = .{};
     frame.raw = &.{};
     frame.cube = null;
+    frame.cache = null;
     const status = decode(bytes.?[0..len], frame);
     if (status != 0) {
         sg_raw_release(frame);
@@ -191,6 +193,11 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
     const f = frame orelse return;
     if (f.model == .iphone) f.model.iphone.deinit();
     if (f.cube) |cube| allocator.destroy(cube);
+    if (f.cache) |cache| {
+        cache.edits.deinit();
+        for (&cache.profiles) |*blob| blob.deinit(allocator);
+        allocator.destroy(cache);
+    }
     allocator.free(f.raw);
     allocator.free(f.colour.storage);
     allocator.destroy(f);
@@ -256,11 +263,16 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
         allocator.destroy(dst);
         return 5;
     };
+    dst.cache = null;
     dst.cube = preview.Cube.create() catch {
         dst.cube = null;
         sg_raw_release(dst);
         return 5;
     };
+    if (@max(w, h) <= 2048) {
+        dst.cache = allocator.create(PreviewCache) catch null;
+        if (dst.cache) |cache| cache.* = .{};
+    }
     const reduction = Reduction{ .src = src, .dst = dst };
     sdr.parallel(&reduction, Reduction.run) catch {
         sg_raw_release(dst);
@@ -277,6 +289,29 @@ pub const Settings = extern struct {
     monochrome: bool = false,
     custom_white: bool = false,
     develop: ?*const stages.Settings = null,
+};
+
+const restart = @import("develop_cache.zig");
+const PreviewCache = struct {
+    busy: bool = false,
+    camera: Settings = .{},
+    calibration: @import("develop_calibration.zig").Settings = .{},
+    profiles: [3]std.ArrayList(u8) = @splat(.empty),
+    edits: restart.Cache = .{},
+
+    fn matches(self: *const PreviewCache, camera: Settings, blobs: [3][]const u8) bool {
+        if (self.edits.stage == null or !std.meta.eql(self.camera, camera)) return false;
+        for (self.profiles, blobs) |saved, blob| if (!std.mem.eql(u8, saved.items, blob)) return false;
+        return true;
+    }
+
+    fn remember(self: *PreviewCache, camera: Settings, blobs: [3][]const u8) !void {
+        self.camera = camera;
+        for (&self.profiles, blobs) |*saved, blob| {
+            saved.clearRetainingCapacity();
+            try saved.appendSlice(allocator, blob);
+        }
+    }
 };
 
 fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
@@ -341,7 +376,8 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     if (w != frame.width or h != frame.height or w == 0 or h == 0) return 2;
     const edits = options.?.*;
     var remaining = if (edits.develop) |s| s.* else stages.Settings{};
-    remaining.calibration.validate() catch return 8;
+    const calibration = remaining.calibration;
+    calibration.validate() catch return 8;
     // The camera transform consumes Calibration before the profile.
     remaining.calibration = .{};
     var width = w;
@@ -366,22 +402,51 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     if (embedded and (edits.monochrome or table_len != 0 or points_len != 0)) return 8;
     const selected = if (embedded) null else sdr.readLook(table, table_len, points, points_len, edits.monochrome) catch return 8;
     defer if (selected) |l| l.deinit();
-    if (guide) |buf| {
-        var colour = edits;
-        colour.monochrome = false;
-        const result = develop(frame, buf, p.?, null, colour);
-        if (result != 0) return result;
-        if (frame.reverse) std.mem.reverse(Pixel, buf);
+    const active = !std.meta.eql(remaining, stages.Settings{});
+    // A simultaneous request renders independently. Full-size exports
+    // never retain checkpoint buffers.
+    const cache = if (active and frame.cache != null and
+        @cmpxchgStrong(bool, &frame.cache.?.busy, false, true, .acquire, .monotonic) == null) frame.cache else null;
+    defer if (cache) |c| @atomicStore(bool, &c.busy, false, .release);
+    var camera = edits;
+    camera.develop = null;
+    const blobs = [3][]const u8{
+        if (dcp) |b| b[0..dcp_len] else &.{},
+        if (table) |b| b[0..table_len] else &.{},
+        if (points) |b| b[0..points_len] else &.{},
+    };
+    var save: restart.Stage = .texture;
+    if (cache) |c| {
+        if (c.matches(camera, blobs) and std.meta.eql(c.calibration, calibration)) {
+            save = c.edits.changed(remaining);
+            if (@backingInt(save) < @backingInt(c.edits.stage.?)) c.edits.stage = null;
+        } else {
+            c.edits.stage = null;
+            c.calibration = calibration;
+            c.remember(camera, blobs) catch return 5;
+        }
     }
-    const status = if (p) |camera_profile|
-        develop(frame, output, camera_profile, selected, edits)
-    else
-        frame.model.iphone.import(frame.pixels(frame.colour), output, w, frame.baseline, edits);
-    if (status != 0) return status;
-    if (frame.reverse) std.mem.reverse(Pixel, output);
-    if (!std.meta.eql(remaining, stages.Settings{})) {
-        const rgb = allocator.alloc(f32, w * h * 3) catch return 5;
-        defer allocator.free(rgb);
+    const reuse = cache != null and cache.?.edits.stage != null;
+    if (!reuse or (guide != null and @backingInt(cache.?.edits.stage.?) <= @backingInt(restart.Stage.grey_mix))) {
+        if (guide) |buf| {
+            var colour = edits;
+            colour.monochrome = false;
+            const result = develop(frame, buf, p.?, null, colour);
+            if (result != 0) return result;
+            if (frame.reverse) std.mem.reverse(Pixel, buf);
+        }
+    }
+    if (!reuse) {
+        const status = if (p) |camera_profile|
+            develop(frame, output, camera_profile, selected, edits)
+        else
+            frame.model.iphone.import(frame.pixels(frame.colour), output, w, frame.baseline, edits);
+        if (status != 0) return status;
+        if (frame.reverse) std.mem.reverse(Pixel, output);
+    }
+    if (active) {
+        const rgb = if (cache) |c| c.edits.pixels(w * h * 3) catch return 5 else allocator.alloc(f32, w * h * 3) catch return 5;
+        defer if (cache == null) allocator.free(rgb);
         var picture = stages.Picture{
             .colour_guide = guide,
             .pixels = rgb,
@@ -391,7 +456,10 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
             .pivot_ev = frame.pivot_ev,
             .profile_curve = if (selected) |l| l.curve else null,
         };
-        applyStages(&picture, output, remaining) catch return 7;
+        applyStages(&picture, output, remaining, if (cache) |c| &c.edits else null, save) catch {
+            if (cache) |c| c.edits.stage = null;
+            return 7;
+        };
     }
     if (temp) |buf| {
         const bytes: [*]u8 = @ptrCast(rgba.?);
@@ -402,9 +470,15 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
 
 // Camera finishing (including monochrome projections) currently produces
 // ProPhoto codes. Linearise once for the entire stack, then encode for delivery.
-fn applyStages(picture: *stages.Picture, output: []Pixel, settings: stages.Settings) !void {
-    try stages.parallel(picture, output, decodeRows);
-    try stages.apply(picture, settings, allocator);
+fn applyStages(picture: *stages.Picture, output: []Pixel, settings: stages.Settings, cache: ?*restart.Cache, save: restart.Stage) !void {
+    const first = if (cache) |c| c.stage else null;
+    if (first != null) {
+        cache.?.restore(picture);
+    } else {
+        try stages.parallel(picture, output, decodeRows);
+    }
+    try stages.applyFrom(picture, settings, allocator, cache, first orelse .profile, save);
+    if (cache) |c| try c.remember(settings);
     try stages.parallel(picture, output, encodeRows);
 }
 
@@ -445,6 +519,7 @@ test "Develop delivery preserves all ProPhoto codes on untouched channels" {
 fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
     for (first * picture.width..end * picture.width) |i| {
         inline for (0..3) |c| output[i][c] = encodeChannel(picture.pixels[3 * i + c]);
+        output[i][3] = 65535;
     }
 }
 
@@ -1126,4 +1201,55 @@ test "Develop packs a snapped portrait crop into padded RAW rows" {
     try std.testing.expectEqual(0, sg_raw_look(&frame, &p, p.len, dst, 3, 1, 18, 10, null, 0, null, 0, &settings));
     try std.testing.expect(out[0] == 0 and out[5] > 0 and out[5] < 65535);
     try std.testing.expect(out[3] == 65535 and out[8] == 65535 and out[4] == 123 and out[9] == 123);
+}
+
+test "dragging between controls matches a fresh preview after curve, crop and exposure changes" {
+    var camera: [32 * 20]Camera = undefined;
+    for (&camera, 0..) |*rgb, i| rgb.* = .{ @intCast(i * 43), @intCast(i * 71), 7500 };
+    const frame = testFrame(.q3, &camera, 32);
+    const profile_data = testProfile("LEICA Q3", "Adobe Standard v2");
+    var small: ?*Prepared = null;
+    try std.testing.expectEqual(0, sg_raw_reduce(&frame, 16, 10, &small));
+    defer sg_raw_release(small);
+    var fresh = small.?.*;
+    fresh.cache = null;
+    var points = [_]@import("curve.zig").Point{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = 0.6 }, .{ .x = 1, .y = 1 } };
+    var edits = stages.Settings{ .texture = 60, .dehaze = 35, .grain = 40 };
+    edits.curves[0] = .{ .points = &points, .count = points.len };
+    var options = Settings{ .develop = &edits };
+    var profile_edits = @import("creative_profile.zig").Profile{};
+    for (0..17) |i| {
+        switch (i) {
+            0 => {},
+            1, 2 => edits.grain += 5,
+            3 => edits.turns = 1,
+            4 => edits.vignette = 35,
+            5 => points[1].y = 0.35,
+            6 => options.exposure_ev = -1,
+            7 => edits.contrast = -40,
+            8 => edits.clarity = 80,
+            9 => edits.grain = 70,
+            10 => edits.calibration.hue[0] = 55,
+            11 => edits.mixer[0].hue = 50,
+            12 => {
+                points[1].y = 0.45;
+                edits.mixer[0].hue = -60;
+            },
+            13 => {
+                profile_edits.curves[1] = edits.curves[0];
+                edits.profile = &profile_edits;
+            },
+            14 => profile_edits.curves[1] = .{},
+            15 => edits.profile = null,
+            16 => edits.black_and_white = true,
+            else => unreachable,
+        }
+        var actual: [160]Pixel = @splat(@splat(0));
+        var expected: [160]Pixel = undefined;
+        const stride: usize = if (edits.turns == 0) 128 else 80;
+        for ([_]*Prepared{ small.?, &fresh }, [_]*[160]Pixel{ &actual, &expected }) |source, output| {
+            try std.testing.expectEqual(0, sg_raw_look(source, &profile_data, profile_data.len, output, 16, 10, @sizeOf(@TypeOf(actual)), stride, null, 0, null, 0, &options));
+        }
+        try std.testing.expectEqualSlices(Pixel, &expected, &actual);
+    }
 }

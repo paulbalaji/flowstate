@@ -50,7 +50,32 @@ fn average(xs: Span, ys: Span, whole: f32) f32 {
     return value;
 }
 
+// The integrated noise depends on output coordinates and grain size
+// alone. Keep the two fields independent so Amount and Roughness stay live.
+pub const Field = struct {
+    values: [][2]f32 = &.{},
+    width: usize = 0,
+    cells: [2]f64 = .{ 0, 0 },
+
+    pub fn deinit(self: *Field) void {
+        std.heap.page_allocator.free(self.values);
+    }
+
+    fn prepare(self: *Field, area: usize, width: usize, cells: [2]f64) !bool {
+        const same = self.values.len == area and self.width == width and std.meta.eql(self.cells, cells);
+        if (self.values.len != area) {
+            const values = try std.heap.page_allocator.alloc([2]f32, area);
+            self.deinit();
+            self.values = values;
+        }
+        self.width = width;
+        self.cells = cells;
+        return same;
+    }
+};
+
 const Grain = struct {
+    field: ?[][2]f32,
     columns: []const [2]Span,
     cells: [2]f64,
     amplitude: [2]f32,
@@ -58,10 +83,15 @@ const Grain = struct {
     fn rows(g: Grain, pic: *Picture, first: usize, end: usize) void {
         for (first..end) |y| {
             const ys = [2]Span{ Span.init(y, 1 / g.cells[0]), Span.init(y, 1 / g.cells[1]) };
-            for (g.columns, 0..) |xs, x| {
+            for (0..pic.width) |x| {
+                const i = y * pic.width + x;
                 var amount: f32 = 0;
                 inline for (0..2) |k| {
-                    if (g.amplitude[k] != 0) amount += g.amplitude[k] * average(xs[k], ys[k], @floatCast(g.cells[k]));
+                    if (g.columns.len != 0 and (g.field != null or g.amplitude[k] != 0)) {
+                        const value = average(g.columns[x][k], ys[k], @floatCast(g.cells[k]));
+                        if (g.field) |field| field[i][k] = value;
+                        amount += g.amplitude[k] * value;
+                    } else if (g.field) |field| amount += g.amplitude[k] * field[i][k];
                 }
                 const rgb = pic.pixels[(y * pic.width + x) * 3 ..][0..3];
                 for (rgb) |*c| c.* += amount * @max(0, @min(c.*, 1 - c.*));
@@ -77,12 +107,19 @@ pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
     const mix = s.roughness / 100;
     // Area integration already accounts for the preview attenuation.
     const plan = @import("render.zig").sg_render_grain(@floatFromInt(pic.full_long_edge), edge, edge, s.size, mix);
-    const columns = try scratch.alloc([2]Span, pic.width);
+    const cells = [2]f64{ plan.smooth, plan.rough };
+    const field = if (pic.cache) |cache| &cache.grain else null;
+    const reuse = if (field) |f| try f.prepare(pic.width * pic.height, pic.width, cells) else false;
+    errdefer if (field) |f| {
+        f.width = 0;
+    };
+    const columns = try scratch.alloc([2]Span, if (reuse) 0 else pic.width);
     defer scratch.free(columns);
     for (columns, 0..) |*col, x| col.* = .{ Span.init(x, 1 / plan.smooth), Span.init(x, 1 / plan.rough) };
     try develop.parallel(pic, Grain{
+        .field = if (field) |f| f.values else null,
         .columns = columns,
-        .cells = .{ plan.smooth, plan.rough },
+        .cells = cells,
         .amplitude = .{ s.grain / 100 * (1 - mix), s.grain / 100 * mix },
     }, Grain.rows);
 }

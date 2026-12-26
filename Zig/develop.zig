@@ -5,6 +5,7 @@ const Allocator = std.mem.Allocator;
 
 pub const Picture = struct {
     pixels: []f32,
+    cache: ?*restart.Cache = null,
     width: usize,
     height: usize,
     full_long_edge: usize,
@@ -95,24 +96,54 @@ pub const Settings = extern struct {
     profile: ?*const @import("creative_profile.zig").Profile = null,
 };
 
-// The calling thread owns the last strip. Workers write disjoint rows.
-pub fn parallel(picture: *Picture, context: anytype, comptime rows: anytype) !void {
-    const limit = 5;
-    const n = @min(limit, picture.height, 1 + picture.pixels.len / (3 * 32768));
-    var threads: [limit - 1]std.Thread = undefined;
-    var started: usize = 0;
-    defer for (threads[0..started]) |thread| thread.join();
-    while (started + 1 < n) : (started += 1) {
-        threads[started] = try std.Thread.spawn(.{}, rows, .{ context, picture, started * picture.height / n, (started + 1) * picture.height / n });
-    }
-    rows(context, picture, started * picture.height / n, picture.height);
+// libdispatch lends the calling thread its current queue's workers. Split
+// into more strips than cores so busy or slower cores do not hold up a pass.
+extern fn dispatch_apply_f(usize, ?*anyopaque, *const anyopaque, *const fn (*const anyopaque, usize) callconv(.c) void) void;
+
+pub fn strips(context: anytype, length: usize, count: usize, comptime run: anytype) void {
+    if (count == 1) return run(context, 0, length);
+    const Job = struct {
+        ctx: @TypeOf(context),
+        len: usize,
+        n: usize,
+
+        fn invoke(ptr: *const anyopaque, i: usize) callconv(.c) void {
+            const job: *const @This() = @ptrCast(@alignCast(ptr));
+            run(job.ctx, i * job.len / job.n, (i + 1) * job.len / job.n);
+        }
+    };
+    const job = Job{ .ctx = context, .len = length, .n = count };
+    dispatch_apply_f(count, null, &job, Job.invoke);
 }
 
+pub fn parallel(picture: *Picture, context: anytype, comptime rows: anytype) !void {
+    const Pass = struct {
+        picture: *Picture,
+        ctx: @TypeOf(context),
+
+        fn run(self: @This(), first: usize, end: usize) void {
+            rows(self.ctx, self.picture, first, end);
+        }
+    };
+    const count = @min(48, picture.height, 1 + picture.pixels.len / (3 * 32768));
+    strips(Pass{ .ctx = context, .picture = picture }, picture.height, count, Pass.run);
+}
+
+const restart = @import("develop_cache.zig");
+
 pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
+    try applyFrom(picture, settings, scratch, null, .calibration, .calibration);
+}
+
+pub fn applyFrom(picture: *Picture, settings: Settings, scratch: Allocator, cache: ?*restart.Cache, first: restart.Stage, save: restart.Stage) !void {
     const area = std.math.mul(usize, picture.width, picture.height) catch return error.InvalidPicture;
     if (picture.width == 0 or picture.height == 0 or picture.full_long_edge < @max(picture.width, picture.height) or
         picture.pixels.len % 3 != 0 or picture.pixels.len / 3 != area) return error.InvalidPicture;
 
+    // The window passes release their single horizontal plane before
+    // the next pass. Reuse its storage, keeping each stage's own input.
+    var work = std.heap.ArenaAllocator.init(scratch);
+    defer work.deinit();
     inline for (.{
         @import("develop_calibration.zig"),
         @import("creative_profile.zig"),
@@ -134,7 +165,14 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
         @import("geometry.zig"),
         @import("vignette.zig"),
         @import("grain.zig"),
-    }) |stage| try stage.apply(picture, settings, scratch);
+    }, std.enums.values(restart.Stage)) |stage, key| {
+        if (@backingInt(key) >= @backingInt(first)) {
+            if (cache) |c| if (key == save and c.stage != save) try c.save(picture, key);
+            picture.cache = cache;
+            const reuse = @backingInt(key) >= @backingInt(restart.Stage.texture);
+            try stage.apply(picture, settings, if (reuse) work.allocator() else scratch);
+        }
+    }
 }
 
 pub export fn sg_develop_size(width: usize, height: usize, settings: ?*const Settings, out_width: ?*usize, out_height: ?*usize) c_int {
