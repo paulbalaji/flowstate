@@ -167,14 +167,14 @@ fn directory(data: []const u8, order: Endian, offset: usize, comptime root: bool
     return false;
 }
 
-pub export fn sg_dng_requires_warp(bytes: [*]const u8, len: usize) bool {
-    const order = byteOrder(bytes[0..len]) catch return false;
-    return directory(bytes[0..len], order, word(bytes[4..8], order), true, .dng) catch false;
+pub fn dngRequiresWarp(data: []const u8) bool {
+    const order = byteOrder(data) catch return false;
+    return directory(data, order, word(data[4..8], order), true, .dng) catch false;
 }
 
-pub export fn sg_nef_requires_warp(bytes: [*]const u8, len: usize) bool {
-    const order = byteOrder(bytes[0..len]) catch return false;
-    return directory(bytes[0..len], order, word(bytes[4..8], order), true, .nef) catch false;
+pub fn nefRequiresWarp(data: []const u8) bool {
+    const order = byteOrder(data) catch return false;
+    return directory(data, order, word(data[4..8], order), true, .nef) catch false;
 }
 
 // The renderer accepts a narrower range of layouts than the preset conflict check.
@@ -663,15 +663,15 @@ test "DNG mandatory warp in either byte order, root or direct SubIFD" {
     for ([_]Endian{ .little, .big }) |order| {
         for ([_]bool{ false, true }) |child| {
             var bytes = fixture(order, child);
-            try std.testing.expect(sg_dng_requires_warp(&bytes, bytes.len));
-            for (0..bytes.len) |n| try std.testing.expect(!sg_dng_requires_warp(&bytes, n));
+            try std.testing.expect(dngRequiresWarp(&bytes));
+            for (0..bytes.len) |n| try std.testing.expect(!dngRequiresWarp(bytes[0..n]));
             put(&bytes, 100, 2, .big); // Skippable only at preview quality.
-            try std.testing.expect(sg_dng_requires_warp(&bytes, bytes.len));
+            try std.testing.expect(dngRequiresWarp(&bytes));
             put(&bytes, 100, 1, .big);
-            try std.testing.expect(!sg_dng_requires_warp(&bytes, bytes.len));
+            try std.testing.expect(!dngRequiresWarp(&bytes));
             put(&bytes, 100, 0, .big);
             put(&bytes, if (child) 50 else 18, 1, order);
-            try std.testing.expect(!sg_dng_requires_warp(&bytes, bytes.len));
+            try std.testing.expect(!dngRequiresWarp(&bytes));
         }
     }
 }
@@ -687,16 +687,16 @@ test "DNG rejects invalid directories, bogus sizes, truncated lists, identity an
     for (cases) |pair| {
         var bytes = fixture(.big, false);
         put(&bytes, pair[0], pair[1], .big);
-        try std.testing.expect(!sg_dng_requires_warp(&bytes, bytes.len));
+        try std.testing.expect(!dngRequiresWarp(&bytes));
     }
     var identity = fixture(.big, false);
     @memset(identity[120..128], 0);
-    try std.testing.expect(!sg_dng_requires_warp(&identity, identity.len));
+    try std.testing.expect(!dngRequiresWarp(&identity));
     var cycle = fixture(.little, true);
     put(&cycle, 18, 8, .little);
-    try std.testing.expect(!sg_dng_requires_warp(&cycle, cycle.len));
+    try std.testing.expect(!dngRequiresWarp(&cycle));
     put(&cycle, 14, 0xffffffff, .little);
-    try std.testing.expect(!sg_dng_requires_warp(&cycle, cycle.len));
+    try std.testing.expect(!dngRequiresWarp(&cycle));
 }
 
 test "DNG follows a SubIFD array and skips preceding opcodes for linear raw" {
@@ -713,7 +713,7 @@ test "DNG follows a SubIFD array and skips preceding opcodes for linear raw" {
     put(&bytes, 96, 0x01030000, .big);
     put(&bytes, 100, 1, .big);
     @memcpy(bytes[108..192], original[92..]);
-    try std.testing.expect(sg_dng_requires_warp(&bytes, bytes.len));
+    try std.testing.expect(dngRequiresWarp(&bytes));
 }
 
 fn nefFixture(order: Endian, nested: Endian) [244]u8 {
@@ -747,12 +747,12 @@ test "Nikon ZR only requires a warp for mandatory NEF distortion correction" {
     for ([_]Endian{ .little, .big }) |order| {
         for ([_]Endian{ .little, .big }) |nested| {
             var bytes = nefFixture(order, nested);
-            try std.testing.expect(sg_nef_requires_warp(&bytes, bytes.len));
-            try std.testing.expect(!sg_dng_requires_warp(&bytes, bytes.len));
-            for (0..bytes.len) |n| try std.testing.expect(!sg_nef_requires_warp(&bytes, n));
+            try std.testing.expect(nefRequiresWarp(&bytes));
+            try std.testing.expect(!dngRequiresWarp(&bytes));
+            for (0..bytes.len) |n| try std.testing.expect(!nefRequiresWarp(bytes[0..n]));
             for ([_]u8{ 0, 1, 2, 4, 255 }) |flag| {
                 bytes[164] = flag;
-                try std.testing.expect(!sg_nef_requires_warp(&bytes, bytes.len));
+                try std.testing.expect(!nefRequiresWarp(&bytes));
             }
         }
     }
@@ -763,11 +763,11 @@ test "NEF rejects other models, previews, unsupported versions and invalid neste
     for ([_]usize{ 45, 60, 92, 104, 110, 112, 116, 124, 131, 134, 138, 142, 144, 146, 148, 152, 160 }) |i| {
         var bytes = original;
         bytes[i] ^= 0xff;
-        try std.testing.expect(!sg_nef_requires_warp(&bytes, bytes.len));
+        try std.testing.expect(!nefRequiresWarp(&bytes));
     }
     var truncated = original;
     put(&truncated, 112, 119, .little); // Last byte lies outside NEFInfo but inside the file.
-    try std.testing.expect(!sg_nef_requires_warp(&truncated, truncated.len));
+    try std.testing.expect(!nefRequiresWarp(&truncated));
 }
 
 fn q3Fixture() [520]u8 {

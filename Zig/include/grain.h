@@ -17,13 +17,11 @@
 #include "render.h"
 #include "curve.h"
 #include "catalogue.h"
+#include "lens.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-// True when a DNG declares a mandatory full-resolution rectilinear warp.
-bool sg_dng_requires_warp(const uint8_t *bytes, size_t len);
 
 // Upright width, height, optical centre x/y, active radius and four radial
 // coefficients per RGB channel. Unsupported files leave the result untouched.
@@ -251,9 +249,6 @@ int32_t sg_a7iv_sdr_noise(const uint8_t *bytes, size_t len, const uint8_t *profi
                           size_t profile_len, uint16_t *rgba, size_t width, size_t height,
                           const uint8_t *table, size_t table_len, const uint8_t *points,
                           size_t points_len, bool perturbed);
-
-// True only for a recognized Nikon ZR NEF declaring required distortion correction.
-bool sg_nef_requires_warp(const uint8_t *bytes, size_t len);
 
 // Synchronous calls, no allocation and no retained pointers. Caller owns
 // aligned, non-overlapping buffers. 0 = success, 1 = invalid arguments.

@@ -186,10 +186,8 @@ package actor Imaging {
         }
         if detail.disableColorNoiseReduction, filter.isColorNoiseReductionSupported { filter.colorNoiseReductionAmount = 0 }
         if edge > 0 { filter.scaleFactor = Float(min(1, CGFloat(edge) / longest)) }
-        if filter.isLensCorrectionSupported {
-            if let frame = embeddedWarp.apply(filter, url: url, lens: lens, edge: edge) { return frame }
-            filter.isLensCorrectionEnabled = lens
-        }
+        if let frame = embeddedWarp.apply(filter, url: url, lens: lens, edge: edge) { return frame }
+        filter.isLensCorrectionEnabled = lens
         guard let frame = filter.outputImage, !frame.extent.isEmpty else { return nil }
         // Extend only the incomplete edge. Rescaling the entire preview
         // changes fine detail, and some decoders already report opaque alpha.

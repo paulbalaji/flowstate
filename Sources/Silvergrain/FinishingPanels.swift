@@ -81,7 +81,14 @@ struct LensPanel: View {
     @Binding var value: FinishingEdits
     @Binding var lens: Bool
     let photo: Photo
+    let originalRevision: Int
     @ViewState private var manual = false
+    @ViewState private var corrections: LensCorrections?
+
+    private struct Source: Equatable {
+        let url: URL
+        let revision: Int
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -100,9 +107,7 @@ struct LensPanel: View {
                 DevelopSlider("Midpoint", value: $value.lensMidpoint, range: 0...100, neutral: 50)
                     .available(when: value.lensAmount != 0)
             } else {
-                if photo.edits.profile.usesEngine {
-                    Label("Set by \(photo.edits.profile.title)", systemImage: "info.circle").padding(.vertical, 9)
-                } else if photo.correctable {
+                if photo.correctable, !photo.edits.profile.usesEngine {
                     Toggle("Enable Profile Corrections", isOn: $lens).padding(.vertical, 9)
                     PanelRule(soft: true)
                     PanelTitle("Lens Profile")
@@ -110,9 +115,16 @@ struct LensPanel: View {
                     Text(lensName).lineLimit(2).truncationMode(.middle).help(lensName)
                         .padding(.leading, 67).padding(.bottom, 7)
                 } else {
-                    Label("No adjustable camera profile", systemImage: "info.circle").padding(.vertical, 9)
+                    Label(corrections?.summary(for: photo.edits.profile) ?? " ", systemImage: "info.circle")
+                        .fixedSize(horizontal: false, vertical: true).padding(.vertical, 9)
                 }
             }
+        }
+        .task(id: Source(url: photo.url, revision: originalRevision)) {
+            let url = photo.url
+            // A network drive can stall. Never read the original on the main thread.
+            let result = await Task.detached { LensCorrections(url) }.value
+            if !Task.isCancelled { corrections = result }
         }
     }
 }
