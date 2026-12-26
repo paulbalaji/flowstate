@@ -67,7 +67,8 @@ extension Photo {
     // Import only writes the lens-on preview.
     package func retryPreviewOnReconnect(edge: Int, original: Bool = false) -> Bool {
         let lens = original || edits.lens
-        return needsRawPreview(edge: edge) || proxyRevision(lens: lens) != nil || (isRaw && !lens)
+        return needsRawPreview(edge: edge) || proxyRevision(lens: lens) != nil || (isRaw && !lens) ||
+            (!original && edits.profile.usesEngine)
     }
 
     // A normally stable thumbnail can fail if both the proxy and the original
@@ -83,6 +84,7 @@ extension Photo {
 }
 
 extension Edits {
+    var needsDetail: Bool { framing != nil || crop.ratio != nil || (finishing?.grain ?? 0) > 0 }
     // The saved neutral picture already has the lens correction.
     fileprivate var isNeutral: Bool {
         var neutral = Edits()
@@ -94,10 +96,19 @@ extension Edits {
 package actor Imaging {
     let context: CIContext
     let previews: URL
+    // Lightroom Classic's resources folder holds the Adobe profiles. Silvergrain bundles none.
+    package nonisolated let lightroom: URL?
+    package nonisolated let engine = EngineQueue()
+    // Bytes of memory in this Mac. Tests make it small.
+    nonisolated let memory: UInt64
+    // Measured at the peak of a full-size export with every control set.
+    package static let bytesPerPixel = 64.0
+    // Saved pictures with a custom white balance or B&W Mix, by photo.
+    var customProxies = [String: URL]()
     // Tests stand in for a macOS update here.
     private nonisolated let rawDecoder: String
-    // The external profile a photo is drawn with. Version 1 has none. Views ask
-    // while they draw, so read the files beforehand.
+    // The external profile a photo is drawn with. Views ask while they draw, so
+    // read the files beforehand.
     private nonisolated let profile: @Sendable (Photo) -> ProfileIdentity?
 
     struct RawDetail: Equatable {
@@ -124,6 +135,8 @@ package actor Imaging {
         let base: Float
         var decoded: (exposure: Double, lens: Bool, frame: CIImage)?
     }
+    // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
+    private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage)?
     // Each imaging actor lazily compiles its own Core Image kernels.
     private let embeddedWarp = EmbeddedWarp()
     private var activeRAW: RawPreview?
@@ -140,11 +153,14 @@ package actor Imaging {
     static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    package init(previews: URL, rawDecoder: String = PreviewKey.macOSBuild,
-                 profile: @escaping @Sendable (Photo) -> ProfileIdentity? = { _ in nil }) {
+    package init(previews: URL, lightroom: URL? = nil, rawDecoder: String = PreviewKey.macOSBuild,
+                 memory: UInt64 = ProcessInfo.processInfo.physicalMemory,
+                 profile: (@Sendable (Photo) -> ProfileIdentity?)? = nil) {
         self.previews = previews
+        self.lightroom = lightroom
         self.rawDecoder = rawDecoder
-        self.profile = profile
+        self.memory = memory
+        self.profile = profile ?? Self.profiles(lightroom)
         if let device = MTLCreateSystemDefaultDevice() {
             context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
         } else {
@@ -152,15 +168,16 @@ package actor Imaging {
         }
     }
 
-    private nonisolated func key(_ photo: Photo, _ picture: String) -> PreviewKey {
-        PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: photo.isRaw ? rawDecoder : "image",
-                   profile: profile(photo), picture: picture)
+    nonisolated func key(_ photo: Photo, _ picture: String) -> PreviewKey {
+        let decoder = !photo.isRaw ? "image" : photo.edits.profile.usesEngine ? "zig" : rawDecoder
+        return PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: decoder,
+                          profile: profile(photo), picture: picture)
     }
 
     // The picture every preview starts from: this photo's version without edits.
     nonisolated func neutralKey(_ photo: Photo, lens: Bool) -> PreviewKey { key(photo, photo.neutralPicture(lens: lens)) }
 
-    func file(_ key: PreviewKey) -> URL? { key.file.map { previews.appending(path: $0) } }
+    nonisolated func file(_ key: PreviewKey) -> URL? { key.file.map { previews.appending(path: $0) } }
 
     private func finishedKey(_ photo: Photo) throws -> PreviewKey {
         key(photo, try PreviewKey.picture(photo.edits))
@@ -278,6 +295,25 @@ package actor Imaging {
         return (frame, nativeEdge)
     }
 
+    // Nil if the original is offline.
+    private func picturePreview(_ photo: Photo) throws -> CIImage? {
+        guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+        if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
+            return activePicture.frame
+        }
+        activePicture = nil
+        guard let digest = try? stamp.verifiedDigest(photo.url) else {
+            try Task.checkCancellation()
+            return nil
+        }
+        guard digest == photo.digest else { throw Failure("Original changed since import. Preview skipped.") }
+        let frame = try decode(photo.url, edge: 2048, lens: photo.edits.lens)
+        // The file can be swapped after it was hashed.
+        guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import. Preview skipped.") }
+        activePicture = (digest, stamp, photo.url, frame)
+        return frame
+    }
+
     private static func planned(_ status: Int32) throws {
         guard status == 0 else { throw Failure("Could not apply these settings.") }
     }
@@ -316,12 +352,13 @@ package actor Imaging {
                         nativeEdge: Double = 0, format: CIFormat = .RGBA8,
                         outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         // Zig decides each step. Swift supplies the extents only Core Image knows, then executes.
+        // Adobe photos arrive here through develop() with the engine's steps removed.
         var settings = sg_render_settings(
             turns: Int64(edits.turns), exposure: edits.exposure, contrast: edits.contrast,
             saturation: edits.saturation, warmth: edits.warmth, tint: edits.tint ?? 0,
             vibrance: edits.vibrance ?? 0, has_tint: edits.tint == nil ? 0 : 1,
             has_vibrance: edits.vibrance == nil ? 0 : 1, has_finishing: edits.finishing == nil ? 0 : 1,
-            geometry_only: geometryOnly ? 1 : 0, monochrome: edits.basic?.profile == .mono ? 1 : 0)
+            geometry_only: geometryOnly ? 1 : 0, monochrome: edits.profile.isMonochrome ? 1 : 0)
         var steps = sg_render_steps()
         try Self.planned(sg_render_plan(&settings, &steps))
         let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
@@ -360,7 +397,7 @@ package actor Imaging {
         if let basic = edits.basic { image = try basic.apply(image, grayMixer: edits.colour?.grayMixer) }
         if let curves = edits.curves { image = try curves.apply(image) }
         if var colour = edits.colour {
-            if edits.basic?.profile == .mono { colour.mixer = [:] }
+            if edits.profile.isMonochrome { colour.mixer = [:] }
             image = try colour.apply(image)
         }
         if steps.apply_finishing == 1, let finishing = edits.finishing {
@@ -392,6 +429,13 @@ package actor Imaging {
             throw Failure("Could not create the image.")
         }
         return result
+    }
+
+    // A picture as its JPEG shows it, on the same background.
+    package func flattened(_ image: CGImage) throws -> CGImage {
+        guard let source = CGImageSourceCreateWithData(try jpeg(image, quality: 1) as CFData, nil),
+              let flat = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("Cannot write the image.") }
+        return flat
     }
 
     func jpeg(_ image: CGImage, quality: Double) throws -> Data {
@@ -426,8 +470,9 @@ package actor Imaging {
     }
 
     package nonisolated func cachedPreview(_ photo: Photo, edge: Int, original: Bool = false) -> CGImage? {
-        let edits = original ? Edits() : photo.edits
-        let source = neutralKey(photo, lens: edits.lens)
+        var photo = photo
+        if original { photo.edits = Edits() }
+        let edits = photo.edits, source = neutralKey(photo, lens: edits.lens)
         return frames.withLock { cache in
             cache[edge]?.last { $0.source == source && $0.edits == edits }?.image
         }
@@ -461,19 +506,40 @@ package actor Imaging {
 
     package func load(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false) throws -> Preview {
         try Task.checkCancellation()
+        var photo = photo
+        if original { photo.edits = Edits() }
         // Reserve space for the filmstrip and two recent Navigator and Develop
         // frames each. Metering and arbitrary sizes never enter the display cache.
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)
-        if display, let image = cachedPreview(photo, edge: edge, original: original) { return (image, false) }
+        if display, let image = cachedPreview(photo, edge: edge) { return (image, false) }
         // Keep the returned image and active frame, release temporary filter graphs per edit.
-        let source = neutralKey(photo, lens: original || photo.edits.lens)
+        let source = neutralKey(photo, lens: photo.edits.lens)
         var cacheable = display && source.file != nil
         var outdated = false
         let image = try autoreleasepool {
             // Filmstrip and grid keep using small cached proxies. Develop,
             // Navigator and the histogram share the original's RAW settings.
             // Switching to the JPEG at exactly zero EV causes a visible jump.
-            let edits = original ? Edits() : photo.edits
+            var edits = photo.edits
+            if edits.profile.usesEngine {
+                if let reason = engine.failure(photo.digest) { throw Failure(reason) }
+                if photo.needsRawPreview(edge: edge), let frame = engine.frame(photo.digest) {
+                    return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
+                }
+                // A saved picture only stands in for the large previews.
+                if photo.needsRawPreview(edge: edge) { cacheable = false }
+                if let image = try engineProxyPreview(photo, edge: edge, geometryOnly: geometryOnly) { return image }
+                // Never cache Apple RAW pixels under an Adobe profile.
+                cacheable = false
+                edits = edits.onAppleRAW
+            }
+            if !photo.isRaw, edge == 2048 || edge == 512 {
+                if let picture = try picturePreview(photo) {
+                    return try develop(picture, edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height),
+                                       geometryOnly: geometryOnly)
+                }
+                cacheable = false
+            }
             if photo.needsRawPreview(edge: edge) {
                 let detail = RawDetail(geometryOnly ? nil : edits.finishing)
                 if let source = try rawPreview(photo, edits: edits, detail: detail) {
@@ -500,8 +566,7 @@ package actor Imaging {
         }
         try Task.checkCancellation()
         if cacheable {
-            let edits = original ? Edits() : photo.edits
-            let frame = Frame(source: source, edits: edits, image: image)
+            let frame = Frame(source: source, edits: photo.edits, image: image)
             frames.withLock { cache in
                 let limit = edge == 640 ? 24 : 2
                 if cache[edge]?.count == limit { cache[edge]?.removeFirst() }
@@ -561,9 +626,7 @@ package actor Imaging {
     private func makePreview(_ photo: Photo, edits: Edits, edge: Int, geometryOnly: Bool,
                              cacheable: inout Bool, outdated: inout Bool) throws -> CGImage {
         // Crop and add grain before reducing the proxy to the grid or filmstrip size.
-        let needsDetail = edits.framing != nil || edits.crop.ratio != nil || (edits.finishing?.grain ?? 0) > 0
-        let proxyEdge = needsDetail ? 2048 : edge
-        let nativeEdge = Double(max(photo.width, photo.height))
+        let proxyEdge = edits.needsDetail ? 2048 : edge
         let neutral = neutralKey(photo, lens: edits.lens), file = file(neutral)
         let source: CGImage
         // Keep one decoded Develop frame for slider changes. Grid thumbnails never evict it.
@@ -595,12 +658,17 @@ package actor Imaging {
             outdated = outdated || proxy.outdated
         }
         try Task.checkCancellation()
-        return try render(CIImage(cgImage: source), edits: edits, edge: edge, geometryOnly: geometryOnly, nativeEdge: nativeEdge)
+        let native = max(photo.width, photo.height)
+        guard photo.isRaw else {
+            return try develop(CIImage(cgImage: source), edits: edits, edge: edge, nativeEdge: native, geometryOnly: geometryOnly)
+        }
+        return try render(CIImage(cgImage: source), edits: edits, edge: edge, geometryOnly: geometryOnly, nativeEdge: Double(native))
     }
 
     private func exportFrame(_ photo: Photo, edge: Int, format: CIFormat,
                              decoderExposure: Bool, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
+        let stamp = try FileStamp(photo.url)
         guard try Self.digest(photo.url) == photo.digest else {
             throw Failure("Original changed since import. Export skipped.")
         }
@@ -612,6 +680,12 @@ package actor Imaging {
         }
         let full = try decode(photo.url, edge: 0, lens: edits.lens, exposure: delta,
                               detail: RawDetail(edits.finishing))
+        guard photo.isRaw else {
+            let image = try develop(full, edits: edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
+            // The pixels were read after the hash.
+            guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import. Export skipped.") }
+            return image
+        }
         return try render(full, edits: edits, edge: edge, format: format, outputSpace: outputSpace)
     }
 
@@ -634,16 +708,16 @@ package actor Imaging {
                                      proPhotoReference: URL? = nil) throws {
         try autoreleasepool {
             let space = try proPhotoReference.map(Self.referenceSpace) ?? Self.rgb
-            let result = try exportFrame(photo, edge: 0, format: .RGBA16, decoderExposure: decoderExposure,
-                                         outputSpace: space)
+            let result = try matchedFrame(photo, edge: 0, resources: nil, format: .RGBA16, outputSpace: space) ??
+                exportFrame(photo, edge: 0, format: .RGBA16, decoderExposure: decoderExposure, outputSpace: space)
             try writeRenderedTIFF(result, to: destination)
         }
     }
 
-    // Returns whether the JPEG matches Lightroom.
+    // Returns whether the JPEG has the photo's Adobe profile or matches Lightroom.
     func writeJPEG(_ photo: Photo, to destination: URL, options: ExportOptions) throws -> Bool {
         try autoreleasepool {
-            let matched = try options.lightroom.flatMap { try matchedFrame(photo, edge: options.longEdge, resources: $0) }
+            let matched = try matchedFrame(photo, edge: options.longEdge, resources: options.lightroom)
             let result = try matched ??
                 exportFrame(photo, edge: options.longEdge, format: .RGBA8, decoderExposure: photo.isRaw)
             try writeRenderedJPEG(result, to: destination, options: options)

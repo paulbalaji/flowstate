@@ -133,7 +133,7 @@ fn r6Hue(late: u16, early: u16, weight: u32) u16 {
 // D50 underweights saturated lights, especially blue, when applied
 // after both tone curves. Preserve small differences and fade in the
 // earlier hue estimate above the shadows. Never create a white clip.
-fn monoLights(late: u16, early: u16) u16 {
+pub fn monoLights(late: u16, early: u16) u16 {
     const lift: u32 = (early -| late) -| 256;
     const weight: u32 = @min(8192, late -| 8192);
     return late + @as(u16, @intCast((lift * weight + 4096) / 8192));
@@ -266,6 +266,8 @@ pub const Render = struct {
     canon_bias: f64 = 0,
     canon_mono_pass: bool = false,
     canon_projection: ?bool = null,
+    // How much of the +1 EV highlight curve a reduced frame needs.
+    canon_plus: f64 = 0,
     hue_projection: bool = false,
     r6_hue_weight: ?u32 = null,
     mono_noise: f64 = 0,
@@ -343,6 +345,14 @@ pub const Render = struct {
         const plus = self.sensor == .gr3_shoulder;
         const neutral = if (projection == .guarded) scene.luminance(curves.applyTone(src, self.response, profile.lookup)) else null;
         return gr3_mono.hueCode(if (plus) gr3MonoLuminance(late) else scene.luminance(late), early, plus, neutral);
+    }
+
+    /// `plain` is the same job without the extended shoulder.
+    pub fn r6HueCode(self: *const Render, plain: *const Render, i: usize, weight: u32) !u16 {
+        const pair = mono_projection.pack(self.look.?, self.response, try plain.linearPixel(i));
+        if (self.sensor.r6.extended and pair[0] > r6_start)
+            return r6MonoHighlight(pair[0], proPhoto(scene.luminance(try self.develop(i))));
+        return monoLights(r6Hue(pair[0], pair[1], weight), pair[1]);
     }
 
     pub fn monoCode(self: *const Render, linear: RGB) u16 {
@@ -712,12 +722,7 @@ pub const Render = struct {
             } else {
                 for (self.rgba[start..end], start..) |*out, i| {
                     if (self.r6_hue_weight) |weight| {
-                        const source = plain.linearPixel(i) catch return;
-                        const pair = mono_projection.pack(self.look.?, self.response, source);
-                        const code = if (r6_mono and pair[0] > r6_start)
-                            r6MonoHighlight(pair[0], proPhoto(scene.luminance(self.develop(i) catch return)))
-                        else
-                            monoLights(r6Hue(pair[0], pair[1], weight), pair[1]);
+                        const code = self.r6HueCode(&plain, i, weight) catch return;
                         out.* = .{ code, code, code, 65535 };
                         continue;
                     }

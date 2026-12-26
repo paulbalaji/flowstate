@@ -6,6 +6,8 @@ const Allocator = std.mem.Allocator;
 pub const Picture = struct {
     pixels: []f32,
     cache: ?*restart.Cache = null,
+    // Asked between stages, on the calling thread.
+    cancelled: ?*const fn () callconv(.c) bool = null,
     width: usize,
     height: usize,
     full_long_edge: usize,
@@ -168,6 +170,7 @@ pub fn applyFrom(picture: *Picture, settings: Settings, scratch: Allocator, cach
         @import("grain.zig"),
     }, std.enums.values(restart.Stage)) |stage, key| {
         if (@backingInt(key) >= @backingInt(first)) {
+            if (picture.cancelled) |ask| if (ask()) return error.Cancelled;
             if (cache) |c| if (key == save and c.stage != save) try c.save(picture, key);
             picture.cache = cache;
             const reuse = @backingInt(key) >= @backingInt(restart.Stage.texture);

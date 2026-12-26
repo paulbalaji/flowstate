@@ -172,6 +172,14 @@ fn plusOne(code: u16) u16 {
     return @import("warp_probe.zig").quantize(@as(f64, @floatFromInt(lifted)) - ramp / 8);
 }
 
+/// The highlight curve for an even patch. `share` is how much of it the
+/// full-size picture keeps next to the relative reconstruction.
+pub fn previewCode(code: u16, share: f64) u16 {
+    if (share == 0 or code <= 18432 or code == 65535) return code;
+    const base: f64 = @floatFromInt(code);
+    return @import("warp_probe.zig").quantize(base + share * (@as(f64, @floatFromInt(plusOne(code))) - base));
+}
+
 const Mode = enum { sensor_shoulder, plus_one };
 
 fn correctRows(pixels: [][4]u16, width: usize, mode: Mode, first: usize, end: usize) void {

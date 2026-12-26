@@ -247,18 +247,22 @@ extension Checks {
         options.lightroom = resources
         options.quality = 1
         options.prefix = "stopped"
-        let export = Task { [photo, options] in
-            try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
+        // A busy Mac can make the first export slow and this one fast. Cancel earlier if it finished.
+        let stopped = folder.appending(path: "stopped-0001.jpg")
+        var cancelled = false
+        for part in [2, 4, 8] where !cancelled {
+            let export = Task { [photo, options] in
+                try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
+            }
+            try await Task.sleep(for: elapsed / part)
+            export.cancel()
+            do {
+                _ = try await export.value
+                try FileManager.default.removeItem(at: stopped)
+            } catch is CancellationError { cancelled = true }
         }
-        try await Task.sleep(for: elapsed / 2)
-        export.cancel()
-        do {
-            _ = try await export.value
-            throw Failure("Accepted a cancelled matched render")
-        } catch is CancellationError {
-            try expect(!FileManager.default.fileExists(atPath: folder.appending(path: "stopped-0001.jpg").path),
-                       "cancelling a \(camera.title) matched render leaves no JPEG")
-        }
+        try expect(cancelled && !FileManager.default.fileExists(atPath: stopped.path),
+                   "cancelling a \(camera.title) matched render leaves no JPEG")
 
         // An off-centre straightened crop must match the same edits on the TIFF.
         // Both sides are JPEGs here, so allow the encoding error twice.

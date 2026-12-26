@@ -226,6 +226,64 @@ final class Library {
         if scope == .unavailable { refresh() }
     }
 
+    func profiles(for photo: Photo) -> [Profile] {
+        Profile.allCases.filter {
+            !$0.usesEngine || $0 == photo.edits.profile || viewer.offersEngine(photo)
+        }
+    }
+
+    // Photos keep their own profile if a change asks for an Adobe one that they
+    // cannot use. Its white balance goes with it. Undo restores photos as saved.
+    private func skipProfile(_ item: inout Photo, was old: Photo) -> Profile? {
+        let asked = item.edits.profile
+        guard asked.usesEngine, !old.edits.profile.usesEngine, !viewer.offersEngine(old) else { return nil }
+        var edits = item.edits
+        (edits.profile, edits.white) = (old.edits.profile, old.edits.white)
+        (edits.warmth, edits.tint) = (old.edits.warmth, old.edits.tint)
+        item.edits = edits
+        return asked
+    }
+
+    private func report(_ skipped: [Profile]) {
+        guard let profile = skipped.first, error == nil else { return }
+        status = "\(profile.title) isn’t available for \(skipped.count) \(skipped.count == 1 ? "photo" : "photos")"
+    }
+
+    // Reading the revision updates the sliders when a photo finishes loading.
+    func engineFrame(_ photo: Photo) -> EngineFrame? {
+        _ = originalRevision
+        return photo.edits.profile.usesEngine ? viewer.engine.frame(photo.digest) : nil
+    }
+
+    // The photo on the stage, if its profile needs the engine. A new original
+    // status starts another attempt, such as after a drive returns.
+    struct EngineRequest: Equatable {
+        let photo, digest: String
+        let issue: OriginalIssue?
+    }
+    var engineRequest: EngineRequest? {
+        guard develop || loupe, let photo = active, photo.edits.profile.usesEngine else { return nil }
+        return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo))
+    }
+    // Nil while preparing.
+    private(set) var engineState: (request: EngineRequest, state: EngineState?)?
+
+    func prepareEngine() async {
+        guard let request = engineRequest, let photo = active, !viewer.hasEngineFrame(photo) else {
+            engineState = nil
+            return
+        }
+        engineState = (request, nil)
+        do {
+            // Let quick steps through the filmstrip pass without starting work.
+            try await Task.sleep(for: .milliseconds(200))
+            let state = try await viewer.prepareEngine(photo)
+            if engineState?.request == request { engineState = (request, state) }
+            // Replace provisional frames, even if another photo is on the stage now.
+            originalRevision &+= 1
+        } catch { /* Another photo or profile replaced this one. */ }
+    }
+
     var job: Task<Void, Never>?
     @ObservationIgnored private var folders = FolderIndex()
     private(set) var folderRows = [FolderRow]()
@@ -279,8 +337,9 @@ final class Library {
 
     init(catalogue: Catalogue) throws {
         self.catalogue = catalogue
-        viewer = Imaging(previews: catalogue.previews)
-        worker = Imaging(previews: catalogue.previews)
+        let lightroom = Self.lightroomResources
+        viewer = Imaging(previews: catalogue.previews, lightroom: lightroom)
+        worker = Imaging(previews: catalogue.previews, lightroom: lightroom)
         photos = try catalogue.loadUpdated()
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
@@ -453,10 +512,12 @@ final class Library {
     }
 
     private func updateEdits(_ targets: Set<String>, _ update: (inout Photo) -> Void) {
-        var indices = [Int](), changed = [Photo]()
+        var indices = [Int](), changed = [Photo](), skipped = [Profile]()
+        defer { report(skipped) }
         for i in photos.indices where targets.contains(photos[i].id) {
             var item = photos[i]
             update(&item)
+            if let profile = skipProfile(&item, was: photos[i]) { skipped.append(profile) }
             guard item.edits != photos[i].edits else { continue }
             indices.append(i)
             changed.append(item)
@@ -471,7 +532,7 @@ final class Library {
         guard draft == nil, let active else { return }
         var edits = active.edits
         var basic = edits.basic ?? BasicEdits()
-        basic.profile = basic.profile == .mono ? .standard : .mono
+        basic.profile = basic.profile.treatment(monochrome: !basic.profile.isMonochrome)
         edits.basic = basic == BasicEdits() ? nil : basic
         commit(active, edits)
     }
@@ -483,13 +544,20 @@ final class Library {
         commit(photo, edits)
     }
 
+    func setBalance(_ photo: Photo, white: WhiteBalance?) {
+        var edits = photo.edits
+        edits.white = white
+        commit(photo, edits)
+    }
+
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
         endTools()
         run { [self] in
-            let reading = try await viewer.meter(photo, point: point)
+            let reading = try await viewer.meter(photo, point: point, whiteBalance: whiteBalance)
             try Task.checkCancellation()
             guard let active, photo.id == active.id, active.edits == photo.edits else { return }
-            if whiteBalance { setBalance(photo, warmth: reading.warmth, tint: reading.tint) }
+            if let white = reading.white { setBalance(photo, white: white) }
+            else if whiteBalance { setBalance(photo, warmth: reading.warmth, tint: reading.tint) }
             else {
                 var edits = active.edits
                 edits.exposure = (reading.exposure * 100).rounded() / 100
@@ -602,8 +670,15 @@ final class Library {
     func change(_ targets: Set<String>? = nil, _ update: (inout Photo) -> Void) {
         let ids = targets ?? selected
         let indices = photos.indices.filter { ids.contains(photos[$0].id) }
-        let changed = indices.map { i in var p = photos[i]; update(&p); return p }
+        var skipped = [Profile]()
+        let changed = indices.map { i in
+            var p = photos[i]
+            update(&p)
+            if let profile = skipProfile(&p, was: photos[i]) { skipped.append(profile) }
+            return p
+        }
         saveChanges(at: indices, changed)
+        report(skipped)
     }
 
     private func saveChanges(at indices: [Int], _ changed: [Photo]) {

@@ -6,8 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/silvergrain/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
+- Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
+
 ### Changed
 
+- **Your existing edits can look different.** Silvergrain now draws Develop edits with its own engine on JPEG, HEIC, PNG and TIFF photos, and on RAW files with an Adobe profile. RAW files with other profiles still use Apple's decoder and look the same. Your edits, ratings and albums are kept.
+- All previews are drawn again after the update. While an original is offline, its photo shows the old preview, marked as out of date.
+- **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
+- A photo that needs more memory than your Mac has shows an error instead of opening.
 - Highlights and Shadows keep flat areas even beside strong edges. Large Shadows lifts preserve more contrast in dark areas.
 - Texture, Dehaze, sharpening and noise reduction now respond more like Lightroom across different photos. Strong Dehaze keeps blue skies cleaner.
 - Positive Clarity brings out detail without shifting the brightness of a plain grey image.

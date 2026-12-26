@@ -101,22 +101,41 @@ package enum ExportProfile: String, Sendable {
 
     func read(for camera: ProfileCamera, raw: Data, r6Lens: Bool, from resources: URL) throws -> (Data, ProfileFile) {
         let name = try camera.profileName(for: raw, imported: self == .importColor, r6Lens: r6Lens)
-        let standard = resources.appending(path: "CameraProfiles/Adobe Standard/\(name).dcp")
-        let xmp = resources.appending(path: "Settings/Adobe/Profiles/Adobe Raw/\(profileName).xmp")
         do {
-            let dcp = try Imaging.readCameraFile(standard, limit: 64 << 20)
+            let dcp = try Self.camera(name, from: resources)
             if camera == .q3 {
                 let matched = dcp.withUnsafeBytes { bytes in
                     sg_q3_profile_v2(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
                 }
                 guard matched else { throw Failure("Mismatched Q3 profile.") }
             }
-            let profile = try ProfileFile(Imaging.readCameraFile(xmp, limit: 1 << 20))
-            guard profile.name == profileName else { throw Failure("Mismatched profile.") }
-            return (dcp, profile)
+            return (dcp, try adobe(from: resources))
         } catch {
             throw Failure("Cannot read matching \(name) and \(profileName) profiles from Lightroom Classic.")
         }
+    }
+
+    static func camera(_ name: String, from resources: URL) throws -> Data {
+        do {
+            return try Imaging.readCameraFile(resources.appending(path: "CameraProfiles/Adobe Standard/\(name).dcp"),
+                                              limit: 64 << 20)
+        } catch { throw Failure("Cannot read the \(name) camera profile from Lightroom Classic.") }
+    }
+
+    private func file(in resources: URL) -> URL {
+        resources.appending(path: "Settings/Adobe/Profiles/Adobe Raw/\(profileName).xmp")
+    }
+
+    func identity(in resources: URL, version: Data?) -> ProfileIdentity {
+        ProfileIdentity(name: profileName, contents: [version, try? Data(contentsOf: file(in: resources))])
+    }
+
+    func adobe(from resources: URL) throws -> ProfileFile {
+        let xmp = file(in: resources)
+        guard let profile = try? ProfileFile(Imaging.readCameraFile(xmp, limit: 1 << 20)), profile.name == profileName else {
+            throw Failure("Cannot read the \(profileName) profile from Lightroom Classic.")
+        }
+        return profile
     }
 }
 
@@ -193,11 +212,19 @@ extension Imaging {
                                      r6Lens: r6Lens, sonyShading: shading)
     }
 
-    // Nil means the renderer does not cover this photo yet. Once it accepts the
-    // file, any error fails the export instead of changing renderer.
-    func matchedFrame(_ photo: Photo, edge: Int, resources: URL) throws -> CGImage? {
+    // A photo with an Adobe profile exports through the engine that drew its
+    // preview. Pass resources to match Lightroom's default look on the rest.
+    // Nil means there is no match for the photo and it stays on Apple RAW. An
+    // Adobe profile that is not available, a changed original, cancellation or
+    // a failure in the engine is an error.
+    func matchedFrame(_ photo: Photo, edge: Int, resources: URL?, format: CIFormat = .RGBA8,
+                      outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage? {
         try Task.checkCancellation()
-        guard let camera = photo.profileCamera, let profile = photo.lightroomProfile,
+        if photo.edits.profile.usesEngine {
+            let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
+            return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
+        }
+        guard let resources, let camera = photo.profileCamera, let profile = photo.lightroomProfile,
               let stamp = try FileStamp(photo.url), stamp.size <= Self.originalLimit else { return nil }
         let image: CGImage
         do {
@@ -215,7 +242,8 @@ extension Imaging {
         }
         var geometry = Edits()
         geometry.apply(photo.edits, groups: [.crop])
-        return try render(CIImage(cgImage: image), edits: geometry, edge: edge)
+        return try develop(CIImage(cgImage: image), edits: geometry, edge: edge, nativeEdge: 0,
+                           format: format, outputSpace: outputSpace)
     }
 
     package static func renderProfileTIFF(_ raw: Data, camera: ProfileCamera, dcp: Data?, profile: ProfileFile?,

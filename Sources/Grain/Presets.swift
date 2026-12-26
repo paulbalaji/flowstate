@@ -373,8 +373,7 @@ package struct Preset: Identifiable, Sendable {
     private static func applyExtra(_ key: String, _ value: Double, to edits: inout Edits) -> Bool {
         var basic = edits.basic ?? BasicEdits()
         if key == grayscale {
-            if value == 1 { basic.profile = .mono }
-            else if basic.profile == .mono { basic.profile = .standard }
+            basic.profile = basic.profile.treatment(monochrome: value == 1)
             edits.basic = basic == BasicEdits() ? nil : basic
             return true
         }
@@ -433,7 +432,14 @@ package struct Preset: Identifiable, Sendable {
         if let value = controls["Contrast2012"] { edits.contrast = value }
         if let value = controls["Saturation"] { edits.saturation = value }
         if let value = controls["Vibrance"] { edits.vibrance = value }
-        if asShot {
+        if edits.profile.usesEngine {
+            // Lightroom always writes the pair. One alone needs the photo's own white.
+            if asShot { edits.white = nil }
+            else if let temperature = controls["Temperature"].map({ $0 + 6500 }) ?? edits.white?.temperature,
+                    let tint = controls["Tint"] ?? edits.white?.tint {
+                edits.white = WhiteBalance(temperature, tint)
+            }
+        } else if asShot {
             edits.warmth = 0
             edits.tint = nil
         } else {

@@ -77,6 +77,13 @@ extension Checks {
             _ = try await db.relinkInWorkspace(safe)
         }
         try files.removeItem(at: second.url)
+        let moves = try VerifiedMove.verify(safe.map { ($0.photo, $0.candidates[0]) }, requireDirect: true)
+        try Data([9]).write(to: moved, options: .atomic)
+        do {
+            _ = try db.commitRelinks(moves)
+            throw Failure("A file swapped after verification was linked")
+        } catch let error as Failure where error.localizedDescription.contains("changed during verification") {}
+        try Data([2]).write(to: moved)
         let cancelled = Task { @MainActor in
             withUnsafeCurrentTask { $0?.cancel() }
             _ = try await db.relinkInWorkspace(safe)

@@ -39,6 +39,8 @@ import SwiftUI
         print("PASS explicit RAW detail resets, Auto Sync, Undo and Redo")
         try checkMixers(root)
         print("PASS Colour Mixer and B&W Mix targets, profile changes and resets")
+        try checkAdobeProfiles(root)
+        print("PASS Adobe profiles through V, Copy, Paste, Sync, Undo and Redo")
         try checkSettings(root)
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
@@ -571,6 +573,77 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     step(gray, -1)
     guard try catalogue.load().map(\.edits) == [saved, second.edits] else {
         throw Failure("B&W Mix reset left a neutral record or changed another photo")
+    }
+}
+
+@MainActor private func checkAdobeProfiles(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Profiles"))
+    let ricoh = try workspacePhoto(root.appending(path: "a.dng"), bytes: Data([1]), camera: "RICOH GR III")
+    let second = try workspacePhoto(root.appending(path: "b.dng"), bytes: Data([2]), camera: "RICOH GR III")
+    let jpeg = try workspacePhoto(root.appending(path: "c.jpg"), bytes: Data([3]))
+    try catalogue.save([ricoh, second, jpeg])
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    lib.undo = undo
+    func profiles() -> [Profile] {
+        [ricoh, second, jpeg].compactMap { photo in lib.photos.first { $0.id == photo.id }?.edits.profile }
+    }
+    func grouped(_ action: () -> Void) {
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        action()
+        undo.endUndoGrouping()
+    }
+    guard !lib.profiles(for: jpeg).contains(where: \.usesEngine),
+          lib.profiles(for: ricoh).contains(.adobeColor) == (Library.lightroomResources != nil) else {
+        throw Failure("Adobe profiles offered to the wrong photo")
+    }
+    lib.select(ricoh)
+    lib.send(.develop)
+    guard lib.engineRequest == nil else { throw Failure("Standard asked for an Adobe profile") }
+    // Without Lightroom on this Mac no photo can change to an Adobe profile.
+    let available = Library.lightroomResources != nil
+    grouped { lib.change([ricoh.id]) { $0.edits.profile = .adobeColor } }
+    guard available else {
+        guard profiles() == [.standard, .standard, .standard], lib.status == "Adobe Color isn’t available for 1 photo" else {
+            throw Failure("Adobe Color without Lightroom")
+        }
+        print("SKIPPED Adobe profiles in the workspace. Lightroom Classic is not installed.")
+        return
+    }
+    guard lib.engineRequest != nil else { throw Failure("Adobe Color was not loaded") }
+    grouped { lib.monochrome() }
+    guard profiles() == [.adobeMonochrome, .standard, .standard] else { throw Failure("V changed the renderer") }
+    grouped { lib.monochrome() }
+    lib.beginSettings(.copySettings)
+    lib.confirmSettings([.profile])
+    lib.selected = [ricoh.id, second.id, jpeg.id]
+    lib.beginSettings(.syncSettings)
+    grouped { lib.confirmSettings([.profile]) }
+    let synced: [Profile] = [.adobeColor, .adobeColor, .standard]
+    guard profiles() == synced, try catalogue.load().filter({ $0.edits.profile == .adobeColor }).count == 2 else {
+        throw Failure("Sync Adobe Color")
+    }
+    undo.undo()
+    guard profiles() == [.adobeColor, .standard, .standard] else { throw Failure("Undo Adobe Color") }
+    undo.redo()
+    guard profiles() == synced else { throw Failure("Redo Adobe Color") }
+    undo.undo()
+    lib.select(second)
+    grouped { lib.paste() }
+    guard profiles() == synced else { throw Failure("Paste Adobe Color") }
+    // The photo that cannot use the profile keeps everything that goes with it.
+    grouped { lib.change([ricoh.id]) { $0.edits.white = WhiteBalance(4000, 12) } }
+    grouped { lib.change([jpeg.id]) { $0.edits.warmth = 700 } }
+    lib.select(ricoh)
+    lib.beginSettings(.copySettings)
+    lib.confirmSettings(Set(EditGroup.allCases))
+    lib.selected = [ricoh.id, second.id, jpeg.id]
+    grouped { lib.syncImmediately() }
+    func edits(_ photo: Photo) -> Edits? { lib.photos.first { $0.id == photo.id }?.edits }
+    guard profiles() == synced, edits(second)?.white == WhiteBalance(4000, 12), edits(jpeg)?.warmth == 700,
+          edits(jpeg)?.white == nil, lib.status == "Adobe Color isn’t available for 1 photo" else {
+        throw Failure("Sync over a photo without Adobe profiles")
     }
 }
 

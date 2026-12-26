@@ -141,13 +141,13 @@ fn dualTemperature(p: dcp.Profile, neutral: Vector, first: Matrix, second: Matri
     return error.UnstableWhitePoint;
 }
 
-const bradford_matrix = Matrix{
+pub const bradford_matrix = Matrix{
     0.8951,  0.2664,  -0.1614,
     -0.7502, 1.7135,  0.0367,
     0.0389,  -0.0685, 1.0296,
 };
 
-fn multiply(m: Matrix, v: Vector) Vector {
+pub fn multiply(m: Matrix, v: Vector) Vector {
     var result: Vector = undefined;
     for (&result, 0..) |*c, i| c.* = m[3 * i] * v[0] + m[3 * i + 1] * v[1] + m[3 * i + 2] * v[2];
     return result;
@@ -262,6 +262,12 @@ fn boundedResponse(response: Vector, capture: Vector) !Vector {
         v.* = floor + offset * offset / (2 * width);
     }
     return result;
+}
+
+/// The Bradford response to a slider white, for pictures without a camera profile.
+/// They start at 6500 K, so that white sets the gain limits.
+pub fn sliderCones(kelvin: f64, tint: f64) !Vector {
+    return boundedResponse(multiply(bradford_matrix, try sliderXYZ(kelvin, tint)), multiply(bradford_matrix, try sliderXYZ(6500, 0)));
 }
 
 pub fn custom(p: dcp.Profile, selected: [2]f64, analog: Vector, capture: Vector) !Vector {
@@ -694,6 +700,28 @@ test "iPhone rejects singular calibration before normalisation rounds the rows" 
     try std.testing.expectError(error.InvalidMatrix, calibration(.{ 1, 0, 0, 0, 1, 0.2, 0.5, 0.5, 0.1 }));
 }
 
+fn patchDistance(a: Vector, b: Vector) f64 {
+    var squared: f64 = 0;
+    for (a, b) |x, y| squared += (x - y) * (x - y);
+    return @sqrt(squared);
+}
+
+test "the first white balance step from a warm capture keeps grey continuous" {
+    // Public tungsten capture, expressed in the test camera's calibration.
+    const k = 2318.165;
+    const capture = try matrix.cameraWhite(multiply(try calibrationAt(dual_fixture, k), try whiteXYZ(k, 0.011)));
+    const kelvin, const tint = try asShot(dual_fixture, capture);
+    const grey = multiply(try cameraToProPhoto(dual_fixture, capture), capture);
+    for ([_][2]f64{ .{ -25, 0 }, .{ 25, 0 }, .{ 0, -1 }, .{ 0, 1 } }) |step| {
+        const dk, const dt = step;
+        const first = try customToProPhoto(dual_fixture, capture, .{ kelvin + dk, tint + dt });
+        const second = try customToProPhoto(dual_fixture, capture, .{ kelvin + 2 * dk, tint + 2 * dt });
+        const next = multiply(first, capture);
+        const change = patchDistance(grey, next);
+        try std.testing.expect(change > 0 and change <= 2 * patchDistance(next, multiply(second, capture)));
+    }
+}
+
 test "adjacent RAW white balance steps keep grey continuous across the Bradford limit" {
     const identity = Matrix{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
     var p = dual_fixture;
@@ -736,9 +764,7 @@ test "adjacent RAW white balance steps keep grey continuous across the Bradford 
             const m = try customToProPhoto(p, @splat(1), .{ k, tint });
             const patch = multiply(m, @splat(998.0 / 65535.0));
             if (step > 0) {
-                var squared: f64 = 0;
-                for (patch, previous) |a, b| squared += (a - b) * (a - b);
-                const distance = @sqrt(squared);
+                const distance = patchDistance(patch, previous);
                 if (step >= 3) try std.testing.expect(last <= 2 * @max(before, distance));
                 before = last;
                 last = distance;

@@ -39,13 +39,13 @@ struct FileStamp: Hashable, Codable {
     }
 }
 
-struct VerifiedMove: Sendable {
+package struct VerifiedMove: Sendable {
     let photo: Photo
     let destination: URL
     private let before: FileStamp?
     private let after: FileStamp
 
-    static func verify(_ requests: [(Photo, URL)], requireDirect: Bool = false) throws -> [VerifiedMove] {
+    package static func verify(_ requests: [(Photo, URL)], requireDirect: Bool = false) throws -> [VerifiedMove] {
         guard !requests.isEmpty else { throw Failure("Select an original to reconnect.") }
         var sources = Set<URL>(), destinations = Set<FileStamp.Identity>()
         var moves = [VerifiedMove]()

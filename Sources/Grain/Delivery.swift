@@ -44,7 +44,8 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
-    // JPEGs the Lightroom renderer does not cover yet. Failures are never counted here.
+    // JPEGs that asked for a Lightroom match in a file that is not supported yet.
+    // Failures are never counted here.
     package fileprivate(set) var unmatched = 0
 }
 
@@ -67,7 +68,7 @@ extension Photo {
             case .grain: finish.grain > 0
             case .crop: hasDeliveryCrop
             case .lensProfile: correctable
-            case .grayMixer: edits.basic?.profile == .mono
+            case .grayMixer: edits.profile.isMonochrome
             default: true
             }
         }

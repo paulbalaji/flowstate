@@ -1,0 +1,157 @@
+import GrainZig
+
+// The one place that turns saved Develop settings into the engine's. Exposure,
+// Temp and Tint act before these, on the RAW or on the light of a finished picture.
+extension Edits {
+    // Saved settings that the engine cannot draw yet. The checks fail when a row
+    // is missing, or when one stays after its stage has arrived.
+    package static let undrawn: [(setting: String, isSet: @Sendable (Edits) -> Bool)] = [
+        ("Lens corrections off", { !$0.lens })
+    ]
+
+    // The curve points live only for the call. Edge 0 keeps the original size.
+    func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false,
+                               _ body: (UnsafePointer<sg_develop_settings>) throws -> T) rethrows -> T {
+        var settings = sg_develop_settings()
+        sg_develop_defaults(&settings)
+        settings.edge = edge
+        frame(&settings)
+        guard !geometryOnly else { return try body(&settings) }
+        tone(&settings)
+        colour(&settings)
+        finish(&settings)
+        let lines = curves.map { [$0.composite, $0.red, $0.green, $0.blue] } ?? []
+        let knots = lines.map { $0 == PointCurve() ? [] : $0.knots }
+        return try knots.flatMap(\.self).withUnsafeBufferPointer { points in
+            var start = 0
+            let curves = knots.map { line in
+                defer { start += line.count }
+                return sg_develop_curve(points: line.isEmpty ? nil : points.baseAddress.map { $0 + start }, count: line.count)
+            }
+            Self.fill(&settings.curves, curves)
+            return try body(&settings)
+        }
+    }
+
+    private func frame(_ settings: inout sg_develop_settings) {
+        settings.turns = UInt32((turns % 4 + 4) % 4)
+        if let framing {
+            Self.fill(&settings.crop, framing.rect)
+            settings.straighten = framing.angle
+            settings.sensor_orientation = UInt32(framing.sensorOrientation ?? 0)
+        } else if let ratio = crop.ratio {
+            settings.crop_ratio = ratio
+            settings.centre_x = centerX
+            settings.centre_y = centerY
+        }
+        guard let finishing else { return }
+        settings.distortion = Float(finishing.distortion)
+        settings.lens_amount = Float(finishing.lensAmount)
+        settings.lens_midpoint = Float(finishing.lensMidpoint)
+        settings.vertical = Float(finishing.vertical)
+        settings.horizontal = Float(finishing.horizontal)
+        settings.rotation = Float(finishing.rotation)
+        settings.aspect = Float(finishing.aspect)
+        settings.scale = Float(finishing.scale)
+        settings.offset_x = Float(finishing.offsetX)
+        settings.offset_y = Float(finishing.offsetY)
+    }
+
+    private func tone(_ settings: inout sg_develop_settings) {
+        settings.contrast = Self.percent((contrast - 1) * 200)
+        if let basic {
+            settings.whites = Float(basic.whites)
+            settings.blacks = Float(basic.blacks)
+            settings.highlights = Float(basic.highlights)
+            settings.shadows = Float(basic.shadows)
+            settings.texture = Float(basic.texture)
+            settings.clarity = Float(basic.clarity)
+            settings.dehaze = Float(basic.dehaze)
+        }
+        guard let curves else { return }
+        Self.fill(&settings.regions, [curves.shadows, curves.darks, curves.lights, curves.highlights].map(Float.init))
+        Self.fill(&settings.splits, curves.splits[1...3].map(Float.init))
+    }
+
+    // Monochrome keeps the colour settings for the return to colour.
+    private func colour(_ settings: inout sg_develop_settings) {
+        if !profile.isMonochrome {
+            settings.vibrance = Float((vibrance ?? 0) * 100)
+            settings.saturation = Self.percent((saturation - 1) * 100)
+        } else {
+            // An Adobe profile has already removed the colour.
+            settings.black_and_white = !profile.usesEngine
+        }
+        guard let colour else { return }
+        func controls(_ names: [String], _ values: [String: ColourControl]) -> [sg_control] {
+            names.map { name in
+                let value = values[name] ?? ColourControl()
+                return sg_control(hue: value.hue, saturation: value.saturation, luminance: value.luminance)
+            }
+        }
+        if profile.isMonochrome {
+            Self.fill(&settings.grey_mix, ColourEdits.names.map { Float(colour.grayMixer?[$0] ?? 0) })
+        } else {
+            Self.fill(&settings.mixer, controls(ColourEdits.names, colour.mixer))
+        }
+        Self.fill(&settings.grading, controls(ColourEdits.zones, colour.grading))
+        settings.blending = Float(colour.blending)
+        settings.balance = Float(colour.balance)
+        let primaries = controls(ColourEdits.primaryNames, colour.primaries)
+        settings.calibration.shadow_tint = Float(colour.shadowTint)
+        Self.fill(&settings.calibration.hue, primaries.map { Float($0.hue) })
+        Self.fill(&settings.calibration.saturation, primaries.map { Float($0.saturation) })
+    }
+
+    private func finish(_ settings: inout sg_develop_settings) {
+        guard let finishing else { return }
+        settings.luminance = Float(finishing.luminance)
+        settings.luma_detail = Float(finishing.lumaDetail)
+        settings.luma_contrast = Float(finishing.lumaContrast)
+        settings.chroma = Float(finishing.chroma)
+        settings.chroma_detail = Float(finishing.chromaDetail)
+        settings.smoothness = Float(finishing.smoothness)
+        settings.sharpen = Float(finishing.sharpen)
+        settings.radius = Float(finishing.radius)
+        settings.detail = Float(finishing.detail)
+        settings.masking = Float(finishing.masking)
+        settings.vignette = Float(finishing.amount)
+        settings.midpoint = Float(finishing.midpoint)
+        settings.roundness = Float(finishing.roundness)
+        settings.feather = Float(finishing.feather)
+        settings.vignette_highlights = Float(finishing.highlights)
+        settings.grain = Float(finishing.grain)
+        settings.size = Float(finishing.size)
+        settings.roughness = Float(finishing.roughness)
+    }
+
+    private static func percent(_ value: Double) -> Float { Float(max(-100, min(value, 100))) }
+
+    // Light and profile for a picture that arrives finished. Its own white is
+    // 6500 K and 0. The profile is a step before the sliders, never a part of them.
+    func withPictureSettings<T>(_ develop: UnsafePointer<sg_develop_settings>,
+                                _ body: (inout sg_rgb_settings) throws -> T) rethrows -> T {
+        var settings = sg_rgb_settings()
+        settings.exposure_ev = exposure
+        settings.temperature = profile.usesEngine ? 6500 : max(2000, min(6500 + warmth, 50_000))
+        settings.tint = profile.usesEngine ? 0 : max(-150, min(tint ?? 0, 150))
+        settings.develop = develop
+        guard profile == .vivid || profile == .soft else { return try body(&settings) }
+        var look = sg_develop_settings()
+        sg_develop_defaults(&look)
+        look.contrast = profile == .vivid ? 16 : -18
+        look.saturation = profile == .vivid ? 16 : 0
+        return try withUnsafePointer(to: look) {
+            settings.profile = $0
+            return try body(&settings)
+        }
+    }
+
+    // C arrays arrive in Swift as tuples.
+    private static func fill<Field, Value>(_ field: inout Field, _ values: [Value]) {
+        withUnsafeMutableBytes(of: &field) { bytes in
+            let slots = bytes.bindMemory(to: Value.self)
+            for (index, value) in values.enumerated() where index < slots.count { slots[index] = value }
+        }
+    }
+}

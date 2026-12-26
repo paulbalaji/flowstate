@@ -66,8 +66,8 @@ const char *sg_raw_camera(const sg_raw_frame *frame);
 void sg_raw_release(sg_raw_frame *frame);
 
 // Zero-initialise for As Shot at 0 EV. For a custom white supply both
-// temperature in K (2000..50000) and tint (-150..150). Extreme whites
-// use gain limits derived from the capture white.
+// temperature in K (2000..50000) and tint (-150..150). The As Shot
+// white sets the channel gain limits for extreme selections.
 typedef struct {
     double exposure_ev;  // -5..5
     double temperature;
@@ -75,6 +75,9 @@ typedef struct {
     bool monochrome;
     bool custom_white;
     const sg_develop_settings *develop; // NULL for no further edits
+    // Asked between Develop stages on the calling thread. NULL never cancels.
+    // True makes the render return 9. Discard its output.
+    bool (*cancelled)(void);
 } sg_raw_settings;
 
 // Use one preview per picture and one render at a time. For RAW, lend
@@ -152,6 +155,31 @@ int32_t sg_raw_render(const sg_raw_frame *frame, const uint8_t *profile,
                     size_t rgba_len, size_t row_bytes,
                     const uint8_t *table, size_t table_len, const uint8_t *points,
                     size_t points_len, const sg_raw_settings *settings);
+
+typedef struct {
+    double exposure_ev;  // -5..5
+    double temperature;  // 2000..50000 K. 6500 leaves the picture as it is
+    double tint;         // -150..150. 0 leaves the picture as it is
+    const sg_develop_settings *profile; // Colour and tone before develop. NULL for none
+    const sg_develop_settings *develop; // NULL for no further edits
+    bool (*cancelled)(void); // As in sg_raw_settings
+} sg_rgb_settings;
+
+// Same Develop stages for a finished RGB picture. Source and output are
+// tightly packed ProPhoto RGBA16 with premultiplied alpha and must not
+// overlap. Geometry moves the alpha too, no other edit changes it. Query
+// sg_develop_size for the output dimensions.
+// 0 = success, 1 = null, 2 = invalid layout, 5 = memory, 7 = processing,
+// 8 = invalid settings, 9 = cancelled. Discard output on failure.
+int32_t sg_rgb_look(const uint16_t *source, size_t width, size_t height,
+                    size_t full_long_edge, const sg_rgb_settings *settings,
+                    uint16_t *rgba, size_t out_width, size_t out_height);
+
+// Develop's support checks. sg_raw_offered is a hint from catalogue fields.
+// sg_raw_profile_name reads the original and names the static Adobe Standard
+// camera profile to load, or returns NULL when the file is unsupported.
+bool sg_raw_offered(const char *model, int64_t iso);
+const char *sg_raw_profile_name(const uint8_t *bytes, size_t len);
 
 // Original CR3 with a measured RF lens table. Does not decode the mosaic.
 bool sg_r6_lens_supported(const uint8_t *bytes, size_t len);

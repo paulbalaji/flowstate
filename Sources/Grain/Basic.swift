@@ -29,7 +29,7 @@ package enum BasicGroup: Sendable {
 
 extension Edits {
     package mutating func reset(_ group: BasicGroup) {
-        let fields = sg_basic_reset_fields(group == .presence, basic?.profile == .mono)
+        let fields = sg_basic_reset_fields(group == .presence, profile.isMonochrome)
         let defaults = Edits(), neutral = BasicEdits()
         // Imported presets can explicitly store neutral values. Leave those
         // records intact when there is nothing to reset.
@@ -51,6 +51,23 @@ extension Edits {
 
 package enum Profile: String, CaseIterable, Codable, Sendable {
     case standard = "Standard", vivid = "Vivid", soft = "Soft", mono = "Monochrome"
+    // These render in the Zig engine instead of Apple RAW.
+    case adobeColor = "Adobe Color", adobeMonochrome = "Adobe Monochrome"
+
+    // Raw values are saved in catalogues and select the renderer, so never
+    // reuse one. "Monochrome" always means the Apple RAW treatment above.
+    // Rename or add display names here only.
+    package var title: String { rawValue }
+
+    package var usesEngine: Bool { self == .adobeColor || self == .adobeMonochrome }
+    package var isMonochrome: Bool { self == .mono || self == .adobeMonochrome }
+
+    // Switch between colour and black and white without changing the renderer.
+    package func treatment(monochrome: Bool) -> Profile {
+        guard monochrome != isMonochrome else { return self }
+        if usesEngine { return monochrome ? .adobeMonochrome : .adobeColor }
+        return monochrome ? .mono : .standard
+    }
 }
 
 package struct BasicEdits: Hashable, Codable, Sendable {
@@ -119,9 +136,13 @@ package struct BasicEdits: Hashable, Codable, Sendable {
 
 extension Imaging {
     // Meter before tone and colour edits, in the displayed crop and orientation.
-    package func meter(_ photo: Photo, point: CGPoint? = nil) throws -> (exposure: Double, warmth: Double, tint: Double) {
+    // White is the absolute value that makes the area neutral, for a photo drawn
+    // with an Adobe profile. Warmth and tint are for every other photo.
+    package func meter(_ photo: Photo, point: CGPoint? = nil, whiteBalance: Bool = true) throws
+        -> (exposure: Double, warmth: Double, tint: Double, white: WhiteBalance?) {
         var sample = photo
         sample.edits = Edits()
+        sample.edits.profile = photo.edits.profile.usesEngine ? .adobeColor : .standard
         sample.edits.lens = photo.edits.lens
         sample.edits.turns = photo.edits.turns
         sample.edits.crop = photo.edits.crop
@@ -132,27 +153,42 @@ extension Imaging {
             geometry.lensAmount = 0
             sample.edits.finishing = geometry
         }
-        let frame = try preview(sample, edge: 512, geometryOnly: true)
-        let image = CIImage(cgImage: frame)
-        var region = image.extent
-        if let point {
-            region = region.intersection(CGRect(x: point.x * region.width - 3, y: (1 - point.y) * region.height - 3,
-                                                width: 7, height: 7))
-        }
-        let average = image.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: region)])
-        var rgba = [Float](repeating: 0, count: 4)
-        rgba.withUnsafeMutableBytes { storage in
-            if let address = storage.baseAddress {
-                context.render(average, toBitmap: address, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
-                               format: .RGBAf, colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB))
+        func measure() throws -> (light: Double, blue: Double, green: Double) {
+            let image = CIImage(cgImage: try preview(sample, edge: 512, geometryOnly: true))
+            var region = image.extent
+            if let point {
+                region = region.intersection(CGRect(x: point.x * region.width - 3, y: (1 - point.y) * region.height - 3,
+                                                    width: 7, height: 7))
             }
+            let average = image.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: region)])
+            var rgba = [Float](repeating: 0, count: 4)
+            rgba.withUnsafeMutableBytes { storage in
+                if let address = storage.baseAddress {
+                    context.render(average, toBitmap: address, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                   format: .RGBAf, colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB))
+                }
+            }
+            let r = Double(rgba[0]), g = Double(rgba[1]), b = Double(rgba[2])
+            let light = r * 0.2126 + g * 0.7152 + b * 0.0722
+            guard light > 0.001 else { throw Failure("Choose a lighter neutral area.") }
+            return (light, log((b + 0.01) / (r + 0.01)), (g - (r+b)/2) / light)
         }
-        let r = Double(rgba[0]), g = Double(rgba[1]), b = Double(rgba[2])
-        let light = r * 0.2126 + g * 0.7152 + b * 0.0722
-        guard light > 0.001 else { throw Failure("Choose a lighter neutral area.") }
-        let ev = min(3, max(-3, log2(0.18 / light)))
-        let warmth = min(3500, max(-4500, 1900 * log((b + 0.01) / (r + 0.01))))
-        let tint = min(150, max(-150, 75 * (g - (r+b)/2) / light))
-        return (ev, warmth.rounded(), tint.rounded())
+        var cast = try measure()
+        let ev = min(3, max(-3, log2(0.18 / cast.light)))
+        guard whiteBalance, photo.edits.profile.usesEngine else {
+            return (ev, min(3500, max(-4500, 1900 * cast.blue)).rounded(), min(150, max(-150, 75 * cast.green)).rounded(), nil)
+        }
+        guard var white = engine.frame(photo.digest)?.asShotWhite else {
+            throw Failure("Wait until \(photo.edits.profile.title) has loaded, then try again.")
+        }
+        // The profile changes colours after white balance, so look at the result
+        // of each step. Equal steps in 1 / Kelvin look equal.
+        for _ in 0..<10 where abs(cast.blue) > 0.01 || abs(cast.green) > 0.005 {
+            white.temperature = min(10_000, max(2000, 1e6 / max(1, 1e6 / white.temperature - 45 * cast.blue)))
+            white.tint = min(150, max(-150, white.tint + 75 * cast.green))
+            sample.edits.white = white
+            cast = try measure()
+        }
+        return (ev, 0, 0, WhiteBalance(white.temperature.rounded(), white.tint.rounded()))
     }
 }

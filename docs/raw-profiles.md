@@ -1,11 +1,11 @@
 # RAW profiles and lens corrections
 
-Silvergrain uses Core Image for Develop and a [shared RAW path](reference-rendering.md#current-raw-comparison-path) for matched JPEGs and unedited profile TIFFs. The offline replay commands in the experiments below are historical. A preset can describe several distinct operations. Treating them as one switch loses information.
+Silvergrain uses Core Image for RAW development unless a photo has an [Adobe profile](../README.md#use-an-adobe-profile-in-develop). Matched JPEGs, unedited profile TIFFs and Adobe profiles in Develop use a [shared RAW path](reference-rendering.md#current-raw-comparison-path). The offline replay commands in the experiments below are historical. A preset can describe several distinct operations. Treating them as one switch loses information.
 
 | Stage | What Silvergrain does |
 | --- | --- |
-| Camera colour | Develop uses the system decoder. Profile exports apply the camera profile matrices and hue tables to camera RGB. |
-| White balance | As Shot resets relative temperature and tint to the decoder default. A preset that omits white balance preserves existing adjustments. Custom temperature and tint are still approximations. |
+| Camera colour | Develop uses the system decoder, or the camera profile from Lightroom Classic with Adobe Color or Adobe Monochrome. Profile exports apply the camera profile matrices and hue tables to camera RGB. |
+| White balance | As Shot resets relative temperature and tint to the decoder default. A preset that omits white balance preserves existing adjustments. Custom temperature and tint are still approximations. With an Adobe profile, Temp and Tint are absolute values applied to the RAW. |
 | Profile | The importer reports unsupported `CameraProfile` and `Look` fields. Adobe Color and Adobe Monochrome can share a camera profile. Desaturating a photo alone does not reproduce the monochrome profile. |
 | Required lens geometry | Inspect full-resolution metadata for a mandatory, non-identity DNG WarpRectilinear operation or required Nikon ZR distortion correction. When an imported preset disables the optional profile, keep correction enabled where supported and report the conflict. The manual switch remains available. |
 | Optional lens profile | Where available, map LensProfileEnable to the lens correction switch. A named LCP, its strength controls and independent automatic lateral CA are still unsupported. |
@@ -221,7 +221,7 @@ By default all three commands use as-shot white balance, zero user exposure,
 bicubic lens correction, automatic black estimation, green recovery
 and the fitted SDR response. No Lightroom export is needed to render.
 An unsupported profile or occupied destination fails the command.
-Develop and regular comparison batches still use Apple RAW.
+Regular comparison batches still use Apple RAW.
 
 With Adobe Standard v2 at ISO 100 to 500, the neutral and Adobe Color
 commands use the same green interpolation. The renderer shares direction

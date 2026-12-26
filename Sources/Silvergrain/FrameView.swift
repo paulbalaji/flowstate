@@ -2,6 +2,36 @@ import SwiftUI
 import Grain
 import GrainZig
 
+// Says when the stage does not show the photo's Adobe profile yet, or cannot.
+struct EngineNote: View {
+    let lib: Library
+
+    var body: some View {
+        if !lib.before, let photo = lib.active, let current = lib.engineState, current.request == lib.engineRequest {
+            let name = photo.edits.profile.title
+            Group {
+                switch current.state {
+                case nil:
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text(name)
+                    }.help("Loading \(name). Colours will change when it is ready.")
+                case .offline:
+                    let saved = lib.viewer.showsProfile(photo)
+                    Label(saved ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
+                        .help("Reconnect the original to edit with \(name).")
+                case .failed(let reason):
+                    Label(reason, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
+                case .ready: EmptyView()
+                }
+            }
+            .font(.system(size: 11)).foregroundStyle(Color(white: 0.86))
+            .padding(.horizontal, 7).padding(.vertical, 4)
+            .background(.black.opacity(0.65)).padding(8)
+        }
+    }
+}
+
 struct FrameView: View {
     let engine: Imaging
     let photo: Photo
@@ -11,7 +41,7 @@ struct FrameView: View {
     var clipping = false
     var cropEditor: Library?
     var sampling: ((CGPoint) -> Void)?
-    @ViewState private var rendered: (request: Request, image: CGImage, outdated: Bool, revision: Int)?
+    @ViewState private var rendered: (request: Request, image: CGImage, outdated: Bool, revision: Int, profiled: Bool)?
     @ViewState private var failure: (request: Request, revision: Int, reason: String)?
     @ViewState private var loading: Request?
 
@@ -38,9 +68,12 @@ struct FrameView: View {
     }
 
     private func work(_ request: Request, ready: Bool) -> Work {
-        guard !ready, photo.isRaw, edge == 2048, request.edits.exposure != 0 else { return .frame(request) }
+        // Temp and Tint also act on the RAW with an Adobe profile.
+        let adobe = request.edits.profile.usesEngine
+        guard !ready, photo.isRaw, edge == 2048, adobe || request.edits.exposure != 0 else { return .frame(request) }
         var base = request
         base.edits.exposure = 0
+        if adobe { base.edits.white = nil }
         return .exposure(base, completed: rendered?.request, failed: failure?.request)
     }
 
@@ -54,10 +87,14 @@ struct FrameView: View {
         // Keep the last complete edit until its replacement arrives. Across
         // selections, use only the new photograph's matching filmstrip pixels.
         let retained = rendered?.request.sameSource(as: request) == true ? rendered?.image : nil
-        let image = ready ?? retained ?? (edge == 640 ? nil : engine.cachedPreview(photo, edge: 640, original: before))
+        let current = ready ?? retained ?? (edge == 640 ? nil : engine.cachedPreview(photo, edge: 640, original: before))
         let failed = failure?.request == request ? failure : nil
         let retry = photo.retryFailedThumbnail(edge: edge, failedAt: failed?.revision, revision: originalRevision)
-        let error = retry ? nil : failed?.reason
+        // A photo whose Adobe profile failed has no picture. Never go back to the
+        // temporary one, whichever edit or retry comes next.
+        let broken = before ? nil : engine.engineFailure(photo)
+        let error = broken ?? (retry ? nil : failed?.reason)
+        let image = error != nil && request.edits.profile.usesEngine ? nil : current
         let task = retry || outdated ? Work.retry(request, originalRevision) : work(request, ready: ready != nil)
 
         // Attach the render task to a stable parent, not the changing children.
@@ -85,15 +122,21 @@ struct FrameView: View {
                             }
                         }
                     }
-            } else if error == nil {
+            } else if error == nil || request.edits.profile.usesEngine {
                 Color.clear
-                    .overlay { if loading == request { ProgressView().controlSize(.small) } }
+                    .overlay { if error == nil, loading == request { ProgressView().controlSize(.small) } }
                     .task(id: request) {
                         do {
                             try await Task.sleep(for: .milliseconds(180))
                             loading = request
                         } catch { /* The frame arrived or the request changed. */ }
                     }
+            }
+            if edge == 640, error == nil, rendered?.request == request, rendered?.profiled == false {
+                Image(systemName: "camera.filters").font(.system(size: 9)).foregroundStyle(.orange)
+                    .padding(3).background(.black.opacity(0.65))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .help("Open this photo in Develop to see \(photo.edits.profile.title).")
             }
             if error == nil, rendered?.request.sameSource(as: request) == true, rendered?.outdated == true {
                 Label("Preview out of date", systemImage: "clock.arrow.circlepath")
@@ -115,14 +158,14 @@ struct FrameView: View {
                 if let ready { result = (ready, false) }
                 else {
                     // Keep Navigator from starting a second RAW decode during a drag.
-                    if edge == 512, photo.isRaw, request.edits.exposure != 0, retained != nil {
+                    if edge == 512, photo.isRaw, request.edits.exposure != 0 || request.edits.profile.usesEngine, retained != nil {
                         try await Task.sleep(for: .milliseconds(100))
                     }
                     result = try await engine.load(photo, edge: edge, original: before)
                 }
                 try Task.checkCancellation()
                 failure = nil
-                rendered = (request, result.image, result.outdated, originalRevision)
+                rendered = (request, result.image, result.outdated, originalRevision, before || engine.showsProfile(photo))
             } catch {
                 if !Task.isCancelled { failure = (request, originalRevision, error.localizedDescription) }
             }

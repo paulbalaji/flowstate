@@ -39,8 +39,9 @@ struct FilmstripCell: View {
 
     private var developed: Bool {
         let edit = photo.edits
-        if edit.exposure != 0 || edit.contrast != 1 || edit.saturation != 1 || edit.warmth != 0 ||
-            (edit.tint ?? 0) != 0 || (edit.vibrance ?? 0) != 0 || (!edit.lens && photo.correctable) { return true }
+        if edit.exposure != 0 || edit.contrast != 1 || edit.saturation != 1 ||
+            (edit.vibrance ?? 0) != 0 || (!edit.lens && photo.correctable) { return true }
+        if edit.profile.usesEngine ? edit.white != nil : edit.warmth != 0 || (edit.tint ?? 0) != 0 { return true }
         if let basic = edit.basic, basic != BasicEdits() { return true }
         if let curves = edit.curves, curves != CurveEdits() { return true }
         if let finish = edit.finishing, finish != FinishingEdits() { return true }

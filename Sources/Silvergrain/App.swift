@@ -42,6 +42,12 @@ struct Silvergrain: App {
             .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
             .preferredColorScheme(.dark).tint(.gray)
             .onAppear {
+                // Test runs stay behind whatever is being used on this Mac.
+                if ProcessInfo.processInfo.environment["SILVERGRAIN_BACKGROUND"] != nil {
+                    NSApp.setActivationPolicy(.accessory)
+                    DispatchQueue.main.async { NSApp.windows.forEach { $0.orderBack(nil) } }
+                    return
+                }
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate(ignoringOtherApps: true)
             }
@@ -145,6 +151,7 @@ struct Workspace: View {
         .background(.black)
         .background(WorkspaceKeys(presenting: lib.presenting, handle: handle))
         .onAppear { lib.undo = undo }
+        .task(id: lib.engineRequest) { await lib.prepareEngine() }
         .onDisappear { secondary.panel?.close() }
         .onChange(of: undo) { lib.undo = undo }
         .studioOverlay(presented: lib.sheet != nil, cancel: lib.cancelPresentation) {
@@ -444,6 +451,7 @@ struct Workspace: View {
                         .onTapGesture(count: 2) { lib.send(.zoom) }
                     }
                     .frame(width: area.size.width, height: area.size.height)
+                    .overlay(alignment: .bottom) { EngineNote(lib: lib) }
                     .overlay(alignment: .topLeading) {
                         if state.info != 0 && !lib.compare {
                             VStack(alignment: .leading) {

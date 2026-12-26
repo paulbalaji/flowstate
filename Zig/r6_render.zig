@@ -33,7 +33,7 @@ pub fn inspect(data: []const u8) !Source {
     return .{ .cal = file.cal, .geometry = file.geometry, .planes = file.planes };
 }
 
-export fn sg_r6_dimensions(bytes: [*]const u8, len: usize, width: *usize, height: *usize) bool {
+pub export fn sg_r6_dimensions(bytes: [*]const u8, len: usize, width: *usize, height: *usize) bool {
     const file = inspect(bytes[0..len]) catch return false;
     width.*, height.* = file.dimensions();
     return true;

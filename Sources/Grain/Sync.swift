@@ -102,8 +102,11 @@ extension Edits {
             switch group {
             case .profile: sliders.profile = sourceBasic.profile
             case .whiteBalance:
-                warmth = source.warmth
-                tint = source.tint
+                // Copy only what the source shows. Its other pair is not in use.
+                if source.profile.usesEngine { white = source.white } else {
+                    warmth = source.warmth
+                    tint = source.tint
+                }
             case .exposure: exposure = source.exposure
             case .contrast: contrast = source.contrast
             case .highlights: sliders.highlights = sourceBasic.highlights
@@ -201,6 +204,7 @@ extension Edits {
     package mutating func sync(from previous: Edits, to current: Edits) {
         copyChanges(&self, previous, current, [\.exposure, \.contrast, \.saturation, \.warmth])
         copyChanges(&self, previous, current, [\.tint, \.vibrance])
+        copyChanges(&self, previous, current, [\.white])
         if previous.framing != current.framing || previous.crop != current.crop {
             framing = current.framing
             crop = current.crop

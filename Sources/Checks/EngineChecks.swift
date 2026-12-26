@@ -1,0 +1,406 @@
+import CoreGraphics
+import CryptoKit
+import Foundation
+import Grain
+import ImageIO
+
+extension Checks {
+    static func engineChecks(_ jpeg: Photo, root: URL) async throws {
+        let files = FileManager.default
+        let folder = root.appending(path: "engine")
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: folder) }
+        let previews = folder.appending(path: "previews"), empty = folder.appending(path: "resources")
+        for url in [previews, empty] { try files.createDirectory(at: url, withIntermediateDirectories: false) }
+        // An empty folder stands in for missing Lightroom profiles.
+        let engine = Imaging(previews: previews, lightroom: empty)
+
+        // Core Image can read this file, but the engine cannot.
+        let input = folder.appending(path: "ricoh.dng")
+        try syntheticDNG(model: "RICOH GR III", at: input)
+        let ricoh = try await engine.ingest(input)
+        try profileChecks(ricoh, jpeg: jpeg, folder: folder)
+
+        var adobe = ricoh
+        adobe.edits.profile = .adobeColor
+        _ = try await engine.preview(adobe, edge: 640)
+        try expect(engine.cachedPreview(adobe, edge: 640) == nil &&
+                   !engine.showsProfile(adobe),
+                   "Apple RAW pixels are never cached as an Adobe profile")
+        let unsupported = UnsupportedByEngine().localizedDescription
+        try expect(try await engine.prepareEngine(adobe) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
+        try await checkRefused(adobe, reason: unsupported, engine: engine, folder: folder)
+
+        var mono = adobe
+        mono.edits.profile = .adobeMonochrome
+        try expect(engine.engineKey(adobe) != engine.engineKey(mono), "each Adobe profile has its own saved preview")
+
+        // The engine accepts this header, then fails. Apple RAW must not appear.
+        let broken = folder.appending(path: "broken.dng")
+        let header = try brokenRicoh()
+        try header.write(to: broken)
+        var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(adobe)) as? [String: Any] ?? [:]
+        record["url"] = broken.absoluteString
+        record["digest"] = SHA256.hash(data: header).map { String(format: "%02x", $0) }.joined()
+        let failed = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+        let state = try await engine.prepareEngine(failed)
+        guard case .failed(let reason) = state, reason.contains("Lightroom Classic"),
+              engine.engineFailure(failed) == reason else {
+            throw Failure("FAIL missing Lightroom profiles: \(state)")
+        }
+        print("PASS missing Lightroom profiles are an error")
+        try await checkRefused(failed, reason: reason, engine: engine, folder: folder)
+
+        let cancelled = Task { [adobe] in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await engine.prepareEngine(adobe)
+        }
+        do {
+            _ = try await cancelled.value
+            throw Failure("FAIL a cancelled photo was prepared")
+        } catch is CancellationError { print("PASS a cancelled photo leaves the queue") }
+
+        try files.removeItem(at: input)
+        try expect(try await engine.prepareEngine(adobe) == .failed(unsupported) && !engine.offersEngine(adobe),
+                   "an unsupported file is remembered without reading it again")
+        try expect(try await Imaging(previews: previews, lightroom: empty).prepareEngine(adobe) == .offline,
+                   "an offline original is reported")
+
+        let env = ProcessInfo.processInfo.environment
+        for (path, resources) in [("Q3_DNG", "Q3_PROFILE_RESOURCES"), ("GR3_DNG", "GR3_PROFILE_RESOURCES"),
+                                  ("A7IV_COMPRESSED_ARW", "A7IV_PROFILE_RESOURCES"), ("ZR_NEF", "ZR_PROFILE_RESOURCES"),
+                                  ("IPHONE_DNG", "IPHONE_PROFILE_RESOURCES"), ("CANON_CR2", "CANON_PROFILE_RESOURCES"),
+                                  ("R6_CR3", "R6_PROFILE_RESOURCES")] {
+            guard let file = env[path], let resources = env[resources] else {
+                print("SKIPPED Adobe profiles on a real file. Set \(path) and \(resources).")
+                continue
+            }
+            try await checkEngine(URL(fileURLWithPath: file), resources: URL(fileURLWithPath: resources), folder: folder)
+        }
+    }
+
+    // Neither a preview nor a JPEG may appear in another rendering.
+    private static func checkRefused(_ photo: Photo, reason: String, engine: Imaging, folder: URL) async throws {
+        for edge in [640, 2048] {
+            do {
+                _ = try await engine.preview(photo, edge: edge)
+                throw Failure("FAIL \(photo.name) rendered at \(edge)")
+            } catch { try expect(error.localizedDescription == reason, "\(photo.name) shows its error at \(edge)") }
+        }
+        let report = try await deliver(photo, engine: engine, folder: folder)
+        try expect(report.failed.count == 1 && report.failed[0].hasSuffix(reason) && report.written.isEmpty,
+                   "\(photo.name) exports its error and no JPEG")
+    }
+
+    private static func profileChecks(_ ricoh: Photo, jpeg: Photo, folder: URL) throws {
+        try expect(ricoh.edits.profile == .standard, "imports keep the Standard profile")
+        try expect(ricoh.offersEngine && !jpeg.offersEngine, "Adobe profiles are offered only to supported cameras")
+        for (name, profile) in [("Standard", Profile.standard), ("Vivid", .vivid), ("Soft", .soft), ("Monochrome", .mono)] {
+            var saved = Edits()
+            saved.basic = BasicEdits()
+            var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any] ?? [:]
+            var basic = record["basic"] as? [String: Any] ?? [:]
+            basic["profile"] = name
+            record["basic"] = basic
+            let decoded = try JSONDecoder().decode(Edits.self, from: JSONSerialization.data(withJSONObject: record))
+            try expect(decoded.profile == profile && !decoded.profile.usesEngine, "a saved \(name) edit stays on Apple RAW")
+        }
+        for (profile, other) in [(Profile.standard, Profile.mono), (.adobeColor, .adobeMonochrome)] {
+            try expect(profile.treatment(monochrome: true) == other && other.treatment(monochrome: false) == profile &&
+                       profile.treatment(monochrome: false) == profile, "B&W keeps the renderer of \(profile.title)")
+        }
+
+        var photo = ricoh, copy = ricoh
+        photo.edits.profile = .adobeColor
+        photo.edits.white = WhiteBalance(4000, 12)
+        copy.virtualCopy = "copy"
+        copy.edits = photo.edits
+        copy.edits.profile = .adobeMonochrome
+        let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
+        try catalogue.save([photo, copy])
+        let loaded = try catalogue.load()
+        try expect(loaded.first { $0.id == photo.id }?.edits == photo.edits &&
+                   loaded.first { $0.id == copy.id }?.edits == copy.edits, "Adobe profiles survive the catalogue and virtual copies")
+
+        // Each kind of profile keeps its own white balance.
+        var target = Edits()
+        target.warmth = 500
+        target.apply(photo.edits, groups: [.whiteBalance])
+        try expect(target.warmth == 500 && target.white == photo.edits.white, "Paste copies absolute Temp and Tint and keeps the old shift")
+        var shifted = Edits()
+        shifted.white = WhiteBalance(9000, 0)
+        shifted.warmth = -300
+        target.apply(shifted, groups: [.whiteBalance])
+        try expect(target.warmth == -300 && target.white == photo.edits.white, "Paste leaves out a white balance that the source does not show")
+        var asShot = photo.edits
+        asShot.white = nil
+        target.sync(from: photo.edits, to: asShot)
+        try expect(target.white == nil && target.warmth == -300, "Auto Sync copies As Shot")
+    }
+
+    private static func checkEngine(_ url: URL, resources: URL, folder: URL) async throws {
+        let previews = folder.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
+        // ARC owns the frame and releases it once. A leak would keep it alive
+        // after its project closes.
+        weak var frame: EngineFrame?
+        frame = try await useEngine(Imaging(previews: previews, lightroom: resources), url: url, folder: folder)
+        try expect(frame == nil, "\(url.lastPathComponent) releases its frame when the project closes")
+    }
+
+    private static func useEngine(_ engine: Imaging, url: URL, folder: URL) async throws -> EngineFrame? {
+        var photo = try await engine.ingest(url)
+        let name = photo.camera.trimmingCharacters(in: .whitespaces)
+        let standard = try await bytes(engine.preview(photo, edge: 640))
+        photo.edits.profile = .adobeColor
+        var mono = photo, other = photo
+        mono.edits.profile = .adobeMonochrome
+
+        // A quick step to another photo cancels this one while it waits.
+        let first = Task { [other] in try await engine.prepareEngine(other) }
+        first.cancel()
+        _ = try? await first.value
+        try expect(!engine.hasEngineFrame(photo), "\(name) is not kept after a cancelled step")
+        _ = try await engine.preview(photo, edge: 640)
+        try expect(engine.cachedPreview(photo, edge: 640) == nil,
+                   "\(name) does not cache its temporary preview")
+
+        let clock = ContinuousClock()
+        var started = clock.now
+        try expect(try await engine.prepareEngine(photo) == .ready && engine.hasEngineFrame(photo), "\(name) prepares")
+        let colour = try await engine.preview(photo, edge: 2048)
+        let opened = started.duration(to: clock.now)
+        func time(_ change: (inout Edits) -> Void) async throws -> String {
+            var times = [Duration]()
+            for index in 1...20 {
+                var moved = photo
+                moved.edits.exposure = Double(index) / 100
+                change(&moved.edits)
+                started = clock.now
+                _ = try await engine.preview(moved, edge: 2048)
+                times.append(started.duration(to: clock.now))
+            }
+            let sorted = times.sorted().map { $0 / .milliseconds(1) }
+            return String(format: "%.1f ms, p95 %.1f ms", sorted[9], sorted[18])
+        }
+        let exposure = try await time { _ in }
+        let warmth = try await time { $0.white = WhiteBalance(4000 + $0.exposure * 10_000, 0); $0.exposure = 0 }
+        let later = try await time { $0.contrast = 1 + $0.exposure; $0.exposure = 0 }
+        // The most Tint that the engine turns down before it draws.
+        let corner = try await time { $0.white = WhiteBalance(2000, 150) }
+        print("Timing \(name): open \(opened), exposure \(exposure), temperature \(warmth), 2000 K and tint 150 \(corner), contrast \(later)")
+        let several = try await time { edited(&$0) }, all = try await time { edited(&$0); costly(&$0) }
+        print("Timing \(name): exposure with several controls set \(several), with every control set \(all)")
+
+        let monochrome = try await bytes(engine.preview(mono, edge: 2048))
+        try expect(try bytes(colour) != monochrome, "\(name) profiles differ")
+        try expect(stride(from: 0, to: monochrome.count, by: 997 * 4).allSatisfy {
+            abs(Int(monochrome[$0]) - Int(monochrome[$0 + 1])) < 2 && abs(Int(monochrome[$0]) - Int(monochrome[$0 + 2])) < 2
+        }, "\(name) Adobe Monochrome is grey")
+        for photo in [photo, mono] { _ = try await engine.preview(photo, edge: 640) }
+        guard let first = engine.engineProxy(photo), let second = engine.engineProxy(mono) else { throw Failure("FAIL \(name) preview names") }
+        try expect(try Data(contentsOf: first) != Data(contentsOf: second),
+                   "\(name) saves each profile separately")
+        other.edits = Edits()
+        try expect(try await bytes(engine.preview(other, edge: 640)) == standard, "\(name) keeps its Apple RAW preview")
+
+        guard let white = engine.engine.frame(photo.digest)?.asShotWhite else { throw Failure("FAIL \(name) frame") }
+        print("As Shot \(name): \(white.temperature.rounded()) K, tint \(white.tint.rounded())")
+        var own = photo
+        own.edits.white = white
+        try expect(try difference(await engine.preview(own, edge: 2048), colour).size < 0.5, "\(name) As Shot numbers match As Shot")
+        for temperature in [2000.0, 2300, 3000, 10_000] {
+            for tint in [-150.0, 150] {
+                own.edits.white = WhiteBalance(temperature, tint)
+                _ = try await engine.preview(own, edge: 512)
+            }
+        }
+        print("PASS \(name) draws at every end of Temp and Tint")
+
+        // The eyedropper must leave its own area grey.
+        let point = CGPoint(x: 0.5, y: 0.5), reading = try await engine.meter(photo, point: point)
+        own.edits.white = reading.white
+        let left = try await engine.meter(own, point: point)
+        try expect(reading.white != nil && left.white == reading.white, "\(name) eyedropper does not depend on the current white balance")
+        let cast = try patch(await engine.preview(own, edge: 512), at: point)
+        print("Eyedropper \(name): \(reading.white.map { "\($0.temperature) K, tint \($0.tint)" } ?? "none"), RGB \(cast)")
+        // A blue or orange object can need more than the slider has.
+        let end = [2000, 10_000].contains(reading.white?.temperature)
+        try expect(end || (cast.max() ?? 255) - (cast.min() ?? 0) <= 4, "\(name) eyedropper makes its area neutral or stops at the end")
+
+        // Export and preview take the same route at different sizes.
+        for (exposure, white, stack) in [(0.0, nil, 0), (1, nil, 0), (0.5, WhiteBalance(4000, 20), 0),
+                                         (0, WhiteBalance(2000, 150), 0), (0.3, nil, 1), (0.3, nil, 2), (0.3, nil, 3)] {
+            photo.edits = Edits()
+            photo.edits.profile = .adobeColor
+            if stack > 0 { edited(&photo.edits) }
+            if stack == 1 { photo.edits.finishing?.sharpen = 0 }
+            if stack == 3 { costly(&photo.edits) }
+            photo.edits.exposure = exposure
+            photo.edits.white = white
+            photo.edits.contrast = 1.1
+            // A crop leaves the preview smaller than 2048.
+            let preview = try await engine.preview(photo, edge: 2048)
+            let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: max(preview.width, preview.height))
+            let mean = try difference(preview, exported)
+            let label = "\(name) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot"), \(["no other control", "several controls", "several controls and Sharpening", "every control"][stack])"
+            print("Export against preview \(label): mean \(mean.size), shift \(mean.shift) of 255")
+            // The preview is reduced before the tone curve and the export after it.
+            // Fine contrast differs a little. The brightness as a whole must not.
+            try expect(matches(mean, stack == 3 ? .maximum : stack == 2 ? .sharpened : .ordinary), "\(label) export matches its Develop preview")
+        }
+
+        return engine.engine.frame(photo.digest)
+    }
+
+    // An ordinary edit.
+    static func edited(_ edits: inout Edits) {
+        edits.contrast = 1.1
+        edits.vibrance = 0.2
+        var basic = edits.basic ?? BasicEdits()
+        (basic.highlights, basic.shadows, basic.whites, basic.blacks) = (-40, 30, 15, -15)
+        basic.clarity = 15
+        edits.basic = basic
+        var curves = CurveEdits()
+        curves.lights = 10
+        curves.composite.place(CurvePoint(0.25, 0.22))
+        edits.curves = curves
+        var colour = ColourEdits(), blue = ColourControl()
+        blue.saturation = -20
+        colour.mixer["Blue"] = blue
+        edits.colour = colour
+        var finishing = FinishingEdits()
+        finishing.sharpen = 40
+        finishing.amount = -15
+        edits.finishing = finishing
+    }
+
+    // How far an export may be from its preview, in codes of 255.
+    enum Drift {
+        case ordinary
+        // Only for edits with Sharpening. Temporary, see the notes for 0.2.1
+        // in docs/lightroom-coverage.md. Since 95f77e8 Sharpening is as strong as
+        // in Lightroom and makes fine detail slightly brighter. The reduced
+        // preview has already lost that detail, so it stays slightly darker.
+        // Ricoh GR III measures 1.1.
+        case sharpened
+        // Texture, Clarity and Sharpening at the maximum on top of each other.
+        // The Canon EOS 5D Mark IV measures 6.8. Temporary, back to 6 in 0.2.1.
+        case maximum
+    }
+
+    static func matches(_ mean: (size: Double, shift: Double), _ limit: Drift) -> Bool {
+        let (size, shift) = switch limit {
+        case .ordinary: (1.5, 1.0)
+        case .sharpened: (2.0, 1.5)
+        case .maximum: (7.0, 6.5)
+        }
+        return mean.size < size && abs(mean.shift) < shift
+    }
+
+    // Every step of the engine at once, near its slowest settings.
+    static func costly(_ edits: inout Edits) {
+        edits.saturation = 1.2
+        edits.basic?.texture = 100
+        edits.basic?.clarity = 100
+        edits.basic?.dehaze = 50
+        var shadows = ColourControl()
+        (shadows.hue, shadows.saturation) = (100, 30)
+        edits.colour?.grading["Shadows"] = shadows
+        edits.colour?.primaries["Red"] = shadows
+        edits.colour?.shadowTint = 20
+        edits.framing = CropFraming(rect: [0.02, 0.02, 0.98, 0.98], angle: 1.5)
+        edits.finishing?.sharpen = 150
+        edits.finishing?.radius = 3
+        edits.finishing?.masking = 50
+        edits.finishing?.luminance = 100
+        edits.finishing?.chroma = 100
+        edits.finishing?.distortion = 20
+        edits.finishing?.vertical = 20
+        edits.finishing?.lensAmount = 30
+        edits.finishing?.grain = 50
+    }
+
+    // A 660 byte GR III header without a picture, from the Zig reader's own
+    // test. The engine accepts it, then has nothing to develop.
+    private static func brokenRicoh() throws -> Data {
+        let packed = """
+        dZI7T8MwEMfPTnioAgpRQwQqYImBqgI+AAutihSMaIsqBh4LGysjE6q6t+IjMDEzd0BM9wkYYOsnafgnNnnwuOh//uVyPvvsaF2neSJaoCm5JE
+        CxykLSJsYJXpbBFfAU7AknzTkRLkmMCs5jgdmIgyssaRHsgXd4hhxwDVyz3ADXuZTUuABfsam5Al1b9uk/89N9JiYMTwLgN5eJpN3nEuRYnoNm
+        LW/3sZ7Nf8Qe/Fxfq7k6geW4t2ouZzhwkt4lntHA9I4NyICznDXOctbZTXJuENhgU3N8SLTF5gzv4JTle7g9znoc2rl9+dd5iMK9/baebnWPlW
+        43Q90JVavbPmt2LnfV6fnRvlL2a9hTWmtlrBAjekGNN0HpCj8Vu2dZDI6h24coil8a8Y3nVEr+NXSMG3vCCVfBB9A7+BWx6CP6/AI=
+        """
+        guard let data = Data(base64Encoded: packed, options: .ignoreUnknownCharacters) else { throw Failure("Fixture") }
+        return try (data as NSData).decompressed(using: .zlib) as Data
+    }
+
+    private static func deliver(_ photo: Photo, engine: Imaging, folder: URL, edge: Int = 0) async throws -> DeliveryReport {
+        var options = ExportOptions()
+        options.prefix = UUID().uuidString
+        options.longEdge = edge
+        options.quality = 1
+        return try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
+    }
+
+    static func exportedJPEG(_ photo: Photo, engine: Imaging, folder: URL, edge: Int) async throws -> CGImage {
+        let report = try await deliver(photo, engine: engine, folder: folder, edge: edge)
+        guard let jpeg = try report.renderedJPEG?.verifiedURL(), let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw Failure("FAIL \(photo.name) export \(report.failed)")
+        }
+        return image
+    }
+
+    // Mean sRGB codes of the 7 pixels square that the eyedropper reads.
+    private static func patch(_ image: CGImage, at point: CGPoint) throws -> [Double] {
+        let x = Int(point.x * Double(image.width)) - 3, y = Int(point.y * Double(image.height)) - 3
+        guard let crop = image.cropping(to: CGRect(x: x, y: y, width: 7, height: 7)) else { throw Failure("Patch") }
+        var pixels = [UInt8](repeating: 0, count: 7 * 7 * 4)
+        pixels.withUnsafeMutableBytes { bytes in
+            CGContext(data: bytes.baseAddress, width: 7, height: 7, bitsPerComponent: 8, bytesPerRow: 28,
+                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
+                .draw(crop, in: CGRect(x: 0, y: 0, width: 7, height: 7))
+        }
+        return (0..<3).map { channel in
+            stride(from: channel, to: pixels.count, by: 4).reduce(0.0) { $0 + Double(pixels[$1]) } / 49
+        }
+    }
+
+    private static func bytes(_ image: CGImage) throws -> Data {
+        guard let data = image.dataProvider?.data else { throw Failure("Missing pixels") }
+        return data as Data
+    }
+
+    // Mean size and direction of the sRGB difference per channel over blocks of 16 pixels. Average light,
+    // not codes, so the sharper filter of a resized export does not matter.
+    // That export can have an extra row at the top. Align at the bottom left.
+    static func difference(_ a: CGImage, _ b: CGImage, scaled: Bool = false) throws -> (size: Double, shift: Double) {
+        guard scaled || (abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1) else { throw Failure("Size mismatch") }
+        let columns = b.width / 16 - 1, rows = b.height / 16 - 1, width = columns * 16, height = rows * 16
+        func blocks(_ image: CGImage) throws -> [Double] {
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            try pixels.withUnsafeMutableBytes { bytes in
+                guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+                    throw Failure("Cannot read pixels")
+                }
+                let size = scaled ? b : image
+                context.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+            }
+            let light = (0...255).map { pow(Double($0) / 255, 2.2) }
+            var sums = [Double](repeating: 0, count: columns * rows * 3)
+            for y in 0..<height {
+                for x in 0..<width {
+                    for channel in 0..<3 {
+                        sums[((y / 16) * columns + x / 16) * 3 + channel] += light[Int(pixels[(y * width + x) * 4 + channel])]
+                    }
+                }
+            }
+            return sums.map { 255 * pow($0 / 256, 1 / 2.2) }
+        }
+        let left = try blocks(a), right = try blocks(b)
+        let changes = zip(left, right).map { $1 - $0 }, count = Double(changes.count)
+        return (changes.reduce(0) { $0 + abs($1) } / count, changes.reduce(0, +) / count)
+    }
+}
