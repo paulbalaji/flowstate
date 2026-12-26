@@ -152,7 +152,7 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
 // Keep only numbers. The caller may release the DNG immediately after prepare.
 fn profileTransform(p: Profile, neutral: [3]f64, edits: Settings) !Transform {
     if (p.forward1 != null) {
-        const white = if (edits.custom_white) try wb.custom(p, try wb.asShot(p, neutral), .{ edits.temperature, edits.tint }, @splat(1), neutral) else neutral;
+        const white = if (edits.custom_white) try wb.custom(p, .{ edits.temperature, edits.tint }, @splat(1), neutral) else neutral;
         return Transform.init(p, p.model, if (edits.custom_white) edits.temperature else 0, white);
     }
     const kelvin, const forward, const white = if (edits.custom_white) blk: {
@@ -857,9 +857,8 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
     else
         Transform.init(p, p.model, if (edits.custom_white) edits.temperature else shot[0], capture) catch return 4;
     if (edits.custom_white) {
-        const position = asShot(frame, p) catch return 4;
         const analog: [3]f64 = if (phone) frame.model.iphone.analog else if (frame.model == .r6) frame.model.r6.cal.diagonal else @splat(1);
-        transform.neutral = wb.custom(p, position, .{ edits.temperature, edits.tint }, analog, transform.neutral) catch |err| switch (err) {
+        transform.neutral = wb.custom(p, .{ edits.temperature, edits.tint }, analog, transform.neutral) catch |err| switch (err) {
             error.InvalidTemperature, error.InvalidNeutral => return 8,
             else => return 4,
         };
@@ -1600,25 +1599,14 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
                 try std.testing.expectEqual(0, sg_raw_as_shot(&frame, data, len, &shot));
                 try std.testing.expectEqual(2000, shot.temperature);
                 try std.testing.expectEqual(0, sg_raw_render(&frame, data, len, &out, samples.len, 1, size, size, null, 0, null, 0, &shot));
-                const reset = out;
-                // The synthetic linear DNG is balanced even though its blue
-                // cone response falls below the limit for slider whites.
-                if (data == null) try std.testing.expect(reset[1][0] == reset[1][1] and reset[1][1] == reset[1][2]);
-                shot.custom_white = true;
-                try std.testing.expectEqual(0, sg_raw_render(&frame, data, len, &out, samples.len, 1, size, size, null, 0, null, 0, &shot));
-                for (reset[1], out[1]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 3);
-                var previous = reset[1];
-                var distances = [_]u64{ 0, 0 };
-                for (&distances) |*squared| {
-                    shot.tint += 1;
+                // The capture is below 2000 K. Reset keeps the embedded
+                // grey neutral, while a manual 2000 K white warms it.
+                if (data == null) {
+                    try std.testing.expect(out[1][0] == out[1][1] and out[1][1] == out[1][2]);
+                    shot.custom_white = true;
                     try std.testing.expectEqual(0, sg_raw_render(&frame, data, len, &out, samples.len, 1, size, size, null, 0, null, 0, &shot));
-                    for (previous, out[1]) |a, b| {
-                        const delta: u64 = @max(a, b) - @min(a, b);
-                        squared.* += delta * delta;
-                    }
-                    previous = out[1];
+                    try std.testing.expect(out[1][0] > out[1][2]);
                 }
-                try std.testing.expect(distances[0] > 0 and distances[0] <= 4 * distances[1]);
             }
             for ([_]f64{ 2000, 2025, 2500, 2856, 4000, 6504, 12000, 25000, 49975, 50000 }) |k| {
                 for ([_]f64{ -150, -149, 40, 149, 150 }) |tint| {
@@ -1780,7 +1768,7 @@ test "Colour and Monochrome keep balanced ramps neutral through exposure and bot
     const p = measured.cameras.get(.r6).matrices.?;
     frame.camera_profile = p;
     for ([_]f64{ 2856, 6504 }) |k| {
-        const white = try wb.custom(p, .{ 5000, 0 }, .{ k, 0 }, @splat(1), @splat(1));
+        const white = try wb.custom(p, .{ k, 0 }, @splat(1), @splat(1));
         for (&ramp, 0..) |*pixel, i| {
             for (pixel, white) |*v, gain| v.* = @intFromFloat(@round(gain * 65535 * @as(f64, @floatFromInt(i)) / (ramp.len - 1)));
         }
