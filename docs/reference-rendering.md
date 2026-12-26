@@ -19,6 +19,10 @@ corrections originally measured in encoded units still use integer guides.
 At the endpoints of the measured SDR curves, carry signed scene values
 through the edits. Encode the result after the last stage. Reduced frames
 keep the original calibration and scale the radius of colour noise reduction.
+The high-ISO 5D Mark IV and α7 IV colour treatments and high-ISO Q3 imports
+measure noise at sensor resolution. They retain the original preparation,
+apply the profile before area reduction and run Develop at preview size.
+This costs memory and time when changing exposure or white balance.
 For 60 MP Q3 files with a centred DefaultUserCrop, apply the lens correction
 in full sensor coordinates and sample the requested rectangle. Its edges
 must fall on pixel boundaries. The app still uses Core Image for Develop
