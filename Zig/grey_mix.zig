@@ -8,7 +8,7 @@ const scene = @import("import_scene.zig");
 const hueSector = @import("dcp_map.zig").hueSector;
 
 pub fn apply(picture: *d.Picture, settings: d.Settings, _: std.mem.Allocator) !void {
-    if (std.mem.allEqual(f32, &settings.grey_mix, 0)) return;
+    if (!settings.black_and_white and std.mem.allEqual(f32, &settings.grey_mix, 0)) return;
     if (picture.colour_guide) |guide| {
         if (guide.len != picture.width * picture.height) return error.InvalidPicture;
     }

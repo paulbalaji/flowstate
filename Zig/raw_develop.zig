@@ -270,7 +270,7 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     return 0;
 }
 
-const Settings = extern struct {
+pub const Settings = extern struct {
     exposure_ev: f64 = 0,
     temperature: f64 = 0,
     tint: f64 = 0,

@@ -77,6 +77,18 @@ typedef struct {
     const sg_develop_settings *develop; // NULL for no further edits
 } sg_raw_settings;
 
+// Pass the complete UTF-8 XMP or .lrtemplate file (8 MiB maximum).
+// On success the handle owns the settings, curves, profile and key strings.
+// The file buffer can be released immediately. Errors leave *out null.
+// 1 invalid argument, 2 malformed file, 3 invalid table, 4 allocation failure.
+typedef struct sg_preset sg_preset;
+int32_t sg_preset_read(const uint8_t *bytes, size_t len, sg_preset **out);
+const sg_raw_settings *sg_preset_settings(const sg_preset *preset);
+// Enumerate original Lightroom keys from index zero until NULL. An applied
+// zero is an explicit reset. Omitted settings retain their default values.
+const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);
+void sg_preset_release(sg_preset *preset);
+
 // Initialise the sliders within their ranges at 0 EV. As Shot always
 // uses the capture white, including outside these ranges. Set
 // custom_white when either slider moves, preserving the other value.

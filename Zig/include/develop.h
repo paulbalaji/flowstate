@@ -2,6 +2,7 @@
 #define SILVERGRAIN_DEVELOP_H
 
 #include "curve.h"
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -14,7 +15,7 @@ typedef struct {
 } sg_control;
 
 typedef struct {
-    const sg_curve_point *points; // normalised knots, x increasing from 0 to 1
+    const sg_curve_point *points; // increasing x in [0,1], hold y outside the knots
     size_t count; // zero for identity
 } sg_develop_curve;
 
@@ -27,6 +28,7 @@ typedef struct {
     sg_develop_curve curves[4]; // composite, red, green, blue
     sg_control mixer[8]; // red, orange, yellow, green, aqua, blue, purple, magenta
     float grey_mix[8]; // same order, nonzero selects B&W
+    bool black_and_white; // convert even with a neutral mix
     float vibrance, saturation;
     sg_control grading[4]; // shadows, midtones, highlights, global. Hue in degrees
     float blending, balance;
@@ -44,6 +46,7 @@ typedef struct {
     size_t edge; // long edge limit, zero for original size
     float vignette, midpoint, roundness, feather, vignette_highlights;
     float grain, size, roughness;
+    const struct sg_creative_profile *profile; // borrowed from sg_preset
 } sg_develop_settings;
 
 void sg_develop_defaults(sg_develop_settings *out);
