@@ -2,10 +2,9 @@
 //! the sliders and undo AnalogBalance once when changing the white.
 const std = @import("std");
 const dng = @import("iphone_dng.zig");
-const Pixel = [4]u16;
+const Pixel = sdr.Linear;
 const Profile = @import("iphone_profile.zig").Profile;
 const frame = @import("iphone_frame.zig");
-const scene = @import("import_scene.zig");
 const apple = @import("iphone_import.zig");
 const sdr = @import("sdr_profile.zig");
 const wb = @import("dcp_neutral.zig");
@@ -59,8 +58,7 @@ pub const Calibration = struct {
         };
         const tone = apple.Tone{ .profile = profile, .m = m, .exposure = @exp2(baseline + edits.exposure_ev) };
         if (width == frame.width and output.len == frame.width * frame.height) {
-            for (camera, output) |rgb, *dst| dst[0..3].* = rgb;
-            tone.finish(output.ptr) catch return 7;
+            tone.finish(camera, output) catch return 7;
         } else {
             const preview = Preview{ .camera = camera, .output = output, .width = width, .tone = tone };
             sdr.parallel(&preview, Preview.run) catch return 7;
@@ -101,7 +99,7 @@ const Preview = struct {
                 const sx = (2 * x + 1) * frame.width / (2 * self.width);
                 const i = y * self.width + x;
                 const rgb = self.tone.apply(self.camera[i], sx, sy);
-                self.output[i] = scene.proPhotoCodes(rgb) ++ [1]u16{65535};
+                self.output[i] = sdr.narrow(rgb);
             }
         }
         ok.* = true;

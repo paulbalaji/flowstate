@@ -226,7 +226,23 @@ test "GR III plus one Monochrome retains neutrals and lifts only strong blue" {
     }
 }
 
+pub const Linear = [3]f32;
+
+pub fn narrow(rgb: RGB) Linear {
+    return @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), rgb)));
+}
+
+pub fn extendEndpoints(value: RGB, scene_rgb: RGB) Linear {
+    var result = value;
+    for (&result, scene_rgb) |*v, light| {
+        if (v.* == 1) v.* = @max(1, light);
+        if (v.* == 0) v.* = @min(0, light);
+    }
+    return narrow(result);
+}
+
 pub const Render = struct {
+    pixels: []Linear = &.{},
     camera: []Camera,
     rgba: [][4]u16,
     width: usize,
@@ -332,6 +348,35 @@ pub const Render = struct {
             return profile.applyLook(look, self.response, linear);
         }
         return curves.applyTone(linear, self.response, profile.lookup);
+    }
+
+    // The SDR curves are measured only between black and white. Carry
+    // signed scene light at their endpoints through to the edit stack.
+    // Spatial filters may recover an endpoint, in which case keep that
+    // measured correction instead. Exposure is already in the scene gain.
+    pub fn extended(self: *const Render, i: usize, value: RGB) !Linear {
+        if (@min(value[0], value[1], value[2]) > 0 and @max(value[0], value[1], value[2]) < 1)
+            return narrow(value);
+        var scene_rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, headroom.unpack(self.camera[i]));
+        for (&scene_rgb) |*v| v.* *= self.ramp;
+        if (self.treatment == .monochrome) scene_rgb = @splat(scene.luminance(scene_rgb));
+        return extendEndpoints(value, scene_rgb);
+    }
+
+    // Some spatial kernels measure code differences (including the
+    // auxiliary hue channels). Resolve the guide only after their last pass.
+    pub fn finishDetail(self: *const Render) !void {
+        try parallel(self, detailRows);
+    }
+
+    fn detailRows(self: *const Render, index: usize, ok: *bool) void {
+        const decode = &tables().decode;
+        const first = index * self.camera.len / workers;
+        const end = (index + 1) * self.camera.len / workers;
+        for (self.pixels[first..end], self.rgba[first..end], first..) |*dst, guide, i| {
+            dst.* = self.extended(i, decodePixel(decode, guide[0..3].*)) catch return;
+        }
+        ok.* = true;
     }
 
     const PlainStrip = struct { offset: usize, pixels: [][4]u16, guide: ?profile.SensorGuide };
@@ -598,6 +643,10 @@ pub const Render = struct {
             const end = @min(self.camera.len, start + strip);
             if (self.treatment == .imported) {
                 self.importStrip(allocator, start, end) catch return;
+            } else if (self.pixels.len != 0 and self.treatment == .prophoto and self.decode == null) {
+                for (self.pixels[start..end], start..) |*out, i| {
+                    out.* = self.extended(i, self.develop(i) catch return) catch return;
+                }
             } else if (self.decode) |decode| {
                 const first = start -| self.width;
                 const last = @min(self.camera.len, end + self.width);
@@ -612,7 +661,11 @@ pub const Render = struct {
                         code.* = proPhoto(@as(f32, @floatCast(value)));
                         v.* = decode[code.*];
                     }
-                    if (i >= start and i < end) self.rgba[i] = .{ codes[0], codes[1], codes[2], 65535 };
+                    if (i >= start and i < end) {
+                        if (self.pixels.len != 0) {
+                            self.pixels[i] = self.extended(i, rgb) catch return;
+                        } else self.rgba[i] = .{ codes[0], codes[1], codes[2], 65535 };
+                    }
                 }
                 const mode: detail.Mode = if (self.sensor == .gr3_shoulder)
                     .gr3
@@ -624,7 +677,20 @@ pub const Render = struct {
                     }
                 else
                     .standard;
-                self.colorDetail(input, output, (start - first) / self.width, mode, self.rgba[start..end]) catch return;
+                if (self.pixels.len == 0) {
+                    self.colorDetail(input, output, (start - first) / self.width, mode, self.rgba[start..end]) catch return;
+                } else {
+                    if (detail.render(input, output, self.width, (start - first) / self.width, mode) != 0) return;
+                    for (self.pixels[start..end], output) |*dst, rgb| {
+                        const code = Camera{ proPhoto(rgb[0]), proPhoto(rgb[1]), proPhoto(rgb[2]) };
+                        if (@min(code[0], code[1], code[2]) == 0 or @max(code[0], code[1], code[2]) == 65535) continue;
+                        dst.* = narrow(rgb);
+                        // Match the f64 kernel at a half-code rounding boundary.
+                        for (dst, code) |*v, c| if (proPhoto(v.*) != c) {
+                            v.* = @floatCast(decode[c]);
+                        };
+                    }
+                }
             } else {
                 for (self.rgba[start..end], start..) |*out, i| {
                     if (self.r6_hue_weight) |weight| {
