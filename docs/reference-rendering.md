@@ -499,6 +499,28 @@ at +1000 K. Develop keeps its existing Temperature response.
 | ZR | 3.270 | 1.455 | 4,560 | 4,546 |
 | R6 Mark III | 3.158 | 1.234 | 0 | 0 |
 
+### Temperature and Tint at larger offsets
+
+We retested the second Temperature trial on the same α7 IV and 5D Mark IV.
+We allowed an increase of up to 0.05% of all pixels per frame in visible
+opposite changes. The worst increase at ±1000 K was 0.0124% on the 5D
+Mark IV. We also required lower mean change error separately for each
+new edit. Both Lightroom resets matched their earlier captures exactly.
+Each row reports mean change ΔE00 over all native pixels.
+
+| Edit from reset | α7 IV before | α7 IV trial | 5D Mark IV before | 5D Mark IV trial |
+| --- | ---: | ---: | ---: | ---: |
+| −3000 K | 23.166 | 20.408 | 10.349 | 9.415 |
+| +3000 K | 6.822 | 4.790 | 4.940 | 2.903 |
+| Tint −30 | 2.171 | 2.171 | 2.030 | 2.030 |
+| Tint +30 | 2.788 | 2.788 | 2.101 | 2.101 |
+
+All four Tint edits were pixel-identical to the existing app because
+the correction skipped zero Temperature offsets. At −3000 K the trial
+also rotated hue by more than 90° from the existing app in seven Sony
+and two Canon pixels where both Lab chromas exceeded five. We rejected
+the trial.
+
 ### Contrast in Develop
 
 We predicted how Adobe Monochrome responded to Contrast on two EOS R6 Mark III frames held out for this test, Photography Blog ISO 100 CR3s 04 and 16. The test needed three Adobe Color exports of **each frame** and its Monochrome reset. The app still lacks an independent pivot estimate.
