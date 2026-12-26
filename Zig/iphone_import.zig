@@ -171,28 +171,8 @@ fn smooth(rows: [3][]const Sample, x: usize) Pixel {
     return if (scene.atEndpoint(rgb)) sample.rgb else rgb;
 }
 
-// Chroma reads one row beyond the strip and detail reads three more.
-// Save these neighbours before any worker replaces camera samples with RGB16.
-const radius = 4;
-const Row = [width][4]u16;
-const Borders = struct {
-    above: [radius]Row,
-    below: [radius]Row,
-
-    fn save(self: *Borders, rows: []const Row, start: usize, stop: usize) void {
-        if (start != 0) @memcpy(&self.above, rows[start - radius .. start]);
-        if (stop != rows.len) @memcpy(&self.below, rows[stop..][0..radius]);
-    }
-
-    fn source(self: *const Borders, rows: []const Row, start: usize, stop: usize, y: usize) *const Row {
-        if (y < start) return &self.above[y + radius - start];
-        if (y >= stop) return &self.below[y - stop];
-        return &rows[y];
-    }
-};
-
+const sdr = @import("sdr_profile.zig");
 const Scratch = struct {
-    borders: Borders,
     detailed: [3][width]Sample,
     row: [width]Sample,
     ring: [7][width]Site,
@@ -220,24 +200,33 @@ pub const Tone = struct {
         const gain = self.profile.gain(x, y, rgb);
         // Preserve over-range values until after gain and compression.
         for (&rgb) |*v| v.* = level(v.* * gain);
-        return self.profile.curve.apply(rgb);
+        const toned = self.profile.curve.apply(rgb);
+        if (!scene.atEndpoint(toned)) return toned;
+        const original = linear(self.m, camera, self.exposure);
+        var result = toned;
+        for (&result, original) |*v, light| {
+            if (v.* == 1) v.* = @max(1, (light * gain - 0.005) / 0.995 - 0.002);
+        }
+        return result;
     }
 
-    pub fn finish(self: Tone, rgba: [*][4]u16) !void {
-        const rows: *[height]Row = @ptrCast(rgba);
-        const job = Render{ .tone = self, .output = rows };
+    pub fn finish(self: Tone, camera: []const Camera, output: []sdr.Linear) !void {
+        const job = Render{ .tone = self, .camera = camera, .output = output };
         try job.run(std.heap.page_allocator);
     }
 };
 
 const Render = struct {
     tone: Tone,
-    output: []Row,
+    camera: []const Camera,
+    output: []sdr.Linear,
 
-    fn row(self: *const Render, y: usize, src: *const Row, dst: []Sample) void {
-        for (dst, src, 0..) |*out, c, x| {
-            const toned = self.tone.apply(c[0..3].*, x, y);
-            out.* = .{ .rgb = toned, .lab = scene.toLab(toned) };
+    fn row(self: *const Render, y: usize, dst: []Sample) void {
+        for (dst, self.camera[y * width ..][0..width], 0..) |*out, c, x| {
+            const toned = self.tone.apply(c, x, y);
+            var guide = toned;
+            for (&guide) |*v| v.* = std.math.clamp(v.*, 0, 1);
+            out.* = .{ .rgb = toned, .lab = scene.toLab(guide) };
         }
     }
 
@@ -248,7 +237,7 @@ const Render = struct {
         for (first..last + 6) |i| {
             // Read four rows ahead. At the bottom, finish all clamped reads before writing the last row.
             const y = @min(i -| 3, height - 1);
-            self.row(y, scratch.borders.source(self.output, start, stop, y), &scratch.row);
+            self.row(y, &scratch.row);
             for (&scratch.ring[i % 7], 0..) |*site, x| site.* = horizontal(&scratch.row, x);
             if (i < first + 6) continue;
             const center = i - 6;
@@ -264,17 +253,13 @@ const Render = struct {
     fn write(self: *const Render, scratch: *const Scratch, y: usize) void {
         var neighbors: [3][]const Sample = undefined;
         for (&neighbors, 0..) |*line, i| line.* = &scratch.detailed[@min((y + i) -| 1, height - 1) % 3];
-        for (&self.output[y], 0..) |*out, x| {
-            const codes = scene.proPhotoCodes(smooth(neighbors, x));
-            out.* = .{ codes[0], codes[1], codes[2], 65535 };
-        }
+        for (self.output[y * width ..][0..width], 0..) |*out, x| out.* = sdr.narrow(smooth(neighbors, x));
     }
 
     fn run(self: *const Render, allocator: std.mem.Allocator) !void {
         const count = 8;
         const scratch = try allocator.alloc(Scratch, count);
         defer allocator.free(scratch);
-        for (scratch, 0..) |*s, i| s.borders.save(self.output, i * height / count, (i + 1) * height / count);
         var threads: [count - 1]std.Thread = undefined;
         var started: usize = 0;
         defer for (threads[0..started]) |thread| thread.join();
@@ -289,43 +274,21 @@ const Render = struct {
 // Validate the layout and colour processing without decoding tiles or
 // allocating either full-resolution frame. Tile decoding can still fail.
 pub export fn sg_iphone_import_check(raw: [*]const u8, len: usize) c_int {
-    return render(raw[0..len], null);
-}
-
-pub export fn sg_iphone_import(raw: [*]const u8, len: usize, rgba: [*][4]u16, w: usize, h: usize) c_int {
-    if (w != width or h != height) return 2;
-    return render(raw[0..len], rgba);
-}
-
-fn render(bytes: []const u8, output: ?[*][4]u16) c_int {
+    const bytes = raw[0..len];
     const allocator = std.heap.page_allocator;
     const input = phone.parse(bytes) catch return 1;
-    const profile = Profile.init(allocator, bytes, &input) catch |err| return switch (err) {
-        // Another gain map or profile layout, not a damaged file.
-        error.UnsupportedDng, error.MissingTag, error.InvalidDirectory => 1,
-        else => 3,
-    };
+    // The file identifies a supported ProRAW layout. Missing or invalid
+    // profile data must fail this export instead of changing decoders.
+    const profile = Profile.init(allocator, bytes, &input) catch return 3;
     defer profile.deinit(allocator);
-    const m = transform(&input) catch return 3;
-    const rgba = output orelse return 0;
-    frame.decode(4, allocator, &input, rgba[0 .. width * height]) catch |err| return switch (err) {
-        error.OutOfMemory => 3,
-        else => 1,
-    };
-    const tone = Tone{ .profile = profile, .m = m, .exposure = @exp2(input.baseline) };
-    tone.finish(rgba) catch return 3;
+    _ = transform(&input) catch return 3;
     return 0;
 }
 
-test "embedded import rejects invalid DNGs and output sizes before writing" {
-    var pixel: [1][4]u16 = @splat(@splat(11));
+test "embedded import rejects invalid DNGs before decoding" {
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import_check("", 0));
     const truncated = "MM\x00*\x00\x00\x00\x08";
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import_check(truncated, truncated.len));
-    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import("", 0, &pixel, 8064, 6048));
-    try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import("", 0, &pixel, 6048, 8064));
-    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import("", 0, &pixel, 6048, 8063));
-    try std.testing.expectEqual([4]u16{ 11, 11, 11, 11 }, pixel[0]);
 }
 
 test "embedded matrix undoes analog balance once and keeps headroom for gain" {
@@ -434,21 +397,4 @@ test "import restores more fine texture in midtones than in shadows and highligh
     }
     try std.testing.expect(gains[0] > 1);
     try std.testing.expect(gains[0] < gains[2] and gains[2] < gains[1]);
-}
-
-test "embedded strip reads original camera rows even after both neighbours finish" {
-    const allocator = std.testing.allocator;
-    const rows = try allocator.alloc(Row, 24);
-    defer allocator.free(rows);
-    const borders = try allocator.create(Borders);
-    defer allocator.destroy(borders);
-    for (rows, 0..) |*row, y| row.* = @splat(@splat(@intCast(y)));
-    borders.save(rows, 8, 16);
-    @memset(rows[0..8], @splat(@splat(65535)));
-    @memset(rows[16..], @splat(@splat(65535)));
-    for (4..20) |y| {
-        const source = borders.source(rows, 8, 16, y);
-        try std.testing.expectEqual(y, source[0][0]);
-        try std.testing.expectEqual(y, source[width - 1][2]);
-    }
 }

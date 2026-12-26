@@ -1,9 +1,9 @@
 import Foundation
 import zlib
 
-// Fixed SDR Looks for original-file TIFF exports. The caller supplies the XMP.
+// Fixed SDR profiles for original-file TIFF exports. The caller supplies the XMP.
 // Zig's enhanced_profile.init validates the unpacked table and builds the spline.
-package struct SDRLook: Sendable {
+package struct ProfileFile: Sendable {
     package let name: String
     package let table: [UInt8]
     package let points: [Float]

@@ -6,23 +6,39 @@ const Pair = @Vector(2, f64);
 
 const Statistic = enum { chroma_moments, lab, lightness_products };
 
-fn average(left: Vec, centre: Vec, right: Vec) Vec {
-    return (left + right + centre * @as(Vec, @splat(2))) * @as(Vec, @splat(0.25));
-}
+// Keep the variance of each triangular pass proportional to the square
+// of the image scale. Fractional strides use the next enclosing samples.
+const Tap = struct {
+    distance: usize,
+    weight: f64,
+
+    fn init(step: usize, scale: f64) Tap {
+        const span = @as(f64, @floatFromInt(step)) * scale;
+        const radius = @ceil(span);
+        return .{ .distance = @intFromFloat(radius), .weight = 0.25 * (span / radius) * (span / radius) };
+    }
+
+    fn average(self: Tap, samples: []const Pixel, middle: usize) Vec {
+        const a: Vec = samples[middle - self.distance];
+        const b: Vec = samples[middle];
+        const c: Vec = samples[middle + self.distance];
+        return (a + c) * @as(Vec, @splat(self.weight)) + b * @as(Vec, @splat(1 - 2 * self.weight));
+    }
+};
 
 // Separable triangular filter. Apply [1,2,1]/4 at strides 1, 2, 4 in
 // that order on each axis. Pad the original samples once, not each pass.
 // Radius 7 also writes the radius-3 blur to medium with three columns
 // of padding per side. Smaller radii leave medium unused.
-fn blurRow(comptime radius: usize, rows: [2 * radius + 1][]const Pixel, work: []Pixel, comptime stat: Statistic, medium: ?[]Pixel) []Pixel {
+fn blurRow(comptime radius: usize, rows: [2 * radius + 1][]const Pixel, work: []Pixel, comptime stat: Statistic, medium: ?[]Pixel, scale: f64) []Pixel {
     const width = rows[0].len;
     const pad = (work.len - width) / 2;
     for (work[pad..][0..width], 0..) |*dst, x| {
-        var col: [rows.len]Vec = undefined;
+        var col: [rows.len]Pixel = undefined;
         inline for (rows, 0..) |row, j| {
             col[j] = row[x];
             if (stat != .chroma_moments) col[j][0] += 16;
-            if (stat == .lightness_products) col[j] *= @as(Vec, @splat(col[j][0]));
+            if (stat == .lightness_products) col[j] = @as(Vec, col[j]) * @as(Vec, @splat(col[j][0]));
         }
         comptime var remaining = rows.len;
         inline for (.{ 1, 2, 4 }) |step| {
@@ -31,17 +47,17 @@ fn blurRow(comptime radius: usize, rows: [2 * radius + 1][]const Pixel, work: []
                 // partial sums is the radius-3 vertical blur.
                 if (step == 4) medium.?[x + 3] = col[4];
                 remaining -= 2 * step;
-                inline for (0..remaining) |j|
-                    col[j] = average(col[j], col[j + step], col[j + 2 * step]);
+                const tap = Tap.init(step, scale);
+                inline for (0..remaining) |j| col[j] = tap.average(&col, j + step);
             }
         }
         dst.* = col[0];
     }
-    if (radius == 7) _ = horizontal(3, medium.?, 3);
-    return horizontal(radius, work, pad);
+    if (radius == 7) _ = horizontal(3, medium.?, 3, scale);
+    return horizontal(radius, work, pad, scale);
 }
 
-fn horizontal(comptime radius: usize, work: []Pixel, pad: usize) []Pixel {
+fn horizontal(comptime radius: usize, work: []Pixel, pad: usize, scale: f64) []Pixel {
     const width = work.len - 2 * pad;
     @memset(work[0..pad], work[pad]);
     @memset(work[pad + width ..], work[pad + width - 1]);
@@ -49,8 +65,8 @@ fn horizontal(comptime radius: usize, work: []Pixel, pad: usize) []Pixel {
     inline for (.{ 1, 2, 4 }) |step| {
         if (step <= radius) {
             line = line[0 .. line.len - 2 * step];
-            for (line, 0..) |*dst, x|
-                dst.* = average(work[x], work[x + step], work[x + 2 * step]);
+            const tap = Tap.init(step, scale);
+            for (line, 0..) |*dst, x| dst.* = tap.average(work, x + step);
         }
     }
     return line;
@@ -105,7 +121,7 @@ fn boundedChroma(original: Pair, base: Pair, guided: Pair) Pair {
 /// only at frame edges. top counts the supplied rows above the first output.
 /// Output is separate. At a frame edge repeat the nearest original pixel.
 pub fn filter(allocator: std.mem.Allocator, input: []const Pixel, output: []Pixel, width: usize, top: usize) !void {
-    return filterStrip(allocator, input, output, width, top, null);
+    return filterStrip(allocator, input, output, width, top, null, 1);
 }
 
 /// In scene space, approximate shot noise variance in Lab by ISO / (L* + 16).
@@ -118,7 +134,7 @@ fn noiseVariance(iso: ?u16, lightness: f64) f64 {
     return gain * (48 / @max(24, lightness + 16));
 }
 
-pub fn filterStrip(allocator: std.mem.Allocator, input: []const Pixel, output: []Pixel, width: usize, top: usize, iso: ?u16) !void {
+pub fn filterStrip(allocator: std.mem.Allocator, input: []const Pixel, output: []Pixel, width: usize, top: usize, iso: ?u16, scale: f64) !void {
     if (width == 0 or input.len == 0 or input.len % width != 0 or output.len % width != 0)
         return error.InvalidDimensions;
     const height = input.len / width;
@@ -134,7 +150,7 @@ pub fn filterStrip(allocator: std.mem.Allocator, input: []const Pixel, output: [
         const rows = sourceRows(1, input, width, top + r + 4);
         // The variance window extends three pixels beyond the output,
         // so compute fine-scale chroma there too, even outside the frame.
-        const line = blurRow(1, rows, scratch[(r % 7) * stride ..][0 .. width + 8], .lab, null);
+        const line = blurRow(1, rows, scratch[(r % 7) * stride ..][0 .. width + 8], .lab, null, scale);
         for (line, 0..) |*v, x| {
             const l = rows[1][@min(x -| 3, width - 1)][0];
             const c = chroma(v.*, l);
@@ -144,12 +160,12 @@ pub fn filterStrip(allocator: std.mem.Allocator, input: []const Pixel, output: [
         const y = r - 6;
         for (&moments, 0..) |*row, j|
             row.* = scratch[((y + j) % 7) * stride ..][0 .. width + 6];
-        const mean = blurRow(3, moments, scratch[7 * stride ..][0 .. width + 6], .chroma_moments, null);
+        const mean = blurRow(3, moments, scratch[7 * stride ..][0 .. width + 6], .chroma_moments, null, scale);
         const far_rows = sourceRows(7, input, width, top + y + 7);
         const medium = scratch[8 * stride ..][0 .. width + 6];
         const medium_products = scratch[10 * stride ..][0 .. width + 6];
-        const coarse = blurRow(7, far_rows, scratch[9 * stride ..][0..stride], .lab, medium);
-        const coarse_products = blurRow(7, far_rows, scratch[11 * stride ..], .lightness_products, medium_products);
+        const coarse = blurRow(7, far_rows, scratch[9 * stride ..][0..stride], .lab, medium, scale);
+        const coarse_products = blurRow(7, far_rows, scratch[11 * stride ..], .lightness_products, medium_products, scale);
         for (output[y * width ..][0..width], 0..) |*dst, x| {
             const l = input[(top + y) * width + x][0];
             const m = mean[x];

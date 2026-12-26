@@ -1,12 +1,15 @@
 """Bind the native controlled R6 renderer to the validated lossless DNG probe."""
+from contextlib import ExitStack
 import ctypes as ct
 
 import numpy as np
 
 if __package__:
     from . import warp_probe
+    from .raw_engine import Prepared, RawSettings, check, render as raw_render
 else:
     import warp_probe
+    from raw_engine import Prepared, RawSettings, check, render as raw_render
 
 
 def geometry(source, *, required=True):
@@ -22,42 +25,13 @@ def geometry(source, *, required=True):
     return info, planes
 
 
-_TRIPLET = np.ctypeslib.ndpointer(np.float64, shape=(3,), flags="C_CONTIGUOUS")
-_FRAME = np.ctypeslib.ndpointer(np.uint16, shape=(4640, 6960, 3), flags="C_CONTIGUOUS,WRITEABLE")
-_RADIAL = np.ctypeslib.ndpointer(np.float64, shape=(3, 4), flags="C_CONTIGUOUS")
-
-
-def prepare(library, camera, geometry, neutral):
-    warp, planes = geometry
-    output = np.empty((4640, 6960, 3), np.uint16)
-    prepare = library.sg_r6_prepare
-    prepare.argtypes = [
-        np.ctypeslib.ndpointer(np.uint16, shape=(4664, 6986, 3), flags="C_CONTIGUOUS"), ct.c_size_t,
-        _FRAME, ct.c_size_t, _RADIAL, ct.c_double, _TRIPLET, ct.POINTER(ct.c_double),
-    ]
-    prepare.restype = ct.c_int
-    black = ct.c_double()
-    status = prepare(camera, camera.size // 3, output, output.size // 3, planes, warp["radius"], neutral,
-                     ct.byref(black))
-    if status:
-        raise ValueError("Invalid R6 warp or camera data")
-
-    return output, black.value
-
-
-def render(library, output, black, geometry, neutral, diagonal, signature, baseline, data, base, look, perturbed, mono, wide, info):
-    warp, planes = geometry
-    native = library.sg_r6_render
-    native.argtypes = [
-        _FRAME, ct.c_size_t, _RADIAL, ct.c_double, ct.c_double,
-        _TRIPLET, _TRIPLET, ct.c_char_p, ct.c_double, ct.c_char_p, ct.c_size_t, ct.c_char_p,
-        ct.c_char_p, ct.c_size_t, ct.c_char_p, ct.c_size_t, ct.c_bool, ct.c_bool, ct.c_bool,
-        np.ctypeslib.ndpointer(np.float64, shape=(8,), flags="C_CONTIGUOUS,WRITEABLE"),
-    ]
-    native.restype = ct.c_int
-    status = native(output, output.size // 3, planes, warp["radius"], black, neutral,
-                    diagonal, signature, baseline, data, len(data), base, *look, perturbed, mono, wide, info)
-    if status:
-        raise ValueError({1: "Invalid R6 geometry", 2: "Expected matching R6 DCP and calibration",
-                          3: "Invalid R6 Look", 5: "R6 development failed", 6: "R6 detail failed"}[status])
-    return output
+def render(library, source, data, profile, perturbed, mono, info):
+    with ExitStack() as stack:
+        frame = Prepared(stack, source, library)
+        if frame.shape != (4640, 6960):
+            raise ValueError("Invalid R6 geometry")
+        probe = library.sg_raw_r6_info
+        probe.argtypes = [ct.c_void_p, ct.c_char_p, ct.c_size_t, ct.c_bool, ct.c_void_p]
+        check(probe(frame.full, data, len(data), perturbed, info.ctypes.data), "R6 calibration")
+        settings = RawSettings(exposure_ev=int(perturbed), monochrome=mono)
+        return raw_render(library, (frame.full, frame.shape), data, profile, settings)

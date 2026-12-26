@@ -3,7 +3,6 @@
 const std = @import("std");
 const d = @import("develop.zig");
 const mixer = @import("mixer.zig");
-const sdr = @import("sdr_profile.zig");
 const scene = @import("import_scene.zig");
 const hueSector = @import("dcp_map.zig").hueSector;
 
@@ -19,17 +18,12 @@ pub fn apply(picture: *d.Picture, settings: d.Settings, _: std.mem.Allocator) !v
 }
 
 fn rows(table: *const mixer.Wheel, picture: *d.Picture, first: usize, end: usize) void {
-    const decode = if (picture.colour_guide != null) &sdr.tables().decode else null;
     for (picture.rows(first, end), first * picture.width..) |*rgb, i| {
-        const guide = if (picture.colour_guide) |source| blk: {
-            var colour: [3]f32 = undefined;
-            inline for (0..3) |c| colour[c] = @floatCast(decode.?[source[i][c]]);
-            break :blk colour;
-        } else rgb.*;
+        const guide = if (picture.colour_guide) |source| source[i] else rgb.*;
         const r, const g, const b = guide;
         const peak = @max(r, g, b);
         const span = peak - @min(r, g, b);
-        if (decode == null) rgb.* = @splat(@floatCast(scene.luminance(.{ r, g, b })));
+        if (picture.colour_guide == null) rgb.* = @splat(@floatCast(scene.luminance(.{ r, g, b })));
         if (span == 0 or peak <= 0) continue;
         const hue: f32 = @floatCast(60 * hueSector(r, g, b, peak, span));
         const amount = mixer.sample(table, hue).luminance;

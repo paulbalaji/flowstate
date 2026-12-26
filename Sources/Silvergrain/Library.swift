@@ -764,17 +764,24 @@ final class Library {
         let detail = switch (profile, photo.profileCamera) {
         case (.importColor, .a7iv): "Applies lens corrections and approximates Lightroom Classic’s default sharpening and colour noise reduction. "
         case (.importColor, _): "Approximates Lightroom Classic’s default sharpening and colour noise reduction. "
+        case (.monochrome, .q3): "Approximates the profile’s +8 Clarity at ISO 100–500 and omits it otherwise. "
         case (.monochrome, .gr3): "Approximates the profile’s +8 Clarity at ISO 320–500 and omits it otherwise. "
+        case (.monochrome, .canon5d4) where !photo.exportProfiles.contains(.importColor): ""
         case (.monochrome, _): "Approximates the profile’s +8 Clarity. "
         case (.color, _): ""
         }
-        panel.message = "Uses the \(profile.lookName) profile from Lightroom Classic with As Shot white balance and no exposure change. " +
-            "Saves a full-size 16-bit ProPhoto RGB TIFF without your edits or crop. " + detail + "Choose a new filename."
+        let accuracy = switch photo.profileCamera {
+        case .canon5d4, .r6, .a7iv:
+            (photo.cameraSettings.iso ?? 0) > 1600 ? "Above ISO 1600, results match Lightroom Classic less closely. " : ""
+        default: ""
+        }
+        panel.message = "Uses the \(profile.profileName) profile from Lightroom Classic with As Shot white balance and no exposure change. " +
+            "Saves a full-size 16-bit ProPhoto RGB TIFF without your edits or crop. " + detail + accuracy + "Choose a new filename."
         panel.allowedContentTypes = [.tiff]
         panel.nameFieldStringValue = photo.url.deletingPathExtension().lastPathComponent + " \(profile.fileSuffix).tif"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         run { [self] in
-            status = "Exporting \(profile.lookName) TIFF…"
+            status = "Exporting \(profile.profileName) TIFF…"
             try await worker.exportProfileTIFF(photo, profile: profile, resources: resources, to: url)
             status = "Exported " + url.lastPathComponent
         }
