@@ -8,6 +8,9 @@ pub const Picture = struct {
     width: usize,
     height: usize,
     full_long_edge: usize,
+    // Borrowed for the duration of apply. RGB sources use middle grey.
+    profile_curve: ?@import("dcp_curve.zig").Curve = null,
+    pivot_ev: f64 = @import("develop_tone.zig").middle,
 
     pub fn scale(self: Picture) f32 {
         return @as(f32, @floatFromInt(@max(self.width, self.height))) / @as(f32, @floatFromInt(self.full_long_edge));
@@ -95,7 +98,7 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
         picture.pixels.len % 3 != 0 or picture.pixels.len / 3 != area) return error.InvalidPicture;
 
     inline for (.{
-        // Contrast, whites, blacks, highlights, shadows.
+        @import("develop_tone.zig"),
         // Curves, mixer, B&W mix, vibrance, saturation, colour grading.
         // Texture, clarity, dehaze, noise reduction, sharpening.
         // Geometry and crop, vignette, grain.
