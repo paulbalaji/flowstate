@@ -9,6 +9,7 @@ from pathlib import Path
 import random
 import sys
 import time
+from threading import Event, Thread
 
 import numpy as np
 from PIL import Image, ImageCms, ImageOps
@@ -101,7 +102,7 @@ def cases(defaults, full, seed):
         for x, y in itertools.product(limits(a)[:2], limits(b)[:2]):
             # Moving the middle split past the outer split is forbidden.
             if a.startswith("splits.") and b.startswith("splits.") and x >= y:
-                x, y = y - 1, x + 1
+                y = x + 1
             yield f"{a}={x:g},{b}={y:g}", active({a: x, b: y}, raw), None
     rng = random.Random(seed)
     for index in range(200):
@@ -142,6 +143,7 @@ class Stages:
         # selected independently of the slider under test.
         self.defaults = {k: float(self.values[i]) for k, i in self.names.items()
                          if k not in ("sensor_orientation", "edge")}
+        lib.sweep_resident_bytes.restype = Size
         lib.sweep_settings.argtypes = [Ptr, Ptr]
         lib.sweep_settings.restype = Ptr
         lib.sweep_apply.argtypes = [Ptr, Ptr, Size, Size, Size, Ptr]
@@ -153,6 +155,8 @@ class Stages:
     def settings(self, edits):
         values = self.values.copy()
         for key, value in edits.items():
+            if key not in self.defaults and key not in RAW_KEYS:
+                raise ValueError(f"Unknown control {key}")
             if not np.isfinite(value) or (key == "turns" and value not in range(4)):
                 raise ValueError(f"Invalid {key}")
             if key not in RAW_KEYS:
@@ -187,6 +191,10 @@ class Stages:
             raise ValueError("SizeMismatch")
         out = data.reshape(-1, 3)[:shape[0]*shape[1]].reshape(*shape, 3)
         return out, dict(ms=ms, peak_bytes=result[2]) if bench else {}
+
+
+def preview_edge(edge, requested):
+    return requested if requested < edge else max(1, edge // 2)
 
 
 def scaled(shape, edge):
@@ -267,6 +275,31 @@ class Raw:
         check(self.lib.sg_raw_reduce(self.full, w, h, ct.byref(small)), "reduce")
         stack.callback(self.lib.sg_raw_release, small)
         return small, (h, w)
+
+    def benchmark(self, source, stages, settings, edits):
+        resident = stages.lib.sweep_resident_bytes
+        peak = resident()
+        if not peak:
+            raise ValueError("Resident size unavailable")
+        stop = Event()
+
+        def sample():
+            nonlocal peak
+            while not stop.wait(.002):
+                peak = max(peak, resident())
+
+        worker = Thread(target=sample)
+        worker.start()
+        try:
+            start = time.perf_counter_ns()
+            output = self.render(source, stages, settings, edits)
+            ms = (time.perf_counter_ns() - start) / 1e6
+        finally:
+            stop.set()
+            worker.join()
+        peak = max(peak, resident())
+        del output
+        return dict(ms=ms, peak_resident_bytes=peak, shape=source[1])
 
     def render(self, source, stages, settings, edits):
         frame, shape = source
@@ -408,16 +441,23 @@ def sweep(stages, name, args, stack, log):
         defaults.update(raw.defaults)
         edge = max(raw.shape)
         large = raw.reduce(stack, args.edge or edge)
-        small = raw.reduce(stack, min(args.preview, max(large[1]) // 2))
+        small = raw.reduce(stack, preview_edge(max(large[1]), args.preview))
     else:
         native = picture(name, args.edge or (512 if name == "ramp" else 96))
         edge = max(native.shape)
         large = stages.reduce(native, scaled(native.shape[:2], min(args.edge or edge, edge)))
-        small = stages.reduce(large, scaled(large.shape[:2], min(args.preview, max(large.shape)//2)))
+        small = stages.reduce(large, scaled(large.shape[:2], preview_edge(max(large.shape[:2]), args.preview)))
     recipes = cases(defaults, args.full, args.seed)
     reference = {}
     if args.recipes:
         reference = json.loads(args.recipes.read_text())
+        for item in reference.values():
+            if ("reference" in item) != ("repeat" in item):
+                raise ValueError("Reference and repeat must be supplied together")
+            if "reference" in item and (not raw or args.edge or args.bench):
+                raise ValueError("Lightroom comparisons require the original RAW at native size")
+            if not raw and RAW_KEYS.intersection(item["edits"]):
+                raise ValueError("Camera adjustments require a prepared RAW")
         recipes = ((label, item["edits"], None) for label, item in reference.items())
     neighbours = Neighbours()
     counts = Counter()
@@ -432,7 +472,10 @@ def sweep(stages, name, args, stack, log):
         record = dict(index=index, picture=str(name), case=label, edits=edits, faults=[])
         try:
             settings = stages.settings(edits)
-            if raw:
+            if raw and args.bench:
+                original = raw.benchmark(large, stages, settings, edits)
+                preview = raw.benchmark(small, stages, settings, edits)
+            elif raw:
                 result = raw.render(large, stages, settings, edits)
                 item = reference.get(label, {})
                 if "reference" in item:
@@ -448,12 +491,15 @@ def sweep(stages, name, args, stack, log):
                 export, original = stages.apply(large, edge, settings, args.bench)
                 view, preview = stages.apply(small, edge, settings, args.bench)
                 if args.bench:
-                    for kind, sample, source in (("full", original, large), ("preview", preview, small)):
-                        sample.update(shape=source.shape[:2])
-                        record[kind] = sample
-                        if sample["ms"] > slowest.get(kind, {}).get("ms", -1):
-                            slowest[kind] = dict(case=label, **sample)
-            if not args.bench:
+                    original.update(shape=large.shape[:2])
+                    preview.update(shape=small.shape[:2])
+                    del view, export
+            if args.bench:
+                for kind, sample in (("full", original), ("preview", preview)):
+                    record[kind] = sample
+                    if sample["ms"] > slowest.get(kind, {}).get("ms", -1):
+                        slowest[kind] = dict(case=label, **sample)
+            else:
                 if label == "default" and name == "hue":
                     neighbours.baseline = export
                 inspect_pair(stages, view, export, edits, name, record, position, neighbours)
@@ -500,13 +546,13 @@ def main():
     parser.add_argument("--seed", type=int, default=74)
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--count", type=int)
-    parser.add_argument("--bench", action="store_true", help="measure stages only, under slot.py quiet")
+    parser.add_argument("--bench", action="store_true", help="measure renders without scoring, under slot.py quiet")
     parser.add_argument("--dcp", type=Path, help="prepare RAW with this camera profile")
     parser.add_argument("--profiles", type=Path, help="local Adobe Raw XMP folder for reference checks")
     parser.add_argument("--recipes", type=Path, help="named JSON edits and optional reference/repeat paths")
     args = parser.parse_args()
-    if bool(args.dcp) != bool(args.profiles) or (args.dcp and (not args.pictures or args.bench)):
-        parser.error("Supply RAW pictures with --dcp and --profiles. Benchmark on prepared RGB.")
+    if bool(args.dcp) != bool(args.profiles) or (args.dcp and not args.pictures):
+        parser.error("Supply RAW pictures with --dcp and --profiles.")
     if args.preview < 1 or (args.edge is not None and args.edge < 2):
         parser.error("Invalid edge")
     stages = Stages()

@@ -43,7 +43,11 @@ const Luminance = struct {
         const smooth = self.amount * noise / (noise + variance * (1 + 12 * self.detail));
         // Retain local contrast where the signal exceeds the noise floor.
         const restore = self.contrast * variance / (variance + noise);
-        return local.relight(rgb, y, (mean[0] - y) * smooth * (1 - restore), 1);
+        // Opposing channel values can cancel at black. Fade the correction
+        // there so that a tiny positive Y cannot amplify a colour fringe.
+        const positive = local.luminance(@max(rgb, @as(RGB, @splat(0))));
+        const weight = if (@reduce(.Min, rgb) < 0 and positive > 0) y * y / positive else 1;
+        return local.relight(rgb, y, (mean[0] - y) * smooth * (1 - restore) * weight, 1);
     }
 };
 
