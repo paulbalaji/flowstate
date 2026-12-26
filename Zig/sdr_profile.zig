@@ -2117,7 +2117,7 @@ pub fn estimateBlack(allocator: std.mem.Allocator, pixels: []const Camera, width
     return estimateFloor(allocator, pixels, width, neutral, .standard);
 }
 
-fn estimateFloor(allocator: std.mem.Allocator, pixels: []const Camera, width: usize, neutral: RGB, mode: enum { standard, noise, gr3_import }) !f64 {
+pub fn estimateFloor(allocator: std.mem.Allocator, pixels: []const Camera, width: usize, neutral: RGB, mode: enum { standard, noise, gr3_import }) !f64 {
     if (width == 0 or pixels.len % width != 0) return error.InvalidDimensions;
     const height = pixels.len / width;
     if (width <= 8 or height <= 8) return 0;

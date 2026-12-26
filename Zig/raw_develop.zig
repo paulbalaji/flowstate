@@ -153,7 +153,11 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .black = input.black,
             .white = input.white,
         };
-        frame.colour.storage = ricoh.cameraFrame(allocator, input, .profile) catch return 5;
+        if (options.imported and frame.iso == 0) return 9;
+        if (options.detail and (!options.imported or !@import("gr3_detail.zig").supported(frame.iso, frame.black, frame.white))) return 9;
+        const directional = options.imported and (sdr.gr3Shoulder(input.neutral, @exp2(input.baseline), .imported, frame.iso, false) catch return 4) == null;
+        frame.colour.storage = ricoh.cameraFrame(allocator, input, if (directional) .directional else .profile) catch return 5;
+        if (options.imported) return 0;
     } else |_| if (@import("iphone_dng.zig").parse(data)) |input| {
         const phone = @import("iphone_frame.zig");
         const camera = phone.cameraFrame(allocator, &input) catch return 5;
@@ -272,7 +276,8 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     }
     // Lossless ZR uses sensor black. Linear DNG black needs its module profile.
     if (frame.model != .iphone and frame.model != .zr and frame.model != .canon5d4 and frame.model != .r6) {
-        frame.colour.floor = sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.width, frame.neutral) catch {
+        const paired = frame.model == .gr3 and input.imported and @import("gr3_detail.zig").supported(frame.iso, frame.black, frame.white);
+        frame.colour.floor = sdr.estimateFloor(allocator, frame.pixels(frame.colour), frame.width, frame.neutral, if (paired) .gr3_import else .standard) catch {
             sg_raw_release(frame);
             return 6;
         };
@@ -474,7 +479,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
         .r6, .canon5d4 => unreachable,
-        .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, false),
+        .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
         .a7iv => |layout| return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, plus),
         .iphone => @import("mono_projection.zig").finish(allocator, job.rgba, job.width, .iphone) catch return 7,
@@ -589,12 +594,15 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
     const ramp = @exp2(base + edits.exposure_ev);
     const peak = @min(capture[0], capture[1], capture[2]);
     const plus = edits.exposure_ev >= 1;
-    var patch = Shoulder.atPeak((if (frame.model == .r6 or frame.model == .zr or frame.model == .q3) @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)) else @exp2(base)) / peak);
+    var patch = Shoulder.atPeak((if (frame.model == .r6 or frame.model == .zr or frame.model == .q3 or frame.model == .gr3) @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)) else @exp2(base)) / peak);
     if (frame.model == .r6 and selected != null and plus and ramp > 4 * peak) patch.extended = true;
     var storage: @import("dcp_map.zig").PhoneLook = undefined;
     const floor = if (phone) sdr.siteBlack(allocator, frame.model.iphone.sites, capture) catch return 6 else plane.floor;
     const guide: []Pixel = if ((edits.monochrome or imported or frame.input.detail or frame.model == .canon5d4 or (frame.model == .r6 and !frame.input.lens)) and !frame.reduced) allocator.alloc(Pixel, output.len) catch return 5 else &.{};
     defer allocator.free(guide);
+    const ricoh_import = frame.model == .gr3 and imported;
+    const ricoh_iso500 = ricoh_import and @import("gr3_detail.zig").supported(frame.iso, frame.black, frame.white);
+    const ricoh_patch = if (ricoh_import) sdr.gr3Shoulder(capture, @exp2(base), .imported, frame.iso, false) catch return 4 else null;
     const q3_import = frame.model == .q3 and imported and frame.iso >= 100 and frame.iso <= 500;
     var job = sdr.Render{
         .q3_detail_pass = q3_import or (frame.model == .q3 and frame.input.detail),
@@ -603,16 +611,19 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
             .r6 => .{ .r6 = patch },
             .canon5d4 => .{ .canon5d4 = if (!imported and selected != null) sdr.canonShoulder(capture, @exp2(base), edits.monochrome) else null },
             .q3 => .{ .q3 = patch },
-            // Keep the reset projection and its finishing fixed as gain moves.
-            .gr3 => if (ricoh_mono) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
+            .gr3 => if (ricoh_import) blk: {
+                if (ricoh_patch) |curve| break :blk .{ .gr3_shoulder = curve };
+                break :blk .{ .gr3 = if (frame.input.detail) .detail else if (ricoh_iso500) .iso500 else .standard };
+            } else if (ricoh_mono and !plus) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
             .zr => .{ .zr = patch },
             .a7iv => .{ .a7iv = patch },
             .iphone => .{ .iphone = if (edits.monochrome) null else profile.Phone.init(capture, @exp2(base), p.look, treatment, &storage) },
         },
         .hue_projection = edits.monochrome and !frame.input.signed_noise and (phone or (frame.model == .a7iv and frame.model.a7iv == .lossless)),
+        .gr3_import_profile = ricoh_patch != null,
         .gr3_mono_pass = ricoh_mono and frame.iso == 100,
-        .gr3_hue = if (ricoh_mono) @import("gr3_mono.zig").projection(frame.iso, frame.black, frame.white, false) else null,
-        .gr3_whites = if (ricoh_mono) sdr.gr3Whites(frame.iso, frame.black, frame.white, capture, @exp2(base)) catch return 4 else null,
+        .gr3_hue = if (ricoh_mono) @import("gr3_mono.zig").projection(frame.iso, frame.black, frame.white, plus) else null,
+        .gr3_whites = if (ricoh_mono and !plus) sdr.gr3Whites(frame.iso, frame.black, frame.white, capture, @exp2(base)) catch return 4 else null,
         .r6_hue_weight = if (frame.model == .r6 and edits.monochrome) r6.hueWeight(capture) else null,
         .texture = if (!imported) null else switch (frame.model) {
             .r6 => .r6,
