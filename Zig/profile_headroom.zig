@@ -47,6 +47,11 @@ pub const PatchShoulder = struct {
     pub fn init(neutral: RGB, ramp: f64) !PatchShoulder {
         const peak = ramp / @min(neutral[0], neutral[1], neutral[2]);
         if (!(peak >= 1.5 and peak <= 4)) return error.UnsupportedGain;
+        return atPeak(peak);
+    }
+
+    pub fn atPeak(peak: f64) PatchShoulder {
+        std.debug.assert(peak >= 1.5 and peak <= 4);
         const knots = [_][3]f64{
             .{ 1.5, 0.289, 1.222 },             .{ 2, 0.221, 0.959 }, .{ 2333.0 / 1024.0, 0.214, 0.874 },
             .{ 2600.0 / 1024.0, 0.210, 0.824 }, .{ 3, 0.213, 0.811 }, .{ 4, 0.213, 0.812 },

@@ -62,31 +62,6 @@ pub fn decodeTable(table: *[65536]f64) void {
     for (table, 0..) |*v, i| v.* = std.math.pow(f64, @as(f64, @floatFromInt(i)) / 65535.0, 461.0 / 256.0);
 }
 
-// Recover only near-white output that still has headroom in the sensor.
-// At the opposite extreme, a clipped triplet has no detail to recover.
-fn canonColorWeight(camera: Camera, plain: Camera) f64 {
-    const light = @min(plain[0], plain[1], plain[2]) -| 49152;
-    const head = @min(16384, @as(u16, 45056) -| @min(camera[0], camera[1], camera[2]));
-    return @as(f64, @floatFromInt(@as(u32, light) * head)) / (2 * 16384 * 16384);
-}
-
-// Share most of the highlight change across channels. Fade out the
-// colour shift as the recovered triplet moves away from neutral.
-fn canonColorBlend(plain: Camera, recovered: Camera, weight: f64) Camera {
-    const r, const g, const b = recovered;
-    const span = @max(r, g, b) - @min(r, g, b);
-    const colour = @as(f64, @floatFromInt(@min(2048, @as(u16, 4096) -| span))) / 4096;
-    var delta: RGB = undefined;
-    for (recovered, plain, &delta) |new, old, *v| v.* = @floatFromInt(@as(i32, new) - old);
-    const shift = (delta[0] + 3 * delta[1]) / 4;
-    var result: Camera = undefined;
-    for (plain, delta, &result) |code, d, *out| {
-        const adjusted = @as(f64, @floatFromInt(code)) + weight * (shift + colour * (d - shift));
-        out.* = quantize(std.math.clamp(adjusted, 0, 65535));
-    }
-    return result;
-}
-
 // Keep the full active area until bicubic correction has sampled the margins.
 // Only the upright crop and one strip of floating point codes are needed here.
 fn corrected(allocator: std.mem.Allocator, data: []const u8, geometry: [17]f64, neutral: RGB, w: usize, h: usize, relative: bool, noise: bayer.Q3Noise) ![]Camera {
@@ -265,7 +240,6 @@ pub const Render = struct {
     texture: ?import_texture.Mode = null,
     import_iso: u16 = 0,
     canon_bias: f64 = 0,
-    canon_early: bool = false,
     canon_mono_pass: bool = false,
     canon_projection: ?bool = null,
     hue_projection: bool = false,
@@ -585,13 +559,9 @@ pub const Render = struct {
         const allocator = std.heap.page_allocator;
         const workspace = allocator.alloc(RGB, if (self.treatment == .prophoto and self.decode != null) 2 * strip + 2 * self.width else 0) catch return;
         defer allocator.free(workspace);
-        // Only bright sites in a qualifying Canon Color frame need
-        // a second profile lookup. Keep the directional codes elsewhere.
-        const canon_color = !self.canon_early and self.sensor == .canon5d4 and self.sensor.canon5d4 != null and self.treatment == .prophoto;
         const r6_mono = self.treatment == .monochrome and self.sensor == .r6 and self.sensor.r6.extended;
         var plain = self.*;
         if (r6_mono) plain.sensor.r6.extended = false;
-        if (canon_color) plain.sensor = .{ .canon5d4 = null };
         var start = index * strip;
         while (start < self.camera.len) : (start += workers * strip) {
             const end = @min(self.camera.len, start + strip);
@@ -678,13 +648,7 @@ pub const Render = struct {
                             break :blk @splat(r6MonoHighlight(code, alternate));
                         },
                         .sony_mono_noise => @splat(sonyContrast(proPhoto(scene.luminance(linear)))),
-                        .prophoto => blk: {
-                            const codes = proPhotoCodes(linear);
-                            if (!canon_color) break :blk codes;
-                            const weight = canonColorWeight(self.camera[i], codes);
-                            if (weight == 0) break :blk codes;
-                            break :blk canonColorBlend(codes, proPhotoCodes(self.develop(i) catch return), weight);
-                        },
+                        .prophoto => proPhotoCodes(linear),
                         .imported => unreachable,
                     };
                     out.* = .{ rgb[0], rgb[1], rgb[2], 65535 };
@@ -1387,12 +1351,13 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
     var response: profile.Response = undefined;
     profile.sg_fitted_response(&response);
     const camera = frame.pixels;
-    const needs_shoulder = !imported and (mono or look != null) and upright_low and
-        canon_mono.needsShoulder(camera, w, transform.neutral);
-    const patch = if (needs_shoulder)
-        headroom.PatchShoulder.init(transform.neutral, @exp2(ev)) catch null
+    // Recover before the camera profile can clip individual channels.
+    // A small highlight still needs the curve even on a mostly dark frame.
+    const patch = if (!imported and (mono or look != null))
+        canonShoulder(transform.neutral, @exp2(ev), mono)
     else
         null;
+    const broad = mono and paired and canon_mono.needsShoulder(camera, w, transform.neutral);
     // The shoulder is calibrated at the sensor baseline. Apply the
     // Develop stop to scene gain without changing that calibration.
     const exposure: f64 = if (perturbed) 1 else 0;
@@ -1400,7 +1365,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         .response = &response,
         .sensor = .{ .canon5d4 = patch },
         .canon_mono_pass = mono and paired,
-        .canon_projection = if (mono and paired and look != null and !needs_shoulder and shadows.storage == null) perturbed else null,
+        .canon_projection = if (mono and paired and look != null and !broad and shadows.storage == null) perturbed else null,
         .import_iso = if (imported) input.iso else 0,
         .look = look,
         .treatment = if (imported) .imported else if (mono) .monochrome else .prophoto,
@@ -1419,19 +1384,17 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         // the ordinary Monochrome finish before any endpoint checks.
         const original = runProfile(job);
         if (original != 0) return original;
-        if (mono) finishCanonMono(job.rgba, w, patch != null, perturbed and !needs_shoulder);
+        if (mono) finishCanonMono(job.rgba, w, broad, perturbed and !broad);
         for (camera, job.rgba) |*base, pixel| base.* = pixel[0..3].*;
         job.camera = storage[0..camera.len];
         job.canon_bias = canon_shadow.offset(floor, job.ramp, shadows.weight);
-        if (perturbed) {
-            // The extra stop moves the shoulder ahead of both Looks.
-            // Keep its sensor calibration at the original exposure.
+        if (perturbed and patch == null) {
+            // Neutral +1 EV also uses the curve for the second estimate.
             job.sensor = .{ .canon5d4 = headroom.PatchShoulder.init(transform.neutral, @exp2(ev)) catch break :pair };
-            job.canon_early = true;
         }
         const adjusted = runProfile(job);
         if (adjusted != 0) return adjusted;
-        if (mono) finishCanonMono(job.rgba, w, job.sensor.canon5d4 != null, false);
+        if (mono) finishCanonMono(job.rgba, w, broad or perturbed, false);
         for (camera, job.rgba, job.camera) |base, *pixel, sensor| {
             pixel[0..3].* = canon_shadow.finish(base, pixel[0..3].*, sensor, perturbed and look == null, if (perturbed) shadows.weight else 1);
         }
@@ -1440,7 +1403,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         const result = runProfile(job);
         allocator.free(camera);
         if (result != 0) return result;
-        if (mono and upright_low) finishCanonMono(job.rgba, w, patch != null, perturbed and !needs_shoulder);
+        if (mono and upright_low) finishCanonMono(job.rgba, w, broad, perturbed and !broad);
     }
     // Apply local contrast once to the final RGB16 codes, after both
     // camera buffers have been released. Replays supply their own pass.
@@ -1477,21 +1440,19 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
     return 0;
 }
 
-test "5D IV Color recovery requires both bright output and camera headroom" {
-    const white: Camera = @splat(65535);
-    const bright: Camera = @splat(57344);
-    try std.testing.expectEqual(0.0, canonColorWeight(white, white));
-    try std.testing.expectEqual(0.0, canonColorWeight(@splat(45056), white));
-    try std.testing.expectEqual(0.0, canonColorWeight(@splat(24000), .{ 64000, 49152, 65000 }));
-    try std.testing.expectEqual(0.25, canonColorWeight(.{ 28672, 60000, 50000 }, bright));
-    try std.testing.expectEqual(0.125, canonColorWeight(@splat(36864), bright));
-    // Near neutral use half of each channel's deviation from the shared change.
-    try std.testing.expectEqual(Camera{ 57319, 57119, 57119 }, canonColorBlend(bright, .{ 57844, 56244, 56244 }, 0.25));
-    // Halfway through the colour taper the share falls to one quarter.
-    try std.testing.expectEqual(Camera{ 57244, 57144, 57052 }, canonColorBlend(bright, .{ 57844, 56244, 54772 }, 0.25));
-    // A wider spread shares the same change across all three channels.
-    try std.testing.expectEqual(Camera{ 57169, 57169, 57169 }, canonColorBlend(bright, .{ 57844, 56244, 52000 }, 0.25));
-    try std.testing.expectEqual(Camera{ 57342, 57342, 57342 }, canonColorBlend(bright, @splat(57334), 0.25));
+fn canonShoulder(neutral: RGB, gain: f64, mono: bool) headroom.PatchShoulder {
+    // Only the curve selection is limited by the measured gain knots.
+    const low = @min(neutral[0], neutral[1], neutral[2]);
+    var patch = headroom.PatchShoulder.atPeak(std.math.clamp(gain / low, 1.5, 4));
+    patch.extended = mono;
+    return patch;
+}
+
+test "5D IV highlight recovery keeps the limiting curve outside the measured gains" {
+    const neutral = RGB{ 0.5, 1, 0.625 };
+    try std.testing.expectEqual(try headroom.PatchShoulder.init(neutral, 2), canonShoulder(neutral, 3, false));
+    try std.testing.expectEqual(try headroom.PatchShoulder.init(neutral, 0.75), canonShoulder(neutral, 0.5, false));
+    try std.testing.expect(canonShoulder(neutral, 1, true).extended);
 }
 
 test "5D IV invalid source or import treatment leaves dimensions and pixels alone" {
