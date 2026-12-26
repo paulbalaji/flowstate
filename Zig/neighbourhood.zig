@@ -97,6 +97,28 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
 pub fn relight(rgb: RGB, y: f32, delta: f32, saturation: f32) RGB {
     if (y <= 0) return rgb;
     const target = @max(0, y + delta);
+    if (y < 0.01) {
+        // Fade the correction with smoothstep in linear Y. Factor out the
+        // division by root Y so opposing channels stay finite at black.
+        const t = y * 100;
+        const u = t * t;
+        const slope = t * u * (3 - 2 * u);
+        const weight = slope * t;
+        const chroma = rgb - @as(RGB, @splat(y * y));
+        return rgb + chroma * @as(RGB, @splat(saturation * target * 100 * slope - weight)) +
+            @as(RGB, @splat(weight * (target * target - y * y)));
+    }
     const gain: RGB = @splat(saturation * target / y);
     return (rgb - @as(RGB, @splat(y * y))) * gain + @as(RGB, @splat(target * target));
+}
+
+test "opposing channels stay continuous through black and the relighting transition" {
+    const rgb = RGB{ 0.71187, -0.28804, 0 };
+    for ([_]f32{ -0.2, 0.2 }) |delta| {
+        const limit = relight(rgb, 0.01, delta, 1);
+        inline for (0..3) |i| {
+            try std.testing.expectApproxEqAbs(rgb[i], relight(rgb, 1e-7, delta, 1)[i], 1e-6);
+            try std.testing.expectApproxEqAbs(limit[i], relight(rgb, 0.009999999, delta, 1)[i], 1e-5);
+        }
+    }
 }
