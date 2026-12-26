@@ -7,8 +7,6 @@ const output = @import("camera_export.zig");
 
 const Camera = [3]u16;
 const lossless = @import("sony_lossless.zig");
-const width = arw.active_width;
-const height = arw.sensor_height;
 
 // Compact rows before interpolation. Both layouts share the visible area.
 fn compact(raw: []u16, pitch: usize, w: usize) ![]u16 {
@@ -44,19 +42,27 @@ fn reconstruct(raw: []u16, pitch: usize, w: usize, pixels: []Camera, neutral: [3
 
 pub const Mode = enum { directional, relative, signed, colour };
 
+pub fn decode(input: *const arw.Input, raw: []u16) !void {
+    const pitch, const rows = input.rawSize();
+    if (raw.len != pitch * rows) return error.InvalidDimensions;
+    switch (input.layout) {
+        .uncompressed => try compressed.uncompressed(input.payload, raw),
+        .compressed => |curve| try compressed.decode(input.payload, curve, raw),
+        .lossless => |*tiles| try lossless.decode(input.payload, tiles, raw),
+    }
+}
+
 pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: Mode, retained: ?[]u16) ![]Camera {
     const tiled = input.layout == .lossless;
     if ((mode == .signed or mode == .colour) and (!tiled or input.iso != 12800)) return error.ExpectedLosslessIso12800;
     const stride, const rows = input.rawSize();
+    const width, const height = input.visibleSize();
     const pixels = try allocator.alloc(Camera, width * height);
     errdefer allocator.free(pixels);
     const raw = retained orelse try allocator.alloc(u16, stride * rows);
     defer if (retained == null) allocator.free(raw);
     if (raw.len != stride * rows) return error.InvalidDimensions;
-    switch (input.layout) {
-        .compressed => |curve| try compressed.decode(input.payload, curve, raw),
-        .lossless => |*tiles| try lossless.decode(input.payload, tiles, raw),
-    }
+    try decode(input, raw);
     const visible = raw[0 .. stride * height];
     const noise = @import("cr2_noise.zig");
     if (mode == .signed) {
@@ -87,6 +93,7 @@ pub fn main(init: std.process.Init) !void {
     const input = try arw.parse(bytes);
     const tiled = input.layout == .lossless;
     const stride, const rows = input.rawSize();
+    const width, const height = input.visibleSize();
     const pixels = try cameraFrame(allocator, &input, if (mono) .signed else if (relative) .relative else .directional, null);
     defer allocator.free(pixels);
     const meta = try std.json.Stringify.valueAlloc(arena, .{
@@ -98,12 +105,12 @@ pub fn main(init: std.process.Init) !void {
         .rawHeight = rows,
         .left = 0,
         .top = 0,
-        .crop = arw.crop,
+        .crop = input.defaultCrop(),
         .black = arw.black,
         .white = arw.white,
         .neutral = input.neutral,
         .iso = input.iso,
-        .decoder = if (tiled) @as([]const u8, "silvergrain-sony-ljpeg") else "silvergrain-arw2",
+        .decoder = if (tiled) @as([]const u8, "silvergrain-sony-ljpeg") else if (input.layout == .uncompressed) "silvergrain-sony-uncompressed" else "silvergrain-arw2",
         .demosaic = if (mono) @as([]const u8, "a7iv-mono-noise") else if (relative) "a7iv-relative" else "a7iv-directional",
     }, .{});
     try output.write(io, dir, args[2], pixels, meta);

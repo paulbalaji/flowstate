@@ -1,4 +1,4 @@
-//! Upright, full-frame ILCE-7M4 compressed and lossless ARW. Only the preview IFD, its single
+//! ILCE-7M4 full-frame and APS-C Bayer ARW. Only the preview IFD, its single
 //! mosaic SubIFD and its EXIF metadata are needed. The strip is borrowed.
 const std = @import("std");
 const tiff = @import("dng_warp.zig");
@@ -13,7 +13,10 @@ pub const white = 16383;
 pub const strip_size = sensor_width * sensor_height;
 const lossless = @import("sony_lossless.zig");
 
+pub const aps_strip_size = 4736 * 3132;
+const aps_crop = [4]u32{ 44, 30, 4608, 3072 };
 const Layout = union(enum) {
+    uncompressed,
     compressed: [4]u16,
     lossless: [140]u32,
 };
@@ -27,10 +30,21 @@ pub const Input = struct {
     layout: Layout,
     neutral: [3]f64,
     iso: u16,
+    aps: bool = false,
+
+    pub fn defaultCrop(self: *const Input) [4]u32 {
+        return if (self.aps) aps_crop else crop;
+    }
+
+    pub fn visibleSize(self: *const Input) [2]usize {
+        // Omit the same four right guard columns as the large lossless layout.
+        return if (self.aps) .{ 4692, 3132 } else .{ active_width, sensor_height };
+    }
 
     pub fn supportsProfile(self: *const Input) bool {
+        if (self.aps) return false;
         const measured = switch (self.layout) {
-            .compressed => self.iso == 250,
+            .uncompressed, .compressed => self.iso == 250,
             .lossless => self.iso == 100,
         };
         if (!measured) return false;
@@ -40,8 +54,8 @@ pub const Input = struct {
 
     pub fn rawSize(self: *const Input) [2]usize {
         return switch (self.layout) {
-            .compressed => .{ sensor_width, sensor_height },
-            .lossless => .{ lossless.width, lossless.height },
+            .uncompressed, .compressed => if (self.aps) .{ 4736, 3132 } else .{ sensor_width, sensor_height },
+            .lossless => if (self.aps) .{ 5120, 3584 } else .{ lossless.width, lossless.height },
         };
     }
 
@@ -82,6 +96,7 @@ pub const Input = struct {
     pub fn distortion(self: *const Input) ![16]i16 {
         const exif = try Ifd.init(self.root.data, .little, try long(self.root, 34665));
         const matched = switch (self.layout) {
+            .uncompressed => false,
             .compressed => try lensMatches(exif, "FE 50mm F2.5 G\x00"),
             .lossless => try lensMatches(exif, "FE 24-105mm F4 G OSS\x00"),
         };
@@ -146,21 +161,23 @@ fn asShot(raw: Ifd) ![3]f64 {
     return neutral;
 }
 
-fn tileStarts(raw: Ifd, start: usize, size: usize) ![140]u32 {
+fn tileStarts(comptime aps: bool, raw: Ifd, start: usize, size: usize) ![140]u32 {
     if (!try raw.matches(322, &.{512}) or !try raw.matches(323, &.{512}) or
         !try raw.matches(0x7000, &.{4})) return error.UnsupportedArw;
     const bounds = try raw.read(0x7038, 4, 2);
-    if (tiff.word(bounds, .little) != 7032 or tiff.word(bounds[4..], .little) != sensor_height)
+    if (tiff.word(bounds, .little) != (if (aps) 4696 else 7032) or tiff.word(bounds[4..], .little) != (if (aps) 3132 else sensor_height))
         return error.UnsupportedArw;
 
     // TIFF indexes rows first. The payload stores one column at a time.
     // Require a contiguous partition of the enclosing strip.
-    const offsets = try raw.read(324, 4, 140);
-    const counts = try raw.read(325, 4, 140);
-    var starts: [140]u32 = undefined;
+    const cols = if (aps) 10 else 14;
+    const rows = if (aps) 7 else 10;
+    const offsets = try raw.read(324, 4, cols * rows);
+    const counts = try raw.read(325, 4, cols * rows);
+    var starts: [140]u32 = @splat(0);
     var cursor: usize = 0;
-    for (&starts, 0..) |*offset, i| {
-        const index = (i % 10 * 14 + i / 10) * 4;
+    for (starts[0 .. cols * rows], 0..) |*offset, i| {
+        const index = (i % rows * cols + i / rows) * 4;
         const length = tiff.word(counts[index..], .little);
         if (length == 0 or length > size - cursor or tiff.word(offsets[index..], .little) != start + cursor)
             return error.InvalidTile;
@@ -198,8 +215,14 @@ pub fn parse(bytes: []const u8) !Input {
         !std.mem.eql(u8, try root.read(271, 2, 5), "SONY\x00") or
         !std.mem.eql(u8, try root.read(272, 2, 9), "ILCE-7M4\x00")) return error.UnsupportedArw;
     const tiled = try raw.matches(259, &.{7});
-    const w: u16 = if (tiled) lossless.width else sensor_width;
-    const h: u16 = if (tiled) lossless.height else sensor_height;
+    const origin = try raw.read(50719, 4, 2);
+    const size = try raw.read(50720, 4, 2);
+    const aps = tiff.word(size, .little) == aps_crop[2];
+    const area = if (aps) aps_crop else crop;
+    if (tiff.word(origin, .little) != area[0] or tiff.word(origin[4..], .little) != area[1] or
+        tiff.word(size, .little) != area[2] or tiff.word(size[4..], .little) != area[3]) return error.UnsupportedArw;
+    const w: u16 = if (tiled) (if (aps) @as(u16, 5120) else lossless.width) else if (aps) 4736 else sensor_width;
+    const h: u16 = if (tiled) (if (aps) @as(u16, 3584) else lossless.height) else if (aps) 3132 else sensor_height;
     if (try long(raw, 254) != 0 or tiff.short(try raw.read(256, 3, 1), .little) != w or
         tiff.short(try raw.read(257, 3, 1), .little) != h or !try raw.matches(258, &.{14}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or tiff.short(try raw.read(278, 3, 1), .little) != h or
@@ -207,26 +230,26 @@ pub fn parse(bytes: []const u8) !Input {
         !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
         !try raw.matches(0x7310, &black) or !try raw.matches(50717, &.{white}))
         return error.UnsupportedArw;
-    const origin = try raw.read(50719, 4, 2);
-    const size = try raw.read(50720, 4, 2);
-    if (tiff.word(origin, .little) != crop[0] or tiff.word(origin[4..], .little) != crop[1] or
-        tiff.word(size, .little) != crop[2] or tiff.word(size[4..], .little) != crop[3]) return error.UnsupportedArw;
-
     const layout: Layout = if (tiled)
-        .{ .lossless = try tileStarts(raw, start, length) }
+        .{ .lossless = if (aps) try tileStarts(true, raw, start, length) else try tileStarts(false, raw, start, length) }
     else blk: {
-        if (length != strip_size or !try raw.matches(259, &.{32767}) or !try raw.matches(0x7000, &.{2}))
-            return error.UnsupportedArw;
+        const samples = @as(usize, w) * h;
         for (raw.rows) |*row| switch (tiff.short(row, .little)) {
             322...325 => return error.UnsupportedArw,
             else => {},
         };
+        if (try raw.matches(259, &.{1})) {
+            if (length != 2 * samples or !try raw.matches(0x7000, &.{0}) or !try raw.matches(0x7010, &.{ 0, 0, 0, 0 })) return error.UnsupportedArw;
+            break :blk .uncompressed;
+        }
+        if (length != samples or !try raw.matches(259, &.{32767}) or !try raw.matches(0x7000, &.{2}))
+            return error.UnsupportedArw;
         const words = try raw.read(0x7010, 3, 4);
         var curve: [4]u16 = undefined;
         for (&curve, 0..) |*v, i| v.* = tiff.short(words[i * 2 ..], .little);
         break :blk .{ .compressed = curve };
     };
-    return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .neutral = try asShot(raw), .iso = tiff.importIso(root) catch return error.InvalidIso };
+    return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .aps = aps, .neutral = try asShot(raw), .iso = tiff.importIso(root) catch return error.InvalidIso };
 }
 
 fn fixture() [416]u8 {
@@ -339,17 +362,17 @@ test "Sony lossless tile byte ranges partition the strip in column order" {
     }
     const dir = try mosaic(&bytes, 8);
     const size = 140 * 128;
-    const starts = try tileStarts(dir, 4096, size);
+    const starts = try tileStarts(false, dir, 4096, size);
     for (starts, 0..) |v, i| try std.testing.expectEqual(i * 128, v);
-    try std.testing.expectError(error.InvalidTile, tileStarts(dir, 4096, size - 1));
-    try std.testing.expectError(error.InvalidTile, tileStarts(dir, 4096, size + 1));
+    try std.testing.expectError(error.InvalidTile, tileStarts(false, dir, 4096, size - 1));
+    try std.testing.expectError(error.InvalidTile, tileStarts(false, dir, 4096, size + 1));
     data[84] ^= 1;
-    try std.testing.expectError(error.InvalidTile, tileStarts(dir, 4096, size));
+    try std.testing.expectError(error.InvalidTile, tileStarts(false, dir, 4096, size));
     data[84] ^= 1;
     data[640] = 0;
-    try std.testing.expectError(error.InvalidTile, tileStarts(dir, 4096, size));
+    try std.testing.expectError(error.InvalidTile, tileStarts(false, dir, 4096, size));
     data[1200] ^= 1;
-    try std.testing.expectError(error.UnsupportedArw, tileStarts(dir, 4096, size));
+    try std.testing.expectError(error.UnsupportedArw, tileStarts(false, dir, 4096, size));
 }
 
 test "Sony lateral CA reads signed red then blue knots inside the metadata prefix" {
@@ -440,4 +463,29 @@ test "Sony distortion is optional and requires the matching lens, layout and sig
     }
     bytes[66] += 1;
     try std.testing.expectError(error.InvalidOffset, input.distortion());
+}
+
+test "Sony APS-C Bayer crop, sensor bounds and uncompressed strip must agree" {
+    var header = fixture();
+    tiff.field(&header, 142, .little, 256, 3, 1, 4736);
+    tiff.field(&header, 154, .little, 257, 3, 1, 3132);
+    tiff.field(&header, 166, .little, 259, 3, 1, 1);
+    tiff.field(&header, 238, .little, 0x7000, 3, 1, 0);
+    tiff.field(&header, 274, .little, 278, 3, 1, 3132);
+    tiff.field(&header, 286, .little, 279, 4, 1, 2 * aps_strip_size);
+    @memset(header[376..384], 0);
+    for (aps_crop, 0..) |v, i| std.mem.writeInt(u32, header[400 + i * 4 ..][0..4], v, .little);
+    const data = try std.testing.allocator.alloc(u8, header.len + 2 * aps_strip_size);
+    defer std.testing.allocator.free(data);
+    @memcpy(data[0..header.len], &header);
+    const input = try parse(data);
+    try std.testing.expect(input.aps and input.layout == .uncompressed and !input.supportsProfile());
+    try std.testing.expectEqual([2]usize{ 4736, 3132 }, input.rawSize());
+    try std.testing.expectEqual(aps_crop, input.defaultCrop());
+    try std.testing.expectError(error.InvalidOffset, parse(data[0 .. data.len - 1]));
+    for ([_]usize{ 150, 162, 174, 246, 282, 376, 400, 404, 408, 412 }) |i| {
+        data[i] ^= 1;
+        try std.testing.expectError(error.UnsupportedArw, parse(data));
+        data[i] ^= 1;
+    }
 }

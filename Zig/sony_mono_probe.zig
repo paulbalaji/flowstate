@@ -14,7 +14,7 @@ export fn sg_sony_mono_crop(bytes: ?[*]const u8, len: usize, out: ?[*]u16, out_l
 }
 
 fn decode(input: *const arw.Input, out: [*]u16) c_int {
-    if (input.layout != .lossless or input.iso != 12800) return 9;
+    if (input.aps or input.layout != .lossless or input.iso != 12800) return 9;
     const allocator = std.heap.page_allocator;
     const raw = allocator.alloc(u16, lossless.width * lossless.height) catch return 5;
     defer allocator.free(raw);
