@@ -1,8 +1,8 @@
 # Camera calibration without external profiles
 
-**Keep the app defaults unchanged.** Only Q3 B Monochrome passed, on a shoot used for tuning. Neither profile passed any of the five held-back frames. Mean and p95 ΔE00 fell and linear Y SSIM rose on all nine frames for each profile compared with `49b6830`.
+**Keep the app defaults unchanged.** Only Q3 B Monochrome passed, on a shoot used for tuning. Colour passed 0/9. The [gamut adjustment](#what-changes-when-tone-moves) improved all three affected frames. The [independent rendering checks](#independent-rendering-checks) found lower chart error and less hue drift than Lightroom on one 5D IV photograph, with noisier shadow colour.
 
-Each shoot has equal weight. We averaged the individual frame statistics within each shoot first, including the frame percentiles.
+The original curve comparison below runs from `49b6830` to `591f6c3`, before the gamut adjustment. Each shoot has equal weight. We averaged the individual frame statistics within each shoot first, including the frame percentiles.
 
 | Split | Profile | Mean ΔE00 before | Mean ΔE00 after | p95 ΔE00 before | p95 ΔE00 after | Tone before | Tone after | Passed after |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -11,9 +11,9 @@ Each shoot has equal weight. We averaged the individual frame statistics within 
 | Tuning | Colour | 5.542 | 3.518 | 10.543 | 6.888 | 4.610 | 2.380 | 0/4 |
 | Tuning | Monochrome | 4.595 | 2.006 | 9.736 | 4.459 | 4.595 | 2.006 | 1/4 |
 
-Colour’s largest mean component is still lightness on the 5D IV and α7 IV. Hue now dominates on all three phone modules. The weighted hue term rose on every Colour frame. It remains smaller than Apple RAW on eight of nine, with the telephoto the exception. The camera matrices did not change. Changing tone on the channel extrema can also change the resulting Lab hue and chroma.
+Colour’s largest mean component is still lightness on the 5D IV and α7 IV. Hue now dominates on all three phone modules. Changing the curve alone raised the weighted hue term on every Colour frame. It remains smaller than Apple RAW on eight of nine, with the telephoto the exception. The camera matrices did not change. Changing tone on the channel extrema can also change the resulting Lab hue and chroma.
 
-For the next comparison, meter a grey chart on the 5D IV and α7 IV to separate camera exposure from a creative curve. Check white balance per phone module before changing hue. The R6 III and ZR need first calibrations.
+The [independent camera checks](#camera-calibration-from-public-measurements) use public targets and measured spectra. The R6 Mark III and ZR still lack a verified calibration.
 
 This offline prototype leaves the app’s defaults unchanged. Lightroom is a rendering target. Agreement with its profiles does not establish physical accuracy.
 
@@ -38,7 +38,7 @@ The Sony shading values are a candidate for a separate flat-field check. Their r
 Call `sg_raw_prepare`, optionally `sg_raw_reduce`, then `sg_raw_profile` with the returned dimensions and an opaque ProPhoto RGBA16 destination. Release each handle with `sg_raw_release`. All three selections share camera samples, As Shot white balance, 0 EV and the file’s baseline exposure. The 5D IV and α7 IV files have no identified baseline and receive zero correction. A missing camera calibration returns an error.
 
 - `SG_NEUTRAL` uses an identity response to isolate camera colour and exposure.
-- `SG_COLOUR` applies the Colour curve with power 1.75 and knee 0.074.
+- `SG_COLOUR` applies the Colour curve with power 1.75 and knee 0.074. On Q3 and 5D IV it then compresses colours approaching the lower sRGB limit.
 - `SG_MONOCHROME` uses power 1.815 and knee 0.0646, then mixes linear ProPhoto red, green and blue in proportions 46%, 44% and 10%.
 
 For either curve, raise linear input x to the power p to obtain y. Return `(1 + knee) × y / (knee + y)`. This fixes black and white. The shared stage maps the darkest and lightest channels and keeps the middle channel’s relative position. The response and grey mix are global. The profiles add no local adjustment, colour table, fitted exposure, ISO correction or highlight recovery.
@@ -57,16 +57,46 @@ python3 -m unittest Scripts.test_camera_matrices
 Scripts/zig.sh test -j3
 ```
 
-## Ten minutes per body
+## Camera calibration from public measurements
 
-Use a clean, unfaded 24-patch ColorChecker Classic, a stand, a tripod and a genuine tungsten or halogen lamp. Have the two lighting positions ready. Use the chart’s own reference measurements if available. Record the chart edition, light, lens, ISO, shutter, aperture and file mode. Repeat for each phone module.
+**No new camera matrix qualified.** The R6 Mark III and ZR files checked had white balance gains but no proven mapping to XYZ. We found no exact sensitivity measurements, confirmed shared spectral response, usable chart RAW or matched studio pair for either body. Related models and JPEG-only charts were excluded. Different seasons and illumination rule out treating the recurring [dkamera street views](https://www.dkamera.de/testbericht/nikon-zr/beispielaufnahmen.html) as a studio. A JPEG includes white balance and creative rendering. Use it only to flag gross colour disagreements.
 
-1. **Minutes 0–2.** Select full-resolution RAW, base ISO, manual exposure, fixed aperture around f/5.6 where available, no filters, bracketing automation or creative effects. Use ordinary single exposures. On the phone select 48 MP ProRAW and lock focus and exposure. Keep the module fixed and disable flash. Fill about half the frame width with the chart, centred, square to the camera, grey row at the bottom. Focus on the patch edges.
-2. **Minutes 2–5.** Use steady daylight away from coloured walls, foliage and reflected sky patches. Light the chart from about 45° to the side. Ensure no glare, cast shadow or brightness gradient. Set daylight white balance if available. Meter on the middle grey and adjust shutter until the white patch sits just short of clipping in every RGB channel. Capture that exposure, then one stop darker, then repeat the first exposure. Use exposure compensation if necessary.
-3. **Minutes 5–8.** Move indoors, exclude daylight and switch off other lights. Use one undimmed tungsten lamp near 2850 K, about 45° to the side and several chart widths away. Avoid warm-white LEDs. Set tungsten white balance if available, re-meter and repeat the three exposures without moving the camera between shots.
-4. **Minutes 8–10.** Check sharp patch edges, even light, no specular reflections and no clipped white. Repeat a set if needed. Keep all six original RAWs, label the lighting sets and note any automatic processing or changes of module.
+For the R6 Mark III and ZR ISO 100 control frames below, sample every eighth pixel in each direction. Treat embedded JPEGs as sRGB for this weak check because they lack an ICC profile. Compare rounded mean RGB codes with the two available renders. The ZR JPEG (141, 148, 150), Lightroom (146, 148, 149) and Apple (142, 146, 148) all lean blue. On the R6 III, the JPEG (92, 103, 84) is brighter than Lightroom (70, 77, 63) and Apple (75, 84, 68). All three lean green. Neither JPEG supplies training data.
 
-Use unclipped patch centres after black subtraction. Estimate white balance from the grey row, check exposure and tone separately, then solve a white-preserving matrix per illuminant against measured patch values. Reserve patches and a separate scene for verification. The R6 Mark III and ZR need first calibrations. The other five need independent checks of the existing estimates, particularly saturated patches and tungsten neutrals. These shots cannot identify local tone behaviour, spectral sensitivities, lens shading or Adobe’s creative intent.
+### Ranking without Lightroom
+
+Compare camera RGB with observer XYZ, adapted to D50 by Bradford. Divide channels by their respective white responses. Fit a 3 × 3 linear map by least squares on red minus green and blue minus green with the green column constrained to give exact white. No offsets, tone curves or hue corrections. Evaluate ΔE00 on held-out surfaces. The mean < 1 and p95 < 3 limits are screening criteria here. Patches cannot establish image SSIM.
+
+First simulate a known light using the measured sensors above, the [CIE D65 spectrum](https://colour.readthedocs.io/en/v0.4.7/generated/colour.SDS_ILLUMINANTS.html) and the [N. Ohta ColorChecker reflectances](https://colour.readthedocs.io/en/v0.4.7/generated/colour.SDS_COLOURCHECKERS.html). Integrate at 5 nm. Fit physics on the separate 190 surfaces. Fit chart and bridge on 16 of the 24 patches. The bridge predicts XYZ through the other sensor's physics fit. Hold out patches 1, 4, 7, 10, 13, 16, 19 and 22. Rank by mean error on the same eight patches per body.
+
+| Method | 5D IV mean | 5D IV p95 | α7 IV mean | α7 IV p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Exact sensor measurements | 0.760 | 1.858 | 0.561 | 1.472 |
+| Direct chart | 0.879 | 2.400 | 0.711 | 1.966 |
+| Camera bridge | 0.898 | 2.449 | 0.756 | 2.142 |
+
+A fourth route, a documented maker matrix, is a control where available. It cannot be ranked on these two sensors. Using the GR III DNG's D65 matrix to **simulate** a third sensor, the chart recovers its response exactly and the 5D IV bridge misses by 0.212 mean. This checks the algebra only. Changing light matters. With the α7 IV D65 physics matrix frozen and only white balance updated, mean error on all 24 patches reaches 2.565 under A and 1.971 under FL11.
+
+### Can we recover a real GR III?
+
+Use the [GR III](https://foto-download.heise.de/df1904/html/kameras.htm) and [α7 IV](https://foto-download.heise.de/df2201/html/kameras.htm) c’t studio RAWs at ISO 100. LibRaw 0.22.1 supplied mosaics, black levels, crop and CFA layout only. Take medians of red, first green and blue sites in central 80 × 80 squares. Divide by the median channel response per unit reference Y on patches 20–22. Use [X-Rite D50 Lab values after November 2014](https://colour.readthedocs.io/en/v0.4.7/generated/colour.CCS_COLOURCHECKERS.html). The edition and lamp are uncertain. The grey row gives estimates of 4344 K and 4818 K through the respective profiles, so identical illumination is unproven.
+
+Fit on 12 coloured patches, holding out numbers 1, 4, 7, 10, 13 and 16. Keep the GR III camera profile out of both fits. Compare each prediction with the reference patches and separately with the DNG's adapted A/D65 solution at the same white. The bridge uses the α7 IV spectral calibration on the corresponding patches. The palette uses 11 additional paint blobs sampled in 40 × 40 squares.
+
+| GR III prediction | Patch mean | Patch p95 | Against DNG mean | Against DNG p95 | Palette against DNG mean |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Embedded matrix | 3.268 | 5.334 | — | — | — |
+| Chart | 5.784 | 10.021 | 6.107 | 10.722 | 5.852 |
+| Bridge | 6.067 | 9.634 | 6.294 | 10.320 | 6.259 |
+
+The α7 IV physics control scored 1.445 mean and 2.554 p95 on its six patches. Neither GR III fit recovered the camera at ISO 400, 1600 or 6400 either. Both missed by over 6 mean at each ISO. Substituting the earlier chart edition also left both above 6 mean against the DNG. On separate scenes, sample one Bayer cell every 40 pixels, balance per file, discard non-positive or clipped triplets and compare the **fixed studio transforms** on the resulting colours. This tests extrapolation independently of illuminant estimation.
+
+| GR III scene | Cells used | Cells omitted | Chart mean | Chart p95 | Bridge mean | Bridge p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dunes, 3115 | 15,251 | 0 | 3.200 | 6.530 | 3.099 | 6.301 |
+| Mural, 39 | 15,248 | 3 | 2.295 | 4.762 | 2.201 | 4.870 |
+
+A second physical chart, the 5D IV SpyderCHECKR below, also failed transfer. Normalise on E1–E3, fit F–H and hold out A–D. The fitted matrix missed those 24 patches by 3.113 mean and 4.451 p95. The measured sensor integrated under an approximate D50 light missed by 2.828 and 3.791. Neither a passing simulation nor the presence of a chart proves a real camera calibration. Prioritise exact sensitivity data or documented maker matrices before revisiting the two missing cameras.
 
 ## How the curves were chosen
 
@@ -79,7 +109,7 @@ We grouped the nine paired frames into six shoots by source and capture date. Th
 | Curve selection | Q3 B and C | GR III 3115 | 5D IV |
 | Held back | GR III 39 | α7 IV | All three iPhone modules |
 
-All frames had been inspected before this exercise. The α7 IV exposure diagnostic preceded curve selection. No held-back frame contributed to parameter optimisation. We compared only brightness for tuning. We minimised the power mean (exponent 1.5) of absolute weighted lightness error, with 8,000 samples per shoot split equally between its frames. For Monochrome, the three non-negative mix coefficients sum to one. Adding a linear term before compression and a second power afterwards reduced the training loss in units of weighted lightness by less than 0.005 for either profile. We kept two parameters per curve and rounded the results.
+All frames had been inspected before this exercise. The α7 IV exposure diagnostic preceded curve selection. No held-back frame contributed to curve optimisation. We compared only brightness for tuning. We minimised the power mean (exponent 1.5) of absolute weighted lightness error, with 8,000 samples per shoot split equally between its frames. For Monochrome, the three non-negative mix coefficients sum to one. Adding a linear term before compression and a second power afterwards reduced the training loss in units of weighted lightness by less than 0.005 for either profile. We kept two parameters per curve and rounded the results.
 
 ### Exposure, curve shape and highlights
 
@@ -91,7 +121,7 @@ The table separates three contributions to the old mean absolute weighted lightn
 - **Remaining** includes curve shape, colour conversion and local differences. With real photographs these cannot be identified separately.
 - **Bright** counts all error in the reserved highlights, an upper bound on the effect of highlight handling there.
 
-All contributions use the full sample count as denominator. The last two columns show the measured new response without diagnostic shifts on those same two regions. Comparing old and new Colour isolates the curve change. Monochrome also changes the mix.
+All contributions use the full sample count as denominator. The last two columns show the response at `591f6c3` without diagnostic shifts on those same two regions. Comparing old and new Colour isolates the curve change. Monochrome also changes the mix.
 
 | Camera | Profile | Old | Shift (EV) | Saved | Remaining | Bright | New below highlights | New bright |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -106,16 +136,62 @@ All contributions use the full sample count as denominator. The last two columns
 | Phone | Colour | 3.825 | 0.240 | 0.867 | 2.745 | 0.213 | 0.835 | 0.025 |
 | Phone | Monochrome | 4.238 | 0.040 | 0.017 | 4.045 | 0.177 | 3.049 | 0.054 |
 
+## What changes when tone moves?
+
+Use the 50,000 sampled neutral pixels per frame from curve selection. As a diagnostic, apply the unchanged Colour curve to linear Y, scaling all channels equally and reducing chroma towards that new Y only to fit ProPhoto. This preserves RGB ratios until the upper bound intervenes. It reduced mean weighted hue error against Adobe Color on **9/9** frames. Overall mean ΔE00 rose on **6/9**. On the ultra wide it rose from 2.740 to 5.591. On Q3 C the fraction of pixels outside sRGB rose from 7.2% to 21.6%. We rejected that change.
+
+Before tone, 0.45% of the moss crop already had negative sRGB blue. No sky pixels had negative red. The original Colour curve drove many more weak channels through zero. The resulting hard boundary amplified visible noise in blue sky and exaggerated yellow greens. For the Q3 and 5D IV only, compress after tone in linear ProPhoto. Let m be the average of the three channels and l the minimum after conversion to linear sRGB. If l is below m/2, move all channels towards m by the fraction `((m/2 − l) / (m − l))²`. That preserves the channel sum and relative differences. It can change Y and Lab hue. It does not recover sensor highlights or remove sensor noise.
+
+We compared thresholds 1/4, 3/8 and 1/2 with Y, ProPhoto mean, sRGB mean and ProPhoto maximum as the neutral anchor on Q3 B/C, GR III 3115 and 5D IV. The ProPhoto mean reduced the excessive chroma while lifting the dark blue sky. The trial increased sampled mean error on GR III 39, α7 IV and all three phone modules, so those bodies keep the previous response. These five frames were used for that decision. They remain held back only for the earlier **curve** fit. The three changed frames cover two tuning shoots. There is no independent test of the adjustment on another shoot here.
+
+All three changed full frames improved against controlled Adobe Color relative to `591f6c3`. The 27 registration tiles agreed at zero displacement and the Lightroom pairs repeated exactly. No exclusions. The other six Colour outputs and all Monochrome results below retain their earlier scores. The 5D IV mean weighted hue term rose by 0.00026 even as its p95 fell.
+
+| Frame | Mean ΔE00 before | Mean after | p95 before | p95 after | Linear Y SSIM before | SSIM after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q3 B | 3.202 | 2.929 | 6.880 | 5.768 | 0.98074 | 0.98286 |
+| Q3 C | 3.941 | 3.621 | 7.431 | 6.363 | 0.98007 | 0.98208 |
+| 5D IV | 4.293 | 3.986 | 8.686 | 6.795 | 0.95363 | 0.96186 |
+
+We inspected the three full views and the two problem crops again at native size (304 × 304). In the moss on Q3 C (centre 27.1% across, 81.4% down), negative linear sRGB blue fell from 14.22% to zero. Lab chroma p95 fell from 80.2 to 49.1. The moss no longer glows, though the bark is still warm. In the 5D IV sky (23%, 10.5%), negative red fell from 9.20% to zero. After subtracting a quadratic surface, red noise fell from 9.85 to 1.41 sRGB8 codes RMS. Sky L* rose from 39.6 to 42.3, still below Lightroom’s 48.7. Q3 B keeps fine branches and less intense foliage.
+
+## Independent rendering checks
+
+**One tuned 5D IV scene favours Colour for chart error and hue stability.** Lightroom keeps cleaner shadow colour and slightly better highlight ordering. Apple RAW has the smoothest shadow lightness. These are small-sample diagnostics. No overall winner or blind preference is established.
+
+Use [raw.pixls.us 983](https://raw.pixls.us/) at 6720 × 4480. Compare controlled Adobe Color, Apple RAW and Colour in full-size ProPhoto RGB16 with As Shot white balance. Keep edits separate. At +1 EV, Lightroom uses a repeated Develop export, Apple uses its exposure control and the offline Colour probe doubles linear gain before tone. The two Lightroom 0 EV captures used here were identical, as were the +1 EV repeats. No Lightroom pixels supply target values.
+
+Take median RGB in the central 100 × 100 pixels of all 48 [SpyderCHECKR patches](https://github.com/darktable-org/darktable/blob/master/src/common/colorchecker.h#L191). Compare D50 Lab directly with published values, with no exposure or white correction. The light and this particular chart's reflectances are unknown. Grey error is the mean length of the a*, b* residual on D and E. Hue drift is the mean absolute shortest Lab angle change on the 18 colours F–H.
+
+| Metric | Lightroom | Apple RAW | Colour |
+| --- | ---: | ---: | ---: |
+| Mean ΔE00 at 0 EV | 5.959 | 7.443 | 4.928 |
+| p95 ΔE00 at 0 EV | 11.481 | 12.118 | 8.141 |
+| Grey error at 0 EV | 1.081 | 1.166 | 1.101 |
+| Grey error at +1 EV | 1.482 | 1.488 | 1.432 |
+| Hue drift, degrees | 2.370 | 3.397 | 0.560 |
+| D6 mean L* | 21.14 | 24.66 | 16.87 |
+| D6 noise, L* RMS | 0.631 | 0.503 | 0.589 |
+| D6 noise, a* RMS | 0.863 | 1.486 | 1.507 |
+| D6 noise, b* RMS | 0.894 | 1.145 | 1.251 |
+| E5 edge width, pixels | 6.21 | 4.70 | 4.65 |
+| Snow rank correlation at 0 EV | 0.99806 | 0.99720 | 0.99765 |
+| Snow rank correlation at +1 EV | 0.99799 | 0.35057 | 0.99758 |
+| Snow linear Y standard deviation at +1 EV | 0.0141 | 0.0052 | 0.0239 |
+
+Measure noise after removing a quadratic surface from D6. Pair this with the 10–90% L* width of the E5 right edge averaged over 120 rows. Different shadow brightness, print texture and sharpening confound this single edge. In the mountain snow, use x 3360–4511 and y 0–1259 from the top left. Average 4 × 4 blocks and keep the 6,484 whose black-subtracted green exceeds 30% of sensor range. Compare linear Y with native green by Spearman rank and report contrast too. Ordering alone can survive a nearly flat highlight.
+
+For a stronger comparison, repeat by body, light and shoot with independent charts. Match exposure on a separate grey and retain an untouched series. Blind the names, randomise left and right for each pair and show both the whole photograph and identical native crops on a calibrated display. Ask which image the viewer would start editing, allow ties and collect reasons. Report wins, ties and losses per shoot with confidence intervals resampled by shoot. Keep preference separate from physical accuracy.
+
 ## Would I start an edit from these?
 
-I compared each candidate with the corresponding Lightroom export as a whole image and at 100% in two 304 × 304 regions. These are subjective judgements from clipped sRGB previews. I looked for usable shadow and highlight separation, believable colour and intact fine detail. A yes can still miss the numerical target.
+I compared each candidate with the corresponding Lightroom export as a whole image and at 100% in selected regions. These are subjective judgements from clipped sRGB previews. I looked for usable shadow and highlight separation, believable colour and intact fine detail. A yes can still miss the numerical target.
 
 | Frame | Colour | Monochrome |
 | --- | --- | --- |
-| Q3 B | Yes. Bright yellow-green plants and blue reflections are strong. Fine branches and the shaded sculpture still read clearly. | Yes. The sculpture retains texture and the reflections separate from the bank. |
-| Q3 C | No. The moss turns fluorescent yellow-green and the bark looks too yellow. The fine texture is intact. | Yes. Good bark detail and continuous shade across the rocks. |
+| Q3 B | Yes. Bright plants look more restrained and blue reflections are strong. Fine branches and the shaded sculpture still read clearly. | Yes. The sculpture retains texture and the reflections separate from the bank. |
+| Q3 C | Yes. Moss looks more natural and retains its texture. I would cool the bark. | Yes. Good bark detail and continuous shade across the rocks. |
 | GR III 3115 | Yes. Slightly violet sky and greener grass, but fine blades and cloud texture survive. | Yes. The dune path and grasses separate well, though the dark foreground is a little heavy. |
-| 5D IV | No. Sky too dark and visibly speckled at 100%. The red swatch shifts towards crimson and the trees close up. | Yes for a contrasty edit. The sky smooths out and the chart edges hold, but I would lift the dark trees. |
+| 5D IV | Yes with reservations. The speckles have gone. I would lift the sky and trees. The red swatch still leans towards crimson. | Yes for a contrasty edit. The sky smooths out and the chart edges hold, but I would lift the dark trees. |
 | GR III 39 | Yes. The yellow jacket and blue strokes are vivid. Paper texture and eyes stay distinct. | Yes. The lettering stays legible. The jacket is a little duller than in Lightroom. |
 | α7 IV | Yes with reservations. Greens are strong and the gate is dark. Leaf veins and sign edges remain distinct. | Yes. More subdued foliage and heavy shadows, but enough separation to lift the trees. |
 | Phone main | Yes with reservations. The sky shifts towards violet and the quay looks warm. Reflection detail washes out in both. | Yes. Clean window edges away from the white reflection, less separation across the brightest panes. |
@@ -148,16 +224,16 @@ Public RAW SHA-256 prefixes identify the frames. Q3 B and C use ISO 250 and 500.
 
 | Frame | Source | ΔE00 | Tone | Chroma | Hue | SSIM |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Q3 B | Colour | 3.202 / 6.880 | 1.664 / 3.891 | 2.032 / 4.890 | 1.386 / 3.941 | 0.98074 |
+| Q3 B | Colour | 2.929 / 5.768 | 1.578 / 3.523 | 1.707 / 3.884 | 1.339 / 3.746 | 0.98286 |
 |  | Apple RAW | 5.083 / 11.691 | 1.526 / 4.508 | 2.819 / 7.090 | 3.102 / 10.058 | 0.97675 |
 |  | Engine + Adobe | 0.681 / 1.829 | 0.105 / 0.315 | 0.410 / 1.242 | 0.435 / 1.369 | 0.99974 |
-| Q3 C | Colour | 3.941 / 7.431 | 1.820 / 4.261 | 2.227 / 4.995 | 2.281 / 4.697 | 0.98007 |
+| Q3 C | Colour | 3.621 / 6.363 | 1.715 / 3.903 | 1.839 / 3.923 | 2.210 / 4.569 | 0.98208 |
 |  | Apple RAW | 6.258 / 12.339 | 2.384 / 8.386 | 3.295 / 7.408 | 3.952 / 10.654 | 0.95818 |
 |  | Engine + Adobe | 0.630 / 1.585 | 0.145 / 0.355 | 0.337 / 1.025 | 0.421 / 1.258 | 0.99964 |
 | GR III 3115 | Colour | 2.691 / 4.824 | 1.361 / 2.706 | 1.225 / 2.754 | 1.707 / 3.641 | 0.99000 |
 |  | Apple RAW | 3.995 / 8.222 | 2.248 / 4.590 | 1.817 / 4.277 | 2.332 / 6.356 | 0.96349 |
 |  | Engine + Adobe | 0.761 / 2.340 | 0.209 / 0.569 | 0.395 / 1.381 | 0.503 / 1.823 | 0.99890 |
-| 5D IV | Colour | 4.293 / 8.686 | 4.038 / 8.477 | 1.162 / 2.928 | 0.852 / 2.808 | 0.95363 |
+| 5D IV | Colour | 3.986 / 6.795 | 3.665 / 6.321 | 0.828 / 2.054 | 0.852 / 2.801 | 0.96186 |
 |  | Apple RAW | 2.932 / 5.036 | 1.961 / 4.185 | 1.258 / 3.023 | 1.450 / 3.931 | 0.97782 |
 |  | Engine + Adobe | 0.541 / 1.386 | 0.275 / 0.623 | 0.293 / 0.843 | 0.244 / 0.952 | 0.99833 |
 | GR III 39 | Colour | 2.367 / 3.990 | 1.508 / 2.561 | 1.126 / 2.934 | 0.899 / 2.706 | 0.99113 |

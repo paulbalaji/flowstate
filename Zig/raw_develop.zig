@@ -305,7 +305,7 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
         .camera = frame.pixels(frame.color),
         .rgba = rgba[0 .. w * h],
         .width = w,
-        .sensor = .matrix_only,
+        .sensor = .{ .matrix_only = if (choice == .colour and (frame.model == .q3 or frame.model == .eos5d4)) .compress else .direct },
         .transform = frame.camera_profile orelse return 4,
         .ramp = @exp2(frame.baseline),
         .treatment = if (choice == .monochrome) .monochrome else .prophoto,

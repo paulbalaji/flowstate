@@ -249,7 +249,7 @@ pub const Render = struct {
     width: usize,
     transform: Transform,
     ramp: f64,
-    sensor: union(enum) { matrix_only, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, replay, detail }, canon5d4: ?headroom.PatchShoulder },
+    sensor: union(enum) { matrix_only: enum { direct, compress }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, replay, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
     response: *const profile.Response,
 
@@ -345,7 +345,9 @@ pub const Render = struct {
             if (self.canon_mono_pass) return canon_mono.project(look, self.response, linear);
             return profile.applyLook(look, self.response, linear);
         }
-        return curves.applyTone(linear, self.response, profile.lookup);
+        const toned = curves.applyTone(linear, self.response, profile.lookup);
+        if (self.sensor == .matrix_only and self.sensor.matrix_only == .compress) return compressColour(toned);
+        return toned;
     }
 
     const PlainStrip = struct { offset: usize, pixels: [][4]u16, guide: ?profile.SensorGuide };
@@ -2076,6 +2078,34 @@ const to_srgb = [3][3]f64{
 };
 
 const quantize = @import("warp_probe.zig").quantize;
+
+// The Colour curve can drive a weak sRGB channel through zero. Ease
+// towards the ProPhoto mean from half grey, leaving the channel sum
+// and relative RGB differences intact. The weakest display channel
+// then approaches zero smoothly instead of clipping noisy samples.
+fn compressColour(rgb: RGB) RGB {
+    const mean = (rgb[0] + rgb[1] + rgb[2]) / 3;
+    var low = mean;
+    inline for (to_srgb) |row| {
+        low = @min(low, row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]);
+    }
+    if (low >= mean / 2) return rgb;
+    const t = (mean / 2 - low) / (mean - low);
+    var result: RGB = undefined;
+    for (&result, rgb) |*out, v| out.* = v + t * t * (mean - v);
+    return result;
+}
+
+test "Colour retains separation near the sRGB floor in blue sky and yellow greens" {
+    for ([_]RGB{ @splat(0), @splat(1), .{ 0.4, 0.45, 0.5 } }) |rgb|
+        try std.testing.expectEqual(rgb, compressColour(rgb));
+    for ([_]RGB{ .{ 0.08, 0.12, 0.36 }, .{ 0.2, 0.3, 0.01 } }) |src| {
+        const dst = compressColour(src);
+        for (encode(dst)) |code| try std.testing.expect(code > 0 and code < 65535);
+        try std.testing.expectApproxEqAbs(src[0] + src[1] + src[2], dst[0] + dst[1] + dst[2], 1e-12);
+        try std.testing.expectApproxEqAbs((src[0] - src[1]) / (src[2] - src[1]), (dst[0] - dst[1]) / (dst[2] - dst[1]), 1e-12);
+    }
+}
 
 fn encode(rgb: RGB) [3]u16 {
     var out: [3]u16 = undefined;
