@@ -431,6 +431,57 @@ Each treatment used 24,385,536 pixels per frame. On the initial frame both versi
 
 All 12 Lightroom pairs and repeated app outputs matched exactly within each renderer. All 108 coarse and 924 dense tiles aligned in the new app. None of the 12 comparisons met both colour targets. The High Efficiency★ sample has a different correction mode and still requires conversion.
 
+### Develop response at reset
+
+We compared the desktop Develop path at `61e2bdb` with Lightroom Classic
+16.1 build 202612111216, process 15.4. We used public α7 IV and 5D Mark IV
+photos (raw.pixls.us 6932 and 983) and a synthetic GR III DNG with ten
+rows of neutral steps and 22 rows of colour patches. Both photographs
+aligned on all nine registration tiles. The chart aligned on six. The three
+tiles across the repeating neutral steps had ambiguous peaks. We retained
+the full chart as a diagnostic.
+
+For Lightroom, use Adobe Color over Adobe Standard at zero exposure with
+lens, detail and other Basic adjustments off. Set temperature and tint to
+the numeric As Shot readings. Move one control at a time to −50 and +50,
+or −1000 and +1000 K for Temperature. Repeat the numeric reset last.
+Silvergrain uses Apple RAW and Standard. Move Temperature by the same
+amount from its 6500 K neutral, leaving tint at zero. This compares slider
+travel. Absolute Kelvin calibration remains untested. Each engine
+repeated its own reset pixel for pixel. The five numeric Lightroom resets matched their
+separate As Shot exports. One earlier Sony run was discarded because
+setting As Shot by name left the warmer pixels in the final export.
+
+For each native ProPhoto RGB16 pixel, add the Silvergrain edit minus its
+reset in D50 Lab to the Lightroom reset. Measure ΔE00 from that prediction
+to the Lightroom edit. Average the six individual means and six individual
+95th percentiles with equal weight. Count opposite directions where the
+two Lab change vectors have a negative dot product and the Lightroom
+change exceeds one Lab unit in length. The last column counts opposite
+directions without a threshold. Each control covers 132,349,952 pixels
+across both settings.
+
+| Control | Mean ΔE00 | Mean p95 ΔE00 | Opposite | Above one Lab unit | Opposite at any magnitude |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Contrast | 11.975 | 25.023 | 14,527,777 | 129,239,164 | 14,863,273 |
+| Dehaze | 8.216 | 16.696 | 10,881,943 | 128,259,650 | 12,372,178 |
+| Temperature | 3.132 | 5.502 | 18,979 | 128,379,192 | 122,614 |
+| Clarity | 3.107 | 9.458 | 18,541,536 | 88,545,361 | 33,702,100 |
+| Blacks | 2.768 | 5.227 | 45,718,783 | 121,769,783 | 48,455,673 |
+| Vibrance | 2.122 | 5.146 | 609,192 | 103,590,722 | 2,778,519 |
+| Whites | 2.115 | 4.774 | 44,192,899 | 102,601,853 | 53,199,539 |
+| Highlights | 2.024 | 6.202 | 10,304,520 | 63,019,745 | 49,592,129 |
+| Shadows | 2.000 | 4.741 | 19,649,249 | 82,433,620 | 52,267,645 |
+| Saturation | 1.606 | 4.554 | 730,817 | 109,355,028 | 2,908,281 |
+| Texture | 1.347 | 4.442 | 4,840,710 | 73,713,903 | 9,558,680 |
+
+Contrast had the largest error. A previous global curve increased
+wrong-direction changes on the R6 Mark III. Dehaze needs spatial tests.
+We selected Temperature as the largest remaining mean error. We estimated
+the missing sRGB change from both photos and checked the tone dependence
+on the chart. We reserved dkamera ZR 01 and Photography Blog R6 Mark III
+05 for validation. Both had appeared in earlier experiments.
+
 ### Contrast in Develop
 
 We predicted how Adobe Monochrome responded to Contrast on two EOS R6 Mark III frames held out for this test, Photography Blog ISO 100 CR3s 04 and 16. The test needed three Adobe Color exports of **each frame** and its Monochrome reset. The app still lacks an independent pivot estimate.
