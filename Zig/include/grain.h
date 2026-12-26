@@ -66,8 +66,8 @@ const char *sg_raw_camera(const sg_raw_frame *frame);
 void sg_raw_release(sg_raw_frame *frame);
 
 // Zero-initialise for As Shot at 0 EV. For a custom white supply both
-// temperature in K (2000..50000) and tint (-150..150). Slider gains
-// blend from the original camera white near the As Shot position.
+// temperature in K (2000..50000) and tint (-150..150). Extreme whites
+// use gain limits derived from the capture white.
 typedef struct {
     double exposure_ev;  // -5..5
     double temperature;
@@ -77,27 +77,19 @@ typedef struct {
     const sg_develop_settings *develop; // NULL for no further edits
 } sg_raw_settings;
 
-// A preview owns shared input, intermediates and packed ProPhoto RGBA16
-// output. Use one handle per picture and one render at a time. For RAW,
-// borrow the reduced frame and the immutable profile data until release.
-// Set only frame for built-in Colour or Monochrome (settings.monochrome).
-// The other fields are for reduced camera profile comparisons only.
-// Use sg_raw_render for reference treatments with native or import detail
-// and for embedded ProRAW. A failed render never selects another treatment.
-// For RGB pass NULL for source and fill *input once with linear ProPhoto
-// f32 triples before the first render. edge is the original long edge.
-// A NULL preparation result leaves the existing Zig path available.
-// Render returns NULL on error. Consume its output before the next render
-// or release. Query output dimensions with sg_develop_size. Exports use Zig.
+// Use one preview per picture and one render at a time. For RAW, lend
+// a reduced frame until release. Leave *input untouched. For RGB, pass
+// NULL for frame and fill *input once with linear ProPhoto f32 triples.
+// edge is the original long edge. A NULL source selects RGB and ProPhoto.
+// With no matrix, output is packed ProPhoto RGBA16. Supply a row-major
+// destination matrix as for sg_deliver to receive linear RGBA16 in that
+// space instead. Recreate on destination changes. Do not convert twice.
+// Preparation or rendering returns NULL on failure. Consume the borrowed
+// output before the next render or release. Query size with sg_develop_size.
 typedef struct sg_preview sg_preview;
 typedef struct {
     const sg_raw_frame *frame;
-    const uint8_t *profile;
-    size_t profile_len;
-    const uint8_t *table;
-    size_t table_len;
-    const uint8_t *points;
-    size_t points_len;
+    const double *matrix; // nine doubles, copied during prepare
 } sg_preview_source;
 sg_preview *sg_preview_prepare(size_t width, size_t height, size_t edge,
                                const sg_preview_source *source, float **input);
@@ -122,18 +114,23 @@ const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);
 void sg_preset_release(sg_preset *preset);
 
 // Upright opaque ProPhoto RGBA16 at frame size. The selection sets
-// Monochrome. Only exposure and white balance come from settings.
+// Monochrome. Exposure and white balance precede optional Develop
+// adjustments. These must preserve the output dimensions.
 // Missing camera calibration returns 4. No external profile or fallback.
 enum { SG_NEUTRAL = 0, SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
                        uint16_t *rgba, size_t width, size_t height,
                        const sg_raw_settings *settings);
+// Same render before delivery. Supply width * height * 3 floats for
+// upright linear ProPhoto RGB. Call sg_deliver once after the last edit.
+int32_t sg_raw_profile_linear(const sg_raw_frame *frame, int32_t selection,
+                              float *pixels, size_t count, const sg_raw_settings *settings);
 
 // Initialise the sliders within their ranges at 0 EV. As Shot always
 // uses the capture white, including outside these ranges. Set
 // custom_white when either slider moves, preserving the other value.
-// With custom_white false both slider values are ignored. For the embedded
-// ProRAW profile pass NULL and zero here and in sg_raw_render.
+// With custom_white false both slider values are ignored. Pass NULL and
+// zero for sg_raw_profile or for the embedded ProRAW treatment.
 int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
                        size_t profile_len, sg_raw_settings *out);
 

@@ -40,7 +40,6 @@ pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr };
 
 const Calibration = struct {
     matrices: ?Profile = null,
-    compress: bool = false,
     // Relative to the file baseline, or full-range codes without one.
     exposure_ev: f64 = 0,
     warm_cast: f64 = 0,
@@ -54,10 +53,10 @@ pub const telephoto = Calibration{ .exposure_ev = -1.0 / 12.0, .warm_cast = 0.5 
 // manufacturer coefficients are distributed. All other pairs use the
 // Apache-2.0 measurements and CC BY 4.0 observer credited above.
 pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
-    .q3 = .{ .compress = true }, // Leica DNG
+    .q3 = .{}, // Leica DNG
     .gr3 = .{}, // Ricoh DNG
     .iphone = .{}, // Apple linear DNG, per module
-    .canon5d4 = .{ .matrices = eos5d4, .compress = true, .exposure_ev = 1.0 / 3.0 }, // EOS 5D Mark IV
+    .canon5d4 = .{ .matrices = eos5d4, .exposure_ev = 1.0 / 3.0 }, // EOS 5D Mark IV
     .r6 = .{ .matrices = r6_donor }, // EOS R6 Mark II
     .a7iv = .{ .matrices = a7iv, .exposure_ev = 1.0 / 3.0 }, // ILCE-7M4
     .zr = .{ .matrices = zr_donor, .exposure_ev = 1.0 / 6.0 }, // Z f

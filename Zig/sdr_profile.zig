@@ -26,6 +26,7 @@ const RGB = [3]f64;
 pub const workers = 8;
 const enhanced = @import("enhanced_profile.zig");
 const detail = @import("colour_detail.zig");
+const gamut = @import("gamut.zig");
 const scene = @import("import_scene.zig");
 const import_texture = @import("import_texture.zig");
 const sharpen = @import("import_sharpen.zig");
@@ -243,11 +244,12 @@ pub fn extendEndpoints(value: RGB, scene_rgb: RGB) Linear {
 pub const Render = struct {
     pixels: []Linear = &.{},
     camera: []Camera,
+    averages: []const Linear = &.{},
     rgba: [][4]u16,
     width: usize,
     transform: Transform,
     ramp: f64,
-    sensor: union(enum) { matrix_only: union(enum) { direct, mono, colour, compress, soften_white: f64 }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
+    sensor: union(enum) { matrix_only: union(enum) { direct, mono, colour, soften_white: f64 }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
     pooled_black: f64 = 0,
     response: *const profile.Response,
@@ -284,8 +286,15 @@ pub const Render = struct {
         return r6Drop(low, @max(codes[0], codes[1], codes[2]), @max(alt[0], alt[1], alt[2]));
     }
 
+    fn cameraSample(self: *const Render, i: usize) RGB {
+        if (self.averages.len == 0) return headroom.unpack(self.camera[i]);
+        var rgb: RGB = undefined;
+        inline for (&rgb, self.averages[i]) |*v, mean| v.* = @as(f64, mean) / 65535;
+        return rgb;
+    }
+
     pub fn linearPixel(self: *const Render, i: usize) !RGB {
-        var src = headroom.unpack(self.camera[i]);
+        var src = self.cameraSample(i);
         if (self.pooled_black > 0) src = recoverShadows(self.camera, self.width, i, src, self.pooled_black / self.ramp);
         if (self.canon_bias > 0) src = canon_shadow.adjust(src, self.transform.neutral, self.canon_bias);
         var linear = switch (self.sensor) {
@@ -294,7 +303,16 @@ pub const Render = struct {
                 break :blk try headroom.develop(self.transform, recovered, self.ramp, self.transform.look, patch, true);
             },
             .iphone => try headroom.develop(self.transform, src, self.ramp, self.transform.look, null, false),
-            .matrix_only, .gr3, .canon5d4 => blk: {
+            .matrix_only => blk: {
+                var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
+                for (&rgb) |*c| c.* *= self.ramp;
+                if (self.sensor.matrix_only != .direct and self.sensor.matrix_only != .mono) {
+                    recoverWhite(src, self.transform.neutral, &rgb);
+                    rgb = gamut.sceneColour(rgb);
+                }
+                break :blk rgb;
+            },
+            .gr3, .canon5d4 => blk: {
                 if (self.sensor == .canon5d4) {
                     if (self.sensor.canon5d4) |patch| {
                         const recovered = headroom.recoverAt(self.camera, self.width, i, src, self.recovery_neutral orelse self.transform.neutral);
@@ -338,7 +356,11 @@ pub const Render = struct {
                 return curve.develop(self.transform, headroom.unpack(self.camera[i]), self.ramp, self.black, self.response, self.look);
             }
         }
-        const linear = try self.linearPixel(i);
+        const light = try self.linearPixel(i);
+        var linear = light;
+        if (self.sensor == .matrix_only) {
+            for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
+        }
         if (self.look) |look| {
             if (self.canon_mono_pass) return canon_mono.project(look, self.response, linear);
             return profile.applyLook(look, self.response, linear);
@@ -350,10 +372,10 @@ pub const Render = struct {
             .mono => return @splat(0.46 * toned[0] + 0.44 * toned[1] + 0.10 * toned[2]),
             .direct => unreachable,
             .colour => colour,
-            .compress => compressColour(colour),
             .soften_white => |cast| softenWhite(linear, colour, cast),
         };
-        return balanceRounding(self.camera[i], self.transform.neutral, result);
+        const balanced = gamut.working(holdHue(light, result));
+        return if (self.averages.len != 0) balanced else balanceRounding(self.camera[i], self.transform.neutral, balanced);
     }
 
     // The SDR curves are measured only between black and white. Carry
@@ -361,10 +383,25 @@ pub const Render = struct {
     // Spatial filters may recover an endpoint, in which case keep that
     // measured correction instead. Exposure is already in the scene gain.
     pub fn extended(self: *const Render, i: usize, value: RGB) !Linear {
+        if (self.sensor == .matrix_only and self.sensor.matrix_only != .direct and self.sensor.matrix_only != .mono) {
+            // Develop starts from the same colour as the unedited view.
+            // Reinstating one scene channel at the white endpoint can
+            // turn a white highlight blue in the mixer. Carry only the
+            // common excess once all three channels have reached white.
+            if (@min(value[0], value[1], value[2]) == 1 or @max(value[0], value[1], value[2]) == 0) {
+                const r, const g, const b = try self.linearPixel(i);
+                if (@min(r, g, b) > 1) return @splat(@floatCast(@min(r, g, b)));
+                if (@max(r, g, b) < 0) return @splat(@floatCast(@max(r, g, b)));
+            }
+            return narrow(value);
+        }
         if (@min(value[0], value[1], value[2]) > 0 and @max(value[0], value[1], value[2]) < 1)
             return narrow(value);
-        var scene_rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, headroom.unpack(self.camera[i]));
-        for (&scene_rgb) |*v| v.* *= self.ramp;
+        var scene_rgb = if (self.sensor == .matrix_only) try self.linearPixel(i) else blk: {
+            var light = try matrix.applyForward(self.transform.forward, self.transform.neutral, self.cameraSample(i));
+            for (&light) |*v| v.* *= self.ramp;
+            break :blk light;
+        };
         if (self.treatment == .monochrome or (self.sensor == .matrix_only and self.sensor.matrix_only == .mono)) scene_rgb = @splat(scene.luminance(scene_rgb));
         return extendEndpoints(value, scene_rgb);
     }
@@ -614,8 +651,9 @@ pub const Render = struct {
         var plain = self.*;
         if (r6_mono) plain.sensor.r6.extended = false;
         var start = index * strip;
-        while (start < self.camera.len) : (start += workers * strip) {
-            const end = @min(self.camera.len, start + strip);
+        const count = if (self.sensor == .matrix_only) self.pixels.len else self.camera.len;
+        while (start < count) : (start += workers * strip) {
+            const end = @min(count, start + strip);
             if (self.treatment == .imported) {
                 // Preview omits native-scale sharpening, but the colour
                 // noise radius still spans several reduced pixels.
@@ -1604,6 +1642,49 @@ const to_srgb = [3][3]f64{
 
 const quantize = @import("warp_probe.zig").quantize;
 
+// Two saturated sites no longer determine a hue. When even the weakest
+// balanced channel is near white, fade their cast at constant luminance.
+// Use camera levels, independent of how far the exposure is pulled down.
+fn recoverWhite(src: RGB, white: RGB, light: *RGB) void {
+    const r, const g, const b = src;
+    const middle = @max(@min(r, g), @min(@max(r, g), b));
+    if (middle <= 15.0 / 16.0) return;
+    const low = @min(r / white[0], g / white[1], b / white[2]);
+    const mix = std.math.clamp(16 * middle - 15, 0, 1) * std.math.clamp(2 * low - 1, 0, 1);
+    const y = scene.luminance(light.*);
+    for (light) |*c| c.* += mix * (y - c.*);
+}
+
+// At high saturation, clipping just one channel rotates the hue before
+// the other two reach the shoulder. Near black, the linear toe in Lab
+// affects the three components at different levels. Hold the hue of a
+// midtone on the same ray and keep the curve's lightness and chroma.
+fn holdHue(light: RGB, colour: RGB) RGB {
+    const high = @max(light[0], light[1], light[2]);
+    const low = @max(0, @min(light[0], light[1], light[2]));
+    if (high <= 0 or low >= high / 3) return colour;
+    var ray: RGB = undefined;
+    for (&ray, light) |*v, c| v.* = @max(0, c / high);
+    const weight = @min(1, 2 - 6 * low / high);
+    // A blue emitter often excites the red sites more than the green
+    // sites. Compress only that excess, fading back out towards purple.
+    const r, const g, const b = ray;
+    if (b == 1 and r > g) {
+        const span = b - g;
+        const violet = (r - g) / span;
+        const lift = @min(violet / 2, (0.5 - violet) / 3);
+        if (lift > 0) ray[1] += lift * span;
+    }
+    const aim = scene.toLab(ray);
+    const lab = scene.toLab(colour);
+    const length = aim[1] * aim[1] + aim[2] * aim[2];
+    if (length == 0) return colour;
+    const scale = @sqrt((lab[1] * lab[1] + lab[2] * lab[2]) / length);
+    const a = lab[1] + weight * (scale * aim[1] - lab[1]);
+    const b_star = lab[2] + weight * (scale * aim[2] - lab[2]);
+    return scene.fromLab(.{ lab[0], a, b_star });
+}
+
 // Rounding an unbalanced grey and its strongest channel separately
 // can leave up to one camera code of disagreement. High exposure gains
 // magnify that error. Preserve the rendered Y even when the first few
@@ -1709,23 +1790,6 @@ fn softenWhite(linear: RGB, toned: RGB, warm_cast: f64) RGB {
     return result;
 }
 
-// The Colour curve can drive a weak sRGB channel through zero. Ease
-// towards the ProPhoto mean from half grey. Bound that anchor to two
-// stops above Y so a clipped blue cannot lift darker samples above
-// their brighter neighbours as the weak channel comes back into gamut.
-fn compressColour(rgb: RGB) RGB {
-    const mean = @min((rgb[0] + rgb[1] + rgb[2]) / 3, 4 * scene.luminance(rgb));
-    var low = mean;
-    inline for (to_srgb) |row| {
-        low = @min(low, row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]);
-    }
-    if (low >= mean / 2) return rgb;
-    const t = (mean / 2 - low) / (mean - low);
-    var result: RGB = undefined;
-    for (&result, rgb) |*out, v| out.* = v + t * t * (mean - v);
-    return result;
-}
-
 test "Colour reduces highlight casts without shifting luminance or bleaching saturated colour" {
     const warm = RGB{ 0.98, 0.97, 0.92 };
     const white = softenWhite(.{ 0.91, 0.88, 0.8 }, warm, 0);
@@ -1733,22 +1797,6 @@ test "Colour reduces highlight casts without shifting luminance or bleaching sat
     try std.testing.expect(white[0] - white[2] < warm[0] - warm[2]);
     try std.testing.expectApproxEqAbs(scene.luminance(warm), scene.luminance(white), 1e-12);
     try std.testing.expectEqual(warm, softenWhite(.{ 1, 0.8, 0.6 }, warm, 0));
-}
-
-test "Colour retains separation near the sRGB floor in blue sky and yellow greens" {
-    for ([_]RGB{ @splat(0), @splat(1), .{ 0.4, 0.45, 0.5 } }) |rgb|
-        try std.testing.expectEqual(rgb, compressColour(rgb));
-    for ([_]RGB{ .{ 0.08, 0.12, 0.36 }, .{ 0.2, 0.3, 0.01 } }) |src| {
-        const dst = compressColour(src);
-        for (encode(dst)) |code| try std.testing.expect(code > 0 and code < 65535);
-        try std.testing.expectApproxEqAbs(src[0] + src[1] + src[2], dst[0] + dst[1] + dst[2], 1e-12);
-        try std.testing.expectApproxEqAbs((src[0] - src[1]) / (src[2] - src[1]), (dst[0] - dst[1]) / (dst[2] - dst[1]), 1e-12);
-    }
-    // Adjacent samples of an overexposed blue ramp. The brightest
-    // channel is in the shoulder while red and green are still rising.
-    const a = compressColour(.{ 0.14389, 0.02073, 0.97128 });
-    const b = compressColour(.{ 0.14847, 0.02147, 0.97412 });
-    try std.testing.expect(scene.luminance(a) < scene.luminance(b));
 }
 
 fn encode(rgb: RGB) [3]u16 {

@@ -10,7 +10,7 @@ typedef struct {
 
 @interface SGPreview : NSObject {
 @public
-    id<MTLBuffer> buffers[12];
+    id<MTLBuffer> buffers[11];
     id<MTLCommandQueue> queue;
 }
 @end
@@ -38,8 +38,8 @@ static id<MTLComputePipelineState> pipeline(const Pass *pass) {
     return state;
 }
 
-void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, size_t vertices,
-                       void **pixels, void **output, void **data, void **grid) {
+void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void *samples,
+                       void **pixels, void **output, void **data) {
     @autoreleasepool {
         static dispatch_once_t once;
         dispatch_once(&once, ^{
@@ -62,16 +62,21 @@ void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, size_t v
         SGPreview *picture = [SGPreview new];
         picture->queue = [library.device newCommandQueue];
         const size_t sizes[] = {bytes, bytes / 3 * 2, tables};
-        for (unsigned i = 0; i < 3; ++i) {
+        // The reduced frame owns a page-allocator allocation. Never free
+        // it from Metal or write it while the frame is lent to a preview.
+        if (samples) {
+            if ((uintptr_t)samples % NSPageSize()) return NULL;
+            picture->buffers[0] = [library.device newBufferWithBytesNoCopy:samples
+                                                                   length:NSRoundUpToMultipleOfPageSize(bytes)
+                                                                  options:MTLResourceStorageModeShared
+                                                              deallocator:nil];
+            if (!picture->buffers[0]) return NULL;
+        }
+        for (unsigned i = samples ? 1 : 0; i < 3; ++i) {
             picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModeShared];
             if (!picture->buffers[i]) return NULL;
         }
         if (!picture->queue) return NULL;
-        if (vertices) {
-            picture->buffers[11] = [library.device newBufferWithLength:vertices options:MTLResourceStorageModeShared];
-            if (!picture->buffers[11]) return NULL;
-            *grid = picture->buffers[11].contents;
-        }
         *pixels = picture->buffers[0].contents;
         *output = picture->buffers[1].contents;
         *data = picture->buffers[2].contents;
