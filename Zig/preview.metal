@@ -528,6 +528,14 @@ kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[bu
     float parent =
         (9 * base[a.y * w + a.x] + 3 * (base[a.y * w + b.x] + base[b.y * w + a.x]) + base[b.y * w + b.x]) * .0625f;
     float y = features ? guideLight(src[i]) : levels[p.fine.offset + i];
+    // Match the two-sided plateau check in local_tone_pyramid.zig.
+    float left = base[a.y * w + max(0, int(a.x) - 2)];
+    float right = base[a.y * w + min(a.x + 2, w - 1)];
+    float above = base[max(0, int(a.y) - 2) * w + a.x];
+    float below = base[min(a.y + 2, p.coarse.height - 1) * w + a.x];
+    float lower = min(min(left, right), min(above, below));
+    float upper = max(max(left, right), max(above, below));
+    parent = clamp(parent, min(y, 2 * upper - y), max(y, 2 * lower - y));
     float delta = parent - y, t = delta / .28f, remap = y + delta / (1 + t * t);
     if (!features) {
         levels[p.fine.offset + i] = remap;
