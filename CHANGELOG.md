@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
+- A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
+- The area around the photo starts in Darker Grey. A background you have already chosen stays.
 
 ## [0.1.0] - 2026-12-26
 

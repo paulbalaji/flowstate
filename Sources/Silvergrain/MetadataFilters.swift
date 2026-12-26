@@ -9,7 +9,7 @@ struct MetadataFilters: View {
             ForEach(MetadataField.allCases, id: \.self) { field in
                 MetadataRow(lib: lib, field: field)
             }
-        }.buttonStyle(.plain)
+        }.buttonStyle(BareButtonStyle())
     }
 }
 
@@ -79,11 +79,11 @@ private struct MetadataChoices: View {
             }.buttonStyle(StudioButtonStyle())
             if field.supportsRange {
                 Text("Click a value, then Shift-click another for a range.")
-                    .font(.system(size: Style.small)).foregroundStyle(Color.labelInk)
+                    .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
             }
-            TextField("Find a value", text: $query).textFieldStyle(StudioFieldStyle())
+            StudioField("Find a value", text: $query)
             if choices.isEmpty {
-                Text("No matching values").foregroundStyle(Color.labelInk)
+                Text("No matching values").foregroundStyle(Color.quietInk)
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -99,12 +99,12 @@ private struct MetadataChoices: View {
                                 Image(systemName: "checkmark").opacity(selected ? 1 : 0)
                                 Text(field.label(choice)).lineLimit(1).truncationMode(.middle)
                                 Spacer()
-                                Text("\(counts[choice, default: 0])").foregroundStyle(Color.labelInk).monospacedDigit()
+                                Text("\(counts[choice, default: 0])").foregroundStyle(Color.quietInk).monospacedDigit()
                             }
                             .padding(.horizontal, 6).frame(height: 24)
                             .chip(hovered == choice ? .controlHover : selected ? .selected : .clear)
                             .contentShape(Rectangle())
-                        }.buttonStyle(.plain).help(field.label(choice))
+                        }.buttonStyle(BareButtonStyle()).help(field.label(choice))
                         .onHover { if $0 { hovered = choice } else if hovered == choice { hovered = nil } }
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }

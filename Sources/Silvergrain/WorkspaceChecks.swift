@@ -51,12 +51,87 @@ import SwiftUI
         try checkFolders(root: root)
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
-        print(try checkSliderMetal() ? "PASS Metal slider pixel readback" : "SKIP no Metal device")
+        try checkSliderRail()
+        print("PASS slider drawing for untouched, slightly moved, coloured and disabled sliders")
+        try checkContrast()
+        print("PASS text contrast on every surface, also with Increase Contrast")
         return 0
     } catch {
         print("FAIL \(error.localizedDescription)")
         return 1
     }
+}
+
+/// Read the pixels a photographer would. A moved slider has to differ in shape, not only in brightness.
+@MainActor private func checkSliderRail() throws {
+    func draw(_ position: Double, edited: Bool, colors: [Color] = [], look: ControlLook = ControlLook()) throws -> (Double, Double) -> [Double] {
+        let rail = SliderRail(position: position, neutral: 56, edited: edited, colors: colors, look: look).frame(width: 112, height: 20)
+        let renderer = ImageRenderer(content: rail.background(Color.panel))
+        renderer.scale = 2
+        guard let image = renderer.cgImage else { throw Failure("No slider image.") }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        guard bitmap.pixelsWide == 224, bitmap.pixelsHigh == 40 else { throw Failure("Slider image size") }
+        return { x, y in
+            guard let colour = bitmap.colorAt(x: Int(x * 2), y: Int(y * 2))?.usingColorSpace(.sRGB) else { return [] }
+            return [colour.redComponent, colour.greenComponent, colour.blueComponent].map { Double($0) }
+        }
+    }
+    let middle = 10.0, mark = 17.5, shoulder = 6.0
+    let rest = try draw(56, edited: false), nudged = try draw(56.2, edited: true), moved = try draw(86, edited: true)
+    let colour = try draw(86, edited: true, colors: [.red, .blue]), disabled = try draw(86, edited: true, look: ControlLook(enabled: false))
+    let hover = try draw(56, edited: false, look: ControlLook(hovering: true)), focused = try draw(56, edited: false, look: ControlLook(focused: true))
+    let panel = rest(1, 1)[0]
+    func dark(_ sample: [Double]) -> Bool { abs(sample[0] - panel) < 0.03 }
+    // The point aims at the default mark without touching it, and the track is the same on both sides.
+    guard rest(56, middle)[0] > panel + 0.3, rest(56, mark)[0] > panel + 0.3, rest(56, 14)[0] > panel + 0.3, dark(rest(56, 16.5)),
+          abs(rest(70, middle)[0] - rest(30, middle)[0]) < 0.02, dark(rest(60, shoulder)) else { throw Failure("Untouched slider") }
+    // The smallest change is lighter and wider, so it reads without either cue alone.
+    guard nudged(56, middle)[0] > rest(56, middle)[0] + 0.1, nudged(60, shoulder)[0] > panel + 0.4 else { throw Failure("Slightly moved slider") }
+    guard moved(70, middle)[0] > 0.65, moved(40, middle)[0] < 0.4, moved(86, middle)[0] > 0.65, moved(56, mark)[0] > panel + 0.3,
+          dark(moved(56, 14)) else { throw Failure("Moved slider") }
+    guard colour(2, middle)[0] > colour(2, middle)[2], colour(110, middle)[2] > colour(110, middle)[0], colour(56, mark)[0] > panel + 0.3
+    else { throw Failure("Coloured slider") }
+    guard disabled(70, middle)[0] < 0.4, disabled(86, middle)[0] < 0.4 else { throw Failure("Disabled slider") }
+    // Hover grows without passing for an edit. Focus is a ring with a gap.
+    guard abs(hover(56, middle)[0] - rest(56, middle)[0]) < 0.02, hover(60, shoulder)[0] > panel + 0.3 else { throw Failure("Slider under the pointer") }
+    guard dark(focused(60.5, shoulder)), focused(62, shoulder)[0] > 0.7 else { throw Failure("Focused slider") }
+    for sample in [rest(56, middle), rest(30, middle), moved(70, middle), disabled(86, middle), focused(62, shoulder)]
+    where Set(sample.map { Int(($0 * 255).rounded()) }).count != 1 {
+        throw Failure("Slider greys must be neutral")
+    }
+}
+
+@MainActor private func checkContrast() throws {
+    func luminance(_ colour: Color) -> Double {
+        let resolved = colour.resolve(in: EnvironmentValues())
+        return 0.2126 * Double(resolved.linearRed) + 0.7152 * Double(resolved.linearGreen) + 0.0722 * Double(resolved.linearBlue)
+    }
+    func ratio(_ text: Color, _ surface: Color) -> Double {
+        let pair = [luminance(text), luminance(surface)].sorted()
+        return (pair[1] + 0.05) / (pair[0] + 0.05)
+    }
+    // White is for photographs.
+    guard ratio(.active, .panel) < 13, luminance(.activeFill) < luminance(.active) else { throw Failure("Interface greys too bright") }
+    let contrast = Contrast.shared
+    let current = contrast.increased
+    defer { contrast.increased = current }
+    for increased in [false, true] {
+        contrast.increased = increased
+        let pairs: [(Color, [Color])] = [
+            (.quietInk, [.well, .panel, .control]),
+            (.restInk, [.well, .panel, .control, .controlHover]),
+            (.ink, [.well, .panel, .control, .controlHover, .selected]),
+            (.active, [.panel, .selected, .mount]), (.warning, [.well, .panel]), (.danger, [.well, .panel])
+        ]
+        for (text, surfaces) in pairs where surfaces.contains(where: { ratio(text, $0) < 4.5 }) {
+            throw Failure("Text contrast below 4.5 to 1")
+        }
+    }
+    contrast.increased = false
+    // An inactive control must not pass for one that is only untouched.
+    let usable = ratio(.restInk, .panel), inactive = ratio(.disabledInk, .panel)
+    contrast.increased = true
+    guard ratio(.restInk, .panel) > usable, usable >= 6, usable > 2.5 * inactive else { throw Failure("Increase Contrast or disabled text") }
 }
 
 private final class PointerWindow: NSWindow {

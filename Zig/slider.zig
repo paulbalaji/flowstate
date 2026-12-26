@@ -3,7 +3,6 @@ const finite = std.math.isFinite;
 
 const inset = 6;
 const thumb_size = 10;
-const ticks = 11;
 const reset = 2;
 
 // Group resets leave white balance, profile and other panels untouched.
@@ -187,23 +186,7 @@ pub export fn sg_slider_end(drag: ?*Drag, scrub: u32, action: ?*u32) i32 {
     return 0;
 }
 
-const Point = extern struct { x: f64, y: f64 };
-const Geometry = extern struct {
-    thumb_x: f64,
-    thumb_size: f64,
-    track_height: f64,
-    track_inset: f64,
-    tip: Point,
-    right_shoulder: Point,
-    right_control: Point,
-    right_base: Point,
-    left_base: Point,
-    left_control: Point,
-    left_shoulder: Point,
-    tick_count: u32,
-};
-
-const Mark = extern struct { x: f64, y: f64, width: f64, height: f64 };
+const Geometry = extern struct { thumb_x: f64, thumb_size: f64 };
 
 const Metrics = extern struct {
     gap: f64,
@@ -240,129 +223,10 @@ test "Basic readouts use spare width without compressing narrower rails" {
     try std.testing.expect(sg_slider_row(0).label_height == 20);
 }
 
-const slider_shape = Geometry{
-    .thumb_x = 0,
-    .thumb_size = thumb_size,
-    .track_height = 4,
-    .track_inset = 0.9,
-    .tip = .{ .x = thumb_size / 2, .y = 0 },
-    .right_shoulder = .{ .x = thumb_size - 0.6, .y = thumb_size / 2 },
-    .right_control = .{ .x = thumb_size + 1, .y = thumb_size - 1 },
-    .right_base = .{ .x = thumb_size - 3, .y = thumb_size },
-    .left_base = .{ .x = 3, .y = thumb_size },
-    .left_control = .{ .x = -1, .y = thumb_size - 1 },
-    .left_shoulder = .{ .x = 0.6, .y = thumb_size / 2 },
-    .tick_count = ticks,
-};
-
 pub export fn sg_slider_layout(scale: Scale, value: f64, width: f64, out: ?*Geometry) i32 {
     const geometry = out orelse return 1;
     if (!scale.valid() or !finite(value) or !finite(width) or width < 0) return 1;
-    geometry.* = slider_shape;
-    geometry.thumb_x = scale.thumbCenter(value, width) - thumb_size / 2;
-    return 0;
-}
-
-pub export fn sg_slider_tick(width: f64, index: u32, out: ?*Mark) i32 {
-    const mark = out orelse return 1;
-    if (!finite(width) or width < 0 or index >= ticks) return 1;
-    const i: f64 = @floatFromInt(index);
-    const thickness: f64 = 0.8;
-    mark.* = .{
-        .x = inset - thickness / 2 + travel(width) * (i / (ticks - 1)),
-        .y = -4,
-        .width = thickness,
-        .height = if (index % 5 == 0) 3 else 2,
-    };
-    return 0;
-}
-
-const shader = @embedFile("slider.metal");
-const Float4 = [4]f32;
-const Uniforms = extern struct {
-    rail: Float4,
-    thumb: Float4,
-    marks: [ticks]Float4,
-    edges: [15]Float4,
-    stops: [8]Float4,
-};
-
-pub export fn sg_slider_shader(length: ?*usize) ?[*]const u8 {
-    const size = length orelse return null;
-    size.* = shader.len;
-    return shader.ptr;
-}
-
-pub export fn sg_slider_uniform_size() usize {
-    return @sizeOf(Uniforms);
-}
-
-fn vector(x: f64, y: f64, z: f64, w: f64) Float4 {
-    return .{ @floatCast(x), @floatCast(y), @floatCast(z), @floatCast(w) };
-}
-
-// Precompute signed edge distances once for the fixed thumb shape. Subdivide
-// the two quadratic shoulders from the same control points as the CPU path.
-fn edge(a: Point, b: Point) Float4 {
-    const x = b.y - a.y;
-    const y = a.x - b.x;
-    const length = @sqrt(x * x + y * y);
-    return vector(x / length, y / length, -(x * a.x + y * a.y) / length, 0);
-}
-
-fn shoulder(edges: *[6]Float4, a: Point, control: Point, b: Point) void {
-    var previous = a;
-    for (edges, 1..) |*item, i| {
-        const t = @as(f64, @floatFromInt(i)) / edges.len;
-        const u = 1 - t;
-        const p = Point{
-            .x = u * u * a.x + 2 * t * u * control.x + t * t * b.x,
-            .y = u * u * a.y + 2 * t * u * control.y + t * t * b.y,
-        };
-        item.* = edge(previous, p);
-        previous = p;
-    }
-}
-
-fn thumbEdges(g: Geometry) [15]Float4 {
-    var edges: [15]Float4 = undefined;
-    edges[0] = edge(g.tip, g.right_shoulder);
-    shoulder(edges[1..7], g.right_shoulder, g.right_control, g.right_base);
-    edges[7] = edge(g.right_base, g.left_base);
-    shoulder(edges[8..14], g.left_base, g.left_control, g.left_shoulder);
-    edges[14] = edge(g.left_shoulder, g.tip);
-    return edges;
-}
-
-pub export fn sg_slider_uniforms(scale: Scale, value: f64, width: f64, height: f64, highlighted: u32, rgba: ?[*]const f32, count: usize, out: ?[*]u8, capacity: usize) i32 {
-    const buffer = out orelse return 1;
-    if (capacity < @sizeOf(Uniforms) or highlighted > 1 or count == 1 or count > 8 or
-        !finite(height) or height <= 0 or height > 65536 or width <= 0 or width > 65536) return 1;
-    var g: Geometry = undefined;
-    if (sg_slider_layout(scale, value, width, &g) != 0) return 1;
-    var u = std.mem.zeroes(Uniforms);
-    u.rail = vector(width, height, g.track_height, g.track_inset);
-    u.thumb = vector(g.thumb_x, g.thumb_size, if (highlighted == 1) 0.12 else 0, if (count == 0) 3 else @floatFromInt(count));
-    u.edges = comptime thumbEdges(slider_shape);
-    for (&u.marks, 0..) |*mark, i| {
-        var m: Mark = undefined;
-        if (sg_slider_tick(width, @intCast(i), &m) != 0) return 1;
-        mark.* = vector(m.x + m.width / 2, m.y, m.width / 2, m.height / 2);
-    }
-    if (count == 0) {
-        for ([_]f32{ 0.17, 0.33, 0.59 }, 0..) |gray, i| u.stops[i] = .{ gray, gray, gray, 1 };
-    } else {
-        const colors = rgba orelse return 1;
-        for (0..count) |i| {
-            for (0..4) |c| {
-                const component = colors[i * 4 + c];
-                if (!finite(component)) return 1;
-                u.stops[i][c] = std.math.clamp(component, 0, 1);
-            }
-            u.stops[i][3] *= 0.72;
-        }
-    }
-    @memcpy(buffer[0..@sizeOf(Uniforms)], std.mem.asBytes(&u));
+    geometry.* = .{ .thumb_x = scale.thumbCenter(value, width) - thumb_size / 2, .thumb_size = thumb_size };
     return 0;
 }
 
@@ -446,15 +310,12 @@ test "numeric click, fine scrub and unchanged gestures" {
     try expect(sg_slider_end(&drag, 1, &action) == 0 and action == 1);
 }
 
-test "thumb and tick bounds share the same rail insets" {
+test "thumb stays inside the rail at both ends" {
     var layout: Geometry = undefined;
-    var mark: Mark = undefined;
     for ([_]f64{ 0, 12, 112, 178.5 }) |width| {
         try expect(sg_slider_layout(exposure, 100, width, &layout) == 0);
-        try expect(sg_slider_tick(width, layout.tick_count - 1, &mark) == 0);
-        try std.testing.expectApproxEqAbs(layout.thumb_x + layout.thumb_size / 2, mark.x + mark.width / 2, 1e-10);
+        try std.testing.expectApproxEqAbs(inset + travel(width), layout.thumb_x + layout.thumb_size / 2, 1e-10);
         try expect(sg_slider_layout(exposure, -100, width, &layout) == 0 and layout.thumb_x == 1);
-        try expect(sg_slider_tick(width, 1, &mark) == 0 and mark.height == 2);
     }
 }
 
@@ -476,21 +337,4 @@ test "invalid calls preserve the state and output buffers" {
     try expect(sg_slider_end(&drag, 0, null) == 1);
     var layout: Geometry = undefined;
     try expect(sg_slider_layout(exposure, 0, -1, &layout) == 1);
-    var mark: Mark = undefined;
-    try expect(sg_slider_tick(112, ticks, &mark) == 1);
-}
-
-test "packed shader inputs match the native path and reject malformed stops" {
-    var u: Uniforms = undefined;
-    const bytes = std.mem.asBytes(&u);
-    try expect(bytes.len == 36 * 16);
-    try expect(sg_slider_uniforms(exposure, 0, 112, 20, 0, null, 0, bytes, bytes.len) == 0);
-    try expect(u.thumb[0] == 51 and u.thumb[3] == 3 and u.marks[5][0] == 56);
-    for (u.edges) |plane| try expect(plane[0] * 5 + plane[1] * 5 + plane[2] < 0);
-    const colors = [_]f32{ 1, 0, 0, 1, 0, 0, 1, 1 };
-    try expect(sg_slider_uniforms(exposure, 5, 112, 20, 1, &colors, 2, bytes, bytes.len) == 0);
-    try expect(u.thumb[0] == 101 and u.thumb[2] == 0.12 and u.stops[1][2] == 1 and u.stops[1][3] == 0.72);
-    try expect(sg_slider_uniforms(exposure, 0, 112, 20, 0, null, 2, bytes, bytes.len) == 1);
-    try expect(sg_slider_uniforms(exposure, 0, 112, 20, 0, &colors, 9, bytes, bytes.len) == 1);
-    try expect(sg_slider_uniforms(exposure, 0, 112, 20, 0, null, 0, bytes, bytes.len - 1) == 1);
 }

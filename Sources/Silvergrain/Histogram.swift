@@ -53,8 +53,10 @@ struct Histogram: View {
             inRed.fill(blue, with: .color(Color(red: 0.69, green: 0.34, blue: 0.64)))
             inGreen.fill(blue, with: .color(Color(red: 0.21, green: 0.66, blue: 0.71)))
             inRed.clip(to: green)
-            inRed.fill(blue, with: .color(Color(white: 0.78)))
+            inRed.fill(blue, with: .color(Color(white: 0.60)))
         }
+        // The data keeps its colours but stays behind the photo.
+        .opacity(curveBackground ? 1 : 0.6)
         .background(Color.well)
         .overlay(alignment: .topLeading) { if warnings { warning("shadows", plot?.shadows ?? []) } }
         .overlay(alignment: .topTrailing) { if warnings { warning("highlights", plot?.highlights ?? []) } }
@@ -83,14 +85,14 @@ private extension Histogram {
         let names = ["red", "green", "blue"].enumerated().filter { channels.contains($0.offset) }.map(\.element)
         let state = lost ? "Clipped \(range) in " + names.formatted() : "No clipped " + range
         let colour = channels.count == 3 ? Color.active
-            : Color(red: channels.contains(0) ? 0.95 : 0.25, green: channels.contains(1) ? 0.80 : 0.25, blue: channels.contains(2) ? 0.95 : 0.25)
+            : Color(red: channels.contains(0) ? 0.82 : 0.25, green: channels.contains(1) ? 0.68 : 0.25, blue: channels.contains(2) ? 0.82 : 0.25)
         return Button { lib.send(.clipping) } label: {
             Path { path in
                 path.addLines([CGPoint(x: 0.5, y: 7.5), CGPoint(x: 4.5, y: 0.5), CGPoint(x: 8.5, y: 7.5)])
                 path.closeSubpath()
             }
             .fill(lost ? colour : .clear)
-            .stroke(lost ? colour : Color.disabledInk, lineWidth: 1)
+            .stroke(lost ? colour : Color.quietInk, lineWidth: 1)
             .frame(width: 9, height: 8)
         }
         .buttonStyle(ToolButtonStyle(active: lib.clipping, width: 19, height: 18)).padding(2)

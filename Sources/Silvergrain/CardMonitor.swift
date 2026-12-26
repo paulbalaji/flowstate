@@ -12,7 +12,7 @@ struct CardMonitor: ViewModifier {
                 if let card = offers.first, !lib.presenting {
                     HStack(spacing: 12) {
                         Label("Camera card connected", systemImage: "sdcard")
-                        Text(card.lastPathComponent).foregroundStyle(.secondary).lineLimit(1)
+                        Text(card.lastPathComponent).foregroundStyle(Color.quietInk).lineLimit(1)
                         Spacer()
                         Button("Dismiss") { offers.removeAll { $0 == card } }
                         Button("Import photos…") {

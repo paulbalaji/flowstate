@@ -22,12 +22,8 @@ struct DetailPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { zoom.toggle() } label: {
-                HStack {
-                    Image(systemName: "scope")
-                    Spacer()
-                    DisclosureMark(open: zoom)
-                }.frame(height: 20).contentShape(Rectangle())
-            }.help("Show or hide detail preview")
+                subtitle("Close-up", open: zoom)
+            }.help("Show or hide the close-up")
             if zoom {
                 Color.well.aspectRatio(1, contentMode: .fit)
                     .overlay {
@@ -50,11 +46,7 @@ struct DetailPanel: View {
             }.adjustmentGroup("Sharpening")
             PanelRule().padding(.top, 4)
             Button { noise.toggle() } label: {
-                HStack {
-                    Text("Manual Noise Reduction").fontWeight(.medium)
-                    Spacer()
-                    DisclosureMark(open: noise)
-                }.frame(height: 28).contentShape(Rectangle())
+                subtitle("Manual Noise Reduction", open: noise)
             }
             if noise {
                 VStack(spacing: 0) {
@@ -77,6 +69,13 @@ struct DetailPanel: View {
     }
 }
 
+private func subtitle(_ title: String, open: Bool) -> some View {
+    HStack(spacing: 0) {
+        PanelTitle(title).lineLimit(1).allowsTightening(true)
+        DisclosureMark(open: open).padding(.leading, 6).padding(.top, 9)
+    }.contentShape(Rectangle())
+}
+
 struct LensPanel: View {
     @Binding var value: FinishingEdits
     @Binding var lens: Bool
@@ -96,14 +95,14 @@ struct LensPanel: View {
                     .available(when: value.lensAmount != 0)
             } else {
                 if photo.correctable {
-                    Toggle("Enable Profile Corrections", isOn: $lens).padding(.vertical, 9)
+                    Toggle("Enable Profile Corrections", isOn: $lens).padding(.leading, Style.axis).padding(.vertical, 9)
                     PanelRule(soft: true)
                     PanelTitle("Lens Profile")
                     let lensName = photo.lens.isEmpty ? "Built-in" : photo.lens
                     Text(lensName).lineLimit(2).truncationMode(.middle).help(lensName)
                         .padding(.leading, 67).padding(.bottom, 7)
                 } else {
-                    Label("No lens profile to adjust", systemImage: "info.circle").foregroundStyle(Color.labelInk).padding(.vertical, 9)
+                    Text("No profile for this photo").foregroundStyle(Color.quietInk).padding(.leading, Style.axis).padding(.vertical, 9)
                 }
             }
         }
@@ -115,7 +114,6 @@ struct TransformPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PanelTitle("Transform")
             DevelopSlider("Vertical", value: $value.vertical)
             DevelopSlider("Horizontal", value: $value.horizontal)
             DevelopSlider("Rotate", value: $value.rotation, range: -10...10, digits: 1)

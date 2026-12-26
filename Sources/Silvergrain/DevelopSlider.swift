@@ -1,7 +1,5 @@
 import Grain
 import GrainZig
-import Metal
-import StudioMetal
 import SwiftUI
 
 private struct BasicWidthKey: EnvironmentKey {
@@ -127,7 +125,7 @@ struct DevelopSlider: View {
                     Text(title)
                     Text(title).tracking(-0.5)
                 }
-                .foregroundStyle(!enabled ? Color.disabledInk : edited ? .ink : .quietInk)
+                .foregroundStyle(!enabled ? Color.disabledInk : edited ? .active : .restInk)
                 .lineLimit(1)
                 // The slider that + and − move.
                 .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }
@@ -195,7 +193,7 @@ struct DevelopSlider: View {
 
     private func rail(_ size: CGSize) -> some View {
         SliderRail(position: scale.layout(value, width: size.width).centre,
-                   neutral: setting ? 0 : scale.layout(scale.neutral, width: size.width).centre, edited: !setting && edited, colors: colors, bright: setting,
+                   neutral: setting ? nil : scale.layout(scale.neutral, width: size.width).centre, edited: !setting && edited, colors: colors,
                    look: ControlLook(hovering: hovering, pressed: drag.active, focused: focused, enabled: enabled, active: false))
             .frame(width: size.width, height: size.height)
     }
@@ -217,48 +215,6 @@ struct DevelopSlider: View {
             }
         }
     }
-}
-
-@MainActor private enum SliderSurface {
-    static let ready = SGSliderRenderer.prepare(shader: SliderScale.shader, uniformSize: UInt(SliderScale.uniformSize))
-    static let space = CGColorSpace(name: CGColorSpace.sRGB)!
-
-    static func image(_ data: Data, width: Int, height: Int) -> CGImage? {
-        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-        let format = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                       space: space, bitmapInfo: CGBitmapInfo(rawValue: format), provider: provider,
-                       decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-    }
-}
-
-/// Exercise the same pipeline as the live rail, without a visible window.
-@MainActor func checkSliderMetal() throws -> Bool {
-    guard MTLCreateSystemDefaultDevice() != nil else { return false }
-    guard SliderSurface.ready else { throw Failure("Metal slider pipeline unavailable.") }
-    let scale = SliderScale(-5...5, digits: 2)
-    func render(_ value: Double, highlighted: Bool) throws -> Data {
-        let stops: [SIMD4<Float>] = [[1, 0, 0, 1], [0, 0, 1, 1]]
-        guard let parameters = scale.uniforms(value, width: 112, height: 20, highlighted: highlighted, stops: stops),
-              let bytes = SGSliderRenderer.sample(parameters, width: 224, height: 40),
-              bytes.count == 224 * 40 * 4,
-              let image = SliderSurface.image(bytes, width: 224, height: 40),
-              let displayed = image.dataProvider?.data else { throw Failure("Metal slider sample failed.") }
-        return displayed as Data
-    }
-    let middle = try render(0, highlighted: false)
-    let right = try render(5, highlighted: true)
-    // BGRA, with points mapped to two pixels. Check transparency, a tick,
-    // both ends of the gradient, and movement of the opaque silver thumb.
-    func index(_ x: Int, _ y: Int) -> Int { (y * 2 * 224 + x * 2) * 4 }
-    let left = index(10, 10), blue = index(100, 10), centre = index(56, 10), end = index(106, 10)
-    guard middle[3] == 0, middle[index(6, 6) + 3] > 0,
-          middle[left + 2] > middle[left], middle[blue] > middle[blue + 2],
-          middle[centre + 3] == 255, middle[centre + 1] > 90,
-          right[centre + 1] < 10, right[end + 1] > middle[centre + 1] else {
-        throw Failure("Metal slider geometry or colour mismatch.")
-    }
-    return true
 }
 
 /// AppKit provides explicit select-all on first activation on macOS 14.

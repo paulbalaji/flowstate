@@ -31,8 +31,7 @@ struct ImportWorkspace: View {
             let layout = WorkspaceLayout(size: area.size, leftVisible: true, rightVisible: copy)
             VStack(spacing: 1) {
                 HStack {
-                    Image(systemName: "square.and.arrow.down")
-                    Text(reviewing ? "Review new photos" : "Import photos").font(.system(size: 16, weight: .medium))
+                    Text(reviewing ? "Review new photos" : "Import photos").font(.system(size: Style.title, weight: .medium))
                     Spacer()
                     mode("Copy", enabled: true)
                     mode("Add", enabled: false)
@@ -46,7 +45,7 @@ struct ImportWorkspace: View {
                         .frame(width: max(210, layout.left))
                     ImportGrid(selection: selection)
                         .overlay {
-                            if dropping { Rectangle().strokeBorder(Color.white, lineWidth: 2).allowsHitTesting(false) }
+                            if dropping { Rectangle().strokeBorder(Color.active, lineWidth: 2).allowsHitTesting(false) }
                         }
                         .dropDestination(for: URL.self) { urls, _ in
                             guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
@@ -61,7 +60,7 @@ struct ImportWorkspace: View {
                 }
                 HStack(spacing: 10) {
                     Text("Photographer")
-                    TextField("Use embedded artist", text: $name).frame(maxWidth: 195)
+                    StudioField("Use embedded artist", text: $name).frame(maxWidth: 195)
                     if !lib.credits.isEmpty {
                         let credit = Binding<String?>(get: { nil }, set: { if let value = $0 { name = value } })
                         StudioPicker("Existing photographer", selection: credit, options: lib.credits.map(Optional.some)) {
@@ -71,18 +70,18 @@ struct ImportWorkspace: View {
                     if copy { Toggle("Create photographer subfolder", isOn: $byPhotographer) }
                     Spacer(minLength: 0)
                     Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
-                    Button("Import \(selection.selectedCount)", action: submit)
+                    Button(photoCountLabel(selection.selectedCount, verb: "Import"), action: submit)
                         .buttonStyle(StudioButtonStyle(primary: true))
                         .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && target == nil))
                 }.padding(.horizontal, 12).frame(height: 44).background(Color.panel)
                 Text(summary).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(message == nil ? Color.labelInk : Color.warning)
+                    .foregroundStyle(message == nil ? Color.quietInk : Color.warning)
                     .padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 26).help(summary)
             }
         }
-        .background(Color.well)
-        .buttonStyle(StudioButtonStyle()).textFieldStyle(StudioFieldStyle())
+        .foregroundStyle(Color.ink).background(Color.well)
+        .buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {
             if !lib.reviewAdditions.isEmpty {
@@ -104,8 +103,7 @@ struct ImportWorkspace: View {
 
     private func mode(_ title: String, enabled: Bool) -> some View {
         Button(title) { copy = enabled; message = nil }
-            .buttonStyle(StudioButtonStyle(primary: copy == enabled))
-            .accessibilityAddTraits(copy == enabled ? .isSelected : [])
+            .buttonStyle(ToolButtonStyle(active: copy == enabled, word: true, width: 48)).font(.system(size: Style.heading, weight: .medium))
             .help(enabled ? "Copy selected photos into a folder" : "Add photos without moving them")
     }
 

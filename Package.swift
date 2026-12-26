@@ -9,10 +9,7 @@ let package = Package(
     targets: [
         .systemLibrary(name: "GrainZig", path: "Zig/include"),
         .target(name: "Grain", dependencies: ["GrainZig"], linkerSettings: [.linkedLibrary("sqlite3")]),
-        .target(name: "StudioMetal",
-                cSettings: [.unsafeFlags(["-fobjc-arc"])],
-                linkerSettings: [.linkedFramework("Metal")]),
-        .target(name: "Silvergrain", dependencies: ["Grain", "GrainZig", "StudioMetal"]),
+        .target(name: "Silvergrain", dependencies: ["Grain", "GrainZig"]),
         .executableTarget(name: "Screenshots", dependencies: ["Silvergrain", "Grain"]),
         .executableTarget(name: "RenderPairs", dependencies: ["Grain", "GrainZig"]),
         .executableTarget(name: "KernelBench", dependencies: ["Grain"]),

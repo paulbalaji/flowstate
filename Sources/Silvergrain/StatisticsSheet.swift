@@ -31,11 +31,9 @@ struct StatisticsSheet: View {
                 Spacer()
                 Button("Done") { dismiss() }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
             }
-            Text("\(scope)   /   \(photoCountLabel(photos.count)) after filters").foregroundStyle(Color.labelInk).lineLimit(1)
-            Divider()
+            Text("\(scope)   /   \(photoCountLabel(photos.count)) after filters").foregroundStyle(Color.quietInk).lineLimit(1)
             if photos.isEmpty {
-                ContentUnavailableView("No photos in this view", systemImage: "chart.bar",
-                                       description: Text("Change the current filters or collection."))
+                EmptyMessage(title: "No photos in this view", detail: "Change the filters or choose another collection.") {}
             } else {
                 if let report {
                     HStack(spacing: compact ? 10 : 30) {
@@ -51,7 +49,7 @@ struct StatisticsSheet: View {
                                  options: MetadataField.allCases.filter { $0 != .flag && $0 != .capture },
                                  title: { $0.rawValue }).frame(maxWidth: 145)
                     Spacer()
-                    columns("Photos", "Picks", "Keeper rate").foregroundStyle(Color.labelInk)
+                    columns("Photos", "Picks", "Keeper rate").foregroundStyle(Color.quietInk)
                 }
                 if let report, report.field == field, report.overall.total == photos.count {
                     table(report, width: width)
@@ -59,10 +57,10 @@ struct StatisticsSheet: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 Text("Keeper rate = picks / all photos in the group, including unflagged photos.")
-                    .font(.system(size: Style.small)).foregroundStyle(Color.labelInk)
+                    .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
             }
         }
-        .font(.system(size: 12)).padding(compact ? 12 : 20)
+        .font(.system(size: Style.body)).foregroundStyle(Color.ink).padding(compact ? 12 : 20)
     }
 
     private struct Request: Equatable {
@@ -76,8 +74,8 @@ struct StatisticsSheet: View {
 
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: Style.small)).foregroundStyle(Color.labelInk)
-            Text(value).font(.title2).monospacedDigit()
+            Text(title).font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+            Text(value).font(.system(size: 20)).monospacedDigit()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -96,14 +94,13 @@ struct StatisticsSheet: View {
             LazyVStack(spacing: 0) {
                 ForEach(keys, id: \.self) { key in
                     if let count = report.counts[key] {
-                        Divider()
                         HStack {
                             Text(field.label(key)).lineLimit(1).truncationMode(.middle).help(field.label(key))
                                 .frame(width: min(290, width * 0.3), alignment: .leading)
                             GeometryReader { geo in
                                 Rectangle().fill(Color.controlHover)
                                     .frame(width: geo.size.width * CGFloat(count.total) / CGFloat(peak))
-                                Rectangle().fill(Color.ink)
+                                Rectangle().fill(Color.quietInk)
                                     .frame(width: geo.size.width * CGFloat(count.picks) / CGFloat(peak))
                             }.frame(height: 7)
                             columns("\(count.total)", "\(count.picks)", percent(count.keeperRate))

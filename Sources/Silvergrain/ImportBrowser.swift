@@ -34,12 +34,9 @@ struct ImportBrowser: View {
                 tool("Parent folder", "arrow.up") { browse(folder.deletingLastPathComponent()) }
                     .disabled(folder.path == "/")
                 tool("Refresh folders", "arrow.clockwise") { refresh() }
-            }.padding(.horizontal, 9).frame(height: 32)
-
-            Divider()
+            }.padding(.leading, 10).padding(.trailing, 4).frame(height: 36)
             Button { browse(folder) } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "folder.fill")
                     Text(folder.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     Text("Use").font(.system(size: 11, weight: .medium))
@@ -50,8 +47,8 @@ struct ImportBrowser: View {
             .help(folder.path)
 
             HStack(spacing: 2) {
-                TextField("Go to folder", text: $location)
-                    .textFieldStyle(StudioFieldStyle()).focused($editingPath)
+                StudioField("Go to folder", text: $location)
+                    .focused($editingPath)
                     .accessibilityLabel("Go to \(title.lowercased()) folder")
                     .onSubmit { go() }
                     .submitScope()
@@ -73,9 +70,8 @@ struct ImportBrowser: View {
                 }.padding(.bottom, 6)
             }.id(displayed)
 
-            Divider()
             Button("Choose other folder…") { choose() }
-                .buttonStyle(StudioButtonStyle()).padding(.vertical, 8)
+                .buttonStyle(StudioButtonStyle()).padding(.top, 8).padding(.bottom, 14)
                 .help("Use the macOS folder chooser to grant access or create a folder.")
         }
         .frame(idealWidth: 220, maxHeight: .infinity).background(Color.panel)
@@ -96,13 +92,12 @@ struct ImportBrowser: View {
 
     private func tool(_ name: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11, weight: .medium))
-                .frame(width: 22, height: 24).contentShape(Rectangle())
-        }.buttonStyle(.plain).help(name).accessibilityLabel(name)
+            Image(systemName: icon).font(.system(size: Style.small, weight: .medium))
+        }.buttonStyle(ToolButtonStyle(width: 22)).help(name).accessibilityLabel(name)
     }
 
     private func heading(_ name: String) -> some View {
-        Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.labelInk)
+        Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.quietInk)
             .padding(.horizontal, 10).frame(height: 24).accessibilityAddTraits(.isHeader)
     }
 
@@ -110,21 +105,22 @@ struct ImportBrowser: View {
         Group {
             heading(name)
             ForEach(entries) { row($0) }
-            Divider().padding(.vertical, 4)
+            Color.clear.frame(height: 8)
         }
     }
 
     private func row(_ place: BrowserPlace) -> some View {
         Button { browse(place.url) } label: {
             HStack(spacing: 6) {
-                Image(systemName: place.icon).frame(width: 15).foregroundStyle(Color.labelInk)
+                // Cards and drives are worth telling apart. A list of folders needs no folder symbols.
+                if place.icon != "folder" { Image(systemName: place.icon).frame(width: 15).foregroundStyle(Color.quietInk) }
                 Text(place.name).lineLimit(1).truncationMode(.middle)
             }
         }.buttonStyle(StudioMenuRowStyle()).help(place.url.path)
     }
 
     private func message(_ text: String) -> some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(Color.labelInk)
+        Text(text).font(.system(size: 11)).foregroundStyle(Color.quietInk)
             .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 6)
     }
 

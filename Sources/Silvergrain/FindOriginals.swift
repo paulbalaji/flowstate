@@ -33,7 +33,6 @@ struct FindOriginals: View {
             let width = min(max(1, area.size.width - 24), 1080)
             VStack(spacing: 1) {
                 HStack(spacing: 10) {
-                    Image(systemName: "folder")
                     Text(locating ? "Locate Folder" : "Find Originals").font(.system(size: 16, weight: .medium))
                     Spacer()
                     if locating {
@@ -44,7 +43,7 @@ struct FindOriginals: View {
                     } else if lib.reviewingMoves {
                         Text("Originals  \(lib.possibleMoves.count)").monospacedDigit()
                     } else {
-                        Text("\(lib.selected.count) selected").foregroundStyle(Color.labelInk).monospacedDigit()
+                        Text("\(lib.selected.count) selected").foregroundStyle(Color.quietInk).monospacedDigit()
                     }
                 }.padding(.horizontal, 14).frame(height: 42).background(Color.panel)
                 HStack(spacing: 1) {
@@ -94,7 +93,7 @@ struct FindOriginals: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Possible moves in tracked folders")
                     Text("Select new or changed matches after each rescan.")
-                        .font(.system(size: Style.small)).foregroundStyle(Color.labelInk)
+                        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                 }
             } else {
                 Text(folder.path).lineLimit(1).truncationMode(.middle).help(folder.path)
@@ -112,7 +111,7 @@ struct FindOriginals: View {
 
     private func path(_ label: String, _ value: String) -> some View {
         HStack {
-            Text(label).frame(width: 58, alignment: .leading).foregroundStyle(Color.labelInk)
+            Text(label).frame(width: 58, alignment: .leading).foregroundStyle(Color.quietInk)
             Text(value).lineLimit(1).truncationMode(.middle).help(value)
         }.accessibilityElement(children: .combine)
     }
@@ -122,11 +121,11 @@ struct FindOriginals: View {
             if locating {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Only this folder’s tracking changes. Files stay in place.").fontWeight(.medium)
-                    Text("Unchecked and unresolved originals keep their old paths.").foregroundStyle(Color.labelInk)
+                    Text("Unchecked and unresolved originals keep their old paths.").foregroundStyle(Color.quietInk)
                 }
             } else {
                 Text("Reconnecting updates all virtual copies. Files stay in place.")
-                    .foregroundStyle(Color.labelInk).lineLimit(2)
+                    .foregroundStyle(Color.quietInk).lineLimit(2)
             }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
@@ -151,20 +150,18 @@ struct FindOriginals: View {
             VStack(spacing: 7) {
                 Text("No catalogued originals in this folder.").fontWeight(.medium)
                 Text("Update Folder to track the new location without reconnecting photos.")
-                    .foregroundStyle(Color.labelInk)
+                    .foregroundStyle(Color.quietInk)
             }.multilineTextAlignment(.center).padding()
         } else if results.isEmpty {
             VStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").font(.system(size: 28))
                 Text(lib.reviewingMoves ? "Click Check Again to verify possible moves." : "Choose a folder, then click Search Folder.").fontWeight(.medium)
-                Text("Review matches before updating the catalogue.").foregroundStyle(Color.labelInk)
+                Text("Review matches before updating the catalogue.").foregroundStyle(Color.quietInk)
             }.multilineTextAlignment(.center).padding()
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(results, id: \.photo.url) { item in
                         row(item)
-                        Divider()
                     }
                 }
             }
@@ -187,10 +184,11 @@ struct FindOriginals: View {
         let details = HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(source.path).fontWeight(.medium)
-                Text(info.detail).foregroundStyle(Color.labelInk)
+                Text(info.detail).foregroundStyle(Color.quietInk)
             }.lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
-            Text(info.status).font(.system(size: 11)).fixedSize()
+            Text(info.status).font(.system(size: Style.small)).fixedSize()
+                .foregroundStyle(item.canReconnect || item.status == .online ? Color.ink : .warning)
         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         return Group {
             if item.canReconnect {

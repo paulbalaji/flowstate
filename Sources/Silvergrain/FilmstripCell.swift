@@ -27,20 +27,12 @@ extension OriginalIssue {
     }
 }
 
-struct FilmstripCell: View {
-    let engine: Imaging
-    let photo: Photo
-    let issue: OriginalIssue?
-    let number: Int
-    let current: Bool
-    let selected: Bool
-    let side: CGFloat
-    let originalRevision: Int
-
-    private var developed: Bool {
-        let edit = photo.edits
+extension Photo {
+    /// Whether Develop changed anything besides the crop, which has its own mark.
+    var developed: Bool {
+        let edit = edits
         if edit.exposure != 0 || edit.contrast != 1 || edit.saturation != 1 || edit.warmth != 0 ||
-            (edit.tint ?? 0) != 0 || (edit.vibrance ?? 0) != 0 || (!edit.lens && photo.correctable) { return true }
+            (edit.tint ?? 0) != 0 || (edit.vibrance ?? 0) != 0 || (!edit.lens && correctable) { return true }
         if let basic = edit.basic, basic != BasicEdits() { return true }
         if let curves = edit.curves, curves != CurveEdits() { return true }
         if let finish = edit.finishing, finish != FinishingEdits() { return true }
@@ -50,6 +42,20 @@ struct FilmstripCell: View {
             colour.primaries.values.contains { $0 != ColourControl() } ||
             colour.grading.values.contains { $0.saturation != 0 || $0.luminance != 0 }
     }
+}
+
+struct FilmstripCell: View {
+    let engine: Imaging
+    let photo: Photo
+    let issue: OriginalIssue?
+    let number: Int
+    let current: Bool
+    let selected: Bool
+    let side: CGFloat
+    let originalRevision: Int
+    /// In Develop the other photos step back until the pointer is on them.
+    var receding = false
+    @ViewState private var hovering = false
 
     var body: some View {
         // The margin under each frame carries its number, flag, rating and edits, as on a contact sheet.
@@ -60,7 +66,7 @@ struct FilmstripCell: View {
         let rating = min(5, max(0, photo.rating))
         let imported = photo.edits.framing != nil
         let cropped = imported || photo.edits.crop != .original
-        let adjusted = developed
+        let adjusted = photo.developed
         let flag = photo.flag == .pick ? "Picked" : photo.flag == .reject ? "Rejected" : ""
         let crop = imported ? "Imported crop" : cropped ? "Cropped" : ""
         let details = [photo.name, issue?.badgeTitle ?? "", photo.virtualCopy == nil ? "" : "Virtual copy", flag,
@@ -70,7 +76,7 @@ struct FilmstripCell: View {
         VStack(spacing: 0) {
             FrameView(engine: engine, photo: photo, edge: 640, originalRevision: originalRevision)
                 .labelStyle(.iconOnly)
-                .opacity(photo.flag == .reject && !current ? 0.4 : 1)
+                .opacity(current || hovering ? 1 : photo.flag == .reject ? 0.4 : receding && !selected ? 0.6 : 1)
                 .overlay(alignment: .bottomLeading) {
                     if photo.virtualCopy != nil {
                         // A turned corner, as Lightroom users know it.
@@ -87,17 +93,17 @@ struct FilmstripCell: View {
                 }
                 .padding(.horizontal, inset).padding(.top, inset)
                 .frame(width: side, height: side - margin).clipped()
-            // Edits give way first, then the rating, when the frame is tiny.
+            // Flag, rating and edits say more than the number, so in a tiny frame that goes first.
             ViewThatFits(in: .horizontal) {
-                caption(text, rating: rating, cropped: cropped, adjusted: adjusted)
-                caption(text, rating: rating, cropped: false, adjusted: false)
-                caption(text, rating: 0, cropped: false, adjusted: false)
+                caption(text, number: true, rating: rating, cropped: cropped, adjusted: adjusted)
+                caption(text, number: false, rating: rating, cropped: cropped, adjusted: adjusted)
+                caption(text, number: false, rating: rating, cropped: false, adjusted: false)
             }
             .padding(.horizontal, inset).frame(width: side, height: margin)
         }
-        .foregroundStyle(current ? Color.active : selected ? .ink : .quietInk)
+        .foregroundStyle(current || selected ? Color.active : .restInk)
         .background(current ? Color.mount : selected ? .selected : .clear)
-        .contentShape(Rectangle())
+        .contentShape(Rectangle()).onHover { hovering = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Frame \(number), \(details)")
         .accessibilityAddTraits(.isButton)
@@ -105,13 +111,14 @@ struct FilmstripCell: View {
         .help(issue.map { details + "\n" + $0.badgeHelp } ?? details)
     }
 
-    private func caption(_ size: CGFloat, rating: Int, cropped: Bool, adjusted: Bool) -> some View {
-        HStack(spacing: 3) {
-            Text(verbatim: String(number)).monospacedDigit()
-            if photo.flag != .none { FlagMark(flag: photo.flag, size: size) }
-            Spacer(minLength: 2)
+    private func caption(_ size: CGFloat, number shown: Bool, rating: Int, cropped: Bool, adjusted: Bool) -> some View {
+        HStack(spacing: 4) {
+            // The number only finds the frame. The rating is a judgement, so it reads first.
+            if shown { Text(verbatim: String(number)).monospacedDigit().foregroundStyle(current || selected ? Color.ink : .quietInk) }
+            if photo.flag != .none { FlagMark(flag: photo.flag, size: size - 1) }
+            Spacer(minLength: 3)
             if cropped { Glyph(.crop, size: size) }
-            if adjusted { Glyph(.developed, size: size) }
+            if adjusted { Glyph(.adjust, size: size) }
             if rating > 0 {
                 HStack(spacing: 1) {
                     Text(verbatim: String(rating)).monospacedDigit()

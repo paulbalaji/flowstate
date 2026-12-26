@@ -13,11 +13,10 @@ struct FolderPanel: View {
                     SectionTitle("Folders")
                 } else {
                     Button { open.toggle() } label: {
-                        HStack(spacing: 2) {
+                        HStack(spacing: 0) {
                             SectionTitle("Folders")
-                            arrow(open)
                             Spacer(minLength: 0)
-                        }.contentShape(Rectangle())
+                        }.frame(height: 23).contentShape(Rectangle())
                     }
                     .accessibilityLabel(open ? "Collapse folders" : "Expand folders")
                 }
@@ -30,6 +29,10 @@ struct FolderPanel: View {
                 }.buttonStyle(ToolButtonStyle(width: rows.isEmpty ? nil : 22, height: 20))
                 .help("Track a folder for new photos and possible moves").accessibilityLabel("Track a folder")
                 .disabled(!lib.canUpdateOriginals || lib.scanningFolders)
+                if !rows.isEmpty {
+                    Button { open.toggle() } label: { DisclosureMark(open: open).frame(height: 23).contentShape(Rectangle()) }
+                        .accessibilityHidden(true)
+                }
             }
             if open && !rows.isEmpty {
                 Toggle("Include subfolders", isOn: $lib.includeSubfolders)
@@ -39,7 +42,7 @@ struct FolderPanel: View {
                     ForEach(rows, id: \.id) { folder($0) }
                 }
             }
-        }.buttonStyle(.plain).font(.system(size: 12))
+        }.buttonStyle(BareButtonStyle()).font(.system(size: 12))
     }
 
     private func arrow(_ expanded: Bool) -> some View {
@@ -72,7 +75,7 @@ struct FolderPanel: View {
         }
         // Preserve space for filenames and counts in the narrowest sidebar.
         .padding(.leading, CGFloat(min(row.depth, 5)) * 10).padding(.horizontal, 6)
-        .foregroundStyle(selected ? Color.active : .labelInk)
+        .foregroundStyle(selected ? Color.active : .restInk)
         .chip(selected ? .selected : .clear).padding(.horizontal, -6)
     }
 }

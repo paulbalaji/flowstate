@@ -57,19 +57,19 @@ struct SmartCollections: View {
                     }
                 }
                 .padding(.horizontal, 6).frame(height: 23)
-                .foregroundStyle(chosen ? Color.active : .labelInk).chip(chosen ? .selected : .clear).padding(.horizontal, -6)
+                .foregroundStyle(chosen ? Color.active : .restInk).chip(chosen ? .selected : .clear).padding(.horizontal, -6)
             }
-        }.buttonStyle(.plain).font(.system(size: 12))
+        }.buttonStyle(BareButtonStyle()).font(.system(size: 12))
     }
 
     private var saveForm: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Save smart collection").font(.headline)
+            Text("Save smart collection").font(.system(size: Style.heading, weight: .medium))
             StudioForm {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Applies the current search and filters to all photos in this project.")
-                        .foregroundStyle(Color.labelInk)
-                    TextField("Name", text: $name).textFieldStyle(StudioFieldStyle())
+                        .foregroundStyle(Color.quietInk)
+                    StudioField("Name", text: $name)
                     if duplicate { Text("This name is already in use.").foregroundStyle(Color.ink) }
                 }
             }

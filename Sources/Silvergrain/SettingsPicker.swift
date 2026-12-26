@@ -20,7 +20,7 @@ struct SettingsPicker: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(syncing ? "Synchronise Settings" : "Copy Settings")
                             .font(.system(size: 16, weight: .medium))
-                        Text(source.name).truncationMode(.middle).foregroundStyle(Color.labelInk)
+                        Text(source.name).truncationMode(.middle).foregroundStyle(Color.quietInk)
                     }
                 }
                 Spacer(minLength: 8)
@@ -92,7 +92,7 @@ struct SettingsPicker: View {
 
     private var subsetMenu: some View {
         let names = subsets.names
-        return Menu("Subsets") {
+        return Menu {
             ForEach(names, id: \.self) { title in
                 let saved = subsets.groups(named: title)
                 Button(title) { groups = saved }.disabled(saved.isEmpty)
@@ -112,7 +112,13 @@ struct SettingsPicker: View {
                 }
             }
         }
-        .fixedSize()
+        label: {
+            HStack(spacing: 5) {
+                Text("Subsets")
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.quietInk)
+            }
+        }
+        .fixedSize().focusEffectDisabled(false)
     }
 
     private func editName(_ original: String?) {
@@ -124,8 +130,8 @@ struct SettingsPicker: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let duplicate = subsets.duplicate(trimmed, excluding: original)
         Text("Subset name")
-        TextField("Subset name", text: $name)
-            .textFieldStyle(StudioFieldStyle()).focused($editingName)
+        StudioField("Subset name", text: $name)
+            .focused($editingName)
             .onAppear { editingName = true }
         if duplicate { Text("Name already in use").foregroundStyle(Color.warning) }
         Button("Cancel") { lib.cancelPresentation() }.keyboardShortcut(.cancelAction)

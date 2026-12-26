@@ -17,14 +17,7 @@ struct Sidebar: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                TextField("", text: $lib.filter.search).textFieldStyle(StudioFieldStyle())
-                    .overlay(alignment: .leading) {
-                        // AppKit draws its own placeholder too dark to read here.
-                        if lib.filter.search.isEmpty {
-                            Text("Name, tag, lens or date").foregroundStyle(Color.quietInk).lineLimit(1)
-                                .padding(.horizontal, 7).allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
+                StudioField("Name, tag, lens or date", text: $lib.filter.search)
                     .accessibilityLabel("Search photos").help("Search names, tags, collections, cameras, lenses, dates and photographers")
                     .padding(.horizontal, 10).padding(.vertical, 4)
                 if lib.develop {
@@ -33,11 +26,11 @@ struct Sidebar: View {
                         SidebarSection {
                         Button { history.toggle() } label: {
                             HStack {
-                                DisclosureMark(open: history)
                                 SectionTitle("History")
                                 Spacer()
+                                DisclosureMark(open: history)
                             }.contentShape(Rectangle())
-                        }.buttonStyle(.plain).help("Last 20 edits for this frame in this session")
+                        }.buttonStyle(BareButtonStyle()).help("Last 20 edits for this frame in this session")
                         if history {
                             ForEach(steps.indices, id: \.self) { i in
                                 Button {
@@ -66,9 +59,10 @@ struct Sidebar: View {
                     if lib.unavailableCount > 0 || lib.scope == .unavailable {
                         row(.unavailable)
                     }
+                    // A report about the photos in view, not another set of photos.
                     Button { lib.sheet = .statistics } label: {
-                        Text("Shooting statistics")
-                    }.buttonStyle(SidebarRowStyle()).help("Keeper rate by camera, lens or exposure for the photos in view")
+                        Text("Shooting statistics…")
+                    }.buttonStyle(SidebarRowStyle()).padding(.top, 9).help("Keeper rate by camera, lens or exposure for the photos in view")
                 }
                 SidebarSection { FolderPanel(lib: lib) }
                 SidebarSection {
@@ -132,7 +126,7 @@ struct Sidebar: View {
                 }
                 MetadataFilters(lib: lib).padding(.top, 4)
                 }
-            }.padding(.vertical, 4).controlSize(.small).font(.system(size: Style.body)).foregroundStyle(Color.labelInk)
+            }.padding(.vertical, 4).controlSize(.small).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
         }.clipped()
     }
 
@@ -218,7 +212,7 @@ private struct TrackedFolders: View {
             if lib.scanningFolders {
                 Text("Scanning folders…").font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
             }
-        }.buttonStyle(.plain).font(.system(size: 12))
+        }.buttonStyle(BareButtonStyle()).font(.system(size: 12))
     }
 }
 
@@ -271,12 +265,14 @@ struct Inspector: View {
         return VStack(spacing: 0) {
             histogram(layout)
             if lib.develop {
-                HStack(spacing: 6) {
-                    tool("Edit", !lib.cropTool, "Adjust the photo") { lib.endTools() }
-                    tool("Crop", lib.cropTool, "Crop and rotate (R)") { lib.send(.crop) }
+                // A band of its own between what the camera did and what you do. Healing and masks join here.
+                Hairline()
+                HStack(spacing: 14) {
+                    tool(.adjust, !lib.cropTool, "Edit", "Edit") { lib.endTools() }
+                    tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, layout.leading + layout.panelInset + Style.axis - 6).frame(height: layout.toolbox)
+                .padding(.leading, layout.leading + layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
                 if lib.cropTool { crop.padding(.leading, layout.leading).padding(.trailing, layout.trailing) }
             }
             Hairline()
@@ -327,8 +323,8 @@ struct Inspector: View {
                 }
                 .padding(.leading, layout.leading).padding(.trailing, layout.trailing)
             }
+            .overlay(alignment: .bottom) { if lib.develop { ScrollFade() } }
             if lib.develop {
-                Hairline()
                 HStack(spacing: 5) {
                     if lib.selected.count > 1 {
                         Button {
@@ -355,7 +351,7 @@ struct Inspector: View {
                 .buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)
             }
         }
-        .font(.system(size: Style.body)).controlSize(.small).buttonStyle(.plain)
+        .font(.system(size: Style.body)).controlSize(.small).buttonStyle(BareButtonStyle())
         .toggleStyle(StudioToggleStyle())
         .environment(\.inspectorLayout, layout)
         .foregroundStyle(Color.ink).background(Color.panel)
@@ -379,7 +375,7 @@ struct Inspector: View {
                         Spacer(minLength: 4)
                     }
                     DisclosureMark(open: histogramOpen)
-                }.foregroundStyle(Color.labelInk).padding(.trailing, layout.panelInset).frame(height: 27).contentShape(Rectangle())
+                }.foregroundStyle(Color.quietInk).padding(.trailing, layout.panelInset).frame(height: 27).contentShape(Rectangle())
             }
             .help(histogramOpen ? "Hide the histogram" : "Show the histogram")
             .accessibilityLabel("Histogram, " + photo.settings).accessibilityValue(histogramOpen ? "Expanded" : "Collapsed")
@@ -387,10 +383,9 @@ struct Inspector: View {
         }.padding(.leading, layout.leading).padding(.trailing, layout.trailing).padding(.top, 8)
     }
 
-    private func tool(_ title: String, _ active: Bool, _ help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: Style.heading, weight: .medium)).padding(.horizontal, 6)
-        }.buttonStyle(ToolButtonStyle(active: active, word: true, width: nil)).help(help)
+    private func tool(_ symbol: Glyph.Name, _ active: Bool, _ name: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Glyph(symbol, size: 18) }
+            .buttonStyle(ToolButtonStyle(active: active, width: 32, height: 26)).help(help).accessibilityLabel(name)
     }
 
     private var rating: some View {
@@ -400,16 +395,16 @@ struct Inspector: View {
                     lib.mark { $0.rating = photo.rating == star ? 0 : star }
                 } label: {
                     Image(systemName: star <= photo.rating ? "star.fill" : "star")
-                        .foregroundStyle(star <= photo.rating ? Color.active : .disabledInk)
+                        .foregroundStyle(star <= photo.rating ? Color.active : .restInk)
                 }
                 .accessibilityLabel("Rate \(star) stars")
             }
             Spacer()
             Button { lib.mark { $0.flag = photo.flag == .pick ? .none : .pick } } label: {
-                Glyph(.pick, size: 15).foregroundStyle(photo.flag == .pick ? Color.active : .disabledInk).contentShape(Rectangle())
+                Glyph(.pick, size: 15).foregroundStyle(photo.flag == .pick ? Color.active : .restInk).contentShape(Rectangle())
             }.help("Pick (P)").accessibilityLabel("Pick")
             Button { lib.mark { $0.flag = photo.flag == .reject ? .none : .reject } } label: {
-                Glyph(.reject, size: 13).foregroundStyle(photo.flag == .reject ? Color.danger : .disabledInk).contentShape(Rectangle())
+                Glyph(.reject, size: 13).foregroundStyle(photo.flag == .reject ? Color.danger : .restInk).contentShape(Rectangle())
             }.help("Reject (X)").accessibilityLabel("Reject")
         }.font(.system(size: 13)).frame(height: 19)
     }
@@ -515,7 +510,7 @@ struct Inspector: View {
 
     private func named<Content: View>(_ name: String, edited: Bool, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 7) {
-            Text(name).foregroundStyle(edited ? Color.ink : .quietInk).frame(width: Style.axis - 7, alignment: .trailing)
+            Text(name).foregroundStyle(edited ? Color.active : .restInk).frame(width: Style.axis - 7, alignment: .trailing)
             content()
         }.frame(height: 24)
     }
@@ -552,7 +547,7 @@ struct Inspector: View {
     private var crop: some View {
         VStack(spacing: 2) {
             HStack(spacing: 6) {
-                Text("Aspect").foregroundStyle(Color.labelInk).frame(width: Style.axis - 6, alignment: .trailing)
+                Text("Aspect").foregroundStyle(Color.quietInk).frame(width: Style.axis - 6, alignment: .trailing)
                 StudioPicker("Crop aspect", selection: $lib.cropEdits.nativeCrop, options: Crop.allCases.map(Optional.some)) {
                     $0?.rawValue ?? "Replace crop…"
                 }
@@ -711,11 +706,12 @@ struct PanelTitle: View {
     init(_ title: String) { self.title = title }
     var body: some View {
         Text(title).foregroundStyle(Color.ink).font(.system(size: Style.body, weight: .medium))
-            .padding(.leading, Style.axis).padding(.top, 9).padding(.bottom, 4)
+            .padding(.leading, Style.axis).padding(.top, 12).padding(.bottom, 3)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
+/// Folds a panel. It sits at the right end of the heading. Folders in the tree have theirs before the name.
 struct DisclosureMark: View {
     let open: Bool
     var body: some View {
@@ -733,7 +729,7 @@ struct SectionHeader: View {
     var body: some View {
         HStack(spacing: 0) {
             Text(title).font(.system(size: Style.heading, weight: .medium))
-                .foregroundStyle(hovering || open != false ? Color.ink : .labelInk).lineLimit(1)
+                .foregroundStyle(hovering || open != false ? Color.ink : .restInk).lineLimit(1)
             Spacer(minLength: 4)
             if let open { DisclosureMark(open: open) }
         }
@@ -758,12 +754,13 @@ struct PanelSection<Header: View, Content: View>: View {
 /// A value that opens an editor. It looks like the values around it until the pointer finds it.
 struct ValueButtonStyle: ButtonStyle {
     var edited = false
+    @Environment(\.isFocused) private var focused
     @ViewState private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.foregroundStyle(edited ? Color.active : .ink)
             .padding(.horizontal, 5).padding(.vertical, 2)
-            .chip(configuration.isPressed ? .controlPressed : hovering ? .controlHover : .clear)
+            .chip(configuration.isPressed ? .controlPressed : hovering ? .controlHover : .clear).focusRing(focused)
             .padding(.horizontal, -5).padding(.vertical, -2)
             .contentShape(Rectangle()).onHover { hovering = $0 }
     }
@@ -788,10 +785,11 @@ struct SidebarRowStyle: ButtonStyle {
     var selected = false
     var notice = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
     @ViewState private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        SidebarRowBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, enabled: enabled, active: selected),
+        SidebarRowBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, focused: focused, enabled: enabled, active: selected),
                        notice: notice) { configuration.label }
             .onHover { hovering = $0 }
             .accessibilityAddTraits(selected ? .isSelected : [])
@@ -805,7 +803,7 @@ struct SidebarRowBody<Label: View>: View {
 
     var body: some View {
         label
-            .foregroundStyle(!look.enabled ? Color.disabledInk : look.active ? .active : look.hovering || notice ? .ink : .labelInk)
+            .foregroundStyle(!look.enabled ? Color.disabledInk : look.active ? .active : look.hovering || notice ? .ink : .restInk)
             .padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading).frame(height: 23)
             .chip(look.active ? .selected : look.pressed ? .controlPressed : look.hovering && look.enabled || notice ? .control : .clear)
             .focusRing(look.focused && look.enabled)
@@ -849,7 +847,7 @@ private struct Fold<Content: View>: View {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { open.toggle() }
             } label: {
                 SectionHeader(title: title, hovering: hovering, open: open)
-            }.buttonStyle(.plain).onHover { hovering = $0 }
+            }.buttonStyle(BareButtonStyle()).onHover { hovering = $0 }
                 .accessibilityValue((open ? "Expanded" : "Collapsed") + (edited ? ", edited" : ""))
             .overlay(alignment: .leading) {
                 // Only a panel with edits has something to switch off, so the eye also says which panels do.

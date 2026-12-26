@@ -2,57 +2,80 @@ import SwiftUI
 
 /// Drawing only, shared by the live slider and its check.
 ///
-/// An untouched slider is a small dim handle on its track: the handle is the
-/// default, so nothing marks it twice. Once moved, the handle turns white and
-/// grows, the track fills from the default, and a mark under the track shows
-/// where the default was. The mark sits below the handle, so even the smallest
-/// change cannot cover it.
+/// A mark under the track is the default, and an untouched handle points at it. Once moved,
+/// the handle leaves the mark behind, gets wider and lighter, and the track fills between them.
 struct SliderRail: View {
     let position: Double
-    let neutral: Double
+    /// Nothing for a size control, which has no default to return to.
+    let neutral: Double?
     let edited: Bool
     var colors = [Color]()
-    /// A size control has no default to return to.
-    var bright = false
     var look = ControlLook()
+    @Environment(\.displayScale) private var scale
+
+    /// Room outside the row for the focus ring.
+    private static let bleed = 5.0
+
+    /// Edges land on whole pixels at rest and while dragging, so one point stays one sharp line.
+    private func snapped(_ x: Double) -> Double {
+        scale < 2 ? x.rounded(.down) + 0.5 : (x * scale).rounded() / scale
+    }
+
+    /// A flat top with soft corners to take hold of, rounded shoulders, and one sharp point for the value.
+    private func handle(_ x: Double, _ middle: Double, half: Double) -> Path {
+        let top = middle - 6, corner = 2.5, shoulder = middle - 1.5, foot = middle + 6
+        var path = Path()
+        path.move(to: CGPoint(x: x - half, y: top + corner))
+        path.addQuadCurve(to: CGPoint(x: x - half + corner, y: top), control: CGPoint(x: x - half, y: top))
+        path.addLine(to: CGPoint(x: x + half - corner, y: top))
+        path.addQuadCurve(to: CGPoint(x: x + half, y: top + corner), control: CGPoint(x: x + half, y: top))
+        path.addLine(to: CGPoint(x: x + half, y: shoulder))
+        path.addQuadCurve(to: CGPoint(x: x + 0.5, y: foot), control: CGPoint(x: x + half - 0.3, y: middle + 2))
+        path.addLine(to: CGPoint(x: x - 0.5, y: foot))
+        path.addQuadCurve(to: CGPoint(x: x - half, y: shoulder), control: CGPoint(x: x - half + 0.3, y: middle + 2))
+        path.closeSubpath()
+        return path
+    }
 
     var body: some View {
-        let rail = !look.enabled ? Color.control : look.hovering || look.pressed ? Color.disabledInk : .rail
-        let rest = look.hovering || look.pressed ? Color.ink : .quietInk
-        let off = Color.rail, well = Color.panel, mark = Color.labelInk
-        Canvas { context, size in
-            let middle = (size.height / 2).rounded()
-            let x = (position * 2).rounded() / 2
-            let origin = neutral <= 6 ? 0 : neutral >= size.width - 6 ? size.width : (neutral * 2).rounded() / 2
-            let live = edited && look.enabled
+        let live = edited && look.enabled, near = (look.hovering || look.pressed) && look.enabled
+        let rail = !look.enabled ? Color.control : near ? .disabledInk : .rail
+        let ink = !look.enabled ? Color.rail : live ? .activeFill : .quietInk
+        let fill = Color.activeFill, ring = Color.active, ground = Color.panel, mark = look.enabled ? Color.quietInk : .rail
+        Canvas { context, bounds in
+            context.translateBy(x: Self.bleed, y: Self.bleed)
+            let size = CGSize(width: bounds.width - 2 * Self.bleed, height: bounds.height - 2 * Self.bleed)
+            let middle = (size.height / 2).rounded(), x = snapped(position)
             let track = Path(CGRect(x: 0, y: middle - 1, width: size.width, height: 2))
-
             if colors.isEmpty {
                 context.fill(track, with: .color(rail))
-                if live {
-                    context.fill(Path(CGRect(x: min(origin, x), y: middle - 1.5, width: abs(x - origin), height: 3)), with: .color(.active))
-                }
             } else {
                 context.opacity = look.enabled ? 1 : 0.35
                 context.fill(track, with: .linearGradient(Gradient(colors: colors), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
                 context.opacity = 1
             }
-            // At either end the end itself is the default.
-            if live, neutral > 6, neutral < size.width - 6 {
-                context.fill(Path(CGRect(x: origin - 0.5, y: middle + 6, width: 1, height: 2.5)), with: .color(mark))
+            if let neutral {
+                let origin = snapped(neutral), thick = scale < 2 ? 2.0 : 1.5
+                if live, colors.isEmpty {
+                    context.fill(Path(CGRect(x: min(origin, x) - 0.5, y: middle - thick, width: abs(x - origin) + 1, height: 2 * thick)), with: .color(fill))
+                }
+                // Clear of the point, so the two never read as one long line.
+                context.fill(Path(CGRect(x: origin - 0.5, y: middle + 7, width: 1, height: 2)), with: .color(mark))
             }
-
-            let radius = (edited || bright ? 5 : 4) + (look.pressed ? 0.5 : 0)
-            func handle(_ grow: Double) -> Path {
-                Path(ellipseIn: CGRect(x: x - radius - grow, y: middle - radius - grow, width: 2 * (radius + grow), height: 2 * (radius + grow)))
+            // Under the pointer it grows. Only an edit makes it lighter.
+            let shape = handle(x, middle, half: (live ? 4.5 : 3.5) + (near ? 1 : 0))
+            func outline(_ width: Double, _ colour: Color) {
+                context.stroke(shape, with: .color(colour), style: StrokeStyle(lineWidth: 2 * width, lineJoin: .round))
             }
-            // A gap keeps the handle clear of a coloured track. A filled one joins it.
-            if !live || !colors.isEmpty { context.fill(handle(1.5), with: .color(well)) }
             if look.focused, look.enabled {
-                context.fill(handle(3.5), with: .color(.active))
-                context.fill(handle(2), with: .color(well))
+                outline(3.5, ring)
+                outline(2, ground)
+            } else if !live || !colors.isEmpty {
+                // A gap keeps the handle clear of the track, except where the fill runs into it.
+                outline(1, ground)
             }
-            context.fill(handle(0), with: .color(!look.enabled ? off : edited || bright ? .active : rest))
+            context.fill(shape, with: .color(ink))
         }
+        .padding(-Self.bleed)
     }
 }

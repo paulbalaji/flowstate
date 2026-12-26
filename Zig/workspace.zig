@@ -170,9 +170,11 @@ export fn sg_sync_selection(s: Workspace, active_selected: bool) bool {
 }
 
 const canvas_whites = [_]f64{ 1.0, 0.75, 0.54, 0.35, 0.18, 0.0 };
+// Darker Grey, until the user picks another.
+const default_shade = 4;
 
 export fn sg_canvas_shade(preference: i32) i32 {
-    return if (preference < 0 or preference >= canvas_whites.len) 2 else preference;
+    return if (preference < 0 or preference >= canvas_whites.len) default_shade else preference;
 }
 
 export fn sg_canvas_white(state: Workspace, preference: i32) f64 {
@@ -241,8 +243,8 @@ test "canvas shades apply to Develop and Loupe and invalid preferences use mediu
         try std.testing.expectEqual(0.074, sg_canvas_white(.{}, preference));
     }
     for ([_]i32{ std.math.minInt(i32), -1, 6, std.math.maxInt(i32) }) |invalid| {
-        try std.testing.expectEqual(2, sg_canvas_shade(invalid));
-        try std.testing.expectEqual(0.54, sg_canvas_white(.{ .develop = true }, invalid));
+        try std.testing.expectEqual(4, sg_canvas_shade(invalid));
+        try std.testing.expectEqual(0.18, sg_canvas_white(.{ .develop = true }, invalid));
     }
 }
 

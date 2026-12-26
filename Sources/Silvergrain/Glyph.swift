@@ -3,7 +3,7 @@ import SwiftUI
 /// Symbols the system set lacks or draws for another purpose. All share a
 /// 14 by 12 box and one stroke, so a row of them sits level.
 struct Glyph: View {
-    enum Name { case grid, photo, compare, fullView, secondWindow, leftPanel, rightPanel, pick, reject, developed, crop }
+    enum Name { case grid, photo, compare, fullView, secondWindow, leftPanel, rightPanel, pick, reject, adjust, crop }
     let name: Name
     /// Width in points. Height and stroke follow.
     var size: CGFloat = 16
@@ -61,11 +61,13 @@ struct Glyph: View {
                     path.addLines([from, to])
                     context.stroke(path, with: ink, style: cross)
                 }
-            case .developed:
-                // Plus over minus, as on an exposure dial.
-                stroke([CGPoint(x: 2.5, y: 4), CGPoint(x: 11.5, y: 4)])
-                stroke([CGPoint(x: 7, y: 0), CGPoint(x: 7, y: 8)])
-                stroke([CGPoint(x: 2.5, y: 11), CGPoint(x: 11.5, y: 11)])
+            case .adjust:
+                // Two sliders that have been moved. On a tool it means edit, under a photo it means edited.
+                for (y, x) in [(3.0, 9.6), (9, 4.4)] {
+                    stroke([CGPoint(x: 0.5, y: y), CGPoint(x: x - 2.4, y: y)])
+                    stroke([CGPoint(x: x + 2.4, y: y), CGPoint(x: 13.5, y: y)])
+                    context.fill(box(x - 1.2, y - 2.8, 2.4, 5.6), with: ink)
+                }
             case .crop:
                 stroke([CGPoint(x: 3.5, y: 0), CGPoint(x: 3.5, y: 9), CGPoint(x: 13.5, y: 9)])
                 stroke([CGPoint(x: 0.5, y: 3), CGPoint(x: 10.5, y: 3), CGPoint(x: 10.5, y: 12)])

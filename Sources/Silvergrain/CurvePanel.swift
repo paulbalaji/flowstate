@@ -42,7 +42,6 @@ struct CurvePanel: View {
     var body: some View {
         VStack(spacing: 5) {
             HStack(spacing: 2) {
-                Text("Adjust").foregroundStyle(Color.labelInk).lineLimit(1)
                 ForEach(CurveMode.allCases, id: \.self) { item in
                     Button {
                         mode = item
@@ -61,16 +60,18 @@ struct CurvePanel: View {
                     finishEdit()
                 } label: { Text("Reset").fixedSize().padding(.horizontal, 5) }
                     .buttonStyle(ToolButtonStyle(width: nil)).disabled(value == CurveEdits()).help("Reset all curves")
-            }.buttonStyle(.plain)
+            }.buttonStyle(BareButtonStyle())
             VStack(spacing: 0) {
                 graph
                 if mode == .region { crossovers }
             }.padding(.horizontal, layout.curveInset)
             if mode == .region {
-                DevelopSlider("Highlights", value: $value.highlights)
-                DevelopSlider("Lights", value: $value.lights)
-                DevelopSlider("Darks", value: $value.darks)
-                DevelopSlider("Shadows", value: $value.shadows)
+                VStack(spacing: 0) {
+                    DevelopSlider("Highlights", value: $value.highlights)
+                    DevelopSlider("Lights", value: $value.lights)
+                    DevelopSlider("Darks", value: $value.darks)
+                    DevelopSlider("Shadows", value: $value.shadows)
+                }
             } else {
                 pointActions
             }
@@ -96,7 +97,7 @@ struct CurvePanel: View {
                     }
                     grid.move(to: CGPoint(x: 0, y: h))
                     grid.addLine(to: CGPoint(x: w, y: 0))
-                    context.stroke(grid, with: .color(.white.opacity(0.14)), lineWidth: 0.5)
+                    context.stroke(grid, with: .color(.white.opacity(0.10)), lineWidth: 0.5)
                     if mode == .region, let dragging {
                         let splits = value.splits
                         let rect = CGRect(x: splits[dragging] * w / 100, y: 0,
@@ -114,7 +115,7 @@ struct CurvePanel: View {
                         for (index, point) in current.points.enumerated() {
                             let rect = CGRect(x: w * point.x - 3.5, y: h * (1 - point.y) - 3.5, width: 7, height: 7)
                             let dot = Path(ellipseIn: rect)
-                            context.fill(dot, with: .color(selected == index ? .white : .black))
+                            context.fill(dot, with: .color(selected == index ? .active : .well))
                             context.stroke(dot, with: .color(mode.colour), lineWidth: 1.3)
                         }
                     }
@@ -167,7 +168,7 @@ struct CurvePanel: View {
         GeometryReader { geo in
             let width = geo.size.width
             ZStack(alignment: .topLeading) {
-                LinearGradient(colors: [.black, .white], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.black, Color(white: 0.75)], startPoint: .leading, endPoint: .trailing)
                     .frame(height: 5)
                 ForEach(1...3, id: \.self) { index in
                     Image(systemName: "triangle.fill").font(.system(size: 10))
@@ -203,7 +204,7 @@ struct CurvePanel: View {
                 } label: { Image(systemName: "minus.circle") }
                     .disabled(selected == 0 || selected == curve.points.count - 1).help("Remove selected point")
             } else {
-                Text(mode.rawValue + " point curve").foregroundStyle(Color.labelInk)
+                Text(mode.rawValue + " point curve").foregroundStyle(Color.quietInk)
             }
             Spacer(minLength: 0)
             Button("Linear") {
@@ -211,6 +212,6 @@ struct CurvePanel: View {
                 selected = nil
                 finishEdit()
             }.disabled(curve == PointCurve()).help("Reset this channel")
-        }.buttonStyle(.plain).frame(height: 21)
+        }.buttonStyle(BareButtonStyle()).frame(height: 21)
     }
 }

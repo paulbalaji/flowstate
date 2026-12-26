@@ -52,7 +52,7 @@ struct MixerPanel: View {
             TabRow(items: sections + ["All"], selection: $tab) { $0 }.padding(.bottom, 2)
             ForEach(sections, id: \.self) { section in
                 if tab == section || tab == "All" {
-                    PanelTitle(section)
+                    if tab == "All" { PanelTitle(section) }
                     ForEach(ColourEdits.names.indices, id: \.self) { index in
                         let name = ColourEdits.names[index]
                         let hue = ColourEdits.hues[index]
@@ -102,13 +102,12 @@ struct GradingPanel: View {
     var body: some View {
         VStack(spacing: 9) {
             HStack(spacing: 3) {
-                Text("Adjust").foregroundStyle(Color.labelInk)
                 tab("Three-way", "circle.grid.3x3.fill")
                 tab("Shadows", "circle")
                 tab("Midtones", "circle.inset.filled")
                 tab("Highlights", "circle.fill")
                 tab("Global", "circle.lefthalf.filled")
-            }.buttonStyle(.plain).padding(.vertical, 3).frame(maxWidth: .infinity)
+            }.buttonStyle(BareButtonStyle()).padding(.vertical, 3).frame(maxWidth: .infinity)
             if selected == "Three-way" {
                 wheel("Midtones")
                 HStack(spacing: 0) {
@@ -182,9 +181,12 @@ private struct GradeWheel: View {
                     .frame(width: 12, height: 12)
                     .offset(x: cos(radians) * radius * control.saturation / 100,
                             y: -sin(radians) * radius * control.saturation / 100)
-                Circle().fill(swatch(control.hue, saturation: control.saturation > 0 ? 0.9 : 0, brightness: 0.6))
-                    .frame(width: 8, height: 8)
-                    .offset(x: cos(radians) * (radius + 8), y: -sin(radians) * (radius + 8))
+                // The hue on the rim. A wheel without a colour has none to show.
+                if control.saturation > 0 {
+                    Circle().fill(swatch(control.hue, saturation: 0.9, brightness: 0.6))
+                        .frame(width: 8, height: 8)
+                        .offset(x: cos(radians) * (radius + 8), y: -sin(radians) * (radius + 8))
+                }
             }
             .frame(width: size, height: size)
             .contentShape(Circle())

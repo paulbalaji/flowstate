@@ -97,14 +97,13 @@ struct FrameView: View {
             }
             if error == nil, rendered?.request.sameSource(as: request) == true, rendered?.outdated == true {
                 Label("Preview out of date", systemImage: "clock.arrow.circlepath")
-                    .font(.system(size: 11)).foregroundStyle(.orange)
-                    .padding(4).background(.black.opacity(0.65))
+                    .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
                     .help("Silvergrain can’t read the original, so this preview may differ from your export. Reconnect the original to update it.")
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(4)
             }
             if let error {
                 Label("Preview unavailable", systemImage: "exclamationmark.triangle")
-                    .padding(4).background(.black.opacity(0.65)).help(error)
+                    .foregroundStyle(Color.warning).photoPlate().help(error)
             }
         }
         .task(id: task, priority: edge == 2048 ? .userInitiated : .medium) {
@@ -157,8 +156,8 @@ private struct CropGuide: View {
                     grid.addLine(to: CGPoint(x: rect.maxX, y: y))
                 }
                 context.stroke(grid, with: .color(.black.opacity(0.4)), lineWidth: 1.5)
-                context.stroke(grid, with: .color(.white.opacity(0.8)), lineWidth: 0.65)
-                context.stroke(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(.white), lineWidth: 1)
+                context.stroke(grid, with: .color(.active.opacity(0.7)), lineWidth: 0.65)
+                context.stroke(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(.active), lineWidth: 1)
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2)

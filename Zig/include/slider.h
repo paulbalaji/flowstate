@@ -47,17 +47,7 @@ int32_t sg_slider_update(sg_slider_scale scale, sg_slider_drag *drag, double val
 enum { SG_SLIDER_IDLE = 0, SG_SLIDER_COMMIT = 1, SG_SLIDER_EDIT = 2 };
 int32_t sg_slider_end(sg_slider_drag *drag, uint32_t scrub, uint32_t *action);
 
-typedef struct { double x, y; } sg_slider_point;
-typedef struct {
-    double thumb_x, thumb_size, track_height, track_inset;
-    sg_slider_point tip, right_shoulder, right_control, right_base;
-    sg_slider_point left_base, left_control, left_shoulder;
-    uint32_t tick_count;
-} sg_slider_geometry;
-
-typedef struct {
-    double x, y, width, height;
-} sg_slider_mark;
+typedef struct { double thumb_x, thumb_size; } sg_slider_geometry;
 
 typedef struct {
     double gap, label_width, label_height, field_width, field_height, rail_height, trailing;
@@ -66,15 +56,6 @@ typedef struct {
 // Pass the Basic panel's inner width in points or zero for other panels.
 sg_slider_metrics sg_slider_row(double basic_width);
 int32_t sg_slider_layout(sg_slider_scale scale, double value, double width, sg_slider_geometry *out);
-int32_t sg_slider_tick(double width, uint32_t index, sg_slider_mark *out);
-
-// Borrow the immutable shader. The caller owns uniform_size bytes of output.
-// Stops are RGBA floats, count in colours. Zero selects the greyscale rail.
-const uint8_t *sg_slider_shader(size_t *length);
-size_t sg_slider_uniform_size(void);
-int32_t sg_slider_uniforms(sg_slider_scale scale, double value, double width, double height,
-                          uint32_t highlighted, const float *rgba, size_t count,
-                          uint8_t *out, size_t capacity);
 
 #ifdef __cplusplus
 }

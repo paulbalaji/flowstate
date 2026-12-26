@@ -37,7 +37,7 @@ struct SharedEventFields: View {
         let serials = bodies.keys.sorted()
         if serials.count < 2 {
             Text("Select timed photographs from two cameras with different body serials.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.quietInk)
         } else {
             HStack(spacing: 10) {
                 camera("Adjust", serials, bodies, selection: $events.target)
@@ -59,7 +59,7 @@ struct SharedEventFields: View {
     private func camera(_ title: String, _ options: [String], _ bodies: [String: [Photo]],
                         selection: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(Color.quietInk)
             StudioPicker(title, selection: selection, options: options) { serial in
                 guard let first = bodies[serial]?.first else { return "Choose camera" }
                 return MetadataField.body.label(MetadataField.body.value(of: first))
@@ -82,7 +82,7 @@ struct SharedEventFields: View {
                     } label: {
                         Image(systemName: "minus").frame(width: 20, height: 24).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).disabled(events.pairs.count <= 2)
+                    .buttonStyle(BareButtonStyle()).disabled(events.pairs.count <= 2)
                     .help("Remove event").accessibilityLabel("Remove event")
                 }
             }
@@ -90,7 +90,7 @@ struct SharedEventFields: View {
                 .disabled(events.pairs.count >= min(left.count, right.count))
             if events.pairs.allSatisfy({ !$0.target.isEmpty && !$0.reference.isEmpty }) {
                 if let suggestion = events.suggestion(in: selection) {
-                    if suggestion.seconds == 0 { Text("The clocks already agree.").foregroundStyle(.secondary) }
+                    if suggestion.seconds == 0 { Text("The clocks already agree.").foregroundStyle(Color.quietInk) }
                 } else {
                     Text("No clear offset. Check for reused frames or conflicting times.")
                         .foregroundStyle(Color.ink)
@@ -108,7 +108,7 @@ struct SharedEventFields: View {
                     FrameView(engine: engine, photo: photo, edge: 640, originalRevision: originalRevision)
                         .help(photo.url.path)
                 } else {
-                    Image(systemName: "photo").foregroundStyle(.secondary)
+                    Image(systemName: "photo").foregroundStyle(Color.quietInk)
                 }
             }.frame(height: 64).clipped()
             StudioPicker(title, selection: selection, options: ids) { id in
