@@ -14,10 +14,10 @@ const width = frame.width;
 const height = frame.height;
 
 fn transform(input: *const phone.Input) !Matrix {
-    return embeddedMatrix(input.first, input.second, input.analog, 0, 0);
+    return embeddedMatrix(input.first, input.second, input.analog, null);
 }
 
-pub fn embeddedMatrix(first: Matrix, second: Matrix, analog: Pixel, kelvin: f64, tint: f64) !Matrix {
+pub fn embeddedWhite(first: Matrix, second: Matrix, analog: Pixel) !struct { @import("dcp.zig").Profile, Pixel } {
     const calibration = @import("dcp.zig").Profile{
         .matrix1 = first,
         .matrix2 = second,
@@ -29,7 +29,12 @@ pub fn embeddedMatrix(first: Matrix, second: Matrix, analog: Pixel, kelvin: f64,
     var reciprocal: Pixel = undefined;
     for (&reciprocal, analog) |*v, gain| v.* = 1 / gain;
     const white = try matrix.cameraWhite(reciprocal);
-    const target = if (kelvin == 0) white else try neutral.custom(calibration, kelvin, tint);
+    return .{ calibration, white };
+}
+
+pub fn embeddedMatrix(first: Matrix, second: Matrix, analog: Pixel, custom: ?[2]f64) !Matrix {
+    const calibration, const white = try embeddedWhite(first, second, analog);
+    const target = if (custom) |pair| try neutral.custom(calibration, pair[0], pair[1]) else white;
     var m = try neutral.cameraToProPhoto(calibration, target);
     for (&m, 0..) |*v, i| v.* *= white[i % 3];
     return m;

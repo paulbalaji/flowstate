@@ -1,5 +1,5 @@
-//! The linear DNG supports two independent profile paths. Only Apple's
-//! embedded profile needs the gain map. Both Adobe whites need the DCP.
+//! The linear DNG is already white balanced. Use the embedded reading for
+//! the sliders and undo AnalogBalance once when changing the white.
 const std = @import("std");
 const dng = @import("iphone_dng.zig");
 const Pixel = [4]u16;
@@ -51,10 +51,10 @@ pub const Calibration = struct {
 
     // The embedded renderer supplies only an SDR reset. Apply the relative
     // white transform and exposure to its linear ProPhoto result.
-    fn whiteMatrix(self: Calibration, kelvin: f64, tint: f64) !Matrix {
-        if (kelvin == 0) return .{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
-        const base = try apple.embeddedMatrix(self.first, self.second, self.analog, 0, 0);
-        const target = try apple.embeddedMatrix(self.first, self.second, self.analog, kelvin, tint);
+    fn whiteMatrix(self: Calibration, edits: anytype) !Matrix {
+        if (!edits.custom_white) return .{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        const base = try apple.embeddedMatrix(self.first, self.second, self.analog, null);
+        const target = try apple.embeddedMatrix(self.first, self.second, self.analog, .{ edits.temperature, edits.tint });
         var m: Matrix = undefined;
         for (0..3) |col| {
             var unit: [3]f64 = @splat(0);
@@ -70,30 +70,27 @@ pub const Calibration = struct {
 
     pub fn import(self: Calibration, output: []Pixel, edits: anytype) c_int {
         if (self.embedded.len == 0) return 3;
-        if (edits.temperature == 0 and edits.exposure_ev == 0) {
-            @memcpy(output, self.embedded);
-            return 0;
-        }
-        const m = self.whiteMatrix(edits.temperature, edits.tint) catch return 8;
-        const table = allocator.create([65536]f64) catch return 5;
-        defer allocator.destroy(table);
-        sdr.decodeTable(table);
-        const job = Edit{ .src = self.embedded, .dst = output, .table = table, .m = m, .gain = @exp2(edits.exposure_ev) };
+        const m = self.whiteMatrix(edits) catch |err| switch (err) {
+            error.InvalidTemperature, error.InvalidNeutral => return 8,
+            else => return 4,
+        };
+        const job = Edit{ .src = self.embedded, .dst = output, .table = &sdr.tables().decode, .m = m, .gain = @exp2(edits.exposure_ev) };
         sdr.parallel(&job, Edit.run) catch return 7;
         return 0;
     }
 
-    pub fn transform(self: Calibration, p: @import("dcp.zig").Profile, edits: anytype) !@import("profile_probe.zig").Transform {
-        var white = if (edits.monochrome)
-            try wb.iphoneNeutral(p, self.model, self.first, self.second, self.analog)
-        else
-            try wb.iphoneRoundedNeutral(p, self.model, self.first, self.second, self.analog);
-        if (edits.temperature != 0) {
-            white[0] = edits.temperature;
-            const custom = try wb.custom(p, edits.temperature, edits.tint);
-            for (white[1..], custom, self.analog) |*v, channel, gain| v.* = channel * gain;
-        }
-        return @import("profile_probe.zig").Transform.init(p, self.model, white[0], white[1..4].*);
+    pub fn asShot(self: Calibration, embedded: bool) ![2]f64 {
+        const calibration, const neutral = try apple.embeddedWhite(self.first, self.second, self.analog);
+        const k, const tint = try wb.asShot(calibration, neutral);
+        // The controlled Adobe profiles use 50 K and whole tint units.
+        return if (embedded) .{ k, tint } else .{ 50 * @round(k / 50), @round(tint) };
+    }
+
+    pub fn cameraWhite(self: Calibration, p: @import("dcp.zig").Profile, k: f64, tint: f64) ![3]f64 {
+        if (p.illuminant1 != 17 or p.illuminant2 != 21 or p.matrix2 == null) return error.UnsupportedProfile;
+        var white = try wb.custom(p, k, tint);
+        for (&white, self.analog) |*v, gain| v.* *= gain;
+        return @import("dcp_matrix.zig").cameraWhite(white);
     }
 };
 
@@ -113,8 +110,9 @@ const Edit = struct {
                 const r = self.m[3 * i ..][0..3];
                 v.* = std.math.clamp(r[0] * self.table[pixel[0]] + r[1] * self.table[pixel[1]] + r[2] * self.table[pixel[2]], 0, 1);
             }
-            // A common shoulder preserves hue, fixes black and white and
-            // approaches the requested scene gain in the shadows.
+            // The embedded pixels already include an SDR shoulder. Invert
+            // x/(1+x), apply scene gain and reapply the same curve. Cancelling
+            // the denominator keeps clipped white finite.
             const scale = self.gain / (1 + (self.gain - 1) * @max(rgb[0], rgb[1], rgb[2]));
             for (&rgb) |*v| v.* *= scale;
             const code = scene.proPhotoCodes(rgb);
