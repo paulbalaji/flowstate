@@ -119,6 +119,22 @@ int32_t sg_raw_look(const sg_raw_frame *frame, const uint8_t *profile,
                     const uint8_t *table, size_t table_len, const uint8_t *points,
                     size_t points_len, const sg_raw_settings *settings);
 
+typedef struct {
+    double exposure_ev;  // -5..5
+    double temperature;  // 2000..50000 K. 6500 leaves the picture as it is
+    double tint;         // -150..150. 0 leaves the picture as it is
+    const sg_develop_settings *develop; // NULL for no further edits
+} sg_rgb_settings;
+
+// Same Develop stages for a finished RGB picture. Source and output are
+// tightly packed ProPhoto RGBA16 and must not overlap. Query
+// sg_develop_size for the output dimensions. Output alpha is opaque.
+// 0 = success, 1 = null, 2 = invalid layout, 5 = memory, 7 = processing,
+// 8 = invalid settings. Discard output on failure.
+int32_t sg_rgb_look(const uint16_t *source, size_t width, size_t height,
+                    size_t full_long_edge, const sg_rgb_settings *settings,
+                    uint16_t *rgba, size_t out_width, size_t out_height);
+
 // Develop's support checks. sg_raw_offered is a hint from catalogue fields.
 // sg_raw_profile_name reads the original and names the static Adobe Standard
 // camera profile to load, or returns NULL when the file is unsupported.

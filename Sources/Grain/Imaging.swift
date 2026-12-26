@@ -99,7 +99,6 @@ package actor Imaging {
     // Lightroom Classic's resources folder holds the Adobe profiles. Silvergrain bundles none.
     package nonisolated let lightroom: URL?
     package nonisolated let engine = EngineQueue()
-    var lastProfiled: (frame: EngineFrame, edits: Edits, image: CIImage)?
     // Saved pictures with a custom white balance, by photo.
     var customProxies = [String: URL]()
     // Tests stand in for a macOS update here.
@@ -132,6 +131,8 @@ package actor Imaging {
         let base: Float
         var decoded: (exposure: Double, lens: Bool, frame: CIImage)?
     }
+    // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
+    private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage)?
     // Each imaging actor lazily compiles its own Core Image kernels.
     private let embeddedWarp = EmbeddedWarp()
     private var activeRAW: RawPreview?
@@ -286,6 +287,23 @@ package actor Imaging {
         let frame = source.insertingIntermediate(cache: true)
         activeRAW?.decoded = (edits.exposure, edits.lens, frame)
         return (frame, nativeEdge)
+    }
+
+    // Nil if the original is offline.
+    private func picturePreview(_ photo: Photo) throws -> CIImage? {
+        guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+        if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
+            return activePicture.frame
+        }
+        activePicture = nil
+        guard let digest = try? stamp.verifiedDigest(photo.url) else {
+            try Task.checkCancellation()
+            return nil
+        }
+        guard digest == photo.digest else { throw Failure("Original changed since import. Preview skipped.") }
+        let frame = try decode(photo.url, edge: 2048, lens: photo.edits.lens)
+        activePicture = (digest, stamp, photo.url, frame)
+        return frame
     }
 
     private static func planned(_ status: Int32) throws {
@@ -500,6 +518,13 @@ package actor Imaging {
                 cacheable = false
                 edits = edits.onAppleRAW
             }
+            if !photo.isRaw, edge == 2048 || edge == 512 {
+                if let picture = try picturePreview(photo) {
+                    return try develop(picture, edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height),
+                                       geometryOnly: geometryOnly)
+                }
+                cacheable = false
+            }
             if photo.needsRawPreview(edge: edge) {
                 let detail = RawDetail(geometryOnly ? nil : edits.finishing)
                 if let source = try rawPreview(photo, edits: edits, detail: detail) {
@@ -587,7 +612,6 @@ package actor Imaging {
                              cacheable: inout Bool, outdated: inout Bool) throws -> CGImage {
         // Crop and add grain before reducing the proxy to the grid or filmstrip size.
         let proxyEdge = edits.needsDetail ? 2048 : edge
-        let nativeEdge = Double(max(photo.width, photo.height))
         let neutral = neutralKey(photo, lens: edits.lens), file = file(neutral)
         let source: CGImage
         // Keep one decoded Develop frame for slider changes. Grid thumbnails never evict it.
@@ -619,7 +643,11 @@ package actor Imaging {
             outdated = outdated || proxy.outdated
         }
         try Task.checkCancellation()
-        return try render(CIImage(cgImage: source), edits: edits, edge: edge, geometryOnly: geometryOnly, nativeEdge: nativeEdge)
+        let native = max(photo.width, photo.height)
+        guard photo.isRaw else {
+            return try develop(CIImage(cgImage: source), edits: edits, edge: edge, nativeEdge: native, geometryOnly: geometryOnly)
+        }
+        return try render(CIImage(cgImage: source), edits: edits, edge: edge, geometryOnly: geometryOnly, nativeEdge: Double(native))
     }
 
     private func exportFrame(_ photo: Photo, edge: Int, format: CIFormat,
@@ -636,6 +664,9 @@ package actor Imaging {
         }
         let full = try decode(photo.url, edge: 0, lens: edits.lens, exposure: delta,
                               detail: RawDetail(edits.finishing))
+        guard photo.isRaw else {
+            return try develop(full, edits: edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
+        }
         return try render(full, edits: edits, edge: edge, format: format, outputSpace: outputSpace)
     }
 

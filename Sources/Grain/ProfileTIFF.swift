@@ -227,7 +227,8 @@ extension Imaging {
         }
         var geometry = Edits()
         geometry.apply(photo.edits, groups: [.crop])
-        return try render(CIImage(cgImage: image), edits: geometry, edge: edge)
+        return try develop(CIImage(cgImage: image), edits: geometry, edge: edge, nativeEdge: 0,
+                           format: format, outputSpace: outputSpace)
     }
 
     package static func q3Dimensions(_ source: UnsafePointer<UInt8>, count: Int) throws -> (Int, Int) {

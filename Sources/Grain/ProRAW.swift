@@ -78,7 +78,7 @@ extension Imaging {
 
     // The standard ROMM colour space has a linear toe. The measured
     // reference uses a single gamma of 461/256 over the full interval.
-    private static func proPhotoSpace() -> CGColorSpace? {
+    static func proPhotoSpace() -> CGColorSpace? {
         CGColorSpace(calibratedRGBWhitePoint: [0.9642, 1, 0.8249], blackPoint: nil,
                      gamma: Array(repeating: 461.0 / 256, count: 3),
                      matrix: [0.797666111, 0.288037048, 0,

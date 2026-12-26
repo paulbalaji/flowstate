@@ -169,9 +169,9 @@ extension Checks {
         try expect(try await engine.prepareEngine(photo) == .ready && engine.hasEngineFrame(photo), "\(name) prepares")
         let colour = try await engine.preview(photo, edge: 2048)
         let opened = started.duration(to: clock.now)
-        func time(_ change: (inout Edits) -> Void) async throws -> Duration {
+        func time(_ change: (inout Edits) -> Void) async throws -> String {
             var times = [Duration]()
-            for index in 1...9 {
+            for index in 1...20 {
                 var moved = photo
                 moved.edits.exposure = Double(index) / 100
                 change(&moved.edits)
@@ -179,7 +179,8 @@ extension Checks {
                 _ = try await engine.preview(moved, edge: 2048)
                 times.append(started.duration(to: clock.now))
             }
-            return times.sorted()[4]
+            let sorted = times.sorted().map { $0 / .milliseconds(1) }
+            return String(format: "%.1f ms, p95 %.1f ms", sorted[9], sorted[18])
         }
         let exposure = try await time { _ in }
         let warmth = try await time { $0.white = WhiteBalance(4000 + $0.exposure * 10_000, 0); $0.exposure = 0 }
@@ -187,6 +188,8 @@ extension Checks {
         // The most Tint that the engine turns down before it draws.
         let corner = try await time { $0.white = WhiteBalance(2000, 150) }
         print("Timing \(name): open \(opened), exposure \(exposure), temperature \(warmth), 2000 K and tint 150 \(corner), contrast \(later)")
+        let several = try await time { edited(&$0) }, all = try await time { edited(&$0); costly(&$0) }
+        print("Timing \(name): exposure with several controls set \(several), with every control set \(all)")
 
         let monochrome = try await bytes(engine.preview(mono, edge: 2048))
         try expect(try bytes(colour) != monochrome, "\(name) profiles differ")
@@ -225,23 +228,79 @@ extension Checks {
         try expect(end || (cast.max() ?? 255) - (cast.min() ?? 0) <= 4, "\(name) eyedropper makes its area neutral or stops at the end")
 
         // Export and preview take the same route at different sizes.
-        for (exposure, white) in [(0.0, nil), (1, nil), (0.5, WhiteBalance(4000, 20)), (0, WhiteBalance(2000, 150))] {
+        for (exposure, white, stack) in [(0.0, nil, 0), (1, nil, 0), (0.5, WhiteBalance(4000, 20), 0),
+                                         (0, WhiteBalance(2000, 150), 0), (0.3, nil, 1), (0.3, nil, 2)] {
+            photo.edits = Edits()
+            photo.edits.profile = .adobeColor
+            if stack > 0 { edited(&photo.edits) }
+            if stack > 1 { costly(&photo.edits) }
             photo.edits.exposure = exposure
             photo.edits.white = white
             photo.edits.contrast = 1.1
-            let report = try await deliver(photo, engine: engine, folder: folder, edge: 2048)
-            guard let jpeg = try report.renderedJPEG?.verifiedURL(),
-                  let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
-                  let exported = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("FAIL \(name) export") }
-            let mean = try difference(await engine.preview(photo, edge: 2048), exported)
-            let label = "\(name) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot")"
+            // A crop leaves the preview smaller than 2048.
+            let preview = try await engine.preview(photo, edge: 2048)
+            let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: max(preview.width, preview.height))
+            let mean = try difference(preview, exported)
+            let label = "\(name) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot"), \(["no other control", "several controls", "every control"][stack])"
             print("Export against preview \(label): mean \(mean.size), shift \(mean.shift) of 255")
             // The preview is reduced before the tone curve and the export after it.
             // Fine contrast differs a little. The brightness as a whole must not.
-            try expect(mean.size < 1.5 && abs(mean.shift) < 1, "\(label) export matches its Develop preview")
+            try expect(matches(mean, atMaximum: stack == 2), "\(label) export matches its Develop preview")
         }
 
         return engine.engine.frame(photo.digest)
+    }
+
+    // An ordinary edit.
+    static func edited(_ edits: inout Edits) {
+        edits.contrast = 1.1
+        edits.vibrance = 0.2
+        var basic = edits.basic ?? BasicEdits()
+        (basic.highlights, basic.shadows, basic.whites, basic.blacks) = (-40, 30, 15, -15)
+        basic.clarity = 15
+        edits.basic = basic
+        var curves = CurveEdits()
+        curves.lights = 10
+        curves.composite.place(CurvePoint(0.25, 0.22))
+        edits.curves = curves
+        var colour = ColourEdits(), blue = ColourControl()
+        blue.saturation = -20
+        colour.mixer["Blue"] = blue
+        edits.colour = colour
+        var finishing = FinishingEdits()
+        finishing.sharpen = 40
+        finishing.amount = -15
+        edits.finishing = finishing
+    }
+
+    // One control at its maximum stays within the first limits. Texture, Clarity
+    // and Sharpening at 100 on top of each other act on detail that the preview
+    // has already lost, and their small differences add up.
+    static func matches(_ mean: (size: Double, shift: Double), atMaximum: Bool) -> Bool {
+        atMaximum ? mean.size < 6 && abs(mean.shift) < 5 : mean.size < 1.5 && abs(mean.shift) < 1
+    }
+
+    // Every step of the engine at once, near its slowest settings.
+    static func costly(_ edits: inout Edits) {
+        edits.saturation = 1.2
+        edits.basic?.texture = 100
+        edits.basic?.clarity = 100
+        edits.basic?.dehaze = 50
+        var shadows = ColourControl()
+        (shadows.hue, shadows.saturation) = (100, 30)
+        edits.colour?.grading["Shadows"] = shadows
+        edits.colour?.primaries["Red"] = shadows
+        edits.colour?.shadowTint = 20
+        edits.framing = CropFraming(rect: [0.02, 0.02, 0.98, 0.98], angle: 1.5)
+        edits.finishing?.sharpen = 150
+        edits.finishing?.radius = 3
+        edits.finishing?.masking = 50
+        edits.finishing?.luminance = 100
+        edits.finishing?.chroma = 100
+        edits.finishing?.distortion = 20
+        edits.finishing?.vertical = 20
+        edits.finishing?.lensAmount = 30
+        edits.finishing?.grain = 50
     }
 
     // A 660 byte GR III header without a picture, from the Zig reader's own
@@ -263,6 +322,15 @@ extension Checks {
         options.longEdge = edge
         options.quality = 1
         return try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
+    }
+
+    static func exportedJPEG(_ photo: Photo, engine: Imaging, folder: URL, edge: Int) async throws -> CGImage {
+        let report = try await deliver(photo, engine: engine, folder: folder, edge: edge)
+        guard let jpeg = try report.renderedJPEG?.verifiedURL(), let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            throw Failure("FAIL \(photo.name) export \(report.failed)")
+        }
+        return image
     }
 
     // Mean sRGB codes of the 7 pixels square that the eyedropper reads.
@@ -288,9 +356,9 @@ extension Checks {
     // Mean size and direction of the sRGB difference per channel over blocks of 16 pixels. Average light,
     // not codes, so the sharper filter of a resized export does not matter.
     // That export can have an extra row at the top. Align at the bottom left.
-    private static func difference(_ a: CGImage, _ b: CGImage) throws -> (size: Double, shift: Double) {
-        guard abs(a.width - b.width) <= 1, abs(a.height - b.height) <= 1 else { throw Failure("Size mismatch") }
-        let columns = a.width / 16 - 1, rows = a.height / 16 - 1, width = columns * 16, height = rows * 16
+    static func difference(_ a: CGImage, _ b: CGImage, scaled: Bool = false) throws -> (size: Double, shift: Double) {
+        guard scaled || (abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1) else { throw Failure("Size mismatch") }
+        let columns = b.width / 16 - 1, rows = b.height / 16 - 1, width = columns * 16, height = rows * 16
         func blocks(_ image: CGImage) throws -> [Double] {
             var pixels = [UInt8](repeating: 0, count: width * height * 4)
             try pixels.withUnsafeMutableBytes { bytes in
@@ -299,7 +367,8 @@ extension Checks {
                                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
                     throw Failure("Cannot read pixels")
                 }
-                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                let size = scaled ? b : image
+                context.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
             }
             let light = (0...255).map { pow(Double($0) / 255, 2.2) }
             var sums = [Double](repeating: 0, count: columns * rows * 3)

@@ -141,13 +141,13 @@ fn dualTemperature(p: dcp.Profile, neutral: Vector, first: Matrix, second: Matri
     return error.UnstableWhitePoint;
 }
 
-const bradford_matrix = Matrix{
+pub const bradford_matrix = Matrix{
     0.8951,  0.2664,  -0.1614,
     -0.7502, 1.7135,  0.0367,
     0.0389,  -0.0685, 1.0296,
 };
 
-fn multiply(m: Matrix, v: Vector) Vector {
+pub fn multiply(m: Matrix, v: Vector) Vector {
     var result: Vector = undefined;
     for (&result, 0..) |*c, i| c.* = m[3 * i] * v[0] + m[3 * i + 1] * v[1] + m[3 * i + 2] * v[2];
     return result;
@@ -272,6 +272,11 @@ fn boundedResponse(response: Vector) !Vector {
         if (offset < width) v.* = floor + offset * offset / (2 * width);
     }
     return result;
+}
+
+/// The Bradford response to a slider white, for pictures without a camera profile.
+pub fn sliderCones(kelvin: f64, tint: f64) !Vector {
+    return boundedResponse(multiply(bradford_matrix, try sliderXYZ(kelvin, tint)));
 }
 
 pub fn custom(p: dcp.Profile, kelvin: f64, tint: f64, analog: Vector) !Vector {

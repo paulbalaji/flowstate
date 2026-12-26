@@ -11,13 +11,13 @@ Zig is the default for new application logic. Keep platform services behind a na
 
 ## Rendering versions
 
-[Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. Version 1 is Apple RAW with Core Image. Photos without a saved version are version 1. A build draws only `Rendering.current`, so there is no choice of renderer per photo. A build refuses to open a catalogue that holds a photo with a newer version. It checks before it writes anything, because saving a photo would drop edits it does not know.
+[Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. Version 1 is Apple RAW with Core Image, except that JPEG, HEIC, PNG and TIFF originals and RAW files with an Adobe profile already use Zig. Photos without a saved version are version 1. A build draws only `Rendering.current`, so there is no choice of renderer per photo. A build refuses to open a catalogue that holds a photo with a newer version. It checks before it writes anything, because saving a photo would drop edits it does not know.
 
 To replace Apple RAW ([#74](https://github.com/paulbalaji/silvergrain/issues/74)):
 
 1. The switch must run `Imaging.keepPreview` on every edited photo whose original is online while Apple RAW still exists. This saves the finished picture at up to 2048 px. Nothing calls it yet.
 2. Set `Rendering.current` to 2 and delete the Apple RAW path. `Catalogue.loadUpdated` already runs each time a catalogue opens. It then moves every photo to version 2 in one save and keeps the earlier edit values. If the save fails, the catalogue does not open and nothing changes. Keep the edit values the same in this step, because kept pictures are found by their edits.
-3. Pass the renderer’s profiles to `Imaging(profile:)`. No renderer has an external profile yet, so every preview name says `none`.
+3. Pass the renderer’s profiles to `Imaging(profile:)`. Adobe Color and Adobe Monochrome already pass theirs. Other previews say `none`.
 
 After that, Silvergrain shows an offline photo with the picture kept in step 1 if the edits have not changed since. Otherwise it applies the edits to an older neutral preview. Both are marked **Preview out of date**.
 

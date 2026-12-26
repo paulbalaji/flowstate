@@ -482,10 +482,10 @@ fn applyStages(picture: *stages.Picture, output: []Pixel, settings: stages.Setti
     try stages.parallel(picture, output, encodeRows);
 }
 
-fn decodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
+pub fn decodeRows(codes: []const Pixel, picture: *stages.Picture, first: usize, end: usize) void {
     const table = &sdr.tables().decode;
     for (first * picture.width..end * picture.width) |i| {
-        inline for (0..3) |c| picture.pixels[3 * i + c] = @floatCast(table[output[i][c]]);
+        inline for (0..3) |c| picture.pixels[3 * i + c] = @floatCast(table[codes[i][c]]);
     }
 }
 
@@ -516,7 +516,7 @@ test "Develop delivery preserves all ProPhoto codes on untouched channels" {
     }
 }
 
-fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
+pub fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
     for (first * picture.width..end * picture.width) |i| {
         inline for (0..3) |c| output[i][c] = encodeChannel(picture.pixels[3 * i + c]);
         output[i][3] = 65535;

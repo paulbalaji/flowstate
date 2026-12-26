@@ -4,8 +4,9 @@ import GrainZig
 import ImageIO
 import os
 
-// Adobe profiles render in the Zig engine. Every other profile stays on Apple
-// RAW. All calls into the prepared engine live in this file.
+// Photos with an Adobe profile and every finished picture render in the Zig
+// engine. RAW files with another profile stay on Apple RAW. All calls into the
+// prepared engine live in this file.
 package enum EngineState: Equatable, Sendable {
     case ready
     case offline
@@ -38,25 +39,6 @@ extension Edits {
         var edits = self
         if profile.usesEngine { edits.profile = profile.isMonochrome ? .mono : .standard }
         edits.white = nil
-        return edits
-    }
-
-    // What Core Image still has to do to a picture that already has its Adobe
-    // profile and white balance. B&W Mix needs the colours that Adobe Monochrome
-    // has removed.
-    var onProfiledImage: Edits {
-        var edits = onAppleRAW
-        edits.warmth = 0
-        edits.tint = nil
-        if profile.isMonochrome { edits.colour?.grayMixer = nil }
-        return edits
-    }
-
-    // The engine has applied exposure as well. Sliders move here as they move
-    // into the engine.
-    var afterEngine: Edits {
-        var edits = onProfiledImage
-        edits.exposure = 0
         return edits
     }
 }
@@ -123,8 +105,8 @@ package final class EngineFrame: @unchecked Sendable {
         return EngineFrame(self, handle: frame, width: w, height: h)
     }
 
-    // Exposure, Temp and Tint act on the RAW. Returns 16-bit ProPhoto RGB.
-    func image(_ edits: Edits) throws -> CGImage {
+    // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
+    func image(_ edits: Edits, edge: Int, geometryOnly: Bool) throws -> CGImage {
         let profile = edits.profile.isMonochrome ? mono : colour
         var settings = asShot
         settings.exposure_ev = edits.exposure
@@ -134,23 +116,21 @@ package final class EngineFrame: @unchecked Sendable {
             settings.temperature = min(max(white.temperature, 2000), 50_000)
             settings.tint = min(max(white.tint, -150), 150)
         }
-        let stride = width * 8
-        var pixels = Data(count: stride * height)
-        let status = pixels.withUnsafeMutableBytes { output in
-            dcp.withUnsafeBytes { input in
-                profile.points.withUnsafeBytes { curve in
-                    sg_raw_look(handle, input.bindMemory(to: UInt8.self).baseAddress, input.count,
-                                output.bindMemory(to: UInt16.self).baseAddress, width, height, output.count, stride,
-                                profile.table, profile.table.count,
-                                curve.bindMemory(to: UInt8.self).baseAddress, curve.count, &settings)
+        return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
+            settings.develop = develop
+            return try Imaging.engineImage(width, height, develop) { output, w, h in
+                let status = dcp.withUnsafeBytes { input in
+                    profile.points.withUnsafeBytes { curve in
+                        sg_raw_look(handle, input.bindMemory(to: UInt8.self).baseAddress, input.count,
+                                    output.baseAddress, width, height, output.count * 2, w * 8,
+                                    profile.table, profile.table.count,
+                                    curve.bindMemory(to: UInt8.self).baseAddress, curve.count, &settings)
+                    }
                 }
+                if status == 4 || status == 8 { throw Failure("Silvergrain can’t use the \(edits.profile.title) profile from Lightroom Classic.") }
+                return status
             }
         }
-        guard status == 0 else {
-            throw Failure(status == 4 || status == 8 ? "Silvergrain can’t use the \(edits.profile.title) profile from Lightroom Classic."
-                                                     : "Could not render \(edits.profile.title) (\(status)).")
-        }
-        return try Imaging.wrapCameraRGB16(pixels, width: width, height: height, proPhoto: true)
     }
 }
 
@@ -251,25 +231,62 @@ extension Imaging {
             engineProxy(photo).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }
 
+    // Every engine call writes 16-bit ProPhoto RGB at the size the edits ask for.
+    static func engineImage(_ width: Int, _ height: Int, _ develop: UnsafePointer<sg_develop_settings>,
+                            _ draw: (UnsafeMutableBufferPointer<UInt16>, Int, Int) throws -> Int32) throws -> CGImage {
+        var w = 0, h = 0
+        guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
+        var pixels = Data(count: w * h * 8)
+        let status = try pixels.withUnsafeMutableBytes { try draw($0.bindMemory(to: UInt16.self), w, h) }
+        guard status == 0 else { throw Failure("Could not apply these settings (\(status)).") }
+        return try wrapCameraRGB16(pixels, width: w, height: h, proPhoto: true)
+    }
+
     // The only route from the engine to a finished picture. Develop passes a
-    // reduced frame and export the full one. Core Image adds the other sliders.
+    // reduced frame and export the full one.
     func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
-        // Reuse the engine's picture while only later sliders move.
-        var settings = Edits()
-        settings.apply(edits, groups: [.profile, .exposure, .whiteBalance])
-        let source: CIImage
-        if let lastProfiled, lastProfiled.frame === frame, lastProfiled.edits == settings {
-            source = lastProfiled.image
-        } else {
-            source = CIImage(cgImage: try frame.image(settings))
-            // Full frames belong to one export. Never keep their pixels.
-            lastProfiled = max(source.extent.width, source.extent.height) <= 2048 ? (frame, settings, source) : nil
+        let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly)
+        try Task.checkCancellation()
+        return try convert(image, format: format, space: outputSpace)
+    }
+
+    // The same edits on a finished RGB picture. Its native edge tells the engine
+    // how large the original is.
+    package func develop(_ picture: CIImage, edits: Edits, edge: Int, nativeEdge: Int, geometryOnly: Bool = false,
+                 format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
+        try Task.checkCancellation()
+        let width = Int(picture.extent.width), height = Int(picture.extent.height)
+        let source = try proPhoto(picture, width, height)
+        let image = try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
+            var settings = (geometryOnly ? Edits() : edits).pictureSettings(develop)
+            return try Self.engineImage(width, height, develop) { output, w, h in
+                source.withUnsafeBufferPointer {
+                    sg_rgb_look($0.baseAddress, width, height, max(nativeEdge, width, height), &settings, output.baseAddress, w, h)
+                }
+            }
         }
         try Task.checkCancellation()
-        return try render(source, edits: edits.afterEngine, edge: edge, geometryOnly: geometryOnly,
-                          nativeEdge: frame.nativeEdge, format: format, outputSpace: outputSpace)
+        return try convert(image, format: format, space: outputSpace)
+    }
+
+    // Colour management in and out. Core Image changes nothing else here.
+    private func proPhoto(_ picture: CIImage, _ width: Int, _ height: Int) throws -> [UInt16] {
+        guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
+        return try [UInt16](unsafeUninitializedCapacity: width * height * 4) { pixels, count in
+            guard let address = pixels.baseAddress else { throw Failure("Could not read the image.") }
+            context.render(picture, toBitmap: address, rowBytes: width * 8, bounds: picture.extent, format: .RGBA16, colorSpace: space)
+            count = pixels.count
+        }
+    }
+
+    private func convert(_ picture: CGImage, format: CIFormat, space: CGColorSpace) throws -> CGImage {
+        let image = CIImage(cgImage: picture)
+        guard let result = context.createCGImage(image, from: image.extent, format: format, colorSpace: space) else {
+            throw Failure("Could not create the image.")
+        }
+        return result
     }
 
     // Thumbnails and offline previews start from a saved picture at 0 EV, like
@@ -295,7 +312,6 @@ extension Imaging {
             proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
         }
         guard let proxy else { return nil }
-        return try render(CIImage(cgImage: proxy), edits: edits.onProfiledImage, edge: edge,
-                          geometryOnly: geometryOnly, nativeEdge: Double(max(photo.width, photo.height)))
+        return try develop(CIImage(cgImage: proxy), edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
     }
 }
