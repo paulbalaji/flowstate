@@ -16,15 +16,13 @@ struct EngineNote: View {
                         ProgressView().controlSize(.mini)
                         Text(name)
                     }.help("Loading \(name). Colours will change when it is ready.")
-                case .unsupported:
-                    Label("\(name) isn’t available for this photo yet", systemImage: "exclamationmark.triangle")
-                        .help("Silvergrain can’t read this kind of file with \(name) yet. It shows and exports with \(photo.edits.onAppleRAW.profile.title).")
                 case .offline:
                     let saved = lib.viewer.showsProfile(photo)
                     Label(saved ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
                         .help("Reconnect the original to edit with \(name).")
-                // The frame itself reports an error.
-                case .ready, .failed: EmptyView()
+                case .failed(let reason):
+                    Label(reason, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
+                case .ready: EmptyView()
                 }
             }
             .font(.system(size: 11)).foregroundStyle(Color(white: 0.86))
@@ -71,14 +69,11 @@ struct FrameView: View {
 
     private func work(_ request: Request, ready: Bool) -> Work {
         // Temp and Tint also act on the RAW with an Adobe profile.
-        let adobe = request.edits.profile.isAdobe
+        let adobe = request.edits.profile.usesEngine
         guard !ready, photo.isRaw, edge == 2048, adobe || request.edits.exposure != 0 else { return .frame(request) }
         var base = request
         base.edits.exposure = 0
-        if adobe {
-            base.edits.warmth = 0
-            base.edits.tint = nil
-        }
+        if adobe { base.edits.white = nil }
         return .exposure(base, completed: rendered?.request, failed: failure?.request)
     }
 
@@ -94,9 +89,11 @@ struct FrameView: View {
         let current = ready ?? retained ?? (edge == 640 ? nil : engine.cachedPreview(photo, edge: 640, original: before))
         let failed = failure?.request == request ? failure : nil
         let retry = photo.retryFailedThumbnail(edge: edge, failedAt: failed?.revision, revision: originalRevision)
-        let error = retry ? nil : failed?.reason
-        // A provisional Apple RAW frame must not outlive a failed Adobe one.
-        let image = error != nil && request.edits.profile.isAdobe ? nil : current
+        // A photo whose Adobe profile failed has no picture. Never go back to the
+        // temporary one, whichever edit or retry comes next.
+        let broken = before ? nil : engine.engineFailure(photo)
+        let error = broken ?? (retry ? nil : failed?.reason)
+        let image = error != nil && request.edits.profile.usesEngine ? nil : current
         let task = retry ? Work.retry(request, originalRevision) : work(request, ready: ready != nil)
 
         // Attach the render task to a stable parent, not the changing children.
@@ -123,7 +120,7 @@ struct FrameView: View {
                             }
                         }
                     }
-            } else if error == nil || request.edits.profile.isAdobe {
+            } else if error == nil || request.edits.profile.usesEngine {
                 Color.clear
                     .overlay { if error == nil, loading == request { ProgressView().controlSize(.small) } }
                     .task(id: request) {
@@ -152,7 +149,7 @@ struct FrameView: View {
                 if let ready { result = ready }
                 else {
                     // Keep Navigator from starting a second RAW decode during a drag.
-                    if edge == 512, photo.isRaw, request.edits.exposure != 0 || request.edits.profile.isAdobe, retained != nil {
+                    if edge == 512, photo.isRaw, request.edits.exposure != 0 || request.edits.profile.usesEngine, retained != nil {
                         try await Task.sleep(for: .milliseconds(100))
                     }
                     result = try await engine.preview(photo, edge: edge, original: before)

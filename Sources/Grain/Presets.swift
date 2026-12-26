@@ -432,7 +432,14 @@ package struct Preset: Identifiable, Sendable {
         if let value = controls["Contrast2012"] { edits.contrast = value }
         if let value = controls["Saturation"] { edits.saturation = value }
         if let value = controls["Vibrance"] { edits.vibrance = value }
-        if asShot {
+        if edits.profile.usesEngine {
+            // Lightroom always writes the pair. One alone needs the photo's own white.
+            if asShot { edits.white = nil }
+            else if let temperature = controls["Temperature"].map({ $0 + 6500 }) ?? edits.white?.temperature,
+                    let tint = controls["Tint"] ?? edits.white?.tint {
+                edits.white = WhiteBalance(temperature, tint)
+            }
+        } else if asShot {
             edits.warmth = 0
             edits.tint = nil
         } else {

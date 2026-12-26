@@ -153,15 +153,16 @@ For a file size requirement, enable **Limit to** in **File Settings**. The limit
 
 In **Basic**, set **Profile** to **Adobe Color** or **Adobe Monochrome** to edit with the Lightroom Classic profile installed on this Mac. The choice appears for Ricoh GR III DNGs and for Leica Q3 DNGs at ISO 100 to 500. Other cameras are planned. New and existing photos keep their current profile until you change it.
 
-- The first view of a photo takes a few seconds. Until then you see a temporary preview with the profile name below it. Sliders stay usable.
+- The first view of a photo takes a few seconds. Until then you see a temporary preview with the profile name below it. Temp and Tint wait for the photo’s own values unless you have already set them. The other sliders stay usable.
 - Exposure, Temp and Tint work on the RAW. The other sliders are the same as with every profile. **B&W Mix** is not available with Adobe Monochrome.
-- Temp and Tint show the photo’s own As Shot values once it has loaded, in Kelvin. The numbers can differ slightly from Lightroom’s. Other profiles show 6500 and 0 for As Shot. Copy, Sync and presets transfer the change from As Shot, so each photo shifts by the same amount of warmth and shows its own number.
+- Temp and Tint work as in Lightroom. Each photo stores As Shot or its own Kelvin and Tint, and the WB menu uses Lightroom’s numbers. As Shot numbers can differ slightly from Lightroom’s. Copy, Sync, Paste and presets set the same numbers, or As Shot, on every photo. At very low Temp the camera cannot record a strong magenta Tint, so the picture stops changing before the slider ends.
+- Other profiles keep their own Temp and Tint, where 6500 and 0 mean As Shot. Neither setting changes when you switch between the two kinds of profile.
 - On the Leica Q3 the profile always applies the lens corrections in the file, so the lens switch is replaced by a note.
 - JPEG export uses the same profile with your edits, at full size.
-- Copy, Sync and Paste carry the profile. A photo that cannot use it keeps its own profile, or Monochrome in place of Adobe Monochrome.
+- Copy, Sync and Paste carry the profile. A photo that cannot use it keeps its own profile and white balance, and the status bar counts it.
 - V switches between Adobe Color and Adobe Monochrome.
 
-If a file turns out not to work with the profile, Develop says so and shows Standard or Monochrome. The export status counts it too. If Lightroom’s profiles are missing, or the original changed, you get an error for that photo and no JPEG. When the original is offline, Develop shows the last saved preview and labels it. Lightroom presets that ask for an Adobe profile do not select it yet.
+If a file turns out not to work with the profile, Lightroom’s profiles are missing or unreadable, or the original changed, you see the reason in place of the photo and get no JPEG. Choose another profile to see the photo. When the original is offline, Develop shows the last saved preview and labels it. Lightroom presets that ask for an Adobe profile do not select it yet.
 
 ### Match Lightroom in JPEGs
 

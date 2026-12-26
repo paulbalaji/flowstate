@@ -199,7 +199,6 @@ extension Imaging {
                      settings: settings.joined(separator: "  ·  "), tags: tags, focus: sharpness,
                      correctable: Self.supportsLensCorrection(input))
         photo.exif = metadata
-        photo.edits.profile = .imported
         // Ingest has already verified the original and any destination copy.
         photo.requiresLensWarp = Self.requiredLensWarp(url, expected: nil)
         if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }

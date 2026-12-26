@@ -42,6 +42,8 @@ struct DevelopSlider: View {
     private let colors: [Color]
     private let compact: Bool
     private let resetWhenNeutral: Bool
+    // Shown in place of a value that is not known yet. The slider waits.
+    private let placeholder: String?
     @Environment(\.self) private var environment
     @Environment(\.finishEdit) private var finishEdit
     @Environment(\.targetAdjustment) private var targetAdjustment
@@ -55,8 +57,9 @@ struct DevelopSlider: View {
 
     init(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = -100...100,
          neutral: Double = 0, digits: Int = 0, colors: [Color] = [], compact: Bool = false,
-         resetWhenNeutral: Bool = false) {
+         resetWhenNeutral: Bool = false, placeholder: String? = nil) {
         self.title = title
+        self.placeholder = placeholder
         _value = value
         self.scale = SliderScale(range, digits: digits, neutral: neutral)
         self.colors = colors
@@ -65,6 +68,7 @@ struct DevelopSlider: View {
     }
 
     private var label: String {
+        if let placeholder { return placeholder }
         let amount = scale.rounded(value)
         let sign = scale.range.lowerBound < 0 && amount > 0 ? "+" : ""
         return sign + String(format: "%.*f", scale.digits, amount)
@@ -72,7 +76,7 @@ struct DevelopSlider: View {
 
     // Keep the editable field ungrouped so decimal input stays unambiguous.
     private var readout: String {
-        guard basicWidth > 0 else { return label }
+        guard basicWidth > 0, placeholder == nil else { return label }
         let amount = scale.rounded(value)
         if scale.range.lowerBound >= 1000 { return amount.formatted() }
         guard amount != 0 else { return label }
@@ -154,6 +158,7 @@ struct DevelopSlider: View {
         }
         .padding(.trailing, row.trailing)
         .font(.system(size: 11.5)).frame(height: compact ? row.rail_height : row.label_height)
+        .disabled(placeholder != nil).opacity(placeholder == nil ? 1 : 0.45)
         .focusable().focusEffectDisabled().focused($focused)
         .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { key in
             guard !editing else { return .ignored }

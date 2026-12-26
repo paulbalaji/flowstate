@@ -528,14 +528,23 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         action()
         undo.endUndoGrouping()
     }
-    guard !lib.profiles(for: jpeg).contains(where: \.isAdobe),
+    guard !lib.profiles(for: jpeg).contains(where: \.usesEngine),
           lib.profiles(for: ricoh).contains(.adobeColor) == (Library.lightroomResources != nil) else {
         throw Failure("Adobe profiles offered to the wrong photo")
     }
     lib.select(ricoh)
     lib.send(.develop)
     guard lib.engineRequest == nil else { throw Failure("Standard asked for an Adobe profile") }
+    // Without Lightroom on this Mac no photo can change to an Adobe profile.
+    let available = Library.lightroomResources != nil
     grouped { lib.change([ricoh.id]) { $0.edits.profile = .adobeColor } }
+    guard available else {
+        guard profiles() == [.standard, .standard, .standard], lib.status == "Adobe Color isn’t available for 1 photo" else {
+            throw Failure("Adobe Color without Lightroom")
+        }
+        print("SKIPPED Adobe profiles in the workspace. Lightroom Classic is not installed.")
+        return
+    }
     guard lib.engineRequest != nil else { throw Failure("Adobe Color was not loaded") }
     grouped { lib.monochrome() }
     guard profiles() == [.adobeMonochrome, .standard, .standard] else { throw Failure("V changed the renderer") }
@@ -557,6 +566,19 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     lib.select(second)
     grouped { lib.paste() }
     guard profiles() == synced else { throw Failure("Paste Adobe Color") }
+    // The photo that cannot use the profile keeps everything that goes with it.
+    grouped { lib.change([ricoh.id]) { $0.edits.white = WhiteBalance(4000, 12) } }
+    grouped { lib.change([jpeg.id]) { $0.edits.warmth = 700 } }
+    lib.select(ricoh)
+    lib.beginSettings(.copySettings)
+    lib.confirmSettings(Set(EditGroup.allCases))
+    lib.selected = [ricoh.id, second.id, jpeg.id]
+    grouped { lib.syncImmediately() }
+    func edits(_ photo: Photo) -> Edits? { lib.photos.first { $0.id == photo.id }?.edits }
+    guard profiles() == synced, edits(second)?.white == WhiteBalance(4000, 12), edits(jpeg)?.warmth == 700,
+          edits(jpeg)?.white == nil, lib.status == "Adobe Color isn’t available for 1 photo" else {
+        throw Failure("Sync over a photo without Adobe profiles")
+    }
 }
 
 @MainActor private func checkSettings(_ root: URL) throws {

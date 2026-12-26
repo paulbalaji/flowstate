@@ -79,6 +79,17 @@ package struct CropFraming: Codable, Hashable, Sendable {
     }
 }
 
+// Temp and Tint as Lightroom stores them, in Kelvin and tint units.
+package struct WhiteBalance: Codable, Hashable, Sendable {
+    package var temperature, tint: Double
+    package init(_ temperature: Double, _ tint: Double) { (self.temperature, self.tint) = (temperature, tint) }
+
+    package static let presets = [
+        ("Daylight", WhiteBalance(5500, 10)), ("Cloudy", WhiteBalance(6500, 10)), ("Shade", WhiteBalance(7500, 10)),
+        ("Tungsten", WhiteBalance(2850, 0)), ("Fluorescent", WhiteBalance(3800, 21)), ("Flash", WhiteBalance(5500, 0)),
+    ]
+}
+
 package struct Edits: Codable, Hashable, Sendable {
     package var basic: BasicEdits?
     package var curves: CurveEdits?
@@ -87,8 +98,12 @@ package struct Edits: Codable, Hashable, Sendable {
     package var exposure = 0.0
     package var contrast = 1.0
     package var saturation = 1.0
+    // The Apple RAW profiles store a shift from As Shot in warmth and tint.
+    // Adobe profiles store absolute values, where nil means As Shot.
+    // Neither reads the other's.
     package var warmth = 0.0
     package var tint: Double?
+    package var white: WhiteBalance?
     package var vibrance: Double?
     package var crop = Crop.original
     package var framing: CropFraming?
@@ -134,10 +149,6 @@ package struct Photo: Identifiable, Codable, Sendable {
                 edits.finishing?.disableRawLuminanceNoiseReduction = nil
                 edits.finishing?.disableRawColorNoiseReduction = nil
                 if edits.finishing == FinishingEdits() { edits.finishing = nil }
-            }
-            // They can also carry an Adobe profile to a photo the engine does not offer.
-            if edits.profile.isAdobe, !oldValue.profile.isAdobe, !offersAdobe {
-                edits.profile = oldValue.profile.treatment(monochrome: edits.profile.isMonochrome)
             }
         }
     }

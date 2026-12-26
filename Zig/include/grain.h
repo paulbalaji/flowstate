@@ -103,11 +103,6 @@ int32_t sg_raw_look(const sg_raw_frame *frame, const uint8_t *profile,
 bool sg_raw_offered(const char *model, int64_t iso);
 const char *sg_raw_profile_name(const uint8_t *bytes, size_t len);
 
-// Develop stores Temp as warmth, the distance from a neutral 6500 K. Convert
-// between that and the Kelvin value of a photo with the given As Shot white.
-double sg_white_kelvin(double as_shot, double warmth);
-double sg_white_warmth(double as_shot, double kelvin);
-
 // Original CR3 with a measured RF lens table. Does not decode the mosaic.
 bool sg_r6_lens_supported(const uint8_t *bytes, size_t len);
 

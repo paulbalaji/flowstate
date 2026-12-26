@@ -21,25 +21,18 @@ extension Checks {
         let ricoh = try await engine.ingest(input)
         try profileChecks(ricoh, jpeg: jpeg, folder: folder)
 
-        var adobe = ricoh, plain = ricoh
+        var adobe = ricoh
         adobe.edits.profile = .adobeColor
-        plain.edits.exposure = 0.5
-        adobe.edits.exposure = 0.5
-        let apple = try await bytes(engine.preview(plain, edge: 2048))
-        try expect(try await engine.prepareEngine(adobe) == .unsupported && !engine.showsProfile(adobe),
-                   "a file the engine cannot read is reported as unsupported")
-        try expect(try await bytes(engine.preview(adobe, edge: 2048)) == apple,
-                   "an unsupported file stays on Apple RAW")
         _ = try await engine.preview(adobe, edge: 640)
         try expect(engine.cachedPreview(adobe, edge: 640) == nil &&
                    !files.fileExists(atPath: engine.engineProxy(adobe).path),
                    "Apple RAW pixels are never cached as an Adobe profile")
-        let delivered = try await deliver(adobe, engine: engine, folder: folder)
-        try expect(delivered.failed.isEmpty && delivered.unmatched == 1, "exporting an unsupported file reports the missing profile")
+        let unsupported = UnsupportedByEngine().localizedDescription
+        try expect(try await engine.prepareEngine(adobe) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
+        try await checkRefused(adobe, reason: unsupported, engine: engine, folder: folder)
 
         var mono = adobe
         mono.edits.profile = .adobeMonochrome
-        plain.edits = Edits()
         try expect(engine.engineProxy(adobe) != engine.engineProxy(mono), "each Adobe profile has its own saved preview")
 
         // The engine accepts this header, then fails. Apple RAW must not appear.
@@ -51,19 +44,12 @@ extension Checks {
         record["digest"] = SHA256.hash(data: header).map { String(format: "%02x", $0) }.joined()
         let failed = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         let state = try await engine.prepareEngine(failed)
-        guard case .failed(let reason) = state, reason.contains("Lightroom Classic") else {
+        guard case .failed(let reason) = state, reason.contains("Lightroom Classic"),
+              engine.engineFailure(failed) == reason else {
             throw Failure("FAIL missing Lightroom profiles: \(state)")
         }
         print("PASS missing Lightroom profiles are an error")
-        for edge in [640, 2048] {
-            do {
-                _ = try await engine.preview(failed, edge: edge)
-                throw Failure("FAIL a failed photo rendered at \(edge)")
-            } catch { try expect(error.localizedDescription == reason, "a failed photo shows its error at \(edge)") }
-        }
-        let refused = try await deliver(failed, engine: engine, folder: folder)
-        try expect(refused.failed.count == 1 && refused.written.isEmpty && refused.unmatched == 0,
-                   "a failed photo exports an error and no JPEG")
+        try await checkRefused(failed, reason: reason, engine: engine, folder: folder)
 
         let cancelled = Task { [adobe] in
             withUnsafeCurrentTask { $0?.cancel() }
@@ -75,18 +61,37 @@ extension Checks {
         } catch is CancellationError { print("PASS a cancelled photo leaves the queue") }
 
         try files.removeItem(at: input)
-        try expect(try await engine.prepareEngine(adobe) == .offline, "an offline original is reported")
+        try expect(try await engine.prepareEngine(adobe) == .failed(unsupported) && !engine.offersEngine(adobe),
+                   "an unsupported file is remembered without reading it again")
+        try expect(try await Imaging(previews: previews, lightroom: empty).prepareEngine(adobe) == .offline,
+                   "an offline original is reported")
 
         let env = ProcessInfo.processInfo.environment
         for (path, resources) in [("Q3_DNG", "Q3_PROFILE_RESOURCES"), ("GR3_DNG", "GR3_PROFILE_RESOURCES")] {
-            guard let path = env[path], let resources = env[resources] else { continue }
-            try await checkEngine(URL(fileURLWithPath: path), resources: URL(fileURLWithPath: resources), folder: folder)
+            guard let file = env[path], let resources = env[resources] else {
+                print("SKIPPED Adobe profiles on a real file. Set \(path) and \(resources).")
+                continue
+            }
+            try await checkEngine(URL(fileURLWithPath: file), resources: URL(fileURLWithPath: resources), folder: folder)
         }
     }
 
+    // Neither a preview nor a JPEG may appear in another rendering.
+    private static func checkRefused(_ photo: Photo, reason: String, engine: Imaging, folder: URL) async throws {
+        for edge in [640, 2048] {
+            do {
+                _ = try await engine.preview(photo, edge: edge)
+                throw Failure("FAIL \(photo.name) rendered at \(edge)")
+            } catch { try expect(error.localizedDescription == reason, "\(photo.name) shows its error at \(edge)") }
+        }
+        let report = try await deliver(photo, engine: engine, folder: folder)
+        try expect(report.failed.count == 1 && report.failed[0].hasSuffix(reason) && report.written.isEmpty,
+                   "\(photo.name) exports its error and no JPEG")
+    }
+
     private static func profileChecks(_ ricoh: Photo, jpeg: Photo, folder: URL) throws {
-        try expect(ricoh.edits.profile == .standard && Profile.imported == .standard, "imports keep the Standard profile")
-        try expect(ricoh.offersAdobe && !jpeg.offersAdobe, "Adobe profiles are offered only to supported cameras")
+        try expect(ricoh.edits.profile == .standard, "imports keep the Standard profile")
+        try expect(ricoh.offersEngine && !jpeg.offersEngine, "Adobe profiles are offered only to supported cameras")
         for (name, profile) in [("Standard", Profile.standard), ("Vivid", .vivid), ("Soft", .soft), ("Monochrome", .mono)] {
             var saved = Edits()
             saved.basic = BasicEdits()
@@ -95,7 +100,7 @@ extension Checks {
             basic["profile"] = name
             record["basic"] = basic
             let decoded = try JSONDecoder().decode(Edits.self, from: JSONSerialization.data(withJSONObject: record))
-            try expect(decoded.profile == profile && !decoded.profile.isAdobe, "a saved \(name) edit stays on Apple RAW")
+            try expect(decoded.profile == profile && !decoded.profile.usesEngine, "a saved \(name) edit stays on Apple RAW")
         }
         for (profile, other) in [(Profile.standard, Profile.mono), (.adobeColor, .adobeMonochrome)] {
             try expect(profile.treatment(monochrome: true) == other && other.treatment(monochrome: false) == profile &&
@@ -104,6 +109,7 @@ extension Checks {
 
         var photo = ricoh, copy = ricoh
         photo.edits.profile = .adobeColor
+        photo.edits.white = WhiteBalance(4000, 12)
         copy.virtualCopy = "copy"
         copy.edits = photo.edits
         copy.edits.profile = .adobeMonochrome
@@ -113,13 +119,20 @@ extension Checks {
         try expect(loaded.first { $0.id == photo.id }?.edits == photo.edits &&
                    loaded.first { $0.id == copy.id }?.edits == copy.edits, "Adobe profiles survive the catalogue and virtual copies")
 
-        var synced = ricoh, ordinary = jpeg
-        synced.edits.apply(photo.edits, groups: [.profile])
-        ordinary.edits.apply(photo.edits, groups: [.profile])
-        try expect(synced.edits.profile == .adobeColor && ordinary.edits.profile == .standard,
-                   "copied Adobe profiles land only on supported photos")
-        ordinary.edits.apply(copy.edits, groups: [.profile])
-        try expect(ordinary.edits.profile == .mono, "Adobe Monochrome keeps an unsupported photo black and white")
+        // Each kind of profile keeps its own white balance.
+        var target = Edits()
+        target.warmth = 500
+        target.apply(photo.edits, groups: [.whiteBalance])
+        try expect(target.warmth == 500 && target.white == photo.edits.white, "Paste copies absolute Temp and Tint and keeps the old shift")
+        var shifted = Edits()
+        shifted.white = WhiteBalance(9000, 0)
+        shifted.warmth = -300
+        target.apply(shifted, groups: [.whiteBalance])
+        try expect(target.warmth == -300 && target.white == photo.edits.white, "Paste leaves out a white balance that the source does not show")
+        var asShot = photo.edits
+        asShot.white = nil
+        target.sync(from: photo.edits, to: asShot)
+        try expect(target.white == nil && target.warmth == -300, "Auto Sync copies As Shot")
     }
 
     private static func checkEngine(_ url: URL, resources: URL, folder: URL) async throws {
@@ -167,9 +180,11 @@ extension Checks {
             return times.sorted()[4]
         }
         let exposure = try await time { _ in }
-        let warmth = try await time { $0.warmth = $0.exposure * 10_000; $0.exposure = 0 }
+        let warmth = try await time { $0.white = WhiteBalance(4000 + $0.exposure * 10_000, 0); $0.exposure = 0 }
         let later = try await time { $0.contrast = 1 + $0.exposure; $0.exposure = 0 }
-        print("Timing \(name): open \(opened), exposure \(exposure), temperature \(warmth), contrast \(later)")
+        // The most Tint that the engine turns down before it draws.
+        let corner = try await time { $0.white = WhiteBalance(2000, 150) }
+        print("Timing \(name): open \(opened), exposure \(exposure), temperature \(warmth), 2000 K and tint 150 \(corner), contrast \(later)")
 
         let monochrome = try await bytes(engine.preview(mono, edge: 2048))
         try expect(try bytes(colour) != monochrome, "\(name) profiles differ")
@@ -182,32 +197,42 @@ extension Checks {
         other.edits = Edits()
         try expect(try await bytes(engine.preview(other, edge: 640)) == standard, "\(name) keeps its Apple RAW preview")
 
-        // Temp and Tint read as the photo's own white and convert back.
-        guard let loaded = engine.engine.frame(photo.digest) else { throw Failure("FAIL \(name) frame") }
-        let white = loaded.whiteBalance(Edits())
-        var custom = Edits()
-        loaded.setTint(white.tint + 20, in: &custom)
-        let tinted = loaded.whiteBalance(custom)
-        try expect(tinted.temperature == white.temperature && abs(tinted.tint - white.tint - 20) < 0.001,
-                   "\(name) Tint keeps the As Shot temperature")
-        loaded.setTemperature(4000, in: &custom)
-        try expect(abs(loaded.whiteBalance(custom).temperature - 4000) < 0.001 && custom.warmth != 0, "\(name) Temp reads in Kelvin")
-        loaded.setTemperature(white.temperature.rounded(), in: &custom)
-        loaded.setTint(white.tint.rounded(), in: &custom)
-        try expect(custom == Edits(), "\(name) typing the As Shot values restores As Shot")
+        guard let white = engine.engine.frame(photo.digest)?.asShotWhite else { throw Failure("FAIL \(name) frame") }
         print("As Shot \(name): \(white.temperature.rounded()) K, tint \(white.tint.rounded())")
+        var own = photo
+        own.edits.white = white
+        try expect(try difference(await engine.preview(own, edge: 2048), colour) < 0.5, "\(name) As Shot numbers match As Shot")
+        for temperature in [2000.0, 2300, 3000, 10_000] {
+            for tint in [-150.0, 150] {
+                own.edits.white = WhiteBalance(temperature, tint)
+                _ = try await engine.preview(own, edge: 512)
+            }
+        }
+        print("PASS \(name) draws at every end of Temp and Tint")
+
+        // The eyedropper must leave its own area grey.
+        let point = CGPoint(x: 0.5, y: 0.5), reading = try await engine.meter(photo, point: point)
+        own.edits.white = reading.white
+        let left = try await engine.meter(own, point: point)
+        try expect(reading.white != nil && left.white == reading.white, "\(name) eyedropper does not depend on the current white balance")
+        let cast = try patch(await engine.preview(own, edge: 512), at: point)
+        print("Eyedropper \(name): \(reading.white.map { "\($0.temperature) K, tint \($0.tint)" } ?? "none"), RGB \(cast)")
+        try expect((cast.max() ?? 255) - (cast.min() ?? 0) <= 4, "\(name) eyedropper makes its area neutral")
 
         // Export and preview take the same route at different sizes.
-        photo.edits.exposure = 0.5
-        photo.edits.warmth = -400
-        photo.edits.contrast = 1.1
-        let report = try await deliver(photo, engine: engine, folder: folder, edge: 2048)
-        guard report.unmatched == 0, let jpeg = try report.renderedJPEG?.verifiedURL(),
-              let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
-              let exported = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("FAIL \(name) export") }
-        let mean = try difference(await engine.preview(photo, edge: 2048), exported)
-        print("Export against preview \(name): mean \(mean) of 255")
-        try expect(mean < 1, "\(name) export matches its Develop preview")
+        for (exposure, white) in [(0.0, nil), (1, nil), (0.5, WhiteBalance(4000, 20)), (0, WhiteBalance(2000, 150))] {
+            photo.edits.exposure = exposure
+            photo.edits.white = white
+            photo.edits.contrast = 1.1
+            let report = try await deliver(photo, engine: engine, folder: folder, edge: 2048)
+            guard let jpeg = try report.renderedJPEG?.verifiedURL(),
+                  let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
+                  let exported = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("FAIL \(name) export") }
+            let mean = try difference(await engine.preview(photo, edge: 2048), exported)
+            let label = "\(name) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot")"
+            print("Export against preview \(label): mean \(mean) of 255")
+            try expect(mean < 1, "\(label) export matches its Develop preview")
+        }
 
         return engine.engine.frame(photo.digest)
     }
@@ -231,6 +256,21 @@ extension Checks {
         options.longEdge = edge
         options.quality = 1
         return try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
+    }
+
+    // Mean sRGB codes of the 7 pixels square that the eyedropper reads.
+    private static func patch(_ image: CGImage, at point: CGPoint) throws -> [Double] {
+        let x = Int(point.x * Double(image.width)) - 3, y = Int(point.y * Double(image.height)) - 3
+        guard let crop = image.cropping(to: CGRect(x: x, y: y, width: 7, height: 7)) else { throw Failure("Patch") }
+        var pixels = [UInt8](repeating: 0, count: 7 * 7 * 4)
+        pixels.withUnsafeMutableBytes { bytes in
+            CGContext(data: bytes.baseAddress, width: 7, height: 7, bitsPerComponent: 8, bytesPerRow: 28,
+                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
+                .draw(crop, in: CGRect(x: 0, y: 0, width: 7, height: 7))
+        }
+        return (0..<3).map { channel in
+            stride(from: channel, to: pixels.count, by: 4).reduce(0.0) { $0 + Double(pixels[$1]) } / 49
+        }
     }
 
     private static func bytes(_ image: CGImage) throws -> Data {

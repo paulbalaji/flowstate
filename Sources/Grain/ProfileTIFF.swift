@@ -190,13 +190,14 @@ extension Imaging {
 
     // A photo with an Adobe profile exports through the engine that drew its
     // preview. Pass resources to match Lightroom's default look on the rest.
-    // Nil means the photo is unsupported and stays on Apple RAW. A changed
-    // original, cancellation or a failure in the engine is still an error.
+    // Nil means there is no match for the photo and it stays on Apple RAW. An
+    // Adobe profile that is not available, a changed original, cancellation or
+    // a failure in the engine is an error.
     func matchedFrame(_ photo: Photo, edge: Int, resources: URL?, format: CIFormat = .RGBA8,
                       outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage? {
         try Task.checkCancellation()
-        if photo.edits.profile.isAdobe {
-            guard let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom) else { return nil }
+        if photo.edits.profile.usesEngine {
+            let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
             return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
         }
         guard let resources, let camera = photo.profileCamera, let look = photo.lightroomLook,

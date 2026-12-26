@@ -69,7 +69,7 @@ extension Photo {
     package func retryPreviewOnReconnect(edge: Int, original: Bool = false) -> Bool {
         let lens = original || edits.lens
         return needsRawPreview(edge: edge) || proxyRevision(lens: lens) != nil || (isRaw && !lens) ||
-            (!original && edits.profile.isAdobe)
+            (!original && edits.profile.usesEngine)
     }
 
     // A normally stable thumbnail can fail if both the proxy and the original
@@ -95,6 +95,8 @@ package actor Imaging {
     package nonisolated let lightroom: URL?
     package nonisolated let engine = EngineQueue()
     var lastProfiled: (frame: EngineFrame, edits: Edits, image: CIImage)?
+    // Saved pictures with a custom white balance, by photo.
+    var customProxies = [String: URL]()
 
     struct RawDetail: Equatable {
         let disableSharpening: Bool
@@ -401,7 +403,7 @@ package actor Imaging {
             // Navigator and the histogram share the original's RAW settings.
             // Switching to the JPEG at exactly zero EV causes a visible jump.
             var edits = original ? Edits() : photo.edits
-            if edits.profile.isAdobe {
+            if edits.profile.usesEngine {
                 if let reason = engine.failure(photo.digest) { throw Failure(reason) }
                 if photo.needsRawPreview(edge: edge), let frame = engine.frame(photo.digest) {
                     return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
@@ -508,7 +510,7 @@ package actor Imaging {
         guard try Self.digest(photo.url) == photo.digest else {
             throw Failure("Original changed since import. Export skipped.")
         }
-        var edits = photo.edits.onAppleRAW
+        var edits = photo.edits
         let delta = decoderExposure ? edits.exposure : 0
         if decoderExposure {
             guard photo.isRaw else { throw Failure("Expected RAW.") }

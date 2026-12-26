@@ -492,16 +492,20 @@ struct Inspector: View {
                 }.help("Pick a neutral area (W)")
                 Text("WB").foregroundStyle(Color(white: 0.76)).frame(width: 48, alignment: .trailing)
                 StudioPicker("White balance", selection: whiteBalance,
-                             options: ["As Shot", "Auto", "Daylight", "Cloudy", "Tungsten"], inline: .trailing) { $0 }
+                             options: ["As Shot", "Auto"] + (adobe ? WhiteBalance.presets.map(\.0) : ["Daylight", "Cloudy", "Tungsten"]), inline: .trailing) { $0 }
                     .padding(.trailing, 28)
             }.frame(height: 36)
                 .overlay(alignment: .bottom) {
                     PanelRule(soft: true).padding(.leading, SliderScale.row.label_width + SliderScale.row.gap)
                         .padding(.trailing, 28).padding(.bottom, 4)
                 }
-            let white = asShot
-            DevelopSlider("Temp", value: temperature, range: 2000...10000, neutral: white.temperature, colors: [.blue, .yellow])
-            DevelopSlider("Tint", value: tint, range: -150...150, neutral: white.tint, colors: [.green, .purple])
+            // Without the photo there is no As Shot number to show or to start from.
+            let white = shownWhite(edits), neutral = asShot ?? white ?? WhiteBalance(6000, 0)
+            let placeholder = white == nil ? "As Shot" : nil
+            DevelopSlider("Temp", value: balance(\.temperature), range: 2000...10000, neutral: neutral.temperature,
+                          colors: [.blue, .yellow], placeholder: placeholder)
+            DevelopSlider("Tint", value: balance(\.tint), range: -150...150, neutral: neutral.tint,
+                          colors: [.green, .purple], placeholder: placeholder)
             rule.padding(.top, 4)
             groupTitle("Tone", .tone)
             DevelopSlider("Exposure", value: stage(\.exposure), range: -5...5, digits: 2)
@@ -554,6 +558,10 @@ struct Inspector: View {
         Binding(get: {
             guard let current = lib.active else { return "As Shot" }
             let currentEdits = lib.previewPhoto(current).edits
+            if adobe {
+                guard let white = currentEdits.white else { return "As Shot" }
+                return WhiteBalance.presets.first { $0.1 == white }?.0 ?? "Custom"
+            }
             guard currentEdits.tintAmount == 0 else { return "Custom" }
             switch currentEdits.warmth {
             case 0: return "As Shot"
@@ -564,6 +572,10 @@ struct Inspector: View {
             }
         }, set: { choice in
             guard let current = lib.active else { return }
+            if adobe, choice != "Auto" {
+                lib.setBalance(current, white: WhiteBalance.presets.first { $0.0 == choice }?.1)
+                return
+            }
             switch choice {
             case "As Shot": lib.setBalance(current, warmth: 0, tint: 0)
             case "Auto": lib.autoAdjust(current, whiteBalance: true)
@@ -623,22 +635,24 @@ struct Inspector: View {
 
     var colourEdits: Binding<ColourEdits> { staged(\.colour, ColourEdits()) }
 
-    // With an Adobe profile, Temp and Tint show the photo's own values once it
-    // has loaded. Until then, and with other profiles, 6500 and 0 mean As Shot.
+    // Whether Temp and Tint hold absolute values. As Shot in Kelvin is known
+    // once the photo has loaded. Other profiles show 6500 and 0 for As Shot.
+    private var adobe: Bool { lib.active.map { lib.previewPhoto($0).edits.profile.usesEngine } ?? false }
     private var loaded: EngineFrame? { lib.active.flatMap { lib.engineFrame(lib.previewPhoto($0)) } }
-    private var asShot: (temperature: Double, tint: Double) { loaded?.whiteBalance(Edits()) ?? (6500, 0) }
+    private var asShot: WhiteBalance? { adobe ? loaded?.asShotWhite : WhiteBalance(6500, 0) }
 
-    private var temperature: Binding<Double> {
-        let stored = stage(\.self)
-        return Binding(get: { loaded?.whiteBalance(stored.wrappedValue).temperature ?? stored.wrappedValue.temperature }, set: {
-            if let loaded { loaded.setTemperature($0, in: &stored.wrappedValue) } else { stored.wrappedValue.temperature = $0 }
-        })
+    private func shownWhite(_ edits: Edits) -> WhiteBalance? {
+        adobe ? edits.white ?? loaded?.asShotWhite : WhiteBalance(edits.temperature, edits.tintAmount)
     }
 
-    private var tint: Binding<Double> {
+    private func balance(_ key: WritableKeyPath<WhiteBalance, Double>) -> Binding<Double> {
         let stored = stage(\.self)
-        return Binding(get: { loaded?.whiteBalance(stored.wrappedValue).tint ?? stored.wrappedValue.tintAmount }, set: {
-            if let loaded { loaded.setTint($0, in: &stored.wrappedValue) } else { stored.wrappedValue.tintAmount = $0 }
+        return Binding(get: { (shownWhite(stored.wrappedValue) ?? WhiteBalance(6000, 0))[keyPath: key] }, set: {
+            guard var white = shownWhite(stored.wrappedValue) else { return }
+            white[keyPath: key] = $0
+            if adobe {
+                if let loaded { stored.wrappedValue.white = loaded.stored(white) } else { stored.wrappedValue.white = white }
+            } else if key == \.temperature { stored.wrappedValue.temperature = $0 } else { stored.wrappedValue.tintAmount = $0 }
         })
     }
 
@@ -847,6 +861,7 @@ private struct Fold<Content: View>: View {
             edits.exposure = 0
             edits.warmth = 0
             edits.tint = nil
+            edits.white = nil
             edits.contrast = 1
             edits.vibrance = nil
             edits.saturation = 1
