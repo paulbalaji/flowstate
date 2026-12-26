@@ -87,7 +87,9 @@ const Haze = struct {
             // Keep the smooth guide in skies, but a darker surround must
             // never leave a finite correction as the pixel reaches white.
             const headroom = @min(1 - square * square * square, 12 * (1 - y));
-            const depth = a * (1 + 0.35 * a) * headroom * (0.24 + 0.10 * v + 0.6 * dark + y);
+            // Deep blacks in the surround indicate less atmospheric veil.
+            const density_scale = 0.6 + @min(0.43, 3 * v);
+            const depth = density_scale * a * (1 + 0.35 * a) * headroom * (0.24 + 0.10 * v + 0.6 * dark + y);
             const ratio = 1 / (guide + (1 - guide) * @exp(depth));
             return veil(rgb, ratio, ratio * (1 + 0.24 * a));
         }

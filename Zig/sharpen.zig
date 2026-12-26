@@ -32,7 +32,7 @@ pub const Parameters = extern struct {
         const a = s.sharpen / 50;
         const t = s.detail / 25;
         const m = s.masking / 100;
-        const threshold = m * (0.018 + 0.075 * m * m);
+        const threshold = m * (0.026 + 0.079 * m * m);
         const r = s.radius * scale;
         const strength = a * scale;
         return .{
@@ -95,13 +95,18 @@ const Filter = struct {
                 if (root <= 0.038 or root >= 1) continue;
                 const mean = self.blur(self.buffer[x..], y, pic.width);
                 const variance = @max(0, mean[2] - mean[1] * mean[1]);
-                const edge = if (self.p.mask > 0) variance / (variance + self.p.mask) else 1;
+                const square = variance * variance;
+                const edge = if (self.p.mask > 0) square / (square + self.p.mask * self.p.mask) else 1;
+                // Distinguish fine ripples from strong structure. Apply the
+                // extra contrast before limiting the final excursion.
+                const contrast = 1 + 0.65 * variance * (variance - 0.004) / (square + 0.000009);
                 const small = root - mean[0];
                 const large = mean[0] - mean[1];
                 const extra = self.p.boost * (small - self.p.balance * large);
                 // Limit high-frequency gain on strong edges and taper
                 // the result near black and white before restoring colour.
-                const change = self.p.fine * small + self.p.broad * large + extra / @sqrt(1 + self.p.suppress * variance + 300 * extra * extra);
+                const change = contrast * (self.p.fine * small + self.p.broad * large +
+                    extra / @sqrt(1 + self.p.suppress * variance + 300 * extra * extra));
                 const fade = std.math.clamp(@min((root - 0.038) / 0.267, (1 - root) / 0.234), 0, 1);
                 const lift = fade * fade * (3 - 2 * fade) * edge * change / @sqrt(1 + 41 * change * change);
                 const gain = @max(0, 1 + lift / root);

@@ -379,3 +379,25 @@ test "effects preserve the order of adjacent tones on ramps, steps, checks and f
         }
     }
 }
+
+test "isolated detail, broad colour noise and night lights survive spatial edits" {
+    const Case = struct { edits: Settings, background: f32, spot: [3]f32, radius: usize = 0, channel: usize = 0, min: f32, max: f32 };
+    // Small luminance fluctuations should soften even on a clean frame.
+    // Maximum Masking should leave them alone. A broad blue blotch should
+    // lose at least a third of its excess, including at its centre.
+    const cases = [_]Case{
+        .{ .edits = .{ .luminance = 25 }, .background = 0.25, .spot = @splat(0.28), .min = 0.25, .max = 0.279 },
+        .{ .edits = .{ .sharpen = 50, .masking = 100 }, .background = 0.25, .spot = @splat(0.28), .min = 0.28, .max = 0.2801 },
+        .{ .edits = .{ .chroma = 25, .smoothness = 100 }, .background = 0.25, .spot = .{ 0.25, 0.25, 0.27 }, .radius = 4, .channel = 2, .min = 0.25, .max = 0.26333 },
+        .{ .edits = .{ .dehaze = 100 }, .background = 0, .spot = @splat(0.25), .min = 0.1, .max = 0.25 },
+    };
+    var pixels: [1024][3]f32 = undefined;
+    var pic = Picture{ .pixels = @ptrCast(&pixels), .width = pixels.len, .height = 1, .full_long_edge = pixels.len };
+    for (cases) |case| {
+        @memset(&pixels, @splat(case.background));
+        @memset(pixels[512 - case.radius .. 513 + case.radius], case.spot);
+        try apply(&pic, case.edits, std.testing.allocator);
+        const value = pixels[512][case.channel];
+        try std.testing.expect(value >= case.min and value <= case.max);
+    }
+}

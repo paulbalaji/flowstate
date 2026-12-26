@@ -601,11 +601,12 @@ kernel void noiseFloor(device const RGB *src [[buffer(0)]], device Window *windo
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (id != 0) return;
     float noise = min(.04f, samples[512] * .74f), high = saturate(60 * (noise - .003f));
-    float sigma = (.030f + .00036f * p.chroma + 7 * noise + .16f * high) * (1.64f - .0128f * p.detail);
-    float radius = (1.8f + .035f * p.smoothness) * (1 + 130 * noise + high);
-    windows[0] = noiseWindow(p, radius, 1 - exp(-p.chroma / (8 - 3 * high)), sigma * sigma, high);
+    float sigma = (.027f + .00032f * p.chroma + 7 * noise + .16f * high) * (1.64f - .0128f * p.detail);
+    float radius = (3.9f + .046f * p.smoothness) * (1 + 100 * noise);
+    windows[0] = noiseWindow(p, radius, 1 - exp(-p.chroma / (8 - 3 * high)), sigma * sigma, 0);
     float amount = p.luma / 100;
-    sigma = (.01f + 2 * noise + .055f * high) * (.65f + amount) * (1.4f - .008f * p.lumaDetail);
+    float measured = (.01f + 2 * noise + .055f * high) * (.65f + amount);
+    sigma = max(measured, .022f + .006f * amount) * (1.4f - .008f * p.lumaDetail);
     windows[1] = noiseWindow(p, 1.75f + 65 * noise + high, min(.95f, .14f + 810 * noise) * sqrt(amount)
                              * (1 + .3f * max(0.f, 1 - 2 * amount)), sigma * sigma, .001f * p.contrast);
 }
@@ -679,7 +680,7 @@ struct Residual {
         float ratio = variance / p.detail;
         float weight = p.amount * point.w / (1 + ratio * ratio);
         float spread = max(0.f, guide.x - value.w * value.w);
-        float slope = p.extra * (point.w - value.w) / (spread + .004f);
+        float slope = (point.w - value.w) / (spread + .002f);
         float2 delta = (value.xy - point.xy + slope * (guide.yz - value.w * value.xy)) * weight;
         return rgb + float3(delta.x, -(.28804f * delta.x + .00009f * delta.y) / .71187f, delta.y);
     }
@@ -721,24 +722,11 @@ struct Moments {
         if (y <= 0) return rgb;
         float mean = value.x;
         float variance = max(0.0f, value.y - mean * mean);
-        float fade = clamp(8 * min(y, 1 - y), 0.0f, 1.0f);
-        float difference = y - mean;
-        float delta;
-        if (features == 2) {
-            float v = 150 * variance;
-            float weight = v / ((v + .15f) * (1 + v * v * v));
-            float lift = weight * difference / (1 + 100 * difference * difference);
-            float anchor = y - difference / (1 + 8 * v);
-            float contrast = (2.07f - .57f * y) * y * max(0.f, 1 - y) * (anchor - .4f);
-            float toe = y * y / (y * y + .000225f);
-            delta = p.amount * toe * (contrast + .55f * fade * lift);
-        } else {
-            float smooth = p.amount * p.detail / (p.detail + variance);
-            float restore = p.extra * variance / (variance + p.detail);
-            float positive = light(max(rgb, 0.f));
-            float weight = low(rgb) < 0 && positive > 0 ? y * y / positive : 1;
-            delta = -difference * smooth * (1 - restore) * weight;
-        }
+        float smooth = p.amount * p.detail / (p.detail + variance);
+        float restore = p.extra * variance / (variance + p.detail);
+        float positive = light(max(rgb, 0.f));
+        float weight = low(rgb) < 0 && positive > 0 ? y * y / positive : 1;
+        float delta = (mean - y) * smooth * (1 - restore) * weight;
         return relight(rgb, y, delta, 1);
     }
 };
@@ -855,11 +843,13 @@ kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const RGB
     if (root > .038f && root < 1) {
         float3 mean = sharpBlur<true>(rows, pos, p);
         float variance = max(0.f, mean.z - mean.y * mean.y);
-        float edge = p.mask > 0 ? variance / (variance + p.mask) : 1;
+        float square = variance * variance;
+        float edge = p.mask > 0 ? square / (square + p.mask * p.mask) : 1;
+        float contrast = 1 + .65f * variance * (variance - .004f) / (square + .000009f);
         float small = root - mean.x, large = mean.x - mean.y;
         float extra = p.boost * (small - p.balance * large);
-        float change =
-            p.fine * small + p.broad * large + extra / sqrt(1 + p.suppress * variance + 300 * extra * extra);
+        float change = contrast * (p.fine * small + p.broad * large
+                                    + extra / sqrt(1 + p.suppress * variance + 300 * extra * extra));
         float fade = saturate(min((root - .038f) / .267f, (1 - root) / .234f));
         float lift = fade * fade * (3 - 2 * fade) * edge * change / sqrt(1 + 41 * change * change);
         float gain = max(0.f, 1 + lift / root);
@@ -875,7 +865,7 @@ struct Map {
 kernel void measureMap(device const RGB *src [[buffer(0)]], device float3 *dst [[buffer(1)]],
                        constant Map &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     uint2 origin = pos * p.step, size = min(uint2(p.step), uint2(p.width, p.height) - origin);
-    uint step = features ? max(1u, (size.x + 2) / 4) : p.step;
+    uint step = features == 1 ? max(1u, (size.x + 2) / 4) : p.step;
     float dark = 1, total = 0;
     for (uint y = 0; y < size.y; y += step)
         for (uint x = 0; x < size.x; x += step) {
@@ -889,7 +879,17 @@ kernel void measureMap(device const RGB *src [[buffer(0)]], device float3 *dst [
             total += light(rgb) * float(patch.x * patch.y);
         }
     float y = saturate(total / float(size.x * size.y));
-    dst[pos.y * p.cols + pos.x] = features ? float3(sqrt(max(0.f, dark)), sqrt(y), y) : float3(y, 0, 0);
+    dst[pos.y * p.cols + pos.x] = features == 1 ? float3(sqrt(max(0.f, dark)), sqrt(y), y)
+                                               : float3(features == 2 ? sqrt(y) : y, 0, 0);
+}
+kernel void clarityDetail(device const float3 *src [[buffer(0)]], device float3 *dst [[buffer(1)]],
+                          constant Map &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    uint x = pos.x, i = min(x + 1, p.cols - 1);
+    uint y = pos.y * p.cols, j = min(pos.y + 1, p.rows - 1) * p.cols;
+    float top = src[y + x].x - src[y + i].x, bottom = src[j + x].x - src[j + i].x;
+    float t = (top - bottom) / .032f;
+    float weight = 2 * t / (1 + t * t);
+    dst[y + x] = float3(src[y + x].x, weight * weight, 0);
 }
 kernel void erode(device const float3 *src [[buffer(0)]], device float3 *dst [[buffer(1)]],
                   constant Map &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
@@ -920,10 +920,20 @@ float3 surround(float3 rgb, float3 base, float a) {
     if (!features) {
         if (y <= .06f || y >= 1) return rgb;
         // The host supplies the same unit-bounded softening as export.
-        float gain = min(.69f, min(2.23f * (y - .06f), 1.48f * (1 - y)));
+        float gain = min(.77f, min(2.65f * (y - .06f), 1.48f * (1 - y)));
         float difference = base.x - y * y;
         float lift = difference / (1 + .85f * max(0.f, difference));
         return relight(rgb, y, a * gain * lift, 1);
+    }
+    if (features == 2) {
+        if (y <= 0 || y >= 1) return rgb;
+        float diff = y - base.x;
+        float t = 4.6f * base.y * diff;
+        float gain = t / sqrt(1 + 1.6f * t * t);
+        float contrast = 2 * gain * y * (1 - y) / (1 + gain * (2 * y - 1));
+        float fade = min(1.f, 8 * min(y, 1 - y));
+        float lift = .2f * fade * diff / (1 + 500 * diff * diff);
+        return relight(rgb, y, a * (contrast + lift), 1);
     }
     y = min(1.f, y);
     float v = saturate(base.x), m = saturate(base.y);
@@ -936,7 +946,8 @@ float3 surround(float3 rgb, float3 base, float a) {
         float guide = y + gap / (1 + 1000 * gap * gap + 60 * spread * spread);
         float square = guide * guide;
         float headroom = min(1 - square * square * square, 12 * (1 - y));
-        float depth = a * (1 + .35f * a) * headroom * (.24f + .10f * v + .6f * dark + y);
+        float densityScale = .6f + min(.43f, 3 * v);
+        float depth = densityScale * a * (1 + .35f * a) * headroom * (.24f + .10f * v + .6f * dark + y);
         ratio = 1 / (guide + (1 - guide) * exp(depth));
         gain = ratio * ratio * (1 + .24f * a);
     } else {

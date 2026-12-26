@@ -161,11 +161,17 @@ const Plan = struct {
         self.add("down", kind, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
     }
 
-    fn surround(self: *Plan, src: u32, w: usize, h: usize, amount: f32, remove: bool) void {
+    const Surround = enum(u32) { soften, dehaze, enhance };
+
+    fn surround(self: *Plan, src: u32, w: usize, h: usize, amount: f32, effect: Surround) void {
         const step = @max(1, (@max(w, h) + 128) / 256);
         const cols = (w + step - 1) / step;
         const rows = (h + step - 1) / step;
-        const sigma: f32 = if (remove) 0.08 else 0.014;
+        const sigma: f32 = switch (effect) {
+            .soften => 0.014,
+            .dehaze => 0.08,
+            .enhance => 0.16,
+        };
         const Map = extern struct { width: u32, height: u32, step: u32, cols: u32, rows: u32, radius: u32, amount: f32 };
         var map = Map{
             .width = @intCast(w),
@@ -176,20 +182,25 @@ const Plan = struct {
             .radius = @intCast((@max(rows, cols) * 3 + 128) / 256),
             .amount = amount,
         };
-        const flag: u32 = @intFromBool(remove);
+        const flag: u32 = @backingInt(effect);
         self.sizes[7] = @max(self.sizes[7], rows * cols * 16);
         self.sizes[8] = @max(self.sizes[8], rows * cols * 16);
         self.add("measureMap", flag, cols, rows, .{ src, 7, 0, 0 }, map);
-        if (remove) {
+        if (effect == .dehaze) {
             self.add("erode", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
             self.add("erode", 1, cols, rows, .{ 8, 7, 0, 0 }, map);
         }
+        if (effect == .enhance) {
+            self.add("clarityDetail", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
+        }
+        const guide: u32 = if (effect == .enhance) 8 else 7;
+        const temp: u32 = if (effect == .enhance) 7 else 8;
         map.radius = @intFromFloat(sigma * @as(f32, @floatFromInt(@max(rows, cols))));
         for (0..3) |_| {
-            self.add("blurMap", 0, rows, 1, .{ 7, 8, 0, 0 }, map);
-            self.add("blurMap", 1, cols, 1, .{ 8, 7, 0, 0 }, map);
+            self.add("blurMap", 0, rows, 1, .{ guide, temp, 0, 0 }, map);
+            self.add("blurMap", 1, cols, 1, .{ temp, guide, 0, 0 }, map);
         }
-        self.add("adjustMap", flag, w, h, .{ src, 7, next(src), 0 }, map);
+        self.add("adjustMap", flag, w, h, .{ src, guide, next(src), 0 }, map);
     }
 
     fn spatial(self: *Plan, w: usize, h: usize, edge: usize, s: d.Settings) !u32 {
@@ -203,12 +214,12 @@ const Plan = struct {
         }
         if (s.clarity != 0) {
             const a = s.clarity / 100;
-            if (a < 0) self.surround(src, w, h, @import("clarity.zig").softening(a), false) else self.window(src, w, h, 2, @min(144, full * 0.025) * scale, a, 0, 0);
+            if (a < 0) self.surround(src, w, h, @import("clarity.zig").softening(a), .soften) else self.surround(src, w, h, a, .enhance);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
         if (s.dehaze != 0) {
-            self.surround(src, w, h, s.dehaze / 100, true);
+            self.surround(src, w, h, s.dehaze / 100, .dehaze);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }

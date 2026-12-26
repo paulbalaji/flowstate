@@ -30,7 +30,6 @@ fn noiseFloor(pic: *develop.Picture) f32 {
 const Colour = struct {
     amount: f32,
     threshold: f32,
-    guide: f32,
 
     pub fn measure(rgb: RGB) Field {
         const y = local.luminance(rgb);
@@ -48,7 +47,7 @@ const Colour = struct {
         // A wider window needs an edge guide. Regress both colour
         // residuals on light, with regularisation in flat patches.
         const spread = @max(0, mean[4] - mean[3] * mean[3]);
-        const slope = self.guide * (point[3] - mean[3]) / (spread + 0.004);
+        const slope = (point[3] - mean[3]) / (spread + 0.002);
         const dr = (mean[0] - point[0] + slope * (mean[5] - mean[3] * mean[0])) * weight;
         const db = (mean[1] - point[1] + slope * (mean[6] - mean[3] * mean[1])) * weight;
         // Solve for the green residual so the correction has zero Y.
@@ -81,17 +80,19 @@ pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Alloca
     const floor = noiseFloor(pic);
     const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
     if (s.chroma != 0) {
-        const sigma = (0.030 + 0.00036 * s.chroma + 7 * floor + 0.16 * high) * (1.64 - 0.0128 * s.chroma_detail);
-        const radius = (1.8 + 0.035 * s.smoothness) * (1 + 130 * floor + high);
+        const sigma = (0.027 + 0.00032 * s.chroma + 7 * floor + 0.16 * high) * (1.64 - 0.0128 * s.chroma_detail);
+        const radius = (3.9 + 0.046 * s.smoothness) * (1 + 100 * floor);
         try local.window(pic, scratch, radius, Colour{
             .amount = 1 - @exp(-s.chroma / (8 - 3 * high)),
             .threshold = sigma * sigma,
-            .guide = high,
         });
     }
     if (s.luminance != 0) {
         const amount = s.luminance / 100;
-        const sigma = (0.01 + 2 * floor + 0.055 * high) * (0.65 + amount) * (1.4 - 0.008 * s.luma_detail);
+        // Keep a small tolerance for visible fluctuations on clean
+        // files without widening the filter on already noisy frames.
+        const measured = (0.01 + 2 * floor + 0.055 * high) * (0.65 + amount);
+        const sigma = @max(measured, 0.022 + 0.006 * amount) * (1.4 - 0.008 * s.luma_detail);
         try local.window(pic, scratch, 1.75 + 65 * floor + high, Luminance{
             .amount = @min(0.95, 0.14 + 810 * floor) * @sqrt(amount) * (1 + 0.3 * @max(0, 1 - 2 * amount)),
             .noise = sigma * sigma,
