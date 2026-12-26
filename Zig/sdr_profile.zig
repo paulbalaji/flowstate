@@ -1380,12 +1380,13 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
     var shadows = canon.Shadows{ .mono = mono };
     // The offline hue replay was calibrated on directional source images.
     const paired = !replay_source and upright_low;
-    const camera = canon.cameraFrame(allocator, input, imported, color_detail, if (paired) &shadows else null) catch |err| switch (err) {
+    const frame = canon.cameraFrame(allocator, input, imported, color_detail, if (paired) &shadows else null) catch |err| switch (err) {
         error.ExpectedHighPedestal => return 9,
         else => return 5,
     };
     var response: profile.Response = undefined;
     profile.sg_fitted_response(&response);
+    const camera = frame.pixels;
     const needs_shoulder = !imported and (mono or look != null) and upright_low and
         canon_mono.needsShoulder(camera, w, transform.neutral);
     const patch = if (needs_shoulder)
@@ -1452,10 +1453,10 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         @import("canon_color_detail.zig").finish(allocator, job.rgba, w, input.orientation, perturbed, input.iso) catch return 7;
         return 0;
     }
-    if (!mono or input.iso < 2500 or input.iso > 8000) return 0;
+    if (!mono or !frame.high_pedestal) return 0;
 
     // Keep the directional result for near-black and near-white detail.
-    // A high ISO alone does not establish the measured sensor pedestal.
+    // The first decode already measured the pedestal in the masked columns.
     const lifted = perturbed and input.iso >= 6400;
     var mosaic: ?@import("canon_sensor_detail.zig").Sensor = if (lifted) .{
         .raw = allocator.alloc(u16, (w + 8) * (h + 8)) catch return 6,
@@ -1463,10 +1464,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         .black = undefined, // Filled from the masked columns during the detail decode.
     } else null;
     defer if (mosaic) |buf| allocator.free(buf.raw);
-    job.camera = canon.monoFrame(allocator, input, if (mosaic) |*buf| buf else null) catch |err| switch (err) {
-        error.ExpectedHighPedestal, error.UnsupportedBlack => return 0,
-        else => return 5,
-    };
+    job.camera = canon.monoFrame(allocator, input, if (mosaic) |*buf| buf else null) catch return 5;
     defer allocator.free(job.camera);
     const plain = allocator.alloc(u16, job.rgba.len) catch return 6;
     defer allocator.free(plain);
