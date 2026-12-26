@@ -210,14 +210,33 @@ extension Checks {
         }
         print("PASS \(name) draws at every end of Temp and Tint")
 
-        // The eyedropper must leave its own area grey.
-        let point = CGPoint(x: 0.5, y: 0.5), reading = try await engine.meter(photo, point: point)
-        own.edits.white = reading.white
-        let left = try await engine.meter(own, point: point)
-        try expect(reading.white != nil && left.white == reading.white, "\(name) eyedropper does not depend on the current white balance")
-        let cast = try patch(await engine.preview(own, edge: 512), at: point)
-        print("Eyedropper \(name): \(reading.white.map { "\($0.temperature) K, tint \($0.tint)" } ?? "none"), RGB \(cast)")
-        try expect((cast.max() ?? 255) - (cast.min() ?? 0) <= 4, "\(name) eyedropper makes its area neutral")
+        // The eyedropper must leave its own area grey, or say why it cannot.
+        var picked = 0
+        for x in [0.2, 0.5, 0.8] {
+            for y in [0.2, 0.5, 0.8] {
+                let point = CGPoint(x: x, y: y)
+                do {
+                    started = clock.now
+                    let reading = try await engine.meter(photo, point: point), took = started.duration(to: clock.now)
+                    guard case .white(let white) = reading else { throw Failure("FAIL \(name) eyedropper") }
+                    own.edits.white = white
+                    let cast = try patch(await engine.preview(own, edge: 512), at: point)
+                    print("Eyedropper \(name) at \(x), \(y): \(white.temperature) K, tint \(white.tint), RGB \(cast) in \(took)")
+                    guard (cast.max() ?? 255) - (cast.min() ?? 0) <= 3, try await engine.meter(own, point: point) == reading else {
+                        throw Failure("FAIL \(name) eyedropper leaves a cast")
+                    }
+                    picked += 1
+                } catch where error.localizedDescription.hasPrefix("That area") {
+                    print("Eyedropper \(name) at \(x), \(y): \(error.localizedDescription)")
+                }
+            }
+        }
+        try expect(picked > 0, "\(name) eyedropper makes \(picked) areas neutral")
+        for balance in [false, true] {
+            started = clock.now
+            let reading = try await engine.meter(photo, whiteBalance: balance)
+            print("Auto \(name): \(reading) in \(started.duration(to: clock.now))")
+        }
 
         // Export and preview take the same route at different sizes.
         for (exposure, white) in [(0.0, nil), (1, nil), (0.5, WhiteBalance(4000, 20)), (0, WhiteBalance(2000, 150))] {
@@ -258,8 +277,8 @@ extension Checks {
         return try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
     }
 
-    // Mean sRGB codes of the 7 pixels square that the eyedropper reads.
-    private static func patch(_ image: CGImage, at point: CGPoint) throws -> [Double] {
+    // sRGB codes for the average light of the 7 pixels square that the eyedropper reads.
+    static func patch(_ image: CGImage, at point: CGPoint) throws -> [Double] {
         let x = Int(point.x * Double(image.width)) - 3, y = Int(point.y * Double(image.height)) - 3
         guard let crop = image.cropping(to: CGRect(x: x, y: y, width: 7, height: 7)) else { throw Failure("Patch") }
         var pixels = [UInt8](repeating: 0, count: 7 * 7 * 4)
@@ -269,7 +288,8 @@ extension Checks {
                 .draw(crop, in: CGRect(x: 0, y: 0, width: 7, height: 7))
         }
         return (0..<3).map { channel in
-            stride(from: channel, to: pixels.count, by: 4).reduce(0.0) { $0 + Double(pixels[$1]) } / 49
+            let light = stride(from: channel, to: pixels.count, by: 4).reduce(0.0) { $0 + pow(Double(pixels[$1]) / 255, 2.2) }
+            return 255 * pow(light / 49, 1 / 2.2)
         }
     }
 

@@ -552,11 +552,12 @@ final class Library {
             let reading = try await viewer.meter(photo, point: point, whiteBalance: whiteBalance)
             try Task.checkCancellation()
             guard let active, photo.id == active.id, active.edits == photo.edits else { return }
-            if let white = reading.white { setBalance(photo, white: white) }
-            else if whiteBalance { setBalance(photo, warmth: reading.warmth, tint: reading.tint) }
-            else {
+            switch reading {
+            case .white(let white): setBalance(photo, white: white)
+            case .shift(let warmth, let tint): setBalance(photo, warmth: warmth, tint: tint)
+            case .exposure(let exposure):
                 var edits = active.edits
-                edits.exposure = (reading.exposure * 100).rounded() / 100
+                edits.exposure = (exposure * 100).rounded() / 100
                 commit(photo, edits)
             }
         }

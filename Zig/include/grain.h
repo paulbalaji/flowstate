@@ -18,6 +18,7 @@
 #include "curve.h"
 #include "catalogue.h"
 #include "lens.h"
+#include "meter.h"
 
 #ifdef __cplusplus
 extern "C" {

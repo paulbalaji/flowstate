@@ -114,7 +114,7 @@ package final class EngineFrame: @unchecked Sendable {
 
     // The copy owns its pixels and can outlive the full frame.
     func reduced(edge: Int) throws -> EngineFrame {
-        let scale = Double(edge) / nativeEdge
+        let scale = Double(edge) / Double(max(width, height))
         guard scale < 1 else { return self }
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
