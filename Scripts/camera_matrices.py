@@ -1,4 +1,4 @@
-"""Generate the two measured camera profiles from a local rawtoaces-data checkout.
+"""Generate camera profiles from a local rawtoaces-data checkout.
 
 See docs/camera-profiles.md for the data revision, attributions and licences.
 No image inputs. The two Planck radiators approximate the engine's A/D65
@@ -46,7 +46,8 @@ def colour_matrix(camera, observer, patches, kelvin):
 def generate(data):
     observer = read(data / "cmf/cmf_1931.json", "CC-BY-4.0", 3)
     patches = read(data / "training/training_spectral.json", "Apache-2.0", 190)
-    for name, model in (("eos5d4", "Canon_EOS_5D_Mark_IV"), ("a7iv", "Sony_ILCE-7M4")):
+    for name, model in (("eos5d4", "Canon_EOS_5D_Mark_IV"), ("a7iv", "Sony_ILCE-7M4"),
+                        ("r6_donor", "Canon_EOS_R6m2"), ("zr_donor", "Nikon_Z_f")):
         camera = read(data / "camera" / f"{model}_380_780_5.json", "Apache-2.0", 3)
         print(f"pub const {name} = Profile{{")
         for number, kelvin in enumerate((2856, 6504), 1):

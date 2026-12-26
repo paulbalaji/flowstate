@@ -15,3 +15,39 @@ pub const a7iv = Profile{
     .illuminant1 = 17,
     .illuminant2 = 21,
 };
+
+// Provisional donors only. No claim that the sensors are identical.
+const r6_donor = Profile{
+    .matrix1 = .{ 0.89500216, -0.16303166, -0.06710031, -0.53453320, 1.43403302, 0.43014360, -0.11411165, 0.24680695, 0.91331264 },
+    .matrix2 = .{ 0.61103639, -0.04514760, -0.08754632, -0.53311690, 1.23571851, 0.25031443, -0.18515499, 0.29747409, 0.63455199 },
+    .illuminant1 = 17,
+    .illuminant2 = 21,
+};
+const zr_donor = Profile{
+    .matrix1 = .{ 1.13543759, -0.35279440, -0.03712694, -0.58148695, 1.50986568, 0.36199626, -0.13343913, 0.25470570, 1.03285715 },
+    .matrix2 = .{ 0.78152444, -0.16613680, -0.07697789, -0.52489688, 1.24802414, 0.23224088, -0.20812359, 0.31265584, 0.71405906 },
+    .illuminant1 = 17,
+    .illuminant2 = 21,
+};
+
+pub const Body = enum { q3, eos5d4, eosr6iii, gr3, iphone, a7iv, zr };
+
+const Calibration = struct {
+    matrices: ?Profile = null,
+    compress: bool = false,
+    // Exposure offset for full-range sensor codes with no file baseline.
+    exposure_ev: f64 = 0,
+};
+
+// DNG entries read both matrices from the photograph at runtime. No
+// manufacturer coefficients are distributed. All other pairs use the
+// Apache-2.0 measurements and CC BY 4.0 observer credited above.
+pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
+    .q3 = .{ .compress = true }, // Leica DNG
+    .gr3 = .{}, // Ricoh DNG
+    .iphone = .{}, // Apple linear DNG, per module
+    .eos5d4 = .{ .matrices = eos5d4, .compress = true, .exposure_ev = 1.0 / 3.0 }, // EOS 5D Mark IV
+    .eosr6iii = .{ .matrices = r6_donor }, // EOS R6 Mark II
+    .a7iv = .{ .matrices = a7iv, .exposure_ev = 1.0 / 3.0 }, // ILCE-7M4
+    .zr = .{ .matrices = zr_donor }, // Z f
+});

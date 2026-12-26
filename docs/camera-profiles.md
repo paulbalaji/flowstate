@@ -1,6 +1,102 @@
 # Camera calibration without external profiles
 
-**Keep the app defaults unchanged.** Only Q3 B Monochrome passed, on a shoot used for tuning. Colour passed 0/9. The [gamut adjustment](#what-changes-when-tone-moves) improved all three affected frames. The [independent rendering checks](#independent-rendering-checks) found lower chart error and less hue drift than Lightroom on one 5D IV photograph, with noisier shadow colour.
+**Keep the app defaults unchanged.** The prepared RAW stage now has Adobe-independent camera data for all seven bodies. None has cleared the release gate across the requested charts. The neutral transform meets both patch error limits on 18 of 19 frames. Only five also pass on greys and inspection. With the Colour curve applied, all 19 fail.
+
+## Camera profiles against published colours
+
+A pass requires both mean and maximum patch ΔE00 at most those of Lightroom Classic's Adobe Standard on the same exposure, neutral greys and no visible defect at native size. We used a working limit of 2 Lab units for the mean Euclidean distance from the reference greys in the a\*, b\* plane. The target is the printed grey's nominal colour, which may itself have a slight tint. The matrix also has to preserve a perfectly balanced grey ramp. The neutral test uses the camera transform before the Colour curve. A pass applies only to the tested file mode and lighting.
+
+| Camera | Evidence | Decision |
+|---|---|---|
+| Leica Q3 | Only JPEG chart examples in the sample index | Unverified |
+| Ricoh GR III | Daylight passes. Low light has a warm cast. | Fail |
+| iPhone 18 Pro | Three linear DNG modules, no chart | Unverified |
+| Canon EOS 5D Mark IV | Both the SpyderCHECKR and daylight studio pass. Low light fails on greys. | Fail |
+| Canon EOS R6 Mark III | Daylight passes. Low light misses mean, maximum and greys. | Fail |
+| Sony α7 IV | Daylight passes. Low light misses on greys. | Fail |
+| Nikon ZR | All ten beat both patch errors. All ten show a greater grey cast than Adobe Standard. | Fail |
+
+### Paired chart measurements
+
+Use Lightroom Classic 16.1 build 202612111216, process 15.4. Select Adobe Standard, As Shot, 0 EV, all adjustments and detail at zero, optional lens corrections off. Verify the settings after import and after returning from +1 EV. All 19 neutral pairs repeated exactly in ProPhoto RGB16. The [DPReview studio](https://www.dpreview.com/image-comparison) GR III copies had saved process 11 edits. The first run stopped there. For a fresh import remove only the Camera Raw properties from the copies' TIFF XMP packet. Verify identical decoded mosaics and As Shot gains. The Sony files identify themselves as MODEL-NAME. Use the source index for the body. The Nikon [photographer's sequence](https://github.com/storytold/lightcraft/issues/2108) uses one 5600 K setup. We had inspected every chart before this test.
+
+Apple RAW uses its own camera colour with the supported adjustments zeroed. Reuse the 18 earlier Apple patch sets and render the SpyderCHECKR anew. Silvergrain uses the shared profile stage for all 19. Two 5D IV files rendered end to end, the SpyderCHECKR and daylight studio scene. For the other 17, a private measurement supplied the visible RGGB crop via LibRaw and interpolated it with the Zig Bayer kernels, without the native lens warp. This tests the colour stage. It gives no decoder or geometry pass. A parser check at `9ee08f3` covered all eight studio files and TSA_9591. The low-light 5D IV passed parsing but failed reconstruction. Preparation rejected the GR III DNGs, Sony directories, R6 III lenses and ZR metadata. Ten non-target studio RAWs, two Z9s, JPEGs and the separate c’t series are outside this comparison.
+
+Take median RGB inside each patch. For studio and Nikon, project the 24 centres onto each crop, sampling squares of radius 6 pixels at a reference width of 1100, scaled to native resolution. For [raw.pixls.us 983](https://raw.pixls.us/) use the 48 central 100 × 100 squares [described below](#independent-rendering-checks). Convert to linear XYZ. For each render take the median of the three ratios of reference Y to rendered Y on patches 20–22 or E2–E4 for the SpyderCHECKR. Multiply every XYZ triplet in that render by this single factor. Include these patches in the reported errors. Do not clip after scaling. Compare in D50 Lab with the [post-2014 Classic](https://www.xrite.com/service-support/new_color_specifications_for_colorchecker_sg_and_classic_charts) and the first [SpyderCHECKR 48 dataset](https://github.com/darktable-org/darktable/blob/master/src/common/colorchecker.h#L191). Treat the latter as D50. The studio chart edition and actual lamp spectra are unverified.
+
+The published colours and ProPhoto comparison share a D50 reference white. Invert the interpolated camera matrix and adapt the scene white to D50 by Bradford. Retain the camera's As Shot error. A separate check adapts the median rendered grey chromaticity and the target grey chromaticity to a common white by Bradford. For the low-light R6 III that reduces mean error from 9.467 to 5.302, still above Adobe Standard’s 4.818 after the same correction. White balance alone does not account for the whole error.
+
+Mean and Max are ΔE00. Grey is the mean neutral residual in Lab units across patches 19–24 or D1–E6. Max is the worst individual patch. D and L denote studio daylight and low light. Colour includes the default tone treatment. No patches were dropped.
+
+| Frame | Adobe Standard mean | Max | Grey | Apple RAW mean | Max | Grey | Neutral mean | Max | Grey | Colour mean | Max | Grey |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| TSA_9591 | 4.184 | 7.575 | 2.418 | 6.240 | 10.078 | 3.467 | 3.188 | 5.599 | 3.246 | 7.444 | 11.858 | 3.712 |
+| TSA_9592 | 4.141 | 7.529 | 2.403 | 6.204 | 10.023 | 3.437 | 3.133 | 5.580 | 3.196 | 7.423 | 11.784 | 3.627 |
+| TSA_9593 | 4.176 | 7.588 | 2.464 | 6.239 | 10.018 | 3.538 | 3.214 | 5.583 | 3.267 | 7.428 | 11.831 | 3.749 |
+| TSA_9594 | 4.154 | 7.554 | 2.432 | 6.225 | 10.019 | 3.447 | 3.154 | 5.561 | 3.216 | 7.408 | 11.750 | 3.693 |
+| TSA_9595 | 4.133 | 7.548 | 2.400 | 6.213 | 10.045 | 3.428 | 3.112 | 5.561 | 3.180 | 7.414 | 11.804 | 3.633 |
+| TSA_9596 | 4.098 | 7.538 | 2.420 | 6.191 | 10.017 | 3.462 | 3.115 | 5.536 | 3.194 | 7.385 | 11.754 | 3.677 |
+| TSA_9597 | 4.093 | 7.556 | 2.366 | 6.166 | 9.937 | 3.373 | 3.063 | 5.489 | 3.123 | 7.381 | 11.748 | 3.556 |
+| TSA_9598 | 4.109 | 7.532 | 2.376 | 6.182 | 9.963 | 3.367 | 3.084 | 5.406 | 3.130 | 7.386 | 11.733 | 3.585 |
+| TSA_9599 | 4.115 | 7.542 | 2.354 | 6.193 | 10.059 | 3.365 | 3.088 | 5.498 | 3.098 | 7.381 | 11.808 | 3.546 |
+| TSA_9600 | 4.174 | 7.590 | 2.412 | 6.215 | 10.040 | 3.420 | 3.150 | 5.559 | 3.167 | 7.433 | 11.872 | 3.621 |
+| 5D IV Spyder | 4.082 | 8.380 | 1.223 | 5.157 | 10.067 | 1.216 | 2.611 | 4.942 | 0.818 | 4.877 | 11.918 | 1.240 |
+| 5D IV D | 3.131 | 7.272 | 0.928 | 3.907 | 6.866 | 1.198 | 1.626 | 3.194 | 0.986 | 3.484 | 7.089 | 1.229 |
+| 5D IV L | 10.528 | 18.220 | 16.391 | 12.482 | 22.256 | 20.410 | 10.027 | 16.508 | 16.953 | 11.381 | 18.142 | 21.403 |
+| GR III D | 4.465 | 8.803 | 0.730 | 4.994 | 8.507 | 0.896 | 3.207 | 6.134 | 0.613 | 5.575 | 10.966 | 0.872 |
+| GR III L | 10.845 | 18.105 | 17.813 | 13.218 | 21.351 | 22.160 | 9.210 | 15.613 | 15.497 | 12.884 | 18.250 | 20.948 |
+| R6 III D | 2.728 | 5.464 | 0.795 | 4.420 | 8.457 | 0.899 | 1.660 | 3.655 | 0.859 | 5.863 | 9.522 | 0.921 |
+| R6 III L | 8.960 | 14.022 | 12.002 | 11.741 | 20.842 | 15.307 | 9.467 | 16.114 | 13.807 | 12.828 | 17.515 | 17.759 |
+| α7 IV D | 3.700 | 6.042 | 0.720 | 4.108 | 6.813 | 0.761 | 1.764 | 3.913 | 0.654 | 4.508 | 7.906 | 0.819 |
+| α7 IV L | 9.248 | 16.401 | 13.314 | 11.830 | 22.996 | 17.066 | 8.356 | 14.997 | 13.207 | 11.387 | 16.491 | 17.020 |
+
+### What the previous fits predict
+
+The [ZR daylight fit](#nikon-zr-daylight-chart) used twelve colours from TSA_9591. On all 24 patches with the common exposure rule its mean was 2.631 to 2.793 and worst 5.351 to 5.531. These beat Adobe Standard on every frame. **Fail** on greys at 3.073 to 3.215 against 2.354 to 2.464. The earlier results near 1 also corrected illumination across the wall, balanced on the chart and scored only six colours.
+
+The [R6 III studio estimate](#shared-studio-scene) used separate fits per light. **Pass** for daylight patch errors at 1.449 mean and 3.649 maximum, with grey residual 0.857. **Fail** in low light at 8.715 mean, 16.356 maximum and grey residual 13.190. The daylight result cannot qualify the other light. Neither private fit supplies coefficients to the app.
+
+We tried dual-illuminant spectral donors, then a private hue and saturation correction on the failing charts. Fit a complex multiplier on `a* + i b*` with Gaussian weights in `a*, b*` (width 20, ridge penalty 25 towards identity). Leave L* and exact neutral unchanged. Fit twelve colours and exposure greys 20–22. Reserve colours 1, 4, 7, 10, 13 and 16 and greys 19, 23 and 24. Fit TSA_9591 once and each low-light studio file separately. No Lightroom pixels entered either fit.
+
+The ZR trial reached means 1.627 to 1.788, maxima 3.224 to 3.341 and grey residuals 1.742 to 1.818. The six reserved colours averaged 1.943 to 2.122. This passes the patch checks on one setup only. The trial has no native-size rendering sign-off. The R6 III low-light mean fell to 3.807 and maximum to 9.608, but nearby colours reversed order. At L* 55, sample the `a*, b*` plane from −80 to 80 by one. Of 13,608 points inside sRGB before and after correction, 210 had negative local Jacobian determinant. The same check found reversals on the three other studio fits. Reject the correction. The [photographer](https://github.com/storytold/lightcraft/issues/2108) permits project development. Rights to distribute fitted coefficients are unclear for this sequence and the DPReview studio files. None of these fits or photographs is distributed.
+
+### Current Colour response
+
+Use the embedded A/D65 pair for Q3, GR III and each linear iPhone module. Read the coefficients from the photograph. The measured 5D IV and α7 IV pairs and provisional [R6 II](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_R6m2_380_780_5.json) and [Z f](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Nikon_Z_f_380_780_5.json) donors use the [same source and licences](#sources-and-reproduction-of-the-four-measured-pairs). Neither donor establishes sensor identity. All four pairs reproduce from the spectra alone.
+
+Use the file baseline where present. For Colour, apply the camera exposure offset before the common power and knee curve. With gain g = 2 raised to the offset in stops, use g x / (1 + (g − 1) x). This retains white and approaches gain g near black. The 5D IV and α7 IV have +⅓ EV for their full-range codes. Other offsets are zero. An indiscriminate lift also brightened the R6 III and ZR and worsened both controls. A straight multiplier clipped additional sky on the α7 IV. For a positive file baseline, taper weak highlight casts towards the toned luminance once the weakest linear ProPhoto channel exceeds half scale. Preserve saturated colours with a channel spread of a third or more. The earlier gamut compression stays on Q3 and 5D IV.
+
+The eleven [public frames](#public-frame-comparisons) check the tone change against Adobe Color. All 99 registration tiles aligned. No frame cleared mean ΔE00 < 1, p95 < 3 and linear Y SSIM > 0.99 together. These are full-frame comparisons and separate from the chart decision. We tuned exposure on the 5D IV and α7 IV and the white treatment on all three phone modules. The R6 III and ZR helped reject the wider exposure change. All frames were previously inspected.
+
+| Frame | Mean ΔE00 before | Mean ΔE00 after | p95 ΔE00 before | p95 ΔE00 after | Y SSIM before | Y SSIM after |
+|---|---:|---:|---:|---:|---:|---:|
+| 5D IV Spyder | 3.9861 | 1.5810 | 6.7954 | 3.0118 | 0.96186 | 0.99729 |
+| α7 IV | 4.1269 | 3.0339 | 6.2575 | 5.2259 | 0.96932 | 0.99294 |
+| iPhone main | 4.6277 | 4.6259 | 6.4302 | 6.4302 | 0.99807 | 0.99807 |
+| iPhone ultra wide | 2.7417 | 2.7414 | 5.1327 | 5.1327 | 0.99875 | 0.99875 |
+| iPhone telephoto | 4.2122 | 4.2068 | 5.8673 | 5.8673 | 0.99357 | 0.99357 |
+
+Q3 B/C and both GR III scores stayed unchanged. With the provisional pairs the R6 III and ZR average 2.246 and 2.442 respectively, unchanged by the tone adjustment. The [earlier private fits](#public-frame-rerun-with-experimental-matrices) scored better at 2.131 and 2.293. Neither previously had an independent camera profile in this stage.
+
+Sample 50,000 pixels per frame without replacement (NumPy default generator, seed 161). Use the neutral render to select shadows with 0.005 < linear Y < 0.04 and whites with all linear ProPhoto channels between 0.5 and 0.995 and spread below 15% of their mean. Measure mean lightness in the shadows and mean chroma in the whites on the two Colour renders.
+
+| Frame | Quantity | Pixels | Before | After |
+|---|---|---:|---:|---:|
+| 5D IV Spyder | Shadow L* | 18467 | 14.226 | 18.070 |
+| α7 IV | Shadow L* | 12834 | 16.849 | 21.198 |
+| iPhone main | White C* | 1352 | 0.996 | 0.826 |
+| iPhone ultra wide | White C* | 234 | 1.144 | 0.934 |
+| iPhone telephoto | White C* | 302 | 1.907 | 1.629 |
+
+Count pixels turning pure white in all three 16-bit channels compared with the earlier Colour. The straight gain added 193,380 on the α7 IV. With the white endpoint fixed this fell to 370 of 32,741,376. On the 5D IV it fell from 137 to zero of 30,105,600. The remaining sky is still blown out around the Sony leaves. Phone white chroma fell on all three modules. Mean ΔE00 improved slightly and p95 was unchanged. The largest fall in phone SSIM was below 0.000000003.
+
+At 100% the 5D IV sky is smooth. Sony foliage is still strongly yellow-green. The R6 III railings and ZR wall retain texture. The phone telephoto still looks warm and the white treatment cannot restore lost reflection detail. We saw the warm cast in the low-light chart crops and no new discontinuities in the five passing neutral crops. These spot checks do not establish accurate skin colour.
+
+The exposure change improved both studio scenes on each affected body but increased the SpyderCHECKR Colour mean from 4.716 to 4.877 and maximum from 10.688 to 11.918. The neutral transform was unchanged.
+
+## Earlier curve and gamut measurements
+
+These measurements predate the current exposure and white treatment. Only Q3 B Monochrome passed the earlier Lightroom comparison, on a shoot used for tuning. Colour passed 0/9. The [gamut adjustment](#what-changes-when-tone-moves) improved all three affected frames. The [independent rendering checks](#independent-rendering-checks) found lower chart error and less hue drift than Lightroom on one 5D IV photograph, with noisier shadow colour.
 
 The original curve comparison below runs from `49b6830` to `591f6c3`, before the gamut adjustment. Each shoot has equal weight. We averaged the individual frame statistics within each shoot first, including the frame percentiles.
 
@@ -35,19 +131,19 @@ The Sony shading values are a candidate for a separate flat-field check. Their r
 
 ## Reproduce the profiles
 
-Call `sg_raw_prepare`, optionally `sg_raw_reduce`, then `sg_raw_profile` with the returned dimensions and an opaque ProPhoto RGBA16 destination. Release each handle with `sg_raw_release`. All three selections share camera samples, As Shot white balance, 0 EV and the file’s baseline exposure. The 5D IV and α7 IV files have no identified baseline and receive zero correction. A missing camera calibration returns an error.
+Call `sg_raw_prepare`, optionally `sg_raw_reduce`, then `sg_raw_profile` with the returned dimensions and an opaque ProPhoto RGBA16 destination. Release each handle with `sg_raw_release`. All three selections share camera samples, As Shot white balance, 0 EV and the file’s baseline exposure. Only DNGs supply a file baseline. A missing baseline counts as zero. A missing camera calibration returns an error.
 
 - `SG_NEUTRAL` uses an identity response to isolate camera colour and exposure.
-- `SG_COLOUR` applies the Colour curve with power 1.75 and knee 0.074. On Q3 and 5D IV it then compresses colours approaching the lower sRGB limit.
+- `SG_COLOUR` uses the [exposure and highlight treatment](#current-colour-response) and a curve with power 1.75 and knee 0.074. On Q3 and 5D IV it then compresses colours approaching the lower sRGB limit.
 - `SG_MONOCHROME` uses power 1.815 and knee 0.0646, then mixes linear ProPhoto red, green and blue in proportions 46%, 44% and 10%.
 
-For either curve, raise linear input x to the power p to obtain y. Return `(1 + knee) × y / (knee + y)`. This fixes black and white. The shared stage maps the darkest and lightest channels and keeps the middle channel’s relative position. The response and grey mix are global. The profiles add no local adjustment, colour table, fitted exposure, ISO correction or highlight recovery.
+For either curve, raise linear input x to the power p to obtain y. Return `(1 + knee) × y / (knee + y)`. This fixes black and white. The shared stage maps the darkest and lightest channels and keeps the middle channel’s relative position. The response and grey mix are global. The profiles add no local adjustment, colour table, per-frame exposure fit, ISO correction or highlight recovery.
 
 The DNG solve interpolates in reciprocal temperature, inverts the camera matrix and adapts the scene white to D50 with Bradford. For the already balanced iPhone pixels, infer the illuminant from reciprocal AnalogBalance and omit the second white division. The common profile deliberately leaves the Apple spatial gain and curve out. The separate embedded Apple default remains available.
 
-### Sources and reproduction of the two measured pairs
+### Sources and reproduction of the four measured pairs
 
-`Scripts/camera_matrices.py` reads [rawtoaces-data at e9b8503](https://github.com/AcademySoftwareFoundation/rawtoaces-data/tree/e9b8503cf8a0641f40e5345d9757bde60c15f423/data). Weta Digital measured the [5D Mark IV](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_5D_Mark_IV_380_780_5.json) and [ILCE-7M4](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Sony_ILCE-7M4_380_780_5.json) responses. The measurements and scitech’s [190 reflectances](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/training/training_spectral.json) carry [Apache 2.0](rawtoaces-LICENSE.txt). The observer is the International Commission on Illumination (CIE), Vienna, 2019, [CIE 1931 colour-matching functions](https://doi.org/10.25039/CIE.DS.xvudnb9b), as supplied in that revision’s cmf_1931.json under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+`Scripts/camera_matrices.py` reads [rawtoaces-data at e9b8503](https://github.com/AcademySoftwareFoundation/rawtoaces-data/tree/e9b8503cf8a0641f40e5345d9757bde60c15f423/data). Weta Digital measured the [5D Mark IV](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_5D_Mark_IV_380_780_5.json) and [ILCE-7M4](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Sony_ILCE-7M4_380_780_5.json) responses and both [donors](#current-colour-response). The measurements and scitech’s [190 reflectances](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/training/training_spectral.json) carry [Apache 2.0](rawtoaces-LICENSE.txt). The observer is the International Commission on Illumination (CIE), Vienna, 2019, [CIE 1931 colour-matching functions](https://doi.org/10.25039/CIE.DS.xvudnb9b), as supplied in that revision’s cmf_1931.json under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 Sample 380 to 780 nm every 5 nm. Integrate each patch against the sensor and observer under two Planck radiators, 2856 K and 6504 K. These approximate the temperature endpoints. The latter lacks daylight’s spectral structure. Fit camera RGB to XYZ by least squares subject to mapping the perfect diffuser exactly, then invert. Only the resulting 3 × 3 coefficients are stored. Keep the source notices with any distribution. No Lightroom images enter this computation.
 
@@ -147,7 +243,7 @@ A second fit minimised squared ΔE00 on the same 12 training colours with white 
 
 ### Chart output at As Shot
 
-The [5D IV SpyderCHECKR](#independent-rendering-checks) remains the only chart with a matching controlled Lightroom export. Its 48-patch means were 4.928 for Colour, 5.959 for Lightroom and 7.443 for Apple RAW. No matching exports were found for the 33 further chart RAWs. The shared reference catalogue was left unchanged.
+The [5D IV SpyderCHECKR](#independent-rendering-checks) was the only chart with a matching controlled Lightroom export at `e791dcd`. See the [new chart comparison](#paired-chart-measurements) for the later captures. Its 48-patch means were 4.928 for Colour, 5.959 for Lightroom and 7.443 for Apple RAW. No matching exports were found for the 33 further chart RAWs. The shared reference catalogue was left unchanged.
 
 Apple RAW rendered all 33. Full Silvergrain preparation succeeded only on the daylight 5D IV, giving 4.419 mean and 7.656 p95 on the 24 patches. The low-light 5D IV failed during camera reconstruction. Preparation did not accept the other 31 files, including the two α7 IV files with placeholder model names, the ten ZR and two R6 III files in the diagnostic below, two GR III studio files and all 15 c’t RAWs. JPEG-only charts and the donor bodies are outside the RAW output comparison.
 
@@ -173,7 +269,7 @@ Compare with nominal D50 values without remetering or balancing on the chart. Th
 
 On `b8dc7a1`, all nine existing pairs reproduced the [public frame scores](#public-frame-comparisons) exactly. Only Q3 B Monochrome passed. The four tuning frames were Q3 B and C, GR III 3115 and 5D IV. The other five were held back from curve fitting. All had been inspected previously.
 
-The prepared profile entry point rejected R6 III and ZR. For a private diagnostic, feed the existing CR3 and NEF camera preparations into the same `sg_raw_profile` stage with the R6 III daylight pool estimate or the first ZR chart fit, As Shot gains and zero baseline. These two previously inspected public frames did not contribute to either fit. Both reference treatments repeated exactly on all 11 frames. All 198 registration tiles aligned. No trial passed.
+At `e791dcd` the prepared profile entry point rejected R6 III and ZR. For a private diagnostic, feed the existing CR3 and NEF camera preparations into the same `sg_raw_profile` stage with the R6 III daylight pool estimate or the first ZR chart fit, As Shot gains and zero baseline. These two previously inspected public frames did not contribute to either fit. Both reference treatments repeated exactly on all 11 frames. All 198 registration tiles aligned. No trial passed.
 
 | Trial | Profile | Mean ΔE00 | p95 ΔE00 | Linear Y SSIM |
 | --- | --- | ---: | ---: | ---: |

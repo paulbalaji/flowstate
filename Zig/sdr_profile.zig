@@ -273,7 +273,7 @@ pub const Render = struct {
     width: usize,
     transform: Transform,
     ramp: f64,
-    sensor: union(enum) { matrix_only: enum { direct, compress }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, replay, detail }, canon5d4: ?headroom.PatchShoulder },
+    sensor: union(enum) { matrix_only: enum { direct, colour, compress }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, replay, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
     response: *const profile.Response,
 
@@ -371,7 +371,10 @@ pub const Render = struct {
             return profile.applyLook(look, self.response, linear);
         }
         const toned = curves.applyTone(linear, self.response, profile.lookup);
-        if (self.sensor == .matrix_only and self.sensor.matrix_only == .compress) return compressColour(toned);
+        if (self.sensor == .matrix_only and self.sensor.matrix_only != .direct) {
+            const colour = if (self.sensor.matrix_only == .compress) compressColour(toned) else toned;
+            return if (self.ramp > 1) softenWhite(linear, colour) else colour;
+        }
         return toned;
     }
 
@@ -2125,6 +2128,19 @@ const to_srgb = [3][3]f64{
 
 const quantize = @import("warp_probe.zig").quantize;
 
+// Fade weak casts as all three channels approach white. Use the input
+// spread to protect saturated highlights and preserve the toned luminance.
+fn softenWhite(linear: RGB, toned: RGB) RGB {
+    const low = @min(linear[0], linear[1], linear[2]);
+    if (low <= 0.5) return toned;
+    const spread = @max(linear[0], linear[1], linear[2]) - low;
+    const fraction = (2 * low - 1) * @max(0, 1 - 3 * spread);
+    const y = scene.luminance(toned);
+    var result: RGB = undefined;
+    for (&result, toned) |*value, c| value.* = c + fraction * (y - c);
+    return result;
+}
+
 // The Colour curve can drive a weak sRGB channel through zero. Ease
 // towards the ProPhoto mean from half grey, leaving the channel sum
 // and relative RGB differences intact. The weakest display channel
@@ -2140,6 +2156,15 @@ fn compressColour(rgb: RGB) RGB {
     var result: RGB = undefined;
     for (&result, rgb) |*out, v| out.* = v + t * t * (mean - v);
     return result;
+}
+
+test "Colour reduces highlight casts without shifting luminance or bleaching saturated colour" {
+    const warm = RGB{ 0.98, 0.97, 0.92 };
+    const white = softenWhite(.{ 0.91, 0.88, 0.8 }, warm);
+    try std.testing.expect(white[0] > white[1] and white[1] > white[2]);
+    try std.testing.expect(white[0] - white[2] < warm[0] - warm[2]);
+    try std.testing.expectApproxEqAbs(scene.luminance(warm), scene.luminance(white), 1e-12);
+    try std.testing.expectEqual(warm, softenWhite(.{ 1, 0.8, 0.6 }, warm));
 }
 
 test "Colour retains separation near the sRGB floor in blue sky and yellow greens" {

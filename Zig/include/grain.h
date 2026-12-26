@@ -49,8 +49,8 @@ int32_t sg_q3_profile(const uint8_t *bytes, size_t len, const uint8_t *profile,
 bool sg_q3_profile_supported(const uint8_t *bytes, size_t len);
 bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 
-// Prepare Q3, GR III, linear iPhone 18 Pro, full 5D Mark IV (sg_raw_profile
-// only), supported Sony a7 IV or
+// Prepare Q3, GR III, linear iPhone 18 Pro, full 5D Mark IV and R6 Mark III CR3
+// (sg_raw_profile only), supported Sony a7 IV or
 // lossless Nikon ZR originals. The frame owns RGB16, black calibration
 // and, when another interpolation is needed, a copy of the compressed RAW.
 // ProRAW may also retain its embedded profile. The caller may release

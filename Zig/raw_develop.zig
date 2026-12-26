@@ -23,9 +23,10 @@ const Plane = struct {
     floor: f64 = 0,
 };
 
-const Model = union(enum) {
+const Model = union(measured.Body) {
     q3,
     eos5d4,
+    eosr6iii,
     gr3,
     iphone: @import("raw_iphone.zig").Calibration,
     a7iv: enum { compressed, lossless },
@@ -90,16 +91,8 @@ fn asShot(p: @import("dcp.zig").Profile, neutral: [3]f64) !Transform {
 }
 
 fn phoneTransform(input: *const @import("iphone_dng.zig").Input) !Transform {
-    // AnalogBalance already balanced the stored image. Infer the illuminant
-    // from its reciprocal, then avoid a second division in applyForward.
-    var white: [3]f64 = undefined;
-    for (&white, input.analog) |*v, gain| v.* = 1 / gain;
-    var result = try asShot(.{
-        .matrix1 = input.first,
-        .matrix2 = input.second,
-        .illuminant1 = 17,
-        .illuminant2 = 21,
-    }, white);
+    const p, const white = try @import("iphone_import.zig").embeddedWhite(input.first, input.second, input.analog);
+    var result = try asShot(p, white);
     result.neutral = @splat(1);
     return result;
 }
@@ -146,15 +139,26 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
             .height = h,
             .neutral = input.neutral,
             .baseline = 0,
-            .camera_profile = asShot(measured.eos5d4, input.neutral) catch null,
         };
         frame.colour.storage = canon.cameraFrame(allocator, input, false, false, null) catch return 5;
+    } else |_| if (@import("r6_cr3.zig").read(data)) |input| {
+        const camera = @import("r6_camera.zig");
+        frame.* = .{
+            .model = .eosr6iii,
+            .width = camera.width,
+            .height = camera.height,
+            .neutral = input.cal.neutral,
+            .baseline = 0,
+        };
+        frame.colour.storage = allocator.alloc(Camera, camera.width * camera.height) catch return 5;
+        const raw = @import("r6_crx.zig").decode(allocator, input.planes) catch return 5;
+        frame.colour.floor = @import("r6_render.zig").prepare(allocator, raw, frame.colour.storage, input.geometry, frame.neutral) catch return 5;
+        return 0;
     } else |_| if (@import("arw2_input.zig").parse(data)) |input| {
         if (!input.supportsProfile()) return 1;
         const sony = @import("sony_frame.zig");
         frame.* = .{
             .model = .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
-            .camera_profile = asShot(measured.a7iv, input.neutral) catch null,
             .width = sony.width,
             .height = sony.height,
             .neutral = input.neutral,
@@ -214,8 +218,10 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, out: ?*?*Prepared,
         sg_raw_release(frame);
         return status;
     }
+    if (measured.cameras.get(frame.model).matrices) |p|
+        frame.camera_profile = asShot(p, frame.neutral) catch null;
     // Lossless ZR uses sensor black. Linear DNG black needs its module profile.
-    if (frame.model != .iphone and frame.model != .zr) {
+    if (frame.model != .iphone and frame.model != .zr and frame.model != .eosr6iii) {
         frame.colour.floor = sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.width, frame.neutral) catch {
             sg_raw_release(frame);
             return 6;
@@ -311,18 +317,22 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
 
 const Selection = enum(c_int) { neutral, colour, monochrome };
 
-fn tone(choice: Selection, samples: *profile.Response) void {
+fn tone(choice: Selection, exposure_ev: f64, samples: *profile.Response) void {
     // A steeper power deepens shadows. Compress the upper range and
     // normalise at white. Only the profile changes these two parameters.
     const power: f64 = if (choice == .monochrome) 1.815 else 1.75;
     const knee: f64 = if (choice == .monochrome) 0.0646 else 0.074;
+    const gain = if (choice == .colour) @exp2(exposure_ev) else 1;
     for (samples, 0..) |*value, i| {
         const x = @as(f64, @floatFromInt(i)) / (samples.len - 1);
         if (choice == .neutral) {
             value.* = x;
             continue;
         }
-        const y = std.math.pow(f64, x, power);
+        // Apply the calibration gain at black and converge to unity at
+        // sensor white. A plain multiplier would clip the brightest stop.
+        const exposed = gain * x / (1 + (gain - 1) * x);
+        const y = std.math.pow(f64, exposed, power);
         value.* = (1 + knee) * y / (knee + y);
     }
 }
@@ -331,14 +341,18 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     if (w != frame.width or h != frame.height) return 2;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
     var response: profile.Response = undefined;
-    tone(choice, &response);
+    const calibration = measured.cameras.get(frame.model);
+    tone(choice, calibration.exposure_ev, &response);
+    // Only the DNG baseline comes from the file. Keep the comparison
+    // profiles' exposure assumptions out of our camera calibration.
+    const baseline = if (calibration.matrices == null) frame.baseline else 0;
     const job = sdr.Render{
         .camera = frame.pixels(frame.colour),
         .rgba = rgba[0 .. w * h],
         .width = w,
-        .sensor = .{ .matrix_only = if (choice == .colour and (frame.model == .q3 or frame.model == .eos5d4)) .compress else .direct },
+        .sensor = .{ .matrix_only = if (choice != .colour) .direct else if (calibration.compress) .compress else .colour },
         .transform = frame.camera_profile orelse return 4,
-        .ramp = if (frame.model == .a7iv) 1 else @exp2(frame.baseline),
+        .ramp = @exp2(baseline),
         .treatment = if (choice == .monochrome) .monochrome else .prophoto,
         .response = &response,
     };
@@ -359,7 +373,7 @@ const Settings = extern struct {
 fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const p = try @import("dcp.zig").parse(data);
     const supported = switch (frame.model) {
-        .eos5d4 => false,
+        .eos5d4, .eosr6iii => false,
         .q3 => sdr.q3ProfileV2(p),
         .a7iv => std.ascii.eqlIgnoreCase(p.model, "Sony ILCE-7M4") and sdr.supportsLook(p.name),
         .zr => std.ascii.eqlIgnoreCase(p.model, "Nikon ZR") and sdr.supportsLook(p.name),
@@ -395,7 +409,7 @@ fn render(frame: *const Prepared, job: sdr.Render) c_int {
     const status = sdr.finishProfile(job);
     if (job.sensor == .matrix_only or job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
-        .eos5d4 => unreachable,
+        .eos5d4, .eosr6iii => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, false),
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
         .a7iv => |layout| return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, false),
@@ -471,7 +485,7 @@ fn develop(frame: *const Prepared, output: []Pixel, p: Profile, selected: ?@impo
     const floor = if (phone) sdr.siteBlack(allocator, frame.model.iphone.sites, capture) catch return 6 else plane.floor;
     const job = sdr.Render{
         .sensor = switch (frame.model) {
-            .eos5d4 => unreachable,
+            .eos5d4, .eosr6iii => unreachable,
             .q3 => .{ .q3 = patch },
             // Keep the reset projection and its finishing fixed as gain moves.
             .gr3 => if (ricoh_mono) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
@@ -717,7 +731,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
     const profiles = [_]Treatment{ .standard, .colour, .monochrome, .embedded };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const name: []const u8 = switch (model) {
-            .eos5d4 => unreachable,
+            .eos5d4, .eosr6iii => unreachable,
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
@@ -1026,7 +1040,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
     const size = @sizeOf(@TypeOf(out));
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, phone }, 0..) |model, i| {
         const name: []const u8 = switch (model) {
-            .eos5d4 => unreachable,
+            .eos5d4, .eosr6iii => unreachable,
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
@@ -1065,11 +1079,11 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
 
 test "profile tone deepens shadows and lifts midtones without clipping" {
     var neutral: profile.Response = undefined;
-    tone(.neutral, &neutral);
+    tone(.neutral, 0, &neutral);
     for (neutral, 0..) |x, i| try std.testing.expectEqual(@as(f64, @floatFromInt(i)) / 4096, x);
-    for ([_]Selection{ .colour, .monochrome }) |choice| {
+    for ([_]Selection{ .colour, .colour, .monochrome }, [_]f64{ 0, measured.cameras.get(.a7iv).exposure_ev, 0 }) |choice, ev| {
         var curve: profile.Response = undefined;
-        tone(choice, &curve);
+        tone(choice, ev, &curve);
         try std.testing.expectEqual(0, curve[0]);
         try std.testing.expectEqual(1, curve[4096]);
         for (curve[0..4096], curve[1..]) |x, y| try std.testing.expect(x < y);
@@ -1080,7 +1094,8 @@ test "profile tone deepens shadows and lifts midtones without clipping" {
 
 test "measured profiles preserve As Shot grey without a file or an external profile" {
     const neutral = [3]f64{ 0.5, 1, 0.625 };
-    for ([_]@import("dcp.zig").Profile{ measured.eos5d4, measured.a7iv }) |p| {
+    for (measured.cameras.values) |entry| {
+        const p = entry.matrices orelse continue;
         const t = try asShot(p, neutral);
         const grey = try t.stages(.{ 0.125, 0.25, 0.15625 });
         for (grey.linear) |v| try std.testing.expectApproxEqAbs(0.25, v, 1e-10);
@@ -1093,7 +1108,7 @@ test "Monochrome applies file exposure before tone and mixes after tone" {
     const neutral = [3]f64{ 0.5, 1, 0.625 };
     const transform = try asShot(measured.eos5d4, neutral);
     const frame = Prepared{
-        .model = .eos5d4,
+        .model = .gr3,
         .colour = .{ .storage = &pixels },
         .width = 1,
         .height = 1,
@@ -1106,7 +1121,7 @@ test "Monochrome applies file exposure before tone and mixes after tone" {
     const src = @import("profile_headroom.zig").unpack(pixels[0]);
     const rgb = profile.applyGain((try transform.stages(src)).mapped, 0.5, null);
     var curve: profile.Response = undefined;
-    tone(.monochrome, &curve);
+    tone(.monochrome, 0, &curve);
     const toned = @import("dcp_curve.zig").applyTone(rgb, @as(*const profile.Response, &curve), profile.lookup);
     const grey = sdr.proPhoto(0.46 * toned[0] + 0.44 * toned[1] + 0.10 * toned[2]);
     try std.testing.expectEqual(Pixel{ grey, grey, grey, 65535 }, pixel[0]);

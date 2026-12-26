@@ -59,6 +59,13 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, neutral: RGB) ![]Pixel 
     return rgb;
 }
 
+// Takes ownership of the decoded mosaic, including on failure.
+pub fn prepare(allocator: std.mem.Allocator, raw: []u16, output: []Pixel, g: geometry.Geometry, neutral: RGB) !f64 {
+    const rgb = try reconstruct(allocator, raw, neutral);
+    defer allocator.free(rgb);
+    return camera.prepare(allocator, rgb, output, g.planes, g.radius, neutral);
+}
+
 const Transform = @import("profile_probe.zig").Transform;
 fn cameraTransform(p: @import("dcp.zig").Profile, neutral: RGB, diagonal: RGB, signature: []const u8) !Transform {
     if (!std.mem.eql(u8, p.calibration_signature, signature) or p.curve != null or p.disable_black)
@@ -160,11 +167,7 @@ export fn sg_r6_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: u
     else
         mosaic.decode(allocator, data) catch return 5;
     const output: [*]Pixel = @ptrCast(rgba);
-    const floor = blk: {
-        const rgb = reconstruct(allocator, raw, cal.neutral) catch return 5;
-        defer allocator.free(rgb);
-        break :blk camera.prepare(allocator, rgb, output[0..count], g.planes, g.radius, cal.neutral) catch return 5;
-    };
+    const floor = prepare(allocator, raw, output[0..count], g, cal.neutral) catch return 5;
     var info: [8]f64 = undefined;
     const mode: Output = if (!mono) .color else if (replay_source) .replay else .monochrome;
     const result = renderProfile(output[0..count], &g.planes, g.radius, floor, &cal.neutral, &cal.diagonal, cal.signature, cal.baseline, dcp[0..dcp_len], "Adobe Standard", table, table_len, points, points_len, perturbed, mode, g.wide, &info);
