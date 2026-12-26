@@ -102,7 +102,6 @@ struct Workspace: View {
     @Bindable var lib: Library
     let projects: Projects
     @Binding var canvasShade: Int
-    @ViewState private var overNavigator = false
     @Environment(\.undoManager) private var undo
     @FocusState private var browsing: Bool
     private var state: sg_workspace { lib.workspace }
@@ -234,7 +233,6 @@ struct Workspace: View {
                     .frame(maxWidth: .infinity).frame(height: layout.navigator - 16)
                     .padding(.horizontal, 10).padding(.bottom, 12)
                     // The same photo again, so it steps back until the pointer is on it.
-                    .opacity(overNavigator ? 1 : 0.6).onHover { overNavigator = $0 }
                     .onTapGesture { lib.send(.space) }
             }
             Sidebar(lib: lib).overlay(alignment: .bottom) { ScrollFade() }

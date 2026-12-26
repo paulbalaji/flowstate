@@ -53,7 +53,8 @@ struct FilmstripCell: View {
     let selected: Bool
     let side: CGFloat
     let originalRevision: Int
-    /// In Develop the other photos step back until the pointer is on them.
+    /// In Develop the other photos step back a little until the pointer is on them, but never so far
+    /// that one looks like a darker edit.
     var receding = false
     @ViewState private var hovering = false
 
@@ -76,7 +77,7 @@ struct FilmstripCell: View {
         VStack(spacing: 0) {
             FrameView(engine: engine, photo: photo, edge: 640, originalRevision: originalRevision)
                 .labelStyle(.iconOnly)
-                .opacity(current || hovering ? 1 : photo.flag == .reject ? 0.4 : receding && !selected ? 0.6 : 1)
+                .opacity(current || hovering ? 1 : photo.flag == .reject ? 0.4 : receding && !selected ? 0.85 : 1)
                 .overlay(alignment: .bottomLeading) {
                     if photo.virtualCopy != nil {
                         // A turned corner, as Lightroom users know it.
@@ -96,6 +97,7 @@ struct FilmstripCell: View {
             // Flag, rating and edits say more than the number, so in a tiny frame that goes first.
             ViewThatFits(in: .horizontal) {
                 caption(text, number: true, rating: rating, cropped: cropped, adjusted: adjusted)
+                caption(text, number: true, rating: rating, cropped: cropped, adjusted: adjusted, gap: 2)
                 caption(text, number: false, rating: rating, cropped: cropped, adjusted: adjusted)
                 caption(text, number: false, rating: rating, cropped: false, adjusted: false)
             }
@@ -111,12 +113,12 @@ struct FilmstripCell: View {
         .help(issue.map { details + "\n" + $0.badgeHelp } ?? details)
     }
 
-    private func caption(_ size: CGFloat, number shown: Bool, rating: Int, cropped: Bool, adjusted: Bool) -> some View {
-        HStack(spacing: 4) {
+    private func caption(_ size: CGFloat, number shown: Bool, rating: Int, cropped: Bool, adjusted: Bool, gap: CGFloat = 4) -> some View {
+        HStack(spacing: gap) {
             // The number only finds the frame. The rating is a judgement, so it reads first.
             if shown { Text(verbatim: String(number)).monospacedDigit().foregroundStyle(current || selected ? Color.ink : .quietInk) }
             if photo.flag != .none { FlagMark(flag: photo.flag, size: size - 1) }
-            Spacer(minLength: 3)
+            Spacer(minLength: gap - 1)
             if cropped { Glyph(.crop, size: size) }
             if adjusted { Glyph(.adjust, size: size) }
             if rating > 0 {
