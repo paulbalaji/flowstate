@@ -57,7 +57,11 @@ pub const Calibration = struct {
             error.InvalidTemperature, error.InvalidNeutral => return 8,
             else => return 4,
         };
-        const tone = apple.Tone{ .profile = profile, .m = m, .exposure = @exp2(baseline + edits.exposure_ev) };
+        var tone = apple.Tone{ .profile = profile, .m = m, .exposure = @exp2(baseline + edits.exposure_ev) };
+        if (edits.develop) |s| {
+            tone.m = s.calibration.fold(m, .prophoto) catch return 4;
+            tone.shadow_tint = s.calibration.shadow_tint;
+        }
         if (width == frame.width and output.len == frame.width * frame.height) {
             for (camera, output) |rgb, *dst| dst[0..3].* = rgb;
             tone.finish(output.ptr) catch return 7;

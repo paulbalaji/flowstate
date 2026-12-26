@@ -7,7 +7,6 @@ const dcp = @import("dcp.zig");
 const probe = @import("profile_probe.zig");
 const maps = @import("dcp_map.zig");
 const curves = @import("dcp_curve.zig");
-const matrix = @import("dcp_matrix.zig");
 const RGB = probe.RGB;
 
 // Like LightCraft's profile tables (5b3b1fd, crates/raw/src/profile.rs),
@@ -263,7 +262,7 @@ fn exposed(transform: probe.Transform, camera: RGB, ramp: f64, look: ?dcp.Table,
 
 pub fn beforeLook(transform: probe.Transform, camera: RGB, ramp: f64, patch: ?PatchShoulder, early_shoulder: bool) !RGB {
     if (!(ramp > 0) or !std.math.isFinite(ramp)) return error.InvalidGain;
-    var rgb = try matrix.applyForward(transform.forward, transform.neutral, camera);
+    var rgb = try transform.linearRgb(camera);
     if (early_shoulder) {
         // The patch curve measures exposed peaks. Undo only the exposure
         // after compression so HueSatMap still sees pre-exposure values.

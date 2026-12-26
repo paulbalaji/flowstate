@@ -338,7 +338,8 @@ def ramp_faults(rgb, edits):
         return []
     faults = []
     row = np.clip(rgb[len(rgb)//2], 0, 1)
-    tinted = any((k.startswith("curves.") and k != "curves.0" and v != .5) or
+    tinted = any((k == "calibration.shadow_tint" and v != 0) or
+                 (k.startswith("curves.") and k != "curves.0" and v != .5) or
                  (k.startswith("grading.") and k.endswith(".saturation") and v != 0)
                  for k, v in edits.items())
     if not tinted and np.ptp(row, axis=1).max() > .001:

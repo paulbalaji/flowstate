@@ -340,6 +340,10 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     if ((!embedded and dcp == null) or rgba == null or options == null) return 1;
     if (w != frame.width or h != frame.height or w == 0 or h == 0) return 2;
     const edits = options.?.*;
+    var remaining = if (edits.develop) |s| s.* else stages.Settings{};
+    remaining.calibration.validate() catch return 8;
+    // The camera transform consumes Calibration before the profile.
+    remaining.calibration = .{};
     var width = w;
     var height = h;
     if (edits.develop) |settings| {
@@ -375,7 +379,7 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
         frame.model.iphone.import(frame.pixels(frame.colour), output, w, frame.baseline, edits);
     if (status != 0) return status;
     if (frame.reverse) std.mem.reverse(Pixel, output);
-    if (edits.develop) |settings| if (!std.meta.eql(settings.*, stages.Settings{})) {
+    if (!std.meta.eql(remaining, stages.Settings{})) {
         const rgb = allocator.alloc(f32, w * h * 3) catch return 5;
         defer allocator.free(rgb);
         var picture = stages.Picture{
@@ -387,8 +391,8 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
             .pivot_ev = frame.pivot_ev,
             .profile_curve = if (selected) |l| l.curve else null,
         };
-        applyStages(&picture, output, settings.*) catch return 7;
-    };
+        applyStages(&picture, output, remaining) catch return 7;
+    }
     if (temp) |buf| {
         const bytes: [*]u8 = @ptrCast(rgba.?);
         for (0..height) |row| @memcpy(bytes[row * row_bytes ..][0..packed_bytes], std.mem.sliceAsBytes(buf[row * width ..][0..width]));
@@ -461,6 +465,10 @@ fn develop(frame: *const Prepared, output: []Pixel, p: Profile, selected: ?@impo
         };
         // The camera neutral divides the samples. Interpolate its reciprocal.
         for (&transform.neutral, target) |*v, to| v.* = if (mix == 1) to else 1 / ((1 - mix) / v.* + mix / to);
+    }
+    if (edits.develop) |s| {
+        transform.forward = s.calibration.fold(transform.forward, .xyz) catch return 4;
+        transform.shadow_tint = s.calibration.shadow_tint;
     }
     if (treatment) |*l| {
         if (!edits.monochrome) switch (frame.model) {
