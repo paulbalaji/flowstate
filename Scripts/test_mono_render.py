@@ -1,4 +1,5 @@
 """Check the offline Monochrome renderer without a Lightroom export of the subject."""
+from io import StringIO
 import os
 from pathlib import Path
 import subprocess
@@ -77,6 +78,19 @@ class MonoRenderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "TIFF"):
             self.render()
 
+    def test_rejects_unmeasured_sony_inputs_before_calibration(self):
+        for compression, iso in (
+            (7, 12800), (7, 250), (32767, 100), (1, 100), (None, 100),
+            (7, None), (7, (100, 200)), (7, 100.0),
+        ):
+            with self.subTest(compression=compression, iso=iso):
+                self.source("ILCE-7M4", compression, iso)
+                with self.assertRaisesRegex(ValueError, "ARW"):
+                    self.render()
+        self.source("ILCE-7M4", 7, 100, dng=True)
+        with self.assertRaisesRegex(ValueError, "ARW"):
+            self.render()
+
     def test_5d4_requires_upright_cr2_before_calibration(self):
         model = "Canon EOS 5D Mark IV"
         self.source(model, iso=100, orientation=8)
@@ -92,28 +106,48 @@ class MonoRenderTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "CR2"):
                     self.render()
 
+    def test_zr_and_5d4_require_originals_at_iso_100(self):
+        for model, kind in (("NIKON ZR", "NEF"), ("Canon EOS 5D Mark IV", "CR2")):
+            for iso, converted in (
+                (None, False), (200, False), (6400, False), (100.0, False), ((100, 200), False), (100, True),
+            ):
+                with self.subTest(model=model, iso=iso, converted=converted):
+                    self.source(model, iso=iso, dng=converted)
+                    with self.assertRaisesRegex(ValueError, kind):
+                        self.render()
+
+    def test_zr_and_5d4_reject_long_iso_even_at_100(self):
+        for model, kind in (("NIKON ZR", "NEF"), ("Canon EOS 5D Mark IV", "CR2")):
+            with self.subTest(model=model):
+                # Pillow writes an unsigned LONG for this value. Keep its type and
+                # change only the little-endian scalar in the synthetic EXIF IFD.
+                self.source(model, iso=65536)
+                data = self.raw.read_bytes()
+                entry = bytes.fromhex("2788 0400 01000000 00000100")
+                self.assertEqual(data.count(entry), 1)
+                self.raw.write_bytes(data.replace(entry, entry[:-4] + (100).to_bytes(4, "little")))
+                with self.assertRaisesRegex(ValueError, kind):
+                    self.render()
+
+    def test_r6_requires_renderpairs_and_a_cr3_or_converted_dng(self):
+        self.source("Canon EOS R6 Mark III")
+        with self.assertRaisesRegex(ValueError, "DNG"):
+            self.render()
+        self.source("Canon EOS R6 Mark III", dng=True)
+        argv = [str(self.raw), str(self.dcp), str(self.profile), str(self.out),
+                "--hue-chart", str(self.options["hue_chart"]), "--measured-tone", str(self.options["measured_tone"])]
+        with patch("sys.stderr", new_callable=StringIO) as errors, self.assertRaises(SystemExit) as exit_code:
+            mono_render.main(argv)
+        self.assertEqual(exit_code.exception.code, 2)
+        self.assertIn("--renderer", errors.getvalue())
+        self.raw = self.raw.rename(self.raw.with_suffix(".CR3"))
+        with self.assertRaisesRegex(ValueError, "CR3"):
+            self.render()
+
     def test_rejects_color_profile(self):
         self.source("iPhone 18 Pro")
         self.profile.write_text(COLOR)
         with self.assertRaisesRegex(ValueError, "Monochrome"):
-            self.render()
-
-    def test_only_measured_originals_are_accepted(self):
-        sony, canon = "ILCE-7M4", "Canon EOS 5D Mark IV"
-        for model, compression, iso, converted, reason in (
-            (sony, 7, 12800, False, "ARW"), (sony, 7, 250, False, "ARW"), (sony, 32767, 100, False, "ARW"),
-            (sony, None, 100, False, "ARW"), (sony, 7, None, False, "ARW"), (sony, 7, 100, True, "ARW"),
-            ("NIKON ZR", None, None, False, "NEF"), ("NIKON ZR", None, 200, False, "NEF"),
-            ("NIKON ZR", None, 100, True, "NEF"),
-            (canon, None, None, False, "CR2"), (canon, None, 200, False, "CR2"), (canon, None, 100, True, "CR2"),
-            ("Canon EOS R6 Mark III", None, None, False, "DNG"),
-        ):
-            with self.subTest(model=model, compression=compression, iso=iso, converted=converted):
-                self.source(model, compression, iso, dng=converted)
-                with self.assertRaisesRegex(ValueError, reason):
-                    self.render()
-        self.raw = self.raw.rename(self.raw.with_suffix(".CR3"))
-        with self.assertRaisesRegex(ValueError, "CR3"):
             self.render()
 
     def test_cr2_probe_requires_5d_plus_one(self):

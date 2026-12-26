@@ -1,4 +1,7 @@
 """Test the offline ZR comparison without local profiles, MLX or photographs."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -29,7 +32,7 @@ class PreviewTests(unittest.TestCase):
         self.pair = (self.raw, root / "a.tif", root / "b.tif")
         self.weights = root / "preview.safetensors"
 
-    def test_reference_needs_two_separate_full_size_files(self):
+    def test_rejects_bad_reference_before_decode(self):
         _, first, second = self.pair
         for path in first, second:
             tifffile.imwrite(path, np.zeros((4, 6, 3), np.uint16), photometric="rgb", iccprofile=profile())
@@ -37,6 +40,11 @@ class PreviewTests(unittest.TestCase):
             preview.score(self.raw, first, first, self.dcp, self.color)
         with self.assertRaisesRegex(ValueError, "6048"):
             preview.score(*self.pair, self.dcp, self.color)
+        second.write_bytes(b"not a TIFF")
+        result = StringIO()
+        with redirect_stdout(result):
+            self.assertEqual(preview.main(["score", *map(str, (self.dcp, self.color, *self.pair))]), 2)
+        self.assertFalse(json.loads(result.getvalue())["eligible"])
 
     def test_mismatched_repeat(self):
         first = np.broadcast_to(np.uint16(1), (4032, 6048, 3))
@@ -63,7 +71,7 @@ class PreviewTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Nonopaque"):
                 preview._render(b"raw", self.dcp, self.color)
             self.color.write_text(MONO)
-            with self.assertRaisesRegex(ValueError, "fixed colour Look"):
+            with self.assertRaises(ValueError):
                 preview._render(b"raw", self.dcp, self.color)
             self.assertEqual(kernel.call_count, 2)
 

@@ -353,7 +353,7 @@ package final class Catalogue {
         return try commitRelinks(moves, relocation: relocation)
     }
 
-    private func commitRelinks(_ moves: [VerifiedMove], relocation: FolderRelocation? = nil) throws -> RelinkResult {
+    package func commitRelinks(_ moves: [VerifiedMove], relocation: FolderRelocation? = nil) throws -> RelinkResult {
         try check(sg_catalogue_begin_relink(db))
         defer { sg_catalogue_rollback(db) }
         let sources = Set(moves.map { $0.photo.url })

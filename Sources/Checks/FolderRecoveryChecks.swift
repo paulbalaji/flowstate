@@ -77,19 +77,12 @@ extension Checks {
             _ = try await db.relinkInWorkspace(safe)
         }
         try files.removeItem(at: second.url)
-        // The main queue runs in order: the swap waits there until the files are verified, ahead of the commit.
-        // On a stalled Mac it may land during verification, where the digest refuses it.
-        let swapped = Task { @MainActor in _ = try await db.relinkInWorkspace(safe) }
-        let swap = Task { @MainActor in
-            usleep(500_000)
-            try Data([9]).write(to: moved, options: .atomic)
-        }
-        try await swap.value
+        let moves = try VerifiedMove.verify(safe.map { ($0.photo, $0.candidates[0]) }, requireDirect: true)
+        try Data([9]).write(to: moved, options: .atomic)
         do {
-            try await swapped.value
-            throw Failure("A swapped file was linked")
-        } catch let error as Failure where error.localizedDescription.contains("changed during verification") ||
-                    error.localizedDescription.contains("does not match the original") {}
+            _ = try db.commitRelinks(moves)
+            throw Failure("A file swapped after verification was linked")
+        } catch let error as Failure where error.localizedDescription.contains("changed during verification") {}
         try Data([2]).write(to: moved)
         let cancelled = Task { @MainActor in
             withUnsafeCurrentTask { $0?.cancel() }

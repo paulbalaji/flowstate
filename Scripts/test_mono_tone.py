@@ -30,6 +30,13 @@ class MonoToneTests(unittest.TestCase):
         self.assertAlmostEqual(mono_tone.local_affine_ssim(np.zeros_like(app), target), expected)
         self.assertAlmostEqual(mono_tone.local_affine_ssim(app, app), 1)
 
+    def test_gain_and_offset_can_differ_across_windows(self):
+        app = np.tile([0, 65535], (8, 8)).astype(np.uint16)
+        target = app // 2
+        target[:, 8:] += 20000
+        rgb = [np.repeat(arr[..., None], 3, axis=2) for arr in (app, target)]
+        self.assertAlmostEqual(mono_tone.local_affine_ssim(*rgb), 1)
+
     def test_local_affine_ceiling_matches_gain_sweep(self):
         rng = np.random.default_rng(487)
         app = rng.integers(18000, 42000, (8, 8, 3), dtype=np.uint16)

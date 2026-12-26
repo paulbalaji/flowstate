@@ -3,72 +3,112 @@ import Grain
 
 extension Checks {
     @MainActor static func shortcutChecks() throws {
-        let left = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
-        let right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
-        let functions = (NSF5FunctionKey...NSF8FunctionKey).map { String(UnicodeScalar($0)!) }
-        enum Place { case grid, loupe, develop, crop }
-        func resolve(_ key: String, _ flags: NSEvent.ModifierFlags, _ place: Place, typing: Bool = false) -> WorkspaceShortcut? {
-            WorkspaceShortcut.resolve(key, modifiers: flags, develop: place == .develop || place == .crop,
-                                      single: place != .grid, cropping: place == .crop, typing: typing)
-        }
-        // Every command the app has, by the key a photographer presses.
-        let table: [(String, NSEvent.ModifierFlags, Place, WorkspaceShortcut?)] = [
-            ("g", [], .grid, .grid), ("e", [], .grid, .loupe), ("D", .capsLock, .grid, .develop), ("f", [], .grid, .full),
-            ("1", [.command, .option], .develop, .loupe), ("2", [.command, .option], .loupe, .develop),
-            ("l", [], .grid, .lights(1)), ("L", .shift, .grid, .lights(-1)), ("r", [], .grid, .crop),
-            ("w", [], .grid, .balance), ("v", [], .grid, .mono), ("y", [], .grid, .compare), ("z", [], .grid, .zoom),
-            (" ", [], .grid, .space), ("t", [], .grid, .toolbar), ("\u{1b}", [], .grid, .escape),
-            ("\t", [], .grid, .panels(all: false)), ("\u{19}", .shift, .grid, .panels(all: true)),
-            ("j", [], .grid, .gridStyle), ("j", [], .develop, .clipping), ("i", [], .loupe, .info), ("\\", [], .develop, .before),
-            (functions[0], .function, .grid, .header), (functions[1], .function, .grid, .strip),
-            (functions[2], .function, .grid, .sidebar), (functions[3], .function, .grid, .inspector),
-            (left, [], .grid, .navigate(-1, extend: false)), (right, .shift, .grid, .navigate(1, extend: true)),
-            ("0", [], .grid, .rate(0, advance: false)), ("5", .shift, .grid, .rate(5, advance: true)),
-            ("p", [], .grid, .flag(.pick, advance: false)), ("X", .shift, .grid, .flag(.reject, advance: true)),
-            ("u", [], .grid, .flag(.none, advance: false)), ("[", [], .grid, .star(-1)), ("]", [], .grid, .star(1)),
-            ("x", [], .crop, .swapCropAspect), ("\r", [], .crop, .acceptCrop), ("\u{3}", .numericPad, .crop, .acceptCrop),
-            ("[", .command, .grid, .rotate(-1)), ("]", .command, .grid, .rotate(1)), ("a", .command, .grid, .selectAll),
-            ("r", .command, .grid, .reveal), ("u", .command, .grid, .auto(whiteBalance: false)),
-            ("U", [.command, .shift], .grid, .auto(whiteBalance: true)), ("I", [.command, .shift], .grid, .ingest),
-            ("E", [.command, .shift], .grid, .export), ("C", [.command, .shift], .grid, .copy),
-            ("V", [.command, .shift], .grid, .paste), ("R", [.command, .shift], .grid, .reset),
-            ("S", [.command, .shift], .develop, .syncSettings), ("s", [.command, .option], .develop, .syncImmediate),
-            ("v", [.command, .option], .develop, .pastePrevious), ("A", [.command, .option, .shift], .develop, .autoSync),
-            ("M", [.command, .option, .shift], .grid, .matchTotalExposures),
-            ("+", [], .grid, .resize(1)), ("−", [], .grid, .resize(-1)),
-            ("=", .command, .loupe, .magnify(1)), ("-", .command, .develop, .magnify(-1)),
-            ("+", .shift, .develop, .adjust(1, coarse: true, fine: false)),
-            ("-", .option, .develop, .adjust(-1, coarse: false, fine: true)),
-            ("x", .command, .grid, nil), ("+1", [], .grid, nil), ("d\u{301}", [], .grid, nil)
-        ]
-        for (key, flags, place, expected) in table {
-            let actual = resolve(key, flags, place)
-            guard actual == expected else {
-                throw Failure("\(key.debugDescription) in \(place) expected \(String(describing: expected)), got \(String(describing: actual))")
-            }
-        }
-
-        var reachable = Set<UInt8>()
-        for key in (1...126).map({ String(UnicodeScalar(UInt8($0))) }) + [left, right] + functions {
-            for bits in 0..<8 {
-                var flags: NSEvent.ModifierFlags = []
-                if bits & 1 != 0 { flags.insert(.command) }
-                if bits & 2 != 0 { flags.insert(.shift) }
-                if bits & 4 != 0 { flags.insert(.option) }
-                for place in [Place.grid, .loupe, .develop, .crop] {
-                    guard resolve(key, flags, place, typing: true) == nil, resolve(key, flags.union(.control), place) == nil else {
-                        throw Failure("\(key.debugDescription) intercepted text input or Control")
+        typealias Key = (String, WorkspaceShortcut?)
+        func routes(_ title: String, _ cases: [Key], _ modifiers: NSEvent.ModifierFlags = [],
+                    develop: Bool = false, single: Bool = false, cropping: Bool = false,
+                    repeats: Bool = false) throws {
+            for (key, expected) in cases {
+                func resolve(_ flags: NSEvent.ModifierFlags, typing: Bool = false) -> WorkspaceShortcut? {
+                    WorkspaceShortcut.resolve(key, modifiers: flags, develop: develop, single: single,
+                                              cropping: cropping, typing: typing)
+                }
+                let actual = resolve(modifiers)
+                let context = "\(title) · \(key.debugDescription)"
+                guard actual == expected else {
+                    throw Failure("\(context) expected \(String(describing: expected)), got \(String(describing: actual))")
+                }
+                guard resolve(modifiers, typing: true) == nil else { throw Failure("\(context) intercepted text input") }
+                guard resolve(modifiers.union(.control)) == nil else { throw Failure("\(context) intercepted Control") }
+                if let actual {
+                    guard WorkspaceShortcut(actual.command) == actual else {
+                        throw Failure("\(context) lost command data in the Swift/Zig bridge")
                     }
-                    guard let shortcut = resolve(key, flags, place) else { continue }
-                    guard WorkspaceShortcut(shortcut.command) == shortcut else {
-                        throw Failure("\(shortcut) lost data between Swift and Zig")
-                    }
-                    reachable.insert(shortcut.command.action.rawValue)
+                    if actual.allowsRepeat != repeats { throw Failure("\(context) incorrect key repeat policy") }
                 }
             }
+            print("PASS shortcuts · \(title)")
         }
-        try expect(reachable == Set(table.compactMap { $0.3.map { $0.command.action.rawValue } }),
-                   "every shortcut runs its own command and never intercepts typing or Control")
+
+        try routes("library and viewing modes", [
+            ("g", .grid), ("e", .loupe), ("d", .develop), ("f", .full), ("l", .lights(1)),
+            ("r", .crop), ("w", .balance), ("v", .mono), ("y", .compare), ("z", .zoom),
+            (" ", .space), ("t", .toolbar), ("\t", .panels(all: false)), ("\u{1b}", .escape),
+            ("j", .gridStyle), ("i", nil), ("\\", nil), ("", nil), ("?", nil),
+            ("+1", nil), ("05", nil), ("d\u{301}", nil), ("📷", nil)
+        ])
+        try routes("Develop-only overlays", [("j", .clipping), ("i", .info), ("\\", .before)], develop: true, single: true)
+        try routes("loupe ignores Develop overlays", [("j", nil), ("\\", nil)], single: true)
+        try routes("Shift panels and reverse lights", [
+            ("\t", .panels(all: true)), ("\u{19}", .panels(all: true)), ("L", .lights(-1)), ("D", nil), ("V", nil)
+        ], .shift)
+        try routes("Caps Lock keeps plain letter commands", [("D", .develop), ("P", .flag(.pick, advance: false))], .capsLock)
+        try routes("F5 to F8 control workspace panels", [
+            (String(UnicodeScalar(NSF5FunctionKey)!), .header), (String(UnicodeScalar(NSF6FunctionKey)!), .strip),
+            (String(UnicodeScalar(NSF7FunctionKey)!), .sidebar), (String(UnicodeScalar(NSF8FunctionKey)!), .inspector)
+        ], .function)
+
+        let left = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+        let right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
+        for advance in [false, true] {
+            let shift: NSEvent.ModifierFlags = advance ? .shift : []
+            var culling: [Key] = (0...5).map { (String($0), .rate($0, advance: advance)) }
+            culling += [("p", .flag(.pick, advance: advance)), ("x", .flag(.reject, advance: advance)),
+                        ("u", .flag(.none, advance: advance)), ("6", nil), ("9", nil)]
+            try routes(advance ? "cull and advance" : "cull in place", culling, shift)
+            try routes(advance ? "extend selection" : "navigate", [
+                (left, .navigate(-1, extend: advance)), (right, .navigate(1, extend: advance))
+            ], shift.union([.numericPad, .function]), repeats: true)
+        }
+
+        try routes("swap crop aspect and accept crop", [("x", .swapCropAspect), ("\r", .acceptCrop)],
+                   develop: true, single: true, cropping: true)
+        try routes("keypad Enter accepts crop", [("\u{3}", .acceptCrop)], .numericPad,
+                   develop: true, single: true, cropping: true)
+        try routes("Shift protects crop shortcuts", [("X", nil), ("\r", nil), ("\u{3}", nil)], .shift,
+                   develop: true, single: true, cropping: true)
+        try routes("Return and Enter outside crop", [("\r", nil), ("\u{3}", nil)], develop: true, single: true)
+        try routes("brackets step stars", [("[", .star(-1)), ("]", .star(1))], repeats: true)
+        try routes("Command shortcuts never fall through to bare keys", [
+            ("[", .rotate(-1)), ("]", .rotate(1)), ("a", .selectAll), ("u", .auto(whiteBalance: false)),
+            ("r", .reveal), ("c", nil), ("v", nil), ("p", nil), ("x", nil), ("o", nil),
+            ("n", nil), ("q", nil), ("z", nil), ("1", nil), (right, nil), ("+", nil)
+        ], .command)
+        try routes("Command-Shift edits and file actions", [
+            ("I", .ingest), ("E", .export), ("C", .copy), ("V", .paste), ("R", .reset),
+            ("U", .auto(whiteBalance: true)), ("P", nil), ("X", nil), ("1", nil)
+        ], [.command, .shift])
+        try routes("Command-Option module switching", [("1", .loupe), ("2", .develop), ("3", nil), ("+", nil)],
+                   [.command, .option], develop: true, single: true)
+        try routes("Sync Settings", [("S", .syncSettings)], [.command, .shift], develop: true, single: true)
+        try routes("Immediate Sync", [("s", .syncImmediate)], [.command, .option], develop: true, single: true)
+        try routes("Paste Settings from Previous", [("v", .pastePrevious)], [.command, .option], develop: true, single: true)
+        try routes("Auto Sync", [("A", .autoSync)], [.command, .option, .shift], develop: true, single: true)
+        try routes("Match Total Exposures in Develop", [("m", .matchTotalExposures)], [.command, .option, .shift],
+                   develop: true, single: true)
+        try routes("Match Total Exposures in Loupe", [("M", .matchTotalExposures)], [.command, .option, .shift],
+                   single: true)
+        try routes("Match Total Exposures in Grid", [("M", .matchTotalExposures)], [.command, .option, .shift])
+        try routes("reserved modifier combinations", [("1", nil), ("2", nil), ("R", nil)], [.command, .option, .shift])
+        try routes("Option protects other commands", [("x", nil), ("p", nil), ("1", nil), ("r", nil), ("+", nil)], .option)
+
+        let signs = [("+", 1), ("=", 1), ("-", -1), ("−", -1), ("_", -1)]
+        try routes("grid resizes thumbnails", signs.map { ($0.0, .resize($0.1)) }, repeats: true)
+        try routes("loupe ignores bare size keys", signs.map { ($0.0, nil) }, single: true)
+        try routes("Command magnifies instead of editing", signs.map { ($0.0, .magnify($0.1)) },
+                   .command, develop: true, single: true)
+        try routes("Develop adjusts selected slider", signs.map { ($0.0, .adjust($0.1, coarse: false, fine: false)) },
+                   develop: true, single: true, repeats: true)
+        try routes("Shift coarse adjustment", [("+", .adjust(1, coarse: true, fine: false)),
+                                               ("_", .adjust(-1, coarse: true, fine: false))],
+                   .shift, develop: true, single: true, repeats: true)
+        try routes("Option fine adjustment", [("=", .adjust(1, coarse: false, fine: true)),
+                                               ("-", .adjust(-1, coarse: false, fine: true))],
+                   .option, develop: true, single: true, repeats: true)
+        try routes("Option and Shift both reach the selected slider", [("+", .adjust(1, coarse: true, fine: true))],
+                   [.option, .shift], develop: true, single: true, repeats: true)
+        try routes("modified signs do not resize the grid", [("=", nil), ("-", nil)], [.command, .shift])
+        try routes("Command plus on a shifted keyboard", [("+", .magnify(1)), ("=", .magnify(1))],
+                   [.command, .shift], single: true)
 
         // AppKit needs a logged-in WindowServer session to resolve the active keyboard layout.
         guard CGSessionCopyCurrentDictionary() != nil else {

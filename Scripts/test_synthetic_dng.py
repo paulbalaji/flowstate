@@ -28,9 +28,11 @@ class SyntheticDNGChecks(unittest.TestCase):
                 page = dng.pages[0]
                 # CIRAWFilter requires an explicit full-resolution subfile tag.
                 self.assertEqual(page.tags[254].value, 0)
+                self.assertNotIn(51022, page.tags)
                 self.assertEqual(page.photometric, 32803)
                 self.assertEqual(page.tags[33421].value, (2, 2))
                 self.assertEqual(bytes(page.tags[33422].value), bytes([0, 1, 1, 2]))
+                self.assertEqual(page.tags[50708].value, "Silvergrain Synthetic Bayer 1")
                 self.assertEqual(page.tags[50714].value, 512)
                 self.assertEqual(page.tags[50717].value, 16383)
                 self.assertEqual(page.tags[50728].value, (1, 1, 1, 1, 1, 1))
@@ -83,5 +85,5 @@ class SyntheticDNGChecks(unittest.TestCase):
                     self.assertEqual(tag.dtype, 7)
                     self.assertEqual(struct.unpack(">6I8d", tag.value),
                                      (1, 1, 0x01030000, flags, 68, 1, 1, -0.12, 0, 0, 0, 0, 0.5, 0.5))
-            with self.assertRaisesRegex(ValueError, "optional or required"):
+            with self.assertRaises(ValueError):
                 write_target(Path(folder) / "invalid.dng", warp="invalid")

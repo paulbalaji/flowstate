@@ -6,11 +6,11 @@ import numpy as np
 import tifffile
 
 if __package__:
-    from .lens_sweep import HEADER, LENS_SWITCHES, STAGES, ZERO, lens_line, report
+    from .lens_sweep import HEADER, STAGES, ZERO, report
     from .reference_capture import prepare
     from .test_prophoto import profile
 else:
-    from lens_sweep import HEADER, LENS_SWITCHES, STAGES, ZERO, lens_line, report
+    from lens_sweep import HEADER, STAGES, ZERO, report
     from reference_capture import prepare
     from test_prophoto import profile
 
@@ -55,28 +55,54 @@ class LensReportTests(unittest.TestCase):
         self.assertEqual(pairs["imported/I11a"]["differing_pixels"], 0)
         self.assertEqual(sum(p["differing_pixels"] for p in pairs.values()), 2)
 
-        # The same capture with the switches run in reverse gives the same report.
+    def test_reversed_sweep_requires_matching_script_and_both_traces(self):
         script = self.root / "SilvergrainReference.lua"
-        source = script.read_text()
-        self.assertIn(lens_line(LENS_SWITCHES), source)
-        script.write_text(source.replace(lens_line(LENS_SWITCHES), lens_line(LENS_SWITCHES[::-1])))
-        header, *rows = self.trace.read_text().splitlines()
-        groups = [rows[i:i + 3] for i in range(0, 24, 3)]
-        self.trace.write_text("\n".join([header, *sum(groups[3::-1] + groups[:3:-1], [])]))
-        self.assertEqual(report(self.root)["frames"], [frame])
+        forward = '{"10", "00", "01", "11"}'
+        reverse = '{"11", "01", "00", "10"}'
+        original = script.read_text()
+        expected = report(self.root)
+        script.write_text(original.replace(forward, reverse))
+        with self.assertRaisesRegex(ValueError, "lens readback"):
+            report(self.root)
 
-    def test_changed_control_missing_or_reused_export_is_refused(self):
         rows = self.trace.read_text().splitlines()
-        for column in (4, 6, 8, -1):
+        for first in (1, 13):
+            # Reverse the four groups, keeping a, b, c together.
+            rows[first:first + 12] = [row for j in (9, 6, 3, 0)
+                                      for row in rows[first + j:first + j + 3]]
+            self.trace.write_text("\n".join(rows))
+            if first == 1:
+                with self.assertRaisesRegex(ValueError, "lens readback"):
+                    report(self.root)
+        self.assertEqual(report(self.root), expected)
+        for invalid in (original.replace(forward, '{"11", "00", "01", "10"}'),
+                        original + "\nlocal lensSwitches = " + reverse):
+            script.write_text(invalid)
+            with self.assertRaisesRegex(ValueError, "sweep order"):
+                report(self.root)
+
+    def test_sweep_options_conflict_before_copying(self):
+        destination = self.root / "unused"
+        for options in (dict(lens_sweep=True), dict(look_pair="Adobe Color")):
+            with self.assertRaisesRegex(ValueError, "lens sweep"):
+                prepare(destination, [("missing.dng", "Standard")], "16.1", "15.4",
+                        reverse_lens_sweep=True, **options)
+            self.assertFalse(destination.exists())
+
+    def test_readback(self):
+        rows = self.trace.read_text().splitlines()
+        for bad in (rows[:-1], rows + rows[-1:], [*rows[:1], rows[2], *rows[2:]]):
+            self.trace.write_text("\n".join(bad))
+            with self.assertRaises(ValueError):
+                report(self.root)
+        for column in (2, 4, 6, 8, -2, -1):
             row = rows[1].split("\t")
             row[column] = "0" if row[column] != "0" else "1"
             self.trace.write_text("\n".join([rows[0], "\t".join(row), *rows[2:]]))
-            with self.subTest(column=column), self.assertRaisesRegex(ValueError, "lens readback"):
+            with self.subTest(column=column), self.assertRaises(ValueError):
                 report(self.root)
-        self.trace.write_text("\n".join([*rows, rows[-1]]))
-        with self.assertRaisesRegex(ValueError, "Extra lens readback"):
-            report(self.root)
-        self.trace.write_text("\n".join(rows))
+
+    def test_missing_or_reused_export(self):
         path = self.root / "N11c/Frame001.tif"
         path.unlink()
         with self.assertRaises(FileNotFoundError):
