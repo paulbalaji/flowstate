@@ -35,13 +35,23 @@ typedef struct {
     float sharpen, radius, detail, masking;
     float distortion, lens_amount, lens_midpoint;
     float vertical, horizontal, rotation, aspect, scale, offset_x, offset_y;
-    float crop[4]; // normalised left, top, right, bottom
+    // Upright framing from sg_render_framing. Preserve fractional edges.
+    double crop[4]; // normalised left, top, right, bottom
+    double straighten; // degrees
+    uint32_t sensor_orientation; // 1/3/6/8 for unstraightened imports, otherwise 0
+    uint32_t turns; // clockwise quarter turns after framing
+    double crop_ratio, centre_x, centre_y; // ratio crop after Transform if no framing
+    size_t edge; // long edge limit, zero for original size
     float vignette, midpoint, roundness, feather, vignette_highlights;
     float grain, size, roughness;
 } sg_develop_settings;
 
 void sg_develop_defaults(sg_develop_settings *out);
-// In place, linear ProPhoto RGB. count is width * height * 3 floats.
+// Query the packed output dimensions before applying crop, rotation or resize.
+int32_t sg_develop_size(size_t width, size_t height, const sg_develop_settings *settings,
+                        size_t *out_width, size_t *out_height);
+// In place, linear ProPhoto RGB. count is input width * height * 3 floats.
+// The result occupies the first out_width * out_height * 3 floats.
 // full_long_edge is the original long edge in pixels, before preview scaling.
 // All buffers are disjoint and borrowed until return. Discard on failure.
 // 0 success, 1 null argument, 2 invalid layout, 7 processing error.

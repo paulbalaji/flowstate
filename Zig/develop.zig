@@ -71,7 +71,14 @@ pub const Settings = extern struct {
     scale: f32 = 100,
     offset_x: f32 = 0,
     offset_y: f32 = 0,
-    crop: [4]f32 = .{ 0, 0, 1, 1 },
+    crop: [4]f64 = .{ 0, 0, 1, 1 },
+    straighten: f64 = 0,
+    sensor_orientation: u32 = 0,
+    turns: u32 = 0,
+    crop_ratio: f64 = 0,
+    centre_x: f64 = 0.5,
+    centre_y: f64 = 0.5,
+    edge: usize = 0,
     vignette: f32 = 0,
     midpoint: f32 = 50,
     roundness: f32 = 0,
@@ -108,9 +115,25 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
         @import("vibrance.zig"),
         @import("saturation.zig"),
         @import("colour_grading.zig"),
-        // Texture, clarity, dehaze, noise reduction, sharpening.
-        // Geometry and crop, vignette, grain.
+        @import("texture.zig"),
+        @import("clarity.zig"),
+        @import("dehaze.zig"),
+        @import("noise.zig"),
+        @import("sharpen.zig"),
+        @import("vignette.zig").Lens,
+        @import("geometry.zig"),
+        @import("vignette.zig"),
+        @import("grain.zig"),
     }) |stage| try stage.apply(picture, settings, scratch);
+}
+
+pub export fn sg_develop_size(width: usize, height: usize, settings: ?*const Settings, out_width: ?*usize, out_height: ?*usize) c_int {
+    const edits = settings orelse return 1;
+    if (out_width == null or out_height == null) return 1;
+    const size = @import("geometry.zig").dimensions(width, height, edits.*) catch return 2;
+    out_width.?.* = size[0];
+    out_height.?.* = size[1];
+    return 0;
 }
 
 pub export fn sg_develop_defaults(out: *Settings) void {
