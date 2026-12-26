@@ -104,7 +104,7 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
         };
         return 0;
     } else |_| if (@import("arw2_input.zig").parse(data)) |input| {
-        if (!input.supportsProfile()) return 1;
+        if (!input.controlled()) return 1;
         const sony = @import("sony_frame.zig");
         frame.* = .{
             .model = .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
@@ -117,7 +117,7 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
         frame.colour.storage = sony.corrected(allocator, &input, .directional, null, null) catch return 5;
         return 0;
     } else |_| if (zr.parse(data)) |input| {
-        if (!zr.sg_zr_profile_supported(data.ptr, data.len)) return 1;
+        if (!zr.sg_zr_profile_supported(data.ptr, data.len, false)) return 1;
         const crop = @import("zr_frame.zig").crop;
         const iso = dng.importIso(input.root) catch return 1;
         frame.* = .{

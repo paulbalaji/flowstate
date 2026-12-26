@@ -86,31 +86,6 @@ pub fn tables() *const Tables {
     return &Cache.data;
 }
 
-// Recover only near-white output that still has headroom in the sensor.
-// At the opposite extreme, a clipped triplet has no detail to recover.
-fn canonColorWeight(camera: Camera, plain: Camera) f64 {
-    const light = @min(plain[0], plain[1], plain[2]) -| 49152;
-    const head = @min(16384, @as(u16, 45056) -| @min(camera[0], camera[1], camera[2]));
-    return @as(f64, @floatFromInt(@as(u32, light) * head)) / (2 * 16384 * 16384);
-}
-
-// Share most of the highlight change across channels. Fade out the
-// colour shift as the recovered triplet moves away from neutral.
-fn canonColorBlend(plain: Camera, recovered: Camera, weight: f64) Camera {
-    const r, const g, const b = recovered;
-    const span = @max(r, g, b) - @min(r, g, b);
-    const colour = @as(f64, @floatFromInt(@min(2048, @as(u16, 4096) -| span))) / 4096;
-    var delta: RGB = undefined;
-    for (recovered, plain, &delta) |new, old, *v| v.* = @floatFromInt(@as(i32, new) - old);
-    const shift = (delta[0] + 3 * delta[1]) / 4;
-    var result: Camera = undefined;
-    for (plain, delta, &result) |code, d, *out| {
-        const adjusted = @as(f64, @floatFromInt(code)) + weight * (shift + colour * (d - shift));
-        out.* = quantize(std.math.clamp(adjusted, 0, 65535));
-    }
-    return result;
-}
-
 // Keep the full active area until bicubic correction has sampled the margins.
 // Only the upright crop and one strip of floating point codes are needed here.
 pub fn corrected(allocator: std.mem.Allocator, data: []const u8, geometry: [17]f64, neutral: RGB, w: usize, h: usize, relative: bool, noise: bayer.Q3Noise) ![]Camera {
@@ -155,43 +130,27 @@ fn r6Hue(late: u16, early: u16, weight: u32) u16 {
     return if (late < early) late + offset else late - offset;
 }
 
-// In saturated colours the early projection can be much brighter.
-// Recover only the excess that still leaves a darkening relative to
-// the tone-mapped neutral. The smooth minimum keeps both bounds.
-const r6_excess = 1536;
-fn r6Recover(base: u16, early: u16, neutral: u16, weight: u32) u16 {
-    const excess = (early -| base) -| r6_excess;
-    const room = @min(base, r6_start -| base, (neutral -| base) -| 1024);
-    if (room == 0 or excess == 0) return base;
-    const lift = 0.75 * @as(f64, @floatFromInt(excess));
-    const limit: f64 = @floatFromInt(room);
-    // When both estimates are large and similar, the smooth minimum
-    // loses almost 30% of the available lift. Limit that loss before
-    // fading by white balance and edge strength.
-    const soft = lift * limit / @sqrt(lift * lift + limit * limit);
-    const bounded = @max(soft, @min(lift, limit) - 192);
-    const fade = @as(f64, @floatFromInt(@min(weight, 128))) / 128;
-    return base + @as(u16, @intFromFloat(@round(bounded * fade)));
+// D50 underweights saturated lights, especially blue, when applied
+// after both tone curves. Preserve small differences and fade in the
+// earlier hue estimate above the shadows. Never create a white clip.
+fn monoLights(late: u16, early: u16) u16 {
+    const lift: u32 = (early -| late) -| 256;
+    const weight: u32 = @min(8192, late -| 8192);
+    return late + @as(u16, @intCast((lift * weight + 4096) / 8192));
 }
 
-test "R6 hue recovery is monotone, stays below neutral and protects endpoints" {
-    try std.testing.expectEqual(20000, r6Recover(20000, 21536, 30000, 4096));
-    try std.testing.expectEqual(20000, r6Recover(20000, 25536, 21024, 4096));
-    try std.testing.expectEqual(20000, r6Recover(20000, 25536, 25024, 0));
-    try std.testing.expectEqual(21404, r6Recover(20000, 25536, 25024, 64));
-    try std.testing.expectEqual(22808, r6Recover(20000, 25536, 25024, 4096));
-    // A weak or unbalanced signal still follows the original curve.
-    try std.testing.expectEqual(20240, r6Recover(20000, 21936, 21424, 4096));
-    try std.testing.expectEqual(20999, r6Recover(20000, 61536, 22024, 4096));
+test "Monochrome lights preserve endpoints, shadows, small changes and code order" {
+    try std.testing.expectEqual(8192, monoLights(8192, 65535));
+    try std.testing.expectEqual(32768, monoLights(32768, 33024));
+    try std.testing.expectEqual(40000, monoLights(32768, 40256));
     var previous: u16 = 0;
     for (0..65536) |i| {
         const base: u16 = @intCast(i);
-        const code = r6Recover(base, 65535, 60000, 4096);
+        const code = monoLights(base, 65535);
         try std.testing.expect(code >= previous and code >= base);
-        if (code != base) try std.testing.expect(base != 0 and code <= 60000 - 1024);
+        if (base < 65535) try std.testing.expect(code < 65535);
         previous = code;
     }
-    try std.testing.expectEqual(r6_start, r6Recover(r6_start, 65535, 65535, 4096));
 }
 
 test "R6 hue blend is bounded, symmetric and preserves clipped sites" {
@@ -275,6 +234,7 @@ pub const Render = struct {
     ramp: f64,
     sensor: union(enum) { iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, replay, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
+    pooled_black: f64 = 0,
     response: *const profile.Response,
 
     treatment: Treatment = .srgb,
@@ -289,11 +249,10 @@ pub const Render = struct {
     texture: ?import_texture.Mode = null,
     import_iso: u16 = 0,
     canon_bias: f64 = 0,
-    canon_early: bool = false,
     canon_mono_pass: bool = false,
     canon_projection: ?bool = null,
     hue_projection: bool = false,
-    r6_hue_weight: u32 = 0,
+    r6_hue_weight: ?u32 = null,
     camera_chroma: f64 = 0,
     mono_noise: f64 = 0,
     gr3_import_profile: bool = false,
@@ -315,6 +274,7 @@ pub const Render = struct {
 
     pub fn linearPixel(self: *const Render, i: usize) !RGB {
         var src = headroom.unpack(self.camera[i]);
+        if (self.pooled_black > 0) src = recoverShadows(self.camera, self.width, i, src, self.pooled_black / self.ramp);
         if (self.canon_bias > 0) src = canon_shadow.adjust(src, self.transform.neutral, self.canon_bias);
         var linear = switch (self.sensor) {
             .gr3_shoulder, .r6, .q3, .a7iv, .zr => |patch| blk: {
@@ -336,7 +296,11 @@ pub const Render = struct {
                 break :blk profile.applyGain((try transform.stages(src)).mapped, self.ramp, self.transform.look);
             },
         };
-        if (self.black > 0) linear = profile.adjustBlack(linear, self.black);
+        // A block estimate can exceed a single noisy sample. Preserve
+        // its brightness ordering instead of crushing it to black.
+        const peak = @max(linear[0], linear[1], linear[2]);
+        const black = @max(self.black, @min(self.pooled_black, peak * 0.625));
+        if (black > 0) linear = profile.adjustBlack(linear, black);
         return linear;
     }
 
@@ -626,13 +590,9 @@ pub const Render = struct {
         const allocator = std.heap.page_allocator;
         const workspace = allocator.alloc(RGB, if (self.treatment == .prophoto and self.decode != null) 2 * strip + 2 * self.width else 0) catch return;
         defer allocator.free(workspace);
-        // Only bright sites in a qualifying Canon Color frame need
-        // a second profile lookup. Keep the directional codes elsewhere.
-        const canon_color = !self.canon_early and self.sensor == .canon5d4 and self.sensor.canon5d4 != null and self.treatment == .prophoto;
         const r6_mono = self.treatment == .monochrome and self.sensor == .r6 and self.sensor.r6.extended;
         var plain = self.*;
         if (r6_mono) plain.sensor.r6.extended = false;
-        if (canon_color) plain.sensor = .{ .canon5d4 = null };
         var start = index * strip;
         while (start < self.camera.len) : (start += workers * strip) {
             const end = @min(self.camera.len, start + strip);
@@ -667,20 +627,14 @@ pub const Render = struct {
                 self.colorDetail(input, output, (start - first) / self.width, mode, self.rgba[start..end]) catch return;
             } else {
                 for (self.rgba[start..end], start..) |*out, i| {
-                    if (self.r6_hue_weight != 0) {
+                    if (self.r6_hue_weight) |weight| {
                         const source = plain.linearPixel(i) catch return;
                         const pair = mono_projection.pack(self.look.?, self.response, source);
                         const code = if (r6_mono and pair[0] > r6_start)
                             r6MonoHighlight(pair[0], proPhoto(scene.luminance(self.develop(i) catch return)))
                         else
-                            r6Hue(pair[0], pair[1], self.r6_hue_weight);
-                        // Keep the contrast guide in red and pass the recovered
-                        // projection in green until mono_contrast.finish.
-                        const recovered = if (pair[1] -| code > r6_excess and code < r6_start) blk: {
-                            const neutral = curves.applyTone(source, self.response, profile.lookup);
-                            break :blk r6Recover(code, pair[1], proPhoto(scene.luminance(neutral)), self.r6_hue_weight);
-                        } else code;
-                        out.* = .{ code, recovered, code, 65535 };
+                            monoLights(r6Hue(pair[0], pair[1], weight), pair[1]);
+                        out.* = .{ code, code, code, 65535 };
                         continue;
                     }
                     if (self.gr3_hue) |projection| {
@@ -690,6 +644,7 @@ pub const Render = struct {
                     }
                     if (self.hue_projection) {
                         out.* = mono_projection.pack(self.look.?, self.response, plain.linearPixel(i) catch return);
+                        if (self.sensor == .a7iv) out[0] = monoLights(out[0], out[1]);
                         continue;
                     }
                     if (self.canon_projection) |plus| {
@@ -712,13 +667,7 @@ pub const Render = struct {
                             break :blk @splat(r6MonoHighlight(code, alternate));
                         },
                         .sony_mono_noise => @splat(sonyContrast(proPhoto(scene.luminance(linear)))),
-                        .prophoto => blk: {
-                            const codes = proPhotoCodes(linear);
-                            if (!canon_color) break :blk codes;
-                            const weight = canonColorWeight(self.camera[i], codes);
-                            if (weight == 0) break :blk codes;
-                            break :blk canonColorBlend(codes, proPhotoCodes(self.develop(i) catch return), weight);
-                        },
+                        .prophoto => proPhotoCodes(linear),
                         .imported => unreachable,
                     };
                     out.* = .{ rgb[0], rgb[1], rgb[2], 65535 };
@@ -821,7 +770,7 @@ pub export fn sg_a7iv_import_lens(bytes: ?[*]const u8, len: usize) c_int {
 }
 
 fn sonyImportLens(input: *const arw.Input) c_int {
-    if (!input.supportsProfile()) return 0;
+    if (!input.supportsDetail()) return 0;
     // Projection checks the exact lens name for this layout and the signed
     // distortion packet, including whether the corrected crop is possible.
     _ = @import("sony_distortion.zig").polynomial(input) catch return 0;
@@ -921,7 +870,7 @@ test "Sony desktop import selects only the measured lens, layout and ISO combina
     try std.testing.expectEqual(0, sonyImportLens(&input));
     input.iso = 100;
     @memset(data[202..234], 0);
-    try std.testing.expect(input.supportsProfile());
+    try std.testing.expect(input.supportsDetail());
     try std.testing.expectEqual(0, sonyImportLens(&input));
 }
 
@@ -989,11 +938,11 @@ fn renderSony(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, 
 
     var response: profile.Response = undefined;
     profile.sg_fitted_response(&response);
-    const native_mono = mono and mode == .directional and !replay_source and input.supportsProfile();
+    const native_mono = mono and mode == .directional and !replay_source and input.controlled();
     const status = runProfile(.{
         .sensor = .{ .a7iv = patch },
         .hue_projection = native_mono and input.layout == .lossless,
-        .texture = if (imported and mode == .directional and input.supportsProfile()) .a7iv else null,
+        .texture = if (imported and mode == .directional and input.supportsDetail()) .a7iv else null,
         .camera_chroma = if (imported and mode == .signed) 1 else 0,
         .look = look,
         .import_iso = if (imported) input.iso else 0,
@@ -1281,7 +1230,7 @@ pub fn zrLookMode(iso: u16, plus: bool) @import("dcp_map.zig").LookMode {
 }
 
 pub fn finishZrMono(rgba: [][4]u16, width: usize, iso: u16) c_int {
-    if (iso == 100)
+    if (zr.supportsProfile(iso, false, false))
         @import("mono_texture.zig").finish(std.heap.page_allocator, rgba, width, .zr) catch return 7;
     return 0;
 }
@@ -1304,8 +1253,9 @@ fn finishZr(source: ZrSource, calibration_iso: u16, dcp: []const u8, rgba: [][4]
     const transform = Transform.init(p, "Nikon ZR", 0, neutral) catch return 4;
     const ramp, const patch = controlledExposure(transform.neutral, ev, perturbed) catch return headroom.unsupported_gain;
     const allocator = std.heap.page_allocator;
+    const use_detail = if (mono) zr.supportsProfile(calibration_iso, false, false) else calibration_iso == 100;
     const camera = (switch (source) {
-        .lossless => |input| zr.cameraFrame(allocator, input, zrLosslessDirections(calibration_iso, look != null)),
+        .lossless => |input| zr.cameraFrame(allocator, input, if (use_detail and look != null) .shared else .local),
         .he_star => |input| zr.heCameraFrame(allocator, input.raw, input.neutral, input.lens, input.vignette),
     }) catch |err| return if (err == error.OutOfMemory) 5 else 1;
     var response: profile.Response = undefined;
@@ -1435,18 +1385,20 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
     var shadows = canon.Shadows{ .mono = mono };
     // The offline hue replay was calibrated on directional source images.
     const paired = !replay_source and upright_low;
-    const camera = canon.cameraFrame(allocator, input, imported, color_detail, if (paired) &shadows else null) catch |err| switch (err) {
+    const frame = canon.cameraFrame(allocator, input, imported, color_detail, if (paired) &shadows else null) catch |err| switch (err) {
         error.ExpectedHighPedestal => return 9,
         else => return 5,
     };
     var response: profile.Response = undefined;
     profile.sg_fitted_response(&response);
-    const needs_shoulder = !imported and (mono or look != null) and upright_low and
-        canon_mono.needsShoulder(camera, w, transform.neutral);
-    const patch = if (needs_shoulder)
-        headroom.PatchShoulder.init(transform.neutral, @exp2(ev)) catch null
+    const camera = frame.pixels;
+    // Recover before the camera profile can clip individual channels.
+    // A small highlight still needs the curve even on a mostly dark frame.
+    const patch = if (!imported and (mono or look != null))
+        canonShoulder(transform.neutral, @exp2(ev), mono)
     else
         null;
+    const broad = mono and paired and canon_mono.needsShoulder(camera, w, transform.neutral);
     // The shoulder is calibrated at the sensor baseline. Apply the
     // Develop stop to scene gain without changing that calibration.
     const exposure: f64 = if (perturbed) 1 else 0;
@@ -1454,7 +1406,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         .response = &response,
         .sensor = .{ .canon5d4 = patch },
         .canon_mono_pass = mono and paired,
-        .canon_projection = if (mono and paired and look != null and !needs_shoulder and shadows.storage == null) perturbed else null,
+        .canon_projection = if (mono and paired and look != null and !broad and shadows.storage == null) perturbed else null,
         .import_iso = if (imported) input.iso else 0,
         .look = look,
         .treatment = if (imported) .imported else if (mono) .monochrome else .prophoto,
@@ -1473,19 +1425,17 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         // the ordinary Monochrome finish before any endpoint checks.
         const original = runProfile(job);
         if (original != 0) return original;
-        if (mono) finishCanonMono(job.rgba, w, patch != null, perturbed and !needs_shoulder);
+        if (mono) finishCanonMono(job.rgba, w, broad, perturbed and !broad);
         for (camera, job.rgba) |*base, pixel| base.* = pixel[0..3].*;
         job.camera = storage[0..camera.len];
         job.canon_bias = canon_shadow.offset(floor, job.ramp, shadows.weight);
-        if (perturbed) {
-            // The extra stop moves the shoulder ahead of both Looks.
-            // Keep its sensor calibration at the original exposure.
+        if (perturbed and patch == null) {
+            // Neutral +1 EV also uses the curve for the second estimate.
             job.sensor = .{ .canon5d4 = headroom.PatchShoulder.init(transform.neutral, @exp2(ev)) catch break :pair };
-            job.canon_early = true;
         }
         const adjusted = runProfile(job);
         if (adjusted != 0) return adjusted;
-        if (mono) finishCanonMono(job.rgba, w, job.sensor.canon5d4 != null, false);
+        if (mono) finishCanonMono(job.rgba, w, broad or perturbed, false);
         for (camera, job.rgba, job.camera) |base, *pixel, sensor| {
             pixel[0..3].* = canon_shadow.finish(base, pixel[0..3].*, sensor, perturbed and look == null, if (perturbed) shadows.weight else 1);
         }
@@ -1494,7 +1444,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         const result = runProfile(job);
         allocator.free(camera);
         if (result != 0) return result;
-        if (mono and upright_low) finishCanonMono(job.rgba, w, patch != null, perturbed and !needs_shoulder);
+        if (mono and upright_low) finishCanonMono(job.rgba, w, broad, perturbed and !broad);
     }
     // Apply local contrast once to the final RGB16 codes, after both
     // camera buffers have been released. Replays supply their own pass.
@@ -1507,10 +1457,10 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         @import("canon_color_detail.zig").finish(allocator, job.rgba, w, input.orientation, perturbed, input.iso) catch return 7;
         return 0;
     }
-    if (!mono or input.iso < 2500 or input.iso > 8000) return 0;
+    if (!mono or !frame.high_pedestal) return 0;
 
     // Keep the directional result for near-black and near-white detail.
-    // A high ISO alone does not establish the measured sensor pedestal.
+    // The first decode already measured the pedestal in the masked columns.
     const lifted = perturbed and input.iso >= 6400;
     var mosaic: ?@import("canon_sensor_detail.zig").Sensor = if (lifted) .{
         .raw = allocator.alloc(u16, (w + 8) * (h + 8)) catch return 6,
@@ -1518,10 +1468,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         .black = undefined, // Filled from the masked columns during the detail decode.
     } else null;
     defer if (mosaic) |buf| allocator.free(buf.raw);
-    job.camera = canon.monoFrame(allocator, input, if (mosaic) |*buf| buf else null) catch |err| switch (err) {
-        error.ExpectedHighPedestal, error.UnsupportedBlack => return 0,
-        else => return 5,
-    };
+    job.camera = canon.monoFrame(allocator, input, if (mosaic) |*buf| buf else null) catch return 5;
     defer allocator.free(job.camera);
     const plain = allocator.alloc(u16, job.rgba.len) catch return 6;
     defer allocator.free(plain);
@@ -1534,21 +1481,19 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
     return 0;
 }
 
-test "5D IV Color recovery requires both bright output and camera headroom" {
-    const white: Camera = @splat(65535);
-    const bright: Camera = @splat(57344);
-    try std.testing.expectEqual(0.0, canonColorWeight(white, white));
-    try std.testing.expectEqual(0.0, canonColorWeight(@splat(45056), white));
-    try std.testing.expectEqual(0.0, canonColorWeight(@splat(24000), .{ 64000, 49152, 65000 }));
-    try std.testing.expectEqual(0.25, canonColorWeight(.{ 28672, 60000, 50000 }, bright));
-    try std.testing.expectEqual(0.125, canonColorWeight(@splat(36864), bright));
-    // Near neutral use half of each channel's deviation from the shared change.
-    try std.testing.expectEqual(Camera{ 57319, 57119, 57119 }, canonColorBlend(bright, .{ 57844, 56244, 56244 }, 0.25));
-    // Halfway through the colour taper the share falls to one quarter.
-    try std.testing.expectEqual(Camera{ 57244, 57144, 57052 }, canonColorBlend(bright, .{ 57844, 56244, 54772 }, 0.25));
-    // A wider spread shares the same change across all three channels.
-    try std.testing.expectEqual(Camera{ 57169, 57169, 57169 }, canonColorBlend(bright, .{ 57844, 56244, 52000 }, 0.25));
-    try std.testing.expectEqual(Camera{ 57342, 57342, 57342 }, canonColorBlend(bright, @splat(57334), 0.25));
+fn canonShoulder(neutral: RGB, gain: f64, mono: bool) headroom.PatchShoulder {
+    // Only the curve selection is limited by the measured gain knots.
+    const low = @min(neutral[0], neutral[1], neutral[2]);
+    var patch = headroom.PatchShoulder.atPeak(std.math.clamp(gain / low, 1.5, 4));
+    patch.extended = mono;
+    return patch;
+}
+
+test "5D IV highlight recovery keeps the limiting curve outside the measured gains" {
+    const neutral = RGB{ 0.5, 1, 0.625 };
+    try std.testing.expectEqual(try headroom.PatchShoulder.init(neutral, 2), canonShoulder(neutral, 3, false));
+    try std.testing.expectEqual(try headroom.PatchShoulder.init(neutral, 0.75), canonShoulder(neutral, 0.5, false));
+    try std.testing.expect(canonShoulder(neutral, 1, true).extended);
 }
 
 test "5D IV invalid source or import treatment leaves dimensions and pixels alone" {
@@ -1921,13 +1866,18 @@ fn renderProfile(data: []const u8, dcp: []const u8, rgba: [*][4]u16, output: Q3O
 fn runProfile(settings: Render) c_int {
     const allocator = std.heap.page_allocator;
     var job = settings;
-    // The CR2 and lossless ZR controls use the sensor black level alone.
+    // Skip single-site subtraction on CR2 and lossless ZR controls.
     if (job.sensor != .canon5d4 and (job.sensor != .zr or job.treatment == .imported)) {
         const paired = job.sensor == .gr3 and job.sensor.gr3 != .standard;
         const black = estimateFloor(allocator, job.camera, job.width, job.transform.neutral, if (paired) .gr3_import else .standard) catch return 6;
         // Halve the scene estimate before exposure and the cap on paired ZR imports.
         const floor = if (job.sensor == .zr) black * 0.5 else black;
         job.black = @min(1.0 / 256.0, job.ramp * floor);
+    }
+    if ((job.sensor == .canon5d4 or job.sensor == .a7iv) and job.look != null and
+        (job.treatment == .prophoto or job.treatment == .monochrome))
+    {
+        job.pooled_black = prepareShadows(allocator, job.camera, job.width, job.transform.neutral, job.ramp, job.black, job.treatment == .prophoto) catch return 6;
     }
     if (job.camera_chroma > 0) {
         @import("camera_guide.zig").filter(allocator, job.camera, job.width, job.transform.neutral, job.camera_chroma) catch return 6;
@@ -1967,6 +1917,106 @@ fn percentile(sorted: []const f64, fraction: f64) f64 {
     const a = sorted[i];
     const b = sorted[i + 1];
     return if (t < 0.5) a + (b - a) * t else b - (b - a) * (1 - t);
+}
+
+// Below the measured floor, borrow up to a quarter of the axial mean.
+// Cap each neighbour at the floor so a bright edge cannot bleed into black.
+fn recoverShadows(pixels: []const Camera, width: usize, i: usize, src: RGB, floor: f64) RGB {
+    const peak = @max(src[0], src[1], src[2]);
+    if (peak >= floor) return src;
+    const x = i % width;
+    const neighbours = [_]usize{
+        if (x > 0) i - 1 else i,
+        if (x + 1 < width) i + 1 else i,
+        if (i >= width) i - width else i,
+        if (i + width < pixels.len) i + width else i,
+    };
+    var result = src;
+    const weight = (1 - peak / floor) / 16;
+    for (neighbours) |j| {
+        for (&result, src, headroom.unpack(pixels[j])) |*out, v, other| out.* += weight * (@min(floor, other) - v);
+    }
+    return result;
+}
+
+test "noisy shadows use bounded neighbours and preserve flat black" {
+    var pixels: [9]Camera = @splat(@splat(0));
+    const black: RGB = @splat(0);
+    const floor: f64 = 32.0 / 65535.0;
+    try std.testing.expectEqual(black, recoverShadows(&pixels, 3, 4, black, floor));
+    pixels[1] = @splat(65535);
+    try std.testing.expectEqual(@as(RGB, @splat(floor / 16)), recoverShadows(&pixels, 3, 4, black, floor));
+    try std.testing.expectEqual(black, recoverShadows(&pixels, 3, 3, black, floor));
+    const grey: RGB = @splat(floor);
+    try std.testing.expectEqual(grey, recoverShadows(&pixels, 3, 4, grey, floor));
+}
+
+pub fn prepareShadows(allocator: std.mem.Allocator, pixels: []Camera, width: usize, neutral: RGB, ramp: f64, black: f64, colour: bool) !f64 {
+    const floor = try pooledBlack(allocator, pixels, width, neutral);
+    if (floor == 0) return 0;
+    // Fine texture can mimic noise. Fade out colour smoothing when
+    // individual sites still measure at least half the pooled floor.
+    const excess = @max(0, floor - 2 * black / ramp);
+    if (colour) try @import("camera_guide.zig").filter(allocator, pixels, width, neutral, @min(0.375, excess * 512));
+    return @min(1.0 / 256.0, ramp * floor);
+}
+
+/// Estimate a floor from neighbourhoods when the darkest single sites
+/// measure read noise. Use the quieter tenth of the green blocks to
+/// reduce the influence of edges. Variance divided by mean accounts for
+/// shot noise increasing with signal. Both are in camera RGB16 codes.
+fn pooledBlack(allocator: std.mem.Allocator, pixels: []const Camera, width: usize, neutral: RGB) !f64 {
+    const height = pixels.len / width;
+    if (width < 12 or height < 12) return 0;
+    const cols = 1 + (width - 12) / 17;
+    const rows = 1 + (height - 12) / 17;
+    const count = rows * cols;
+    if (count < 2) return 0;
+    const samples = try allocator.alloc(f64, count * 2);
+    defer allocator.free(samples);
+    const floors = samples[0..count];
+    const noise = samples[count..];
+    for (0..rows) |y| {
+        for (0..cols) |x| {
+            const first = (4 + 17 * y) * width + 4 + 17 * x;
+            var sum: [3]u32 = @splat(0);
+            var squares: u64 = 0;
+            for (0..8) |dy| {
+                for (pixels[first + dy * width ..][0..8]) |rgb| {
+                    inline for (&sum, rgb) |*v, code| v.* += code;
+                    squares += @as(u64, rgb[1]) * rgb[1];
+                }
+            }
+            const i = y * cols + x;
+            const green: f64 = @floatFromInt(sum[1]);
+            noise[i] = (@as(f64, @floatFromInt(squares)) - green * green / 64) / (green + 64);
+            floors[i] = @min(@as(f64, @floatFromInt(sum[0])) / neutral[0], green, @as(f64, @floatFromInt(sum[2])) / neutral[2]);
+        }
+    }
+    std.mem.sortUnstable(f64, noise, {}, std.sort.asc(f64));
+    // Fade in from three to four codes of normalised standard deviation.
+    const weight = std.math.clamp((percentile(noise, 0.10) - 9) / 7, 0, 1);
+    if (weight == 0) return 0;
+    std.mem.sortUnstable(f64, floors, {}, std.sort.asc(f64));
+    // Keep a quarter of the measured signal in the darkest blocks.
+    return weight * 0.75 * percentile(floors, 0.0005) / (64 * 65535.0);
+}
+
+test "pooled black rejects quiet and isolated samples but measures a noisy pedestal" {
+    const w = 64;
+    const alloc = std.testing.allocator;
+    const neutral = RGB{ 0.5, 1, 0.5 };
+    var pixels: [w * w]Camera = @splat(.{ 50, 100, 50 });
+    pixels[8 * w + 8] = @splat(0);
+    try std.testing.expectEqual(0, try pooledBlack(alloc, &pixels, w, neutral));
+    for (&pixels, 0..) |*p, i| p.* = .{ 50, if (i % 2 == 0) 0 else 200, 50 };
+    try std.testing.expectEqual(0, try estimateBlack(alloc, &pixels, w, neutral));
+    try std.testing.expectApproxEqAbs(75.0 / 65535.0, try pooledBlack(alloc, &pixels, w, neutral), 1e-12);
+
+    for (&pixels, 0..) |*p, i| p.* = .{ 50, if (i % 2 == 0) 50 else 150, 50 };
+    const original = pixels;
+    _ = try prepareShadows(alloc, &pixels, w, neutral, 2, 100.0 / 65535.0, true);
+    try std.testing.expectEqualSlices(Camera, &original, &pixels);
 }
 
 /// Sample the upright, warped RGB16 crop before chroma filtering.

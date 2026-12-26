@@ -126,10 +126,13 @@ extension Checks {
             try self.record(original, url: URL(fileURLWithPath: "/missing/frame.\(format)"), digest: original.digest,
                             camera: camera, iso: iso, lens: lens, size: size, correctable: correctable)
         }
-        // Expected look with the lens switch on, then off.
+        let upright = original.url.deletingPathExtension().appendingPathExtension("cr2")
+        try FileManager.default.copyItem(at: original.url, to: upright)
+        // Expected profile with the lens switch on, then off.
         let cases: [(String, Photo, LightroomLook?, LightroomLook?)] = [
             ("GR III", try record("RICOH GR III", "dng", iso: 200, correctable: false), .adobe(.importColor), .adobe(.importColor)),
-            ("5D Mark IV", try record("Canon EOS 5D Mark IV", "cr2", iso: 100, correctable: false), .adobe(.importColor), .adobe(.importColor)),
+            ("5D Mark IV", try self.record(original, url: upright, digest: original.digest,
+                                         camera: "Canon EOS 5D Mark IV", iso: 100, correctable: false), .adobe(.importColor), .adobe(.importColor)),
             ("Leica Q3", try record("LEICA Q3", "dng", iso: 100, correctable: true), .adobe(.importColor), nil),
             ("Nikon ZR", try record("NIKON ZR", "nef", iso: 100, correctable: true), .adobe(.importColor), nil),
             ("R6 Mark III", try record("Canon EOS R6 Mark III", "cr3", iso: 100, correctable: true), .adobe(.color), .adobe(.color)),
@@ -137,7 +140,7 @@ extension Checks {
              try record("ILCE-7M4", "arw", iso: 100, lens: "FE 24-105mm F4 G OSS", correctable: true), .adobe(.importColor), nil),
             ("α7 IV with another lens", try record("ILCE-7M4", "arw", iso: 100, lens: "Other", correctable: true), nil, .adobe(.color)),
             ("iPhone ProRAW", try record("iPhone 18 Pro", "dng", iso: 80, size: (6048, 8064), correctable: false), .embedded, .embedded),
-            ("unsupported ISO", try record("NIKON ZR", "nef", iso: 200, correctable: true), nil, nil),
+            ("ZR without a calibrated lens correction", try record("NIKON ZR", "nef", iso: 200, correctable: true), nil, nil),
             ("another camera", try record("LEICA Q3 43", "dng", iso: 100, correctable: true), nil, nil)
         ]
         for (name, photo, on, off) in cases {
