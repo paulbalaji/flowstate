@@ -19,7 +19,7 @@ const Tone = struct {
     }
 
     fn highlight(self: Tone, y: f32, guide: f32) f32 {
-        return self.highlights * (0.012 + 0.077 * y + 1.14 * @max(0, guide - self.key.mean - 0.06));
+        return self.highlights * (0.012 + 0.077 * y + 1.14 * @max(0, guide - self.key.highlight));
     }
 
     fn shadow(self: Tone, guide: f32) f32 {
@@ -50,15 +50,15 @@ const Tone = struct {
     }
 };
 
-const Scene = struct { mean: f32, shadow: f32 };
+const Scene = struct { highlight: f32, shadow: f32 };
 
-// Estimate occupancy of both ends with soft thresholds. A bright tail
-// broadens Shadows, while a large near-black field narrows it.
+// Measure the spread around the picture mean in the same square-root
+// light as the guide. Wider distributions bring both transitions closer
+// to the midtones. The gain per slider unit stays fixed.
 fn sceneKey(pic: *develop.Picture) Scene {
     const step = @max(1, @max(pic.width, pic.height) / 256);
     var total: f64 = 0;
-    var dark: f64 = 0;
-    var bright: f64 = 0;
+    var squares: f64 = 0;
     var count: usize = 0;
     var y: usize = @min(pic.height - 1, step / 2);
     while (y < pic.height) : (y += step) {
@@ -67,18 +67,16 @@ fn sceneKey(pic: *develop.Picture) Scene {
         while (x < pic.width) : (x += step) {
             const v = @min(1, local.light(row[x]));
             total += v;
-            dark += @max(0, 0.15 - v);
-            bright += @max(0, v - 0.8);
+            squares += @as(f64, v) * v;
             count += 1;
         }
     }
     const n: f64 = @floatFromInt(count);
     const mean = total / n;
-    const low = dark / (0.15 * n);
-    const high = bright / (0.2 * n);
+    const spread = @sqrt(@max(0, squares / n - mean * mean));
     return .{
-        .mean = @floatCast(std.math.clamp(mean, 0.22, 0.68)),
-        .shadow = @floatCast(std.math.clamp(mean + 0.7 * high - 4 * low * low, 0.18, 0.58)),
+        .highlight = @floatCast(std.math.clamp(1.6 * mean - spread + 0.06, 0.08, 0.74)),
+        .shadow = @floatCast(std.math.clamp(0.4 * mean + spread, 0.18, 0.58)),
     };
 }
 
