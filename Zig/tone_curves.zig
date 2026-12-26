@@ -6,7 +6,7 @@ const Spline = @import("dcp_curve.zig").Curve;
 // Interpolate the change on a quadratic grid to resolve the toe. Beyond
 // either endpoint keep the endpoint change and preserve the excess.
 const steps = 4096;
-const Table = [steps + 1]f32;
+pub const Table = [steps + 1]f32;
 
 fn lookup(table: *const Table, x: f32) f32 {
     const position = @sqrt(std.math.clamp(x, 0, 1)) * steps;
@@ -51,7 +51,7 @@ fn portion(value: f32, pass: usize) f64 {
     return if (pass == 0) first else amount - first;
 }
 
-const Curves = struct {
+pub const Curves = struct {
     tables: [4]?*const Table = @splat(null),
 
     fn rows(self: *const Curves, picture: *d.Picture, first: usize, end: usize) void {
@@ -72,16 +72,14 @@ const Curves = struct {
     }
 };
 
-pub fn apply(picture: *d.Picture, settings: d.Settings, scratch: std.mem.Allocator) !void {
+pub fn build(storage: *[4]Table, settings: d.Settings, scratch: std.mem.Allocator) !Curves {
     const regions = !std.mem.allEqual(f32, &settings.regions, 0);
     if (regions) {
         for (settings.regions) |v| if (!(@abs(v) <= 100)) return error.InvalidCurve;
         const a, const b, const c = settings.splits;
         if (!(a >= 1 and a < b and b < c and c <= 99)) return error.InvalidCurve;
     }
-    var storage: [4]Table = undefined;
     var curves = Curves{};
-    var active = false;
     for (settings.curves, 0..) |input, c| {
         const use_regions = c == 0 and regions;
         if (input.count == 0 and !use_regions) continue;
@@ -100,7 +98,12 @@ pub fn apply(picture: *d.Picture, settings: d.Settings, scratch: std.mem.Allocat
             entry.* = @floatCast(transfer.decode(y) - x);
         }
         curves.tables[c] = &storage[c];
-        active = true;
     }
-    if (active) try d.parallel(picture, &curves, Curves.rows);
+    return curves;
+}
+
+pub fn apply(picture: *d.Picture, settings: d.Settings, scratch: std.mem.Allocator) !void {
+    var storage: [4]Table = undefined;
+    const curves = try build(&storage, settings, scratch);
+    for (curves.tables) |table| if (table != null) return d.parallel(picture, &curves, Curves.rows);
 }

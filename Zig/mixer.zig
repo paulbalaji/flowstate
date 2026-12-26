@@ -3,7 +3,7 @@ const d = @import("develop.zig");
 const colour = @import("colour.zig");
 const hueSector = @import("dcp_map.zig").hueSector;
 
-pub const Band = struct { hue: f32, saturation: f32, luminance: f32 };
+pub const Band = extern struct { hue: f32, saturation: f32, luminance: f32 };
 pub const Wheel = [361]Band;
 
 // Centres measured on linear ProPhoto patches. The last sample closes

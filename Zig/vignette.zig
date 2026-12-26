@@ -5,14 +5,14 @@ const develop = @import("develop.zig");
 const Picture = develop.Picture;
 const Settings = develop.Settings;
 
-const Mask = struct {
+pub const Mask = extern struct {
     gain: f32,
     radius: f32,
     spread: f32,
     roundness: f32,
     protect: f32,
 
-    fn init(amount: f32, midpoint: f32, feather: f32, roundness: f32, protect: f32) Mask {
+    pub fn init(amount: f32, midpoint: f32, feather: f32, roundness: f32, protect: f32) Mask {
         return .{
             .gain = @exp2(amount / 40) - 1,
             .radius = 350 + midpoint * 8,
