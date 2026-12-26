@@ -666,12 +666,10 @@ connects the earlier work to the 2012 Lightroom release. A related
 reserves output range for detail. Review the claims before adopting
 that approach. We used no third-party implementation.
 
-Our approximation uses a single
-pyramid of square-root luminance. At each finer scale it reduces the
-influence of the expanded guide across strong edges. Highlights uses
-the picture mean, while Shadows also measures the dark and bright
-tails. The same guide feeds both controls. This still misses the
-strength and sometimes the sign of the measured excursions.
+The first trial used a single pyramid of square-root luminance.
+Highlights used the picture mean, while Shadows also measured the
+dark and bright tails. The same guide fed both controls. It missed
+the strength and sometimes the sign of the measured excursions.
 
 We fitted on α7 IV 6932, 5D Mark IV 983, ZR 01 and R6 Mark III 05.
 We scored GR III 41 and 27, Q3 07 and R6 Mark III 03 once after
@@ -696,6 +694,34 @@ Highlights +100 passed absolute parity. All 65,536 neutral codes
 stayed ordered. No horizontal pair within one code in every channel
 developed a step over 26 codes. No pair separated by over 64 codes
 became identical.
+
+#### Keeping flat fields flat
+
+The [shared guide](../Zig/local_tone_pyramid.zig) starts with a 2 × 2
+average of square-root luminance. Subsequent levels halve both
+dimensions with a separable 1:3:3:1 filter until the long edge is at
+most 24 pixels. Reconstruction expands one guide, in place, from the
+coarsest level. At a fine sample `v`, the bilinear estimate can move
+towards a brighter or darker surround only when the four samples two
+parent pixels away along the axes agree on the direction. The nearest
+of those four in brightness limits the shift to twice its distance
+from `v`. For a limited shift `d`, the next guide value is
+`v + d / (1 + (d / 0.28)²)`.
+
+Both [controls](../Zig/develop_local.zig) use that guide to choose
+one adjustment to the original RGB extrema, retaining the relative
+position of the middle channel. No output range is reserved for a
+separate detail layer. We use neither the per-reference Laplacian
+coefficients of Paris, Hasinoff and Kautz nor the bank of remapped
+pyramids in the fast method of Aubry and colleagues.
+
+The original two steps missed a visible rim. On 55 pairs of flat
+greys, Highlights −100 brightened the inner edge of a bright field
+by up to 6.04 L* above the plateau. Shadows +100 darkened a dark
+field by up to 6.21 L*. The new limit kept outward excursions below
+0.001 L* across both signs at 100 for both controls (220 cases).
+No step reversed. The two worst pairs also stayed flat in the
+central half of the image at four slopes and two sizes.
 
 ### Contrast in Develop
 
