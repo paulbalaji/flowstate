@@ -967,7 +967,7 @@ Scripts/zig.sh render -- --r6-sdr "$raw" "$canon_dcp" color.tif "$color_xmp"
 Scripts/zig.sh render -- --r6-sdr "$raw" "$canon_dcp" mono.tif "$mono_xmp"
 ```
 
-The app and RenderPairs decode both formats in Zig without LibRaw. They retain four columns and two rows outside the active area for relative Bayer interpolation, apply the per-channel warp and write the 6960 × 4640 crop in 16-bit ProPhoto RGB. Orientation 8 rotates the finished image to 4640 × 6960. The DNG supplies AsShotNeutral, calibration and the exposure offset. The [original CR3 path](#compare-an-original-r6-mark-iii-cr3) uses Canon metadata. These commands skip optional distortion and shading corrections and Develop edits. Use [the separate lens comparison](#correct-r6-lens-distortion-and-shading-from-the-cr3) on an original CR3 to test distortion and shading. When a conversion retains the recognised Canon MakerNote layout, conflicting body, quality or RF lens identifiers rule it out. Missing private data does not rule out a conversion. C-RAW remains unsupported.
+The app and RenderPairs decode both formats in Zig without LibRaw. They retain four columns and two rows outside the active area for relative Bayer interpolation, apply the per-channel warp and write the 6960 × 4640 crop in 16-bit ProPhoto RGB. Orientation 8 rotates the finished image to 4640 × 6960. The DNG supplies AsShotNeutral, calibration and the exposure offset. The offset must agree with the measured level pair, including +0.26 EV at ISO 100. The [original CR3 path](#compare-an-original-r6-mark-iii-cr3) uses Canon metadata. These commands skip optional distortion and shading corrections and Develop edits. Use [the separate lens comparison](#correct-r6-lens-distortion-and-shading-from-the-cr3) on an original CR3 to test distortion and shading. When a conversion retains the recognised Canon MakerNote layout, conflicting body, quality or RF lens identifiers rule it out. Missing private data does not rule out a conversion. C-RAW remains unsupported.
 
 At ISO 640, [Photography Blog samples](https://www.photographyblog.com/reviews/canon_eos_r6_mark_iii_review) 08 (RF45mm) and 38 (RF20mm) supplied the sensor levels of 2048 black and 14351 white. Both Lightroom conversions recorded a +0.28 EV baseline. Both profiles passed on both CR3s against repeatable full-size Lightroom Classic 16.1 exports at 0 EV, process 15.4. The two DNGs produced byte-identical TIFFs to their CR3s. These are two development scenes from one shoot. The controlled renderer checks the four black levels and specular white in each original. The recorded black and white pairs of 512/13995, 512/14351 and 2048/14351 correspond to +0.26, +0.30 and +0.28 EV in the lossless conversions.
 
@@ -3609,7 +3609,9 @@ remains off.
 
 The [File menu command](../README.md#export-a-5d-mark-iv-profile-tiff) uses the same renderer as `--5d4-sdr` with Adobe Color or Adobe Monochrome at 0 EV. It reads the original again to check the camera, full-size layout, EXIF orientation 1 or 8 and ISO before loading the local Canon EOS 5D Mark IV Adobe Standard DCP and selected profile. Both standard and Dual Pixel RAW produce a 6720 × 4480 TIFF or a 4480 × 6720 TIFF when rotated left. The second Dual Pixel image does not contribute to the output.
 
-Both layouts support controlled profiles at ISO 100–6400. The decoder measures optical black in the masked columns. Import Detail, adaptive shadows, highlight recovery and Monochrome Clarity require upright ISO 100.
+Both layouts support controlled profiles at ISO 100–6400. The decoder measures optical black in the masked columns. Both profiles recover green and compress highlights before the camera profile at every supported ISO and orientation. Monochrome uses the longer highlight curve. The one per cent scene check still selects a detail adjustment on upright ISO 100 files. Import Detail and adaptive shadow reconstruction remain limited to upright ISO 100.
+
+The following results predate the wider highlight correction.
 
 On [public Dual Pixel files](https://www.photographyblog.com/reviews/canon_eos_5d_mark_iv_review/sample_images) from one shoot, we compared both profiles at 0 EV to repeatable Lightroom Classic 16.1 exports, process 15.4. Each passing frame had nine aligned tiles, mean ΔE00 below 1, p95 below 3 and linear Y SSIM above 0.99. These are development frames.
 
@@ -3621,7 +3623,7 @@ On [public Dual Pixel files](https://www.photographyblog.com/reviews/canon_eos_5
 | 400 | 3 | 3 | 3 | 3 |
 | 640 | 2 | 2 | 2 | 2 |
 
-At ISO 125, sample 65 missed Color mean ΔE00 at 1.01782. At ISO 200, sample 80 had three ambiguous tiles in both profiles. Only sample 11 qualified for that absolute comparison. The continuous range reflects improvement over Apple RAW. It does not imply that every ISO meets the absolute targets.
+At ISO 125, sample 65 missed Color mean ΔE00 at 1.01782. At ISO 200, sample 80 had three ambiguous tiles in both profiles. Only sample 11 qualified for that absolute comparison. The supported range includes ISOs that miss the absolute targets.
 
 For a desktop integration check, set `CANON_CR2` to a supported ISO 100 file and `CANON_PROFILE_RESOURCES` to the Lightroom Classic Resources folder before running `Scripts/zig.sh test`. Keep these comparisons separate from untouched imports, high-ISO detail tests and the offline Monochrome replay.
 
@@ -4269,7 +4271,7 @@ Adobe Color and desktop rendering are unchanged.
 
 #### Protect 5D Mark IV Monochrome highlights at ISO 100
 
-The native `--5d4-sdr` Adobe Monochrome comparison checks for broad
+The earlier `--5d4-sdr` Adobe Monochrome comparison checked for broad
 highlight clipping on upright ISO 100 captures. Sample the directional
 crop at `[8::17, 8::17]`. Count a site once if any channel exceeds
 its white level after As Shot balance. [Skip fully clipped sites](#check-seven-more-5d-mark-iv-files-at-iso-100)
@@ -4322,9 +4324,9 @@ their original pixels across all 13 files. Desktop rendering is unchanged.
 
 #### Preserve 5D Mark IV Monochrome endpoints at high ISO
 
-For Adobe Monochrome at ISO 2500 through 8000, the native 5D Mark IV
-comparison keeps the directional render and checks the four optical
-black levels. If each is at least 2047, render a second time using the
+The native 5D Mark IV Monochrome comparison keeps the directional
+render and checks the four measured optical black levels independently
+of ISO. The measurements below used the earlier ISO 2500 to 8000 range. If each is at least 2047, render a second time using the
 [signed reconstruction](#recover-high-iso-5d-mark-iv-monochrome-detail)
 and [Bayer correction](#correct-the-remaining-bayer-pattern-in-monochrome).
 This adds a second CR2 decode, profile pass and full-frame filtering
@@ -4402,7 +4404,7 @@ offline comparison with +8 Clarity omitted from Monochrome.
 
 #### Recover 5D Mark IV Adobe Color highlights at ISO 100
 
-The native `--5d4-sdr` Adobe Color comparison uses the same
+The earlier `--5d4-sdr` Adobe Color comparison used the same
 [ISO 100 highlight check](#protect-5d-mark-iv-monochrome-highlights-at-iso-100)
 as Adobe Monochrome. Four of 14 ISO 100 frames qualified, dkamera 02
 through 05. On those frames, render directional ProPhoto RGB16 first.
@@ -5604,6 +5606,7 @@ The [desktop profile export](../README.md#export-a-nikon-zr-profile-tiff)
 shares the 0 EV Adobe Color and Adobe Monochrome renderer below. It
 checks the original against the import digest and verifies the lossless
 layout, embedded correction data and ISO 100–400 before rendering.
+Monochrome applies local contrast across this range.
 For the optional distortion mode with shading disabled, the controlled
 render retains lateral colour correction and leaves the green plane unwarped.
 At ISO 100 with active shading, choose
@@ -8348,7 +8351,7 @@ The [desktop TIFF command](../README.md#export-a-sony-α7-iv-profile-tiff)
 uses the same controlled Adobe Color and Adobe Monochrome renderer at
 0 EV. It checks the original for the ILCE-7M4 model, upright orientation,
 the full-size mosaic and active lateral correction tables. Use compressed at ISO 100–250 or lossless at ISO 100–6400.
-Monochrome approximates +8 Clarity on compressed ISO 250 and lossless ISO 100. Both profiles skip optional import
+Monochrome approximates +8 Clarity throughout both ranges. Both profiles skip optional import
 distortion and shading, import detail
 and Develop adjustments. Neutral and +1 EV remain offline.
 
