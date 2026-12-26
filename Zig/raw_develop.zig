@@ -707,7 +707,7 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
     // change at +1 EV. Interpolate the two calibrated results in linear
     // light so a slider move never changes projection in a single step.
     if (edits.exposure_ev > 0 and edits.exposure_ev < 1 and selected != null and
-        (edits.monochrome or frame.model == .iphone or frame.model == .zr or frame.model == .r6))
+        (edits.monochrome or frame.model == .iphone or frame.model == .zr or frame.model == .r6 or frame.model == .canon5d4))
     {
         var setting = edits;
         setting.exposure_ev = 0;
@@ -771,9 +771,12 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
     const plus = edits.exposure_ev >= 1;
     var patch = switch (frame.model) {
         .r6, .zr, .q3, .gr3 => Shoulder.atExposure(@exp2(base) / peak, edits.exposure_ev),
+        .canon5d4 => sdr.canonShoulder(capture, @exp2(base), edits.monochrome),
         else => Shoulder.atPeak(@exp2(base) / peak),
     };
-    if (frame.model == .r6 and selected != null and plus and ramp > 4 * peak) patch.extended = true;
+    // At +1 EV, extend the last measured Canon shoulder when a
+    // white-balanced channel can exceed its fourfold gain range.
+    if ((frame.model == .r6 or frame.model == .canon5d4) and selected != null and plus and ramp > 4 * peak) patch.extended = true;
     var storage: @import("dcp_map.zig").PhoneLook = undefined;
     const floor = if (phone) sdr.siteBlack(allocator, frame.model.iphone.sites, capture) catch return 6 else plane.floor;
     const guide: []Pixel = if ((edits.monochrome or imported or frame.input.detail or frame.model == .canon5d4 or (frame.model == .r6 and !frame.input.lens)) and !frame.reduced) allocator.alloc(Pixel, output.len) catch return 5 else &.{};
@@ -787,7 +790,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
         .q3_weights = if (q3_import) @import("q3_detail.zig").sensorWeights(transform.forward, transform.neutral) catch null else null,
         .sensor = switch (frame.model) {
             .r6 => .{ .r6 = patch },
-            .canon5d4 => .{ .canon5d4 = if (!imported and selected != null) sdr.canonShoulder(capture, @exp2(base), edits.monochrome) else null },
+            .canon5d4 => .{ .canon5d4 = if (!imported and selected != null) patch else null },
             .q3 => .{ .q3 = patch },
             .gr3 => if (ricoh_import) blk: {
                 if (ricoh_patch) |curve| break :blk .{ .gr3_shoulder = curve };
