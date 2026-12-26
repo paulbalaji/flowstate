@@ -59,7 +59,7 @@ Scripts/zig.sh test -j3
 
 ## Camera calibration from public measurements
 
-**No new camera matrix qualified.** The R6 Mark III and ZR files checked had white balance gains but no proven mapping to XYZ. We found no exact sensitivity measurements, confirmed shared spectral response, usable chart RAW or matched studio pair for either body. Related models and JPEG-only charts were excluded. Different seasons and illumination rule out treating the recurring [dkamera street views](https://www.dkamera.de/testbericht/nikon-zr/beispielaufnahmen.html) as a studio. A JPEG includes white balance and creative rendering. Use it only to flag gross colour disagreements.
+**No new camera matrix qualified.** The R6 Mark III and ZR files checked had white balance gains but no proven mapping to XYZ. The [shared studio scene](#shared-studio-scene) and [ZR chart](#nikon-zr-daylight-chart) now allow estimates for both. Neither has verified exact sensitivity measurements. Related bodies serve only as cross-checks or measured donors. Different seasons and illumination rule out treating the recurring [dkamera street views](https://www.dkamera.de/testbericht/nikon-zr/beispielaufnahmen.html) as a studio. A JPEG includes white balance and creative rendering. Use it only to flag gross colour disagreements.
 
 For the R6 Mark III and ZR ISO 100 control frames below, sample every eighth pixel in each direction. Treat embedded JPEGs as sRGB for this weak check because they lack an ICC profile. Compare rounded mean RGB codes with the two available renders. The ZR JPEG (141, 148, 150), Lightroom (146, 148, 149) and Apple (142, 146, 148) all lean blue. On the R6 III, the JPEG (92, 103, 84) is brighter than Lightroom (70, 77, 63) and Apple (75, 84, 68). All three lean green. Neither JPEG supplies training data.
 
@@ -97,6 +97,92 @@ The α7 IV physics control scored 1.445 mean and 2.554 p95 on its six patches. N
 | Mural, 39 | 15,248 | 3 | 2.295 | 4.762 | 2.201 | 4.870 |
 
 A second physical chart, the 5D IV SpyderCHECKR below, also failed transfer. Normalise on E1–E3, fit F–H and hold out A–D. The fitted matrix missed those 24 patches by 3.113 mean and 4.451 p95. The measured sensor integrated under an approximate D50 light missed by 2.828 and 3.791. Neither a passing simulation nor the presence of a chart proves a real camera calibration. Prioritise exact sensitivity data or documented maker matrices before revisiting the two missing cameras.
+
+### Shared studio scene
+
+**The bridge recovered three of six camera and lighting combinations.** It recovered the α7 IV under both lights and the 5D IV under the warmer light. The GR III missed under both lights. Each combination needs mean ΔE00 below 1 and p95 below 3 on each reserved region. This checks agreement with an existing camera transform. It cannot establish image SSIM or the accuracy of the transform itself.
+
+Use the two [DPReview studio scenes](https://www.dpreview.com/image-comparison) labelled Daylight and Lowlight. The α7 IV pair has a placeholder model name, so identification relies on the source index. Use these files for private evaluation only. LibRaw 0.22.1 supplied visible mosaics and Bayer layouts. Subtract each site's black level and average complete 4 × 4 blocks by channel. For the R6 III, use the four levels of 512 and specular white of 13,995 from Canon Colour Data v66. LibRaw's reported black levels disagreed with both the maker data and the masked rows.
+
+Register local corners to the daylight 5D IV. Fit a local similarity transform at each sample to allow for lens distortion. Estimate the white response on chart patches 20–22. Fit a white-preserving 3 × 3 mapping between balanced camera triplets, minimising the difference in red/green and blue/green ratios with a soft L1 loss of scale 0.006. This cancels local brightness changes, including vignetting. It cannot remove coloured flare or changes in the lamp spectrum. Use the corresponding grey row column to correct brightness on the six reserved chart patches. Retain the target's own brightness on the wheel and portraits.
+
+Fit on 12 coloured patches and 24 samples from the upper wheel. Reserve patches 1, 4, 7, 10, 13 and 16, 24 samples from the lower wheel and eight points across four printed portraits. Convert each donor's result to D50 XYZ with its measured spectral calibration at the chart white. Average the resulting matrices equally. The five additional measured donors are R5 II, R6 II, D850, Z f and α7 III. The full pool adds the 5D IV and α7 IV, always excluding the target.
+
+Compare with the GR III's embedded A/D65 solution or the target's own measured spectral solution at the same white. Each cell gives mean / p95 ΔE00. The final column compares with nominal post-2014 ColorChecker values instead. The chart edition and lamp spectra are uncertain.
+
+| Target | Light | Donors | Six patches | Lower wheel | Portraits | Six vs nominal |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| GR III | Daylight | Full pool | 3.290 / 4.772 | 2.575 / 3.664 | 2.435 / 2.703 | 1.714 / 2.387 |
+| α7 IV | Daylight | Full pool | 0.829 / 1.505 | 0.591 / 0.956 | 0.360 / 0.453 | 1.181 / 1.895 |
+| α7 IV | Daylight | 5D IV | 1.658 / 2.897 | 1.028 / 1.849 | 1.054 / 1.263 | 1.782 / 2.495 |
+| α7 IV | Daylight | Five additional | 0.741 / 1.434 | 0.539 / 0.915 | 0.249 / 0.312 | 1.157 / 1.939 |
+| 5D IV | Daylight | Full pool | 1.178 / 2.030 | 0.842 / 1.504 | 1.048 / 1.224 | 1.960 / 3.011 |
+| 5D IV | Daylight | α7 IV | 1.424 / 2.264 | 1.040 / 1.686 | 1.006 / 1.209 | 2.022 / 3.038 |
+| 5D IV | Daylight | Five additional | 1.146 / 2.025 | 0.818 / 1.481 | 1.059 / 1.231 | 1.967 / 3.030 |
+| GR III | Lowlight | Full pool | 4.392 / 6.193 | 3.638 / 5.980 | 4.369 / 5.429 | 2.354 / 3.809 |
+| α7 IV | Lowlight | Full pool | 0.398 / 0.882 | 0.336 / 0.789 | 0.595 / 0.851 | 2.252 / 4.199 |
+| α7 IV | Lowlight | 5D IV | 0.533 / 1.017 | 0.325 / 0.680 | 0.178 / 0.304 | 2.191 / 3.983 |
+| α7 IV | Lowlight | Five additional | 0.492 / 1.105 | 0.378 / 0.868 | 0.700 / 0.981 | 2.314 / 4.261 |
+| 5D IV | Lowlight | Full pool | 0.850 / 1.584 | 0.413 / 0.833 | 0.518 / 0.735 | 2.783 / 4.355 |
+| 5D IV | Lowlight | α7 IV | 0.562 / 1.033 | 0.374 / 0.741 | 0.189 / 0.279 | 2.787 / 4.484 |
+| 5D IV | Lowlight | Five additional | 0.921 / 1.745 | 0.445 / 0.906 | 0.611 / 0.854 | 2.791 / 4.344 |
+
+The GR III's embedded transform itself missed the nominal patches by 4.229 / 5.872 in daylight and 4.043 / 5.148 in low light. A lower nominal error therefore does not imply recovery of the DNG matrix. The R6 III pool estimates gave 1.365 / 1.866 and 2.154 / 3.652 against nominal values. Neither qualified for use. There is no independent R6 III transform to check against.
+
+### Nikon ZR daylight chart
+
+The [Lightcraft](https://github.com/storytold/lightcraft/issues/2108) sequence shows one 2019 ColorChecker Passport under a reported 5600 K light. Use the 24 classic patches on the right leaf. Register each chart by homography. Estimate illumination from the surrounding white wall using a robust quadratic fit to log green. Estimated variation across the ZR chart was 13–17% of the mean. The wall and chart can reflect light differently. Normalise each exposure on patches 20–22 and use the post-2014 D50 reference.
+
+Fit a white-preserving camera RGB to XYZ matrix on the 12 training colours in the first ZR frame. Keep the same six coloured patches out of every fit. Reserve the other nine ZR frames. These are repeats of one setup, with no second illuminant. Ignore the two companion JPEGs and the picture controls.
+
+| Matrix on nine reserved ZR frames | Range of six-patch mean ΔE00 | Range of six-patch p95 ΔE00 |
+| --- | ---: | ---: |
+| ZR chart | 1.007–1.064 | 1.904–2.001 |
+| Z9 chart | 1.366–1.432 | 2.384–2.512 |
+| Z f spectral, D55 white | 1.701–1.779 | 2.801–2.895 |
+
+The ZR fit missed the mean limit on all nine frames. Across all 24 patches per reserved frame, including colours used for fitting, means ranged from 1.210 to 1.393 and p95 from 2.519 to 3.411. The Z9 fit used its first frame only. On its second, the Z9 matrix gave 1.139 / 1.782 on the six colours and the ZR matrix gave 1.284 / 1.876. The Z f check substitutes its measured response at a similar white. Neither related body verifies the ZR.
+
+A second fit minimised squared ΔE00 on the same 12 training colours with white still constrained. Training mean fell from 1.581 to 1.541 but the nine reserved means rose to 1.250–1.354. Stop here. Neither fit qualifies. A second light and measured reflectances for this physical chart would help separate sensor response from the particular target and lamp.
+
+### Chart output at As Shot
+
+The [5D IV SpyderCHECKR](#independent-rendering-checks) remains the only chart with a matching controlled Lightroom export. Its 48-patch means were 4.928 for Colour, 5.959 for Lightroom and 7.443 for Apple RAW. No matching exports were found for the 33 further chart RAWs. The shared reference catalogue was left unchanged.
+
+Apple RAW rendered all 33. Full Silvergrain preparation succeeded only on the daylight 5D IV, giving 4.419 mean and 7.656 p95 on the 24 patches. The low-light 5D IV failed during camera reconstruction. Preparation did not accept the other 31 files, including the two α7 IV files with placeholder model names, the ten ZR and two R6 III files in the diagnostic below, two GR III studio files and all 15 c’t RAWs. JPEG-only charts and the donor bodies are outside the RAW output comparison.
+
+To isolate the Colour stage, pass each patch's black-subtracted, scaled median camera triplet through the shared profile with As Shot gains, the DNG baseline where present and zero baseline elsewhere. This omits demosaicing and lens corrections. On the one complete 5D IV render the two sets of patch values differed by 0.045 mean and 0.132 p95. Agreement elsewhere is unknown. The trial matrices below are used for R6 III and ZR only. These are **stage estimates**, excluded from full-render scores.
+
+Compare with nominal D50 values without remetering or balancing on the chart. These errors include the scene lighting, exposure and tone response. Ranges give the minimum and maximum individual frame means.
+
+| Scene | RAWs | Colour stage mean ΔE00 | Apple RAW mean ΔE00 |
+| --- | ---: | ---: | ---: |
+| 5D IV daylight | 1 | 4.421 | 5.365 |
+| 5D IV low light | 1 | 18.425 | 13.763 |
+| R6 III daylight | 1 | 6.055 | 4.460 |
+| R6 III low light | 1 | 15.784 | 14.103 |
+| GR III daylight | 1 | 7.333 | 6.720 |
+| GR III low light | 1 | 18.676 | 17.766 |
+| α7 IV daylight | 1 | 8.560 | 6.105 |
+| α7 IV low light | 1 | 18.985 | 16.855 |
+| ZR daylight | 10 | 9.259–9.499 | 7.674–7.829 |
+| GR III c’t, ISO 100–51,200 | 10 | 6.365–13.699 | 11.372–13.133 |
+| α7 IV c’t, ISO 100–25,600 | 5 | 7.889–14.608 | 5.684–11.408 |
+
+### Public frame rerun with experimental matrices
+
+On `b8dc7a1`, all nine existing pairs reproduced the [public frame scores](#public-frame-comparisons) exactly. Only Q3 B Monochrome passed. The four tuning frames were Q3 B and C, GR III 3115 and 5D IV. The other five were held back from curve fitting. All had been inspected previously.
+
+The prepared profile entry point rejected R6 III and ZR. For a private diagnostic, feed the existing CR3 and NEF camera preparations into the same `sg_raw_profile` stage with the R6 III daylight pool estimate or the first ZR chart fit, As Shot gains and zero baseline. These two previously inspected public frames did not contribute to either fit. Both reference treatments repeated exactly on all 11 frames. All 198 registration tiles aligned. No trial passed.
+
+| Trial | Profile | Mean ΔE00 | p95 ΔE00 | Linear Y SSIM |
+| --- | --- | ---: | ---: | ---: |
+| R6 III | Colour | 2.131 | 3.802 | 0.98129 |
+| R6 III | Monochrome | 2.870 | 6.345 | 0.93705 |
+| ZR | Colour | 2.293 | 3.877 | 0.99187 |
+| ZR | Monochrome | 1.831 | 4.035 | 0.98096 |
+
+At 100% in sRGB I would start an edit from both daylight trials. The R6 III keeps detail in the flower and white railings, though the reds lean towards magenta. The ZR separates shaded roof tiles and retains wall texture, with a stronger cyan steeple. These are judgements on these photographs only. Keep both estimates out of the app.
 
 ## How the curves were chosen
 
@@ -200,7 +286,7 @@ I compared each candidate with the corresponding Lightroom export as a whole ima
 
 ## Public frame comparisons
 
-Lightroom Classic 16.1 build 202612111216, process 15.4. Controlled Adobe Color and Adobe Monochrome exports used As Shot at 0 EV with detail and optional corrections off. Untouched imports and Develop edits are outside this comparison. The nine paired frames represent five bodies across six shoots. The R6 III and ZR add one control shoot each. Both lack an independently verified camera calibration here. We excluded them from profile selection and scoring of our own profiles. No other modes, including iPhone mosaic, were sampled.
+Lightroom Classic 16.1 build 202612111216, process 15.4. Controlled Adobe Color and Adobe Monochrome exports used As Shot at 0 EV with detail and optional corrections off. Untouched imports and Develop edits are outside this comparison. The nine paired frames represent five bodies across six shoots. The R6 III and ZR add one control shoot each. Both lack an independently verified camera calibration here. We excluded them from profile selection. Their [separate diagnostic scores](#public-frame-rerun-with-experimental-matrices) use experimental matrices. No other modes, including iPhone mosaic, were sampled.
 
 Apple RAW uses the app’s comparison TIFF export with zero controls, plus its native monochrome conversion for the grey comparison. It cannot apply the requested Adobe profiles. Engine + Adobe uses the separate existing RenderPairs SDR comparison for the same RAW with the appropriate Adobe Standard camera profile (v2 for Q3) and Adobe Color or Adobe Monochrome. We used the comparators for scoring alone. Our two profiles require no Adobe installation.
 
