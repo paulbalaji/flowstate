@@ -55,6 +55,17 @@ intentional tints, spatial effects and border-generating transforms as
 appropriate. It detects interior flat runs bounded by visible steps.
 Negative channels and values above white are valid before encoding.
 
+The same recipes also run through `sg_preview_render` on the same reduced
+input as the Zig preview. This requires Metal and a preview long edge of
+at most 4096 px. The sweep reuses one preview per picture.
+RAW comparisons use built-in Colour or Monochrome on both paths, while
+the separate Lightroom comparison uses the supplied Adobe profiles.
+`metal_max` is the largest absolute channel difference in linear ProPhoto
+after gamut mapping the Zig output and decoding the Metal RGB16 result. Above
+0.00015 the sweep flags `metal` and reports `metal_mean` and `metal_p95`
+in ΔE00. These compare the two previews directly, independently of the
+reduced export. Benchmarks and the two extra strip checks run only in Zig.
+
 For a full-size confirmation, omit `--edge` on real inputs. Supply
 `--recipes path.json` to select named cases. Use the following shape, with
 the two TIFF paths present only for a native RAW comparison.
