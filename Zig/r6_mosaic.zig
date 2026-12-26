@@ -139,7 +139,7 @@ fn readCalibration(root: Ifd, levels: Levels) !Calibration {
     const signature = "com.adobe";
     if (!std.mem.eql(u8, try root.read(50931, 2, signature.len + 1), signature ++ "\x00")) return error.UnsupportedDng;
     const baseline = (try rationals(root, 50730, i32, 1))[0];
-    if (levels != .base and baseline != levels.baseline()) return error.UnsupportedDng;
+    if (baseline != levels.baseline()) return error.UnsupportedDng;
     return .{
         .levels = levels,
         .neutral = neutral,
@@ -271,10 +271,13 @@ test "R6 calibration recovers rounded gains and rejects inconsistent metadata" {
     }
     const root = try Ifd.init(&data, .little, 8);
     try std.testing.expectError(error.UnsupportedDng, readCalibration(root, .high));
+    data[278] = 36;
+    try std.testing.expectError(error.UnsupportedDng, readCalibration(root, .base));
     data[278] = 28;
     try std.testing.expectEqual(0.28, (try readCalibration(root, .high)).baseline);
     data[278] = 30;
     try std.testing.expectEqual(0.30, (try readCalibration(root, .low)).baseline);
+    data[278] = 26;
     data[94] = 1;
     data[166] = 1;
     try std.testing.expectError(error.UnsupportedDng, readCalibration(try Ifd.init(&data, .little, 8), .base));
