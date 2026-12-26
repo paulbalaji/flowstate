@@ -6,6 +6,7 @@ const raw = @import("raw_develop.zig");
 const gamut = @import("gamut.zig");
 const sdr = @import("sdr_profile.zig");
 const tone = @import("develop_tone.zig");
+const local_tone = @import("develop_local.zig");
 const curves = @import("tone_curves.zig");
 const mixer = @import("mixer.zig");
 const grading = @import("colour_grading.zig");
@@ -78,7 +79,7 @@ const Plan = struct {
     // Keep the pyramid packed into one temporary allocation. Offset zero
     // belongs to the first half-resolution plane.
     fn local(self: *Plan, w: usize, h: usize, s: d.Settings) !void {
-        if (!(@abs(s.highlights) <= 100 and @abs(s.shadows) <= 100)) return error.InvalidAmount;
+        const gain = try local_tone.strengths(s);
         const Level = extern struct { width: u32, height: u32, offset: u32 };
         const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32 };
         var levels: [10]Level = undefined;
@@ -107,8 +108,8 @@ const Plan = struct {
             self.add("expandGuide", @intFromBool(count == 0), f.width, f.height, .{ 3, 7, 8, 0 }, Pair{
                 .fine = f,
                 .coarse = levels[count + 1],
-                .highlights = s.highlights * @as(f32, if (s.highlights > 0) 0.0105 else 0.0095),
-                .shadows = s.shadows * @as(f32, if (s.shadows > 0) 0.0106 else 0.0093),
+                .highlights = gain.highlights,
+                .shadows = gain.shadows,
             });
         }
     }

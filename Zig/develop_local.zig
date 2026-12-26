@@ -80,17 +80,27 @@ fn sceneKey(pic: *develop.Picture) Scene {
     };
 }
 
-pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.highlights == 0 and s.shadows == 0) return;
+pub const Strengths = struct { highlights: f32, shadows: f32 };
+
+pub fn strengths(s: develop.Settings) !Strengths {
     if (!(@abs(s.highlights) <= 100 and @abs(s.shadows) <= 100)) return error.InvalidAmount;
     // A large lift can turn a backlit silhouette grey. Ease the last
     // half of positive Shadows while keeping the slope continuous.
     const extra = @max(0, s.shadows - 50);
     const shadows = s.shadows - extra * extra / (50 + extra);
-    try pyramid.filter(pic, scratch, Tone{
-        .key = sceneKey(pic),
+    return .{
         .highlights = s.highlights * (if (s.highlights > 0) @as(f32, 0.0105) else 0.0095),
         .shadows = shadows * (if (shadows > 0) @as(f32, 0.0106) else 0.0093),
+    };
+}
+
+pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
+    if (s.highlights == 0 and s.shadows == 0) return;
+    const gain = try strengths(s);
+    try pyramid.filter(pic, scratch, Tone{
+        .key = sceneKey(pic),
+        .highlights = gain.highlights,
+        .shadows = gain.shadows,
     });
 }
 

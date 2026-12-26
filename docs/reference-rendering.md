@@ -837,6 +837,35 @@ and all pixels were retained. No independent validation is claimed.
 | Highlights | 1.780 | 0.783 | 0.640 | 14/16 | 8/16 |
 | Shadows | 2.368 | 0.902 | 0.634 | 16/16 | 9/16 |
 
+#### Checking the transitions on 14 more photos
+
+We compared the previous and revised transitions on two public RAWs per
+camera. Other tests had used these photos. None informed the slider fit.
+Both versions used the same guide with the flat step correction, identical
+starting pixels and Classic 16.1 Adobe Color references. Each camera mean
+weights eight edits equally, Highlights and Shadows at ±50 on both frames.
+
+| Camera | Previous mean change ΔE00 | Revised mean change ΔE00 | Revised absolute passes |
+| --- | ---: | ---: | ---: |
+| Ricoh GR III | 0.830 | 0.635 | 3/8 |
+| Sony α7 IV | 0.945 | 1.014 | 2/8 |
+| Canon EOS 5D Mark IV | 1.695 | 1.179 | 1/8 |
+| Nikon ZR | 1.413 | 1.474 | 0/8 |
+| iPhone | 0.639 | 0.501 | 8/8 |
+| Leica Q3 | 0.697 | 0.816 | 4/8 |
+| Canon EOS R6 Mark III | 1.560 | 1.035 | 4/8 |
+| All | 1.111 | 0.951 | 22/56 |
+
+We kept the revised estimate. It reduced error on 37 of 56 edits and
+four of seven cameras. Sony, Nikon and Leica regressed. We retained every
+pixel, including one displaced tile on the second R6 Mark III frame at
+reset and in each edit. All 14 repeated resets matched exactly.
+
+We excluded a separate set of 18 synthetic distribution charts from this
+decision. The repeats were exact but 16 charts differed from the first
+by up to 0.00775 in square-root Y at the centre probes, above the 0.001
+tolerance for comparing identical steps across charts.
+
 #### Visual check with Colour
 
 We also reviewed 1440 px previews of sky, skin, backlight, night,
