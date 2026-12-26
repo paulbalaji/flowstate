@@ -90,8 +90,9 @@ int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
 // pass NULL and zero for both blobs and leave monochrome false.
 // For ProRAW use the matching rear camera profile or pass NULL and zero
 // for all three blobs to edit the embedded Apple profile with monochrome false.
-// Supply disjoint output matching the frame dimensions. rgba_len and
-// row_bytes are bytes. Each row needs width * 8 bytes, with an even stride.
+// Pass the input frame dimensions. For Develop, query sg_develop_size for
+// the output dimensions. Supply disjoint output with an even row_bytes stride
+// of at least output width * 8 bytes. rgba_len is the capacity in bytes.
 // The last row needs no trailing padding. Padding is left untouched.
 // Exposure applies scene gain with a fixed capture shoulder at both sizes.
 // Output is upright opaque ProPhoto RGBA16. Reduced frames share the colour
