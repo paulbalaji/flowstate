@@ -823,6 +823,8 @@ pub export fn sg_a7iv_import_lens(bytes: ?[*]const u8, len: usize) c_int {
 
 fn sonyImportLens(input: *const arw.Input) c_int {
     if (!input.supportsProfile()) return 0;
+    // The prime-lens import calibration only covers the ISO 250 strip.
+    if (input.layout != .lossless and input.iso != 250) return 0;
     // Projection checks the exact lens name for this layout and the signed
     // distortion packet, including whether the corrected crop is possible.
     _ = @import("sony_distortion.zig").polynomial(input) catch return 0;

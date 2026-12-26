@@ -43,7 +43,7 @@ package enum ProfileCamera: String, Sendable {
             let supported = raw.withUnsafeBytes { bytes in
                 sg_a7iv_profile_supported(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
             }
-            guard supported else { throw Failure("Expected an upright Sony α7 IV ARW, compressed at ISO 250 or lossless at ISO 100.") }
+            guard supported else { throw Failure("Expected a supported full-size Sony α7 IV ARW at ISO 100 or 250.") }
             return "Sony ILCE-7M4 Adobe Standard"
         case .zr:
             let supported = raw.withUnsafeBytes { bytes in
@@ -283,7 +283,7 @@ extension Imaging {
             case 1 where r6Lens: throw Failure("Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table.")
             case 1 where camera == .r6: throw ProfileCamera.invalidR6
             case 1 where camera == .iphone: throw Failure("Expected a supported iPhone 18 Pro DNG.")
-            case 1 where camera == .a7iv: throw Failure("Expected a supported upright full-size α7 IV ARW.")
+            case 1 where camera == .a7iv: throw Failure("Expected a supported full-size α7 IV ARW.")
             case 1 where camera == .zr: throw Failure("Expected a supported lossless Nikon ZR NEF.")
             case 4 where camera == .iphone: throw Failure("Unsupported or mismatched iPhone 18 Pro camera profile.")
             case 4 where camera == .r6: throw Failure("Unsupported R6 Mark III camera profile or white balance.")

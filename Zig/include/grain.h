@@ -216,7 +216,7 @@ int32_t sg_zr_sdr(const uint8_t *bytes, size_t len, const uint8_t *profile,
                   const uint8_t *table, size_t table_len, const uint8_t *points,
                   size_t points_len, bool monochrome, bool imported, bool perturbed);
 
-// Desktop profile export requires compressed ISO 250 or lossless ISO 100.
+// Desktop profile export checks the recording mode, ISO and lateral correction data.
 bool sg_a7iv_profile_supported(const uint8_t *bytes, size_t len);
 
 // Desktop Import Detail lens selection. 1 for the compressed FE 50mm F2.5 G,

@@ -33,8 +33,7 @@ pub fn demosaic(raw: []const u16, width: usize, height: usize, output: [][3]u16,
     return interpolate(q3_levels, raw, width, height, output, neutral, .{});
 }
 
-/// Relative interpolation for the Q3 and the optional ILCE-7M4 comparison.
-/// Both have black 512 and white 16383.
+/// Relative interpolation for the Q3.
 pub fn q3(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
     return q3Relative(raw, width, height, output, neutral, .{});
 }
@@ -69,11 +68,10 @@ pub fn q3Relative(raw: []const u16, width: usize, height: usize, output: [][3]u1
     });
 }
 
-/// Lossless Sony retains the full 14-bit range, including clipped
-/// negative excursions below the 512 pedestal on high-ISO exposures.
-pub fn sonyLossless(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, relative: bool) !void {
-    if (relative) return interpolate(.{ .black = 512, .relative = true, .allow_zero = true }, raw, width, height, output, neutral, .{});
-    return interpolate(.{ .black = 512, .allow_zero = true }, raw, width, height, output, neutral, .{});
+/// Tiled Sony originals may include zero codes below the pedestal.
+pub fn sony(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, comptime white: u16, comptime tiled: bool, relative: bool) !void {
+    if (relative) return interpolate(.{ .black = 512, .white = white, .relative = true, .allow_zero = tiled }, raw, width, height, output, neutral, .{});
+    return interpolate(.{ .black = 512, .white = white, .allow_zero = tiled }, raw, width, height, output, neutral, .{});
 }
 
 pub fn zr(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {

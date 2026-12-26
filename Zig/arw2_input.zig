@@ -11,6 +11,9 @@ pub const active_width = sensor_width - 12;
 pub const crop = [4]u32{ 12, 8, 7008, 4672 };
 pub const black = [4]u16{ 512, 512, 512, 512 };
 pub const white = 16383;
+// The 12-bit compressed strip expands into the same left-aligned
+// 14-bit domain. Black stays at 512 and white is 4095 << 2.
+pub const white12 = 16380;
 pub const strip_size = sensor_width * sensor_height;
 const lossless = @import("sony_lossless.zig");
 
@@ -31,6 +34,7 @@ pub const Input = struct {
     layout: Layout,
     neutral: [3]f64,
     iso: u16,
+    white_level: u16 = white,
     aps: bool = false,
     rotation: Rotation = .none,
 
@@ -46,7 +50,8 @@ pub const Input = struct {
     pub fn supportsProfile(self: *const Input) bool {
         if (self.aps) return false;
         const measured = switch (self.layout) {
-            .uncompressed, .compressed => self.iso == 250,
+            .uncompressed => self.iso == 100 or self.iso == 250,
+            .compressed => self.iso == (if (self.white_level == white12) @as(u16, 100) else 250),
             .lossless => self.iso == 100,
         };
         if (!measured) return false;
@@ -218,20 +223,27 @@ pub fn parse(bytes: []const u8) !Input {
         !std.mem.eql(u8, try root.read(271, 2, 5), "SONY\x00") or
         !std.mem.eql(u8, try root.read(272, 2, 9), "ILCE-7M4\x00")) return error.UnsupportedArw;
     const tiled = try raw.matches(259, &.{7});
+    const bits = tiff.short(try raw.read(258, 3, 1), .little);
+    const level: u16 = switch (bits) {
+        14 => white,
+        12 => if (try raw.matches(259, &.{32767})) white12 else return error.UnsupportedArw,
+        else => return error.UnsupportedArw,
+    };
     const origin = try raw.read(50719, 4, 2);
     const size = try raw.read(50720, 4, 2);
     const aps = tiff.word(size, .little) == aps_crop[2];
+    if (aps and bits == 12) return error.UnsupportedArw;
     const area = if (aps) aps_crop else crop;
     if (tiff.word(origin, .little) != area[0] or tiff.word(origin[4..], .little) != area[1] or
         tiff.word(size, .little) != area[2] or tiff.word(size[4..], .little) != area[3]) return error.UnsupportedArw;
     const w: u16 = if (tiled) (if (aps) @as(u16, 5120) else lossless.width) else if (aps) 4736 else sensor_width;
     const h: u16 = if (tiled) (if (aps) @as(u16, 3584) else lossless.height) else if (aps) 3132 else sensor_height;
     if (try long(raw, 254) != 0 or tiff.short(try raw.read(256, 3, 1), .little) != w or
-        tiff.short(try raw.read(257, 3, 1), .little) != h or !try raw.matches(258, &.{14}) or
+        tiff.short(try raw.read(257, 3, 1), .little) != h or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or tiff.short(try raw.read(278, 3, 1), .little) != h or
         !try raw.matches(284, &.{1}) or !try raw.matches(33421, &.{ 2, 2 }) or
         !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
-        !try raw.matches(0x7310, &black) or !try raw.matches(50717, &.{white}))
+        !try raw.matches(0x7310, &black) or tiff.short(try raw.read(50717, 3, 1), .little) != level)
         return error.UnsupportedArw;
     const layout: Layout = if (tiled)
         .{ .lossless = if (aps) try tileStarts(true, raw, start, length) else try tileStarts(false, raw, start, length) }
@@ -252,7 +264,7 @@ pub fn parse(bytes: []const u8) !Input {
         for (&curve, 0..) |*v, i| v.* = tiff.short(words[i * 2 ..], .little);
         break :blk .{ .compressed = curve };
     };
-    return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .aps = aps, .rotation = rotation, .neutral = try asShot(raw), .iso = tiff.importIso(root) catch return error.InvalidIso };
+    return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .white_level = level, .aps = aps, .rotation = rotation, .neutral = try asShot(raw), .iso = tiff.importIso(root) catch return error.InvalidIso };
 }
 
 fn fixture() [416]u8 {
@@ -311,6 +323,13 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
     data[54] = 1;
     try std.testing.expect(input.payload.ptr == data[header.len..].ptr);
     try std.testing.expectEqual(strip_size, input.payload.len);
+    data[366] = 12;
+    try std.testing.expectError(error.UnsupportedArw, parse(data));
+    tiff.field(data, 346, .little, 50717, 3, 1, white12);
+    try std.testing.expectEqual(white12, (try parse(data)).white_level);
+    data[366] = 14;
+    try std.testing.expectError(error.UnsupportedArw, parse(data));
+    @memcpy(data[0..header.len], &header);
     try std.testing.expectEqual([4]u16{ 4000, 8200, 12000, 15000 }, input.layout.compressed);
     try std.testing.expectEqual([3]f64{ 0.5, 1, 0.25 }, input.neutral);
     try std.testing.expectEqual(250, input.iso);
