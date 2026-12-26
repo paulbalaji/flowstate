@@ -112,6 +112,7 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
 
     inline for (.{
         @import("develop_tone.zig"),
+        @import("develop_local.zig"),
         @import("tone_curves.zig"),
         @import("mixer.zig"),
         @import("grey_mix.zig"),
