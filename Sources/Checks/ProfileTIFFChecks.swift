@@ -195,7 +195,7 @@ extension Checks {
             try await engine.exportProfileTIFF(r6, profile: .color, resources: root, to: output)
             throw Failure("Accepted mislabelled DNG")
         } catch {
-            try expect(error.localizedDescription.contains("R6 Mark III CR3 or converted DNG"), "R6 checks verified DNG bytes before profiles")
+            try expect(error is UnsupportedOriginal, "R6 checks verified DNG bytes before profiles")
         }
         try FileManager.default.removeItem(at: converted)
         try expect(!FileManager.default.fileExists(atPath: output.path), "failed R6 Mark III export leaves no TIFF")

@@ -215,7 +215,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
     } else |_| if (@import("arw2_input.zig").parse(data)) |input| {
         if (input.rotation != .none and input.rotation != .half) return 1;
         const mode: @import("arw2_render.zig").Mode = if (options.signed_noise) .signed else if (options.detail) .colour else .directional;
-        if (mode == .directional and !input.controlled()) return 1;
+        if (input.aps) return 1;
         if (mode != .directional and (input.layout != .lossless or input.iso != 12800)) return 9;
         if (options.imported and mode == .colour) return 8;
         const lens = if (options.imported) blk: {

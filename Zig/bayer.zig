@@ -241,8 +241,8 @@ fn greenStrip(comptime levels: Levels, frame: *const Frame, begin: usize, end: u
             const measured = scale(levels, 16 * c);
             const pixel = &output[y * width + x];
             if ((x ^ y) & 1 == 0) {
-                const h = Axis.init(rows[2][left], rows[2][right], rows[2][left2] + rows[2][right2]);
-                const v = Axis.init(rows[1][x], rows[3][x], rows[0][x] + rows[4][x]);
+                const h = Axis.init(rows[2][left], rows[2][right], @as(i32, rows[2][left2]) + rows[2][right2]);
+                const v = Axis.init(rows[1][x], rows[3][x], @as(i32, rows[0][x]) + rows[4][x]);
                 const interior = x >= 2 and y >= 2 and x + 2 < width and y + 2 < height;
                 const n = if (y & 1 == 0) neutral[0] else neutral[2];
                 const green = if ((levels.relative or levels.edge_green) and interior and c != levels.white) green: {
@@ -1041,4 +1041,11 @@ test "Q3 direction weights preserve the centre estimates on both Bayer phases" {
             }
         }
     }
+}
+
+test "full-scale Bayer neighbours preserve a white patch including the mirrored border" {
+    const white: [64]u16 = @splat(65535);
+    var out: [64][3]u16 = undefined;
+    try rggb(&white, 8, 8, &out, @splat(1), 0, 65535);
+    for (out) |rgb| try std.testing.expectEqual([3]u16{ 65535, 65535, 65535 }, rgb);
 }
