@@ -1,0 +1,125 @@
+//! Both controls use the same unedited guide. The scene key sets the
+//! transition, while differences within the picture set the local strength.
+const std = @import("std");
+const develop = @import("develop.zig");
+const local = @import("neighbourhood.zig");
+const pyramid = @import("local_tone_pyramid.zig");
+
+const Tone = struct {
+    key: Scene,
+    highlights: f32,
+    shadows: f32,
+
+    // Pass small differences to the next scale. Retain large steps in the
+    // guide so a contrasting field cannot pull detail across a strong edge.
+    pub fn remap(_: Tone, value: f32, parent: f32, _: usize) f32 {
+        const delta = parent - value;
+        const t = delta / 0.28;
+        return value + delta / (1 + t * t);
+    }
+
+    fn highlight(self: Tone, y: f32, guide: f32) f32 {
+        return self.highlights * (0.012 + 0.077 * y + 1.14 * @max(0, guide - self.key.mean - 0.06));
+    }
+
+    fn shadow(self: Tone, guide: f32) f32 {
+        const t = self.key.shadow / 0.42;
+        return self.shadows * (0.04 * t * t + 1.08 * @max(0, self.key.shadow - guide));
+    }
+
+    // A bounded change in the odds of square-root lightness fixes both
+    // endpoints without clipping the values between them.
+    fn move(x: f32, amount: f32) f32 {
+        if (x <= 0 or x >= 1) return x;
+        const gain = (1 + amount) / (1 + amount * (2 * @sqrt(x) - 1));
+        return x * gain * gain;
+    }
+
+    pub fn adjust(self: Tone, rgb: local.RGB, y: f32, base: f32) local.RGB {
+        // Fade the local part at either end. High-contrast steps should
+        // retain their plateaux even at the limits of the sliders.
+        const weight = @min(0.85, 2 * y, @max(0, 3 - 4 * y));
+        const guide = y + weight * (base - y);
+        const amount = std.math.clamp(self.highlight(y, guide) + self.shadow(guide), -0.7, 0.7);
+        const lo = @reduce(.Min, rgb);
+        const hi = @reduce(.Max, rgb);
+        const dark = move(lo, amount);
+        const bright = move(hi, amount);
+        const scale = if (hi > lo) (bright - dark) / (hi - lo) else 0;
+        return @as(local.RGB, @splat(dark)) + (rgb - @as(local.RGB, @splat(lo))) * @as(local.RGB, @splat(scale));
+    }
+};
+
+const Scene = struct { mean: f32, shadow: f32 };
+
+// Estimate occupancy of both ends with soft thresholds. A bright tail
+// broadens Shadows, while a large near-black field narrows it.
+fn sceneKey(pic: *develop.Picture) Scene {
+    const step = @max(1, @max(pic.width, pic.height) / 256);
+    var total: f64 = 0;
+    var dark: f64 = 0;
+    var bright: f64 = 0;
+    var count: usize = 0;
+    var y: usize = @min(pic.height - 1, step / 2);
+    while (y < pic.height) : (y += step) {
+        const row = pic.rows(y, y + 1);
+        var x: usize = @min(pic.width - 1, step / 2);
+        while (x < pic.width) : (x += step) {
+            const v = @min(1, local.light(row[x]));
+            total += v;
+            dark += @max(0, 0.15 - v);
+            bright += @max(0, v - 0.8);
+            count += 1;
+        }
+    }
+    const n: f64 = @floatFromInt(count);
+    const mean = total / n;
+    const low = dark / (0.15 * n);
+    const high = bright / (0.2 * n);
+    return .{
+        .mean = @floatCast(std.math.clamp(mean, 0.22, 0.68)),
+        .shadow = @floatCast(std.math.clamp(mean + 0.7 * high - 4 * low * low, 0.18, 0.58)),
+    };
+}
+
+pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
+    if (s.highlights == 0 and s.shadows == 0) return;
+    if (!(@abs(s.highlights) <= 100 and @abs(s.shadows) <= 100)) return error.InvalidAmount;
+    try pyramid.filter(pic, scratch, Tone{
+        .key = sceneKey(pic),
+        .highlights = s.highlights * (if (s.highlights > 0) @as(f32, 0.0105) else 0.0095),
+        .shadows = s.shadows * (if (s.shadows > 0) @as(f32, 0.0106) else 0.0093),
+    });
+}
+
+test "isolated greys follow their surrounds at preview and export sizes" {
+    const allocator = std.testing.allocator;
+    for ([_]develop.Settings{ .{ .highlights = 50 }, .{ .shadows = 50 } }) |settings| {
+        const grey: f32 = if (settings.highlights != 0) 0.36 else 0.0625;
+        var levels: [2][2]f32 = undefined;
+        for ([_]usize{ 256, 512 }, &levels) |w, *pair| {
+            const h = w / 2;
+            const pixels = try allocator.alloc(f32, w * h * 3);
+            defer allocator.free(pixels);
+            var pic = develop.Picture{ .width = w, .height = h, .pixels = pixels, .full_long_edge = 512 };
+            for (0..h) |y| {
+                const row = pixels[3 * y * w ..][0 .. 3 * w];
+                @memset(row[0 .. 3 * w / 2], 0.01);
+                @memset(row[3 * w / 2 ..], 0.64);
+                for ([_]usize{ w / 4, 3 * w / 4 }) |x| @memset(row[3 * (x - w / 128) .. 3 * (x + w / 128)], grey);
+            }
+            pixels[0..3].* = .{ -0.1, 0.1, 1.25 };
+            try develop.apply(&pic, settings, allocator);
+            try std.testing.expectEqual(@as(f32, -0.1), pixels[0]);
+            try std.testing.expectEqual(@as(f32, 1.25), pixels[2]);
+            for ([_]usize{ w / 4, 3 * w / 4 }, pair) |x, *value| {
+                const rgb = pic.rows(h / 2, h / 2 + 1)[x];
+                value.* = rgb[0];
+                try std.testing.expect(rgb[0] > grey and rgb[0] == rgb[1] and rgb[1] == rgb[2]);
+            }
+            const delta = pair[1] - pair[0];
+            try std.testing.expect(if (settings.highlights != 0) delta > 0.01 else delta < -0.005);
+        }
+        for (levels[0], levels[1]) |small, large| try std.testing.expectApproxEqAbs(large, small, 0.003);
+    }
+}
