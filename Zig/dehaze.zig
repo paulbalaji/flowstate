@@ -65,8 +65,8 @@ const Remove = struct {
         // Scale the ratio of light to remaining headroom to hold both endpoints.
         const divisor = y + (1 - y) * @exp(a * @max(0, density));
         const saturation = @exp(a * std.math.clamp(chroma, 0, 2));
-        if (y == 0 or y == 1) {
-            // A channel curve can take Y past white or below black while
+        if (y == 1) {
+            // A channel curve can take Y past white while
             // other channels remain visible. Continue the limiting chroma
             // gain without compressing the extra luminance.
             const grey: local.RGB = @splat(local.luminance(rgb));
