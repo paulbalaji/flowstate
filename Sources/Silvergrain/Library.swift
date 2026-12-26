@@ -223,7 +223,9 @@ final class Library {
     }
 
     func profiles(for photo: Photo) -> [Profile] {
-        Profile.allCases.filter { !$0.isAdobe || (viewer.lightroom != nil && photo.offersAdobe) }
+        Profile.allCases.filter {
+            !$0.isAdobe || $0 == photo.edits.profile || (viewer.lightroom != nil && photo.offersAdobe)
+        }
     }
 
     // Reading the revision updates the sliders when a photo finishes loading.

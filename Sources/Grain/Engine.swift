@@ -81,6 +81,8 @@ package final class EngineFrame: @unchecked Sendable {
         let status = raw.withUnsafeBytes { bytes in
             sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &frame, &w, &h)
         }
+        // The header looked right but the layout inside is not one the engine reads.
+        if status == 1 { return nil }
         guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
         var settings = sg_raw_settings()
         let white = dcp.withUnsafeBytes { sg_raw_as_shot(frame, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &settings) }

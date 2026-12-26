@@ -200,6 +200,7 @@ extension Checks {
         // Export and preview take the same route at different sizes.
         photo.edits.exposure = 0.5
         photo.edits.warmth = -400
+        photo.edits.contrast = 1.1
         let report = try await deliver(photo, engine: engine, folder: folder, edge: 2048)
         guard report.unmatched == 0, let jpeg = try report.renderedJPEG?.verifiedURL(),
               let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil),
