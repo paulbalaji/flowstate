@@ -74,17 +74,13 @@ const Reading = struct { rgb: [3]f64, share: f64 };
 
 // The reference picture decides which pixels count, so that they stay the same
 // while the settings move.
-fn patch(reference: *const Picture, picture: *const Picture, point: [2]f64) error{ Bright, Dark }!Reading {
+fn patch(reference: *const Picture, picture: *const Picture, area: [4]f64) error{ Bright, Dark }!Reading {
     const w: f64 = @floatFromInt(picture.width);
     const h: f64 = @floatFromInt(picture.height);
-    // Seven pixels of a 512 pixel picture.
-    const reach = @max(1.5, @max(w, h) * 3.5 / 512);
-    const x = std.math.clamp(point[0] * w, 0, w);
-    const y = std.math.clamp(point[1] * h, 0, h);
-    const left: usize = @intFromFloat(@max(0, @min(w - 1, @round(x - reach))));
-    const top: usize = @intFromFloat(@max(0, @min(h - 1, @round(y - reach))));
-    const right = @max(left + 1, @as(usize, @intFromFloat(@min(w, @round(x + reach)))));
-    const bottom = @max(top + 1, @as(usize, @intFromFloat(@min(h, @round(y + reach)))));
+    const left: usize = @intFromFloat(@min(w - 1, @round(area[0] * w)));
+    const top: usize = @intFromFloat(@min(h - 1, @round(area[1] * h)));
+    const right = @max(left + 1, @as(usize, @intFromFloat(@round(area[2] * w))));
+    const bottom = @max(top + 1, @as(usize, @intFromFloat(@round(area[3] * h))));
     var sum: @Vector(4, f64) = @splat(0);
     var count: [3]usize = @splat(0);
     for (top..bottom) |row| for (left..right) |column| {
@@ -280,18 +276,20 @@ const Exposure = extern struct {
     }
 };
 
-pub export fn sg_meter_white(search: ?*White, reference: ?*const Picture, picture: ?*const Picture, point: ?*const [2]f64) c_int {
+pub export fn sg_meter_white(search: ?*White, reference: ?*const Picture, picture: ?*const Picture, area: ?*const [4]f64) c_int {
     const s = search orelse return invalid;
     const a = reference orelse return invalid;
     const b = picture orelse return invalid;
     if (!a.valid() or !b.valid() or !a.same(b) or !(s.highest >= 2000 and s.temperature >= 2000 and s.temperature <= s.highest and @abs(s.tint) <= 150)) return invalid;
-    if (point) |p| if (!(p[0] >= 0 and p[0] <= 1 and p[1] >= 0 and p[1] <= 1)) return invalid;
-    const reading = (if (point) |p| patch(a, b, p.*) else overall(a, b)) catch |err| return switch (err) {
+    if (area) |r| if (!(r[0] >= 0 and r[0] <= r[2] and r[2] <= 1 and r[1] >= 0 and r[1] <= r[3] and r[3] <= 1)) return invalid;
+    const reading = (if (area) |r| patch(a, b, r.*) else overall(a, b)) catch |err| return switch (err) {
         error.Bright => bright,
         error.Dark => dark,
     };
     // Eight bits resolve half a per cent at best.
-    return s.step(reading, if (b.wide) 0.004 else 0.012);
+    const status = s.step(reading, if (b.wide) 0.004 else 0.012);
+    // Auto stops at the end of Temp or Tint. Only a picked area must be neutral.
+    return if (status == coloured and area == null) done else status;
 }
 
 pub export fn sg_meter_exposure(search: ?*Exposure, reference: ?*const Picture, picture: ?*const Picture) c_int {
@@ -323,12 +321,12 @@ const Scene = struct {
         return .{ .pixels = @ptrCast(self.out.ptr), .width = 32, .height = self.out.len / 32, .row_bytes = 256, .wide = true };
     }
 
-    fn white(self: Scene, base: [][4]u16, point: ?*const [2]f64) !White {
+    fn white(self: Scene, base: [][4]u16, area: ?*const [4]f64, highest: f64) !White {
         const reference = (Scene{ .pixels = self.pixels, .out = base }).render(0, 5000, 0);
-        var search = White{ .temperature = 5000, .tint = 0, .highest = 50000 };
+        var search = White{ .temperature = 5000, .tint = 0, .highest = highest };
         for (0..20) |_| {
             const picture = self.render(0, search.temperature, search.tint);
-            switch (sg_meter_white(&search, &reference, &picture, point)) {
+            switch (sg_meter_white(&search, &reference, &picture, area)) {
                 done => return search,
                 draw => {},
                 coloured => return error.Coloured,
@@ -362,7 +360,7 @@ test "the eyedropper leaves its area neutral or says why it cannot" {
     var out: [32 * 32][4]u16 = undefined;
     var base: [32 * 32][4]u16 = undefined;
     const scene = Scene{ .pixels = &pixels, .out = &out };
-    const centre = [2]f64{ 0.5, 0.5 };
+    const centre = [4]f64{ 0.45, 0.45, 0.55, 0.55 };
     // Daylight to deep tungsten and green, from near black to near white.
     for ([_][3]f64{ .{ 0.3, 0.3, 0.3 }, .{ 0.5, 0.3, 0.1 }, .{ 0.2, 0.3, 0.6 }, .{ 0.2, 0.3, 0.2 }, .{ 0.004, 0.003, 0.002 }, .{ 0.7, 0.8, 0.75 } }) |colour| {
         @memset(&pixels, colour);
@@ -371,7 +369,7 @@ test "the eyedropper leaves its area neutral or says why it cannot" {
             for (&pixels[i]) |*v| v.* *= if (i % 2 == 0) 0.96 else 1.04;
             if (i % 32 == 14) pixels[i] = @splat(1);
         }
-        const found = try scene.white(&base, &centre);
+        const found = try scene.white(&base, &centre, 50000);
         const rounded = scene.render(0, @round(found.temperature), @round(found.tint));
         const reference = (Scene{ .pixels = &pixels, .out = &base }).render(0, 5000, 0);
         const rgb = (try patch(&reference, &rounded, centre)).rgb;
@@ -381,7 +379,7 @@ test "the eyedropper leaves its area neutral or says why it cannot" {
         .{ .{ 0.9, 0.05, 0.02 }, error.Coloured }, .{ .{ 1, 1, 1 }, error.Bright }, .{ .{ 1, 0.4, 0.4 }, error.Bright }, .{ .{ 0, 0, 0 }, error.Dark },
     }) |case| {
         @memset(&pixels, case[0]);
-        try std.testing.expectError(case[1], scene.white(&base, &centre));
+        try std.testing.expectError(case[1], scene.white(&base, &centre, 50000));
     }
 }
 
@@ -410,16 +408,20 @@ test "Auto stays bounded from black to white and ignores one strong colour" {
     // Mostly grey under tungsten light: remove most of the cast. All leaves or
     // all sunset: keep As Shot within a few mired.
     for (&pixels, 0..) |*p, i| p.* = if (i % 4 == 0) .{ 0.1, 0.3, 0.05 } else .{ 0.36, 0.3, 0.22 };
-    const room = try scene.white(&base, null);
+    const room = try scene.white(&base, null, 50000);
     try std.testing.expect(room.temperature < 4600 and room.temperature > 3500);
     for ([_][3]f64{ .{ 0.1, 0.3, 0.05 }, .{ 0.7, 0.2, 0.03 } }) |colour| {
         @memset(&pixels, colour);
-        const kept = try scene.white(&base, null);
+        const kept = try scene.white(&base, null, 50000);
         try std.testing.expect(@abs(1e6 / kept.temperature - 200) < 12 and @abs(kept.tint) < 6);
     }
+    // A blue cast beyond the highest Temp stops there. The eyedropper refuses it.
+    @memset(&pixels, .{ 0.2, 0.25, 0.32 });
+    try std.testing.expectApproxEqAbs(6000, (try scene.white(&base, null, 6000)).temperature, 1);
+    try std.testing.expectError(error.Coloured, scene.white(&base, &.{ 0, 0, 1, 1 }, 6000));
     for ([_]struct { f64, anyerror }{ .{ 1, error.Bright }, .{ 0, error.Dark } }) |case| {
         @memset(&pixels, @splat(case[0]));
-        try std.testing.expectError(case[1], scene.white(&base, null));
+        try std.testing.expectError(case[1], scene.white(&base, null, 50000));
         try std.testing.expectError(case[1], scene.exposure(&base));
     }
 }

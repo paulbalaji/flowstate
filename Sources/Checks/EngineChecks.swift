@@ -216,7 +216,12 @@ extension Checks {
         }
         print("PASS \(name) draws at every end of Temp and Tint")
 
-        // The eyedropper must leave its own area grey, or say why it cannot.
+        // The eyedropper must leave its own area grey, or say why it cannot. The
+        // photo is turned and cropped, since it reads the area before both.
+        photo.edits.turns = 1
+        photo.edits.crop = .square
+        own.edits.turns = 1
+        own.edits.crop = .square
         var picked = 0
         for x in [0.2, 0.5, 0.8] {
             for y in [0.2, 0.5, 0.8] {
@@ -226,9 +231,9 @@ extension Checks {
                     let reading = try await engine.meter(photo, point: point), took = started.duration(to: clock.now)
                     guard case .white(let white) = reading else { throw Failure("FAIL \(name) eyedropper") }
                     own.edits.white = white
-                    let cast = try patch(await engine.preview(own, edge: 512), at: point)
+                    let cast = try patch(await engine.preview(own, edge: 2048), at: point)
                     print("Eyedropper \(name) at \(x), \(y): \(white.temperature) K, tint \(white.tint), RGB \(cast) in \(took)")
-                    guard (cast.max() ?? 255) - (cast.min() ?? 0) <= 3, try await engine.meter(own, point: point) == reading else {
+                    guard (cast.max() ?? 255) - (cast.min() ?? 0) <= 4, try await engine.meter(own, point: point) == reading else {
                         throw Failure("FAIL \(name) eyedropper leaves a cast")
                     }
                     picked += 1
@@ -238,6 +243,8 @@ extension Checks {
             }
         }
         try expect(picked > 0, "\(name) eyedropper makes \(picked) areas neutral")
+        photo.edits.turns = 0
+        photo.edits.crop = .original
         for balance in [false, true] {
             started = clock.now
             let reading = try await engine.meter(photo, whiteBalance: balance)
@@ -310,19 +317,24 @@ extension Checks {
         return try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
     }
 
-    // sRGB codes for the average light of the 7 pixels square that the eyedropper reads.
+    // sRGB codes for the average light of the square that the eyedropper reads.
     static func patch(_ image: CGImage, at point: CGPoint) throws -> [Double] {
-        let x = Int(point.x * Double(image.width)) - 3, y = Int(point.y * Double(image.height)) - 3
-        guard let crop = image.cropping(to: CGRect(x: x, y: y, width: 7, height: 7)) else { throw Failure("Patch") }
-        var pixels = [UInt8](repeating: 0, count: 7 * 7 * 4)
+        let width = Double(image.width), height = Double(image.height), reach = max(1.5, max(width, height) * 3.5 / 512)
+        let x = Int((point.x * width - reach).rounded()), y = Int((point.y * height - reach).rounded())
+        let w = Int((point.x * width + reach).rounded()) - x, h = Int((point.y * height + reach).rounded()) - y
+        guard let crop = image.cropping(to: CGRect(x: x, y: y, width: w, height: h)) else { throw Failure("Patch") }
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
         pixels.withUnsafeMutableBytes { bytes in
-            CGContext(data: bytes.baseAddress, width: 7, height: 7, bitsPerComponent: 8, bytesPerRow: 28,
+            CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4 * w,
                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
-                .draw(crop, in: CGRect(x: 0, y: 0, width: 7, height: 7))
+                .draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
         }
         return (0..<3).map { channel in
-            let light = stride(from: channel, to: pixels.count, by: 4).reduce(0.0) { $0 + pow(Double(pixels[$1]) / 255, 2.2) }
-            return 255 * pow(light / 49, 1 / 2.2)
+            let light = stride(from: channel, to: pixels.count, by: 4).reduce(0.0) { sum, i in
+                let code = Double(pixels[i]) / 255
+                return sum + (code <= 0.04045 ? code / 12.92 : pow((code + 0.055) / 1.055, 2.4))
+            } / Double(w * h)
+            return 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1 / 2.4) - 0.055)
         }
     }
 

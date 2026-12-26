@@ -62,6 +62,9 @@ int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, sg_raw_frame **out,
 // The reduced frame can outlive the source. Use a distinct output slot.
 int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,
                       sg_raw_frame **out);
+// Copy an area of the picture, in pixels from its top left, to draw on its own.
+int32_t sg_raw_window(const sg_raw_frame *source, size_t x, size_t y, size_t width, size_t height,
+                      sg_raw_frame **out);
 void sg_raw_release(sg_raw_frame *frame);
 
 // Zero-initialise for As Shot at 0 EV. For a custom white supply both

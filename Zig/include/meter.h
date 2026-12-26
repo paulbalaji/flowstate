@@ -35,11 +35,12 @@ typedef struct {
 // Call with the picture as shot, then with the picture at each setting the
 // search asks for. reference is always the first picture.
 // 0 the picture just measured has the answer, 1 draw it again at the new values,
-// 2 no white balance makes this colour neutral, 3 too bright, 4 too dark,
+// 2 no white balance makes this area neutral, 3 too bright, 4 too dark,
 // 5 invalid argument.
-// point is x and y from the top left, 0 to 1. NULL measures the whole picture.
+// area is left, top, right and bottom, 0 to 1 from the top left. NULL measures
+// the whole picture for Auto.
 int32_t sg_meter_white(sg_meter_white_search *search, const sg_meter_picture *reference,
-                       const sg_meter_picture *picture, const double *point);
+                       const sg_meter_picture *picture, const double *area);
 int32_t sg_meter_exposure(sg_meter_exposure_search *search, const sg_meter_picture *reference,
                           const sg_meter_picture *picture);
 

@@ -27,8 +27,9 @@ extension Checks {
                     guard case .shift(let warmth, let tint) = try await engine.meter(photo, point: point) else { throw Failure("FAIL eyedropper") }
                     var neutral = photo
                     (neutral.edits.warmth, neutral.edits.tint) = (warmth, tint)
-                    let grey = try patch(await engine.preview(neutral, edge: 512), at: point)
-                    guard (grey.max() ?? 255) - (grey.min() ?? 0) <= 5 else { throw Failure("FAIL JPEG eyedropper leaves \(grey) at \(point)") }
+                    // The size the eyedropper reads. Another one would mix the stripes differently.
+                    let grey = try patch(await engine.preview(neutral, edge: 480), at: point)
+                    guard (grey.max() ?? 255) - (grey.min() ?? 0) <= 2 else { throw Failure("FAIL JPEG eyedropper leaves \(grey) at \(point)") }
                     picked += 1
                 } catch where error.localizedDescription.hasPrefix("That area") {}
             }

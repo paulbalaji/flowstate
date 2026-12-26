@@ -6,6 +6,7 @@ comptime {
     _ = @import("raw_support.zig");
     _ = @import("lens_corrections.zig");
     _ = @import("meter.zig");
+    _ = @import("raw_window.zig");
     _ = @import("r6_render.zig");
 }
 

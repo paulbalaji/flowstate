@@ -65,7 +65,7 @@ extension Edits {
 // that uses it, including on eviction, cancellation and project close.
 package final class EngineFrame: @unchecked Sendable {
     private let handle: OpaquePointer
-    private let width, height: Int
+    let width, height: Int
     private let dcp: Data
     private let colour, mono: SDRLook
     private let asShot: sg_raw_settings
@@ -119,6 +119,17 @@ package final class EngineFrame: @unchecked Sendable {
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
         let status = sg_raw_reduce(handle, w, h, &frame)
+        guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
+        return EngineFrame(self, handle: frame, width: w, height: h)
+    }
+
+    // Part of the picture as fractions from its top left, to draw on its own.
+    func window(_ area: CGRect) throws -> EngineFrame {
+        let x = min(max(Int((area.minX * Double(width)).rounded()), 0), width - 1), y = min(max(Int((area.minY * Double(height)).rounded()), 0), height - 1)
+        let w = min(max(Int((area.width * Double(width)).rounded()), 1), width - x)
+        let h = min(max(Int((area.height * Double(height)).rounded()), 1), height - y)
+        var frame: OpaquePointer?
+        let status = sg_raw_window(handle, x, y, w, h, &frame)
         guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
         return EngineFrame(self, handle: frame, width: w, height: h)
     }
@@ -253,19 +264,20 @@ extension Imaging {
 
     // The only route from the engine to a finished picture. Develop passes a
     // reduced frame and export the full one. Core Image adds the other sliders.
-    func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
+    // Pass a picture to use in place of the engine's.
+    func develop(_ frame: EngineFrame, picture: CGImage? = nil, edits: Edits, edge: Int, geometryOnly: Bool = false,
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         // Reuse the engine's picture while only later sliders move.
         var settings = Edits()
         settings.apply(edits, groups: [.profile, .exposure, .whiteBalance])
         let source: CIImage
-        if let lastProfiled, lastProfiled.frame === frame, lastProfiled.edits == settings {
+        if picture == nil, let lastProfiled, lastProfiled.frame === frame, lastProfiled.edits == settings {
             source = lastProfiled.image
         } else {
-            source = CIImage(cgImage: try frame.image(settings))
+            source = CIImage(cgImage: try picture ?? frame.image(settings))
             // Full frames belong to one export. Never keep their pixels.
-            lastProfiled = max(source.extent.width, source.extent.height) <= 2048 ? (frame, settings, source) : nil
+            lastProfiled = picture == nil && max(source.extent.width, source.extent.height) <= 2048 ? (frame, settings, source) : nil
         }
         try Task.checkCancellation()
         return try render(source, edits: edits.afterEngine, edge: edge, geometryOnly: geometryOnly,

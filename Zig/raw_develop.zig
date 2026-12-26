@@ -29,7 +29,7 @@ const Model = union(enum) {
     a7iv: enum { compressed, lossless },
     zr,
 };
-const Prepared = struct {
+pub const Prepared = struct {
     model: Model,
     colour: Plane = .{},
     raw: []const u8 = &.{},
