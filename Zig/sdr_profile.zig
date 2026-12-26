@@ -920,9 +920,11 @@ pub fn finishSonyMono(rgba: [][4]u16, width: usize, lossless: bool, plus: bool) 
     return 0;
 }
 
-fn renderSony(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, w: usize, h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, mode: @import("arw2_render.zig").Mode, rows: ?[*]const sony_shading.Row, row_count: usize, zoom: bool, perturbed: bool, replay_source: bool) c_int {
+fn renderSony(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, out_w: usize, out_h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, mode: @import("arw2_render.zig").Mode, rows: ?[*]const sony_shading.Row, row_count: usize, zoom: bool, perturbed: bool, replay_source: bool) c_int {
     const sony = @import("sony_frame.zig");
-    if (w != sony.width or h != sony.height) return 2;
+    const w: usize = sony.width;
+    const h: usize = sony.height;
+    if ((out_w != w or out_h != h) and (out_w != h or out_h != w)) return 2;
     const imported = rows != null;
     if (imported != (row_count != 0) or row_count > 512 or (!imported and zoom)) return 10;
     if (imported and (perturbed or mono or table_len == 0 or points_len == 0)) return 8;
@@ -932,6 +934,7 @@ fn renderSony(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, 
     const input = arw.parse(bytes[0..len]) catch |err| {
         return if ((imported or mode != .directional) and err == error.InvalidIso) 9 else 1;
     };
+    if (!input.rotation.matches(out_w, out_h, w, h)) return 2;
     const p = profiles.parse(dcp[0..dcp_len]) catch return 4;
     if (!std.ascii.eqlIgnoreCase(p.model, "Sony ILCE-7M4")) return 4;
     if (look != null and !supportsLook(p.name)) return 8;
@@ -982,7 +985,10 @@ fn renderSony(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, 
     });
     allocator.free(camera);
     if (status != 0) return status;
-    if (native_mono) return finishSonyMono(rgba[0 .. w * h], w, input.layout == .lossless, perturbed);
+    if (native_mono) {
+        const result = finishSonyMono(rgba[0 .. w * h], w, input.layout == .lossless, perturbed);
+        if (result != 0) return result;
+    }
     if (mode == .colour) @import("sony_color_detail.zig").finish(allocator, rgba[0 .. w * h], w) catch return 7;
     if (retained) |raw| {
         // cameraFrame compacts the rows before interpolation. The green
@@ -990,7 +996,7 @@ fn renderSony(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, 
         const start = arw.crop[1] * arw.active_width + arw.crop[0];
         @import("sony_mono_detail.zig").finish(rgba[0 .. w * h], w, raw[start..], arw.active_width, perturbed);
     }
-    return 0;
+    return input.rotation.finish(rgba[0 .. w * h], w);
 }
 
 // Match the opt-in signed reconstruction's encoded RGB16 point curve.
@@ -1054,15 +1060,20 @@ test "controlled +1 EV doubles scene gain even beyond the last shoulder knot" {
     try std.testing.expectError(error.UnsupportedGain, controlledExposure(wb, 1, false));
 }
 
-pub export fn sg_zr_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, w: usize, h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, imported: bool, perturbed: bool) c_int {
-    if (w != nef.crop[2] or h != nef.crop[3]) return 2;
+pub export fn sg_zr_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, out_w: usize, out_h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, imported: bool, perturbed: bool) c_int {
+    const w: usize = nef.crop[2];
+    const h: usize = nef.crop[3];
+    if ((out_w != w or out_h != h) and (out_w != h or out_h != w)) return 2;
     if (imported and (perturbed or mono or table_len == 0 or points_len == 0)) return 8;
     const look = readLook(table, table_len, points, points_len, mono) catch return 8;
     defer if (look) |l| l.deinit();
     const input = zr.parse(bytes[0..len]) catch return 1;
+    if (!input.rotation.matches(out_w, out_h, w, h)) return 2;
     const iso = dng.importIso(input.root) catch 0;
     if (imported and iso == 0) return 9;
-    return finishZr(.{ .lossless = input }, iso, dcp[0..dcp_len], rgba[0 .. w * h], look, mono, imported, perturbed);
+    const status = finishZr(.{ .lossless = input }, iso, dcp[0..dcp_len], rgba[0 .. w * h], look, mono, imported, perturbed);
+    if (status != 0) return status;
+    return input.rotation.finish(rgba[0 .. w * h], w);
 }
 
 const ZrLens = @import("zr_lens.zig").Lens;
@@ -1551,8 +1562,10 @@ test "5D IV invalid source or import treatment leaves dimensions and pixels alon
     try std.testing.expectEqual([4]u16{ 1, 2, 3, 4 }, pixel[0]);
 }
 
-pub export fn sg_iphone_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, w: usize, h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, perturbed: bool, mono_neutral: bool, replay_source: bool) c_int {
-    if (w != phone.width or h != phone.height) return 2;
+pub export fn sg_iphone_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, out_w: usize, out_h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, perturbed: bool, mono_neutral: bool, replay_source: bool) c_int {
+    const w: usize = phone.width;
+    const h: usize = phone.height;
+    if ((out_w != w or out_h != h) and (out_w != h or out_h != w)) return 2;
     if (replay_source and !mono) return 8;
     if (mono_neutral and (mono or table_len != 0 or points_len != 0)) return 8;
     var look = readLook(table, table_len, points, points_len, mono) catch return 8;
@@ -1561,6 +1574,7 @@ pub export fn sg_iphone_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dc
         if (!mono) l.mode = if (perturbed) .iphone_plus_one else .iphone;
     }
     const input = @import("iphone_dng.zig").parse(bytes[0..len]) catch return 1;
+    if (!input.rotation.matches(out_w, out_h, w, h)) return 2;
     const p = profiles.parse(dcp[0..dcp_len]) catch return 4;
     // Keep the as-shot white and fitted response fixed. Match the Lightroom
     // exposure control by increasing the scene gain before the profile tone.
@@ -1596,12 +1610,12 @@ pub export fn sg_iphone_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dc
     if (mono and !replay_source) {
         mono_projection.finish(allocator, rgba[0 .. w * h], w, .iphone) catch return 7;
     }
-    return 0;
+    return input.rotation.finish(rgba[0 .. w * h], w);
 }
 
 test "iPhone SDR rejects unsupported dimensions, missing Look and invalid DNG before writing" {
     var pixel: [1][4]u16 = @splat(@splat(11));
-    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_sdr("", 0, "", 0, &pixel, 8064, 6048, null, 0, null, 0, false, false, false, false));
+    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_sdr("", 0, "", 0, &pixel, 8064, 6047, null, 0, null, 0, false, false, false, false));
     try std.testing.expectEqual(@as(c_int, 8), sg_iphone_sdr("", 0, "", 0, &pixel, 6048, 8064, null, 0, null, 0, true, true, false, false));
     try std.testing.expectEqual(@as(c_int, 8), sg_iphone_sdr("", 0, "", 0, &pixel, 6048, 8064, null, 0, null, 0, true, false, true, false));
     try std.testing.expectEqual(@as(c_int, 8), sg_iphone_sdr("", 0, "", 0, &pixel, 6048, 8064, "x", 1, null, 0, false, true, true, false));

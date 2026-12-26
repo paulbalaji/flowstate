@@ -281,17 +281,18 @@ fn finish(rgba: [*][4]u16, profile: Profile, m: Matrix, baseline: f64) !void {
 // Validate the layout and colour processing without decoding tiles or
 // allocating either full-resolution frame. Tile decoding can still fail.
 pub export fn sg_iphone_import_check(raw: [*]const u8, len: usize) c_int {
-    return render(raw[0..len], null);
+    return render(raw[0..len], null, 0, 0);
 }
 
 pub export fn sg_iphone_import(raw: [*]const u8, len: usize, rgba: [*][4]u16, w: usize, h: usize) c_int {
-    if (w != width or h != height) return 2;
-    return render(raw[0..len], rgba);
+    if ((w != width or h != height) and (w != height or h != width)) return 2;
+    return render(raw[0..len], rgba, w, h);
 }
 
-fn render(bytes: []const u8, output: ?[*][4]u16) c_int {
+fn render(bytes: []const u8, output: ?[*][4]u16, w: usize, h: usize) c_int {
     const allocator = std.heap.page_allocator;
     const input = phone.parse(bytes) catch return 1;
+    if (output != null and !input.rotation.matches(w, h, width, height)) return 2;
     const profile = Profile.init(allocator, bytes, &input) catch return 3;
     defer profile.deinit(allocator);
     const m = transform(&input) catch return 3;
@@ -301,7 +302,7 @@ fn render(bytes: []const u8, output: ?[*][4]u16) c_int {
         else => 1,
     };
     finish(rgba, profile, m, input.baseline) catch return 3;
-    return 0;
+    return input.rotation.finish(rgba[0 .. w * h], width);
 }
 
 test "embedded import rejects invalid DNGs and output sizes before writing" {
@@ -309,7 +310,7 @@ test "embedded import rejects invalid DNGs and output sizes before writing" {
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import_check("", 0));
     const truncated = "MM\x00*\x00\x00\x00\x08";
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import_check(truncated, truncated.len));
-    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import("", 0, &pixel, 8064, 6048));
+    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import("", 0, &pixel, 8064, 6047));
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import("", 0, &pixel, 6048, 8064));
     try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import("", 0, &pixel, 6048, 8063));
     try std.testing.expectEqual([4]u16{ 11, 11, 11, 11 }, pixel[0]);

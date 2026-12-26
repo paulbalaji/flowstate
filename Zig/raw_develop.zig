@@ -1,6 +1,7 @@
 //! Cache unbalanced linear camera codes for the supported interpolations
 //! and photo metadata. The DCP and decoded XMP are borrowed per Look call.
 const std = @import("std");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const sdr = @import("sdr_profile.zig");
 const dng = @import("dng_warp.zig");
 const zr = @import("zr_correct.zig");
@@ -37,7 +38,7 @@ const Prepared = struct {
     iso: u16 = 0,
     black: u16 = 0,
     white: u16 = 0,
-    reverse: bool = false,
+    rotation: Rotation = .none,
     reduced: bool = false,
 
     // A landscape GR III crop occupies the prefix of the active allocation.
@@ -56,7 +57,7 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
             .height = h,
             .neutral = input.neutral,
             .baseline = input.baseline,
-            .reverse = input.orientation == 6,
+            .rotation = if (input.orientation == 6) .half else .none,
             .iso = gr3.importIso(data) catch 0,
             .black = input.black,
             .white = input.white,
@@ -71,6 +72,7 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
                 allocator.free(camera);
                 return 5;
             } },
+            .rotation = input.rotation,
             .width = phone.width,
             .height = phone.height,
             .neutral = @splat(1),
@@ -82,6 +84,7 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
         const sony = @import("sony_frame.zig");
         frame.* = .{
             .model = .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
+            .rotation = input.rotation,
             .width = sony.width,
             .height = sony.height,
             .neutral = input.neutral,
@@ -95,6 +98,7 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
         const iso = dng.importIso(input.root) catch return 1;
         frame.* = .{
             .model = .zr,
+            .rotation = input.rotation,
             .width = crop[2],
             .height = crop[3],
             .neutral = input.neutral,
@@ -155,8 +159,7 @@ pub export fn sg_raw_prepare(bytes: [*]const u8, len: usize, out: *?*Prepared, w
             return 6;
         };
     }
-    w.* = frame.width;
-    h.* = frame.height;
+    w.*, h.* = frame.rotation.size(frame.width, frame.height);
     out.* = frame;
     return 0;
 }
@@ -214,7 +217,8 @@ const Reduction = struct {
     }
 };
 
-pub export fn sg_raw_reduce(src: *const Prepared, w: usize, h: usize, out: *?*Prepared) c_int {
+pub export fn sg_raw_reduce(src: *const Prepared, out_w: usize, out_h: usize, out: *?*Prepared) c_int {
+    const w, const h = src.rotation.size(out_w, out_h);
     if (w == 0 or h == 0 or w >= src.width or h >= src.height) return 2;
     const dst = allocator.create(Prepared) catch return 5;
     dst.* = src.*;
@@ -298,14 +302,17 @@ fn render(frame: *const Prepared, settings: sdr.Render, plus: bool) c_int {
     return 0;
 }
 
-pub export fn sg_raw_look(frame: *const Prepared, dcp: ?[*]const u8, dcp_len: usize, rgba: [*]Pixel, w: usize, h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, options: *const Settings) c_int {
+pub export fn sg_raw_look(frame: *const Prepared, dcp: ?[*]const u8, dcp_len: usize, rgba: [*]Pixel, out_w: usize, out_h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, options: *const Settings) c_int {
+    const w, const h = frame.rotation.size(out_w, out_h);
     if (w != frame.width or h != frame.height) return 2;
     const edits = options.*;
     if (!(@abs(edits.exposure_ev) <= 5) or (edits.temperature == 0 and edits.tint != 0)) return 8;
     const phone = frame.model == .iphone;
     if (phone and dcp == null and dcp_len == 0) {
         if (edits.monochrome or table_len != 0 or points_len != 0) return 8;
-        return frame.model.iphone.import(rgba[0 .. w * h], edits);
+        const status = frame.model.iphone.import(rgba[0 .. w * h], edits);
+        if (status != 0) return status;
+        return frame.rotation.finish(rgba[0 .. w * h], w);
     }
     const p = @import("dcp.zig").parse((dcp orelse return 4)[0..dcp_len]) catch return 4;
     const q3 = frame.model == .q3;
@@ -381,7 +388,7 @@ pub export fn sg_raw_look(frame: *const Prepared, dcp: ?[*]const u8, dcp_len: us
         var start = job;
         start.look.?.mode = sdr.zrLookMode(frame.iso, false);
         preview.render(&start, .{ .mode = sdr.zrLookMode(frame.iso, true), .weight = weight }) catch return 7;
-        return 0;
+        return frame.rotation.finish(job.rgba, w);
     }
     const status = render(frame, job, t == 1);
     if (status != 0) return status;
@@ -394,8 +401,7 @@ pub export fn sg_raw_look(frame: *const Prepared, dcp: ?[*]const u8, dcp_len: us
         if (result != 0) return result;
         for (job.rgba, end) |*dst, other| dst[0..3].* = preview.mix(dst[0..3].*, other[0..3].*, weight);
     }
-    if (frame.reverse) std.mem.reverse(Pixel, job.rgba);
-    return 0;
+    return frame.rotation.finish(job.rgba, w);
 }
 
 test "RAW prepare rejects incomplete input without publishing a partial frame" {
@@ -433,7 +439,7 @@ test "RAW prepare decodes a constant GR III strip and keeps the active crop afte
     }
     const f = frame.?;
     try std.testing.expect(w == gr3.width and h == gr3.height and f.pixels(f.color).len == w * h);
-    try std.testing.expect(f.model == .gr3 and !f.reverse and !f.reduced);
+    try std.testing.expect(f.model == .gr3 and f.rotation == .none and !f.reduced);
     try std.testing.expectEqual(@as(f64, 0), f.color.floor);
     const code = @as(u16, @intFromFloat(@as(f32, 8192 - 64) * (65535.0 / (16314.0 - 64.0))));
     try std.testing.expectEqual(code, f.pixels(f.color)[0][0]);
@@ -491,7 +497,7 @@ test "RAW Look validates the profile and EV, preserves camera samples and revers
         .height = 2,
         .neutral = @splat(1),
         .baseline = 0,
-        .reverse = true,
+        .rotation = .half,
     };
     const gr = testProfile("RICOH GR III", "Adobe Standard");
     const q = testProfile("LEICA Q3", "Adobe Standard v2");
@@ -508,7 +514,7 @@ test "RAW Look validates the profile and EV, preserves camera samples and revers
     try std.testing.expect(out[0][0] > out[1][0] and out[1][0] > out[2][0] and out[2][0] > out[3][0]);
     for (out) |pixel| try std.testing.expectEqual(65535, pixel[3]);
     frame.model = .q3;
-    frame.reverse = false;
+    frame.rotation = .none;
     frame.reduced = true;
     var reduced: [4]Pixel = undefined;
     try std.testing.expectEqual(0, sg_raw_look(&frame, &q, q.len, &reduced, 2, 2, &table, table.len, points, points.len, &.{}));

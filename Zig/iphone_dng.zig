@@ -1,11 +1,13 @@
 // Measured 48 MP iPhone 18 Pro rear modules. Read the linear RGB SubIFD
 // in sensor order. JPEG syntax and decoding belong to iphone_jpeg.zig.
 const std = @import("std");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const dng = @import("dng_warp.zig");
 const Ifd = dng.Ifd;
 const models = @import("dcp_neutral.zig").iphone_models;
 
 pub const Input = struct {
+    rotation: Rotation,
     model: [:0]const u8,
     first: [9]f64,
     second: [9]f64,
@@ -57,7 +59,7 @@ pub fn linearImage(root: Ifd) !Ifd {
     // Decline crops, opcodes, extra transforms and non-unsigned samples.
     for (raw.rows) |*row| switch (dng.short(row, .big)) {
         254, 256...259, 262, 277, 284, 322...325, 50712, 50714, 50717, 51041, 51110, 52525 => {},
-        274 => if (!try raw.matches(274, &.{6})) return error.UnsupportedDng,
+        274 => if (try Rotation.fromRoot(raw) != try Rotation.fromRoot(root)) return error.UnsupportedDng,
         317 => if (!try raw.matches(317, &.{1})) return error.UnsupportedDng,
         339 => if (!try raw.matches(339, &.{ 1, 1, 1 })) return error.UnsupportedDng,
         else => return error.UnsupportedDng,
@@ -76,8 +78,9 @@ pub fn parse(data: []const u8) !Input {
     if (data.len < 8 or !std.mem.startsWith(u8, data, "MM\x00*")) return error.InvalidHeader;
     const offset: usize = dng.word(data[4..], .big);
     const root = try Ifd.init(data, .big, offset);
+    const rotation = Rotation.fromRoot(root) catch return error.UnsupportedDng;
     if (dng.word(data[offset + 2 + root.rows.len * 12 ..], .big) != 0 or
-        try long(root, 254) != 1 or !try root.matches(274, &.{6}) or
+        try long(root, 254) != 1 or
         !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x06\x00\x00") or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
         !std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
@@ -95,6 +98,7 @@ pub fn parse(data: []const u8) !Input {
     };
 
     var input: Input = undefined;
+    input.rotation = rotation.afterClockwise();
     input.model = try module(root);
     // iphoneNeutral validates both matrices before interpolating the white.
     input.first = try rationals(root, 50721, i32, 9);
@@ -248,4 +252,16 @@ test "iPhone checks the optional minimum reader version against DNG 1.6" {
     _ = try parse(&data);
     data[start + 82] = 2;
     try std.testing.expectError(error.UnsupportedDng, parse(&data));
+}
+
+test "iPhone checks the preview and raw orientation before using the clockwise gain map" {
+    var bytes = fixture(models[0]);
+    for ([_]u8{ 1, 3, 6, 8 }) |tag| {
+        bytes[55] = tag;
+        const input = try parse(&bytes);
+        try std.testing.expectEqual((try Rotation.fromTag(tag)).afterClockwise(), input.rotation);
+        try std.testing.expectEqual(tag == 6 or tag == 8, @import("raw_rotation.zig").sg_raw_portrait(&bytes, bytes.len));
+    }
+    bytes[55] = 7;
+    try std.testing.expectError(error.UnsupportedDng, parse(&bytes));
 }

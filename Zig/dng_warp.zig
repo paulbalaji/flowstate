@@ -1,6 +1,7 @@
 // Detect mandatory DNG or NEF geometry without decoding pixels. Only visit IFD0
 // and its direct SubIFDs, never follow arbitrary directory chains.
 const std = @import("std");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const zr_lens = @import("zr_lens.zig");
 const dcp = @import("dcp.zig");
 const Endian = std.lang.Endian;
@@ -60,7 +61,7 @@ fn required(list: []const u8, planes: usize) !bool {
     return found and rest.len == 0;
 }
 
-fn byteOrder(bytes: []const u8) !Endian {
+pub fn byteOrder(bytes: []const u8) !Endian {
     if (bytes.len >= 8) {
         if (std.mem.eql(u8, bytes[0..4], "II*\x00")) return .little;
         if (std.mem.eql(u8, bytes[0..4], "MM\x00*")) return .big;
@@ -420,12 +421,13 @@ pub fn zrRatio(bytes: []const u8, offset: usize) !f64 {
     return @as(f64, @floatFromInt(num)) / @as(f64, @floatFromInt(den));
 }
 
-pub const ZrLayout = struct { root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens };
+pub const ZrLayout = struct { rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens };
 
 pub fn zrLayout(data: []const u8) !ZrLayout {
     if (try byteOrder(data) != .little) return error.UnsupportedNef;
     const main = try Ifd.init(data, .little, word(data[4..], .little));
-    if (main.find(50706) != null or !try main.matches(274, &.{1}) or
+    const rotation = Rotation.fromRoot(main) catch return error.UnsupportedNef;
+    if (main.find(50706) != null or
         !std.mem.eql(u8, try main.read(272, 2, 9), "NIKON ZR\x00") or
         word(try main.read(254, 4, 1), .little) != 1) return error.UnsupportedNef;
     const children = try main.read(330, 4, 6);
@@ -467,7 +469,7 @@ pub fn zrLayout(data: []const u8) !ZrLayout {
         .red = .{ try zrRatio(ca, 44), try zrRatio(ca, 28), try zrRatio(ca, 20) },
         .blue = .{ try zrRatio(ca, 80), try zrRatio(ca, 64), try zrRatio(ca, 56) },
     };
-    return .{ .root = main, .raw = raw, .records = records, .lens = lens };
+    return .{ .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
 }
 
 fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
@@ -504,6 +506,7 @@ fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
 
 pub export fn sg_zr_rectilinear(bytes: [*]const u8, len: usize, values: *[17]f64) bool {
     const layout = zrLayout(bytes[0..len]) catch return false;
+    if (layout.rotation != .none) return false;
     values.* = zrRectilinear(layout.lens) catch return false;
     return true;
 }
@@ -565,6 +568,12 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     for ([_]i32{ 1, 2, 0, 3, 4, 5, 0, 6 }, 0..) |n, i| zrPair(info, 184 + 8 * i + (i / 4) * 4, n, 65536);
     var result: [17]f64 = undefined;
     try std.testing.expect(sg_zr_rectilinear(&data, data.len, &result));
+    for ([_]u8{ 3, 6, 8 }) |tag| {
+        data[42] = tag;
+        try std.testing.expectEqual(tag, (try zrLayout(&data)).rotation.tag());
+        try std.testing.expect(!sg_zr_rectilinear(&data, data.len, &result));
+    }
+    data[42] = 1;
     try std.testing.expectEqual([2]f64{ 6048, 4032 }, result[0..2].*);
     try std.testing.expectApproxEqAbs(3023.499917532575, result[2], 1e-10);
     try std.testing.expectApproxEqAbs(2016.250061896509, result[3], 1e-10);

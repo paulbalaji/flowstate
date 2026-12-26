@@ -62,10 +62,13 @@ fn reduce(src: []const Camera, dst: []Camera) void {
     }
 }
 
-export fn sg_zr_preview(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*]Pixel, w: usize, h: usize, table: [*]const u8, table_len: usize, points: [*]const u8, points_len: usize) c_int {
-    if (w != width or h != height) return 2;
+export fn sg_zr_preview(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*]Pixel, out_w: usize, out_h: usize, table: [*]const u8, table_len: usize, points: [*]const u8, points_len: usize) c_int {
+    const w = width;
+    const h = height;
+    if ((out_w != w or out_h != h) and (out_w != h or out_h != w)) return 2;
     if (table_len == 0 or points_len == 0) return 8;
     const input = zr.parse(bytes[0..len]) catch return 1;
+    if (!input.rotation.matches(out_w, out_h, w, h)) return 2;
     const iso = @import("dng_warp.zig").importIso(input.root) catch return 9;
     if (iso != 100) return 9;
     const p = @import("dcp.zig").parse(dcp[0..dcp_len]) catch return 4;
@@ -103,7 +106,7 @@ export fn sg_zr_preview(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_le
         .black = @min(1.0 / 256.0, black * 0.5 * ramp),
     };
     job.render() catch return 7;
-    return 0;
+    return input.rotation.finish(rgba[0 .. w * h], w);
 }
 
 test "ZR area preview preserves constant RGB and ends at the last crop pixel" {
@@ -138,7 +141,7 @@ test "ZR preview rounds exact halves to the even camera code" {
 
 test "ZR preview rejects swapped dimensions, missing Look and invalid NEF before writing" {
     var out = [_]Pixel{@splat(1234)};
-    try std.testing.expectEqual(2, sg_zr_preview("", 0, "", 0, &out, height, width, "", 0, "", 0));
+    try std.testing.expectEqual(2, sg_zr_preview("", 0, "", 0, &out, height, width - 1, "", 0, "", 0));
     try std.testing.expectEqual(8, sg_zr_preview("", 0, "", 0, &out, width, height, "", 0, "", 0));
     try std.testing.expectEqual(1, sg_zr_preview("", 0, "", 0, &out, width, height, "x", 1, "x", 1));
     try std.testing.expectEqual(@as(Pixel, @splat(1234)), out[0]);

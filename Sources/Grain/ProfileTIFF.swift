@@ -177,7 +177,7 @@ extension Imaging {
                 if replaySource && look?.monochrome != true {
                     throw Failure("R6 Mark III replay requires controlled Adobe Monochrome.")
                 }
-                (width, height) = (6960, 4640)
+                (width, height) = sg_raw_portrait(source, bytes.count) ? (4640, 6960) : (6960, 4640)
             case .q3:
                 if replaySource && (imported || detail || monoNeutral || look?.monochrome != true) {
                     throw Failure("Q3 replay requires controlled Adobe Monochrome.")
@@ -200,14 +200,14 @@ extension Imaging {
                 if replaySource && (imported || detail || monoNeutral || look?.monochrome != true) {
                     throw Failure("α7 IV replay requires controlled Adobe Monochrome.")
                 }
-                (width, height) = (7008, 4672)
+                (width, height) = sg_raw_portrait(source, bytes.count) ? (4672, 7008) : (7008, 4672)
             case .zr:
-                (width, height) = (6048, 4032)
+                (width, height) = sg_raw_portrait(source, bytes.count) ? (4032, 6048) : (6048, 4032)
             case .iphone:
                 if replaySource && (imported || detail || monoNeutral || look?.monochrome != true) {
                     throw Failure("iPhone replay requires controlled Adobe Monochrome.")
                 }
-                (width, height) = (6048, 8064)
+                (width, height) = sg_raw_portrait(source, bytes.count) ? (6048, 8064) : (8064, 6048)
             }
             try Task.checkCancellation()
             var pixels = Data(count: width * height * 8)

@@ -1,6 +1,7 @@
 //! ILCE-7M4 full-frame and APS-C Bayer ARW. Only the preview IFD, its single
 //! mosaic SubIFD and its EXIF metadata are needed. The strip is borrowed.
 const std = @import("std");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const tiff = @import("dng_warp.zig");
 const Ifd = tiff.Ifd;
 
@@ -31,6 +32,7 @@ pub const Input = struct {
     neutral: [3]f64,
     iso: u16,
     aps: bool = false,
+    rotation: Rotation = .none,
 
     pub fn defaultCrop(self: *const Input) [4]u32 {
         return if (self.aps) aps_crop else crop;
@@ -211,7 +213,8 @@ pub fn parse(bytes: []const u8) !Input {
     root.data = bytes[0..start];
     raw.data = root.data;
 
-    if (try long(root, 254) != 1 or !try root.matches(274, &.{1}) or
+    const rotation = Rotation.fromRoot(root) catch return error.UnsupportedArw;
+    if (try long(root, 254) != 1 or
         !std.mem.eql(u8, try root.read(271, 2, 5), "SONY\x00") or
         !std.mem.eql(u8, try root.read(272, 2, 9), "ILCE-7M4\x00")) return error.UnsupportedArw;
     const tiled = try raw.matches(259, &.{7});
@@ -249,7 +252,7 @@ pub fn parse(bytes: []const u8) !Input {
         for (&curve, 0..) |*v, i| v.* = tiff.short(words[i * 2 ..], .little);
         break :blk .{ .compressed = curve };
     };
-    return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .aps = aps, .neutral = try asShot(raw), .iso = tiff.importIso(root) catch return error.InvalidIso };
+    return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .aps = aps, .rotation = rotation, .neutral = try asShot(raw), .iso = tiff.importIso(root) catch return error.InvalidIso };
 }
 
 fn fixture() [416]u8 {
@@ -301,6 +304,11 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
     defer std.testing.allocator.free(data);
     @memcpy(data[0..header.len], &header);
     const input = try parse(data);
+    for ([_]u8{ 3, 6, 8 }) |tag| {
+        data[54] = tag;
+        try std.testing.expectEqual(tag, (try parse(data)).rotation.tag());
+    }
+    data[54] = 1;
     try std.testing.expect(input.payload.ptr == data[header.len..].ptr);
     try std.testing.expectEqual(strip_size, input.payload.len);
     try std.testing.expectEqual([4]u16{ 4000, 8200, 12000, 15000 }, input.layout.compressed);

@@ -1,6 +1,7 @@
 //! Metadata checks for the measured R6 Mark III lossless CR3 layout.
 //! The container parser checks the 14-bit RGGB CMP1 and CDI1 crop boxes.
 const std = @import("std");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const cr3 = @import("r6_container.zig");
 
 // Canon records the same body, quality and RF lens identifiers in the
@@ -14,6 +15,7 @@ pub const lenses = [_]struct { name: [:0]const u8, mm: u16, id: u16 }{
 };
 
 pub const Identity = struct {
+    rotation: Rotation,
     focal: u16,
     neutral: [3]f64,
 };
@@ -67,7 +69,7 @@ pub fn read(boxes: cr3.Container) !Identity {
     const model = "Canon EOS R6 Mark III\x00";
     if (!std.mem.eql(u8, try cr3.field(root, 271, 2, 6), "Canon\x00") or
         !std.mem.eql(u8, try cr3.field(root, 272, 2, model.len), model) or
-        try long(maker, 0x10) != model_id or try scalar(root, 274) != 1 or
+        try long(maker, 0x10) != model_id or
         try scalar(exif, 34855) != 100 or try long(exif, 34866) != 100) return error.UnsupportedCamera;
 
     // Canon CameraSettings quality 4 is RAW. Reject C-RAW even when
@@ -81,7 +83,7 @@ pub fn read(boxes: cr3.Container) !Identity {
         short(sensor, 5) != area.left or short(sensor, 6) != area.top or
         short(sensor, 7) != area.left + area.width - 1 or short(sensor, 8) != area.top + area.height - 1 or
         try scalar(exif, 40962) != area.width or try scalar(exif, 40963) != area.height) return error.UnsupportedCrop;
-    return .{ .focal = try lensModel(exif, maker, boxes.lens), .neutral = try asShot(boxes.color) };
+    return .{ .rotation = try Rotation.fromTag(try scalar(root, 274)), .focal = try lensModel(exif, maker, boxes.lens), .neutral = try asShot(boxes.color) };
 }
 
 test "R6 version 66 retains As Shot integer gain precision and requires all four recorded black levels" {

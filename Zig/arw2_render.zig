@@ -98,7 +98,7 @@ pub fn main(init: std.process.Init) !void {
     defer allocator.free(pixels);
     const meta = try std.json.Stringify.valueAlloc(arena, .{
         .model = "Sony ILCE-7M4",
-        .orientation = 1,
+        .orientation = input.rotation.tag(),
         .width = width,
         .height = height,
         .rawWidth = stride,

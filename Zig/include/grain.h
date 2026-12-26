@@ -25,6 +25,9 @@ extern "C" {
 // True when a DNG declares a mandatory full-resolution rectilinear warp.
 bool sg_dng_requires_warp(const uint8_t *bytes, size_t len);
 
+// Fixed sensor dimensions swap for a quarter turn. Decoders validate the output size.
+bool sg_raw_portrait(const uint8_t *bytes, size_t len);
+
 // Upright width, height, optical centre x/y, active radius and four radial
 // coefficients per RGB channel. Unsupported files leave the result untouched.
 bool sg_q3_geometry(const uint8_t *bytes, size_t len, double values[17]);
@@ -35,7 +38,7 @@ bool sg_zr_rectilinear(const uint8_t *bytes, size_t len, double values[17]);
 // Both return 0 on success, 1 for unsupported input, 3 for a bad profile
 // or processing failure. Rendering also returns 2 for incorrect dimensions.
 int32_t sg_iphone_import_check(const uint8_t *raw, size_t len);
-// Upright 6048 x 8064 opaque native-endian ProPhoto RGBA16. Discard on error.
+// Upright 48 MP opaque native-endian ProPhoto RGBA16. Discard on error.
 int32_t sg_iphone_import(const uint8_t *raw, size_t len, uint16_t *rgba,
                          size_t width, size_t height);
 
@@ -148,7 +151,7 @@ int32_t sg_q3_import_detail(const uint8_t *bytes, size_t len, const uint8_t *pro
                             const uint8_t *table, size_t table_len, const uint8_t *points,
                             size_t points_len);
 
-// Controlled linear iPhone 18 Pro DNG, orientation 6, 6048 x 8064 upright.
+// Controlled linear iPhone 18 Pro DNG, 8064 x 6048 before rotation.
 // Static NUL-terminated rear camera model, or NULL for unsupported input.
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);
 // mono_neutral selects the calibration shoulder without a Look.

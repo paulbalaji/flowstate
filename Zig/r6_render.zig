@@ -1,5 +1,6 @@
 //! Controlled ISO 100 R6 Mark III renders from an original CR3 or its lossless DNG conversion.
 const std = @import("std");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const sdr = @import("sdr_profile.zig");
 const profile = @import("profile_render.zig");
 const headroom = @import("profile_headroom.zig");
@@ -15,6 +16,7 @@ const crx = @import("r6_crx.zig");
 const geometry = @import("r6_geometry.zig");
 
 const Source = struct {
+    rotation: Rotation = .none,
     cal: mosaic.Calibration,
     geometry: geometry.Geometry,
     planes: ?crx.Planes,
@@ -27,7 +29,7 @@ fn inspect(data: []const u8) !Source {
         .planes = null,
     };
     const file = try cr3.read(data);
-    return .{ .cal = file.cal, .geometry = file.geometry, .planes = file.planes };
+    return .{ .rotation = file.rotation, .cal = file.cal, .geometry = file.geometry, .planes = file.planes };
 }
 
 export fn sg_r6_supported(bytes: [*]const u8, len: usize) bool {
@@ -68,8 +70,8 @@ fn cameraTransform(p: @import("dcp.zig").Profile, neutral: RGB, diagonal: RGB, s
 // Edited lens-on controls, automatic CA off. A Color Look selects the
 // default sharpening and colour noise settings. Neutral has both at zero.
 export fn sg_r6_lens(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, w: usize, h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize) c_int {
-    if (w != camera.width or h != camera.height) return 1;
     const file = cr3.read(bytes[0..len]) catch return 1;
+    if (!file.rotation.matches(w, h, camera.width, camera.height)) return 1;
     const lens = @import("r6_lens.zig").fit(file.lens) catch return 1;
     const cal = file.cal;
     const p = @import("dcp.zig").parse(dcp[0..dcp_len]) catch return 4;
@@ -94,8 +96,8 @@ export fn sg_r6_lens(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: 
             defer allocator.free(rgb);
             camera.correct(allocator, rgb, pixels, file.geometry.planes, file.geometry.radius, lens) catch return 5;
         }
-        const black = sdr.estimateBlack(allocator, pixels, w, cal.neutral) catch return 5;
-        @import("camera_chroma.zig").cross(pixels, filtered, w, 0, transform.neutral, true) catch return 5;
+        const black = sdr.estimateBlack(allocator, pixels, camera.width, cal.neutral) catch return 5;
+        @import("camera_chroma.zig").cross(pixels, filtered, camera.width, 0, transform.neutral, true) catch return 5;
         break :blk black;
     };
     var response: profile.Response = undefined;
@@ -111,7 +113,7 @@ export fn sg_r6_lens(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: 
         .look = look,
         .camera = filtered,
         .rgba = rgba[0..count],
-        .width = w,
+        .width = camera.width,
         .transform = transform,
         .ramp = ramp,
         .response = &response,
@@ -119,7 +121,7 @@ export fn sg_r6_lens(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: 
         .decode = decode,
     };
     job.render() catch return 5;
-    return 0;
+    return file.rotation.finish(rgba[0..count], camera.width);
 }
 
 fn expand(pixels: [][4]u16) void {
@@ -135,9 +137,9 @@ fn expand(pixels: [][4]u16) void {
 
 export fn sg_r6_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, w: usize, h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, perturbed: bool, replay_source: bool) c_int {
     if (replay_source and !mono) return 8;
-    if (w != camera.width or h != camera.height) return 1;
     const data = bytes[0..len];
     const file = inspect(data) catch return 1;
+    if (!file.rotation.matches(w, h, camera.width, camera.height)) return 1;
     const cal = file.cal;
     const g = file.geometry;
     const allocator = std.heap.page_allocator;
@@ -164,7 +166,7 @@ export fn sg_r6_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: u
     if (mono and !replay_source) {
         @import("mono_contrast.zig").finish(allocator, rgba[0..count], camera.width, if (perturbed) .r6_plus else .r6) catch return 5;
     }
-    return 0;
+    return file.rotation.finish(rgba[0..count], camera.width);
 }
 
 test "R6 expands packed ProPhoto RGB in the same buffer" {

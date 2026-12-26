@@ -1,5 +1,6 @@
 //! Camera-space correction for upright ZR controls.
 const std = @import("std");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const dng = @import("dng_warp.zig");
 const ratio = dng.zrRatio;
 const frame = @import("zr_frame.zig");
@@ -9,6 +10,7 @@ const quantize = @import("warp_probe.zig").quantize;
 const Camera = [3]u16;
 
 pub const Metadata = struct {
+    rotation: Rotation = .none,
     root: dng.Ifd,
     raw: dng.Ifd,
     records: dng.Ifd,
@@ -63,6 +65,7 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
     if (strength <= 0 or strength > 1) return error.UnsupportedNef;
 
     return .{
+        .rotation = layout.rotation,
         .root = layout.root,
         .raw = layout.raw,
         .records = records,

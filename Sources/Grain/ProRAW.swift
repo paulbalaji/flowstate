@@ -47,7 +47,7 @@ extension Imaging {
             case 1: throw Failure("Expected a supported linear iPhone 18 Pro DNG.")
             default: throw Failure("Invalid embedded profile in iPhone 18 Pro DNG.")
             }
-            let width = 6048, height = 8064
+            let (width, height) = sg_raw_portrait(source, bytes.count) ? (6048, 8064) : (8064, 6048)
             var pixels = Data(count: width * height * 8)
             let status = pixels.withUnsafeMutableBytes { (output: UnsafeMutableRawBufferPointer) in
                 sg_iphone_import(source, bytes.count, output.bindMemory(to: UInt16.self).baseAddress, width, height)

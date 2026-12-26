@@ -1,5 +1,6 @@
 //! Per-frame ISO 100 CR3 calibration from Canon ColorData and lens samples.
 const std = @import("std");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const mosaic = @import("r6_mosaic.zig");
 const Geometry = @import("r6_geometry.zig").Geometry;
 const container = @import("r6_container.zig");
@@ -7,6 +8,7 @@ const identity = @import("r6_identity.zig");
 const crx = @import("r6_crx.zig");
 
 pub const Frame = struct {
+    rotation: Rotation,
     cal: mosaic.Calibration,
     geometry: Geometry,
     planes: crx.Planes,
@@ -21,6 +23,7 @@ pub fn fromContainer(boxes: container.Container) !Frame {
     if (boxes.layout.width != container.Layout.full.width) return error.UnsupportedCrop;
     const camera = try identity.read(boxes);
     return .{
+        .rotation = camera.rotation,
         .cal = try calibration(camera.neutral, std.mem.bytesAsSlice(u16, boxes.color)),
         .geometry = try optics(camera.focal, std.mem.bytesAsSlice(u16, boxes.lens)),
         .planes = try crx.parse(boxes.raw),
