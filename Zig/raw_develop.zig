@@ -119,11 +119,11 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
 
 fn profileTransform(p: Profile, neutral: [3]f64, edits: Settings) !Transform {
     if (p.forward1 != null) {
-        const white = if (edits.custom_white) try wb.custom(p, edits.temperature, edits.tint, @splat(1)) else neutral;
+        const white = if (edits.custom_white) try wb.custom(p, try wb.asShot(p, neutral), .{ edits.temperature, edits.tint }, @splat(1), neutral) else neutral;
         return Transform.init(p, p.model, if (edits.custom_white) edits.temperature else 0, white);
     }
     const kelvin, const forward, const white = if (edits.custom_white) blk: {
-        const custom = try wb.customForward(p, edits.temperature, edits.tint);
+        const custom = try wb.customForward(p, neutral, .{ edits.temperature, edits.tint });
         break :blk .{ edits.temperature, custom.forward, custom.white };
     } else blk: {
         const shot = try wb.adaptedForward(p, neutral);
@@ -768,18 +768,12 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
     else
         Transform.init(p, p.model, if (edits.custom_white) edits.temperature else shot[0], capture) catch return 4;
     if (edits.custom_white) {
-        const pair, const mix = wb.slider(asShot(frame, p) catch return 4, .{ edits.temperature, edits.tint });
-        const analog: [3]f64 = if (phone) frame.model.iphone.analog else @splat(1);
-        var target = wb.custom(p, pair[0], pair[1], analog) catch |err| switch (err) {
+        const position = asShot(frame, p) catch return 4;
+        const analog: [3]f64 = if (phone) frame.model.iphone.analog else if (frame.model == .r6) frame.model.r6.cal.diagonal else @splat(1);
+        transform.neutral = wb.custom(p, position, .{ edits.temperature, edits.tint }, analog, transform.neutral) catch |err| switch (err) {
             error.InvalidTemperature, error.InvalidNeutral => return 8,
             else => return 4,
         };
-        if (frame.model == .r6) {
-            for (&target, frame.model.r6.cal.diagonal) |*v, scale| v.* *= scale;
-            target = @import("dcp_matrix.zig").cameraWhite(target) catch return 4;
-        }
-        // The camera neutral divides the samples. Interpolate its reciprocal.
-        for (&transform.neutral, target) |*v, to| v.* = if (mix == 1) to else 1 / ((1 - mix) / v.* + mix / to);
     }
     if (treatment) |*l| {
         if (!edits.monochrome) switch (frame.model) {
@@ -1672,7 +1666,7 @@ test "Colour and Monochrome keep balanced ramps neutral through exposure and bot
     const p = measured.cameras.get(.r6).matrices.?;
     frame.camera_profile = p;
     for ([_]f64{ 2856, 6504 }) |k| {
-        const white = try wb.custom(p, k, 0, @splat(1));
+        const white = try wb.custom(p, .{ 5000, 0 }, .{ k, 0 }, @splat(1), @splat(1));
         for (&ramp, 0..) |*pixel, i| {
             for (pixel, white) |*v, gain| v.* = @intFromFloat(@round(gain * 65535 * @as(f64, @floatFromInt(i)) / (ramp.len - 1)));
         }
