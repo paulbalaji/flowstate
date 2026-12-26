@@ -21,13 +21,13 @@ pub fn weight(firstK: f64, secondK: f64, kelvin: f64) !f64 {
 // Inverse of the DNG SDK's ProPhoto matrix after SetMatrixToPCS scales
 // each row to D50 (x=0.3457, y=0.3585). The rounded SDK primaries differ
 // from CSS Color 4. See dng_color_space.cpp:205 and :993, revision de700ad4.
-const prophoto = [9]f64{
+pub const prophoto = [9]f64{
     1.3457530095537378,  -0.2556031200444401, -0.051024668244744435,
     -0.5444259962796411, 1.5080962193746295,  0.02047184674802992,
     0,                   0,                   1.2119675456389452,
 };
 
-fn transform(matrix: [9]f64, input: [3]f64) [3]f64 {
+pub fn transform(matrix: [9]f64, input: [3]f64) [3]f64 {
     var output: [3]f64 = undefined;
     for (&output, 0..) |*channel, row| {
         const i = 3 * row;

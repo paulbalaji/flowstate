@@ -90,6 +90,7 @@ pub const Settings = extern struct {
     grain: f32 = 0,
     size: f32 = 25,
     roughness: f32 = 50,
+    calibration: @import("develop_calibration.zig").Settings = .{},
 };
 
 // The calling thread owns the last strip. Workers write disjoint rows.
@@ -111,6 +112,7 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
         picture.pixels.len % 3 != 0 or picture.pixels.len / 3 != area) return error.InvalidPicture;
 
     inline for (.{
+        @import("develop_calibration.zig"),
         @import("develop_tone.zig"),
         @import("tone_curves.zig"),
         @import("mixer.zig"),

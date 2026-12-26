@@ -44,6 +44,10 @@ typedef struct {
     size_t edge; // long edge limit, zero for original size
     float vignette, midpoint, roundness, feather, vignette_highlights;
     float grain, size, roughness;
+    struct {
+        float shadow_tint;
+        float hue[3], saturation[3]; // red, green, blue primaries
+    } calibration;
 } sg_develop_settings;
 
 void sg_develop_defaults(sg_develop_settings *out);
