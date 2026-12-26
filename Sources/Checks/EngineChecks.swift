@@ -25,7 +25,7 @@ extension Checks {
         adobe.edits.profile = .adobeColor
         _ = try await engine.preview(adobe, edge: 640)
         try expect(engine.cachedPreview(adobe, edge: 640) == nil &&
-                   !files.fileExists(atPath: engine.engineProxy(adobe).path),
+                   !engine.showsProfile(adobe),
                    "Apple RAW pixels are never cached as an Adobe profile")
         let unsupported = UnsupportedByEngine().localizedDescription
         try expect(try await engine.prepareEngine(adobe) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
@@ -33,7 +33,7 @@ extension Checks {
 
         var mono = adobe
         mono.edits.profile = .adobeMonochrome
-        try expect(engine.engineProxy(adobe) != engine.engineProxy(mono), "each Adobe profile has its own saved preview")
+        try expect(engine.engineKey(adobe) != engine.engineKey(mono), "each Adobe profile has its own saved preview")
 
         // The engine accepts this header, then fails. Apple RAW must not appear.
         let broken = folder.appending(path: "broken.dng")
@@ -194,7 +194,8 @@ extension Checks {
             abs(Int(monochrome[$0]) - Int(monochrome[$0 + 1])) < 2 && abs(Int(monochrome[$0]) - Int(monochrome[$0 + 2])) < 2
         }, "\(name) Adobe Monochrome is grey")
         for photo in [photo, mono] { _ = try await engine.preview(photo, edge: 640) }
-        try expect(try Data(contentsOf: engine.engineProxy(photo)) != Data(contentsOf: engine.engineProxy(mono)),
+        guard let first = engine.engineProxy(photo), let second = engine.engineProxy(mono) else { throw Failure("FAIL \(name) preview names") }
+        try expect(try Data(contentsOf: first) != Data(contentsOf: second),
                    "\(name) saves each profile separately")
         other.edits = Edits()
         try expect(try await bytes(engine.preview(other, edge: 640)) == standard, "\(name) keeps its Apple RAW preview")

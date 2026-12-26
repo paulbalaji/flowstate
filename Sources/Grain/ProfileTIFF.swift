@@ -112,8 +112,16 @@ package enum ExportProfile: String, Sendable {
         } catch { throw Failure("Cannot read the \(name) camera profile from Lightroom Classic.") }
     }
 
+    private func file(in resources: URL) -> URL {
+        resources.appending(path: "Settings/Adobe/Profiles/Adobe Raw/\(lookName).xmp")
+    }
+
+    func identity(in resources: URL, version: Data?) -> ProfileIdentity {
+        ProfileIdentity(name: lookName, contents: [version, try? Data(contentsOf: file(in: resources))])
+    }
+
     func adobe(from resources: URL) throws -> SDRLook {
-        let xmp = resources.appending(path: "Settings/Adobe/Profiles/Adobe Raw/\(lookName).xmp")
+        let xmp = file(in: resources)
         guard let look = try? SDRLook(Imaging.readCameraFile(xmp, limit: 1 << 20)), look.name == lookName else {
             throw Failure("Cannot read the \(lookName) profile from Lightroom Classic.")
         }
