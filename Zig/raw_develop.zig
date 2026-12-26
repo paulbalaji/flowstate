@@ -49,7 +49,7 @@ const Prepared = struct {
 
 fn decode(data: []const u8, frame: *Prepared) c_int {
     if (gr3.parse(data)) |input| {
-        const w, const h = gr3.dimensions(input.orientation);
+        const w, const h = input.dimensions();
         const ricoh = @import("gr3_frame.zig");
         frame.* = .{
             .model = .gr3,
@@ -57,7 +57,7 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
             .height = h,
             .neutral = input.neutral,
             .baseline = input.baseline,
-            .rotation = if (input.orientation == 6) .half else .none,
+            .rotation = if (input.reverse()) .half else .none,
             .iso = gr3.importIso(data) catch 0,
             .black = input.black,
             .white = input.white,

@@ -16,11 +16,11 @@ fn camera(allocator: std.mem.Allocator, input: dng.Input, frame: []Camera) !void
         defer allocator.free(raw);
         try @import("gr3_jpeg.zig").decode(input.payload, raw);
         for (raw) |v| if (v > 16383) return error.InvalidSample;
-        reduce.reduce(raw, input.black, input.white, frame);
+        reduce.reduce(raw, input.black, input.white, input.crop, frame);
     }
     // Sample the black floor on the same upright grid as full-size
     // imports. EXIF 6 adds a half-turn after applying the profile.
-    if (input.orientation == 1) return;
+    if (!input.portrait()) return;
     const tmp = try allocator.dupe(Camera, frame);
     defer allocator.free(tmp);
     for (0..reduce.height) |y| {
@@ -112,7 +112,7 @@ fn filter(allocator: std.mem.Allocator, pixels: []Pixel, w: usize) !void {
 
 export fn sg_gr3_preview(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*]Pixel, w: usize, h: usize, table: [*]const u8, table_len: usize, points: [*]const u8, points_len: usize, mono: bool) c_int {
     const input = dng.parse(bytes[0..len]) catch return 1;
-    const upright = input.orientation == 1;
+    const upright = !input.portrait();
     if (w != (if (upright) reduce.width else reduce.height) or h != (if (upright) reduce.height else reduce.width)) return 2;
     const p = @import("dcp.zig").parse(dcp[0..dcp_len]) catch return 4;
     const ev = input.baseline + p.exposure_offset;
@@ -147,7 +147,7 @@ export fn sg_gr3_preview(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         };
         job.render() catch return 7;
     }
-    if (input.orientation == 6) std.mem.reverse(Pixel, rgba[0 .. w * h]);
+    if (input.reverse()) std.mem.reverse(Pixel, rgba[0 .. w * h]);
     if (!mono) filter(allocator, rgba[0 .. w * h], w) catch return 7;
     return 0;
 }
@@ -155,10 +155,10 @@ export fn sg_gr3_preview(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
 test "preview rejects swapped dimensions and missing DCP before touching output" {
     var raw = dng.fixture();
     var out = [_]Pixel{@splat(1234)};
-    for ([_]u8{ 1, 6, 8 }) |orientation| {
+    for ([_]u8{ 1, 3, 6, 8 }) |orientation| {
         raw[54] = orientation;
-        const w = if (orientation == 1) reduce.width else reduce.height;
-        const h = if (orientation == 1) reduce.height else reduce.width;
+        const w = if (orientation == 1 or orientation == 3) reduce.width else reduce.height;
+        const h = if (orientation == 1 or orientation == 3) reduce.height else reduce.width;
         try std.testing.expectEqual(2, sg_gr3_preview(&raw, raw.len, "", 0, &out, h, w, "", 0, "", 0, false));
         try std.testing.expectEqual(4, sg_gr3_preview(&raw, raw.len, "", 0, &out, w, h, "", 0, "", 0, true));
         try std.testing.expectEqual(@as(Pixel, @splat(1234)), out[0]);

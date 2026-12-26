@@ -25,6 +25,13 @@ pub const levels = [_][2]u16{
     .{ 512, 15355 },
 };
 
+pub const Crop = struct {
+    x: usize = crop_x,
+    y: usize = crop_y,
+    w: usize = width,
+    h: usize = height,
+};
+
 pub const Input = struct {
     payload: []const u8,
     neutral: [3]f64,
@@ -32,10 +39,28 @@ pub const Input = struct {
     black: u16,
     white: u16,
     orientation: u16,
+    crop: Crop,
+
+    pub fn dimensions(self: Input) [2]usize {
+        return if (self.portrait()) .{ self.crop.h, self.crop.w } else .{ self.crop.w, self.crop.h };
+    }
+
+    pub fn portrait(self: Input) bool {
+        return self.orientation == 6 or self.orientation == 8;
+    }
+
+    pub fn reverse(self: Input) bool {
+        return self.orientation == 3 or self.orientation == 6;
+    }
 };
 
-pub fn dimensions(orientation: u16) [2]usize {
-    return if (orientation == 6 or orientation == 8) .{ height, width } else .{ width, height };
+fn readCrop(raw: Ifd) !Crop {
+    // Only centred 28, 35 and 50 mm frames on the full RGGB grid.
+    inline for (.{ Crop{}, Crop{ .x = 610, .y = 412, .w = 4800, .h = 3200 }, Crop{ .x = 1330, .y = 892, .w = 3360, .h = 2240 } }) |area| {
+        if (try longs(raw, 50719, &.{ @intCast(area.x), @intCast(area.y) }) and
+            try longs(raw, 50720, &.{ @intCast(area.w), @intCast(area.h) })) return area;
+    }
+    return error.UnsupportedDng;
 }
 
 fn long(ifd: Ifd, tag: u16) !u32 {
@@ -87,7 +112,7 @@ pub fn importIso(data: []const u8) !u16 {
 pub fn parse(data: []const u8) !Input {
     const root = try rootIfd(data);
     const orientation = dng.short(try root.read(274, 3, 1), .little);
-    if (try long(root, 254) != 1 or (orientation != 1 and orientation != 6 and orientation != 8) or
+    if (try long(root, 254) != 1 or (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8) or
         !std.mem.eql(u8, try root.read(271, 2, 30), "RICOH IMAGING COMPANY, LTD.  \x00") or
         !std.mem.eql(u8, try root.read(272, 2, 20), "RICOH GR III       \x00") or
         !std.mem.eql(u8, try root.read(50708, 2, 13), "RICOH GR III\x00") or
@@ -131,8 +156,7 @@ pub fn parse(data: []const u8) !Input {
         try long(raw, 278) != sensor_height or !try raw.matches(284, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
         !try raw.matches(50711, &.{1}) or !try raw.matches(50713, &.{ 2, 2 }) or
-        !try raw.unit(50718, &.{ 1, 1 }) or !try longs(raw, 50719, &.{ crop_x, crop_y }) or
-        !try longs(raw, 50720, &.{ width, height }) or try long(raw, 50733) != 0 or
+        !try raw.unit(50718, &.{ 1, 1 }) or try long(raw, 50733) != 0 or
         !try longs(raw, 50829, &.{ top, left, top + active_height, left + active_width }))
         return error.UnsupportedDng;
 
@@ -147,6 +171,7 @@ pub fn parse(data: []const u8) !Input {
         .black = black,
         .white = white,
         .orientation = orientation,
+        .crop = try readCrop(raw),
     };
 }
 
@@ -210,7 +235,7 @@ test "GR III reads the first SubIFD strip, signed baseline and probe camera neut
     try std.testing.expectEqual([3]f64{ 0.3775811209439528, 1, 0.5791855603514493 }, input.neutral);
     try std.testing.expectEqual(-0.5062408447265625, input.baseline);
     try std.testing.expectEqual(1, input.orientation);
-    try std.testing.expectEqual([2]usize{ 6000, 4000 }, dimensions(input.orientation));
+    try std.testing.expectEqual([2]usize{ 6000, 4000 }, input.dimensions());
     try std.testing.expectEqual(64, input.black);
     try std.testing.expectEqual(16314, input.white);
     for (0..data.len) |end| {
@@ -218,15 +243,17 @@ test "GR III reads the first SubIFD strip, signed baseline and probe camera neut
     }
 }
 
-test "GR III accepts both quarter turns and rejects other orientations" {
+test "GR III accepts unmirrored rotations and rejects other orientations" {
     var data = fixture();
     for ([_]u8{ 6, 8 }) |orientation| {
         data[54] = orientation;
         const input = try parse(&data);
         try std.testing.expectEqual(orientation, input.orientation);
-        try std.testing.expectEqual([2]usize{ 4000, 6000 }, dimensions(input.orientation));
+        try std.testing.expectEqual([2]usize{ 4000, 6000 }, input.dimensions());
     }
-    for ([_]u8{ 0, 2, 3, 4, 5, 7, 9 }) |unsupported| {
+    data[54] = 3;
+    try std.testing.expect((try parse(&data)).reverse());
+    for ([_]u8{ 0, 2, 4, 5, 7, 9 }) |unsupported| {
         data[54] = unsupported;
         try std.testing.expectError(error.UnsupportedDng, parse(&data));
     }
@@ -334,4 +361,17 @@ test "GR III requires unit DNG baseline sharpness when present" {
     _ = try parse(&data);
     data[468] = 2;
     try std.testing.expectError(error.UnsupportedDng, parse(&data));
+}
+
+test "GR III reads only centred recorded crops and swaps the cropped dimensions" {
+    var data = fixture();
+    for ([_][4]u32{ .{ 610, 412, 4800, 3200 }, .{ 1330, 892, 3360, 2240 } }) |area| {
+        for (area, 0..) |v, i| std.mem.writeInt(u32, data[624 + 4 * i ..][0..4], v, .little);
+        data[54] = 3;
+        try std.testing.expectEqual([2]usize{ area[2], area[3] }, (try parse(&data)).dimensions());
+        data[54] = 6;
+        try std.testing.expectEqual([2]usize{ area[3], area[2] }, (try parse(&data)).dimensions());
+        data[624] ^= 1;
+        try std.testing.expectError(error.UnsupportedDng, parse(&data));
+    }
 }

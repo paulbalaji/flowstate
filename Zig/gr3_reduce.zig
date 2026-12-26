@@ -104,15 +104,15 @@ const Mosaic = struct {
 
 /// The caller supplies a decoded, validated full sensor and a separate
 /// width × height camera RGB16 destination in sensor order.
-pub fn reduce(sensor: []const u16, black: u16, white: u16, out: [][3]u16) void {
+pub fn reduce(sensor: []const u16, black: u16, white: u16, area: dng.Crop, out: [][3]u16) void {
     std.debug.assert(sensor.len == dng.sensor_width * dng.sensor_height and white > black);
     std.debug.assert(out.len == width * height);
     const m = Mosaic.init(sensor, black, white);
     var columns: [width]Axis = undefined;
-    for (&columns, 0..) |*col, x| col.* = Axis.init(x, width, dng.width);
+    for (&columns, 0..) |*col, x| col.* = Axis.init(x, width, area.w);
     for (0..height) |y| {
-        const rows = Axis.init(y, height, dng.height);
-        const row = origin + rows.first * dng.sensor_width;
+        const rows = Axis.init(y, height, area.h);
+        const row = (dng.top + area.y + rows.first) * dng.sensor_width + dng.left + area.x;
         for (&columns, out[y * width ..][0..width]) |col, *dst| {
             dst.* = m.pixel(dng.sensor_width, row + col.first, col, rows);
         }

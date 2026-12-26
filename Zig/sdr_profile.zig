@@ -568,7 +568,7 @@ pub const Render = struct {
                 const lab = if (blurred) |buf|
                     q3_detail.adjust(samples, buf, self.width, i, first / self.width + y, self.camera.len / self.width)
                 else
-                    gr3_detail.adjust(samples, self.width, i, self.width == gr3.height, mode);
+                    gr3_detail.adjust(samples, self.width, i, self.width < self.camera.len / self.width, mode);
                 if (!std.mem.eql(f64, &lab, &samples[i].lab)) sharp[i] = protectedCodes(original, lab);
             }
         }
@@ -1630,7 +1630,7 @@ test "iPhone SDR rejects unsupported dimensions, missing Look and invalid DNG be
 
 pub export fn sg_gr3_dimensions(bytes: [*]const u8, len: usize, width: *usize, height: *usize) bool {
     const input = gr3.parse(bytes[0..len]) catch return false;
-    width.*, height.* = gr3.dimensions(input.orientation);
+    width.*, height.* = input.dimensions();
     return true;
 }
 
@@ -1688,7 +1688,7 @@ fn renderGr3(data: []const u8, dcp: []const u8, rgba: [*][4]u16, w: usize, h: us
     std.debug.assert(!replay_only or treatment == .monochrome or treatment == .imported);
     const imported = treatment == .imported;
     const input = gr3.parse(data) catch return 1;
-    const width, const height = gr3.dimensions(input.orientation);
+    const width, const height = input.dimensions();
     if (w != width or h != height) return 2;
     const iso = if (imported) gr3.importIso(data) catch return 9 else 0;
     const iso500 = gr3_detail.supported(iso, input.black, input.white);
@@ -1741,7 +1741,7 @@ fn renderGr3(data: []const u8, dcp: []const u8, rgba: [*][4]u16, w: usize, h: us
     if (status != 0) return status;
     const result = finishGr3Mono(rgba[0 .. w * h], w, mono_iso, perturbed);
     if (result != 0) return result;
-    if (input.orientation == 6) std.mem.reverse([4]u16, rgba[0 .. w * h]);
+    if (input.reverse()) std.mem.reverse([4]u16, rgba[0 .. w * h]);
     return 0;
 }
 

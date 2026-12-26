@@ -51,11 +51,13 @@ fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: In
     return camera;
 }
 
-fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, height: usize, orientation: u16) void {
+fn crop(active: []const Camera, stride: usize, out: []Camera, area: dng.Crop, portrait: bool) void {
+    const width = area.w;
+    const height = area.h;
     for (0..height) |y| {
-        const src = (y + dng.crop_y) * stride + dng.crop_x;
+        const src = (y + area.y) * stride + area.x;
         const row = active[src..][0..width];
-        if (orientation == 8) {
+        if (portrait) {
             for (row, 0..) |pixel, x| out[(width - 1 - x) * height + y] = pixel;
         } else {
             std.mem.copyForwards(Camera, out[y * width ..][0..width], row);
@@ -67,14 +69,14 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation
     const camera = try activeFrame(allocator, input, interpolation);
     // Both portrait tags share the orientation 8 sampling grid and Bayer
     // phase. The caller reverses orientation 6 after all strip filters.
-    if (input.orientation == 8 or input.orientation == 6) {
+    if (input.portrait()) {
         defer allocator.free(camera);
-        const upright = try allocator.alloc(Camera, dng.width * dng.height);
-        crop(camera, dng.active_width, upright, dng.width, dng.height, 8);
+        const upright = try allocator.alloc(Camera, input.crop.w * input.crop.h);
+        crop(camera, dng.active_width, upright, input.crop, true);
         return upright;
     }
     // Preserve the in-place crop. The caller frees the whole allocation.
-    crop(camera, dng.active_width, camera, dng.width, dng.height, input.orientation);
+    crop(camera, dng.active_width, camera, input.crop, false);
     return camera;
 }
 
@@ -115,10 +117,10 @@ test "GR III crops in active coordinates before turning orientation 8 counterclo
     var active: [16 * 14]Camera = undefined;
     for (&active, 0..) |*pixel, i| pixel.* = .{ @intCast(i), 1, 2 };
     var upright: [6]Camera = undefined;
-    crop(&active, 16, &upright, 3, 2, 8);
+    crop(&active, 16, &upright, .{ .w = 3, .h = 2 }, true);
     for (upright, [_]u16{ 204, 220, 203, 219, 202, 218 }) |pixel, i|
         try std.testing.expectEqual(Camera{ i, 1, 2 }, pixel);
-    crop(&active, 16, &active, 3, 2, 1);
+    crop(&active, 16, &active, .{ .w = 3, .h = 2 }, false);
     for (active[0..6], [_]u16{ 202, 203, 204, 218, 219, 220 }) |pixel, i|
         try std.testing.expectEqual(Camera{ i, 1, 2 }, pixel);
 }
