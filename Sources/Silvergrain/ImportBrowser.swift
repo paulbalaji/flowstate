@@ -45,7 +45,7 @@ struct ImportBrowser: View {
                     Text("Use").font(.system(size: 11, weight: .medium))
                 }
             }
-            .buttonStyle(StudioMenuRowStyle()).background(Color.white.opacity(0.1))
+            .buttonStyle(StudioMenuRowStyle()).background(Color.selected)
             .accessibilityLabel("Select current \(title.lowercased()) folder, \(folder.path)")
             .help(folder.path)
 

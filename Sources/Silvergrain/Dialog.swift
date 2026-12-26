@@ -111,7 +111,7 @@ struct Dialog: View {
                 let shift = String(format: "%@%02d:%02d:%02d", suggestion.seconds < 0 ? "−" : "+",
                                    seconds / 3600, seconds / 60 % 60, seconds % 60)
                 Text("\(shift)  ·  \(suggestion.support) supporting events  ·  \(suggestion.residual) s max. drift")
-                    .monospacedDigit().foregroundStyle(Color.selectionInk)
+                    .monospacedDigit().foregroundStyle(Color.ink)
                 Text("Adjust \(plan?.targets.count ?? 0) selected frames from \(suggestion.targetSerial) only.")
                     .lineLimit(1).truncationMode(.middle)
             } else if mode == .events {
@@ -271,11 +271,11 @@ private struct ExportPanel: View {
             .scrollBounceBehavior(.basedOnSize)
             Divider()
             if plan.options == nil {
-                Text(plan.text).foregroundStyle(Color.selectionInk).fixedSize(horizontal: false, vertical: true)
+                Text(plan.text).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
             }
             if sendJPEGs {
                 Text("JPEGmini Pro may replace exported JPEGs depending on its settings.")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.selectionInk)
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -362,7 +362,7 @@ private struct ExportPanel: View {
             }
             if options.format != .jpeg {
                 row("Original RAW") {
-                    Text("Exact copies retain location data and embedded edits.").foregroundStyle(Color.selectionInk)
+                    Text("Exact copies retain location data and embedded edits.").foregroundStyle(Color.ink)
                 }
             }
         }

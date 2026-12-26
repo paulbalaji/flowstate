@@ -2,9 +2,9 @@ import SwiftUI
 
 extension View {
     func dialogueSurface() -> some View {
-        background(Color.panel, in: RoundedRectangle(cornerRadius: Style.current.sheetRadius))
-            .overlay(RoundedRectangle(cornerRadius: Style.current.sheetRadius).strokeBorder(Color.controlEdge).allowsHitTesting(false))
-            .clipShape(RoundedRectangle(cornerRadius: Style.current.sheetRadius)).contentShape(Rectangle())
+        background(Color.panel).clipped()
+            .overlay(Rectangle().strokeBorder(Color.controlEdge).allowsHitTesting(false))
+            .contentShape(Rectangle())
     }
 
     func studioOverlay<Panel: View>(presented: Bool, cancel: @escaping () -> Void,
@@ -20,7 +20,6 @@ extension View {
                             .accessibilityHidden(true)
                         panel()
                             .accessibilityAddTraits(.isModal)
-                            .shadow(color: .black.opacity(0.35), radius: 14, y: 5)
                     }
                 }
             }
@@ -108,15 +107,9 @@ struct ModuleButtonStyle: ButtonStyle {
     @ViewState private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let style = Style.current
         configuration.label
-            .foregroundStyle(!enabled ? style.disabled : active || hovering ? style.ink : style.quiet)
-            .padding(.horizontal, 13)
-            .frame(height: style.tabs == .segment ? 28 : height)
-            .chip(active && style.tabs == .segment ? style.sheet : .clear)
-            .overlay(alignment: .bottom) {
-                if active, style.tabs == .underline { Rectangle().fill(style.accent).frame(height: 2).padding(.horizontal, 13) }
-            }
+            .foregroundStyle(!enabled ? Color.disabledInk : active ? .active : hovering ? .ink : .quietInk)
+            .padding(.horizontal, 10)
             .frame(height: height).contentShape(Rectangle()).onHover { hovering = $0 }
             .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -134,7 +127,9 @@ struct StudioFieldStyle: TextFieldStyle {
         func body(content: Content) -> some View {
             content.font(.system(size: Style.body)).focused($focused)
                 .foregroundStyle(enabled ? Color.ink : .disabledInk).padding(.horizontal, 7)
-                .frame(height: 24).chip(.field).controlOutline(focused ? .signal : .controlEdge)
+                .frame(height: 24).chip(.well)
+                .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(Color.controlEdge).allowsHitTesting(false))
+                .focusRing(focused)
         }
     }
 }
@@ -144,15 +139,15 @@ struct StudioToggleStyle: ToggleStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let on = mixed || configuration.isOn, style = Style.current
+        let on = mixed || configuration.isOn
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 6) {
                 Image(systemName: mixed ? "minus" : "checkmark").font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(enabled ? style.onAccent : style.panel).opacity(on ? 1 : 0)
+                    .foregroundStyle(enabled ? Color.active : .disabledInk).opacity(on ? 1 : 0)
                     .frame(width: 13, height: 13)
-                    .background(!on ? style.field : enabled ? style.accent : style.disabled, in: RoundedRectangle(cornerRadius: 2))
-                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(on ? .clear : style.edge, lineWidth: 1))
-                configuration.label.foregroundStyle(enabled ? style.ink : style.disabled)
+                    .background(Color.well, in: RoundedRectangle(cornerRadius: 2))
+                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(!enabled ? Color.rule : on ? .quietInk : .controlEdge))
+                configuration.label.foregroundStyle(enabled ? Color.ink : .disabledInk)
             }.font(.system(size: Style.body)).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -172,6 +167,8 @@ struct StudioPicker<T: Hashable>: View {
     @Binding var selection: T
     let options: [T]
     let inline: Alignment?
+    /// Whether the choice differs from the default, where that matters.
+    let edited: Bool?
     let title: (T) -> String
     @ViewState private var showing = false
     @ViewState private var hovering = false
@@ -179,11 +176,12 @@ struct StudioPicker<T: Hashable>: View {
     @ViewState private var controlWidth: CGFloat = 0
     @FocusState private var navigating: Bool
 
-    init(_ label: String, selection: Binding<T>, options: [T], inline: Alignment? = nil, title: @escaping (T) -> String) {
+    init(_ label: String, selection: Binding<T>, options: [T], inline: Alignment? = nil, edited: Bool? = nil, title: @escaping (T) -> String) {
         self.label = label
         _selection = selection
         self.options = options
         self.inline = inline
+        self.edited = edited
         self.title = title
     }
 
@@ -195,10 +193,12 @@ struct StudioPicker<T: Hashable>: View {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.quietInk)
             }
-            .font(.system(size: Style.body)).foregroundStyle(hovering || showing ? .white : Color.ink)
+            .font(.system(size: Style.body)).foregroundStyle(edited == true ? Color.active : edited == false && !hovering ? .quietInk : .ink)
             .padding(.horizontal, inline == nil ? 7 : 0)
             .frame(maxWidth: .infinity, minHeight: 22, alignment: inline ?? .leading)
-            .chip(inline != nil ? .clear : hovering || showing ? .controlHover : .control)
+            .background {
+                Color.clear.chip(hovering || showing ? .controlHover : inline != nil ? .clear : .control).padding(.horizontal, inline == nil ? 0 : -6)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(options.isEmpty)

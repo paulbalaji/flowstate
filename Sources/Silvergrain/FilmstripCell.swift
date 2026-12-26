@@ -52,13 +52,11 @@ struct FilmstripCell: View {
     }
 
     var body: some View {
-        let style = Style.current
-        // The silver set keeps the slide mount of a light table. The others stay dark.
-        let mount = style.cap == .pointer
-        let tile = mount ? Color(white: (current ? 172 : selected ? 104 : 58) / 255) : current || selected ? style.selected
-            : style.sections == .open ? style.window : style.sheet
-        let text = mount && current ? Color(white: 0.08) : current || selected ? style.ink : style.quiet
-        let badge = min(15, max(10, (side * 0.185).rounded()))
+        // The margin under each frame carries its number, flag, rating and edits, as on a contact sheet.
+        // Nothing but a problem with the original sits on the photo.
+        let margin = min(18, max(12, (side * 0.21).rounded()))
+        let text = (margin * 0.6).rounded()
+        let inset = max(3, (side * 0.06).rounded())
         let rating = min(5, max(0, photo.rating))
         let imported = photo.edits.framing != nil
         let cropped = imported || photo.edits.crop != .original
@@ -69,76 +67,36 @@ struct FilmstripCell: View {
                        rating > 0 ? "\(rating) of 5 stars" : "", crop, adjusted ? "Developed" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
 
-        ZStack {
-            tile
+        VStack(spacing: 0) {
             FrameView(engine: engine, photo: photo, edge: 640, originalRevision: originalRevision)
                 .labelStyle(.iconOnly)
-                // Keeps the edge of a dark photograph distinct from its mount.
-                .overlay { Rectangle().strokeBorder(.black.opacity(0.6), lineWidth: 0.5) }
+                .opacity(photo.flag == .reject && !current ? 0.4 : 1)
                 .overlay(alignment: .bottomLeading) {
                     if photo.virtualCopy != nil {
+                        // A turned corner, as Lightroom users know it.
                         Path { fold in
-                            fold.addLines([.zero, CGPoint(x: badge, y: badge), CGPoint(x: 0, y: badge)])
+                            fold.addLines([.zero, CGPoint(x: 10, y: 10), CGPoint(x: 0, y: 10)])
                             fold.closeSubpath()
-                        }
-                        .fill(Color.ink)
-                        .frame(width: badge, height: badge).background(.black.opacity(0.86))
+                        }.fill(Color.active).frame(width: 10, height: 10)
                     }
                 }
-                .padding(.horizontal, (side * 0.075).rounded())
-                .padding(.vertical, badge - 1)
-                .clipped()
-        }
-        .frame(width: side, height: side)
-        .overlay(alignment: .top) {
-            HStack(alignment: .top, spacing: 0) {
-                // Badges matter more than the number when a tiny frame can't hold both.
-                ViewThatFits(in: .horizontal) {
-                    Text(verbatim: String(number)).font(.system(size: (0.7 * badge).rounded(), weight: .semibold))
-                        .monospacedDigit().foregroundStyle(text)
-                        .lineLimit(1).padding(.horizontal, 2)
-                        .background(tile).padding(1)
-                    Color.clear.frame(width: 0, height: 0)
-                }.layoutPriority(1)
-                Spacer(minLength: 0)
-                if let issue {
-                    Image(systemName: issue.badgeSymbol).font(.system(size: (0.8 * badge).rounded()))
-                        .foregroundStyle(Color.warning).frame(width: badge + 2, height: badge + 2)
-                        .background(mount ? .black.opacity(0.86) : .clear).padding(1)
-                }
-                if photo.flag != .none {
-                    Image(systemName: photo.flag == .pick ? "flag.fill" : "flag.slash.fill")
-                        .font(.system(size: (0.7 * badge).rounded(), weight: .semibold))
-                        .foregroundStyle(mount && current ? Color(white: 0.08) : photo.flag == .reject ? .danger : .ink)
-                        .frame(width: badge + 2, height: badge + 2).padding(1)
-                }
-            }
-        }
-        .overlay(alignment: .bottom) {
-            HStack(spacing: 1) {
-                if rating > 0 {
-                    ViewThatFits(in: .horizontal) {
-                        Text(String(repeating: "★", count: rating)).padding(.horizontal, 2).background(tile)
-                        Text("\(rating)★").padding(.horizontal, 2).background(tile)
+                .overlay(alignment: .topTrailing) {
+                    if let issue {
+                        Image(systemName: issue.badgeSymbol).font(.system(size: text)).foregroundStyle(Color.warning).photoPlate(2)
                     }
-                    .font(.system(size: (0.56 * badge).rounded(), weight: .medium))
-                    .foregroundStyle(mount && current ? Color(white: 0.08) : current || selected ? Color.ink : .quietInk)
-                    .lineLimit(1).layoutPriority(1)
                 }
-                Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    if cropped { mark("crop", size: badge) }
-                    if adjusted { mark("plusminus", size: badge) }
-                }.offset(x: -3, y: -badge + 6)
-            }.padding(2)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: style.cellRadius))
-        .overlay {
-            if !mount, current || selected {
-                RoundedRectangle(cornerRadius: style.cellRadius).strokeBorder(current ? style.accent : style.label, lineWidth: current ? 2 : 1)
+                .padding(.horizontal, inset).padding(.top, inset)
+                .frame(width: side, height: side - margin).clipped()
+            // Edits give way first, then the rating, when the frame is tiny.
+            ViewThatFits(in: .horizontal) {
+                caption(text, rating: rating, cropped: cropped, adjusted: adjusted)
+                caption(text, rating: rating, cropped: false, adjusted: false)
+                caption(text, rating: 0, cropped: false, adjusted: false)
             }
+            .padding(.horizontal, inset).frame(width: side, height: margin)
         }
-        .padding(.horizontal, style.sections == .sheets ? 1 : 0)
+        .foregroundStyle(current ? Color.active : selected ? .ink : .quietInk)
+        .background(current ? Color.mount : selected ? .selected : .clear)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Frame \(number), \(details)")
@@ -147,26 +105,30 @@ struct FilmstripCell: View {
         .help(issue.map { details + "\n" + $0.badgeHelp } ?? details)
     }
 
-    private func mark(_ symbol: String, size: CGFloat) -> some View {
-        Canvas { context, bounds in
-            let ink = Color.ink
-            let inner = CGRect(origin: .zero, size: bounds).insetBy(dx: 1, dy: 1)
-            if symbol == "crop" {
-                context.stroke(Path(inner.insetBy(dx: 1, dy: 1)), with: .color(ink),
-                               style: StrokeStyle(lineWidth: 1, dash: [2, 1]))
-            } else {
-                var half = Path()
-                half.addLines([CGPoint(x: inner.maxX, y: inner.minY), CGPoint(x: inner.maxX, y: inner.maxY),
-                               CGPoint(x: inner.minX, y: inner.maxY)])
-                half.closeSubpath()
-                context.fill(half, with: .color(ink))
-                let length = (inner.width * 0.4).rounded()
-                let start = inner.minX + 1
-                context.fill(Path(CGRect(x: start, y: start + length / 2 - 0.5, width: length, height: 1)), with: .color(ink))
-                context.fill(Path(CGRect(x: start + length / 2 - 0.5, y: start, width: 1, height: length)), with: .color(ink))
-                context.fill(Path(CGRect(x: inner.maxX - length - 1, y: inner.maxY - 3, width: length, height: 1)), with: .color(.black))
+    private func caption(_ size: CGFloat, rating: Int, cropped: Bool, adjusted: Bool) -> some View {
+        HStack(spacing: 3) {
+            Text(verbatim: String(number)).monospacedDigit()
+            if photo.flag != .none { FlagMark(flag: photo.flag, size: size) }
+            Spacer(minLength: 2)
+            if cropped { Glyph(.crop, size: size) }
+            if adjusted { Glyph(.developed, size: size) }
+            if rating > 0 {
+                HStack(spacing: 1) {
+                    Text(verbatim: String(rating)).monospacedDigit()
+                    Text("★").font(.system(size: size - 2))
+                }
             }
-        }
-        .frame(width: size, height: size).background(.black.opacity(0.86))
+        }.font(.system(size: size)).lineLimit(1)
+    }
+}
+
+/// Picks and rejects differ in shape first. Red only repeats it.
+struct FlagMark: View {
+    let flag: Flag
+    var size: CGFloat = 12
+
+    var body: some View {
+        if flag == .reject { Glyph(.reject, size: size).foregroundStyle(Color.danger) }
+        else if flag == .pick { Glyph(.pick, size: size) }
     }
 }

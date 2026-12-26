@@ -33,12 +33,12 @@ struct PresetPanel: View {
                         lib.selection.contains { !$0.correctable || preset.conflictsWithWarp(on: $0) }
                     let unavailable = preset.unsupported.map { $0 == "Look" ? "Profile" : $0 } + (missingLens ? ["Lens profile on some frames"] : [])
                     if let warning = preset.profileWarning {
-                        Text(warning).foregroundStyle(Color.selectionInk).textSelection(.enabled)
+                        Text(warning).foregroundStyle(Color.ink).textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !unavailable.isEmpty {
                         Text("Not applied · " + unavailable.joined(separator: ", "))
-                            .foregroundStyle(Color.selectionInk).textSelection(.enabled)
+                            .foregroundStyle(Color.ink).textSelection(.enabled)
                     }
                     Button("Apply to \(lib.selected.count) selected") {
                         lib.draft = nil
@@ -48,7 +48,7 @@ struct PresetPanel: View {
                     Text("Approximate · " + preset.supported.joined(separator: ", ")).foregroundStyle(Color.quietInk)
                 }
             } else {
-                Text(lib.scanning ? "Reading presets…" : "No develop presets found").foregroundStyle(Color.quietInk)
+                Text(lib.scanning ? "Reading presets…" : "No presets").foregroundStyle(Color.quietInk)
             }
             if !lib.presetFailures.isEmpty {
                 Button("\(lib.presetFailures.count) failed to load") { lib.error = lib.presetFailures.prefix(8).joined(separator: "\n") }

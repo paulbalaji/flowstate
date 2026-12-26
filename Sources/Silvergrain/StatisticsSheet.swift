@@ -103,7 +103,7 @@ struct StatisticsSheet: View {
                             GeometryReader { geo in
                                 Rectangle().fill(Color.controlHover)
                                     .frame(width: geo.size.width * CGFloat(count.total) / CGFloat(peak))
-                                Rectangle().fill(Color.selectionInk)
+                                Rectangle().fill(Color.ink)
                                     .frame(width: geo.size.width * CGFloat(count.picks) / CGFloat(peak))
                             }.frame(height: 7)
                             columns("\(count.total)", "\(count.picks)", percent(count.keeperRate))

@@ -4,7 +4,7 @@ import Grain
 private enum CurveMode: String, CaseIterable {
     case region = "Parametric", composite = "RGB", red = "Red", green = "Green", blue = "Blue"
 
-    var colour: Color {
+    @MainActor var colour: Color {
         switch self {
         case .region, .composite: .ink
         case .red: Color(red: 1, green: 0.39, blue: 0.39)
@@ -81,7 +81,7 @@ struct CurvePanel: View {
     private var graph: some View {
         GeometryReader { geo in
             ZStack {
-                Color.field
+                Color.well
                 Histogram(lib: lib, photo: photo, curveBackground: true).saturation(0).opacity(0.58)
                 Canvas { context, size in
                     let current = curve
@@ -171,7 +171,7 @@ struct CurvePanel: View {
                     .frame(height: 5)
                 ForEach(1...3, id: \.self) { index in
                     Image(systemName: "triangle.fill").font(.system(size: 10))
-                        .foregroundStyle(splitter == index ? .signal : Color.handleRest)
+                        .foregroundStyle(splitter == index ? .active : Color.quietInk)
                         .position(x: value.splits[index] * width / 100, y: 10)
                 }
             }

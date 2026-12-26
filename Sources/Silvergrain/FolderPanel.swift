@@ -13,9 +13,9 @@ struct FolderPanel: View {
                     SectionTitle("Folders")
                 } else {
                     Button { open.toggle() } label: {
-                        HStack(spacing: 4) {
-                            arrow(open)
+                        HStack(spacing: 2) {
                             SectionTitle("Folders")
+                            arrow(open)
                             Spacer(minLength: 0)
                         }.contentShape(Rectangle())
                     }
@@ -33,7 +33,7 @@ struct FolderPanel: View {
             }
             if open && !rows.isEmpty {
                 Toggle("Include subfolders", isOn: $lib.includeSubfolders)
-                    .toggleStyle(StudioToggleStyle()).padding(.leading, 6).frame(height: 21)
+                    .toggleStyle(StudioToggleStyle()).frame(height: 22)
                     .help("Include photos from nested folders in folder counts and selections")
                 LazyVStack(spacing: 0) {
                     ForEach(rows, id: \.id) { folder($0) }
@@ -45,7 +45,7 @@ struct FolderPanel: View {
     private func arrow(_ expanded: Bool) -> some View {
         Image(systemName: expanded ? "chevron.down" : "chevron.right")
             .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk)
-            .frame(width: 18, height: 22).contentShape(Rectangle())
+            .frame(width: 14, height: 23).contentShape(Rectangle())
     }
 
     private func folder(_ row: FolderRow) -> some View {
@@ -56,27 +56,23 @@ struct FolderPanel: View {
                 Button { lib.toggleFolder(row.path) } label: { arrow(row.expanded) }
                     .help(disclosure).accessibilityLabel(disclosure)
             } else {
-                Spacer().frame(width: 18)
+                Color.clear.frame(width: 14, height: 1)
             }
             Button { lib.scope = .folder(row.path) } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: selected ? "folder.fill" : "folder").frame(width: 14)
                     Text(row.name).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     Text(String(row.count)).monospacedDigit().fixedSize()
                         .foregroundStyle(selected ? Color.ink : .quietInk)
-                }.padding(.trailing, 5).frame(height: 22).contentShape(Rectangle())
+                }.frame(height: 23).contentShape(Rectangle())
             }
             .help(row.path)
             .accessibilityLabel(row.path).accessibilityValue(photoCountLabel(row.count))
             .accessibilityAddTraits(selected ? .isSelected : [])
         }
         // Preserve space for filenames and counts in the narrowest sidebar.
-        .padding(.leading, CGFloat(min(row.depth, 5)) * 8)
-        .foregroundStyle(selected ? Color.ink : .labelInk)
-        .chip(selected ? .selected : .clear)
-        .overlay(alignment: .leading) {
-            if selected, Style.current.tabs != .fill { Rectangle().fill(Color.signal).frame(width: 2).padding(.vertical, 5) }
-        }
+        .padding(.leading, CGFloat(min(row.depth, 5)) * 10).padding(.horizontal, 6)
+        .foregroundStyle(selected ? Color.active : .labelInk)
+        .chip(selected ? .selected : .clear).padding(.horizontal, -6)
     }
 }

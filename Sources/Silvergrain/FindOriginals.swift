@@ -70,7 +70,7 @@ struct FindOriginals: View {
                                 Button("None") { checked.removeAll() }.disabled(checked.isEmpty)
                             }.monospacedDigit().padding(.horizontal, 12).frame(height: 38).background(Color.panel)
                         }
-                    }.background(Color.stage)
+                    }.background(Color.well)
                 }
                 actions
             }
@@ -204,7 +204,7 @@ struct FindOriginals: View {
         .accessibilityLabel("\(info.status), \(paths)").accessibilityHint(item.canReconnect ? "" : info.detail)
         .help(paths)
         .padding(.horizontal, 12).frame(height: 49)
-        .background(checked.contains(source) ? Color.sheet : Color.clear)
+        .background(checked.contains(source) ? Color.panel : Color.clear)
     }
 
     private func clear() {

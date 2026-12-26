@@ -162,7 +162,7 @@ struct ImportGrid: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .font(.system(size: 12)).background(Color.field)
+        .font(.system(size: 12)).background(Color.well)
     }
 }
 
@@ -176,7 +176,7 @@ private struct ImportTile: View {
         let checked = selection.isSelected(url)
         Button { selection.toggle(url) } label: {
             VStack(spacing: 0) {
-                Color.field.aspectRatio(1.5, contentMode: .fit)
+                Color.well.aspectRatio(1.5, contentMode: .fit)
                     .overlay {
                         if let image {
                             Image(decorative: image, scale: 1).resizable().scaledToFit()
@@ -194,7 +194,7 @@ private struct ImportTile: View {
                 Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 23)
             }
-            .background(checked ? Color.selected : Color.sheet).contentShape(Rectangle())
+            .background(checked ? Color.selected : Color.panel).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel(url.lastPathComponent)
         .accessibilityAddTraits(checked ? .isSelected : [])

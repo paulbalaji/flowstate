@@ -15,7 +15,7 @@ struct SettingsPicker: View {
             HStack(spacing: 12) {
                 if let source = lib.active {
                     FrameView(engine: lib.viewer, photo: source, edge: 640, originalRevision: lib.revision(for: source))
-                        .frame(width: 72, height: 48).background(Color.field)
+                        .frame(width: 72, height: 48).background(Color.well)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(syncing ? "Synchronise Settings" : "Copy Settings")
@@ -27,19 +27,18 @@ struct SettingsPicker: View {
                 if syncing {
                     let count = lib.selected.count - 1
                     Text(count == 1 ? "To 1 other photo" : "To \(count) other photos")
-                        .fixedSize().foregroundStyle(Color.selectionInk)
+                        .fixedSize().foregroundStyle(Color.ink)
                 }
                 subsetMenu.disabled(lib.subsetAction != nil)
             }
             .lineLimit(1).padding(.horizontal, 14).padding(.vertical, 9)
-            PanelRule()
+            Hairline()
             HStack(alignment: .top, spacing: 0) {
                 column {
                     field(.profile)
                     section("Basic", [.whiteBalance, .exposure, .contrast, .highlights, .shadows,
                                       .whites, .blacks, .texture, .clarity, .dehaze, .vibrance, .saturation])
                 }
-                Divider()
                 column {
                     section("Curve", [.parametricCurve, .pointCurve])
                     field(.mixer)
@@ -48,7 +47,6 @@ struct SettingsPicker: View {
                     field(.calibration)
                     section("Detail", [.sharpening, .luminanceNoise, .colorNoise])
                 }
-                Divider()
                 column {
                     section("Lens Corrections", [.lensProfile, .distortion, .lensVignette])
                     field(.transform)
@@ -58,8 +56,8 @@ struct SettingsPicker: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .disabled(lib.subsetAction != nil)
-            .padding(.vertical, 14).background(Color.sheet)
-            PanelRule()
+            .padding(.vertical, 14).background(Color.panel)
+            Hairline()
             HStack(spacing: 6) {
                 switch lib.subsetAction {
                 case .name(let original):

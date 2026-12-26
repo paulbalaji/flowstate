@@ -81,7 +81,7 @@ struct ImportWorkspace: View {
                     .frame(height: 26).help(summary)
             }
         }
-        .background(Color.windowSurface)
+        .background(Color.well)
         .buttonStyle(StudioButtonStyle()).textFieldStyle(StudioFieldStyle())
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {

@@ -93,7 +93,7 @@ struct SharedEventFields: View {
                     if suggestion.seconds == 0 { Text("The clocks already agree.").foregroundStyle(.secondary) }
                 } else {
                     Text("No clear offset. Check for reused frames or conflicting times.")
-                        .foregroundStyle(Color.selectionInk)
+                        .foregroundStyle(Color.ink)
                 }
             }
         }

@@ -93,7 +93,7 @@ struct DevelopSlider: View {
         let amount = scale.rounded(value)
         if scale.range.lowerBound >= 1000 { return amount.formatted() }
         guard amount != 0 else { return label }
-        return (amount < 0 ? "− " : "+ ") + String(format: "%.*f", scale.digits, abs(amount))
+        return (amount < 0 ? "−\u{2009}" : "+\u{2009}") + String(format: "%.*f", scale.digits, abs(amount))
     }
 
     private func commit(_ amount: Double) {
@@ -127,9 +127,10 @@ struct DevelopSlider: View {
                     Text(title)
                     Text(title).tracking(-0.5)
                 }
-                .fontWeight(active ? .medium : .regular)
-                .foregroundStyle(!enabled ? Color.disabledInk : active ? .signal : edited ? .ink : .labelInk)
+                .foregroundStyle(!enabled ? Color.disabledInk : edited ? .ink : .quietInk)
                 .lineLimit(1)
+                // The slider that + and − move.
+                .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }
                 .frame(width: row.label_width + 8, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
                 .padding(.leading, -8)
                 .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
@@ -166,11 +167,11 @@ struct DevelopSlider: View {
                     } else {
                         Text(readout).monospacedDigit()
                             .fixedSize()
-                            .foregroundStyle(!enabled ? Color.disabledInk : edited || hoveringValue ? .ink : .quietInk)
+                            .foregroundStyle(!enabled ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                             .background(alignment: .trailing) {
                                 // Shows that the number can be typed or dragged.
-                                if hoveringValue, enabled { Color.clear.chip(.field).padding(.trailing, -4) }
+                                if hoveringValue, enabled { Color.clear.chip(.well).padding(.trailing, -4) }
                             }
                             .contentShape(Rectangle()).gesture(slide(width: nil)).onHover { hoveringValue = $0 }
                             .pointer(.resizeLeftRight, dragging: pressed ? .resizeLeftRight : nil)
@@ -272,7 +273,7 @@ private struct SliderEntry: NSViewRepresentable {
         field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         field.alignment = .right
         field.isBordered = false
-        field.backgroundColor = NSColor(Color.field)
+        field.backgroundColor = NSColor(Color.well)
         field.textColor = NSColor(Color.ink)
         field.focusRingType = .none
         DispatchQueue.main.async { field.selectText(nil) }

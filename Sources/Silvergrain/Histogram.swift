@@ -6,6 +6,8 @@ struct Histogram: View {
     let lib: Library
     let photo: Photo
     var curveBackground = false
+    /// Shadow and highlight warnings in the corners where that clipping shows.
+    var warnings = false
     @ViewState private var plotted: (key: HistogramKey, plot: HistogramPlot)?
     @ViewState private var failed: HistogramKey?
 
@@ -14,12 +16,6 @@ struct Histogram: View {
                                digest: photo.digest, edits: photo.edits)
         let plot = plotted?.key.digest == key.digest ? plotted?.plot : nil
         Canvas { context, size in
-            if !curveBackground {
-                for part in 1...3 {
-                    let x = size.width * CGFloat(part) / 4
-                    context.fill(Path(CGRect(x: x, y: 0, width: 0.5, height: size.height)), with: .color(.white.opacity(0.12)))
-                }
-            }
             guard let plot else { return }
             // Leave room inside the inspector border for distinct 0 and 255 bars.
             let inset: CGFloat = curveBackground ? 0 : 1
@@ -59,7 +55,9 @@ struct Histogram: View {
             inRed.clip(to: green)
             inRed.fill(blue, with: .color(Color(white: 0.78)))
         }
-        .background(Color.field)
+        .background(Color.well)
+        .overlay(alignment: .topLeading) { if warnings { warning("shadows", plot?.shadows ?? []) } }
+        .overlay(alignment: .topTrailing) { if warnings { warning("highlights", plot?.highlights ?? []) } }
         .overlay { if failed == key { Text("Preview unavailable").foregroundStyle(Color.quietInk) } }
         .accessibilityLabel("RGB histogram of current preview")
         .accessibilityValue(plot?.summary ?? "")
@@ -78,6 +76,28 @@ struct Histogram: View {
     }
 }
 
+private extension Histogram {
+    /// Filled when more than one pixel in a thousand has lost detail, in the colour of the lost channels.
+    func warning(_ range: String, _ channels: Set<Int>) -> some View {
+        let lost = !channels.isEmpty
+        let names = ["red", "green", "blue"].enumerated().filter { channels.contains($0.offset) }.map(\.element)
+        let state = lost ? "Clipped \(range) in " + names.formatted() : "No clipped " + range
+        let colour = channels.count == 3 ? Color.active
+            : Color(red: channels.contains(0) ? 0.95 : 0.25, green: channels.contains(1) ? 0.80 : 0.25, blue: channels.contains(2) ? 0.95 : 0.25)
+        return Button { lib.send(.clipping) } label: {
+            Path { path in
+                path.addLines([CGPoint(x: 0.5, y: 7.5), CGPoint(x: 4.5, y: 0.5), CGPoint(x: 8.5, y: 7.5)])
+                path.closeSubpath()
+            }
+            .fill(lost ? colour : .clear)
+            .stroke(lost ? colour : Color.disabledInk, lineWidth: 1)
+            .frame(width: 9, height: 8)
+        }
+        .buttonStyle(ToolButtonStyle(active: lib.clipping, width: 19, height: 18)).padding(2)
+        .help(state + "\nShow clipping on the photo (J)").accessibilityLabel("Show clipping").accessibilityValue(state)
+    }
+}
+
 private struct HistogramKey: Hashable {
     let url: URL
     let originalRevision: Int
@@ -88,6 +108,7 @@ private struct HistogramKey: Hashable {
 private struct HistogramPlot: Sendable {
     let levels: [Float]
     let summary: String
+    let shadows, highlights: Set<Int>
 
     init(bins: [UInt32], pixels: Int) throws {
         var heights = [Float](repeating: 0, count: bins.count)
@@ -95,6 +116,9 @@ private struct HistogramPlot: Sendable {
             throw Failure("Could not scale the histogram.")
         }
         levels = heights
+        func clipped(_ index: Int) -> Set<Int> { Set((0..<3).filter { Int(bins[$0 * 256 + index]) * 1000 > pixels }) }
+        shadows = clipped(0)
+        highlights = clipped(255)
         func endpoint(_ index: Int) -> String {
             ["R", "G", "B"].enumerated().map { channel, name in
                 let count = bins[channel * 256 + index]

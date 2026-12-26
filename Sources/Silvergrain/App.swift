@@ -11,7 +11,7 @@ func photoCountLabel(_ count: Int) -> String {
 
 struct Silvergrain: App {
     @ViewState private var projects = Projects()
-    @AppStorage("canvasShade") private var canvasShade = Style.current.canvasShade
+    @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     private var library: Library? { projects.library }
     private var initialSize: CGSize {
         guard let screen = NSScreen.main else { return WorkspaceLayout.defaultSize }
@@ -34,7 +34,7 @@ struct Silvergrain: App {
             }
             .onOpenURL { projects.open($0) }
             .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
-            .preferredColorScheme(.dark).tint(.signal)
+            .preferredColorScheme(.dark).tint(.labelInk)
             .onAppear {
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate(ignoringOtherApps: true)
@@ -87,7 +87,7 @@ struct Silvergrain: App {
         library.toggleFolder(root.path)
         library.scope = .folder(root.path)
     }
-    return Workspace(lib: library, projects: Projects(library: library), canvasShade: .constant(Style.current.canvasShade)).tint(.signal)
+    return Workspace(lib: library, projects: Projects(library: library), canvasShade: .constant(Style.canvasShade)).tint(.labelInk)
 }
 
 struct Workspace: View {
@@ -105,7 +105,7 @@ struct Workspace: View {
     func module(_ title: String, develop: Bool, height: CGFloat) -> some View {
         let active = lib.develop == develop
         return Button { lib.send(develop ? .develop : .grid); browsing = true } label: {
-            Text(title).font(.system(size: 16, weight: .medium))
+            Text(title).font(.system(size: Style.title, weight: .medium))
         }.buttonStyle(ModuleButtonStyle(active: active, height: height)).disabled(develop && lib.current == nil)
     }
 
@@ -133,7 +133,7 @@ struct Workspace: View {
             workspace(layout)
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .background(Color.windowSurface)
+        .background(Color.well)
         .background(WorkspaceKeys(presenting: lib.presenting, handle: handle))
         .onAppear { lib.undo = undo }
         .onDisappear { secondary.panel?.close() }
@@ -199,21 +199,19 @@ struct Workspace: View {
 
     func moduleBar(height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Image(systemName: "camera.aperture").font(.system(size: 22, weight: .light)).foregroundStyle(Color.ink)
-            Text("Silvergrain").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.ink).padding(.leading, 8)
-            VerticalHairline().padding(.horizontal, 12)
+            Text("Silvergrain").font(.system(size: Style.title, weight: .medium)).foregroundStyle(Color.ink).padding(.trailing, 14)
             Menu {
                 ProjectActions(projects: projects)
             } label: {
                 Text(projects.title).lineLimit(1).truncationMode(.middle)
             }
-            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 235, alignment: .leading)
+            .fixedSize().frame(maxWidth: 235, alignment: .leading).clipped()
             .menuStyle(.borderlessButton).tint(.labelInk).disabled(projects.busy)
             .help(projects.current?.path ?? "Project files and catalogue export")
             Spacer()
             module("Library", develop: false, height: height).help("Grid (G)")
             module("Develop", develop: true, height: height).help("Develop (D)")
-        }.padding(.horizontal, 16).frame(height: height).background(Color.windowSurface)
+        }.padding(.horizontal, 10).frame(height: height).background(Color.well)
     }
 
     func leftPanel(_ layout: WorkspaceLayout) -> some View {
@@ -222,13 +220,13 @@ struct Workspace: View {
                 HStack(spacing: 2) {
                     SectionTitle("Navigator")
                     Spacer()
-                    Button("Fit") { lib.send(.magnify(-1)) }.buttonStyle(ToolButtonStyle(active: !state.zoom, width: 28, height: 20))
-                    Button("2×") { lib.send(.magnify(1)) }.buttonStyle(ToolButtonStyle(active: state.zoom, width: 28, height: 20))
+                    Button("Fit") { lib.send(.magnify(-1)) }.buttonStyle(ToolButtonStyle(active: !state.zoom, word: true, width: 28, height: 20))
+                    Button("2×") { lib.send(.magnify(1)) }.buttonStyle(ToolButtonStyle(active: state.zoom, word: true, width: 28, height: 20))
                 }.font(.system(size: Style.small)).padding(.leading, 10).padding(.trailing, 6).frame(height: 30)
                 FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
                           originalRevision: lib.revision(for: photo), before: lib.before)
-                    .padding(8).frame(maxWidth: .infinity).frame(height: layout.navigator)
-                    .chip(.field).padding(.horizontal, 6).padding(.bottom, Style.current.sections == .sheets ? 6 : 4)
+                    .frame(maxWidth: .infinity).frame(height: layout.navigator - 16)
+                    .padding(.horizontal, 10).padding(.bottom, 12)
                     .onTapGesture { lib.send(.space) }
             }
             Sidebar(lib: lib)
@@ -252,7 +250,7 @@ struct Workspace: View {
     func toolbar(_ layout: WorkspaceLayout) -> some View {
         HStack(spacing: layout.compactToolbar ? 2 : 4) {
             if !single {
-                Button { lib.send(.grid) } label: { Image(systemName: "square.grid.2x2") }
+                Button { lib.send(.grid) } label: { Glyph(.grid) }
                     .buttonStyle(ToolButtonStyle(active: true)).help("Grid (G)").accessibilityLabel("Grid")
             }
             Button {
@@ -260,16 +258,16 @@ struct Workspace: View {
                 else if !lib.develop { lib.send(.loupe) }
                 else if lib.before { lib.send(.before) }
                 else if state.zoom { lib.send(.zoom) }
-            } label: { Image(systemName: "rectangle") }
+            } label: { Glyph(.photo) }
                 .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe")
             if single {
-                Button { lib.send(.compare) } label: { Image(systemName: "rectangle.split.2x1") }
+                Button { lib.send(.compare) } label: { Glyph(.compare) }
                     .buttonStyle(ToolButtonStyle(active: lib.compare)).help("Before and after (Y)").accessibilityLabel("Before and after")
                 Button { lib.send(.before) } label: { Text(lib.before ? "Show edits" : "Original").padding(.horizontal, 7) }
-                    .buttonStyle(ToolButtonStyle(active: lib.before, width: nil))
+                    .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil))
                 Spacer()
                 if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(Color.labelInk) }
-                Button(state.zoom ? "Fit" : "2×") { lib.send(.zoom) }.buttonStyle(ToolButtonStyle())
+                Button(state.zoom ? "Fit" : "2×") { lib.send(.zoom) }.buttonStyle(ToolButtonStyle(word: true))
             } else {
                 if !layout.compactToolbar { Text("Sort").foregroundStyle(Color.labelInk).padding(.leading, 6) }
                 StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
@@ -279,8 +277,8 @@ struct Workspace: View {
                             neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true)
                     .frame(width: layout.thumbnailRail).help("Thumbnail size")
             }
-            Button { lib.send(.sidebar) } label: { Image(systemName: "sidebar.left") }.help("Left panel (F7)")
-            Button { lib.send(.inspector) } label: { Image(systemName: "sidebar.right") }.help("Right panel (F8)")
+            Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel")
+            Button { lib.send(.inspector) } label: { Glyph(.rightPanel) }.help("Right panel (F8)").accessibilityLabel("Right panel")
         }
         .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small).padding(.horizontal, 6)
         .frame(height: layout.toolbarHeight)
@@ -288,37 +286,19 @@ struct Workspace: View {
     }
 
     private var scopeTitle: String {
-        if case .album(let name) = lib.scope { return "Collection · " + name }
-        if case .folder = lib.scope { return "Folder · " + lib.scope.title }
         return lib.scope.title
-    }
-
-    private func displayButton(_ number: Int, active: Bool, title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(String(number)).font(.system(size: Style.small, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(active ? Color.ink : .quietInk)
-                .frame(width: 24, height: 16).controlOutline(active ? .quietInk : .controlEdge)
-                .frame(height: 24).contentShape(Rectangle())
-        }.help(title).accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
     }
 
     var status: some View {
         HStack(spacing: 6) {
-            displayButton(1, active: true, title: "Full view in main window (F)") { lib.send(.full) }
-                .disabled(lib.current == nil)
-            displayButton(2, active: secondary.panel != nil, title: "Toggle secondary display") { secondary.toggle(lib) }
-                .disabled(lib.current == nil && secondary.panel == nil)
-            VerticalHairline().padding(.horizontal, 3)
             HStack(spacing: 0) {
-                Button { lib.send(.grid) } label: { Image(systemName: "square.grid.2x2") }
-                    .help("Grid (G)").accessibilityLabel("Grid")
-                Button { lib.step(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous photo")
-                Button { lib.step(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next photo")
-            }.buttonStyle(ToolButtonStyle(width: 26))
-            VerticalHairline().padding(.trailing, 3)
+                Button { lib.step(-1) } label: { Image(systemName: "chevron.left") }.help("Previous photo (←)").accessibilityLabel("Previous photo")
+                Button { lib.step(1) } label: { Image(systemName: "chevron.right") }.help("Next photo (→)").accessibilityLabel("Next photo")
+            }.font(.system(size: Style.small, weight: .medium)).buttonStyle(ToolButtonStyle(width: 22)).padding(.leading, -7)
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
-            Text("\(photoCountLabel(lib.visible.count)) / \(lib.selected.count) selected").monospacedDigit().layoutPriority(1)
+            Text(photoCountLabel(lib.visible.count) + (lib.selected.count > 1 ? ", \(lib.selected.count) selected" : ""))
+                .monospacedDigit().layoutPriority(1).padding(.trailing, 9)
             if let photo = lib.active {
                 Text(photo.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)
@@ -353,15 +333,21 @@ struct Workspace: View {
             }
             if lib.develop, lib.autoSync {
                 Button("Auto Sync") { lib.autoSync = false }
-                    .fixedSize().foregroundStyle(Color.selectionInk).help("Turn off Auto Sync")
+                    .fixedSize().foregroundStyle(Color.ink).help("Turn off Auto Sync")
             }
-            Button { lib.send(.strip) } label: {
-                Image(systemName: state.strip ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 9, weight: .semibold)).frame(width: 22, height: 24).contentShape(Rectangle())
-            }.help("Filmstrip (F6)").accessibilityLabel("Toggle filmstrip")
+            HStack(spacing: 2) {
+                Button { lib.send(.full) } label: { Glyph(.fullView, size: 14) }
+                    .help("Photo only (F)").accessibilityLabel("Photo only").disabled(lib.current == nil)
+                Button { secondary.toggle(lib) } label: { Glyph(.secondWindow, size: 14) }
+                    .buttonStyle(ToolButtonStyle(active: secondary.panel != nil))
+                    .help("Second window").accessibilityLabel("Second window").disabled(lib.current == nil && secondary.panel == nil)
+                Button { lib.send(.strip) } label: {
+                    Image(systemName: state.strip ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .bold))
+                }.help("Filmstrip (F6)").accessibilityLabel("Filmstrip")
+            }.buttonStyle(ToolButtonStyle()).padding(.trailing, -7)
         }
         .buttonStyle(.plain).lineLimit(1).font(.system(size: 12))
-        .foregroundStyle(Color.quietInk).background(Color.windowSurface)
+        .foregroundStyle(Color.quietInk).background(Color.well)
     }
 
     func filmstrip(_ layout: WorkspaceLayout) -> some View {
@@ -383,7 +369,7 @@ struct Workspace: View {
             .padding(.horizontal, layout.stripInset)
             .padding(.top, layout.stripGap)
             .padding(.bottom, layout.stripInset)
-            .background(Color.windowSurface)
+            .background(Color.well)
             .onChange(of: lib.current, initial: true) { _, id in
                 if let id, let index = items.firstIndex(where: { $0.id == id }) { proxy.scrollTo(index, anchor: .center) }
             }
@@ -490,10 +476,8 @@ struct Workspace: View {
 
     private func gridBadges(_ item: Photo) -> some View {
         HStack(spacing: 3) {
-            if item.flag != .none {
-                Image(systemName: item.flag == .pick ? "flag.fill" : "xmark.circle.fill")
-                    .font(.system(size: Style.small)).foregroundStyle(.white).photoPlate()
-            }
+            // The caption carries the flag. Without captions it has to go on the photo.
+            if item.flag != .none, state.grid_style == 0 { FlagMark(flag: item.flag).foregroundStyle(.white).photoPlate() }
             Spacer(minLength: 0)
             if let issue = lib.issue(for: item) {
                 ViewThatFits(in: .horizontal) {
@@ -505,7 +489,7 @@ struct Workspace: View {
                 .help(issue.badgeTitle + " · " + issue.badgeHelp)
             }
             if item.edits.framing != nil {
-                Image(systemName: "crop").font(.system(size: Style.small)).foregroundStyle(.white).photoPlate()
+                Glyph(.crop, size: 12).foregroundStyle(.white).photoPlate()
                     .accessibilityLabel("Imported crop").help("Imported crop · Press R to replace or reset")
             }
         }.padding(3)
@@ -513,11 +497,13 @@ struct Workspace: View {
 
     func tile(_ item: Photo, height: CGFloat) -> some View {
         let current = lib.current == item.id, selected = lib.selected.contains(item.id)
-        let style = Style.current
+        // Photos lie on the table without a card each. Selecting one puts a mount behind it.
+        let text = current ? Color.active : selected ? .ink : .labelInk
         return VStack(spacing: 0) {
             FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item))
                 .labelStyle(.iconOnly)
-                .frame(maxWidth: .infinity).frame(height: height)
+                .opacity(item.flag == .reject && !current ? 0.4 : 1)
+                .frame(maxWidth: .infinity).frame(height: height - 5)
                 .overlay(alignment: .top) { gridBadges(item) }
                 .overlay(alignment: .bottomLeading) {
                     if item.virtualCopy != nil {
@@ -527,25 +513,24 @@ struct Workspace: View {
                     }
                 }
             if state.grid_style != 0 {
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Text(item.name).truncationMode(.middle).lineLimit(1).help(item.name)
-                        .foregroundStyle(selected ? Color.ink : .labelInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(String(repeating: "★", count: item.rating)).foregroundStyle(selected ? Color.ink : .labelInk)
+                    Text(String(repeating: "★", count: item.rating)).font(.system(size: Style.caption))
                         .fixedSize(horizontal: true, vertical: false)
-                }.font(.system(size: Style.small)).padding(.horizontal, 7).frame(height: 23)
+                    // Its own column, so names, stars and flags each line up down the grid.
+                    ZStack { FlagMark(flag: item.flag, size: 11) }.frame(width: 11)
+                }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
                     Text(item.settings.isEmpty ? item.camera : item.settings)
-                        .lineLimit(1).font(.system(size: Style.caption)).foregroundStyle(Color.quietInk)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 7)
+                        .lineLimit(1).font(.system(size: Style.caption)).foregroundStyle(current || selected ? text : .quietInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 19, alignment: .top)
                 }
             }
         }
-        .background(current || selected ? style.selected : style.sheet)
-        .clipShape(RoundedRectangle(cornerRadius: style.cellRadius))
-        .overlay(RoundedRectangle(cornerRadius: style.cellRadius)
-            .strokeBorder(current ? style.accent : selected ? style.label : .clear, lineWidth: current ? 2 : 1))
+        .padding(.horizontal, 6).padding(.top, 5)
+        .background(current ? Color.mount : selected ? .selected : .clear)
     }
 
     private func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View) -> some View {

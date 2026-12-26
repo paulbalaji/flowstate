@@ -29,12 +29,12 @@ struct DetailPanel: View {
                 }.frame(height: 20).contentShape(Rectangle())
             }.help("Show or hide detail preview")
             if zoom {
-                Color.field.aspectRatio(1, contentMode: .fit)
+                Color.well.aspectRatio(1, contentMode: .fit)
                     .overlay {
                         FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo))
                             .frame(width: layout.detailMagnified, height: layout.detailMagnified)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: Style.current.radius)).padding(.horizontal, layout.detailInset).padding(.bottom, 10)
+                    .clipShape(Rectangle()).padding(.horizontal, layout.detailInset).padding(.bottom, 10)
             }
             PanelRule()
             PanelTitle("Sharpening")

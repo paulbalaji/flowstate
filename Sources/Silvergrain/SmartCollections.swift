@@ -31,10 +31,10 @@ struct SmartCollections: View {
                     }
             }
             ForEach(lib.savedFilters, id: \.name) { saved in
+                let chosen = lib.scope == .all && saved == lib.filter
                 HStack(spacing: 4) {
                     Button { lib.recall(saved) } label: {
                         HStack {
-                            Image(systemName: "line.3.horizontal.decrease.circle")
                             Text(saved.name).lineLimit(1)
                             Spacer()
                         }.contentShape(Rectangle())
@@ -57,7 +57,7 @@ struct SmartCollections: View {
                     }
                 }
                 .padding(.horizontal, 6).frame(height: 23)
-                .foregroundStyle(lib.scope == .all && saved == lib.filter ? Color.signal : .labelInk)
+                .foregroundStyle(chosen ? Color.active : .labelInk).chip(chosen ? .selected : .clear).padding(.horizontal, -6)
             }
         }.buttonStyle(.plain).font(.system(size: 12))
     }
@@ -70,7 +70,7 @@ struct SmartCollections: View {
                     Text("Applies the current search and filters to all photos in this project.")
                         .foregroundStyle(Color.labelInk)
                     TextField("Name", text: $name).textFieldStyle(StudioFieldStyle())
-                    if duplicate { Text("This name is already in use.").foregroundStyle(Color.selectionInk) }
+                    if duplicate { Text("This name is already in use.").foregroundStyle(Color.ink) }
                 }
             }
             HStack {

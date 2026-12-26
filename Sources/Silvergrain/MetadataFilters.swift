@@ -9,7 +9,7 @@ struct MetadataFilters: View {
             ForEach(MetadataField.allCases, id: \.self) { field in
                 MetadataRow(lib: lib, field: field)
             }
-        }.font(.system(size: 11)).buttonStyle(.plain)
+        }.buttonStyle(.plain)
     }
 }
 
@@ -20,7 +20,7 @@ private struct MetadataRow: View {
     @ViewState private var hovering = false
 
     private var summary: String {
-        guard let range = lib.metadata.ranges[field] else { return "Any" }
+        guard let range = lib.metadata.ranges[field] else { return "" }
         let first = field.label(range.lowerBound)
         if range.lowerBound == range.upperBound { return first }
         return first + " to " + field.label(range.upperBound)
@@ -33,11 +33,11 @@ private struct MetadataRow: View {
                     Text(field.rawValue).fixedSize()
                     Spacer(minLength: 1)
                     Text(summary).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(lib.metadata.ranges[field] == nil ? Color.labelInk : .selectionInk)
+                        .foregroundStyle(Color.active)
                 }.frame(height: 22).contentShape(Rectangle())
             }
             .onHover { hovering = $0 }
-            .help(field.rawValue + " · " + summary)
+            .help(field.rawValue + " · " + (summary.isEmpty ? "Any" : summary)).accessibilityValue(summary.isEmpty ? "Any" : summary)
             .popover(isPresented: $showing, arrowEdge: .trailing) {
                 StudioPresentation { space in
                     MetadataChoices(lib: lib, field: field, space: space)
@@ -47,10 +47,10 @@ private struct MetadataRow: View {
                 Button { lib.metadata.ranges[field] = nil } label: { Image(systemName: "xmark") }
                     .help("Clear " + field.rawValue.lowercased())
             } else {
-                Image(systemName: "chevron.right").foregroundStyle(Color.quietInk).allowsHitTesting(false)
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .medium)).foregroundStyle(Color.quietInk).allowsHitTesting(false)
             }
-        }.padding(.horizontal, 4).frame(height: 22)
-            .background(hovering || showing ? Color.white.opacity(0.08) : .clear)
+        }.padding(.horizontal, 6).frame(height: 22)
+            .chip(hovering || showing ? .control : .clear).padding(.horizontal, -6)
     }
 }
 
@@ -102,7 +102,7 @@ private struct MetadataChoices: View {
                                 Text("\(counts[choice, default: 0])").foregroundStyle(Color.labelInk).monospacedDigit()
                             }
                             .padding(.horizontal, 6).frame(height: 24)
-                            .background(hovered == choice ? Color.white.opacity(0.17) : selected ? Color.white.opacity(0.09) : .clear)
+                            .chip(hovered == choice ? .controlHover : selected ? .selected : .clear)
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain).help(field.label(choice))
                         .onHover { if $0 { hovered = choice } else if hovered == choice { hovered = nil } }

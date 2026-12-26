@@ -104,11 +104,9 @@ struct GradingPanel: View {
             HStack(spacing: 3) {
                 Text("Adjust").foregroundStyle(Color.labelInk)
                 tab("Three-way", "circle.grid.3x3.fill")
-                VerticalHairline()
                 tab("Shadows", "circle")
                 tab("Midtones", "circle.inset.filled")
                 tab("Highlights", "circle.fill")
-                VerticalHairline()
                 tab("Global", "circle.lefthalf.filled")
             }.buttonStyle(.plain).padding(.vertical, 3).frame(maxWidth: .infinity)
             if selected == "Three-way" {
