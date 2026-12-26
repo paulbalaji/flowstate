@@ -15,7 +15,7 @@
 #include "delivery.h"
 #include "histogram.h"
 #include "render.h"
-#include "curve.h"
+#include "develop.h"
 #include "catalogue.h"
 
 #ifdef __cplusplus
@@ -74,6 +74,7 @@ typedef struct {
     double tint;
     bool monochrome;
     bool custom_white;
+    const sg_develop_settings *develop; // NULL for no further edits
 } sg_raw_settings;
 
 // Initialise the sliders within their ranges at 0 EV. As Shot always
@@ -257,12 +258,6 @@ bool sg_nef_requires_warp(const uint8_t *bytes, size_t len);
 // aligned, non-overlapping buffers. 0 = success, 1 = invalid arguments.
 int32_t sg_focus(const uint8_t *pixels, size_t byte_count, size_t width,
                  size_t height, size_t stride, double *result);
-
-typedef struct {
-    double hue;
-    double saturation;
-    double luminance;
-} sg_control;
 
 // 8 mixer bands (red through magenta), 3 primaries (RGB), 4 wheels
 // (shadows, midtones, highlights, global). mix enables the hue adjustments.
