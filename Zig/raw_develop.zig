@@ -417,8 +417,17 @@ fn develop(frame: *const Prepared, output: []Pixel, p: Profile, selected: ?@impo
 
 const PatternBody = enum { gr3, q3, sony, zr, iphone };
 
+// Rendering samples the rows, so mark every pixel to show any that later move or go missing.
+fn marked(count: usize) ![]Pixel {
+    const pixels = try allocator.alloc(Pixel, count);
+    for (pixels, 0..) |*pixel, i| pixel.* = .{ @truncate(i), @truncate(i >> 16), 1, 0 };
+    return pixels;
+}
+
 fn expectSameExport(body: PatternBody) !void {
     const fixtures = @import("raw_fixtures.zig");
+    var samples: [2]sdr.Sampling = @splat(.{});
+    defer sdr.sampling = null;
     var frame: ?*Prepared = null;
     defer sg_raw_release(frame);
     var w: usize = 0;
@@ -441,8 +450,9 @@ fn expectSameExport(body: PatternBody) !void {
         };
         defer std.testing.allocator.free(data);
         try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, &frame, &w, &h));
-        original = try allocator.alloc(Pixel, w * h);
+        original = try marked(w * h);
         errdefer allocator.free(original);
+        sdr.sampling = &samples[0];
         const status = switch (body) {
             .q3 => sdr.sg_q3_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, false),
             .gr3 => sdr.sg_gr3_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, false, false),
@@ -453,13 +463,18 @@ fn expectSameExport(body: PatternBody) !void {
         try std.testing.expectEqual(0, status);
     }
     defer allocator.free(original);
-    const split = try allocator.alloc(Pixel, w * h);
+    const split = try marked(w * h);
     defer allocator.free(split);
+    sdr.sampling = &samples[1];
     try std.testing.expectEqual(0, sg_raw_look(frame, &p, p.len, split.ptr, w, h, w * h * 8, w * 8, null, 0, null, 0, &.{}));
+    try std.testing.expectEqualDeep(samples[0], samples[1]);
     try std.testing.expectEqualSlices(Pixel, original, split);
-    // A flat or symmetric fixture would conceal a reversed crop.
-    for (original, 0..) |rgb, i| {
-        if (rgb[0] != rgb[2] and !std.meta.eql(rgb, original[original.len - 1 - i])) break;
+    // A flat or symmetric fixture would conceal a reversed crop. The turned GR III ends with its samples.
+    const count = samples[0].pixels;
+    const rows = if (body == .gr3) original[original.len - count ..] else original[0..count];
+    for (rows, 0..) |rgb, i| {
+        if (rgb[3] != 65535) return error.MissingSamples;
+        if (rgb[0] != rgb[2] and !std.meta.eql(rgb, rows[count - 1 - i])) break;
     } else return error.MissingPattern;
 }
 

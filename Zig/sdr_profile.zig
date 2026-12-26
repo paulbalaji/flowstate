@@ -1935,8 +1935,49 @@ fn runProfile(settings: Render) c_int {
     return finishProfile(job);
 }
 
+// For a test that compares two exports of one frame. Equal camera samples and
+// settings render equally, so keep both and render only 16 of each 128 rows.
+pub const Sampling = struct {
+    camera: u64 = 0,
+    response: u64 = 0,
+    settings: ?Render = null,
+    pixels: usize = 0,
+
+    fn render(self: *Sampling, settings: Render) c_int {
+        const allocator = std.heap.page_allocator;
+        var job = settings;
+        self.camera = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(job.camera));
+        self.response = std.hash.Wyhash.hash(0, std.mem.asBytes(job.response));
+        var kept = settings;
+        kept.camera = &.{};
+        kept.rgba = &.{};
+        kept.response = &tables().response;
+        kept.recovery_neutral = job.recovery_neutral orelse job.transform.neutral;
+        if (job.treatment != .monochrome) kept.mono_noise = 0;
+        self.settings = kept;
+        self.pixels = 0;
+        const rows = allocator.alloc(Camera, job.camera.len) catch return 7;
+        defer allocator.free(rows);
+        var start: usize = 0;
+        while (start < job.camera.len) : (start += 128 * job.width) {
+            const band = job.camera[start..@min(start + 16 * job.width, job.camera.len)];
+            @memcpy(rows[self.pixels..][0..band.len], band);
+            self.pixels += band.len;
+        }
+        job.camera = rows[0..self.pixels];
+        job.rgba = job.rgba[0..self.pixels];
+        return finishRows(job);
+    }
+};
+pub threadlocal var sampling: ?*Sampling = null;
+
 // The prepared Develop path has already measured black at sensor resolution.
 pub fn finishProfile(settings: Render) c_int {
+    if (@import("builtin").is_test) if (sampling) |s| return s.render(settings);
+    return finishRows(settings);
+}
+
+fn finishRows(settings: Render) c_int {
     var job = settings;
     if (job.treatment == .imported or ((job.sensor == .q3 or job.sensor == .zr or job.sensor == .gr3_shoulder) and job.treatment == .prophoto)) {
         job.decode = &tables().decode;
