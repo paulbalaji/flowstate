@@ -223,7 +223,7 @@ pub fn fixture(name: []const u8) [3548]u8 {
     dng.field(&data, 346, .big, 50712, 3, 1024, 730);
     dng.field(&data, 358, .big, 50714, 3, 3, 718);
     dng.field(&data, 370, .big, 50717, 3, 3, 724);
-    dng.field(&data, 382, .big, 51110, 4, 1, 0);
+    dng.field(&data, 382, .big, 51110, 4, 1, 1);
     data[401] = 1;
     dng.field(&data, 402, .big, 254, 4, 1, 65540);
 

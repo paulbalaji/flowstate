@@ -318,6 +318,9 @@ test "embedded import rejects invalid DNGs and output sizes before writing" {
     const truncated = "MM\x00*\x00\x00\x00\x08";
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import_check(truncated, truncated.len));
     const valid = phone.fixture(neutral.iphone_models[0]);
+    var invalid_black = valid;
+    invalid_black[393] = 0;
+    try std.testing.expectEqual(@as(c_int, 3), sg_iphone_import_check(&invalid_black, invalid_black.len));
     try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import(&valid, valid.len, &pixel, 8064, 6047));
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import("", 0, &pixel, 6048, 8064));
     try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import(&valid, valid.len, &pixel, 6048, 8063));
