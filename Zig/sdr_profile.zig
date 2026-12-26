@@ -1780,7 +1780,7 @@ fn renderProfile(data: []const u8, dcp: []const u8, rgba: [*][4]u16, output: Q3O
 fn runProfile(settings: Render) c_int {
     const allocator = std.heap.page_allocator;
     var job = settings;
-    // The CR2 and lossless ZR controls use the sensor black level alone.
+    // Skip single-site subtraction on CR2 and lossless ZR controls.
     if (job.sensor != .canon5d4 and (job.sensor != .zr or job.treatment == .imported)) {
         const paired = job.sensor == .gr3 and job.sensor.gr3 != .standard;
         const black = estimateFloor(allocator, job.camera, job.width, job.transform.neutral, if (paired) .gr3_import else .standard) catch return 6;
@@ -1791,7 +1791,7 @@ fn runProfile(settings: Render) c_int {
     if ((job.sensor == .canon5d4 or job.sensor == .a7iv) and job.look != null and
         (job.treatment == .prophoto or job.treatment == .monochrome))
     {
-        job.pooled_black = prepareShadows(allocator, job.camera, job.width, job.transform.neutral, job.ramp, job.treatment == .prophoto) catch return 6;
+        job.pooled_black = prepareShadows(allocator, job.camera, job.width, job.transform.neutral, job.ramp, job.black, job.treatment == .prophoto) catch return 6;
     }
     if (job.camera_chroma > 0) {
         @import("camera_guide.zig").filter(allocator, job.camera, job.width, job.transform.neutral, job.camera_chroma) catch return 6;
@@ -1864,10 +1864,13 @@ test "noisy shadows use bounded neighbours and preserve flat black" {
     try std.testing.expectEqual(grey, recoverShadows(&pixels, 3, 4, grey, floor));
 }
 
-pub fn prepareShadows(allocator: std.mem.Allocator, pixels: []Camera, width: usize, neutral: RGB, ramp: f64, colour: bool) !f64 {
+pub fn prepareShadows(allocator: std.mem.Allocator, pixels: []Camera, width: usize, neutral: RGB, ramp: f64, black: f64, colour: bool) !f64 {
     const floor = try pooledBlack(allocator, pixels, width, neutral);
     if (floor == 0) return 0;
-    if (colour) try @import("camera_guide.zig").filter(allocator, pixels, width, neutral, @min(0.375, floor * 512));
+    // Fine texture can mimic noise. Fade out colour smoothing when
+    // individual sites still measure at least half the pooled floor.
+    const excess = @max(0, floor - 2 * black / ramp);
+    if (colour) try @import("camera_guide.zig").filter(allocator, pixels, width, neutral, @min(0.375, excess * 512));
     return @min(1.0 / 256.0, ramp * floor);
 }
 
@@ -1922,6 +1925,11 @@ test "pooled black rejects quiet and isolated samples but measures a noisy pedes
     for (&pixels, 0..) |*p, i| p.* = .{ 50, if (i % 2 == 0) 0 else 200, 50 };
     try std.testing.expectEqual(0, try estimateBlack(alloc, &pixels, w, neutral));
     try std.testing.expectApproxEqAbs(75.0 / 65535.0, try pooledBlack(alloc, &pixels, w, neutral), 1e-12);
+
+    for (&pixels, 0..) |*p, i| p.* = .{ 50, if (i % 2 == 0) 50 else 150, 50 };
+    const original = pixels;
+    _ = try prepareShadows(alloc, &pixels, w, neutral, 2, 100.0 / 65535.0, true);
+    try std.testing.expectEqualSlices(Camera, &original, &pixels);
 }
 
 /// Sample the upright, warped RGB16 crop before chroma filtering.

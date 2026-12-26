@@ -335,7 +335,7 @@ fn renderProfile(
     defer if (drops) |values| allocator.free(values);
     if (!mono) patch.extended = false;
     const black = @min(1.0 / 256.0, floor * ramp);
-    const pooled = if (look != null) sdr.prepareShadows(allocator, pixels, camera.width, transform.neutral, ramp, !mono) catch return 5 else 0;
+    const pooled = if (look != null) sdr.prepareShadows(allocator, pixels, camera.width, transform.neutral, ramp, black, !mono) catch return 5 else 0;
     var response: profile.Response = undefined;
     profile.sg_fitted_response(&response);
     develop(allocator, pixels, drops, .{
