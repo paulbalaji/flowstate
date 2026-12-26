@@ -4,7 +4,58 @@
 
 The Q3 and three linear iPhone 18 Pro modules use their embedded A and D65 calibration. We verified rendering and slider response on those files, including a single correction for the phone’s capture gains. Neither body has a RAW chart here. No claim of colour accuracy follows from the embedded data.
 
-## Colour through Develop
+## Wide colour and delivery
+
+At `613c0e3`, call `sg_raw_profile_linear` for linear ProPhoto RGB from a native or reduced frame. Exposure and white balance precede the profile. Apply Develop once. With dimension-changing edits, use the profile alone and follow it with `sg_develop`, as for a decoded JPEG. Give the final dimensions and float count to `sg_deliver`. Keep the working buffer for subsequent edits. Delivery overwrites its input with linear destination RGB. The caller applies the transfer function and tags the image. The existing `sg_raw_profile` already delivers opaque ProPhoto RGBA16.
+
+Colour no longer checks sRGB before editing or compresses Q3 and 5D IV separately. When the matrix puts a component below 4% of Y, approach zero at constant Y before the tone curve. Clipping that component had left the 5D IV magenta ramp flat in Y while its hue kept changing. After tone, ease the last 4% of chroma towards the physical boundary. The boundary is an inscribed polygon in ProPhoto, checked against the convex hull of the [5 nm CIE observer](#sources-and-reproduction-of-the-four-measured-pairs). It excludes imaginary blues and greens. It sets no exposure ceiling.
+
+Use `sg_delivery_matrix` for sRGB, Display P3, Adobe RGB or ProPhoto. For a matrix display, solve the screen profile’s D50 colourant columns against the ProPhoto columns and normalise each row to sum to one. The native caller must update this matrix when the screen changes. This stage does not read ICC files or implement LUT display profiles.
+
+In D50 Lab, leave colours through 80% of the destination boundary unchanged. Compress the rest along a constant-hue line. For excess chroma measured in units of the remaining room, map t to t / (1 + t). This joins with unit slope. Keep L* fixed through 98 for positive Y. Near white, allow the neutral end of the line to drop by up to one L* at white. A fixed L* made two adjacent iPhone ultra wide highlights jump by 0.110 in linear ProPhoto blue when green reached white. The new step was 0.00025.
+
+### Delivery checks
+
+Use the two Q3 crops below, Aqua and Blue luminance +60 and Vibrance +40. For the GR III sign, add Saturation +60 and Vibrance +40. For BethGwynne’s [pink petals](https://commons.wikimedia.org/wiki/File:Pink_Dahlia_Closeup.jpg) and Estitxu Carton’s [red shirts](https://commons.wikimedia.org/wiki/File:Two_red_T-shirt_(3826211483).jpg), use the decoded sRGB JPEGs with Saturation +80 and Vibrance +40. All long edges measure 1080 pixels. Measure absolute circular hue change against each edited float buffer after conversion back from the destination primaries. The screen check uses the MacBook Pro’s own matrix. It does not test the window compositor.
+
+The table gives p99 hue drift in degrees, including a simulated 16-bit encode and decode. Use the sRGB transfer for P3 and the screen simulation, and exponents 563/256 and 461/256 for Adobe RGB and ProPhoto. In linear floats the largest p99 was 0.000015°. All 25 comparisons passed the 1° limit.
+
+| Sample | Pixels | sRGB ° | Display P3 ° | Adobe RGB ° | ProPhoto ° | Screen ° |
+|---|---:|---:|---:|---:|---:|---:|
+| Q3 `d92fc2be048e` | 81,375 | 0.00293 | 0.00334 | 0.00362 | 0.00432 | 0.00332 |
+| Q3 `6d31f10384c5` | 81,311 | 0.00399 | 0.00454 | 0.00488 | 0.00564 | 0.00456 |
+| GR III `9c007fd7b2e9` | 107,072 | 0.00282 | 0.00295 | 0.00326 | 0.00518 | 0.00295 |
+| Petals | 701,489 | 0.00177 | 0.00161 | 0.00142 | 0.00170 | 0.00163 |
+| Red clothing | 7,044 | 0.00188 | 0.00200 | 0.00189 | 0.00386 | 0.00211 |
+
+Select unedited GR III samples above C* 25 and L* 5, and JPEG samples above C* 30 with red strongest. Require edited C* above 5 throughout, excluding 64 samples from the second sky. Include all 62 coloured samples above white. Maximum lightness change was 1.14 L*. No selected channel hit either endpoint. No channel stayed flat in float for four consecutive pixels whose input steps each exceeded 0.0001. Individual 16-bit codes can repeat. All 1,657,711 horizontal and vertical pairs differing by more than 0.05 L* retained distinct RGB16 triplets in each space. On both 1080-pixel Q3 views and the GR III view, separate Develop and delivery matched the integrated ProPhoto RGBA16 result exactly.
+
+Three overlapping detail checks also passed all five destinations. Use the [5,510 original violet sites](#extreme-gains), the shirts in columns 720–848 and rows 431–514, and petals in columns 145–519 and rows 12–419. Exclude 3, 396 and 447 pixels respectively at edited C* ≤ 5. Worst p99 drift was 0.00147° on the sign, 0.01440° on the shirts and 0.00163° on the petals.
+
+On all 15 unedited views below, compare each destination float against direct matrix conversion with channel clipping. Count any difference in any channel. The table includes every pixel, even the sign and the two skies. The largest change rate was on the Q3 woodland photograph `51db9e3f47d9`, at 20.90% for sRGB and 18.21% for P3.
+
+| Destination | Pixels | Changed in float | Share | Changed in RGB8 | Share |
+|---|---:|---:|---:|---:|---:|
+| sRGB | 11,949,120 | 768,130 | 6.43% | 536,774 | 4.49% |
+| Display P3 | 11,949,120 | 394,187 | 3.30% | 238,788 | 2.00% |
+
+### Mixer and ramp checks
+
+On the iPhone main blue ramp, the old mixer reversed brightness before delivery. With Aqua and Blue luminance at −40, red fell from 0.0296 to 0.0228 and green from 0.0102 to 0.0018 as blue rose from 0.4444 to 0.4710. For fixed hue and saturation, use a positive gain g at black and map Y to gY / (1 + (g − 1)Y) through white. Its derivative is positive. Centre the rotated chroma vector on Y. Positive Vibrance limits its pivot to 1.5 times Y so the blue peak cannot drive both weaker channels through black together.
+
+Vary each of eight bands independently in Hue, Saturation and Luminance at every integer from −100 to +100. Over six 1024-level gradients for each of nine camera and module calibrations, all 260,496 cases stayed ordered within 0.0000002 in gamma-encoded Y. The shared sweep passed 632 mixer and Vibrance cases on grey and hue charts. These checks cover smoothness. They do not measure whole-preset agreement with Lightroom.
+
+Repeat the earlier 1,188 exposure ramps and 540 edit ramps below. No reversals, banding, unexpected grey casts or edit seams remained, including the 11 failures at `8be8485`. Maximum adjacent hue change was 4.54° at 1024 levels and 1.29° at 65,536. Of the original violet sign sites, four isolated pixels still met the test at 0 EV and none at the other ten stops. These are floating-point camera inputs. The integer decoder precision limit below remains. Only the private edit checks included Highlights and Shadows from `3313502`.
+
+### Chart and grey agreement at `613c0e3`
+
+Repeat the same 19 previously inspected charts, two native 5D IV renders and 17 diagnostic crops. All pass counts held. Neutral passed 18, hue 18, chroma 15 and all three 13. The R6 III missed Neutral in low light and hue in daylight. The 5D IV Spyder, 5D IV low light, GR III low light and α7 IV low light missed chroma. Neither Q3 nor iPhone has a chart here.
+
+Across the same five daylight bodies and 18 coloured patches, median hue spread rose from 5.97° to 6.07°. The worst stayed at 12.65°. Mean hue error on the 5D IV rose from 2.07° to 2.35° in daylight and 12.55° to 12.93° in low light. The daylight median chroma ratio moved from 0.99 to 1.11. On the Spyder chart the mean fell from 2.75° to 2.65° while the worst rose from 9.40° to 9.87°. Median grey error after balance stayed at 1.01 in the a*, b* plane. Only the low-light 5D IV exceeded 2, at 2.34.
+
+## Earlier sRGB delivery at `8be8485`
+
+These measurements describe the previous profile. The wide-colour check above supersedes its sRGB restriction and the eleven mixer reversals.
 
 ### Where the sky changes
 
@@ -17,7 +68,7 @@ To isolate display clipping, start with the same Colour output from `7eac6a7` at
 | `d92fc2be048e` | 100% | 262.78 | 257.43 | 262.78 |
 | `6d31f10384c5` | 98.6% | 261.37 | 257.70 | 261.37 |
 
-Before Develop and again at delivery, reduce chroma along a line of constant Lab lightness and hue until every display channel fits. Set the black endpoint before measuring lightness and keep positive headroom. The 99th percentile of absolute hue drift was below 0.01° on both crops. This maps **all** Colour output into sRGB, even though the carrier is ProPhoto. It sacrifices colours a wider display could show. No Q3 white or matrix change was needed. These scenes do not establish the cause of any cyan cast on an unedited frame.
+The earlier build reduced chroma before Develop and again at delivery along a line of constant Lab lightness and hue until every display channel fits. Set the black endpoint before measuring lightness and keep positive headroom. The 99th percentile of absolute hue drift was below 0.01° on both crops. This maps **all** Colour output into sRGB, even though the carrier is ProPhoto. It sacrifices colours a wider display could show. No Q3 white or matrix change was needed. These scenes do not establish the cause of any cyan cast on an unedited frame.
 
 ### Precision and saturated lights
 
@@ -130,7 +181,7 @@ The previous curve mapped the lowest and highest channels and interpolated the m
 
 On the published daylight sky patch, the earlier 5D IV Colour error was −5.6° and Adobe Color was −12.4°. On the GR III they were −11.0° and −11.4°. A shift towards cyan to match Adobe would move those patches further from their targets. This cannot establish the true hue of a photographed sky. No extra warmth or fixed hue rotation was added.
 
-The curve now blends half way towards a common RGB gain where the original channel range grows faster than luminance. Both endpoints of the blend have the same linear Y. It retains the original shoulder where the range is already contracting. Applying only the common gain there too would risk clipping. We rejected a trial with full luminance scaling in the shadows and gamut compression on every camera. It lost chroma and increased the ZR cyan error. The earlier Q3 and 5D IV gamut treatment remains. The white taper depends on a positive file baseline and stays fixed when the exposure slider crosses zero.
+The curve now blends half way towards a common RGB gain where the original channel range grows faster than luminance. Both endpoints of the blend have the same linear Y. It retains the original shoulder where the range is already contracting. Applying only the common gain there too would risk clipping. We rejected a trial with full luminance scaling in the shadows and gamut compression on every camera. It lost chroma and increased the ZR cyan error. This measurement predates removal of the Q3 and 5D IV gamut treatment. The white taper depends on a positive file baseline and stays fixed when the exposure slider crosses zero.
 
 ### Results by camera and light
 
@@ -276,7 +327,7 @@ The ZR trial reached means 1.627 to 1.788, maxima 3.224 to 3.341 and grey residu
 
 Use the embedded A/D65 pair for Q3, GR III and each linear iPhone module. Read the coefficients from the photograph. The measured 5D IV and α7 IV pairs and provisional [R6 II](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_R6m2_380_780_5.json) and [Z f](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Nikon_Z_f_380_780_5.json) donors use the [same source and licences](#sources-and-reproduction-of-the-four-measured-pairs). Neither donor establishes sensor identity. All four pairs reproduce from the spectra alone.
 
-Use the file baseline where present. For Colour, apply the camera exposure offset before the common power and knee curve. With gain g = 2 raised to the offset in stops, use g x / (1 + (g − 1) x). This retains white and approaches gain g near black. The 5D IV and α7 IV have +⅓ EV for their full-range codes. Other offsets are zero. An indiscriminate lift also brightened the R6 III and ZR and worsened both controls. A straight multiplier clipped additional sky on the α7 IV. For a positive file baseline, taper weak highlight casts towards the toned luminance once the weakest linear ProPhoto channel exceeds half scale. Preserve saturated colours with a channel spread of a third or more. The earlier gamut compression stays on Q3 and 5D IV.
+Use the file baseline where present. For Colour, apply the camera exposure offset before the common power and knee curve. With gain g = 2 raised to the offset in stops, use g x / (1 + (g − 1) x). This retains white and approaches gain g near black. The 5D IV and α7 IV have +⅓ EV for their full-range codes. Other offsets are zero. An indiscriminate lift also brightened the R6 III and ZR and worsened both controls. A straight multiplier clipped additional sky on the α7 IV. For a positive file baseline, taper weak highlight casts towards the toned luminance once the weakest linear ProPhoto channel exceeds half scale. Preserve saturated colours with a channel spread of a third or more. This earlier measurement used Q3 and 5D IV gamut compression, since removed.
 
 The following historical results predate the [saturation change](#where-the-hue-changes) and the two forward pairs. The eleven [public frames](#public-frame-comparisons) check the original tone change against Adobe Color. All 99 registration tiles aligned. No frame cleared mean ΔE00 < 1, p95 < 3 and linear Y SSIM > 0.99 together. These are full-frame comparisons and separate from the chart decision. We tuned exposure on the 5D IV and α7 IV and the white treatment on all three phone modules. The R6 III and ZR helped reject the wider exposure change. All frames were previously inspected.
 
@@ -343,10 +394,10 @@ The Sony shading values are a candidate for a separate flat-field check. Their r
 
 ## Reproduce the profiles
 
-Call `sg_raw_prepare`, optionally `sg_raw_reduce`, then `sg_raw_profile` with the returned dimensions and an opaque ProPhoto RGBA16 destination. Release each handle with `sg_raw_release`. Pass a final pointer to zero-initialised `sg_raw_settings` for As Shot at 0 EV. All three selections share camera samples, exposure from −5 to +5 EV and optional custom white balance from 2000 to 50000 K with tint from −150 to +150. The selection determines Monochrome. Initialise the sliders with `sg_raw_as_shot` and a null profile of length zero. The iPhone uses the DNG matrices even if the Apple profile name or gain map is unavailable. Pass optional Develop settings that preserve frame dimensions. Only DNGs supply a file baseline. A missing baseline counts as zero. A missing camera calibration returns an error.
+Call `sg_raw_prepare`, optionally `sg_raw_reduce`, then [`sg_raw_profile_linear`](#wide-colour-and-delivery) for editable floats or `sg_raw_profile` for opaque ProPhoto RGBA16. Release each handle with `sg_raw_release`. Pass a final pointer to zero-initialised `sg_raw_settings` for As Shot at 0 EV. All three selections share camera samples, exposure from −5 to +5 EV and optional custom white balance from 2000 to 50000 K with tint from −150 to +150. The selection determines Monochrome. Initialise the sliders with `sg_raw_as_shot` and a null profile of length zero. The iPhone uses the DNG matrices even if the Apple profile name or gain map is unavailable. Pass optional Develop settings that preserve frame dimensions. Only DNGs supply a file baseline. A missing baseline counts as zero. A missing camera calibration returns an error.
 
 - `SG_NEUTRAL` uses an identity response to isolate camera colour and exposure.
-- `SG_COLOUR` uses the [exposure and highlight treatment](#current-colour-response) and a curve with power 1.75 and knee 0.074. Q3 and 5D IV soften the approach to the lower sRGB limit. After edits, all seven use the [same display mapping](#where-the-sky-changes).
+- `SG_COLOUR` uses the [exposure and highlight treatment](#current-colour-response) and a curve with power 1.75 and knee 0.074. All seven use the [same destination mapping](#wide-colour-and-delivery) after edits.
 - `SG_MONOCHROME` uses power 1.815 and knee 0.0646, then mixes linear ProPhoto red, green and blue in proportions 46%, 44% and 10%.
 
 For either curve, raise linear input x to the power p to obtain y. Return `(1 + knee) × y / (knee + y)`. This fixes black and white. The shared stage maps the darkest and lightest channels and keeps the middle channel’s relative position. Colour then limits the saturation increase [as described above](#where-the-hue-changes). The response and grey mix are global. The profiles add no local adjustment, colour table, per-frame exposure fit, ISO correction or spatial highlight reconstruction.
