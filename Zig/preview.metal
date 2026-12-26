@@ -935,7 +935,7 @@ float3 surround(float3 rgb, float3 base, float a) {
         float gap = m - y;
         float guide = y + gap / (1 + 1000 * gap * gap + 60 * spread * spread);
         float square = guide * guide;
-        float headroom = 1 - square * square * square;
+        float headroom = min(1 - square * square * square, 12 * (1 - y));
         float depth = a * (1 + .35f * a) * headroom * (.24f + .10f * v + .6f * dark + y);
         ratio = 1 / (guide + (1 - guide) * exp(depth));
         gain = ratio * ratio * (1 + .24f * a);

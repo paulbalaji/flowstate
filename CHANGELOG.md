@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
+- Strong Dehaze now fades smoothly into white.
 
 ## [0.1.0] - 2026-12-26
 

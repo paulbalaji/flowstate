@@ -84,7 +84,9 @@ const Haze = struct {
             const gap = m - y;
             const guide = y + gap / (1 + 1000 * gap * gap + 60 * spread * spread);
             const square = guide * guide;
-            const headroom = 1 - square * square * square;
+            // Keep the smooth guide in skies, but a darker surround must
+            // never leave a finite correction as the pixel reaches white.
+            const headroom = @min(1 - square * square * square, 12 * (1 - y));
             const depth = a * (1 + 0.35 * a) * headroom * (0.24 + 0.10 * v + 0.6 * dark + y);
             const ratio = 1 / (guide + (1 - guide) * @exp(depth));
             return veil(rgb, ratio, ratio * (1 + 0.24 * a));
@@ -128,5 +130,21 @@ test "strong dehaze keeps saturated colours in gamut and in channel order" {
         for (pic.rows(0, 1)) |rgb| {
             try std.testing.expect(0 < rgb[0] and rgb[0] < rgb[1] and rgb[1] < rgb[2] and rgb[2] < 1);
         }
+    }
+}
+
+test "positive dehaze approaches white continuously and preserves headroom" {
+    var pixels: [1024][3]f32 = undefined;
+    var pic = develop.Picture{ .pixels = @ptrCast(&pixels), .width = pixels.len, .height = 1, .full_long_edge = pixels.len };
+    for ([_]f32{ 0.94, 0.5 }) |background| {
+        @memset(&pixels, @splat(background));
+        const ramp = pixels[510..515];
+        for (ramp, [_]f32{ 0.99999, 0.999999, 1, 1.000001, 1.2 }) |*rgb, grey| rgb.* = @splat(grey);
+        try apply(&pic, .{ .dehaze = 100 }, std.testing.allocator);
+        try std.testing.expect(ramp[0][0] < ramp[1][0] and ramp[1][0] <= ramp[2][0]);
+        try std.testing.expectApproxEqAbs(@as(f32, 1), ramp[1][0], 0.000003);
+        try std.testing.expectEqual(@as(f32, 1), ramp[2][0]);
+        try std.testing.expectApproxEqAbs(@as(f32, 1.000001), ramp[3][0], 1e-7);
+        try std.testing.expectApproxEqAbs(@as(f32, 1.2), ramp[4][0], 2e-7);
     }
 }
