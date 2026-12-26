@@ -6,7 +6,27 @@ const Camera = [3]u16;
 pub const DirectionMode = bayer.DirectionMode;
 pub const width = 6064;
 pub const height = 4040;
-pub const crop = [4]usize{ 8, 4, 6048, 4032 };
+pub const crop = Area.fx.active();
+
+// Medium and small change the JPEG, not the lossless sensor plane.
+// The four measured grids have symmetric margins and the same CFA.
+pub const Area = struct {
+    w: usize,
+    h: usize,
+    top: usize,
+
+    pub const fx = Area{ .w = width, .h = height, .top = 4 };
+    pub const layouts = [_]Area{
+        fx,
+        .{ .w = 4000, .h = 2672, .top = 8 },
+        .{ .w = 6064, .h = 3416, .top = 8 },
+        .{ .w = 4048, .h = 4040, .top = 4 },
+    };
+
+    pub fn active(self: Area) [4]usize {
+        return .{ 8, self.top, self.w - 16, self.h - 2 * self.top };
+    }
+};
 
 // Nikon F0, 14-bit lossless. Each row gives the signed difference
 // categories for canonical prefixes of the same length, from 2 to 8 bits.
@@ -74,9 +94,9 @@ fn unpack(payload: []const u8, compression: []const u8, w: usize, raw: []u16) !v
     if (strip.rest.len != 0 or strip.available > 7 or strip.buffer & mask != mask) return error.InvalidPadding;
 }
 
-pub fn decode(payload: []const u8, compression: []const u8, raw: []u16) !void {
-    if (raw.len != width * height) return error.InvalidDimensions;
-    try unpack(payload, compression, width, raw);
+pub fn decode(area: Area, payload: []const u8, compression: []const u8, raw: []u16) !void {
+    if (raw.len != area.w * area.h) return error.InvalidDimensions;
+    try unpack(payload, compression, area.w, raw);
 }
 
 fn reconstruct(allocator: std.mem.Allocator, raw: []const u16, w: usize, pixels: []Camera, neutral: [3]f64, directions: DirectionMode) !void {
@@ -98,18 +118,18 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []const u16, w: usize, pixels:
     }
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode) ![]Camera {
-    const raw = try allocator.alloc(u16, width * height);
+pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode) ![]Camera {
+    const raw = try allocator.alloc(u16, area.w * area.h);
     defer allocator.free(raw);
-    try decode(payload, compression, raw);
-    return fromMosaic(allocator, raw, neutral, directions);
+    try decode(area, payload, compression, raw);
+    return fromMosaic(allocator, area, raw, neutral, directions);
 }
 
-pub fn fromMosaic(allocator: std.mem.Allocator, raw: []const u16, neutral: [3]f64, directions: DirectionMode) ![]Camera {
-    if (raw.len != width * height) return error.InvalidDimensions;
+pub fn fromMosaic(allocator: std.mem.Allocator, area: Area, raw: []const u16, neutral: [3]f64, directions: DirectionMode) ![]Camera {
+    if (raw.len != area.w * area.h) return error.InvalidDimensions;
     const pixels = try allocator.alloc(Camera, raw.len);
     errdefer allocator.free(pixels);
-    try reconstruct(allocator, raw, width, pixels, neutral, directions);
+    try reconstruct(allocator, raw, area.w, pixels, neutral, directions);
     return pixels;
 }
 
@@ -140,7 +160,7 @@ test "ZR F0 requires the known record, complete strip and valid photosites" {
     const flat = "\xfb\xef\xbe";
     try unpack(flat, &fixture, 2, &raw);
     try std.testing.expectEqual([4]u16{ 2048, 2048, 2048, 2048 }, raw);
-    try std.testing.expectError(error.InvalidDimensions, decode(flat, &fixture, &raw));
+    try std.testing.expectError(error.InvalidDimensions, decode(Area.fx, flat, &fixture, &raw));
     try std.testing.expectError(error.UnsupportedNef, unpack(flat, fixture[0..45], 2, &raw));
     for ([_]usize{ 0, 3, 5, 7, 9, 10 }) |i| {
         var bad = fixture;

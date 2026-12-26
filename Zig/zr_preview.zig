@@ -68,6 +68,7 @@ export fn sg_zr_preview(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_le
     if ((out_w != w or out_h != h) and (out_w != h or out_h != w)) return 2;
     if (table_len == 0 or points_len == 0) return 8;
     const input = zr.parse(bytes[0..len]) catch return 1;
+    if (!std.mem.eql(usize, &input.area.active(), &crop)) return 2;
     if (!input.rotation.matches(out_w, out_h, w, h)) return 2;
     const iso = @import("dng_warp.zig").importIso(input.root) catch return 9;
     if (iso != 100) return 9;

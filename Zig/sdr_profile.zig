@@ -1087,13 +1087,15 @@ test "controlled +1 EV doubles scene gain even beyond the last shoulder knot" {
 }
 
 pub export fn sg_zr_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, out_w: usize, out_h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, imported: bool, perturbed: bool) c_int {
-    const w: usize = nef.crop[2];
-    const h: usize = nef.crop[3];
-    if ((out_w != w or out_h != h) and (out_w != h or out_h != w)) return 2;
+    for (nef.Area.layouts) |grid| {
+        const rect = grid.active();
+        if ((out_w == rect[2] and out_h == rect[3]) or (out_w == rect[3] and out_h == rect[2])) break;
+    } else return 2;
     if (imported and (perturbed or mono or table_len == 0 or points_len == 0)) return 8;
     const look = readLook(table, table_len, points, points_len, mono) catch return 8;
     defer if (look) |l| l.deinit();
     const input = zr.parse(bytes[0..len]) catch return 1;
+    _, _, const w, const h = input.area.active();
     if (!input.rotation.matches(out_w, out_h, w, h)) return 2;
     const iso = dng.importIso(input.root) catch 0;
     if (imported and iso == 0) return 9;
@@ -1323,7 +1325,10 @@ fn finishZr(source: ZrSource, calibration_iso: u16, dcp: []const u8, rgba: [][4]
     var response: profile.Response = undefined;
     profile.sg_fitted_response(&response);
     const iso = if (imported) calibration_iso else 0;
-    const w = nef.crop[2];
+    const w = switch (source) {
+        .lossless => |input| input.area.active()[2],
+        .he_star => nef.crop[2],
+    };
     const status = runProfile(.{
         .sensor = .{ .zr = patch },
         .texture = if (iso == 100) .zr else null,

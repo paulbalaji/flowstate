@@ -134,7 +134,7 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (!zr.sg_zr_profile_supported(data.ptr, data.len)) return 1;
-        const crop = @import("zr_frame.zig").crop;
+        const crop = input.area.active();
         const iso = dng.importIso(input.root) catch return 1;
         frame.* = .{
             .model = .zr,

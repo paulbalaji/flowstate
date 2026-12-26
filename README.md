@@ -89,7 +89,7 @@ This command supports the [tested linear DNG layout](docs/raw-profiles.md#compar
 
 ### Export Adobe Color with import detail
 
-To approximate Lightroom Classic’s default sharpening and color noise reduction, select one supported original and choose **File → Export [camera] TIFF → Adobe Color with Import Detail…**. This option is available for Leica Q3 DNGs at ISO 100–500, Ricoh GR III DNGs with a recorded ISO, upright full-size Canon EOS 5D Mark IV CR2s at ISO 100, upright lossless Nikon ZR NEFs at ISO 100 and [Sony α7 IV ARWs with a matching lens profile](#export-a-sony-α7-iv-profile-tiff).
+To approximate Lightroom Classic’s default sharpening and color noise reduction, select one supported original and choose **File → Export [camera] TIFF → Adobe Color with Import Detail…**. This option is available for Leica Q3 DNGs at ISO 100–500, Ricoh GR III DNGs with a recorded ISO, upright full-size Canon EOS 5D Mark IV CR2s at ISO 100, lossless Nikon ZR NEFs at ISO 100 or 400 and [Sony α7 IV ARWs with a matching lens profile](#export-a-sony-α7-iv-profile-tiff).
 
 Like **Adobe Color…**, it uses the local Lightroom Classic profiles, As Shot white balance and 0 EV. The full-size ProPhoto RGB16 TIFF ignores edits and crops. Choose **Adobe Color…** for the [controlled comparison without import detail](docs/raw-profiles.md#export-adobe-color-with-import-detail). This choice has no effect on import, Develop or JPEG export.
 
@@ -125,9 +125,9 @@ This export uses As Shot white balance at 0 EV and skips Develop edits and crops
 
 ### Export a Nikon ZR profile TIFF
 
-Select one upright, lossless 14-bit Nikon ZR NEF at ISO 100. Choose **File → Export Nikon ZR TIFF → Adobe Color…** or **Adobe Monochrome…**, then choose a new filename. Silvergrain reads the installed Lightroom Classic profiles locally. Lightroom can stay closed.
+Select a lossless 14-bit Nikon ZR NEF at ISO 100 or 400. FX, DX, 16:9 and square crops are supported. The medium and small settings retain the full RAW dimensions of the selected crop. Choose **File → Export Nikon ZR TIFF → Adobe Color…** or **Adobe Monochrome…**, then choose a new filename. Silvergrain reads the installed Lightroom Classic profiles locally. Lightroom can stay closed.
 
-The 6048 × 4032 ProPhoto RGB16 TIFF uses As Shot white balance at 0 EV and the embedded lens and shading corrections. It skips edits and crops. Monochrome approximates the profile’s local contrast. The [tested layout](docs/raw-profiles.md#render-a-nikon-zr-sdr-comparison) excludes HE, HE★ and rotated NEFs. Develop and JPEG export still use Apple RAW.
+The ProPhoto RGB16 TIFF uses As Shot white balance at 0 EV and the corrections enabled in the original. It skips Develop edits and manual crops. Monochrome approximates the profile’s local contrast. The [tested layout](docs/raw-profiles.md#render-a-nikon-zr-sdr-comparison) excludes HE and HE★. Develop and JPEG export still use Apple RAW.
 
 ### Export a Sony α7 IV profile TIFF
 

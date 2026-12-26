@@ -205,10 +205,11 @@ int32_t sg_5d4_sdr(const uint8_t *bytes, size_t len, const uint8_t *profile,
                    size_t points_len, bool monochrome, bool imported, bool perturbed, bool color_detail,
                    bool replay_source);
 
-// Desktop preflight checks the original NEF layout, correction metadata and ISO 100.
+// Use the active crop and orientation from the original lossless NEF.
+bool sg_zr_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
 bool sg_zr_profile_supported(const uint8_t *bytes, size_t len);
 
-// Same SDR layout and Look inputs. Upright lossless Nikon ZR, 6048 × 4032 crop.
+// Use the dimensions returned by sg_zr_dimensions.
 // perturbed selects +1 EV for controlled renders only.
 int32_t sg_zr_sdr(const uint8_t *bytes, size_t len, const uint8_t *profile,
                   size_t profile_len, uint16_t *rgba, size_t width, size_t height,

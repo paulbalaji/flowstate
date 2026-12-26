@@ -49,7 +49,7 @@ package enum ProfileCamera: String, Sendable {
             let supported = raw.withUnsafeBytes { bytes in
                 sg_zr_profile_supported(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
             }
-            guard supported else { throw Failure("Expected a supported upright lossless Nikon ZR NEF at ISO 100.") }
+            guard supported else { throw Failure("Expected a supported lossless Nikon ZR NEF at ISO 100 or 400.") }
             return "Nikon ZR Adobe Standard"
         case .iphone:
             return try raw.withUnsafeBytes { bytes in
@@ -117,7 +117,7 @@ extension Photo {
         case ("DNG", "LEICA Q3") where (100...500).contains(cameraSettings.iso ?? 0): .q3
         case _ where proRAWCandidate: .iphone
         case ("ARW", "ILCE-7M4") where cameraSettings.iso == 100 || cameraSettings.iso == 250: .a7iv
-        case ("NEF", "NIKON ZR") where cameraSettings.iso == 100: .zr
+        case ("NEF", "NIKON ZR") where cameraSettings.iso == 100 || cameraSettings.iso == 400: .zr
         default: nil
         }
     }
@@ -202,7 +202,9 @@ extension Imaging {
                 }
                 (width, height) = sg_raw_portrait(source, bytes.count) ? (4672, 7008) : (7008, 4672)
             case .zr:
-                (width, height) = sg_raw_portrait(source, bytes.count) ? (4032, 6048) : (6048, 4032)
+                guard sg_zr_dimensions(source, bytes.count, &width, &height) else {
+                    throw Failure("Expected a supported lossless Nikon ZR NEF.")
+                }
             case .iphone:
                 if replaySource && (imported || detail || monoNeutral || look?.monochrome != true) {
                     throw Failure("iPhone replay requires controlled Adobe Monochrome.")
@@ -282,7 +284,7 @@ extension Imaging {
             case 1 where camera == .r6: throw ProfileCamera.invalidR6
             case 1 where camera == .iphone: throw Failure("Expected a supported iPhone 18 Pro DNG.")
             case 1 where camera == .a7iv: throw Failure("Expected a supported upright full-size α7 IV ARW.")
-            case 1 where camera == .zr: throw Failure("Expected a supported upright lossless Nikon ZR NEF.")
+            case 1 where camera == .zr: throw Failure("Expected a supported lossless Nikon ZR NEF.")
             case 4 where camera == .iphone: throw Failure("Unsupported or mismatched iPhone 18 Pro camera profile.")
             case 4 where camera == .r6: throw Failure("Unsupported R6 Mark III camera profile or white balance.")
             case 4: throw Failure("Unsupported or mismatched \(camera.rawValue) camera profile.")

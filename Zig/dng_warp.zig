@@ -477,7 +477,8 @@ pub fn zrRatio(bytes: []const u8, offset: usize) !f64 {
     return @as(f64, @floatFromInt(num)) / @as(f64, @floatFromInt(den));
 }
 
-pub const ZrLayout = struct { rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens };
+const ZrArea = @import("zr_frame.zig").Area;
+pub const ZrLayout = struct { area: ZrArea = ZrArea.fx, rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens };
 
 pub fn zrLayout(data: []const u8) !ZrLayout {
     if (try byteOrder(data) != .little) return error.UnsupportedNef;
@@ -493,8 +494,12 @@ pub fn zrLayout(data: []const u8) !ZrLayout {
         const preview = try Ifd.init(data, .little, word(children[4 * i ..], .little));
         if (word(try preview.read(254, 4, 1), .little) != 1) return error.UnsupportedNef;
     }
+    const w = word(try raw.read(256, 4, 1), .little);
+    const h = word(try raw.read(257, 4, 1), .little);
+    const area = for (ZrArea.layouts) |grid| {
+        if (grid.w == w and grid.h == h) break grid;
+    } else return error.UnsupportedNef;
     if (word(try raw.read(254, 4, 1), .little) != 0 or
-        word(try raw.read(256, 4, 1), .little) != 6064 or word(try raw.read(257, 4, 1), .little) != 4040 or
         !try raw.matches(258, &.{14}) or !try raw.matches(259, &.{34713}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or raw.find(274) != null or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02"))
@@ -508,10 +513,13 @@ pub fn zrLayout(data: []const u8) !ZrLayout {
     const shift = try records.read(8, 7, 24);
     const crop = try records.read(11, 7, 14);
     const compression = try records.read(13, 7, 8);
-    if (!std.mem.startsWith(u8, d, "0100\x03\x01") or !std.mem.startsWith(u8, ca, "0100\x01\x02") or
+    if (!std.mem.startsWith(u8, crop, "0100")) return error.UnsupportedNef;
+    for (area.active(), 0..) |expected, i| {
+        if (short(crop[4 + 2 * i ..], .little) != expected) return error.UnsupportedNef;
+    }
+    if (!std.mem.startsWith(u8, d, "0100") or (d[4] != 2 and d[4] != 3) or d[5] != 1 or
+        !std.mem.startsWith(u8, ca, "0100\x01\x02") or
         !std.mem.startsWith(u8, shift, "0100") or !std.mem.startsWith(u8, compression, "0100\x03\x00") or
-        !std.mem.startsWith(u8, crop, "0100") or short(crop[4..], .little) != 8 or short(crop[6..], .little) != 4 or
-        short(crop[8..], .little) != 6048 or short(crop[10..], .little) != 4032 or
         d[16] != 4 or ca[16] != 3 or ca[52] != 3 or
         try zrRatio(d, 8) != 88474.0 / 4096.0 or try zrRatio(ca, 8) != 88474.0 / 4096.0 or
         try zrRatio(d, 44) != 0 or try zrRatio(d, 52) != 0 or try zrRatio(ca, 36) != 0 or try zrRatio(ca, 72) != 0)
@@ -525,7 +533,11 @@ pub fn zrLayout(data: []const u8) !ZrLayout {
         .red = .{ try zrRatio(ca, 44), try zrRatio(ca, 28), try zrRatio(ca, 20) },
         .blue = .{ try zrRatio(ca, 80), try zrRatio(ca, 64), try zrRatio(ca, 56) },
     };
-    return .{ .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
+    // DistortionInfo 2 disables the radial correction. The separate
+    // lateral colour map remains enabled on these captures.
+    var selected = lens;
+    if (d[4] == 2) selected.radial = .{ 1, 0, 0, 0 };
+    return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = selected };
 }
 
 fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
@@ -562,7 +574,7 @@ fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
 
 pub export fn sg_zr_rectilinear(bytes: [*]const u8, len: usize, values: *[17]f64) bool {
     const layout = zrLayout(bytes[0..len]) catch return false;
-    if (layout.rotation != .none) return false;
+    if (layout.rotation != .none or layout.area.w != ZrArea.fx.w or layout.area.h != ZrArea.fx.h) return false;
     values.* = zrRectilinear(layout.lens) catch return false;
     return true;
 }
@@ -630,6 +642,22 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
         try std.testing.expect(!sg_zr_rectilinear(&data, data.len, &result));
     }
     data[42] = 1;
+    // A full-size active crop on a DX strip would overrun its last row.
+    put(&data, 142, 4000, .little);
+    put(&data, 154, 2672, .little);
+    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data));
+    put(info, 296, 0x00080008, .little);
+    put(info, 300, 2656 * 65536 + 3984, .little);
+    info[84] = 2;
+    const dx = try zrLayout(&data);
+    try std.testing.expectEqual([4]usize{ 8, 8, 3984, 2656 }, dx.area.active());
+    try std.testing.expectEqual([4]f64{ 1, 0, 0, 0 }, dx.lens.radial);
+    try std.testing.expect(!sg_zr_rectilinear(&data, data.len, &result));
+    info[84] = 3;
+    put(&data, 142, 6064, .little);
+    put(&data, 154, 4040, .little);
+    put(info, 296, 0x00040008, .little);
+    put(info, 300, 4032 * 65536 + 6048, .little);
     try std.testing.expectEqual([2]f64{ 6048, 4032 }, result[0..2].*);
     try std.testing.expectApproxEqAbs(3023.499917532575, result[2], 1e-10);
     try std.testing.expectApproxEqAbs(2016.250061896509, result[3], 1e-10);
