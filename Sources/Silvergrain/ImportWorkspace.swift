@@ -81,6 +81,7 @@ struct ImportWorkspace: View {
             }
         }
         .foregroundStyle(Color.ink).background(Color.well)
+        .overlay(Rectangle().strokeBorder(Color.controlEdge).allowsHitTesting(false))
         .buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {
