@@ -1,0 +1,62 @@
+"""Generate the two measured camera profiles from a local rawtoaces-data checkout.
+
+See docs/camera-profiles.md for the data revision, attributions and licences.
+No image inputs. The two Planck radiators approximate the engine's A/D65
+temperature endpoints. The cooler radiator is not a daylight spectrum.
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+
+WAVELENGTHS = np.arange(380, 781, 5)
+
+
+def read(path, licence, columns):
+    data = json.loads(path.read_text())
+    if data["header"]["license"] != licence:
+        raise ValueError(f"Check licence of {path.name}")
+    values = data["spectral_data"]["data"]["main"]
+    result = np.array([values[str(n)] for n in WAVELENGTHS])
+    if result.shape != (len(WAVELENGTHS), columns) or not np.isfinite(result).all():
+        raise ValueError(f"Invalid spectra in {path.name}")
+    return result
+
+
+def colour_matrix(camera, observer, patches, kelvin):
+    # Planck's law up to a common scale. Normalise to a unit green and Y
+    # for a perfect diffuser. Remove the neutral axis before least squares
+    # so it cannot trade away white accuracy for a better fit on colours.
+    light = WAVELENGTHS.astype(float)**-5 / np.expm1(1.438776877e7 / (WAVELENGTHS * kelvin))
+    rgb = light[:, None] * camera / (light @ camera[:, 1])
+    xyz = light[:, None] * observer / (light @ observer[:, 1])
+    neutral, white = rgb.sum(axis=0), xyz.sum(axis=0)
+    samples, target = (np.einsum("wp,wc->pc", patches, s) for s in (rgb, xyz))
+    grey = samples[:, 1:2]
+    residuals = (samples - grey * neutral)[:, [0, 2]]
+    fit, _, rank, _ = np.linalg.lstsq(residuals, target - grey * white, rcond=None)
+    if rank != 2:
+        raise ValueError("Insufficient independent colours")
+    forward = np.stack([fit[0], white - neutral[[0, 2]] @ fit, fit[1]], axis=1)
+    return np.linalg.inv(forward)
+
+
+def generate(data):
+    observer = read(data / "cmf/cmf_1931.json", "CC-BY-4.0", 3)
+    patches = read(data / "training/training_spectral.json", "Apache-2.0", 190)
+    for name, model in (("eos5d4", "Canon_EOS_5D_Mark_IV"), ("a7iv", "Sony_ILCE-7M4")):
+        camera = read(data / "camera" / f"{model}_380_780_5.json", "Apache-2.0", 3)
+        print(f"pub const {name} = Profile{{")
+        for number, kelvin in enumerate((2856, 6504), 1):
+            values = colour_matrix(camera, observer, patches, kelvin)
+            row = ", ".join(f"{value:.8f}" for value in values.flat)
+            print(f"    .matrix{number} = .{{ {row} }},")
+        print("    .illuminant1 = 17,\n    .illuminant2 = 21,\n};")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("data", type=Path, help="rawtoaces-data/data directory")
+    generate(parser.parse_args().data)

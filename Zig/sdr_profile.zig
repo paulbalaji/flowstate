@@ -249,7 +249,7 @@ pub const Render = struct {
     width: usize,
     transform: Transform,
     ramp: f64,
-    sensor: union(enum) { iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, replay, detail }, canon5d4: ?headroom.PatchShoulder },
+    sensor: union(enum) { matrix_only, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, replay, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
     response: *const profile.Response,
 
@@ -297,7 +297,7 @@ pub const Render = struct {
                 break :blk try headroom.develop(self.transform, recovered, self.ramp, self.transform.look, patch, true);
             },
             .iphone => try headroom.develop(self.transform, src, self.ramp, self.transform.look, null, false),
-            .gr3, .canon5d4 => blk: {
+            .matrix_only, .gr3, .canon5d4 => blk: {
                 if (self.sensor == .canon5d4) {
                     if (self.sensor.canon5d4) |patch| {
                         const recovered = headroom.recoverAt(self.camera, self.width, i, src, self.transform.neutral);
@@ -527,7 +527,7 @@ pub const Render = struct {
         for (self.rgba[start..end], rgb[start - first .. end - first], output) |*dst, original, sharp| {
             const code = switch (self.sensor) {
                 .q3, .a7iv, .zr, .r6 => sharpenLightness(table, original, sharp),
-                .iphone => unreachable,
+                .matrix_only, .iphone => unreachable,
                 .canon5d4 => if (canon_detail) sharpenLightness(table, original, sharp) else sharp,
                 .gr3, .gr3_shoulder => sharp,
             };

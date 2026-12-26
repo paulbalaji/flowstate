@@ -49,7 +49,8 @@ int32_t sg_q3_profile(const uint8_t *bytes, size_t len, const uint8_t *profile,
 bool sg_q3_profile_supported(const uint8_t *bytes, size_t len);
 bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 
-// Prepare Q3, GR III, linear iPhone 18 Pro or a profile-supported Sony a7 IV.
+// Prepare Q3, GR III, linear iPhone 18 Pro, profile-supported Sony a7 IV
+// or full-size 5D Mark IV (sg_raw_profile only).
 // Sony uses controlled lateral CA without Import Detail. The handle owns RGB16,
 // black calibration and any embedded Apple base. Input bytes are borrowed for
 // the call. On success (0) the caller owns *out. Release each handle once,
@@ -62,6 +63,12 @@ int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, sg_raw_frame **out,
 int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,
                       sg_raw_frame **out);
 void sg_raw_release(sg_raw_frame *frame);
+
+// As Shot camera matrices at 0 EV. Upright opaque ProPhoto RGBA16 at frame size.
+// Missing camera calibration returns 4. No external profile or fallback.
+enum { SG_NEUTRAL = 0, SG_COLOUR = 1, SG_MONOCHROME = 2 };
+int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
+                       uint16_t *rgba, size_t width, size_t height);
 
 // Zero-initialize for As Shot at 0 EV. For a custom white supply both
 // temperature in K (2000..50000) and tint (-150..150). The selected white
