@@ -299,6 +299,14 @@ pub const Render = struct {
             },
             .iphone => try headroom.develop(self.transform, src, self.ramp, self.transform.look, null, false),
             .matrix_only, .gr3, .canon5d4 => blk: {
+                // A Bayer DNG can carry a positive baseline even before
+                // white balance. Preserve scene values until compression.
+                if (self.sensor == .matrix_only) {
+                    if (self.recovery_neutral) |neutral| {
+                        const recovered = headroom.recoverAt(self.camera, self.width, i, src, neutral);
+                        break :blk try headroom.develop(self.transform, recovered, self.ramp, null, null, false);
+                    }
+                }
                 if (self.sensor == .canon5d4) {
                     if (self.sensor.canon5d4) |patch| {
                         const recovered = headroom.recoverAt(self.camera, self.width, i, src, self.recovery_neutral orelse self.transform.neutral);

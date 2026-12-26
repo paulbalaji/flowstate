@@ -482,6 +482,7 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
         .width = frame.width,
         .sensor = .{ .matrix_only = if (choice == .monochrome) .mono else if (choice == .neutral) .direct else if (calibration.compress) .compress else .colour },
         .transform = frame.camera_profile orelse return 4,
+        .recovery_neutral = if (frame.model == .iphone and frame.model.iphone.bayer) frame.neutral else null,
         .ramp = @exp2(baseline),
         .treatment = .prophoto,
         .response = &response,
@@ -1579,4 +1580,24 @@ test "Q3 import detail keeps sensor phase through a half turn" {
     try std.testing.expect(!std.meta.eql(result[0][0], result[1][0]));
     std.mem.reverse(Pixel, &result[1]);
     try std.testing.expectEqualSlices(Pixel, &result[0], &result[1]);
+}
+
+test "Bayer DNG baseline preserves distinct highlight levels above display white" {
+    const identity = [9]f64{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    const neutral = [3]f64{ 0.5, 1, 0.625 };
+    var sites = [_]Camera{ .{ 16384, 32768, 20480 }, .{ 24576, 49152, 30720 } };
+    const frame = Prepared{
+        .model = .{ .iphone = .{ .model = "iPhone", .bayer = true, .first = identity, .second = identity, .analog = @splat(1), .sites = &.{}, .embedded = null } },
+        .colour = .{ .storage = &sites },
+        .width = 2,
+        .height = 1,
+        .neutral = neutral,
+        .baseline = 2,
+        .camera_profile = try measuredWhite(measured.eos5d4, neutral),
+    };
+    var pixels: [2]Pixel = undefined;
+    for ([_]c_int{ 0, 1, 2 }) |choice| {
+        try std.testing.expectEqual(0, sg_raw_profile(&frame, choice, &pixels, 2, 1));
+        try std.testing.expect(pixels[0][1] < pixels[1][1] and pixels[1][1] < 65535);
+    }
 }
