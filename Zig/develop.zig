@@ -44,6 +44,7 @@ pub const Settings = extern struct {
     curves: [4]Curve = @splat(.{}),
     mixer: [8]Control = @splat(zero),
     grey_mix: [8]f32 = @splat(0),
+    black_and_white: bool = false,
     vibrance: f32 = 0,
     saturation: f32 = 0,
     grading: [4]Control = @splat(zero),
@@ -90,6 +91,7 @@ pub const Settings = extern struct {
     grain: f32 = 0,
     size: f32 = 25,
     roughness: f32 = 50,
+    profile: ?*const @import("creative_profile.zig").Profile = null,
 };
 
 // The calling thread owns the last strip. Workers write disjoint rows.
@@ -111,10 +113,12 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
         picture.pixels.len % 3 != 0 or picture.pixels.len / 3 != area) return error.InvalidPicture;
 
     inline for (.{
+        @import("creative_profile.zig"),
         @import("develop_tone.zig"),
         @import("develop_local.zig"),
-        @import("tone_curves.zig"),
+        // Select the original hues before channel curves can tint greys.
         @import("mixer.zig"),
+        @import("tone_curves.zig"),
         @import("grey_mix.zig"),
         @import("vibrance.zig"),
         @import("saturation.zig"),

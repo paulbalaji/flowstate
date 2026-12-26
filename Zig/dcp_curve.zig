@@ -24,7 +24,7 @@ pub const Curve = struct {
 
     // User curves can lift black and lower white independently.
     pub fn fromPoints(allocator: std.mem.Allocator, points: []const @import("curve.zig").Point) !Curve {
-        if (points.len < 2 or points[0].x != 0 or points[points.len - 1].x != 1) return error.InvalidCurve;
+        if (points.len < 2 or points[0].x < 0) return error.InvalidCurve;
         const knots = try allocator.alloc(Knot, points.len);
         errdefer allocator.free(knots);
         var previous: f64 = -1;

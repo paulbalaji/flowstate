@@ -28,7 +28,7 @@ LIMITS = {
     "centre_x": (0, 1, .01), "centre_y": (0, 1, .01), "crop_ratio": (.5, 2, .01),
     "splits.0": (1, 49, 1), "splits.1": (26, 74, 1), "splits.2": (51, 99, 1),
     "exposure_ev": (-5, 5, .05), "tint": (-150, 150, 1),
-    "temperature": (2000, 50000, 50), "monochrome": (0, 1, 1),
+    "temperature": (2000, 50000, 50), "monochrome": (0, 1, 1), "black_and_white": (0, 1, 1),
 }
 for key in ("luminance luma_detail luma_contrast chroma chroma_detail smoothness detail "
             "masking lens_midpoint midpoint feather vignette_highlights grain size roughness blending").split():
@@ -79,7 +79,7 @@ def active(values, raw):
 
 def positions(key, neutral):
     lo, hi, step = limits(key)
-    if key in ("turns", "monochrome"):
+    if key in ("turns", "monochrome", "black_and_white"):
         return list(range(hi + 1))
     if key == "crop_ratio":
         neutral = 1
@@ -113,15 +113,14 @@ def cases(defaults, full, seed):
                 continue
             if key.startswith("mixer.") and mono:
                 continue
-            if key in ("centre_x", "centre_y", "crop_ratio", "turns", "monochrome"):
+            if key in ("centre_x", "centre_y", "crop_ratio", "turns", "monochrome", "black_and_white"):
                 continue
             lo, hi, _ = limits(key)
             edits[key] = rng.uniform(lo, hi)
         for i, x in enumerate(sorted(rng.sample(range(1, 100), 3))):
             edits[f"splits.{i}"] = x
         edits["turns"] = rng.randrange(4)
-        if raw:
-            edits["monochrome"] = mono
+        edits["monochrome" if raw else "black_and_white"] = mono
         yield f"random-{seed}-{index:03}", edits, None
 
 

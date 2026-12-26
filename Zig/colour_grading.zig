@@ -19,21 +19,23 @@ fn gains(settings: d.Settings) !Table {
         const outer = i == 0 or i == 2;
         const centre = if (outer) scene.luminance(tint) else 0.5;
         inline for (wheel, 0..) |*out, c| out.* = (tint[c] - centre) * zone.saturation *
-            @as(f64, if (outer) 0.019 else 0.0112) + zone.luminance * 0.0048;
+            @as(f64, if (outer) 0.019 else 0.0112) + zone.luminance * @as(f64, if (outer) 0.0095 else 0.0048);
     }
-    const bias = @exp2(@as(f64, settings.balance) / 35);
-    const power = @exp2((50 - @as(f64, blend)) / 50);
+    const bias = @exp2(@as(f64, settings.balance) / 30);
+    const power = @exp2((50 - @as(f64, blend)) / 55);
     var table: Table = undefined;
     for (&table, 0..) |*out, i| {
         const x = @as(f64, @floatFromInt(i)) / steps;
         const y = x * bias / (1 + x * (bias - 1));
-        const low = 0.8 / (1 + std.math.pow(f64, y / 0.083, 2.4)) + 0.2 * (1 - y) * (1 - y);
-        const high = 0.30 * @sqrt(y) + 0.70 * colour.smooth((y - 0.19) / 0.72);
-        const p = y / (0.26 + 0.74 * y);
+        const low = 0.8 / (1 + std.math.pow(f64, y / 0.071, 2.4)) + 0.2 * (1 - y) * (1 - y);
+        const high = 0.32 * @sqrt(y) + 0.68 * colour.smooth((y - 0.19) / 0.66);
+        const p = y / (0.29 + 0.71 * y);
         const weights = [_]f64{ low, 16 * p * p * (1 - p) * (1 - p), high };
         var delta = wheels[3];
         for (weights, 0..) |weight, j| {
-            const w = std.math.pow(f64, weight, power);
+            // With the wheels isolated, Blending changed the overlap of
+            // Shadows and Highlights much more than the Midtones peak.
+            const w = std.math.pow(f64, weight, if (j == 1) @exp2((50 - @as(f64, blend)) / 300) else power);
             for (&delta, wheels[j]) |*v, shift| v.* += w * shift;
         }
         for (out, delta) |*v, shift| v.* = @floatCast(@exp(shift) - 1);
