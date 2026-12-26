@@ -44,19 +44,14 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
-    // JPEGs that asked for a Lightroom match in a file that is not supported yet.
-    // Failures are never counted here.
-    package fileprivate(set) var unmatched = 0
 }
 
 extension Photo {
     package var isRaw: Bool { Imaging.raw.contains(url.pathExtension.lowercased()) }
     // Saved settings can be dormant on this photo. Only rendering changes affect pairing.
-    fileprivate var hasDeliveryEdits: Bool { hasDeliveryEdits(except: []) }
-
-    func hasDeliveryEdits(except ignored: Set<EditGroup>) -> Bool {
+    fileprivate var hasDeliveryEdits: Bool {
         let finish = edits.finishing ?? FinishingEdits()
-        return edits.modifiedGroups.subtracting(ignored).contains { group in
+        return edits.modifiedGroups.contains { group in
             switch group {
             case .parametricCurve: edits.curves?.hasParametricAdjustments == true
             case .grading: edits.colour?.hasGrading == true
@@ -174,8 +169,7 @@ extension Imaging {
                     if let raw = item.pairedRaw, raw.hasDeliveryEdits, !source.hasDeliveryEdits {
                         source = raw
                     }
-                    let matched = try writeJPEG(source, to: destination, options: options)
-                    if options.lightroom != nil, !matched { report.unmatched += 1 }
+                    try writeJPEG(source, to: destination, options: options)
                     report.renderedJPEG = RenderedJPEG(destination)
                 }
                 report.written.append(destination)

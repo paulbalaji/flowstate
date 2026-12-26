@@ -261,8 +261,14 @@ extension Checks {
     // and gets no JPEG from another decoder.
     private static func checkDamaged(_ photo: Photo, engine: Imaging, folder: URL) async throws {
         let raw = try Data(contentsOf: photo.url)
-        for count in [raw.count - 2, raw.count / 2] {
-            let url = folder.appending(path: "damaged-\(count)").appendingPathExtension(photo.url.pathExtension), cut = raw.prefix(count)
+        var copies = [raw.prefix(raw.count - 2), raw.prefix(raw.count / 2)]
+        if photo.format == "DNG", photo.camera.contains("GR III") {
+            // Its JPEG has markers that random bytes break.
+            let start = raw.count * 3 / 5
+            copies.append(raw.prefix(start) + Data(repeating: 0xff, count: 4096) + raw.dropFirst(start + 4096))
+        }
+        for (index, cut) in copies.enumerated() {
+            let url = folder.appending(path: "damaged-\(index)").appendingPathExtension(photo.url.pathExtension)
             try cut.write(to: url)
             defer { try? FileManager.default.removeItem(at: url) }
             var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]

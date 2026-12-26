@@ -19,6 +19,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A photo that needs more memory than your Mac has shows an error instead of opening.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 
+### Removed
+
+- **Match Lightroom** in Export. Choose **Adobe Color** under Profile in Develop instead. You see the result before you export, and your edits are kept. Three things no longer come with it:
+  - Lightroom's default sharpening and colour noise reduction. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25 in Develop.
+  - Distortion and vignetting correction with an Adobe profile, for the R6 Mark III and α7 IV.
+  - The profile inside iPhone ProRAW files in JPEGs. **File → Export Unedited ProRAW TIFF** still uses it.
+
+### Fixed
+
+- A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
+
 ## [0.1.0] - 2026-12-26
 
 First release, for Apple Silicon Macs with macOS 14 or later.

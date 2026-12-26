@@ -52,7 +52,7 @@ extension Imaging {
             // Reject other DNG layouts before reserving the 48 MP output buffer.
             switch sg_iphone_import_check(source, bytes.count) {
             case 0: break
-            case 1: throw UnsupportedOriginal("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
+            case 1: throw Failure("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
             default: throw Failure("Invalid embedded profile in iPhone 18 Pro DNG.")
             }
         }

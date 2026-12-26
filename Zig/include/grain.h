@@ -185,9 +185,6 @@ const char *sg_raw_profile_name(const uint8_t *bytes, size_t len);
 // decline it like another layout, so ask this first.
 bool sg_raw_damaged(const uint8_t *bytes, size_t len);
 
-// Original CR3 with a measured RF lens table. Does not decode the mosaic.
-bool sg_r6_lens_supported(const uint8_t *bytes, size_t len);
-
 bool sg_r6_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);
 bool sg_gr3_profile_supported(const uint8_t *bytes, size_t len, bool imported);

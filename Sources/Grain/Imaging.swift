@@ -11,8 +11,6 @@ package struct ExportOptions: Sendable {
     package var longEdge = 0
     package var quality = 0.92
     package var maxJPEGBytes: Int?
-    // Lightroom Classic's resources folder. Set only to match its default look.
-    package var lightroom: URL?
     package var prefix = ""
     package var startNumber = 1
     package var padSequence = true
@@ -668,6 +666,9 @@ package actor Imaging {
     private func exportFrame(_ photo: Photo, edge: Int, format: CIFormat,
                              decoderExposure: Bool, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
+        if photo.edits.profile.usesEngine {
+            return try engineExport(photo, edge: edge, format: format, outputSpace: outputSpace)
+        }
         let stamp = try FileStamp(photo.url)
         guard try Self.digest(photo.url) == photo.digest else {
             throw Failure("Original changed since import. Export skipped.")
@@ -708,20 +709,15 @@ package actor Imaging {
                                      proPhotoReference: URL? = nil) throws {
         try autoreleasepool {
             let space = try proPhotoReference.map(Self.referenceSpace) ?? Self.rgb
-            let result = try matchedFrame(photo, edge: 0, resources: nil, format: .RGBA16, outputSpace: space) ??
-                exportFrame(photo, edge: 0, format: .RGBA16, decoderExposure: decoderExposure, outputSpace: space)
+            let result = try exportFrame(photo, edge: 0, format: .RGBA16, decoderExposure: decoderExposure, outputSpace: space)
             try writeRenderedTIFF(result, to: destination)
         }
     }
 
-    // Returns whether the JPEG has the photo's Adobe profile or matches Lightroom.
-    func writeJPEG(_ photo: Photo, to destination: URL, options: ExportOptions) throws -> Bool {
+    func writeJPEG(_ photo: Photo, to destination: URL, options: ExportOptions) throws {
         try autoreleasepool {
-            let matched = try matchedFrame(photo, edge: options.longEdge, resources: options.lightroom)
-            let result = try matched ??
-                exportFrame(photo, edge: options.longEdge, format: .RGBA8, decoderExposure: photo.isRaw)
+            let result = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, decoderExposure: photo.isRaw)
             try writeRenderedJPEG(result, to: destination, options: options)
-            return matched != nil
         }
     }
 
