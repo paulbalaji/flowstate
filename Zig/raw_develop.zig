@@ -340,22 +340,34 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     const temp = if (row_bytes == packed_bytes and width * height == w * h) null else allocator.alloc(Pixel, w * h) catch return 5;
     defer if (temp) |buf| allocator.free(buf);
     const output = temp orelse rgba.?[0 .. w * h];
+    const guide = if (edits.monochrome and edits.develop != null and !std.mem.allEqual(f32, &edits.develop.?.grey_mix, 0))
+        allocator.alloc(Pixel, w * h) catch return 5
+    else
+        null;
+    defer if (guide) |buf| allocator.free(buf);
     const status = if (embedded) blk: {
         if (edits.monochrome or table_len != 0 or points_len != 0) return 8;
         break :blk frame.model.iphone.import(frame.pixels(frame.colour), output, w, frame.baseline, edits);
     } else blk: {
         const p = readProfile(frame, dcp.?[0..dcp_len]) catch return 4;
+        if (guide) |buf| {
+            var colour = edits;
+            colour.monochrome = false;
+            const result = develop(frame, buf, p, null, colour);
+            if (result != 0) return result;
+            if (frame.reverse) std.mem.reverse(Pixel, buf);
+        }
         const selected = sdr.readLook(table, table_len, points, points_len, edits.monochrome) catch return 8;
         break :blk develop(frame, output, p, selected, edits);
     };
     if (status != 0) return status;
     if (frame.reverse) std.mem.reverse(Pixel, output);
-    if (edits.develop) |settings| {
+    if (edits.develop) |settings| if (!std.meta.eql(settings.*, stages.Settings{})) {
         const rgb = allocator.alloc(f32, w * h * 3) catch return 5;
         defer allocator.free(rgb);
-        var picture = stages.Picture{ .pixels = rgb, .width = w, .height = h, .full_long_edge = @max(frame.full_long_edge, w, h) };
-        tryStages(&picture, output, settings.*) catch return 7;
-    }
+        var picture = stages.Picture{ .colour_guide = guide, .pixels = rgb, .width = w, .height = h, .full_long_edge = @max(frame.full_long_edge, w, h) };
+        applyStages(&picture, output, settings.*) catch return 7;
+    };
     if (temp) |buf| {
         const bytes: [*]u8 = @ptrCast(rgba.?);
         for (0..height) |row| @memcpy(bytes[row * row_bytes ..][0..packed_bytes], std.mem.sliceAsBytes(buf[row * width ..][0..width]));
@@ -365,7 +377,7 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
 
 // Camera finishing (including monochrome projections) currently produces
 // ProPhoto codes. Linearise once for the entire stack, then encode for delivery.
-fn tryStages(picture: *stages.Picture, output: []Pixel, settings: stages.Settings) !void {
+fn applyStages(picture: *stages.Picture, output: []Pixel, settings: stages.Settings) !void {
     try stages.parallel(picture, output, decodeRows);
     try stages.apply(picture, settings, allocator);
     try stages.parallel(picture, output, encodeRows);
@@ -378,9 +390,36 @@ fn decodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usiz
     }
 }
 
+// Quadratic spacing resolves the ProPhoto toe to less than half a code.
+// Round-trip every possible camera output, including near-black samples.
+const delivery_codes = blk: {
+    @setEvalBranchQuota(10000);
+    var table: [4097]f32 = undefined;
+    table[0] = 0;
+    for (1..table.len) |i| {
+        const t = @as(f64, @floatFromInt(i)) / (table.len - 1);
+        table[i] = @floatCast(65535 * @exp2(@log2(t) * (512.0 / 461.0)));
+    }
+    break :blk table;
+};
+
+fn encodeChannel(value: f32) u16 {
+    const lut = &delivery_codes;
+    const x = @sqrt(std.math.clamp(value, 0, 1)) * (lut.len - 1);
+    const i: usize = @min(lut.len - 2, @as(usize, @intFromFloat(x)));
+    const t = x - @as(f32, @floatFromInt(i));
+    return @intFromFloat(@round(lut[i] + t * (lut[i + 1] - lut[i])));
+}
+
+test "Develop delivery preserves all ProPhoto codes on untouched channels" {
+    for (sdr.tables().decode, 0..) |value, code| {
+        try std.testing.expectEqual(code, encodeChannel(@floatCast(value)));
+    }
+}
+
 fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
     for (first * picture.width..end * picture.width) |i| {
-        inline for (0..3) |c| output[i][c] = sdr.proPhoto(picture.pixels[3 * i + c]);
+        inline for (0..3) |c| output[i][c] = encodeChannel(picture.pixels[3 * i + c]);
     }
 }
 
@@ -572,6 +611,26 @@ test "RAW render validates the profile and EV, preserves camera samples and reve
     std.mem.reverse(Pixel, &out);
     try std.testing.expectEqual(out, reduced);
     try std.testing.expectEqual(original, pixels);
+}
+
+test "Develop RAW delivery retains source hues for the B&W mix at both sizes" {
+    var pixels = [_]Camera{.{ preview.knot(48), preview.knot(70), preview.knot(35) }};
+    var frame = testFrame(.q3, &pixels, 1);
+    frame.iso = 800;
+    const p = testProfile("LEICA Q3", "Adobe Standard v2");
+    var table: TestTable = undefined;
+    testTable(&table);
+    const points = std.mem.asBytes(&[_]f32{ 0, 0, 1, 1 });
+    for ([_]bool{ false, true }) |reduced| {
+        frame.reduced = reduced;
+        var codes: [3]Pixel = undefined;
+        for ([_]f32{ -50, 0, 50 }, &codes) |amount, *out| {
+            const settings = stages.Settings{ .grey_mix = @splat(amount) };
+            try std.testing.expectEqual(0, sg_raw_look(&frame, &p, p.len, @ptrCast(out), 1, 1, 8, 8, &table, table.len, points, points.len, &.{ .monochrome = true, .develop = &settings }));
+            try std.testing.expectEqual(Pixel{ out[0], out[0], out[0], 65535 }, out.*);
+        }
+        try std.testing.expect(codes[0][0] < codes[1][0] and codes[1][0] < codes[2][0]);
+    }
 }
 
 test "RAW As Shot starts either slider independently and rejects a broken matrix in both modes" {
