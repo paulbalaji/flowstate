@@ -220,7 +220,7 @@ extension Checks {
         let tiff = folder.appending(path: "reference.tif")
         switch photo.lightroomLook {
         case .adobe(let profile): try await engine.exportProfileTIFF(photo, profile: profile, resources: resources, to: tiff)
-        case .embedded: try await engine.exportUneditedProRAW(photo, to: tiff)
+        case .embedded: try await engine.exportOriginalTIFF(photo, to: tiff, render: Imaging.renderProRAW)
         case nil: throw Failure("Expected a matching look for \(camera.rawValue)")
         }
         defer { try? FileManager.default.removeItem(at: tiff) }
@@ -239,23 +239,28 @@ extension Checks {
         try expect(matched.unmatched == 0 && close.mean < 1 && close.max <= 7 && close.mean < far / 2,
                    "\(camera.rawValue) JPEG matches its TIFF export")
 
-        // Cancel halfway through the same export, while the RAW is rendering.
+        // Cancel the same export while the RAW is rendering. Other work on this
+        // Mac can make it finish first, so try again sooner.
         var options = ExportOptions()
         options.lightroom = resources
         options.quality = 1
         options.prefix = "stopped"
-        let export = Task { [photo, options] in
-            try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
+        let file = folder.appending(path: "stopped-0001.jpg")
+        var cancelled = false
+        for part in [2, 4, 8, 16] where !cancelled {
+            let export = Task { [photo, options] in
+                try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
+            }
+            try await Task.sleep(for: elapsed / part)
+            export.cancel()
+            do {
+                _ = try await export.value
+                print("Cancelled \(camera.rawValue) too late at 1/\(part)")
+                try FileManager.default.removeItem(at: file)
+            } catch is CancellationError { cancelled = true }
         }
-        try await Task.sleep(for: elapsed / 2)
-        export.cancel()
-        do {
-            _ = try await export.value
-            throw Failure("Accepted a cancelled matched render")
-        } catch is CancellationError {
-            try expect(!FileManager.default.fileExists(atPath: folder.appending(path: "stopped-0001.jpg").path),
-                       "cancelling a \(camera.rawValue) matched render leaves no JPEG")
-        }
+        try expect(cancelled && !FileManager.default.fileExists(atPath: file.path),
+                   "cancelling a \(camera.rawValue) matched render leaves no JPEG")
 
         // An off-centre straightened crop must match the same edits on the TIFF.
         // Both sides are JPEGs here, so allow the encoding error twice.

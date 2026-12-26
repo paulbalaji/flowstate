@@ -55,8 +55,6 @@ struct Silvergrain: App {
                     .disabled(library?.job != nil || library?.presenting == true)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
                     .disabled(library?.job != nil || library?.presenting == true || library?.current == nil)
-                Button("Export Unedited ProRAW TIFF…") { library?.exportUneditedProRAW() }
-                    .disabled(projects.busy || library?.proRAWSelection == nil)
                 Menu("Export Unedited TIFF") {
                     ForEach(library?.profileSelection?.exportProfiles ?? [], id: \.self) { profile in
                         Button("\(profile.title)…") { library?.exportProfileTIFF(profile) }

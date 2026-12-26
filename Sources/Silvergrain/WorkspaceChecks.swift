@@ -33,8 +33,8 @@ import SwiftUI
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
         try checkBasicReset(root)
         print("PASS Basic group resets, Auto Sync, Undo and Redo")
-        try checkOriginalTIFFSelection(root)
-        print("PASS single-photo ProRAW, GR III, Leica Q3, Nikon ZR, 5D Mark IV and Sony α7 IV TIFF selection")
+        try checkCanonTIFFSelection(root)
+        print("PASS unedited TIFF command for one Canon photo only")
         try checkDetailReset(root)
         print("PASS explicit RAW detail resets, Auto Sync, Undo and Redo")
         try checkMixers(root)
@@ -222,7 +222,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
 }
 
-@MainActor private func checkOriginalTIFFSelection(_ root: URL) throws {
+@MainActor private func checkCanonTIFFSelection(_ root: URL) throws {
     let camera = "iPhone 18 Pro"
     let dng = try workspacePhoto(root.appending(path: "phone.DNG"), bytes: Data([4]), camera: camera)
     var first = try workspacePhoto(dng.url, bytes: Data([4]), camera: camera, width: 8064, height: 6048)
@@ -307,37 +307,23 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     let lib = try Library(catalogue: catalogue)
     for photo in [cr3, r6] {
         lib.select(photo)
-        guard lib.profileSelection?.id == photo.id, lib.profileSelection?.profileCamera == .r6,
-              lib.proRAWSelection == nil else { throw Failure("R6 Mark III \(photo.format) selection") }
+        guard lib.profileSelection?.id == photo.id, lib.profileSelection?.profileCamera == .r6 else { throw Failure("R6 Mark III \(photo.format) selection") }
     }
-    lib.select(sony)
-    guard lib.profileSelection?.id == sony.id, lib.profileSelection?.profileCamera == .a7iv,
-          lib.proRAWSelection == nil else { throw Failure("Sony α7 IV selection at ISO 250") }
     lib.select(canon)
-    guard lib.profileSelection?.id == canon.id, lib.profileSelection?.profileCamera == .canon5d4,
-          lib.proRAWSelection == nil else { throw Failure("5D Mark IV selection") }
-    lib.select(leica)
-    guard lib.profileSelection?.id == leica.id, lib.profileSelection?.profileCamera == .q3,
-          lib.proRAWSelection == nil else { throw Failure("Leica Q3 selection") }
-    lib.select(nikon)
-    guard lib.profileSelection?.id == nikon.id, lib.profileSelection?.profileCamera == .zr,
-          lib.proRAWSelection == nil else { throw Failure("Nikon ZR selection") }
-    lib.selected.insert(ricoh.id)
-    guard lib.profileSelection == nil else { throw Failure("Mixed camera selection") }
-    lib.select(ricoh)
-    guard lib.profileSelection?.profileCamera == .gr3 else { throw Failure("Ricoh export command") }
-    guard lib.profileSelection?.id == ricoh.id, lib.proRAWSelection == nil else { throw Failure("GR III selection") }
-    lib.selected.insert(other.id)
-    guard lib.profileSelection == nil else { throw Failure("Multiple GR III selection") }
-    lib.select(other)
-    guard lib.profileSelection == nil else { throw Failure("GR IIIx selected for GR III export") }
-    lib.select(first)
-    guard lib.profileSelection?.id == first.id, lib.profileSelection?.profileCamera == .iphone,
-          lib.proRAWSelection?.id == first.id else { throw Failure("iPhone TIFF selection") }
-    lib.selected.insert(jpeg.id)
-    guard lib.profileSelection == nil, lib.proRAWSelection == nil else { throw Failure("Multiple iPhone selection") }
-    lib.select(jpeg)
-    guard lib.profileSelection == nil, lib.proRAWSelection == nil else { throw Failure("JPEG selected for iPhone export") }
+    guard lib.profileSelection?.id == canon.id, lib.profileSelection?.profileCamera == .canon5d4 else {
+        throw Failure("5D Mark IV selection")
+    }
+    lib.selected.insert(cr3.id)
+    guard lib.profileSelection == nil else { throw Failure("Multiple Canon selection") }
+    // These export TIFFs from the Export dialog.
+    for (photo, camera) in [(sony, ProfileCamera.a7iv), (leica, .q3), (nikon, .zr), (ricoh, .gr3), (first, .iphone)] {
+        lib.select(photo)
+        guard photo.profileCamera == camera, lib.profileSelection == nil else { throw Failure("\(camera.rawValue) selection") }
+    }
+    for photo in [other, jpeg] {
+        lib.select(photo)
+        guard photo.profileCamera == nil, lib.profileSelection == nil else { throw Failure("\(photo.name) selection") }
+    }
 }
 
 @MainActor private func checkDetailReset(_ root: URL) throws {

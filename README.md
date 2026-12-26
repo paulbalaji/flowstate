@@ -18,7 +18,8 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 ## Before you rely on it
 
 - **Colour in Develop does not match Lightroom unless you choose an [Adobe profile](#use-an-adobe-profile-in-develop).** Other profiles and standard JPEG export use Apple’s RAW decoder.
-- **Two exports get close to Lightroom.** [Match Lightroom](#match-lightroom-in-jpegs) makes JPEGs from photos with no edits beyond crop and quarter turns. [Export Unedited TIFF](#export-an-unedited-tiff) ignores all edits. Both need Lightroom Classic installed and accept only the files listed below.
+- **Match Lightroom gets JPEGs close to Lightroom.** [It](#match-lightroom-in-jpegs) works on photos with no edits beyond crop and quarter turns, needs Lightroom Classic installed and accepts only the files listed below.
+- **[TIFF export](#export-tiffs) needs an Adobe profile in Develop**, so it does not work for the two Canon cameras yet.
 - **Presets are approximate.** Develop has no masks or healing, and presets do not select Adobe profiles.
 
 ## Required RAW cameras
@@ -27,7 +28,7 @@ Support focuses on these seven cameras. Other files macOS can decode may open, b
 
 On macOS 27.3, at least one original from each camera exported a full-size JPEG. Two kinds of file did not open: Nikon ZR High Efficiency★ and Canon 5D Mark IV multiple exposures. Plain High Efficiency from the ZR is untested.
 
-Adobe profiles in Develop, Match Lightroom and Export Unedited TIFF accept these files. Develop does not have the two Canon cameras yet:
+Adobe profiles in Develop, TIFF export and Match Lightroom accept these files. The two Canon cameras only have Match Lightroom and [unedited TIFFs](#unedited-tiffs-from-the-two-canons) so far:
 
 | Camera | ISO | File | Orientation |
 |---|---|---|---|
@@ -52,10 +53,13 @@ These limits reflect what we have measured. See the [results by camera](docs/ref
 In **Basic**, set **Profile** to **Adobe Color** or **Adobe Monochrome** to edit with the profiles from Lightroom Classic on this Mac. New and existing photos keep their profile until you change it.
 
 - The first view of a photo takes a few seconds. Until then you see a temporary picture with the profile name below it, and Temp and Tint wait unless you have already set them.
+- The eyedropper (W) sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
+- **Auto** exposure aims for a mid-tone average and holds back when highlights would clip. It changes only Exposure, while Lightroom’s Auto also moves other sliders.
+- **Lens Corrections** says which corrections the file carries and which are applied.
 - Temp and Tint work as in Lightroom. A photo stores As Shot or its own Kelvin and Tint, and the WB menu uses Lightroom’s numbers. Other profiles keep separate values, where 6500 and 0 mean As Shot.
-- JPEG export uses the same profile with your edits, at full size.
+- JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
 - Copy, Sync and Paste carry the profile. A photo that cannot use it keeps its own profile and white balance, and the status bar counts it.
-- If a file does not work with the profile, or Lightroom’s profiles are missing, you see the reason in place of the photo and get no JPEG. Choose another profile to see the photo.
+- If a file does not work with the profile, or Lightroom’s profiles are missing, you see the reason in place of the photo and cannot export a JPEG or TIFF. Choose another profile to see the photo.
 - When the original is offline, Develop shows the last saved preview and labels it.
 
 ## Match Lightroom in JPEGs
@@ -82,16 +86,20 @@ Turn on **Match Lightroom** under **File Settings** in **Export** to render a su
 
 “Colour fringing correction only” means no distortion or shading correction, sharpening or noise reduction. A GR III file with no recorded ISO also has no sharpening or noise reduction.
 
-## Export an unedited TIFF
+## Export TIFFs
 
-Use this to start from Lightroom’s colour in another editor. Select one supported original and choose **File → Export Unedited TIFF**:
+Choose **TIFF** in **Export** to continue in another editor. You get a full-size 16-bit file with your edits and crop, and you can export a batch. Set the **Colour space** to ProPhoto RGB, Display P3 or sRGB, and a long edge if you want smaller files.
 
-- **Adobe Color…** or **Adobe Monochrome…** applies the profile without Lightroom’s default sharpening or noise reduction. Monochrome approximates the profile’s Clarity. On the GR III it does so only at ISO 320 to 500. R6 Mark III and α7 IV files get no distortion or shading correction here.
-- **Adobe Color with Sharpening and Noise Reduction…** gets closer to an untouched Lightroom import. It is not available for the R6 Mark III or iPhone, a GR III file with no recorded ISO or other α7 IV lenses.
+TIFF export works for photos that use an [Adobe profile](#use-an-adobe-profile-in-develop) in Develop. Every other photo fails with the reason, including JPEG and HEIC originals, and the rest of the batch continues. For a RAW and JPEG pair, Silvergrain exports the RAW.
 
-**File → Export Unedited ProRAW TIFF…** uses the profile inside a supported iPhone file and does not need Lightroom.
+### Unedited TIFFs from the two Canons
 
-Every TIFF is full size, 16-bit ProPhoto RGB with As Shot white balance. Your edits and crops are ignored. Silvergrain exports one photo at a time and never replaces an existing file.
+Develop does not have Adobe profiles for the R6 Mark III and 5D Mark IV yet. Until it does, select one supported Canon original and choose **File → Export Unedited TIFF**:
+
+- **Adobe Color…** or **Adobe Monochrome…** applies the profile without Lightroom’s default sharpening or noise reduction. Monochrome approximates the profile’s Clarity. R6 Mark III files get no distortion or shading correction here.
+- **Adobe Color with Sharpening and Noise Reduction…** gets closer to an untouched Lightroom import. It is only available for the 5D Mark IV.
+
+These need Lightroom Classic installed. They are full size, 16-bit ProPhoto RGB with As Shot white balance, and ignore your edits and crops. You export one photo at a time, and existing files are never replaced.
 
 ## Run
 
@@ -113,7 +121,7 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`. There
 1. **Import** with ⇧⌘I. **Add** leaves files where they are. **Copy** puts them in one folder, checks each copy and skips exact duplicates. Silvergrain also offers to import when you insert a card.
 2. **Cull** in Grid (G) or Loupe (E). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to move to the next photo. Filter by rating, camera, lens, exposure or time, then drag photos into collections or save the search as a smart collection.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
-4. **Export** with ⇧⌘E. Choose JPEGs, original RAWs or both. Only selected photos are exported.
+4. **Export** with ⇧⌘E. Choose JPEGs, TIFFs, original RAWs or JPEGs with RAWs. Only selected photos are exported.
 
 F shows the photo full view, Tab hides the side panels and F5 to F8 toggle each panel. Right-click the photo in Loupe or Develop to change the **Background Colour**. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 
@@ -131,7 +139,7 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 - Set a prefix and starting number, or keep the original names. Existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged.
 - Set a size limit in KB. Silvergrain lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
-- JPEGs are sRGB and leave out the camera’s EXIF and your Develop settings. RAWs are exact copies, including any location or edits already inside them.
+- JPEGs are sRGB. JPEGs and TIFFs leave out the camera’s EXIF and your Develop settings. RAWs are exact copies, including any location or edits already inside them.
 - For a selected RAW and JPEG pair, Silvergrain develops the JPEG unless only the RAW has edits.
 - With JPEGmini Pro installed, you can open finished JPEGs there. Silvergrain remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
 
@@ -176,7 +184,7 @@ Also open:
 - Wider ISO, compression and lens coverage on the seven cameras.
 - [Masks](https://github.com/paulbalaji/silvergrain/issues/52), [healing](https://github.com/paulbalaji/silvergrain/issues/22), and [free crop and a straighten tool](https://github.com/paulbalaji/silvergrain/issues/51).
 - [Compare and Survey](https://github.com/paulbalaji/silvergrain/issues/46), [colour labels](https://github.com/paulbalaji/silvergrain/issues/47) and [saved edit history](https://github.com/paulbalaji/silvergrain/issues/50).
-- [Export presets, batch TIFFs, output sharpening and watermarks](https://github.com/paulbalaji/silvergrain/issues/55).
+- [Export presets, output sharpening and watermarks](https://github.com/paulbalaji/silvergrain/issues/55).
 - [Tethering](https://github.com/paulbalaji/silvergrain/issues/57), [HDR and panorama merging](https://github.com/paulbalaji/silvergrain/issues/56).
 
 There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md) covers each workflow in detail.

@@ -815,13 +815,12 @@ final class Library {
         }
     }
 
-    private var selectedOriginal: Photo? {
-        guard selected.count == 1, let photo = active, selected.contains(photo.id) else { return nil }
+    // Canon only. Every other camera exports TIFFs from the Export dialog.
+    var profileSelection: Photo? {
+        guard selected.count == 1, let photo = active, selected.contains(photo.id),
+              photo.profileCamera != nil, !photo.offersEngine else { return nil }
         return photo
     }
-
-    var proRAWSelection: Photo? { selectedOriginal.flatMap { $0.proRAWCandidate ? $0 : nil } }
-    var profileSelection: Photo? { selectedOriginal.flatMap { $0.profileCamera == nil ? nil : $0 } }
 
     static var lightroomResources: URL? {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.adobe.LightroomClassicCC7")
@@ -837,12 +836,10 @@ final class Library {
         }
         let panel = NSSavePanel()
         panel.title = "Export Unedited TIFF"
-        let detail = switch (profile, photo.profileCamera) {
-        case (.importColor, .a7iv): "Applies lens corrections and approximates Lightroom Classic’s default sharpening and colour noise reduction. "
-        case (.importColor, _): "Approximates Lightroom Classic’s default sharpening and colour noise reduction. "
-        case (.monochrome, .gr3): "Approximates the profile’s +8 Clarity at ISO 320–500 and omits it otherwise. "
-        case (.monochrome, _): "Approximates the profile’s +8 Clarity. "
-        case (.color, _): ""
+        let detail = switch profile {
+        case .importColor: "Approximates Lightroom Classic’s default sharpening and colour noise reduction. "
+        case .monochrome: "Approximates the profile’s +8 Clarity. "
+        case .color: ""
         }
         panel.message = "Uses the \(profile.lookName) profile from Lightroom Classic with As Shot white balance and no exposure change. " +
             "Saves a full-size 16-bit ProPhoto RGB TIFF without your edits or crop. " + detail + "Choose a new filename."
@@ -852,22 +849,6 @@ final class Library {
         run { [self] in
             status = "Exporting \(profile.lookName) TIFF…"
             try await worker.exportProfileTIFF(photo, profile: profile, resources: resources, to: url)
-            status = "Exported " + url.lastPathComponent
-        }
-    }
-
-    func exportUneditedProRAW() {
-        guard job == nil, !presenting, draft == nil, let photo = proRAWSelection else { return }
-        let panel = NSSavePanel()
-        panel.title = "Export Unedited ProRAW TIFF"
-        panel.message = "Saves the original iPhone 18 Pro DNG as a 16-bit ProPhoto RGB TIFF " +
-            "without your edits or crop. Choose a new filename."
-        panel.allowedContentTypes = [.tiff]
-        panel.nameFieldStringValue = photo.url.deletingPathExtension().lastPathComponent + "-ProRAW.tif"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        run { [self] in
-            status = "Exporting ProRAW TIFF…"
-            try await worker.exportUneditedProRAW(photo, to: url)
             status = "Exported " + url.lastPathComponent
         }
     }

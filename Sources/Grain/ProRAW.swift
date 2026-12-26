@@ -13,13 +13,7 @@ extension Photo {
 }
 
 extension Imaging {
-    package func exportUneditedProRAW(_ photo: Photo, to destination: URL) throws {
-        try Task.checkCancellation()
-        guard photo.proRAWCandidate else { throw Failure("Select one 48 MP iPhone 18 Pro DNG.") }
-        try exportOriginalTIFF(photo, to: destination, render: Self.renderProRAW)
-    }
-
-    func exportOriginalTIFF(_ photo: Photo, to destination: URL, render: (Data) throws -> CGImage) throws {
+    package func exportOriginalTIFF(_ photo: Photo, to destination: URL, render: (Data) throws -> CGImage) throws {
         guard ["tif", "tiff"].contains(destination.pathExtension.lowercased()) else {
             throw Failure("Choose a TIFF file.")
         }

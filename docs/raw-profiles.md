@@ -137,7 +137,7 @@ Set `RENDER_PAIRS` to the built executable and run `python -m unittest Scripts.t
 
 ### Export Adobe Color with import detail
 
-The [File menu option](../README.md#export-an-unedited-tiff) uses Lightroom Classic’s local Adobe Color Look and the matching Adobe Standard camera profile. It runs the same Zig renderer as the untouched import comparisons below. The regular Adobe Color and Adobe Monochrome commands still use the controlled 0 EV paths. None of these commands apply Develop edits or change catalogue defaults.
+Match Lightroom and, for the 5D Mark IV, the [File menu option](../README.md#unedited-tiffs-from-the-two-canons) use Lightroom Classic’s local Adobe Color Look and the matching Adobe Standard camera profile. They run the same Zig renderer as the untouched import comparisons below. RenderPairs still renders this TIFF for every camera in the table. The app’s [TIFF export](../README.md#export-tiffs) uses the Develop picture instead, without this import detail.
 
 | Original | Import comparison | Desktop test input |
 | --- | --- | --- |
@@ -166,7 +166,7 @@ The mean fell on all three. The largest single difference rose on two.
 
 ### Export a controlled Q3 TIFF
 
-The [Leica Q3 profile export](../README.md#export-an-unedited-tiff) uses the same 0 EV renderer as `--q3-sdr` below. It requires the full-size 60 MP DNG layout, EXIF orientation 1 or 8, ISO 100–500 and the local **LEICA Q3 Adobe Standard v2** DCP. Silvergrain checks the camera and ISO again in the original and verifies the profile name inside the DCP. A renamed first-generation profile is rejected. The command skips Develop adjustments and crops.
+The Leica Q3 profile export in RenderPairs uses the same 0 EV renderer as `--q3-sdr` below. It requires the full-size 60 MP DNG layout, EXIF orientation 1 or 8, ISO 100–500 and the local **LEICA Q3 Adobe Standard v2** DCP. Silvergrain checks the camera and ISO again in the original and verifies the profile name inside the DCP. A renamed first-generation profile is rejected. The command skips Develop adjustments and crops.
 
 The supported ISO range covers the low-ISO controls. The [high-ISO comparisons](reference-rendering.md#reconstruct-high-iso-q3-adobe-color) missed the Adobe Color targets. Keep these controlled exports separate from untouched imports and from the optional Monochrome replay. For a real desktop test, set `Q3_DNG` and point `Q3_PROFILE_RESOURCES` at Lightroom Classic’s Resources folder before running `Scripts/zig.sh test`.
 
@@ -969,7 +969,7 @@ Each of eight Bayer charts varies As Shot gains and includes 16 bands at 24 inpu
 
 ### Export a controlled R6 Mark III TIFF
 
-Use the [File menu](../README.md#export-an-unedited-tiff) for Adobe Color or Adobe Monochrome at 0 EV. Select an upright, full-size ISO 100 RAW CR3 or its lossless DNG conversion from Lightroom Classic. Supported lenses are the RF20mm F1.4 L VCM, RF45mm F1.2 STM and RF50mm F1.4 L VCM. C-RAW is unsupported.
+Use the [File menu](../README.md#unedited-tiffs-from-the-two-canons) for Adobe Color or Adobe Monochrome at 0 EV. Select an upright, full-size ISO 100 RAW CR3 or its lossless DNG conversion from Lightroom Classic. Supported lenses are the RF20mm F1.4 L VCM, RF45mm F1.2 STM and RF50mm F1.4 L VCM. C-RAW is unsupported.
 
 RenderPairs also accepts a neutral control. Set `raw` to the CR3 or DNG path and supply the matching local Adobe Standard DCP. Use a new output path for each render.
 
@@ -3617,7 +3617,7 @@ remains off.
 
 ### Export a controlled 5D Mark IV TIFF
 
-The [File menu command](../README.md#export-an-unedited-tiff) uses the same renderer as `--5d4-sdr` with Adobe Color or Adobe Monochrome at 0 EV. It reads the original again to check the camera, full-size layout, EXIF orientation 1 and ISO 100 before loading the local Canon EOS 5D Mark IV Adobe Standard DCP and selected Look. Both standard and Dual Pixel RAW produce a 6720 × 4480 TIFF. The second Dual Pixel image does not contribute to the output.
+The [File menu command](../README.md#unedited-tiffs-from-the-two-canons) uses the same renderer as `--5d4-sdr` with Adobe Color or Adobe Monochrome at 0 EV. It reads the original again to check the camera, full-size layout, EXIF orientation 1 and ISO 100 before loading the local Canon EOS 5D Mark IV Adobe Standard DCP and selected Look. Both standard and Dual Pixel RAW produce a 6720 × 4480 TIFF. The second Dual Pixel image does not contribute to the output.
 
 For a desktop integration check, set `CANON_CR2` to a supported file and `CANON_PROFILE_RESOURCES` to the Lightroom Classic Resources folder before running `Scripts/zig.sh test`. Keep these comparisons separate from untouched imports, high-ISO detail tests and the offline Monochrome replay.
 
@@ -5596,7 +5596,7 @@ Black endpoint disagreements on Sony rose by 47 of 32,741,376 pixels. White disa
 
 ### Render a Nikon ZR SDR comparison
 
-The [desktop profile export](../README.md#export-an-unedited-tiff)
+The profile export in RenderPairs
 shares the 0 EV Adobe Color and Adobe Monochrome renderer below. It
 checks the original against the import digest and verifies the lossless
 layout, embedded correction data and ISO 100 before rendering. Choose
@@ -6085,11 +6085,9 @@ that Lightroom Classic 16.1 selected at import, with sharpening 50 and
 colour noise reduction 25. Use `--iphone-sdr` below for the controlled
 Adobe profiles and +1 EV.
 
-In the app, select one supported original and choose **File → Export
-Unedited ProRAW TIFF…**. This runs the same embedded-profile renderer.
-It ignores all Develop settings and requires a new TIFF path. The app
-verifies the selected original against its catalogue digest. Develop
-uses Apple RAW. JPEG export does too unless Match Lightroom is on.
+In the app, Match Lightroom runs the same embedded-profile renderer for
+JPEGs. The app verifies the original against its catalogue digest first.
+Develop and TIFF export use Adobe Color or Adobe Monochrome instead.
 
 The Zig path accepts the measured 48 MP rear-camera layout with
 orientation 6. It recovers the as-shot white from AnalogBalance and
@@ -6106,8 +6104,8 @@ saturation. It skips the preview and semantic mask.
 Unsupported tables or curves fail without a fallback.
 
 We tested one development scene per lens. The default Apple RAW path
-missed all three import targets. Unedited ProRAW TIFF export passed all
-three and matched RenderPairs exactly, including on edited photos.
+missed all three import targets. The embedded-profile renderer passed all
+three. The app’s former unedited ProRAW TIFF matched it exactly.
 Each 6048 × 8064 ProPhoto RGB16 render repeated exactly. All 27
 required tiles and 231 additional tiles aligned at zero displacement.
 
@@ -6448,7 +6446,7 @@ three passed the thresholds, though the main frame still missed
 3,551 pixels where Lightroom reached white in at least one channel.
 In the app, both exposure routes produced identical pixels and missed
 the thresholds on every frame. Develop cannot apply Adobe Standard at
-+1 EV. The separate [iPhone profile export](../README.md#export-an-unedited-tiff)
++1 EV. The separate iPhone profile export in RenderPairs
 uses Adobe Standard at 0 EV. This test covers one exposure change on three
 development frames. Other exposure values and Develop edits remain open.
 
@@ -6747,8 +6745,8 @@ orientation tags throughout.
 
 ### Render a GR III SDR comparison
 
-The [GR III TIFF export](../README.md#export-an-unedited-tiff) in the
-File menu runs the same 0 EV Adobe Color and Adobe Monochrome paths.
+The GR III TIFF export in
+RenderPairs runs the same 0 EV Adobe Color and Adobe Monochrome paths.
 It reads the profiles from the local Lightroom Classic installation.
 With a valid EXIF ISO, [Adobe Color with Sharpening and Noise Reduction](#export-adobe-color-with-import-detail)
 also runs the `--gr3-import` path. Neutral and +1 EV remain in RenderPairs.
@@ -8337,7 +8335,7 @@ Scripts/zig.sh render -- --a7iv-sdr "$raw" "$dcp" "$mono_out" "$mono"
 Scripts/zig.sh render -- --a7iv-mono-noise "$raw" "$dcp" "$noise_out" "$mono"
 ```
 
-The [desktop TIFF command](../README.md#export-an-unedited-tiff)
+The α7 IV profile export in RenderPairs
 uses the same controlled Adobe Color and Adobe Monochrome renderer at
 0 EV. It checks the original for the ILCE-7M4 model, upright orientation,
 the full-size mosaic and active lateral correction tables. The measured
@@ -8918,10 +8916,10 @@ All three worsened in one square at 0 EV and none at +1 EV.
 Use the offline RenderPairs command with the upright, full-size α7 IV
 ARW, Sony ILCE-7M4 Adobe Standard DCP, Adobe Color XMP and matching RAW
 lens profile. Supply a new destination for the 7008 × 4672 ProPhoto RGB16
-TIFF. All three profiles are local inputs. The [desktop import detail
-command](#export-adobe-color-with-import-detail) uses the same renderer
+TIFF. All three profiles are local inputs. [Match
+Lightroom](#export-adobe-color-with-import-detail) uses the same renderer
 at ISO 250 on the prime and ISO 100 on the zoom. It reads the lens name
-and ISO from the catalogue for the menu and rechecks the original’s layout,
+and ISO from the catalogue and rechecks the original’s layout,
 lens and correction data before rendering. [SonyShading](../Sources/Grain/SonyShading.swift)
 reads the corresponding RAW lens profile from Lightroom Classic’s
 `LensProfiles/1.0/Sony` directory. Missing or incompatible calibration
