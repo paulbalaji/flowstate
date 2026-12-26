@@ -11,7 +11,7 @@ import numpy as np
 import tifffile
 
 if __package__:
-    from . import baseline_metrics, dng_reference, import_detail, nikon_warp, prophoto
+    from . import baseline_metrics, dng_reference, colour_detail, nikon_warp, prophoto
     from . import test_enhanced_profile as fixture
     from .test_prophoto import profile
     from .test_reference_capture import MONO
@@ -20,7 +20,7 @@ if __package__:
 else:
     import baseline_metrics
     import dng_reference
-    import import_detail
+    import colour_detail
     import nikon_warp
     import prophoto
     import test_enhanced_profile as fixture
@@ -736,8 +736,8 @@ class ProfileRenderTests(unittest.TestCase):
             self.assertEqual(info["baselineSharpness"], 1.33)
             with self.assertRaises(FileExistsError):
                 render(self.root, self.profile, result, import_detail=True, **args)
-        import_detail.render(plain, expected, baseline_sharpness=1.33)
-        import_detail.render(plain, unity)
+        colour_detail.apply_import(plain, expected, baseline_sharpness=1.33)
+        colour_detail.apply_import(plain, unity)
         np.testing.assert_array_equal(prophoto.read_tiff(result), prophoto.read_tiff(expected))
         self.assertFalse(np.array_equal(prophoto.read_tiff(result), prophoto.read_tiff(unity)))
 
@@ -788,7 +788,7 @@ class ProfileRenderTests(unittest.TestCase):
             self.assertFalse(np.array_equal(prophoto.read_tiff(self.root / "protected.tif"),
                                             prophoto.read_tiff(self.root / "scene.tif")))
             run("zr-relative", "final.tif", zr_detail=True, import_detail=True)
-            import_detail.render(self.root / "protected.tif", self.root / "expected.tif", "sharpen-zr")
+            colour_detail.apply_import(self.root / "protected.tif", self.root / "expected.tif", "sharpen-zr")
             np.testing.assert_array_equal(prophoto.read_tiff(self.root / "final.tif"),
                                           prophoto.read_tiff(self.root / "expected.tif"))
             for method, options in (("zr-directional", {}), ("zr-relative", dict(import_iso=None)),
@@ -806,7 +806,7 @@ class ProfileRenderTests(unittest.TestCase):
                 result = f"{method}-{strength}.tif"
                 expected = self.root / f"expected-{result}"
                 run(method, result, import_detail=True)
-                import_detail.render(self.root / source, expected, stage, baseline_sharpness=strength)
+                colour_detail.apply_import(self.root / source, expected, stage, baseline_sharpness=strength)
                 np.testing.assert_array_equal(prophoto.read_tiff(self.root / result), prophoto.read_tiff(expected))
 
     def test_scene_filter_and_dng_sharpening_apply_colour_reduction_once(self):
@@ -817,8 +817,8 @@ class ProfileRenderTests(unittest.TestCase):
         info = render(self.root, self.profile, result, import_detail=True, **args)
         self.assertEqual(info["baselineSharpness"], 1.33)
         self.assertEqual(info["importISO"], 250)
-        import_detail.render(scene, expected, "sharpen", baseline_sharpness=1.33)
-        import_detail.render(scene, double, "both", baseline_sharpness=1.33)
+        colour_detail.apply_import(scene, expected, "sharpen", baseline_sharpness=1.33)
+        colour_detail.apply_import(scene, double, "both", baseline_sharpness=1.33)
         np.testing.assert_array_equal(prophoto.read_tiff(result), prophoto.read_tiff(expected))
         self.assertFalse(np.array_equal(prophoto.read_tiff(result), prophoto.read_tiff(double)))
 

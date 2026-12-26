@@ -7,6 +7,8 @@ is the fraction at the limit in only one of the images, as a percentage.
 endpoint_channels counts pixels by number of channels at each limit,
 with candidate counts on rows and reference counts on columns (0 to 3).
 candidate_only_rgb and reference_only_rgb count unmatched channels in RGB order.
+candidate_only_full_pct is the percentage of all pixels clipped in all three
+candidate channels but fewer than three reference channels (low black, high white).
 """
 import argparse
 import json
@@ -95,6 +97,7 @@ def _measure(candidate, reference):
         mismatch = int(counts[1:, 0].sum() + counts[0, 1:].sum())
         result[name] = dict(candidate_pct=100 * left / n, reference_pct=100 * right / n,
                             disagreement_pct=100 * mismatch / n,
+                            candidate_only_full_pct=100 * int(counts[3, :3].sum()) / n,
                             candidate_only_rgb=candidate_only[name].tolist(),
                             reference_only_rgb=reference_only[name].tolist())
     return result, {name: counts.tolist() for name, counts in ends.items()}

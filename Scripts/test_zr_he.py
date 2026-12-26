@@ -66,27 +66,28 @@ class ZrHeTests(unittest.TestCase):
                 patch.object(he.profile_render, "_library") as lib:
             modes = []
 
-            def kernel(*args):
-                self.assertEqual(args[-2], 640)
-                modes.append(args[-1])
-                args[7][..., :3] = self.rgb + 40
-                args[7][..., 3] = 65535
+            def prepare(*args):
+                self.assertEqual(args[5], 640)
+                modes.append(args[6])
+                args[-2]._obj.value, args[-1]._obj.value = self.rgb.shape[1], self.rgb.shape[0]
                 return 0
 
-            lib.return_value.sg_zr_he_sdr.side_effect = kernel
-            for mode in ("import", "color", "monochrome"):
-                self.xmp.write_text(MONO if mode == "monochrome" else COLOR)
-                he.render(*self.args, mode)
-                self.assertEqual(decode.call_args.kwargs["imported"], mode == "import")
-                np.testing.assert_array_equal(he.prophoto.read_tiff(self.out), self.rgb + 40)
-                self.out.unlink()
-            self.assertEqual(modes, [0, 1, 2])
+            lib.return_value.sg_raw_prepare_zr_he.side_effect = prepare
+            with patch.object(he.raw_engine, "render", return_value=self.rgb+40) as render:
+                for mode in ("import", "color", "monochrome"):
+                    self.xmp.write_text(MONO if mode == "monochrome" else COLOR)
+                    he.render(*self.args, mode)
+                    self.assertEqual(decode.call_args.kwargs["imported"], mode == "import")
+                    self.assertEqual(render.call_args.args[-1].monochrome, mode == "monochrome")
+                    np.testing.assert_array_equal(he.prophoto.read_tiff(self.out), self.rgb + 40)
+                    self.out.unlink()
+            self.assertEqual(modes, [True, False, False])
 
     def test_failed_render_does_not_publish(self):
         with patch.object(he, "_decode", return_value=(self.rgb, None, np.ones(17), 640)), \
                 patch.object(he.profile_render, "_library") as lib:
-            lib.return_value.sg_zr_he_sdr.return_value = 8
-            with self.assertRaisesRegex(ValueError, "stage 8"):
+            lib.return_value.sg_raw_prepare_zr_he.return_value = 9
+            with self.assertRaisesRegex(ValueError, "ZR HE★ preparation returned 9"):
                 he.render(*self.args, "import")
             self.assertFalse(self.out.exists())
 

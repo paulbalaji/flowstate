@@ -1,4 +1,4 @@
-//! Mandatory per-channel correction for the upright ISO 100 R6 Mark III conversion.
+//! Mandatory per-channel correction for the R6 Mark III conversion.
 const std = @import("std");
 const dng = @import("dng_warp.zig");
 const identity = @import("r6_identity.zig");
@@ -16,15 +16,15 @@ pub fn read(data: []const u8) !Geometry {
     const raw = try mosaic.rawIfd(data);
     const root = try dng.Ifd.init(data, .little, 8);
     const exif = try dng.Ifd.init(data, .little, dng.word(try root.read(34665, 4, 1), .little));
-    try checkIndex(exif);
+    try checkIndex(exif, try dng.importIso(root));
     return geometry(try raw.read(51022, 7, 184), try wideLens(exif, maker(root)));
 }
 
 // SensitivityType 2 identifies RecommendedExposureIndex as the ISO source.
-fn checkIndex(exif: dng.Ifd) !void {
+fn checkIndex(exif: dng.Ifd, iso: u16) !void {
     if (!(exif.matches(34864, &.{2}) catch false)) return;
     const index = exif.read(34866, 4, 1) catch return;
-    if (dng.word(index, .little) != 100) return error.UnsupportedDng;
+    if (dng.word(index, .little) != iso) return error.UnsupportedDng;
 }
 
 // Only interpret the observed Adobe MakN wrapper, little-endian with original
@@ -52,9 +52,11 @@ fn wideLens(exif: dng.Ifd, note: ?[]const u8) !bool {
         const name = lens_spec.name;
         const mm = lens_spec.mm;
         if (dng.word(focal, .little) == mm * den) {
-            if (note) |tiff| try checkMaker(tiff, lens_spec.id);
-            const model = try exif.read(42036, 2, name.len + 1);
-            if (std.mem.eql(u8, model, name ++ "\x00")) return mm == 20;
+            const model = exif.read(42036, 2, name.len + 1) catch "";
+            if (std.mem.eql(u8, model, name ++ "\x00")) {
+                if (note) |tiff| try checkMaker(tiff, lens_spec.id);
+                return mm == 20;
+            }
         }
     }
     return error.UnsupportedLens;
@@ -122,14 +124,16 @@ test "R6 warp keeps the Bayer grid and uses the far active corner" {
 }
 
 test "R6 lens model agrees with its EXIF focal length" {
-    var data: [64]u8 = @splat(0);
+    var data: [80]u8 = @splat(0);
     data[8] = 2;
     dng.field(&data, 10, .little, 37386, 5, 1, 38);
     data[42] = 1;
-    inline for (.{ "RF20mm F1.4 L VCM", "RF45mm F1.2 STM", "RF50mm F1.4 L VCM" }, .{ 20, 45, 50 }) |name, mm| {
+    inline for (identity.lenses) |spec| {
+        const name = spec.name;
+        const mm = spec.mm;
         dng.field(&data, 22, .little, 42036, 2, name.len + 1, 46);
         @memcpy(data[46..][0 .. name.len + 1], name ++ "\x00");
-        data[38] = mm;
+        data[38] = @intCast(mm);
         const exif = try dng.Ifd.init(&data, .little, 8);
         try std.testing.expectEqual(mm == 20, try wideLens(exif, null));
         data[46] = 'X';
@@ -162,13 +166,15 @@ test "R6 checks a declared RecommendedExposureIndex when present" {
     var data: [38]u8 = @splat(0);
     data[8] = 1;
     dng.field(&data, 10, .little, 34864, 3, 1, 2);
-    try checkIndex(try dng.Ifd.init(&data, .little, 8));
+    try checkIndex(try dng.Ifd.init(&data, .little, 8), 100);
     data[8] = 2;
     dng.field(&data, 22, .little, 34866, 4, 1, 100);
     const exif = try dng.Ifd.init(&data, .little, 8);
-    try checkIndex(exif);
-    data[30] = 200;
-    try std.testing.expectError(error.UnsupportedDng, checkIndex(exif));
+    try checkIndex(exif, 100);
+    try std.testing.expectError(error.UnsupportedDng, checkIndex(exif, 640));
+    std.mem.writeInt(u32, data[30..34], 640, .little);
+    try checkIndex(exif, 640);
+    try std.testing.expectError(error.UnsupportedDng, checkIndex(exif, 100));
     data[18] = 0;
-    try checkIndex(exif);
+    try checkIndex(exif, 100);
 }

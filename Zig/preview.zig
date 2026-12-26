@@ -224,6 +224,19 @@ const Plan = struct {
     }
 };
 
+// Quadratic spacing resolves the ProPhoto toe to less than half a code.
+// Round-trip every possible camera output, including near-black samples.
+const delivery_codes = blk: {
+    @setEvalBranchQuota(10000);
+    var table: [4097]f32 = undefined;
+    table[0] = 0;
+    for (1..table.len) |i| {
+        const t = @as(f64, @floatFromInt(i)) / (table.len - 1);
+        table[i] = @floatCast(65535 * @exp2(@log2(t) * (512.0 / 461.0)));
+    }
+    break :blk table;
+};
+
 const Tables = extern struct {
     delivery: tone.Table,
     decode: [65536]f32,
@@ -286,10 +299,10 @@ const Preview = struct {
         settings.develop = &calibration;
         const w = self.width;
         const h = self.height;
-        if (raw.sg_raw_look(source.frame, source.profile, source.profile_len, @ptrCast(self.pixels), w, h, w * h * 8, w * 8, source.table, source.table_len, source.points, source.points_len, &settings) != 0) return error.Camera;
+        if (raw.sg_raw_render(source.frame, source.profile, source.profile_len, @ptrCast(self.pixels), w, h, w * h * 8, w * 8, source.table, source.table_len, source.points, source.points_len, &settings) != 0) return error.Camera;
         if (guide) {
             settings.monochrome = false;
-            if (raw.sg_raw_look(source.frame, source.profile, source.profile_len, self.output, w, h, w * h * 8, w * 8, null, 0, null, 0, &settings) != 0) return error.Camera;
+            if (raw.sg_raw_render(source.frame, source.profile, source.profile_len, self.output, w, h, w * h * 8, w * 8, null, 0, null, 0, &settings) != 0) return error.Camera;
         }
     }
 
@@ -532,7 +545,7 @@ pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*cons
         allocator.destroy(p);
         return null;
     };
-    tables.delivery = raw.delivery_codes;
+    tables.delivery = delivery_codes;
     for (&tables.decode, sdr.tables().decode) |*v, x| v.* = @floatCast(x);
     p.* = .{ .metal = metal, .pixels = input.*, .output = output, .tables = tables, .width = w, .height = h, .edge = edge, .source = if (source) |src| src.* else null };
     return p;
