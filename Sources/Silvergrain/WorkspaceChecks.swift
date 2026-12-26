@@ -244,11 +244,11 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                                    width: 9520, height: 6336)
     guard leica.profileCamera == nil else { throw Failure("Missing Q3 ISO") }
     leica.exif = leica.cameraSettings
-    for iso in [99.0, 501, 3200] {
+    for iso in [99.0, 50001] {
         leica.exif?.iso = iso
         guard leica.profileCamera == nil else { throw Failure("Unsupported Q3 ISO") }
     }
-    leica.exif?.iso = 500
+    leica.exif?.iso = 6400
     var alternate = try workspacePhoto(root.appending(path: "alternate.DNG"), bytes: Data([10]), camera: "LEICA Q3 43",
                                        width: 9520, height: 6336)
     alternate.exif = leica.exif

@@ -239,7 +239,7 @@ fn q3Layout(data: []const u8) !Q3 {
     const main = try Ifd.init(data, order, word(data[4..], order));
     const version = try main.read(50706, 1, 4);
     const orientation = short(try main.read(274, 3, 1), order);
-    if (version[0] != 1 or version[1] < 3 or (orientation != 1 and orientation != 8) or
+    if (version[0] != 1 or version[1] < 3 or (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8) or
         !std.mem.eql(u8, try main.read(272, 2, 9), "LEICA Q3\x00") or
         !std.mem.eql(u8, try main.read(50708, 2, 9), "LEICA Q3\x00") or
         word(try main.read(254, 4, 1), order) != 1) return error.UnsupportedDng;
@@ -289,14 +289,14 @@ pub fn q3ImportIso(data: []const u8) !u16 {
     return importIso((try q3Layout(data)).root);
 }
 
-pub export fn sg_q3_profile_supported(bytes: [*]const u8, len: usize) bool {
+pub export fn sg_q3_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
     const data = bytes[0..len];
     const iso = q3ImportIso(data) catch return false;
     _ = q3Geometry(data) catch return false;
     _ = q3Calibration(data) catch return false;
     // A strip outside the file is damage, not another layout.
     _ = q3Strip(data) catch |err| if (err != error.InvalidOffset) return false;
-    return iso >= 100 and iso <= 500;
+    return iso >= 100 and iso <= @as(u16, if (imported) 500 else 50000);
 }
 
 pub fn importIso(root: Ifd) !u16 {
@@ -377,9 +377,19 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
     };
 }
 
-// WarpRectilinear uses indices inside the larger, unrotated active area.
-// Apple decodes the default crop in upright orientation.
-fn q3Geometry(data: []const u8) ![17]f64 {
+// Keep the existing landscape and portrait sampling grids through Bayer
+// interpolation, warp phase rounding and detail. Tags 3 and 6 need one
+// final half turn relative to tags 1 and 8 respectively.
+pub const Q3Geometry = struct {
+    grid: [17]f64,
+    orientation: u16,
+
+    pub fn reversed(self: *const Q3Geometry) bool {
+        return self.orientation == 3 or self.orientation == 6;
+    }
+};
+
+pub fn q3Geometry(data: []const u8) !Q3Geometry {
     const layout = try q3Layout(data);
     const raw = layout.raw;
     const orientation = layout.orientation;
@@ -406,13 +416,19 @@ fn q3Geometry(data: []const u8) ![17]f64 {
     }
     const cx = 9536 / 2 - 4;
     const cy = 6344 / 2 - 4;
-    result[0..4].* = if (orientation == 1) .{ 9520, 6336, cx, cy } else .{ 6336, 9520, cy, 9520 - 1 - cx };
+    result[0..4].* = if (orientation == 1 or orientation == 3) .{ 9520, 6336, cx, cy } else .{ 6336, 9520, cy, 9520 - 1 - cx };
     result[4] = std.math.hypot(@as(f64, 9536 / 2), @as(f64, 6344 / 2));
-    return result;
+    return .{ .grid = result, .orientation = orientation };
 }
 
+// The external geometry describes the upright crop in pixel indices.
 pub export fn sg_q3_geometry(bytes: [*]const u8, len: usize, values: *[17]f64) bool {
-    values.* = q3Geometry(bytes[0..len]) catch return false;
+    const geometry = q3Geometry(bytes[0..len]) catch return false;
+    values.* = geometry.grid;
+    if (geometry.reversed()) {
+        values[2] = values[0] - 1 - values[2];
+        values[3] = values[1] - 1 - values[3];
+    }
     return true;
 }
 
@@ -838,7 +854,17 @@ test "Q3 upright optical centre and per-channel radial mapping" {
     try std.testing.expect(sg_q3_geometry(&b, b.len, &geometry));
     try std.testing.expectEqualSlices(f64, &.{ 9520, 6336, 4764, 3168 }, geometry[0..4]);
     try std.testing.expectApproxEqAbs(5726.72751229, geometry[4], 1e-7);
+    const landscape = try q3Geometry(&b);
+    b[42] = 3;
+    try std.testing.expectEqual(landscape.grid, (try q3Geometry(&b)).grid);
+    try std.testing.expect(sg_q3_geometry(&b, b.len, &geometry));
+    try std.testing.expectEqualSlices(f64, &.{ 9520, 6336, 4755, 3167 }, geometry[0..4]);
+    b[42] = 6;
+    const portrait = try q3Geometry(&b);
+    try std.testing.expect(sg_q3_geometry(&b, b.len, &geometry));
+    try std.testing.expectEqualSlices(f64, &.{ 6336, 9520, 3167, 4764 }, geometry[0..4]);
     b[42] = 8;
+    try std.testing.expectEqual(portrait.grid, (try q3Geometry(&b)).grid);
     try std.testing.expect(sg_q3_geometry(&b, b.len, &geometry));
     try std.testing.expectEqualSlices(f64, &.{ 6336, 9520, 3168, 4755 }, geometry[0..4]);
     try std.testing.expectEqualSlices(f64, &.{ 1, -0.04, 0, 0, 1, -0.05, 0, 0, 1, -0.06, 0, 0 }, geometry[5..]);
@@ -849,7 +875,12 @@ test "Q3 declines unsupported crops, orientations, opcodes and unbounded maps wi
     var out: [17]f64 = @splat(42);
     const before = out;
     for (0..original.len) |n| try std.testing.expect(!sg_q3_geometry(&original, n, &out));
-    for ([_]usize{ 22, 30, 42, 50, 298, 92, 166, 190, 226, 238, 250, 288, 270, 339, 343, 351, 359, 392, 504 }) |offset| {
+    for ([_]u8{ 0, 2, 4, 5, 7, 9 }) |tag| {
+        var b = original;
+        b[42] = tag;
+        try std.testing.expect(!sg_q3_geometry(&b, b.len, &out));
+    }
+    for ([_]usize{ 22, 30, 50, 298, 92, 166, 190, 226, 238, 250, 288, 270, 339, 343, 351, 359, 392, 504 }) |offset| {
         var b = original;
         b[offset] ^= 2;
         try std.testing.expect(!sg_q3_geometry(&b, b.len, &out));
@@ -946,11 +977,11 @@ pub fn q3CalibrationFixture() [1092]u8 {
     return b;
 }
 
-test "Q3 desktop profiles require ISO 100 to 500 without restricting calibration" {
+test "Q3 desktop profiles cover continuous ISO ranges without extending import detail" {
     var data: [1110]u8 = @splat(0);
     data[0..1092].* = q3CalibrationFixture();
     try std.testing.expectError(error.MissingTag, q3ImportIso(&data));
-    try std.testing.expect(!sg_q3_profile_supported(&data, data.len));
+    try std.testing.expect(!sg_q3_profile_supported(&data, data.len, false));
     // Move the raw directory two bytes to leave room for IFD0's next pointer.
     @memmove(data[682..880], data[680..878]);
     put(&data, 298, 682, .little);
@@ -973,10 +1004,11 @@ test "Q3 desktop profiles require ISO 100 to 500 without restricting calibration
             return short(&x, .little) < short(&y, .little);
         }
     }.before);
-    for ([_]u16{ 99, 100, 250, 500, 501 }, [_]bool{ false, true, true, true, false }) |iso, supported| {
+    for ([_]u16{ 99, 100, 250, 500, 501, 8000, 12500, 50000, 50001 }) |iso| {
         field(&file, 1094, .little, 34855, 3, 1, iso);
         try std.testing.expectEqual(iso, try q3ImportIso(&file));
-        try std.testing.expectEqual(supported, sg_q3_profile_supported(&file, file.len));
+        try std.testing.expectEqual(iso >= 100 and iso <= 50000, sg_q3_profile_supported(&file, file.len, false));
+        try std.testing.expectEqual(iso >= 100 and iso <= 500, sg_q3_profile_supported(&file, file.len, true));
     }
     for ([_]u16{ 0, 65535 }) |bad| {
         field(&file, 1094, .little, 34855, 3, 1, bad);
@@ -984,13 +1016,13 @@ test "Q3 desktop profiles require ISO 100 to 500 without restricting calibration
         _ = try q3Calibration(&file);
     }
     field(&file, 1094, .little, 34855, 3, 1, 100);
-    try std.testing.expect(sg_q3_profile_supported(&file, 1373)); // Truncated strip.
+    try std.testing.expect(sg_q3_profile_supported(&file, 1373, false)); // Truncated strip.
     for (rows) |*row| switch (short(row, .little)) {
         // Another bit depth, compression, strip layout or white level.
         258, 259, 278, 50717 => {
             row[8] ^= 1;
             defer row[8] ^= 1;
-            try std.testing.expect(!sg_q3_profile_supported(&file, file.len));
+            try std.testing.expect(!sg_q3_profile_supported(&file, file.len, false));
         },
         else => {},
     };
@@ -998,7 +1030,7 @@ test "Q3 desktop profiles require ISO 100 to 500 without restricting calibration
     try std.testing.expectError(error.InvalidDirectory, q3ImportIso(&file));
     field(&file, 1094, .little, 34855, 3, 1, 100);
     file[99] = '2'; // Wrong camera despite a supported ISO.
-    try std.testing.expect(!sg_q3_profile_supported(&file, file.len));
+    try std.testing.expect(!sg_q3_profile_supported(&file, file.len, false));
 }
 
 test "Q3 calibration reads signed matrices and unsigned as-shot neutral" {

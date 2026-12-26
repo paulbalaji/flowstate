@@ -62,9 +62,15 @@ subtraction and demosaicing, average the original unmarked samples of
 the same colour. For green use the four diagonals one pixel away. For
 red and blue use the four axial neighbours two pixels away. Ignore
 positions outside the mosaic. Round to the nearest integer, with ties
-up. If none are usable, reject the site unless it is in the final eight
-columns of the 9,536-column mosaic, outside the default crop. There,
-check the original row two, four, six and eight columns to the left,
+up. If all four neighbours are missing, try the square ring two pixels
+away, then four pixels away. Average the unmarked sites on the same
+Bayer phase in the first usable ring. Require the whole ring to fit
+inside the mosaic. Reject the site if neither ring supplies a sample.
+One ISO 50000 original had 16 such clusters among 777,622 zero samples.
+
+In the final eight columns of the 9,536-column mosaic, outside the
+default crop, use the existing margin rule instead of those rings.
+Check the original row two, four, six and eight columns to the left,
 in that order. Copy the first unmarked sample. These offsets preserve
 the Bayer phase. Reject the site if all four are marked.
 
@@ -166,7 +172,7 @@ The [File menu option](../README.md#export-an-unedited-tiff) uses Lightroom Clas
 
 | Original | Import comparison | Desktop test input |
 | --- | --- | --- |
-| Leica Q3, 60 MP DNG, ISO 100–500, orientation 1 or 8 | `--q3-import` with Adobe Standard v2 | `Q3_DNG` |
+| Leica Q3, 60 MP DNG, ISO 100–500, orientation 1, 3, 6 or 8 | `--q3-import` with Adobe Standard v2 | `Q3_DNG` |
 | Ricoh GR III DNG with valid EXIF ISO | `--gr3-import` | `GR3_DNG` |
 | Canon EOS 5D Mark IV, upright full-size CR2, ISO 100, including Dual Pixel | `--5d4-import` | `CANON_CR2` |
 | Nikon ZR, upright lossless NEF, ISO 100 | `--zr-import` | `ZR_NEF` |
@@ -191,9 +197,9 @@ The mean fell on all three. The largest single difference rose on two.
 
 ### Export a controlled Q3 TIFF
 
-The [Leica Q3 profile export](../README.md#export-an-unedited-tiff) uses the same 0 EV renderer as `--q3-sdr` below. It requires the full-size 60 MP DNG layout, EXIF orientation 1 or 8, ISO 100–500 and the local **LEICA Q3 Adobe Standard v2** DCP. Silvergrain checks the camera and ISO again in the original and verifies the profile name inside the DCP. A renamed first-generation profile is rejected. The command skips Develop adjustments and crops.
+The [Leica Q3 profile export](../README.md#export-an-unedited-tiff) uses the same 0 EV renderer as `--q3-sdr` below. It requires the full-size 60 MP DNG layout, EXIF orientation 1, 3, 6 or 8, ISO 100–50000 and the local **LEICA Q3 Adobe Standard v2** DCP. Silvergrain checks the camera and ISO again in the original and verifies the profile name inside the DCP. A renamed first-generation profile is rejected. The command skips Develop adjustments and crops.
 
-The supported ISO range covers the low-ISO controls. The [high-ISO comparisons](reference-rendering.md#reconstruct-high-iso-q3-adobe-color) missed the Adobe Color targets. Keep these controlled exports separate from untouched imports and from the optional Monochrome replay. For a real desktop test, set `Q3_DNG` and point `Q3_PROFILE_RESOURCES` at Lightroom Classic’s Resources folder before running `Scripts/zig.sh test`.
+Import Detail and Monochrome’s local contrast approximation stay at ISO 100–500. Above that range the two profile exports use the original’s ISO for the existing sensor noise response. Orientations 3 and 6 use the sampling grids for 1 and 8 respectively, followed by a half turn after detail processing. We tested these two orientations on copies of public Q3 originals with only the EXIF orientation changed. The [high-ISO comparisons](reference-rendering.md#reconstruct-high-iso-q3-adobe-color) missed the Adobe Color targets. Keep these controlled exports separate from untouched imports and from the optional Monochrome replay. For a real desktop test, set `Q3_DNG` and point `Q3_PROFILE_RESOURCES` at Lightroom Classic’s Resources folder before running `Scripts/zig.sh test`.
 
 ### Render a Q3 SDR comparison
 

@@ -41,8 +41,9 @@ package enum ProfileCamera: String, Sendable {
             }
             return "RICOH GR III Adobe Standard"
         case .q3:
-            guard check({ sg_q3_profile_supported($0, $1) }) else {
-                throw UnsupportedOriginal("Expected a supported 60 MP Leica Q3 DNG at ISO 100–500.")
+            guard check({ sg_q3_profile_supported($0, $1, imported) }) else {
+                let maximum = imported ? 500 : 50000
+                throw UnsupportedOriginal("Expected a supported 60 MP Leica Q3 DNG at ISO 100–\(maximum).")
             }
             return "LEICA Q3 Adobe Standard v2"
         case .a7iv:
@@ -121,6 +122,7 @@ extension Photo {
     package var exportProfiles: [ExportProfile] {
         guard let camera = profileCamera else { return [] }
         let offerImport = switch camera {
+        case .q3: (100...500).contains(cameraSettings.iso ?? 0)
         case .gr3: (1...65534).contains(cameraSettings.iso ?? 0)
         case .a7iv: SonyShading.supports(self)
         case .zr: cameraSettings.iso == 100
@@ -154,7 +156,7 @@ extension Photo {
         case ("CR2", "Canon EOS 5D Mark IV") where (100...6400).contains(cameraSettings.iso ?? 0): .canon5d4
         case (let type, "Canon EOS R6 Mark III") where (type == "CR3" || type == "DNG") && (100...6400).contains(cameraSettings.iso ?? 0): .r6
         case ("DNG", "RICOH GR III"): .gr3
-        case ("DNG", "LEICA Q3") where (100...500).contains(cameraSettings.iso ?? 0): .q3
+        case ("DNG", "LEICA Q3") where (100...50000).contains(cameraSettings.iso ?? 0): .q3
         case _ where proRAWCandidate: .iphone
         case ("ARW", "ILCE-7M4") where (100...6400).contains(cameraSettings.iso ?? 0): .a7iv
         case ("NEF", "NIKON ZR") where (100...400).contains(cameraSettings.iso ?? 0): .zr

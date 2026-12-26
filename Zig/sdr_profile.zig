@@ -1887,8 +1887,8 @@ fn q3MonoContrast(output: Q3Output, treatment: Treatment, iso: u16) bool {
 }
 
 fn renderProfile(data: []const u8, dcp: []const u8, rgba: [*][4]u16, output: Q3Output, w: usize, h: usize, treatment: Treatment, look: ?enhanced.Look, perturbed: bool) c_int {
-    var geometry: [17]f64 = undefined;
-    if (!dng.sg_q3_geometry(data.ptr, data.len, &geometry)) return 1;
+    const projection = dng.q3Geometry(data) catch return 1;
+    const geometry = projection.grid;
     if (w != @as(usize, @intFromFloat(geometry[0])) or h != @as(usize, @intFromFloat(geometry[1]))) return 2;
     const calibration = dng.q3Calibration(data) catch return 3;
     const iso = if (treatment == .imported) dng.q3ImportIso(data) catch return 9 else 0;
@@ -1937,6 +1937,17 @@ fn renderProfile(data: []const u8, dcp: []const u8, rgba: [*][4]u16, output: Q3O
     if (result != 0) return result;
     if (q3MonoContrast(output, treatment, noise.iso)) {
         @import("mono_contrast.zig").finish(allocator, rgba[0 .. w * h], w, if (perturbed) .q3_plus else .q3) catch return 7;
+    }
+    if (projection.reversed()) {
+        std.mem.reverse([4]u16, rgba[0 .. w * h]);
+        switch (output) {
+            .pair => |pair| {
+                std.mem.reverse([4]u16, pair.plain[0 .. w * h]);
+                if (pair.detail) |dst| std.mem.reverse([4]u16, dst[0 .. w * h]);
+            },
+            .controlled => |plain| std.mem.reverse([4]u16, plain[0 .. w * h]),
+            else => {},
+        }
     }
     return 0;
 }

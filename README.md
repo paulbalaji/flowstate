@@ -31,7 +31,7 @@ These are the limits for **Export Unedited TIFF**. [Match Lightroom](#match-ligh
 
 | Camera | ISO | File | Orientation |
 |---|---|---|---|
-| Leica Q3 | 100 to 500 | Full-size 60 MP DNG. Not the Q3 43 | Landscape, or portrait rotated 90° anticlockwise (EXIF orientation 8) |
+| Leica Q3 | 100 to 50000 | Full-size 60 MP DNG. Not the Q3 43 | Landscape or portrait |
 | Canon EOS R6 Mark III | 100 to 6400 | Full-size RAW CR3, or a lossless DNG made from it in Lightroom Classic. No C-RAW | Landscape or portrait rotated 90° anticlockwise |
 | Canon EOS 5D Mark IV | 100 to 6400 | Full-size CR2, including Dual Pixel. No mRAW, sRAW or multiple exposures | Landscape or portrait rotated 90° anticlockwise |
 | Nikon ZR | 100 to 400 | Lossless 14-bit NEF with Nikon’s lens data. No High Efficiency | Landscape |
@@ -77,7 +77,7 @@ Turn on **Match Lightroom** under **File Settings** in **Export** to render a su
 Use this to start from Lightroom’s colour in another editor. Select one supported original and choose **File → Export Unedited TIFF**:
 
 - **Adobe Color…** or **Adobe Monochrome…** applies the profile without Lightroom’s default sharpening or noise reduction. Monochrome approximates the profile’s Clarity. On the 5D Mark IV this applies only to landscape files at ISO 100, and on the GR III only at ISO 320 to 500. R6 Mark III and α7 IV files get no distortion or shading correction here.
-- **Adobe Color with Sharpening and Noise Reduction…** gets closer to an untouched Lightroom import. Use a Q3, a GR III with a recorded ISO, a landscape 5D Mark IV at ISO 100, a ZR at ISO 100 with lens corrections or one of the two α7 IV lens and ISO combinations above.
+- **Adobe Color with Sharpening and Noise Reduction…** gets closer to an untouched Lightroom import. Use a Q3 at ISO 100 to 500, a GR III with a recorded ISO, a landscape 5D Mark IV at ISO 100, a ZR at ISO 100 with lens corrections or one of the two α7 IV lens and ISO combinations above.
 
 **File → Export Unedited ProRAW TIFF…** uses the profile inside a supported iPhone file and does not need Lightroom.
 

@@ -95,8 +95,7 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
     const camera = if (frame.model == .gr3)
         try ricoh.cameraFrame(allocator, try gr3.parse(data), .edge_green)
     else blk: {
-        var geometry: [17]f64 = undefined;
-        if (!dng.sg_q3_geometry(data.ptr, data.len, &geometry)) return error.InvalidDng;
+        const geometry = (try dng.q3Geometry(data)).grid;
         const noise = sdr.q3Noise(if (mono) .monochrome else .prophoto, mono, frame.iso, true);
         break :blk try sdr.corrected(allocator, data, geometry, frame.neutral, frame.width, frame.height, true, noise);
     };
@@ -194,22 +193,26 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         frame.colour.storage = zr.cameraFrame(allocator, input, directions) catch return 5;
         if (directions == sdr.zrLosslessDirections(iso, false)) return 0;
     } else |_| {
-        var geometry: [17]f64 = undefined;
-        if (!dng.sg_q3_geometry(data.ptr, data.len, &geometry)) return 1;
+        const grid = dng.q3Geometry(data) catch return 1;
+        const geometry = grid.grid;
         const w: usize = @intFromFloat(geometry[0]);
         const h: usize = @intFromFloat(geometry[1]);
         const cal = dng.q3Calibration(data) catch return 3;
         const iso = dng.q3ImportIso(data) catch 0;
+        if (options.imported and iso == 0) return 9;
+        if (options.detail and (!options.imported or (!(iso >= 100 and iso <= 500) and !@import("q3_import_noise.zig").supported(iso)))) return 9;
         frame.* = .{
             .model = .q3,
+            .reverse = grid.reversed(),
             .width = w,
             .height = h,
             .neutral = cal.neutral,
             .baseline = 0,
             .iso = iso,
         };
-        const colour = sdr.q3Noise(.prophoto, true, iso, true);
+        const colour = sdr.q3Noise(if (options.imported) .imported else .prophoto, true, iso, true);
         frame.colour.storage = sdr.corrected(allocator, data, geometry, cal.neutral, w, h, true, colour) catch return 5;
+        if (options.imported) return 0;
         if (!colour.low_iso_colour and bayer.isoStrength(iso) == 0) return 0;
     }
     frame.raw = allocator.dupe(u8, data) catch return 5;
@@ -237,6 +240,12 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     // Lossless ZR uses sensor black. Linear DNG black needs its module profile.
     if (frame.model != .iphone and frame.model != .zr and frame.model != .canon5d4 and frame.model != .r6) {
         frame.colour.floor = sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.width, frame.neutral) catch {
+            sg_raw_release(frame);
+            return 6;
+        };
+    }
+    if (frame.model == .q3 and input.imported and bayer.isoStrength(frame.iso) > 0) {
+        @import("camera_guide.zig").filter(allocator, frame.pixels(frame.colour), frame.width, frame.neutral, bayer.isoStrength(frame.iso)) catch {
             sg_raw_release(frame);
             return 6;
         };
@@ -415,7 +424,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         .a7iv => |layout| return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, false),
         .iphone => @import("mono_projection.zig").finish(allocator, job.rgba, job.width, .iphone) catch return 7,
         .q3 => if (frame.iso >= 100 and frame.iso <= 500) {
-            @import("mono_contrast.zig").finish(allocator, job.rgba, job.width, .q3) catch return 7;
+            @import("mono_contrast.zig").finish(allocator, job.rgba, job.width, if (plus) .q3_plus else .q3) catch return 7;
         },
     }
     return 0;
@@ -527,7 +536,10 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
     const floor = if (phone) sdr.siteBlack(allocator, frame.model.iphone.sites, capture) catch return 6 else plane.floor;
     const guide: []Pixel = if ((edits.monochrome or imported or frame.model == .canon5d4 or (frame.model == .r6 and !frame.input.lens)) and !frame.reduced) allocator.alloc(Pixel, output.len) catch return 5 else &.{};
     defer allocator.free(guide);
+    const q3_import = frame.model == .q3 and imported and frame.iso >= 100 and frame.iso <= 500;
     const job = sdr.Render{
+        .q3_detail_pass = q3_import or (frame.model == .q3 and frame.input.detail),
+        .q3_weights = if (q3_import) @import("q3_detail.zig").sensorWeights(transform.forward, transform.neutral) catch null else null,
         .sensor = switch (frame.model) {
             .r6 => .{ .r6 = patch },
             .canon5d4 => .{ .canon5d4 = if (!imported and selected != null) sdr.canonShoulder(capture, @exp2(base), edits.monochrome) else null },

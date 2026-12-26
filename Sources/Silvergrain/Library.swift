@@ -760,6 +760,7 @@ final class Library {
         let detail = switch (profile, photo.profileCamera) {
         case (.importColor, .a7iv): "Applies lens corrections and approximates Lightroom Classic’s default sharpening and colour noise reduction. "
         case (.importColor, _): "Approximates Lightroom Classic’s default sharpening and colour noise reduction. "
+        case (.monochrome, .q3): "Approximates the profile’s +8 Clarity at ISO 100–500 and omits it otherwise. "
         case (.monochrome, .gr3): "Approximates the profile’s +8 Clarity at ISO 320–500 and omits it otherwise. "
         case (.monochrome, .canon5d4) where !photo.exportProfiles.contains(.importColor): ""
         case (.monochrome, _): "Approximates the profile’s +8 Clarity. "

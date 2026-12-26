@@ -44,9 +44,9 @@ int32_t sg_iphone_import(const uint8_t *raw, size_t len, uint16_t *rgba,
 int32_t sg_q3_profile(const uint8_t *bytes, size_t len, const uint8_t *profile,
                       size_t profile_len, uint16_t *rgba, size_t width, size_t height);
 
-// Desktop Q3 profile TIFFs require the 60 MP layout at ISO 100 to 500
+// Desktop Q3 profile TIFFs require the 60 MP layout at ISO 100 to 50000 (import detail to 500)
 // and a matching Adobe Standard v2 DCP. RenderPairs accepts a wider range.
-bool sg_q3_profile_supported(const uint8_t *bytes, size_t len);
+bool sg_q3_profile_supported(const uint8_t *bytes, size_t len, bool imported);
 bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 
 // Prepare Q3, GR III, linear iPhone 18 Pro and supported Sony a7 IV or

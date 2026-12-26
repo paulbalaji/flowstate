@@ -84,6 +84,24 @@ fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void 
                 count = 1;
                 break;
             }
+        } else if (count == 0) {
+            // At high ISO a cluster can cover all four neighbours.
+            // Use the first complete ring with original same-phase samples.
+            for ([_]usize{ 2, 4 }) |radius| {
+                if (x < radius or y < radius or x + radius >= stride or y + radius >= rows) break;
+                var row = y - radius;
+                while (row <= y + radius) : (row += 2) {
+                    var col = x - radius;
+                    while (col <= x + radius) : (col += 2) {
+                        if (row != y - radius and row != y + radius and col != x - radius and col != x + radius) continue;
+                        const value = raw[row * stride + col];
+                        if (value == 0) continue;
+                        sum += value;
+                        count += 1;
+                    }
+                }
+                if (count != 0) break;
+            }
         }
         if (count == 0) return error.InvalidSample;
         try patches.append(allocator, .{ .index = i, .value = @intCast((sum + count / 2) / count) });
@@ -129,8 +147,8 @@ pub fn warpRows(frame: []const Camera, output: [*]RGB, w: usize, h: usize, geome
 // The caller supplies a disjoint, tightly packed RGB float output. Width
 // and height must match the upright crop. Discard output on failure.
 pub export fn sg_q3_render(bytes: [*]const u8, len: usize, output: [*]RGB, w: usize, h: usize) c_int {
-    var geometry: [17]f64 = undefined;
-    if (!dng.sg_q3_geometry(bytes, len, &geometry)) return 1;
+    const projection = dng.q3Geometry(bytes[0..len]) catch return 1;
+    const geometry = projection.grid;
     if (w != @as(usize, @intFromFloat(geometry[0])) or h != @as(usize, @intFromFloat(geometry[1]))) return 2;
     const data = bytes[0..len];
     const calibration = dng.q3Calibration(data) catch return 3;
@@ -142,6 +160,7 @@ pub export fn sg_q3_render(bytes: [*]const u8, len: usize, output: [*]RGB, w: us
 
     warpRows(frame, output, w, h, geometry, 0, h, false) catch return 6;
     for (output[0 .. w * h]) |*pixel| pixel.* = develop(pixel.*, &matrix);
+    if (projection.reversed()) std.mem.reverse(RGB, output[0 .. w * h]);
     return 0;
 }
 
@@ -169,8 +188,7 @@ pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const dir = std.Io.Dir.cwd();
     const data = try dir.readFileAlloc(io, args[1], arena, .limited(256 << 20));
-    var geometry: [17]f64 = undefined;
-    if (!dng.sg_q3_geometry(data.ptr, data.len, &geometry)) return error.UnsupportedDng;
+    const geometry = try dng.q3Geometry(data);
     const calibration = try dng.q3Calibration(data);
     const pixels = if (relative)
         try relativeFrame(std.heap.page_allocator, data, false, calibration.neutral, .{})
@@ -179,7 +197,7 @@ pub fn main(init: std.process.Init) !void {
     defer std.heap.page_allocator.free(pixels);
     const meta = try std.json.Stringify.valueAlloc(arena, .{
         .model = "LEICA Q3",
-        .orientation = @as(u8, if (geometry[1] > geometry[0]) 8 else 1),
+        .orientation = geometry.orientation,
         .width = width,
         .height = height,
         .rawWidth = width,
@@ -214,6 +232,21 @@ test "Q3 zero markers use original same-colour sites before demosaic" {
 test "Q3 refuses a zero marker with no usable same-colour neighbour" {
     var raw = [_]u16{ 0, 1, 2, 3 };
     try std.testing.expectError(error.InvalidSample, repairDefects(std.testing.allocator, &raw, 2));
+}
+
+test "Q3 repairs clustered markers from the nearest usable original Bayer ring" {
+    var raw: [9 * 9]u16 = @splat(900);
+    for (1..4) |row| {
+        for (1..4) |col| raw[row * 18 + col * 2] = 0;
+    }
+    raw[0] = 916;
+    var inner = raw;
+    inner[2 * 9 + 2] = 100;
+    inner[6 * 9 + 6] = 201;
+    try repairDefects(std.testing.allocator, &inner, 9);
+    try std.testing.expectEqual(151, inner[40]);
+    try repairDefects(std.testing.allocator, &raw, 9);
+    try std.testing.expectEqual(901, raw[40]);
 }
 
 test "Q3 right strip prefers neighbours then original same-phase row samples" {

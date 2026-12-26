@@ -85,6 +85,16 @@ extension Checks {
         record["height"] = 6336
         let leica = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         try expect(leica.profileCamera == .q3 && leica.exportProfiles == withDetail, "Leica Q3 menu recognises an ISO 100 DNG")
+        let q3Profiles: [(Int, [ExportProfile])] = [
+            (99, []), (500, withDetail), (501, controlled), (6400, controlled),
+            (12500, controlled), (50000, controlled), (50001, []),
+        ]
+        for (iso, expected) in q3Profiles {
+            var candidate = record
+            candidate["exif"] = ["iso": iso]
+            let photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: candidate))
+            try expect(photo.exportProfiles == expected, "Leica Q3 profile choices at ISO \(iso)")
+        }
         do {
             try await engine.exportProfileTIFF(leica, profile: .color, resources: root, to: output)
             throw Failure("Accepted mislabelled DNG")
