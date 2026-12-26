@@ -755,6 +755,21 @@ and all pixels were retained. No independent validation is claimed.
 | Highlights | 1.780 | 0.783 | 0.640 | 14/16 | 8/16 |
 | Shadows | 2.368 | 0.902 | 0.634 | 16/16 | 9/16 |
 
+#### Visual check with Colour
+
+We also reviewed 1440 px previews of sky, skin, backlight, night,
+foliage and an interior. Each had Highlights, Shadows, Whites and
+Blacks applied separately at ±50 and ±100. These 96 edits used
+Silvergrain Colour. They are separate from the Adobe Color scores.
+
+Shadows +100 washed out the roof in the backlit scene and flattened
+faces and foliage. Above +50 the lift now increases more slowly,
+reaching three quarters of the former maximum at +100. On the
+backlit frame the first percentile fell from 15.44 to 7.38 L*.
+The six reset and six +50 Shadows previews were unchanged. We kept
+the full range of Whites and Blacks, including the raised black
+point at Blacks +100.
+
 ### Contrast in Develop
 
 We predicted how Adobe Monochrome responded to Contrast on two EOS R6 Mark III frames held out for this test, Photography Blog ISO 100 CR3s 04 and 16. The test needed three Adobe Color exports of **each frame** and its Monochrome reset. The app still lacks an independent pivot estimate.
