@@ -68,6 +68,7 @@ package final class EngineFrame: @unchecked Sendable {
         }
         // The header looked right but the layout inside is not one the engine reads.
         if status == 1 { throw UnsupportedByEngine() }
+        if status == 5 { throw Failure("Could not develop this RAW. The file may be damaged.") }
         if status == 9 { throw Failure("This photo needs a valid ISO in its EXIF data.") }
         guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
         var settings = sg_raw_settings()

@@ -120,7 +120,7 @@ pub fn parse(data: []const u8) !Input {
         const start: usize = dng.word(offsets[4 * i ..], .big);
         const count = dng.word(counts[4 * i ..], .big);
         if (start < end or count == 0) return error.InvalidOffset;
-        tile.* = try dng.region(data, start, count);
+        tile.* = dng.region(data, start, count) catch return error.DamagedFile;
         end = start + count;
     }
     return input;
@@ -231,7 +231,7 @@ test "iPhone rejects other modules, transforms, invalid calibration and non-incr
 
 test "iPhone rejects truncated, overlapping or empty final tile" {
     var data = fixture(models[0]);
-    try std.testing.expectError(error.InvalidOffset, parse(data[0 .. data.len - 1]));
+    try std.testing.expectError(error.DamagedFile, parse(data[0 .. data.len - 1]));
     data[2971] -= 1;
     try std.testing.expectError(error.InvalidOffset, parse(&data));
     data[2971] += 1;

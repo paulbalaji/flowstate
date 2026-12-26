@@ -350,7 +350,8 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         allocator.destroy(Handle.of(frame));
         return 10;
     }
-    const status = decode(bytes.?[0..len], frame, input);
+    var status = decode(bytes.?[0..len], frame, input);
+    if (status == 1 and @import("raw_support.zig").sg_raw_damaged(bytes, len)) status = 5;
     frame.input = input;
     frame.input.shading_rows = null;
     if (status == 0 and (input.signed_noise or input.row_count != 0 or input.shading_rows != null or input.zoom) and frame.model != .a7iv) {
@@ -1531,6 +1532,32 @@ test "R6 Mark III Monochrome keeps its hue and highlight steps in the preview" {
         };
     }
     try std.testing.expectEqual(0, worst);
+}
+
+test "a damaged original from any camera is not mistaken for another layout" {
+    const fixtures = @import("raw_fixtures.zig");
+    const allocated = [_][]u8{ try fixtures.mosaicDng(false), try fixtures.mosaicDng(true), try fixtures.arw(), try fixtures.nef(), try fixtures.linearDng() };
+    defer for (allocated) |data| std.testing.allocator.free(data);
+    const cr2_file = cr2.fixture();
+    // The movie box of this CR3 claims 64 KB.
+    const cr3_file = "\x00\x00\x00\x18ftypcrx \x00\x00\x00\x01crx isom" ++ "\x00\x01\x00\x00moov" ++ "\x00\x00\x00\x08free..";
+    for ([_][]const u8{ allocated[0], allocated[1], allocated[2], allocated[3], allocated[4], &cr2_file, cr3_file }) |data| {
+        var slot: ?*Prepared = null;
+        var w: usize = 0;
+        var h: usize = 0;
+        const cut = data[0 .. data.len - 2];
+        try std.testing.expectEqual(5, sg_raw_prepare(cut.ptr, cut.len, null, &slot, &w, &h));
+    }
+    // All bytes are there, but the picture has no end.
+    for ([_][]const u8{ allocated[0], &cr2_file }) |data| {
+        const copy = try std.testing.allocator.dupe(u8, data);
+        defer std.testing.allocator.free(copy);
+        copy[copy.len - 1] = 0;
+        var slot: ?*Prepared = null;
+        var w: usize = 0;
+        var h: usize = 0;
+        try std.testing.expectEqual(5, sg_raw_prepare(copy.ptr, copy.len, null, &slot, &w, &h));
+    }
 }
 
 test "GR III and Q3 originals without a valid ISO are refused, not developed without noise handling" {
