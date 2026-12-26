@@ -105,7 +105,10 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
         // Contrast, whites, blacks, highlights, shadows.
         // Curves, mixer, B&W mix, vibrance, saturation, colour grading.
         // Texture, clarity, dehaze, noise reduction, sharpening.
+        @import("vignette.zig").Lens,
         @import("geometry.zig"),
+        @import("vignette.zig"),
+        @import("grain.zig"),
     }) |stage| try stage.apply(picture, settings, scratch);
 }
 
