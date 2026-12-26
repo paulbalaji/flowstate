@@ -124,21 +124,21 @@ struct DevelopSlider: View {
                 // Long names use the panel margin, so the rail keeps its length and the text its size.
                 ViewThatFits(in: .horizontal) {
                     Text(title)
-                    Text(title).tracking(-0.4)
+                    Text(title).tracking(-0.5)
                 }
-                    .fontWeight(active ? .medium : .regular)
-                    .foregroundStyle(!enabled ? Color.disabledInk : active ? .signal : edited ? .ink : .labelInk)
-                    .lineLimit(1)
-                    .frame(width: row.label_width + 6, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
-                    .padding(.leading, -6)
-                    .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-                        focused = true
-                        switch gesture {
-                        case .first: reset()
-                        case .second: targetAdjustment(title, $value, scale.range, scale.digits)
-                        }
-                    })
-                    .help("Click to target \(title) for + and −. Double-click to reset.")
+                .fontWeight(active ? .medium : .regular)
+                .foregroundStyle(!enabled ? Color.disabledInk : active ? .signal : edited ? .ink : .labelInk)
+                .lineLimit(1)
+                .frame(width: row.label_width + 8, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
+                .padding(.leading, -8)
+                .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
+                    focused = true
+                    switch gesture {
+                    case .first: reset()
+                    case .second: targetAdjustment(title, $value, scale.range, scale.digits)
+                    }
+                })
+                .help("Click to target \(title) for + and −. Double-click to reset.")
             }
             GeometryReader { geo in
                 ZStack {

@@ -92,10 +92,14 @@ struct FilmstripCell: View {
         .frame(width: side, height: side)
         .overlay(alignment: .top) {
             HStack(alignment: .top, spacing: 0) {
-                Text(verbatim: String(number)).font(.system(size: (0.7 * badge).rounded(), weight: .semibold))
-                    .monospacedDigit().foregroundStyle(text)
-                    .lineLimit(1).padding(.horizontal, 2)
-                    .background(tile).padding(1)
+                // Badges matter more than the number when a tiny frame can't hold both.
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: String(number)).font(.system(size: (0.7 * badge).rounded(), weight: .semibold))
+                        .monospacedDigit().foregroundStyle(text)
+                        .lineLimit(1).padding(.horizontal, 2)
+                        .background(tile).padding(1)
+                    Color.clear.frame(width: 0, height: 0)
+                }.layoutPriority(1)
                 Spacer(minLength: 0)
                 if let issue {
                     Image(systemName: issue.badgeSymbol).font(.system(size: (0.8 * badge).rounded()))
@@ -113,9 +117,13 @@ struct FilmstripCell: View {
         .overlay(alignment: .bottom) {
             HStack(spacing: 1) {
                 if rating > 0 {
-                    Text(side < 65 ? "\(rating)★" : String(repeating: "★", count: rating))
-                        .font(.system(size: (0.56 * badge).rounded(), weight: .medium)).foregroundStyle(mount && current ? Color(white: 0.08) : current || selected ? Color.ink : .quietInk)
-                        .lineLimit(1).padding(.horizontal, 2).background(tile)
+                    ViewThatFits(in: .horizontal) {
+                        Text(String(repeating: "★", count: rating)).padding(.horizontal, 2).background(tile)
+                        Text("\(rating)★").padding(.horizontal, 2).background(tile)
+                    }
+                    .font(.system(size: (0.56 * badge).rounded(), weight: .medium))
+                    .foregroundStyle(mount && current ? Color(white: 0.08) : current || selected ? Color.ink : .quietInk)
+                    .lineLimit(1).layoutPriority(1)
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 0) {
