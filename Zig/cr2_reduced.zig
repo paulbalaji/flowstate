@@ -47,13 +47,19 @@ pub const Reduced = struct {
         return .{ .size = size, .gains = gains };
     }
 
-    pub fn cameraFrame(self: Reduced, allocator: std.mem.Allocator, payload: []const u8) ![]Pixel {
+    // Preserve the native codes above nominal white for sample comparisons.
+    pub fn decode(self: Reduced, allocator: std.mem.Allocator, payload: []const u8) ![]Pixel {
         const pixels = try allocator.alloc(Pixel, @as(usize, self.size.width()) * self.size.height());
         errdefer allocator.free(pixels);
         switch (self.size) {
             inline else => |size| try unpack(if (size == .medium) 2 else 1, size.width(), size.height(), size.slices(), payload, pixels),
         }
         convert(pixels, self.size.width(), self.size == .medium, self.gains);
+        return pixels;
+    }
+
+    pub fn cameraFrame(self: Reduced, allocator: std.mem.Allocator, payload: []const u8) ![]Pixel {
+        const pixels = try self.decode(allocator, payload);
         for (pixels) |*pixel| {
             for (pixel) |*v| v.* = @intCast(@min(65535, @as(u32, v.*) * 65535 / 16383));
         }
