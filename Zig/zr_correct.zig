@@ -148,19 +148,20 @@ fn corrected(allocator: std.mem.Allocator, camera: []const Camera, lens: Lens, v
     const left, const top, const width, const height = frame.crop;
     const crop = try allocator.alloc(Camera, width * height);
     errdefer allocator.free(crop);
-    const rows = 128;
-    const temp = try allocator.alloc([3]f32, rows * width);
-    defer allocator.free(temp);
-    const shading = if (compression == .lossless and vignette[4] == 0) null else &vignette;
-    var y: usize = 0;
-    while (y < height) : (y += rows) {
-        const n = @min(rows, height - y);
-        if (warp.warpRows(camera.ptr, frame.width, frame.height, left, top, temp.ptr, y, n, &lens, shading, compression) != 0)
-            return error.InvalidLensCorrection;
-        for (crop[y * width ..][0 .. n * width], temp[0 .. n * width]) |*pixel, value| {
-            inline for (0..3) |c| pixel[c] = scaleWhite(value[c]);
+    const Projection = struct {
+        source: [*]const Camera,
+        optics: Lens,
+        shading: ?*const [5]f64,
+        mode: warp.Compression,
+
+        fn rows(self: *const @This(), dst: [*][3]f32, y: usize, n: usize) !void {
+            if (warp.warpRows(self.source, frame.width, frame.height, left, top, dst, y, n, &self.optics, self.shading, self.mode) != 0)
+                return error.InvalidLensCorrection;
         }
-    }
+    };
+    const shading = if (compression == .lossless and vignette[4] == 0) null else &vignette;
+    const projection = Projection{ .source = camera.ptr, .optics = lens, .shading = shading, .mode = compression };
+    try @import("warp_probe.zig").correct(allocator, crop, width, &projection, Projection.rows, scaleWhite);
     return crop;
 }
 

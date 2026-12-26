@@ -32,14 +32,7 @@ fn reconstruct(raw: []u16, pitch: usize, w: usize, pixels: []Camera, neutral: [3
         try bayer.q3(active, w, h, pixels, neutral)
     else
         try bayer.demosaic(active, w, h, pixels, neutral);
-    // Restore the RGGB samples in their own channels, with the same
-    // single-precision truncation as the independent directional probe.
-    const scale: f32 = 65535.0 / @as(f32, @floatFromInt(arw.white - arw.black[0]));
-    for (active, pixels, 0..) |sample, *pixel, i| {
-        const channel = (i & 1) + ((i / w) & 1);
-        const value = @as(f32, @floatFromInt(sample -| arw.black[0])) * scale;
-        pixel[channel] = @intFromFloat(@min(65535, value));
-    }
+    bayer.restore(active, pixels, w, arw.black[0], arw.white);
 }
 
 pub const Mode = enum { directional, relative, signed, colour };

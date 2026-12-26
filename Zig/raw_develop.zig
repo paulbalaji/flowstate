@@ -435,12 +435,16 @@ fn Reduction(comptime Sample: type) type {
         src: *const Prepared,
         dst: *const Prepared,
 
-        fn run(self: *const Self, index: usize, ok: *bool) void {
+        fn run(self: *const Self) void {
+            const height = self.dst.height;
+            stages.strips(self, height, @min(64, height), Self.rows);
+        }
+
+        fn rows(self: *const Self, first: usize, end: usize) void {
             const src = self.src;
             const dst = self.dst;
             const area = src.width * src.height;
-            var y = index;
-            while (y < dst.height) : (y += sdr.workers) {
+            for (first..end) |y| {
                 const top = y * src.height;
                 const bottom = top + src.height;
                 for (0..dst.width) |x| {
@@ -464,7 +468,6 @@ fn Reduction(comptime Sample: type) type {
                         @floatCast(sum[c] / @as(f64, @floatFromInt(area)));
                 }
             }
-            ok.* = true;
         }
     };
 }
@@ -508,10 +511,7 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
         if (dst.cache) |cache| cache.* = .{};
     }
     const reduction = Reduction(Camera){ .src = src, .dst = dst, .input = src.pixels(src.colour), .output = dst.colour.storage };
-    sdr.parallel(&reduction, Reduction(Camera).run) catch {
-        sg_raw_release(dst);
-        return 5;
-    };
+    reduction.run();
     if (src.nativeColour()) {
         const native = src.native orelse src;
         _ = Handle.of(native).users.fetchAdd(1, .monotonic);
@@ -868,7 +868,7 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
             const status = profilePixels(native, full, p, selected, edits);
             if (status != 0) return status;
             const reduction = Reduction(Linear){ .src = native, .dst = frame, .input = full, .output = output };
-            sdr.parallel(&reduction, Reduction(Linear).run) catch return 7;
+            reduction.run();
             return 0;
         }
     }
@@ -1160,7 +1160,7 @@ test "high ISO preview keeps native samples after release and integrates signed 
     for (&input, 0..) |*sample, i| sample.* = .{ @floatFromInt(i % 3), @floatFromInt(i / 3), -0.5 };
     var output: [6]Linear = undefined;
     const pass = Reduction(Linear){ .src = full, .dst = small.?, .input = &input, .output = &output };
-    try sdr.parallel(&pass, Reduction(Linear).run);
+    pass.run();
     try std.testing.expectEqual(Linear{ 1.0 / 3.0, 0.4, -0.5 }, output[0]);
     try std.testing.expectEqual(Linear{ 5.0 / 3.0, 3.6, -0.5 }, output[5]);
 }

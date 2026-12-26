@@ -109,14 +109,32 @@ pub fn canon5d4(comptime black: comptime_int, comptime relative: bool, raw: []co
 pub fn r6(comptime black: u16, comptime white: u16, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
     const levels = Levels{ .black = black, .white = white, .relative = true, .allow_zero = true };
     try interpolate(levels, raw, width, height, output, neutral, .{});
-    // Match the independent probe's single-precision truncation at each
-    // measured site. Only the two missing colours come from interpolation.
-    const multiplier: f32 = 65535.0 / @as(f32, levels.white - levels.black);
-    for (raw, output, 0..) |sample, *pixel, i| {
-        const c = ((i % width) & 1) + ((i / width) & 1);
-        const value = @as(f32, @floatFromInt(sample -| levels.black)) * multiplier;
-        pixel[c] = @intFromFloat(@min(value, 65535));
-    }
+    restore(raw, output, width, black, white);
+}
+
+// The measured RGGB sites use the probe's single-precision scale and
+// truncation. Only missing colours keep their interpolated values.
+pub fn restore(raw: []const u16, output: [][3]u16, width: usize, black: u16, white: u16) void {
+    const Sites = struct {
+        samples: []const u16,
+        pixels: [][3]u16,
+        pitch: usize,
+        pedestal: u16,
+        scale: f32,
+
+        fn rows(self: *const @This(), first: usize, end: usize) void {
+            for (first..end) |y| {
+                const i = y * self.pitch;
+                for (self.samples[i..][0..self.pitch], self.pixels[i..][0..self.pitch], 0..) |sample, *pixel, x| {
+                    const value = @as(f32, @floatFromInt(sample -| self.pedestal)) * self.scale;
+                    pixel[(x & 1) + (y & 1)] = @intFromFloat(@min(value, 65535));
+                }
+            }
+        }
+    };
+    const sites = Sites{ .samples = raw, .pixels = output, .pitch = width, .pedestal = black, .scale = 65535.0 / @as(f32, @floatFromInt(white - black)) };
+    const height = raw.len / width;
+    @import("develop.zig").strips(&sites, height, 1 + (height - 1) / 64, Sites.rows);
 }
 
 test "R6 relative preserves measured codes with the Canon level span and truncation" {

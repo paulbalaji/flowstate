@@ -24,13 +24,7 @@ fn reconstruct(active: []u16, width: usize, height: usize, out: []Camera, neutra
         }
         return error.UnsupportedDng;
     }
-    // The directional probe fills only missing channels. Match LibRaw's
-    // single-precision scale and truncation for the original RGGB sites.
-    const scale: f32 = 65535.0 / @as(f32, @floatFromInt(white - black));
-    for (active, out, 0..) |code, *pixel, i| {
-        const channel = (i & 1) + ((i / width) & 1);
-        pixel[channel] = @intFromFloat(@as(f32, @floatFromInt(code -| black)) * scale);
-    }
+    bayer.restore(active, out, width, black, white);
 }
 
 fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation) ![]Camera {

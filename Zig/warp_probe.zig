@@ -106,6 +106,33 @@ pub export fn sg_warp_camera(
     return warp(Camera, camera, width, height, width, rgb_out, left, top, columns, rows, cx, cy, radius, k, bicubic, rotated);
 }
 
+// A camera correction reads the full source, including its bicubic
+// margins. Split only the destination. Keep eight float rows per worker.
+pub fn correct(allocator: std.mem.Allocator, pixels: []Camera, width: usize, context: anytype, comptime project: anytype, comptime code: anytype) !void {
+    const Crop = struct {
+        ctx: @TypeOf(context),
+        dst: []Camera,
+        pitch: usize,
+
+        fn rows(self: *const @This(), scratch: []RGB, first: usize, end: usize) !void {
+            var y = first;
+            while (y < end) : (y += 8) {
+                const n = @min(8, end - y);
+                try project(self.ctx, scratch.ptr, y, n);
+                for (self.dst[y * self.pitch ..][0 .. n * self.pitch], scratch[0 .. n * self.pitch]) |*pixel, v| {
+                    inline for (0..3) |c| pixel[c] = code(v[c]);
+                }
+            }
+        }
+    };
+    const crop = Crop{ .ctx = context, .dst = pixels, .pitch = width };
+    try @import("raw_blocks.zig").run(RGB, allocator, width * 8, pixels.len / width, &crop, Crop.rows);
+}
+
+pub fn clipped(value: f64) u16 {
+    return quantize(std.math.clamp(value, 0, 65535));
+}
+
 /// Upright bicubic camera warp. The source starts at the active origin.
 /// Stride counts camera pixels, including columns outside the active area.
 pub fn warpCameraStrided(
