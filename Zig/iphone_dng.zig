@@ -143,7 +143,7 @@ pub fn parse(data: []const u8) !Input {
     return input;
 }
 
-fn fixture(name: []const u8) [3548]u8 {
+pub fn fixture(name: []const u8) [3548]u8 {
     var data: [3548]u8 = @splat(0);
     @memcpy(data[0..8], "MM\x00*\x00\x00\x00\x08");
     data[9] = 15;
@@ -212,7 +212,7 @@ test "iPhone modules preserve signed calibration and all 48 sensor-order tile sp
         const data = fixture(name);
         const input = try parse(&data);
         // A valid linear image alone lacks the embedded gain map and tone curve.
-        try std.testing.expectEqual(@as(c_int, 3), @import("iphone_import.zig").sg_iphone_import_check(&data, data.len));
+        try std.testing.expectEqual(@as(c_int, 1), @import("iphone_import.zig").sg_iphone_import_check(&data, data.len));
         try std.testing.expectEqualStrings(name, input.model);
         try std.testing.expectEqualStrings(name, std.mem.span(sg_iphone_profile_model(&data, data.len).?));
         try std.testing.expectEqual(-1, input.first[1]);
@@ -225,7 +225,7 @@ test "iPhone modules preserve signed calibration and all 48 sensor-order tile sp
     }
 }
 
-test "iPhone rejects other modules, transforms, invalid calibration and non-increasing linearization" {
+test "iPhone rejects other modules, transforms, invalid calibration and non-increasing linearisation" {
     const front = fixture("iPhone19,2 front camera");
     try std.testing.expectError(error.UnsupportedDng, parse(&front));
     try std.testing.expect(sg_iphone_profile_model(&front, front.len) == null);

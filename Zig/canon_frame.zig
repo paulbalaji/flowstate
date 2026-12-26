@@ -137,6 +137,6 @@ test "5D Mark IV crop starts at sensor (148, 54) and excludes the active margins
     try checkCrop(1, .{ 204, 205, 206, 220, 221, 222 });
 }
 
-test "5D Mark IV orientation 8 turns the cropped image counterclockwise" {
+test "5D Mark IV orientation 8 turns the cropped image anticlockwise" {
     try checkCrop(8, .{ 206, 222, 205, 221, 204, 220 });
 }
