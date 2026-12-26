@@ -607,16 +607,15 @@ pub const Render = struct {
     }
 
     // Workers never read one another's output.
-    fn run(self: *const Render, index: usize, ok: *bool) void {
-        const strip = self.width * @as(usize, if (self.treatment == .imported) 64 else 32);
+    fn run(self: *const Render, strip: usize, begin: usize, stop: usize, ok: *bool) void {
         const allocator = std.heap.page_allocator;
         const workspace = allocator.alloc(RGB, if (self.treatment == .prophoto and self.decode != null) 2 * strip + 2 * self.width else 0) catch return;
         defer allocator.free(workspace);
         const r6_mono = self.treatment == .monochrome and self.sensor == .r6 and self.sensor.r6.extended;
         var plain = self.*;
         if (r6_mono) plain.sensor.r6.extended = false;
-        var start = index * strip;
-        while (start < self.camera.len) : (start += workers * strip) {
+        for (begin..stop) |index| {
+            const start = index * strip;
             const end = @min(self.camera.len, start + strip);
             if (self.treatment == .imported) {
                 // Preview omits native-scale sharpening, but the colour
@@ -726,7 +725,26 @@ pub const Render = struct {
     }
 
     pub fn render(self: *const Render) !void {
-        try parallel(self, run);
+        if (self.camera.len == 0) return;
+        const Batch = struct {
+            job: *const Render,
+            strip: usize,
+            count: usize,
+            jobs: usize,
+            success: [64]bool = @splat(false),
+
+            fn rows(batch: *@This(), first: usize, end: usize) void {
+                batch.job.run(batch.strip, first * batch.count / batch.jobs, end * batch.count / batch.jobs, &batch.success[first]);
+            }
+        };
+        const strip = self.width * @as(usize, if (self.treatment == .imported) 64 else 32);
+        const count = 1 + (self.camera.len - 1) / strip;
+        // Keep the existing scratch bound for spatial filters. The point
+        // transform can distribute many more independent ranges.
+        const jobs = @min(count, if (self.decode == null) @as(usize, 64) else workers);
+        var batch = Batch{ .job = self, .strip = strip, .count = count, .jobs = jobs };
+        @import("develop.zig").strips(&batch, jobs, jobs, Batch.rows);
+        for (batch.success[0..jobs]) |ok| if (!ok) return error.InvalidSample;
     }
 };
 

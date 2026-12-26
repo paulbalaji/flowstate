@@ -557,11 +557,16 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
-    const output = allocator.alloc(Linear, w * h) catch return 5;
+    // The profile is pointwise. Full-size strips can write final codes
+    // straight into the caller's rows. Only the reduced cube needs a
+    // linear plane, and only a quarter turn needs a separate destination.
+    const output: []Linear = if (frame.reduced) allocator.alloc(Linear, w * h) catch return 5 else &.{};
     defer allocator.free(output);
+    const codes = if (frame.rotate()) allocator.alloc(Pixel, w * h) catch return 5 else rgba[0 .. w * h];
+    defer if (frame.rotate()) allocator.free(codes);
     const job = sdr.Render{
         .camera = frame.pixels(frame.colour),
-        .rgba = &.{},
+        .rgba = if (frame.reduced) &.{} else codes,
         .pixels = output,
         .width = frame.sensorWidth(),
         .sensor = .{ .matrix_only = if (choice == .monochrome) .mono else if (choice == .neutral) .direct else if (calibration.compress) .compress else if (baseline > 0) .{ .soften_white = calibration.warm_cast } else .colour },
@@ -572,6 +577,11 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     };
     const status = render(frame, job, false, job.ramp);
     if (status != 0) return status;
+    if (!frame.reduced) {
+        if (frame.rotate()) r6.rotateLeft(codes, rgba, h, w);
+        if (frame.reverse) std.mem.reverse(Pixel, rgba[0 .. w * h]);
+        return 0;
+    }
     const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h };
     return target.finish(frame, output, null, null, .{}, null, .texture);
 }
