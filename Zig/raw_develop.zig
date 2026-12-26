@@ -159,6 +159,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         frame.colour.storage = ricoh.cameraFrame(allocator, input, if (directional) .directional else .profile) catch return 5;
         if (options.imported) return 0;
     } else |_| if (@import("iphone_dng.zig").parse(data)) |input| {
+        if (options.imported or options.detail) return 8;
         const phone = @import("iphone_frame.zig");
         const camera = phone.cameraFrame(allocator, &input) catch return 5;
         const calibration = @import("raw_iphone.zig").Calibration.init(data, &input, camera) catch {
@@ -429,7 +430,7 @@ pub export fn sg_raw_as_shot(source: ?*const Prepared, dcp: ?[*]const u8, len: u
     const k, const tint = if (frame.model == .iphone) blk: {
         const phone = frame.model.iphone;
         if (embedded and phone.embedded == null) return 3;
-        if (p) |camera| _ = phone.captureWhite(camera) catch return 4;
+        if (p) |camera| _ = phone.captureWhite(camera, false) catch return 4;
         break :blk phone.asShot() catch return 4;
     } else wb.asShot(p.?, frame.referenceWhite()) catch return 4;
     out.?.* = .{ .temperature = std.math.clamp(k, 2000, 50000), .tint = std.math.clamp(tint, -150, 150) };
@@ -556,7 +557,7 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
     const phone = frame.model == .iphone;
     const ricoh_mono = frame.model == .gr3 and edits.monochrome;
     const base = (if (phone and !edits.monochrome) wb.iphoneBaseline(frame.baseline) else frame.baseline) + p.exposure_offset;
-    const shot = if (phone) frame.model.iphone.captureWhite(p) catch return 4 else [1]f64{0} ++ frame.neutral;
+    const shot = if (phone) frame.model.iphone.captureWhite(p, edits.monochrome) catch return 4 else [1]f64{0} ++ frame.neutral;
     const capture = shot[1..4].*;
     var white = if (!edits.custom_white) capture else (if (phone)
         frame.model.iphone.cameraWhite(p, edits.temperature, edits.tint)
@@ -575,7 +576,7 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
         Transform.init(p, p.model, if (edits.custom_white) edits.temperature else shot[0], white) catch return 4;
     if (treatment) |*l| {
         if (!edits.monochrome) switch (frame.model) {
-            .iphone => l.mode = .iphone,
+            .iphone => l.mode = if (edits.exposure_ev >= 1) .iphone_plus_one else .iphone,
             .zr => if (!frame.input.imported) {
                 l.mode = sdr.zrLookMode(frame.iso, edits.exposure_ev >= 1);
             },
@@ -617,7 +618,7 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
             } else if (ricoh_mono and !plus) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
             .zr => .{ .zr = patch },
             .a7iv => .{ .a7iv = patch },
-            .iphone => .{ .iphone = if (edits.monochrome) null else profile.Phone.init(capture, @exp2(base), p.look, treatment, &storage) },
+            .iphone => .{ .iphone = if (edits.monochrome) null else profile.Phone.init(capture, @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)), p.look, treatment, &storage) },
         },
         .hue_projection = edits.monochrome and !frame.input.signed_noise and (phone or (frame.model == .a7iv and frame.model.a7iv == .lossless)),
         .gr3_import_profile = ricoh_patch != null,

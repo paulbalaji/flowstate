@@ -71,8 +71,8 @@ pub const Calibration = struct {
         return wb.asShot(calibration, neutral);
     }
 
-    pub fn captureWhite(self: Calibration, p: @import("dcp.zig").Profile) ![4]f64 {
-        const capture = try wb.iphoneNeutral(p, self.model, self.first, self.second, self.analog);
+    pub fn captureWhite(self: Calibration, p: @import("dcp.zig").Profile, mono: bool) ![4]f64 {
+        const capture = if (mono) try wb.iphoneNeutral(p, self.model, self.first, self.second, self.analog) else try wb.iphoneRoundedNeutral(p, self.model, self.first, self.second, self.analog);
         return [1]f64{capture[0]} ++ try @import("dcp_matrix.zig").cameraWhite(capture[1..4].*);
     }
 
