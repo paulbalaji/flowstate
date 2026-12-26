@@ -19,7 +19,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 ## Before you rely on it
 
-- **Colour in Develop does not match Lightroom unless you choose an [Adobe profile](#use-an-adobe-profile-in-develop).** Other profiles and standard JPEG export use Apple’s RAW decoder.
+- **Colour in Develop does not match Lightroom unless you choose an [Adobe profile](#use-an-adobe-profile-in-develop).** RAW files with other profiles use Apple’s RAW decoder, in Develop and in JPEGs.
 - **Two exports get close to Lightroom.** [Match Lightroom](#match-lightroom-in-jpegs) makes JPEGs from photos with no edits beyond crop and quarter turns. [Export Unedited TIFF](#export-an-unedited-tiff) ignores all edits. Both need Lightroom Classic installed and accept only the files listed below.
 - **Presets are approximate.** Develop has no masks or healing, and presets do not select Adobe profiles.
 
@@ -183,7 +183,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Not done yet
 
-**Planned** [Develop previews that match your exports](https://github.com/paulbalaji/silvergrain/issues/74). Match Lightroom and Export Unedited TIFF now share the same camera processing. Develop and standard JPEGs still use Apple RAW. Our own colour profiles will eventually replace Match Lightroom and remove the need for Lightroom Classic.
+**In progress** [One renderer for Develop, previews and export](https://github.com/paulbalaji/silvergrain/issues/74). JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile use it. Other RAW files still use Apple RAW. Our own colour profiles will eventually replace Match Lightroom and remove the need for Lightroom Classic.
 
 Also open:
 
