@@ -135,10 +135,9 @@ fn readSony(root: Directory, out: *Corrections) !void {
     if (raw.find(0x7032)) |v| out.carried.vignetting = v.len > 2 and varies(v[2..], 0);
     if (raw.find(0x7035)) |v| out.carried.chromatic = v.len > 2 and varies(v[2..], 0);
     if (raw.find(0x7037)) |v| out.carried.distortion = v.len > 2 and varies(v[2..], 0);
-    const exif = try root.child(34665, 0);
-    const lens = exif.find(42036) orelse return;
-    out.adjustable = out.carried.distortion and
-        (std.mem.startsWith(u8, lens, "FE 50mm F2.5 G\x00") or std.mem.startsWith(u8, lens, "FE 24-105mm F4 G OSS\x00"));
+    // 17 means the lens relies on its distortion correction. Apple RAW offers
+    // corrections for those lenses only.
+    if (raw.find(0x7036)) |v| out.adjustable = out.carried.distortion and v.len == 2 and short(v, .little) == 17;
 }
 
 // Canon's table 0x4015 holds light falloff as a share of 8191 and radial
