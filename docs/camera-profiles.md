@@ -1,8 +1,21 @@
 # Camera calibration without external profiles
 
-**No tested camera meets the Lightroom gate.** Colour reduced the mean absolute hue term against Apple RAW on all nine paired frames. Mean ΔE00 improved on both Q3 frames and the iPhone main camera only. The 5D IV and α7 IV had small hue errors (0.805 and 0.848) but large lightness errors (6.513 and 6.658). Verify exposure and the shared tone curve before adding hue corrections. The R6 III and ZR need chart shots first.
+**Keep the app defaults unchanged.** Only Q3 B Monochrome passed, on a shoot used for tuning. Neither profile passed any of the five held-back frames. Mean and p95 ΔE00 fell and linear Y SSIM rose on all nine frames for each profile compared with `49b6830`.
 
-This is an offline prototype. The app’s defaults are unchanged. The experiment asks whether sensor calibration and one common tone curve suffice to reproduce the colour of a controlled Lightroom export. A difference from Adobe Color measures agreement with that treatment. A physical chart is needed to measure accuracy.
+Each shoot has equal weight. We averaged the individual frame statistics within each shoot first, including the frame percentiles.
+
+| Split | Profile | Mean ΔE00 before | Mean ΔE00 after | p95 ΔE00 before | p95 ΔE00 after | Tone before | Tone after | Passed after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Held back | Colour | 6.007 | 3.452 | 9.940 | 5.353 | 4.705 | 1.889 | 0/5 |
+| Held back | Monochrome | 5.451 | 3.757 | 10.653 | 7.091 | 5.451 | 3.757 | 0/5 |
+| Tuning | Colour | 5.542 | 3.518 | 10.543 | 6.888 | 4.610 | 2.380 | 0/4 |
+| Tuning | Monochrome | 4.595 | 2.006 | 9.736 | 4.459 | 4.595 | 2.006 | 1/4 |
+
+Colour’s largest mean component is still lightness on the 5D IV and α7 IV. Hue now dominates on all three phone modules. The weighted hue term rose on every Colour frame. It remains smaller than Apple RAW on eight of nine, with the telephoto the exception. The camera matrices did not change. Changing tone on the channel extrema can also change the resulting Lab hue and chroma.
+
+For the next comparison, meter a grey chart on the 5D IV and α7 IV to separate camera exposure from a creative curve. Check white balance per phone module before changing hue. The R6 III and ZR need first calibrations.
+
+This offline prototype leaves the app’s defaults unchanged. Lightroom is a rendering target. Agreement with its profiles does not establish physical accuracy.
 
 ## What the cameras recorded
 
@@ -22,11 +35,13 @@ The Sony shading values are a candidate for a separate flat-field check. Their r
 
 ## Reproduce the profiles
 
-Call `sg_raw_prepare`, optionally `sg_raw_reduce`, then `sg_raw_profile` with the returned dimensions and an opaque ProPhoto RGBA16 destination. Release each handle with `sg_raw_release`. The three selections use the same camera samples, As Shot at 0 EV, the recorded baseline (zero when absent), the existing matrix, gain, tone and encoding stages, and no fitted response, shoulder, grey mixer or local contrast. The existing decoder, demosaic and geometry choices remain in force. A missing calibration returns an error.
+Call `sg_raw_prepare`, optionally `sg_raw_reduce`, then `sg_raw_profile` with the returned dimensions and an opaque ProPhoto RGBA16 destination. Release each handle with `sg_raw_release`. All three selections share camera samples, As Shot white balance, 0 EV and the file’s baseline exposure. The 5D IV and α7 IV files have no identified baseline and receive zero correction. A missing camera calibration returns an error.
 
-- `SG_NEUTRAL` uses an identity response. This diagnostic isolates the camera transform and baseline.
-- `SG_COLOUR` is **Colour**. For linear input x in [0, 1], use 2x/(1+x) times 65x/(64x+1). The first factor lifts midtones with a shoulder towards white. The second softens the lift near black. Both fix white. The existing tone stage maps the channel extrema and interpolates the middle channel.
-- `SG_MONOCHROME` is **Monochrome**. Use the same curve and project the result onto linear ProPhoto Y before encoding. No colour-specific weights are fitted.
+- `SG_NEUTRAL` uses an identity response to isolate camera colour and exposure.
+- `SG_COLOUR` applies the Colour curve with power 1.75 and knee 0.074.
+- `SG_MONOCHROME` uses power 1.815 and knee 0.0646, then mixes linear ProPhoto red, green and blue in proportions 46%, 44% and 10%.
+
+For either curve, raise linear input x to the power p to obtain y. Return `(1 + knee) × y / (knee + y)`. This fixes black and white. The shared stage maps the darkest and lightest channels and keeps the middle channel’s relative position. The response and grey mix are global. The profiles add no local adjustment, colour table, fitted exposure, ISO correction or highlight recovery.
 
 The DNG solve interpolates in reciprocal temperature, inverts the camera matrix and adapts the scene white to D50 with Bradford. For the already balanced iPhone pixels, infer the illuminant from reciprocal AnalogBalance and omit the second white division. The common profile deliberately leaves the Apple spatial gain and curve out. The separate embedded Apple default remains available.
 
@@ -53,19 +68,71 @@ Use a clean, unfaded 24-patch ColorChecker Classic, a stand, a tripod and a genu
 
 Use unclipped patch centres after black subtraction. Estimate white balance from the grey row, check exposure and tone separately, then solve a white-preserving matrix per illuminant against measured patch values. Reserve patches and a separate scene for verification. The R6 Mark III and ZR need first calibrations. The other five need independent checks of the existing estimates, particularly saturated patches and tungsten neutrals. These shots cannot identify local tone behaviour, spectral sensitivities, lens shading or Adobe’s creative intent.
 
+## How the curves were chosen
+
+The previous response (`49b6830`) lifted dark shadows too far while leaving upper midtones dark. We tested whether moving exposure alone could correct it. The diagnostic used 50,000 pixels per frame sampled without replacement from the neutral output. We reconstructed the original profile response and compared lightness with each controlled Lightroom export.
+
+We grouped the nine paired frames into six shoots by source and capture date. The Q3 frames are 42 seconds apart. The three phone frames span ten seconds. The GR III frames come from separate sources and dates.
+
+| Split | Shoot 1 | Shoot 2 | Shoot 3 |
+| --- | --- | --- | --- |
+| Curve selection | Q3 B and C | GR III 3115 | 5D IV |
+| Held back | GR III 39 | α7 IV | All three iPhone modules |
+
+All frames had been inspected before this exercise. The α7 IV exposure diagnostic preceded curve selection. No held-back frame contributed to parameter optimisation. We compared only brightness for tuning. We minimised the power mean (exponent 1.5) of absolute weighted lightness error, with 8,000 samples per shoot split equally between its frames. For Monochrome, the three non-negative mix coefficients sum to one. Adding a linear term before compression and a second power afterwards reduced the training loss in units of weighted lightness by less than 0.005 for either profile. We kept two parameters per curve and rounded the results.
+
+### Exposure, curve shape and highlights
+
+An exposure change can explain part of the 5D IV and α7 IV Colour misses. A hypothetical shift removed 44% and 48% of the previous absolute lightness error. Bright or clipped regions accounted for only 7% and 2%. The rest included a large change of sign across the tonal range. For example, the α7 IV averaged 1.68 weighted units too light below reference L* 20 and 11.77 too dark at L* 75–90.
+
+The table separates three contributions to the old mean absolute weighted lightness error. First set aside highlights, defined as reference L* ≥ 90 or any neutral output channel at white. Sweep one diagnostic exposure per body and profile from −1 to +1.5 EV in 0.01 EV steps on all other samples, retaining the lowest mean absolute error. Pool the three phone modules for this check. No diagnostic shift enters either profile.
+
+- **Saved** is the error removable by that exposure shift.
+- **Remaining** includes curve shape, colour conversion and local differences. With real photographs these cannot be identified separately.
+- **Bright** counts all error in the reserved highlights, an upper bound on the effect of highlight handling there.
+
+All contributions use the full sample count as denominator. The last two columns show the measured new response without diagnostic shifts on those same two regions. Comparing old and new Colour isolates the curve change. Monochrome also changes the mix.
+
+| Camera | Profile | Old | Shift (EV) | Saved | Remaining | Bright | New below highlights | New bright |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q3 | Colour | 3.896 | 0.020 | 0.001 | 3.502 | 0.393 | 1.688 | 0.056 |
+| Q3 | Monochrome | 4.332 | 0.070 | 0.023 | 4.043 | 0.267 | 0.910 | 0.141 |
+| GR III | Colour | 3.538 | 0.160 | 0.265 | 3.267 | 0.006 | 1.434 | 0.000 |
+| GR III | Monochrome | 3.974 | 0.090 | 0.068 | 3.903 | 0.004 | 2.142 | 0.001 |
+| 5D IV | Colour | 6.555 | 0.670 | 2.861 | 3.259 | 0.435 | 3.974 | 0.094 |
+| 5D IV | Monochrome | 5.959 | 0.550 | 1.809 | 3.821 | 0.329 | 2.968 | 0.038 |
+| α7 IV | Colour | 6.641 | 0.550 | 3.159 | 3.343 | 0.140 | 3.269 | 0.016 |
+| α7 IV | Monochrome | 7.685 | 0.650 | 3.078 | 4.461 | 0.146 | 5.823 | 0.024 |
+| Phone | Colour | 3.825 | 0.240 | 0.867 | 2.745 | 0.213 | 0.835 | 0.025 |
+| Phone | Monochrome | 4.238 | 0.040 | 0.017 | 4.045 | 0.177 | 3.049 | 0.054 |
+
+## Would I start an edit from these?
+
+I compared each candidate with the corresponding Lightroom export as a whole image and at 100% in two 304 × 304 regions. These are subjective judgements from clipped sRGB previews. I looked for usable shadow and highlight separation, believable colour and intact fine detail. A yes can still miss the numerical target.
+
+| Frame | Colour | Monochrome |
+| --- | --- | --- |
+| Q3 B | Yes. Bright yellow-green plants and blue reflections are strong. Fine branches and the shaded sculpture still read clearly. | Yes. The sculpture retains texture and the reflections separate from the bank. |
+| Q3 C | No. The moss turns fluorescent yellow-green and the bark looks too yellow. The fine texture is intact. | Yes. Good bark detail and continuous shade across the rocks. |
+| GR III 3115 | Yes. Slightly violet sky and greener grass, but fine blades and cloud texture survive. | Yes. The dune path and grasses separate well, though the dark foreground is a little heavy. |
+| 5D IV | No. Sky too dark and visibly speckled at 100%. The red swatch shifts towards crimson and the trees close up. | Yes for a contrasty edit. The sky smooths out and the chart edges hold, but I would lift the dark trees. |
+| GR III 39 | Yes. The yellow jacket and blue strokes are vivid. Paper texture and eyes stay distinct. | Yes. The lettering stays legible. The jacket is a little duller than in Lightroom. |
+| α7 IV | Yes with reservations. Greens are strong and the gate is dark. Leaf veins and sign edges remain distinct. | Yes. More subdued foliage and heavy shadows, but enough separation to lift the trees. |
+| Phone main | Yes with reservations. The sky shifts towards violet and the quay looks warm. Reflection detail washes out in both. | Yes. Clean window edges away from the white reflection, less separation across the brightest panes. |
+| Phone ultra wide | Yes. Warm water and a less cyan sky. Green and violet fringes on small reflections appear in both versions. | Yes. Strong cloud separation. Soft water highlights persist at 100%. |
+| Phone telephoto | Yes with reservations. Glass looks greener and the frames creamy. I would correct the white balance before matching the other modules. | Yes. Clear bands and window divisions. Soft edges are similar in the reference. |
+
 ## Public frame comparisons
 
-The target is Lightroom Classic 16.1 build 202612111216, process 15.4, controlled Adobe Color, As Shot at 0 EV with detail and optional corrections off. No untouched imports or Develop edits enter the results. All eleven originals were previously inspected. No frame was used to fit the profiles. Each column uses the same source and crop. The only change between Neutral and Colour is the curve. Monochrome additionally removes colour.
+Lightroom Classic 16.1 build 202612111216, process 15.4. Controlled Adobe Color and Adobe Monochrome exports used As Shot at 0 EV with detail and optional corrections off. Untouched imports and Develop edits are outside this comparison. The nine paired frames represent five bodies across six shoots. The R6 III and ZR add one control shoot each. Both lack an independently verified camera calibration here. We excluded them from profile selection and scoring of our own profiles. No other modes, including iPhone mosaic, were sampled.
 
-Apple RAW is the current app’s RenderPairs TIFF export with the same zero-control request used in the [reference procedure](reference-rendering.md). It cannot apply Adobe Color. All eleven reported CameraProfile, ProcessVersion and AutoLateralCA unsupported, plus LensProfileEnable except on the α7 IV and R6 III. Only the comparison output colour space comes from the reference TIFF. The two cameras without a verified calibration get an Apple comparison only. No conclusions about other modes, iPhone mosaic files or independent shoots follow from this sample.
+Apple RAW uses the app’s comparison TIFF export with zero controls, plus its native monochrome conversion for the grey comparison. It cannot apply the requested Adobe profiles. Engine + Adobe uses the separate existing RenderPairs SDR comparison for the same RAW with the appropriate Adobe Standard camera profile (v2 for Q3) and Adobe Color or Adobe Monochrome. We used the comparators for scoring alone. Our two profiles require no Adobe installation.
 
-The full-resolution measurements use every pixel, D50 Lab from ProPhoto RGB16 and population SSIM on linear Y in disjoint 8 × 8 windows. The gate requires mean ΔE00 below 1, p95 below 3 and SSIM above 0.99 on the same frame. L, C and H denote the mean absolute weighted lightness, chroma and hue terms of CIEDE2000. The total includes the rotation interaction. The terms do not add. Cast is the length of the mean signed a*, b* difference on near-neutral reference pixels with C* ≤ 5 and L* from 20 to 80. This white balance proxy can include a profile tint. A grey target would distinguish the two.
+We scored every registered pixel in D50 Lab from ProPhoto RGB16. Each pair is **mean / p95**. Tone, chroma and hue are absolute weighted CIEDE2000 terms. The full ΔE00 includes their rotation interaction. The columns do not add and each percentile is independent. SSIM uses linear Y and disjoint 8 × 8 windows. A frame needs mean ΔE00 < 1, p95 < 3 and SSIM > 0.99 together.
 
-All 11 Adobe Color and nine Adobe Monochrome reference pairs repeated exactly. All 423 registration tiles across 47 comparisons gave reliable zero displacement. No attempted comparison was dropped. None passed, including the 11 Apple controls. No alternate compression modes or unlisted frames were sampled. The R6 III and ZR lacked both an identified in-file XYZ transform and independently licensed measurements in the checked dataset. Substituting a related camera would invalidate the test.
+All 22 Lightroom reference pairs repeated exactly. All 558 registration tiles across 62 comparisons showed reliable zero displacement. No attempted comparison was dropped. Apple RAW passed 0/11 in each treatment. The engine with Adobe profiles passed 11/11 in each. On the nine paired frames, Colour beat Apple RAW on mean ΔE00 for seven and Monochrome for six.
 
-Lightness is the largest mean component of Colour on eight of nine frames. Chroma leads on the ultra wide. The three phone modules have grey offsets of 2.36–4.49 Lab units, compared with 0.09–0.38 on the other six frames. Check the phone modules separately before sharing a white balance policy. All these comparisons include demosaicing, tone and detail differences. They do not isolate the matrix alone.
-
-Public RAW SHA-256 prefixes in table order identify the frames. Q3 B and C use ISO 250 and 500. GR III 3115 and 39 are the raw.pixls.us and Photography Blog controls at ISO 100. The 5D IV and α7 IV use raw.pixls.us 983 and 6932. The three rear modules come from one [Prophotos review](https://www.prophotos.ru/reviews/25128-test-iphone-18-pro-zachem-ayfonu-diafragma). The R6 III and ZR are ISO 100.
+Public RAW SHA-256 prefixes identify the frames. Q3 B and C use ISO 250 and 500. GR III 3115 and 39 are the raw.pixls.us and Photography Blog controls at ISO 100. The 5D IV and α7 IV use raw.pixls.us 983 and 6932. The three rear modules come from one [Prophotos review](https://www.prophotos.ru/reviews/25128-test-iphone-18-pro-zachem-ayfonu-diafragma). The R6 III and ZR are ISO 100.
 
 | Camera | First | Second | Third |
 |---|---|---|---|
@@ -77,80 +144,56 @@ Public RAW SHA-256 prefixes in table order identify the frames. Q3 B and C use I
 | R6 III | e491e4bb9609 | | |
 | ZR | 362448d8551a | | |
 
-### Colour beside Apple RAW
+### Colour against Adobe Color
 
-| Frame | Apple mean | Colour mean | Apple p95 | Colour p95 | Apple SSIM | Colour SSIM |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Q3 B | 5.083 | 4.568 | 11.691 | 8.256 | 0.97675 | 0.91849 |
-| Q3 C | 6.258 | 5.937 | 12.339 | 11.246 | 0.95818 | 0.91560 |
-| GR III 3115 | 3.995 | 4.468 | 8.222 | 8.308 | 0.96349 | 0.94418 |
-| GR III 39 | 3.308 | 4.090 | 6.552 | 7.479 | 0.97894 | 0.94374 |
-| 5D IV | 2.932 | 6.905 | 5.036 | 13.570 | 0.97782 | 0.91756 |
-| α7 IV | 3.019 | 7.042 | 7.247 | 12.656 | 0.98887 | 0.85549 |
-| Phone main | 14.790 | 8.630 | 22.674 | 10.715 | 0.75631 | 0.93119 |
-| Phone ultra wide | 3.858 | 6.263 | 5.873 | 9.580 | 0.99402 | 0.96864 |
-| Phone telephoto | 5.264 | 5.780 | 9.492 | 8.761 | 0.96604 | 0.94218 |
-| R6 III | 3.148 | n/a | 6.372 | n/a | 0.96660 | n/a |
-| ZR | 3.419 | n/a | 7.483 | n/a | 0.97891 | n/a |
-
-Mean absolute components and grey cast against Adobe Color. The columns follow the same order.
-
-| Frame | Apple L | Colour L | Apple C | Colour C | Apple H | Colour H | Apple cast | Colour cast |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Q3 B | 1.526 | 3.276 | 2.819 | 1.888 | 3.102 | 1.329 | 0.460 | 0.379 |
-| Q3 C | 2.384 | 4.487 | 3.295 | 2.424 | 3.952 | 2.150 | 0.154 | 0.313 |
-| GR III 3115 | 2.248 | 3.437 | 1.817 | 1.607 | 2.332 | 1.600 | 0.796 | 0.347 |
-| GR III 39 | 1.928 | 3.627 | 1.391 | 1.069 | 1.742 | 0.815 | 1.163 | 0.092 |
-| 5D IV | 1.961 | 6.513 | 1.258 | 1.025 | 1.450 | 0.805 | 0.345 | 0.302 |
-| α7 IV | 0.951 | 6.658 | 1.576 | 1.178 | 1.817 | 0.848 | 1.228 | 0.231 |
-| Phone main | 13.306 | 5.374 | 3.054 | 4.448 | 3.735 | 2.822 | 4.741 | 4.250 |
-| Phone ultra wide | 1.087 | 2.803 | 0.957 | 3.776 | 3.173 | 1.971 | 3.083 | 2.357 |
-| Phone telephoto | 2.766 | 3.316 | 1.914 | 2.960 | 3.265 | 3.008 | 6.897 | 4.490 |
-| R6 III | 2.219 | n/a | 1.553 | n/a | 0.844 | n/a | 0.453 | n/a |
-| ZR | 1.299 | n/a | 2.017 | n/a | 1.682 | n/a | 0.228 | n/a |
-
-### Neutral diagnostic against Adobe Color
-
-| Frame | Mean | p95 | SSIM | L | C | H | Cast |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Q3 B | 7.240 | 17.023 | 0.82854 | 5.675 | 2.827 | 1.204 | 0.335 |
-| Q3 C | 10.103 | 19.481 | 0.78924 | 8.678 | 3.612 | 1.973 | 0.478 |
-| GR III 3115 | 8.551 | 17.863 | 0.82847 | 7.473 | 2.764 | 1.460 | 0.406 |
-| GR III 39 | 9.587 | 17.226 | 0.78299 | 9.143 | 1.653 | 0.743 | 0.416 |
-| 5D IV | 12.255 | 22.878 | 0.76955 | 11.698 | 2.035 | 0.746 | 0.238 |
-| α7 IV | 13.529 | 23.034 | 0.63439 | 12.658 | 3.271 | 0.775 | 0.293 |
-| Phone main | 15.407 | 19.994 | 0.73899 | 13.227 | 5.379 | 2.743 | 3.831 |
-| Phone ultra wide | 11.313 | 18.684 | 0.84078 | 8.413 | 5.458 | 1.858 | 2.101 |
-| Phone telephoto | 10.314 | 18.007 | 0.81469 | 7.986 | 4.499 | 2.690 | 3.939 |
-
-### Monochrome against Adobe Color
-
-Removing all chroma makes the hue term zero by definition. The grey residual measures colour left in the reference. It cannot diagnose white balance in the grey output.
-
-| Frame | Mean | p95 | SSIM | L | C | H | Grey residual |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Q3 B | 8.906 | 18.557 | 0.91849 | 3.276 | 7.839 | 0.000 | 0.377 |
-| Q3 C | 12.202 | 20.277 | 0.91560 | 4.487 | 10.953 | 0.000 | 0.957 |
-| GR III 3115 | 10.943 | 18.942 | 0.94418 | 3.437 | 10.040 | 0.000 | 0.906 |
-| GR III 39 | 8.224 | 21.038 | 0.94374 | 3.627 | 6.981 | 0.000 | 1.645 |
-| 5D IV | 11.454 | 23.834 | 0.91756 | 6.513 | 8.017 | 0.000 | 0.042 |
-| α7 IV | 15.841 | 25.714 | 0.85549 | 6.658 | 13.507 | 0.000 | 0.797 |
-| Phone main | 15.605 | 22.213 | 0.93119 | 5.374 | 14.068 | 0.000 | 2.702 |
-| Phone ultra wide | 15.694 | 21.161 | 0.96864 | 2.803 | 14.999 | 0.000 | 2.102 |
-| Phone telephoto | 11.691 | 16.745 | 0.94218 | 3.316 | 10.648 | 0.000 | 1.262 |
+| Frame | Source | ΔE00 | Tone | Chroma | Hue | SSIM |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Q3 B | Colour | 3.202 / 6.880 | 1.664 / 3.891 | 2.032 / 4.890 | 1.386 / 3.941 | 0.98074 |
+|  | Apple RAW | 5.083 / 11.691 | 1.526 / 4.508 | 2.819 / 7.090 | 3.102 / 10.058 | 0.97675 |
+|  | Engine + Adobe | 0.681 / 1.829 | 0.105 / 0.315 | 0.410 / 1.242 | 0.435 / 1.369 | 0.99974 |
+| Q3 C | Colour | 3.941 / 7.431 | 1.820 / 4.261 | 2.227 / 4.995 | 2.281 / 4.697 | 0.98007 |
+|  | Apple RAW | 6.258 / 12.339 | 2.384 / 8.386 | 3.295 / 7.408 | 3.952 / 10.654 | 0.95818 |
+|  | Engine + Adobe | 0.630 / 1.585 | 0.145 / 0.355 | 0.337 / 1.025 | 0.421 / 1.258 | 0.99964 |
+| GR III 3115 | Colour | 2.691 / 4.824 | 1.361 / 2.706 | 1.225 / 2.754 | 1.707 / 3.641 | 0.99000 |
+|  | Apple RAW | 3.995 / 8.222 | 2.248 / 4.590 | 1.817 / 4.277 | 2.332 / 6.356 | 0.96349 |
+|  | Engine + Adobe | 0.761 / 2.340 | 0.209 / 0.569 | 0.395 / 1.381 | 0.503 / 1.823 | 0.99890 |
+| 5D IV | Colour | 4.293 / 8.686 | 4.038 / 8.477 | 1.162 / 2.928 | 0.852 / 2.808 | 0.95363 |
+|  | Apple RAW | 2.932 / 5.036 | 1.961 / 4.185 | 1.258 / 3.023 | 1.450 / 3.931 | 0.97782 |
+|  | Engine + Adobe | 0.541 / 1.386 | 0.275 / 0.623 | 0.293 / 0.843 | 0.244 / 0.952 | 0.99833 |
+| GR III 39 | Colour | 2.367 / 3.990 | 1.508 / 2.561 | 1.126 / 2.934 | 0.899 / 2.706 | 0.99113 |
+|  | Apple RAW | 3.308 / 6.552 | 1.928 / 3.507 | 1.391 / 3.881 | 1.742 / 5.057 | 0.97894 |
+|  | Engine + Adobe | 0.759 / 2.024 | 0.267 / 0.698 | 0.411 / 1.260 | 0.442 / 1.570 | 0.99838 |
+| α7 IV | Colour | 4.127 / 6.257 | 3.299 / 5.159 | 1.865 / 3.945 | 0.959 / 2.698 | 0.96932 |
+|  | Apple RAW | 3.019 / 7.247 | 0.951 / 2.229 | 1.576 / 4.427 | 1.817 / 5.839 | 0.98887 |
+|  | Engine + Adobe | 0.815 / 2.098 | 0.221 / 0.639 | 0.540 / 1.503 | 0.420 / 1.380 | 0.99864 |
+| Phone main | Colour | 4.628 / 6.430 | 0.786 / 2.027 | 2.298 / 4.233 | 3.012 / 5.987 | 0.99807 |
+|  | Apple RAW | 14.790 / 22.674 | 13.306 / 21.970 | 3.054 / 5.471 | 3.735 / 5.691 | 0.75631 |
+|  | Engine + Adobe | 0.160 / 0.361 | 0.059 / 0.136 | 0.058 / 0.135 | 0.116 / 0.290 | 0.99997 |
+| Phone ultra wide | Colour | 2.742 / 5.133 | 0.602 / 1.664 | 0.957 / 3.115 | 2.134 / 3.959 | 0.99875 |
+|  | Apple RAW | 3.858 / 5.873 | 1.087 / 3.245 | 0.957 / 3.301 | 3.173 / 4.776 | 0.99402 |
+|  | Engine + Adobe | 0.140 / 0.256 | 0.076 / 0.148 | 0.072 / 0.128 | 0.104 / 0.201 | 0.99997 |
+| Phone telephoto | Colour | 4.212 / 5.867 | 1.196 / 2.003 | 1.512 / 3.807 | 3.473 / 5.107 | 0.99357 |
+|  | Apple RAW | 5.264 / 9.492 | 2.766 / 7.160 | 1.914 / 6.955 | 3.265 / 5.441 | 0.96604 |
+|  | Engine + Adobe | 0.135 / 0.324 | 0.034 / 0.085 | 0.068 / 0.154 | 0.096 / 0.318 | 0.99998 |
+| R6 III | Apple RAW | 3.148 / 6.372 | 2.219 / 5.376 | 1.553 / 4.038 | 0.844 / 1.999 | 0.96660 |
+|  | Engine + Adobe | 0.457 / 1.066 | 0.082 / 0.237 | 0.322 / 0.809 | 0.246 / 0.699 | 0.99978 |
+| ZR | Apple RAW | 3.419 / 7.483 | 1.299 / 2.710 | 2.017 / 5.328 | 1.682 / 5.485 | 0.97891 |
+|  | Engine + Adobe | 0.906 / 2.173 | 0.385 / 1.320 | 0.469 / 1.501 | 0.463 / 1.462 | 0.99701 |
 
 ### Monochrome against Adobe Monochrome
 
-For this additional comparison both images are grey. Only lightness contributes to ΔE00.
+All three outputs are grey. Tone equals ΔE00. Chroma and hue are both 0.000 at the mean and p95 to three decimal places.
 
-| Frame | Mean | p95 | SSIM |
-| --- | ---: | ---: | ---: |
-| Q3 B | 3.706 | 8.900 | 0.89891 |
-| Q3 C | 4.923 | 9.216 | 0.89646 |
-| GR III 3115 | 3.549 | 7.162 | 0.92433 |
-| GR III 39 | 4.403 | 8.026 | 0.91496 |
-| 5D IV | 5.923 | 12.986 | 0.92430 |
-| α7 IV | 7.708 | 15.338 | 0.80097 |
-| Phone main | 4.555 | 9.358 | 0.92336 |
-| Phone ultra wide | 3.865 | 8.321 | 0.94102 |
-| Phone telephoto | 4.303 | 8.111 | 0.89810 |
+| Frame | Monochrome | Apple RAW | Engine + Adobe | Monochrome SSIM | Apple SSIM | Engine + Adobe SSIM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q3 B | 0.981 / 2.337 | 1.661 / 5.517 | 0.532 / 1.826 | 0.99389 | 0.96829 | 0.99635 |
+| Q3 C | 1.123 / 2.532 | 2.476 / 7.380 | 0.423 / 1.333 | 0.99277 | 0.95595 | 0.99767 |
+| GR III 3115 | 1.972 / 4.951 | 2.718 / 4.395 | 0.385 / 1.036 | 0.98599 | 0.95696 | 0.99687 |
+| 5D IV | 2.995 / 5.992 | 2.945 / 5.539 | 0.356 / 0.801 | 0.96856 | 0.95758 | 0.99772 |
+| GR III 39 | 2.308 / 3.636 | 2.686 / 4.735 | 0.325 / 0.877 | 0.98311 | 0.96086 | 0.99748 |
+| α7 IV | 5.862 / 12.081 | 2.264 / 4.752 | 0.520 / 1.247 | 0.89057 | 0.96750 | 0.99646 |
+| Phone main | 3.312 / 6.814 | 11.221 / 21.517 | 0.563 / 1.136 | 0.97644 | 0.78900 | 0.99845 |
+| Phone ultra wide | 3.427 / 5.650 | 2.817 / 5.043 | 0.435 / 0.761 | 0.96317 | 0.96733 | 0.99896 |
+| Phone telephoto | 2.567 / 4.207 | 4.702 / 9.295 | 0.441 / 0.854 | 0.97319 | 0.92549 | 0.99837 |
+| R6 III | n/a | 2.184 / 5.101 | 0.355 / 1.176 | n/a | 0.96710 | 0.99820 |
+| ZR | n/a | 1.916 / 3.622 | 0.379 / 1.049 | n/a | 0.96054 | 0.99736 |

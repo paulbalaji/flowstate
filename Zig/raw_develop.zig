@@ -281,12 +281,18 @@ pub export fn sg_raw_reduce(src: *const Prepared, w: usize, h: usize, out: *?*Pr
 const Profile = enum(c_int) { neutral, colour, monochrome };
 
 fn tone(choice: Profile, samples: *profile.Response) void {
-    // One stop of lift below the shoulder. Taper to black below 1/64
-    // and normalise both factors to leave diffuse white at unity.
-    const toe = 1.0 / 64.0;
+    // A steeper power deepens shadows. Compress the upper range and
+    // normalise at white. Only the profile changes these two parameters.
+    const power: f64 = if (choice == .monochrome) 1.815 else 1.75;
+    const knee: f64 = if (choice == .monochrome) 0.0646 else 0.074;
     for (samples, 0..) |*value, i| {
         const x = @as(f64, @floatFromInt(i)) / (samples.len - 1);
-        value.* = if (choice == .neutral) x else (2 * x / (1 + x)) * ((1 + toe) * x / (x + toe));
+        if (choice == .neutral) {
+            value.* = x;
+            continue;
+        }
+        const y = std.math.pow(f64, x, power);
+        value.* = (1 + knee) * y / (knee + y);
     }
 }
 
@@ -720,18 +726,19 @@ test "RAW Sony uses the base shoulder at every EV for both layouts" {
     }
 }
 
-test "Colour and Monochrome share a strictly increasing response with fixed endpoints" {
-    var a: profile.Response = undefined;
-    var b: profile.Response = undefined;
-    tone(.colour, &a);
-    tone(.monochrome, &b);
-    try std.testing.expectEqualSlices(f64, &a, &b);
-    try std.testing.expectEqual(0, a[0]);
-    try std.testing.expectEqual(1, a[4096]);
-    for (a[0..4096], a[1..]) |x, y| try std.testing.expect(x < y);
-    tone(.neutral, &b);
-    try std.testing.expectEqual(0.25, b[1024]);
-    try std.testing.expect(a[1024] > b[1024]);
+test "profile tone deepens shadows and lifts midtones without clipping" {
+    var neutral: profile.Response = undefined;
+    tone(.neutral, &neutral);
+    for (neutral, 0..) |x, i| try std.testing.expectEqual(@as(f64, @floatFromInt(i)) / 4096, x);
+    for ([_]Profile{ .colour, .monochrome }) |choice| {
+        var curve: profile.Response = undefined;
+        tone(choice, &curve);
+        try std.testing.expectEqual(0, curve[0]);
+        try std.testing.expectEqual(1, curve[4096]);
+        for (curve[0..4096], curve[1..]) |x, y| try std.testing.expect(x < y);
+        try std.testing.expect(curve[64] < neutral[64]);
+        try std.testing.expect(curve[1024] > neutral[1024]);
+    }
 }
 
 test "measured profiles preserve As Shot grey without a file or an external profile" {
@@ -742,6 +749,30 @@ test "measured profiles preserve As Shot grey without a file or an external prof
         for (grey.linear) |v| try std.testing.expectApproxEqAbs(0.25, v, 1e-10);
         try std.testing.expectEqual(grey.linear, grey.looked);
     }
+}
+
+test "Monochrome applies file exposure before tone and mixes after tone" {
+    var pixels = [_]Camera{.{ 15000, 18000, 9000 }};
+    const neutral = [3]f64{ 0.5, 1, 0.625 };
+    const transform = try asShot(measured.eos5d4, neutral);
+    const frame = Prepared{
+        .model = .eos5d4,
+        .color = .{ .storage = &pixels },
+        .width = 1,
+        .height = 1,
+        .neutral = neutral,
+        .baseline = -1,
+        .camera_profile = transform,
+    };
+    var pixel: [1]Pixel = undefined;
+    try std.testing.expectEqual(0, sg_raw_profile(&frame, 2, &pixel, 1, 1));
+    const src = @import("profile_headroom.zig").unpack(pixels[0]);
+    const rgb = profile.applyGain((try transform.stages(src)).mapped, 0.5, null);
+    var curve: profile.Response = undefined;
+    tone(.monochrome, &curve);
+    const toned = @import("dcp_curve.zig").applyTone(rgb, @as(*const profile.Response, &curve), profile.lookup);
+    const grey = sdr.proPhoto(0.46 * toned[0] + 0.44 * toned[1] + 0.10 * toned[2]);
+    try std.testing.expectEqual(Pixel{ grey, grey, grey, 65535 }, pixel[0]);
 }
 
 test "matrix profile checks requests, shares preparation and reverses the reduced crop" {
@@ -773,6 +804,9 @@ test "matrix profile checks requests, shares preparation and reverses the reduce
     try std.testing.expectEqual(0, sg_raw_profile(&frame, 1, &small, 3, 1));
     std.mem.reverse(Pixel, &out);
     try std.testing.expectEqual(out, small);
+    try std.testing.expectEqual(0, sg_raw_profile(&frame, 2, &small, 3, 1));
+    std.mem.reverse(Pixel, &mono);
+    try std.testing.expectEqual(mono, small);
     try std.testing.expectEqual(original, pixels);
 }
 

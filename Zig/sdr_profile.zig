@@ -327,6 +327,9 @@ pub const Render = struct {
     }
 
     pub fn monoCode(self: *const Render, linear: RGB) u16 {
+        // The common Monochrome profile mixes toned linear ProPhoto channels.
+        if (self.sensor == .matrix_only)
+            return proPhoto(0.46 * linear[0] + 0.44 * linear[1] + 0.10 * linear[2]);
         const shoulder = self.sensor == .gr3_shoulder;
         return proPhoto(if (shoulder) gr3MonoLuminance(linear) else monoLuminance(scene.luminance(linear), self.mono_noise));
     }
