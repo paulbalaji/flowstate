@@ -32,8 +32,9 @@ exercise exposure, temperature, tint and profile selection. The RGB tests
 start at `develop.apply`. Neither path uses Apple RAW.
 
 The quick run covers each scalar, including Calibration, black and white
-treatment, each mixer channel, grading wheel and the middle knot on the
-composite and three channel curves. The optional preset profile stays null. It tries
+treatment, all three vignette styles, each mixer channel, grading wheel
+and the middle knot on the composite and three channel curves. The optional
+preset profile stays null. It tries
 endpoints, ±50 when in range and small steps around neutral. It activates
 parents such as sharpening for radius. Crop edges stay on their side of
 centre, split points stay ordered and quarter turns are discrete. Sensor
@@ -63,8 +64,8 @@ the separate Lightroom comparison uses the supplied Adobe profiles.
 `metal_max` is the largest absolute channel difference in linear ProPhoto
 after gamut mapping the Zig output and decoding the Metal RGB16 result. Above
 0.00015 the sweep flags `metal` and reports `metal_mean` and `metal_p95`
-in ΔE00. These compare the two previews directly, independently of the
-reduced export. Benchmarks and the two extra strip checks run only in Zig.
+in ΔE00. The separate `preview` flag compares Zig to its scaled export.
+Benchmarks and the two extra strip checks run only in Zig.
 
 For a full-size confirmation, omit `--edge` on real inputs. Supply
 `--recipes path.json` to select named cases. Use the following shape, with
