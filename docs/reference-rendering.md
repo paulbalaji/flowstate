@@ -521,6 +521,82 @@ also rotated hue by more than 90° from the existing app in seven Sony
 and two Canon pixels where both Lab chromas exceeded five. We rejected
 the trial.
 
+### Shared Develop tone adjustments
+
+Classic 16.1, process 15.4, Adobe Color. The table shows the mean change
+in L* by each application's own starting L*. Sample every 13th row and
+column starting at (row 6, column 4), then average the four photo means
+equally. The app comparison uses Apple RAW at `61e2bdb`. The new Zig
+stages have no effect on that path.
+
+| Starting L* | Whites −50 app | Classic | Whites +50 app | Classic | Blacks −50 app | Classic | Blacks +50 app | Classic |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0–10 | 0.00 | −0.13 | 0.00 | 0.25 | −2.99 | −4.55 | 4.22 | 4.84 |
+| 10–20 | 0.00 | −0.47 | 0.00 | 0.85 | −4.49 | −9.05 | 3.79 | 6.03 |
+| 20–30 | 0.00 | −0.82 | 0.00 | 1.46 | −1.71 | −7.76 | 1.43 | 5.39 |
+| 30–40 | −0.01 | −1.31 | −0.01 | 2.32 | −0.03 | −5.79 | −0.02 | 4.82 |
+| 40–50 | −0.01 | −2.02 | 0.01 | 3.51 | 0.10 | −4.49 | −0.14 | 4.22 |
+| 50–60 | 0.02 | −2.94 | 0.00 | 4.92 | 0.01 | −3.51 | −0.02 | 3.49 |
+| 60–70 | 0.18 | −3.79 | −0.13 | 6.09 | −0.01 | −2.51 | −0.02 | 2.58 |
+| 70–80 | −0.62 | −4.69 | 0.74 | 7.05 | −0.01 | −1.55 | −0.01 | 1.60 |
+| 80–90 | −2.63 | −5.29 | 3.09 | 7.45 | 0.01 | −0.83 | 0.01 | 0.82 |
+| 90–100 | −3.16 | −4.68 | 2.44 | 4.89 | 0.00 | −0.30 | 0.00 | 0.26 |
+
+The app's fixed middle anchors leave small, sometimes opposite changes
+across tones that Classic moves substantially. The signs agree near the
+intended ends. Classic also varies by photo. Both the α7 IV and 5D Mark IV
+reach L* 0 and 100 on the sample grid. Yet at L* 45 ±1 and chroma below
+10, median Whites +50 raises L* by 2.97 and 3.95 respectively. At L* 15
+±1, Blacks +50 raises it by 7.06 and 5.55. The extrema alone cannot
+predict the response. These data do not isolate a particular percentile.
+
+For the shared stages, compose each adjustment before the profile point
+curve by inverting and reapplying that curve in a lookup table. Contrast
+uses the full crop's green estimate below, kept across preview sizes.
+Whites and Blacks use one broad curve with a soft limit near the ends.
+Mapping RGB extrema and retaining the middle channel's relative position
+preserves linear RGB hue.
+
+Use the [change metric above](#develop-response-at-reset) on every pixel,
+with each edit's own batch reset. Fit Whites and Blacks on the α7 IV,
+5D Mark IV and synthetic GR III. Reserve ZR 01 and R6 Mark III 05 for
+validation. Both had been inspected previously. All 16 edits at ±50
+at least halved mean change error. The worst opposite rate among pixels
+Classic moved by more than one Lab unit was 0.011%. Five edits also
+passed all three absolute image thresholds. The two Canons used matched
+ProPhoto exports as inputs because RAW preparation did not cover them.
+
+| Control | Edits | App mean change ΔE00 | Shared mean change ΔE00 | Opposite pixels | Pixels moved over one Lab unit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Whites | 8 | 2.109 | 0.581 | 2,550 | 183,271,972 |
+| Blacks | 8 | 3.267 | 0.642 | 19 | 215,767,260 |
+
+On the α7 IV, Contrast +25 gave mean change error 0.493 ΔE00. Adding
+Whites +50 and Blacks −50 gave 0.830, with 1,215 opposite changes among
+32,409,554 visibly moved pixels. The combined image missed absolute
+parity with mean 1.234, p95 2.603 and linear Y SSIM 0.99571.
+
+At ±100 on the α7 IV and 5D Mark IV, none of the eight single edits
+passed absolute parity. One tile on 5D Whites +100 was ambiguous and
+retained. All 65,536 neutral codes stayed ordered. Where adjacent input
+pixels differed by at most one code in every channel, no output step
+exceeded four codes. No adjacent pair differing by more than 64 codes
+became identical. Among colours spanning at least 0.01 in linear RGB
+before and after, the middle channel's relative position changed by
+less than 0.003. These checks do not establish perceptual equivalence.
+
+On a separate set of 13 photos spanning all seven required cameras,
+Contrast ±50 reduced mean change error from 12.549 to 0.403 ΔE00.
+All 26 edits improved by at least 92%. Of 938,972,493 pixels Classic
+moved by over one Lab unit, opposite changes fell from 169,029,581 to
+144,897. Absolute scores passed for 23 edits. Both Sony edits and
+R6 Mark III 05 at −50 missed the mean threshold. All 234 matched edit
+tiles aligned. Only 184 of 234 app edit tiles gave reliable zero offsets.
+We kept every edit. The four Canon photos used the earlier offline RAW
+pivot estimates. The other nine used the prepared camera data. The
+original seven photos and synthetic charts informed the model. The six
+additional photos had been inspected in earlier comparisons.
+
 ### Contrast in Develop
 
 We predicted how Adobe Monochrome responded to Contrast on two EOS R6 Mark III frames held out for this test, Photography Blog ISO 100 CR3s 04 and 16. The test needed three Adobe Color exports of **each frame** and its Monochrome reset. The app still lacks an independent pivot estimate.
