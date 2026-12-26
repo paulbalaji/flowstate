@@ -957,7 +957,7 @@ Each of eight Bayer charts varies As Shot gains and includes 16 bands at 24 inpu
 
 ### Export a controlled R6 Mark III TIFF
 
-Use the [File menu](../README.md#export-an-r6-mark-iii-profile-tiff) for Adobe Color or Adobe Monochrome at 0 EV. Select an upright, full-size ISO 100 RAW CR3 or its lossless DNG conversion from Lightroom Classic. Supported lenses are the RF20mm F1.4 L VCM, RF45mm F1.2 STM and RF50mm F1.4 L VCM. C-RAW is unsupported.
+Use the [File menu](../README.md#export-an-r6-mark-iii-profile-tiff) for Adobe Color or Adobe Monochrome at 0 EV. Select a full-size ISO 100 RAW or C-RAW with the RF20mm, RF45mm, RF50mm or RF70-200mm F2.8 L IS USM at 70 or 86 mm. Upright lossless DNG conversions of RAW files from the three prime lenses are also supported.
 
 RenderPairs also accepts a neutral control. Set `raw` to the CR3 or DNG path and supply the matching local Adobe Standard DCP. Use a new output path for each render.
 
@@ -967,7 +967,7 @@ Scripts/zig.sh render -- --r6-sdr "$raw" "$canon_dcp" color.tif "$color_xmp"
 Scripts/zig.sh render -- --r6-sdr "$raw" "$canon_dcp" mono.tif "$mono_xmp"
 ```
 
-The app and RenderPairs decode both formats in Zig without LibRaw. They retain four columns and two rows outside the active area for relative Bayer interpolation, apply the per-channel warp and write the 6960 × 4640 crop in 16-bit ProPhoto RGB. The DNG supplies AsShotNeutral, calibration and the exposure offset. The [original CR3 path](#compare-an-original-r6-mark-iii-cr3) uses Canon metadata. These commands skip optional distortion and shading corrections and Develop edits. Use [the separate lens comparison](#correct-r6-lens-distortion-and-shading-from-the-cr3) on an original CR3 to test distortion and shading. When a conversion retains the recognized Canon MakerNote layout, conflicting body, quality or RF lens identifiers rule it out. Missing private data does not rule out a conversion. C-RAW remains unsupported.
+The app and RenderPairs decode both formats in Zig without LibRaw. They retain four columns and two rows outside the active area for relative Bayer interpolation, apply the per-channel warp and write the 6960 × 4640 crop in 16-bit ProPhoto RGB. The DNG supplies AsShotNeutral, calibration and the exposure offset. The [original CR3 path](#compare-an-original-r6-mark-iii-cr3) uses Canon metadata. These commands skip optional distortion and shading corrections and Develop edits. Use [the separate lens comparison](#correct-r6-lens-distortion-and-shading-from-the-cr3) on an original CR3 to test distortion and shading. When a conversion retains the recognized Canon MakerNote layout, conflicting body, quality or RF lens identifiers rule it out. Missing private data does not rule out a conversion. On two ISO 100 C-RAW files at 70 mm and an orientation 8 RAW at 86 mm, all 34,005,440 sensor sites per file matched LibRaw 0.22.1. These checks establish decoder agreement only.
 
 Native Monochrome [approximates +8 Clarity at 0 and +1 EV](#check-r6-mark-iii-monochrome-contrast). Append `--replay-source` to the Monochrome command for the earlier comparison below. Put it before `--perturbed` for the +1 EV replay. Both replay commands skip the hue blend and native local contrast.
 

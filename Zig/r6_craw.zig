@@ -1,0 +1,205 @@
+//! R6 Mark III C-RAW. One 14-bit tile, four RGGB components and
+//! three levels of integer 5/3 wavelets. All four share a step map.
+const std = @import("std");
+const crx = @import("r6_crx.zig");
+const mosaic = @import("r6_mosaic.zig");
+const Bytes = []const u8;
+const Allocator = std.mem.Allocator;
+const width = mosaic.sensor_width / 2;
+const height = mosaic.sensor_height / 2;
+const cols = (width + 7) / 8;
+const rows = height / 2;
+const Bands = [10]Bytes;
+
+fn word(data: Bytes) u32 {
+    return std.mem.readInt(u32, data[0..4], .big);
+}
+
+fn payload(rest: *Bytes, size: usize, pad: usize) !Bytes {
+    if (size > rest.len or size % 8 != 0 or pad > 7 or pad >= size) return error.InvalidBand;
+    for (rest.*[size - pad .. size]) |byte| if (byte != 0) return error.BadPadding;
+    const bytes = rest.*[0 .. size - pad];
+    rest.* = rest.*[size..];
+    return bytes;
+}
+
+pub fn parse(data: Bytes) !Tile {
+    const header = 872;
+    if (data.len < header or word(data) != 0xff110010 or word(data[4..]) != data.len - header or
+        word(data[8..]) != 0x4000 or word(data[16..]) & 0xffff != 0 or word(data[868..]) != 0) return error.InvalidTile;
+    var rest = data[header..];
+    const pad = word(data[16..]) >> 16;
+    var tile: Tile = undefined;
+    tile.grid = try payload(&rest, @as(usize, word(data[12..])) + pad, pad);
+    for (&tile.components, 0..) |*bands, phase| {
+        const c = data[20 + 212 * phase ..];
+        if (word(c) != 0xff120008 or word(c[8..]) != (phase << 28 | 0x08000000)) return error.InvalidComponent;
+        const start = rest.len;
+        for (bands, 0..) |*band, i| {
+            const b = c[12 + 20 * i ..];
+            // The four coarsest bands use unit steps. Finer bands use
+            // 1/2, 1 or 2 times the local step according to direction.
+            const scale = [_]u32{ 0, 0, 0, 0, 4, 4, 8, 8, 8, 16 };
+            if (word(b) != 0xff130010 or word(b[8..]) != (i << 28 | scale[i]) or
+                word(b[12..]) != @intFromBool(i < 4) or word(b[16..]) & 0xffff != 0) return error.InvalidBand;
+            band.* = try payload(&rest, word(b[4..]), word(b[16..]) >> 16);
+        }
+        if (start - rest.len != word(c[4..])) return error.InvalidComponent;
+    }
+    if (rest.len != 0) return error.InvalidTile;
+    return tile;
+}
+
+pub const Tile = struct {
+    grid: Bytes,
+    components: [4]Bands,
+
+    pub fn decode(self: Tile, allocator: Allocator, out: []u16) !void {
+        if (out.len != width * height * 4) return error.InvalidDimensions;
+        const grid = try allocator.alloc(i32, cols * rows);
+        defer allocator.free(grid);
+        try quantisation(self.grid, grid);
+        const work = try allocator.alloc(i32, width * height);
+        defer allocator.free(work);
+        const scratch = try allocator.alloc(i32, width * height);
+        defer allocator.free(scratch);
+        for (self.components, 0..) |bands, phase| {
+            try crx.plane(2 * cols, 2 * ((rows + 3) / 4), bands[0], work, 0);
+            for ([_]usize{ 4, 2, 1 }, 0..) |step, level| {
+                const w = width / step;
+                const h = height / step;
+                const left = (w + 1) / 2;
+                const top = (h + 1) / 2;
+                var offset = left * top;
+                for (0..3) |dir| {
+                    const bw = if (dir == 1) left else w / 2;
+                    const bh = if (dir == 0) top else h / 2;
+                    const band = work[offset..][0 .. bw * bh];
+                    try detail(bands[1 + 3 * level + dir], band, bw);
+                    if (step != 4) try dequantise(band, bw, grid, step, dir == 2);
+                    offset += band.len;
+                }
+                // Bands occupy consecutive rectangles LL, HL, LH, HH.
+                // Undo the horizontal lifting first, then the vertical.
+                for (0..h) |y| {
+                    const first = if (y < top) 0 else top * w;
+                    const n = if (y < top) top else h / 2;
+                    const row = if (y < top) y else y - top;
+                    lift(work[first + row * left ..], work[first + n * left + row * (w / 2) ..], scratch[y * w ..], w, 1);
+                }
+                for (0..w) |x| lift(scratch[x..], scratch[top * w + x ..], work[x..], h, w);
+            }
+            for (0..height) |y| {
+                const start = (2 * y + phase / 2) * mosaic.sensor_width + phase % 2;
+                for (work[y * width ..][0..width], 0..) |v, x| out[start + 2 * x] = @intCast(std.math.clamp(v + 8192, 0, 16383));
+            }
+        }
+    }
+};
+
+// One quantiser per 8 columns and 2 rows of a component. Median
+// prediction as in the base band, with a shorter escape and no runs.
+fn quantisation(data: Bytes, grid: []i32) !void {
+    var state = crx.Coding{ .stream = .{ .bytes = data } };
+    for (0..rows) |y| {
+        const row = grid[y * cols ..][0..cols];
+        const prev = grid[(y -| 1) * cols ..][0..cols];
+        for (row, 0..) |*q, x| {
+            const left = if (x != 0) row[x - 1] else if (y != 0) prev[0] else 4;
+            const prediction = if (y == 0 or x == 0) left else std.math.clamp(left + prev[x] - prev[x - 1], @min(left, prev[x]), @max(left, prev[x]));
+            const code = try state.stream.rice(state.k, 23, 8);
+            q.* = prediction + crx.signed(code);
+            if (q.* < 0 or q.* > 63) return error.InvalidQuantiser;
+            state.adapt(if (y != 0 and x + 1 < cols) code / 2 + @abs(prev[x + 1] - prev[x]) else code);
+            state.k = @min(state.k, 7);
+        }
+    }
+    try state.stream.finish();
+}
+
+// Detail bands store signed coefficients directly. In an all-zero
+// neighbourhood a run is followed by a guaranteed non-zero symbol.
+fn detail(data: Bytes, band: []i32, w: usize) !void {
+    var state = crx.Coding{ .stream = .{ .bytes = data } };
+    var next: [width / 2]u4 = @splat(0);
+    for (0..band.len / w) |y| {
+        const row = band[y * w ..][0..w];
+        const prev = band[(y -| 1) * w ..][0..w];
+        var x: usize = 0;
+        while (x < w) {
+            const run = x + 1 < w and (x == 0 or row[x - 1] == 0) and (y == 0 or (prev[x] == 0 and prev[x + 1] == 0));
+            if (run) {
+                const n = try state.run(w - x);
+                @memset(row[x..][0..n], 0);
+                @memset(next[x..][0..n], 0);
+                x += n;
+                if (x == w) break;
+            }
+            const code = try state.stream.rice(state.k, 41, 21);
+            row[x] = crx.signed(code + @as(u32, @intFromBool(run)));
+            if (@abs(row[x]) > 32767) return error.BadSample;
+            state.adapt(code);
+            if (y != 0 and x + 1 < w and next[x + 1] > state.k +| 1) state.k += 1;
+            next[x] = state.k;
+            x += 1;
+        }
+    }
+    try state.stream.finish();
+}
+
+fn dequantise(band: []i32, w: usize, grid: []const i32, step: usize, diagonal: bool) !void {
+    const base = [_]i32{ 40, 45, 51, 57, 64, 72 };
+    for (0..band.len / w) |y| {
+        const start = y * step * cols;
+        for (band[y * w ..][0..w], 0..) |*v, x| {
+            const i = start + x * step / 4;
+            const q: u32 = @intCast(if (step == 1) grid[i] else (grid[i] + grid[i + cols]) >> 1);
+            const scale = (base[q % 6] << @intCast(q / 6)) >> 6;
+            const factor = @max(1, @divTrunc(if (diagonal) 2 * scale else scale, @as(i32, @intCast(step))));
+            v.* *= factor;
+            if (@abs(v.*) > 65535) return error.BadSample;
+        }
+    }
+}
+
+// Symmetric edge extension for both odd and even lengths.
+fn lift(low: []const i32, high: []const i32, out: []i32, n: usize, stride: usize) void {
+    for (0..(n + 1) / 2) |i| {
+        const a = high[(i -| 1) * stride];
+        const b = high[@min(i, n / 2 - 1) * stride];
+        out[2 * i * stride] = low[i * stride] - ((a + b + 2) >> 2);
+    }
+    for (0..n / 2) |i| {
+        const a = out[2 * i * stride];
+        const b = if (2 * i + 2 < n) out[(2 * i + 2) * stride] else a;
+        out[(2 * i + 1) * stride] = high[i * stride] + ((a + b) >> 1);
+    }
+}
+
+test "C-RAW detail run, signed steps and symmetric wavelet boundaries" {
+    // One zero, -1 after the run, +1 and an ordinary zero.
+    var band: [4]i32 = undefined;
+    try detail("\xa6", &band, 4);
+    try std.testing.expectEqual([4]i32{ 0, -1, 1, 0 }, band);
+    try std.testing.expectError(error.BadPadding, detail("\xa7", &band, 4));
+    try std.testing.expectError(error.Truncated, detail("", &band, 4));
+    try dequantise(&band, 4, &.{36}, 1, false);
+    try std.testing.expectEqual([4]i32{ 0, -40, 40, 0 }, band);
+
+    const low = [_]i32{ 12, 6, -5 };
+    const high = [_]i32{ 3, -2 };
+    var out: [5]i32 = undefined;
+    lift(&low, &high, &out, 5, 1);
+    try std.testing.expectEqual([5]i32{ 10, 11, 6, -1, -4 }, out);
+    lift(&low, &high, &out, 4, 1);
+    try std.testing.expectEqualSlices(i32, &.{ 10, 11, 6, 4 }, out[0..4]);
+}
+
+test "C-RAW rejects a truncated tile or a band consuming its padding" {
+    try std.testing.expectError(error.InvalidTile, parse(&@as([871]u8, @splat(0))));
+    var rest: Bytes = &@as([8]u8, @splat(0));
+    try std.testing.expectError(error.InvalidBand, payload(&rest, 16, 0));
+    try std.testing.expectError(error.InvalidBand, payload(&rest, 8, 8));
+    rest = "\x00\x00\x00\x00\x00\x00\x00\x01";
+    try std.testing.expectError(error.BadPadding, payload(&rest, 8, 1));
+}

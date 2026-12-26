@@ -26,7 +26,7 @@ pub fn fromContainer(boxes: container.Container) !Frame {
         .rotation = camera.rotation,
         .cal = try calibration(camera.neutral, std.mem.bytesAsSlice(u16, boxes.color)),
         .geometry = try optics(camera.focal, std.mem.bytesAsSlice(u16, boxes.lens)),
-        .planes = try crx.parse(boxes.raw),
+        .planes = try crx.parse(boxes.raw, boxes.compressed),
         .lens = std.mem.bytesAsSlice(u16, boxes.lens),
     };
 }
@@ -55,6 +55,7 @@ fn optics(mm: u16, lens: []align(1) const u16) !Geometry {
         20 => 12,
         45 => 23,
         50 => 17,
+        70, 86 => 16,
         else => return error.UnsupportedLens,
     };
     if (lens[0] != 20484 or lens[1] != 1500 or lens[2] != 352 or lens[598] != mm or

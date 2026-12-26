@@ -1,4 +1,4 @@
-//! Metadata checks for the measured R6 Mark III lossless CR3 layout.
+//! Metadata checks for the measured R6 Mark III CR3 layout.
 //! The container parser checks the 14-bit RGGB CMP1 and CDI1 crop boxes.
 const std = @import("std");
 const Rotation = @import("raw_rotation.zig").Rotation;
@@ -46,6 +46,10 @@ fn lensModel(exif: []const u8, maker: []const u8, lens: []const u8) !u16 {
             short(lens, 598) == mm and short(lens, 680) == mm and
             std.mem.eql(u8, try cr3.field(exif, 42036, 2, name.len + 1), name ++ "\x00")) return mm;
     }
+    const zoom = "RF70-200mm F2.8 L IS USM\x00";
+    const mm = short(lens, 598);
+    if (short(file, 61) == 266 and (mm == 70 or mm == 86) and short(lens, 680) == mm and
+        numerator == mm * denominator and std.mem.eql(u8, try cr3.field(exif, 42036, 2, zoom.len), zoom)) return mm;
     return error.UnsupportedLens;
 }
 
@@ -72,10 +76,10 @@ pub fn read(boxes: cr3.Container) !Identity {
         try long(maker, 0x10) != model_id or
         try scalar(exif, 34855) != 100 or try long(exif, 34866) != 100) return error.UnsupportedCamera;
 
-    // Canon CameraSettings quality 4 is RAW. Reject C-RAW even when
-    // the nominal sensor dimensions and the recording crop agree.
+    // CameraSettings quality must agree with the sensor track.
     const settings = try cr3.field(maker, 1, 3, 73);
-    if (short(settings, 3) != raw_quality) return error.UnsupportedQuality;
+    const quality: u16 = if (boxes.compressed) 7 else raw_quality;
+    if (short(settings, 3) != quality) return error.UnsupportedQuality;
     const sensor = try cr3.field(maker, 0xe0, 3, 17);
     // SensorInfo stores inclusive left, top, right and bottom borders.
     const area = boxes.layout;

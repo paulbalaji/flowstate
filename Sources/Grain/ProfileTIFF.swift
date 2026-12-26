@@ -63,7 +63,7 @@ package enum ProfileCamera: String, Sendable {
     }
 
     fileprivate static let invalidR6 = Failure(
-        "Expected a supported upright lossless R6 Mark III CR3 or converted DNG at ISO 100 with an RF20mm, RF45mm or RF50mm lens."
+        "Expected a full-size R6 Mark III CR3 or converted DNG at ISO 100 with a supported RF lens."
     )
 }
 

@@ -1,5 +1,5 @@
 //! Borrowed slices from the measured four-track R6 Mark III still layout.
-//! Container only. Check camera identity and decode the lossless stream separately.
+//! Container only. Check camera identity and decode the sensor stream separately.
 const std = @import("std");
 const Bytes = []const u8;
 const invalid = error.InvalidContainer;
@@ -17,6 +17,7 @@ pub const Layout = struct {
 
 pub const Container = struct {
     layout: Layout,
+    compressed: bool,
     cmt1: Bytes,
     cmt2: Bytes,
     cmt3: Bytes,
@@ -202,11 +203,18 @@ pub fn parse(file: Bytes) !Container {
     const h: u32 = layout.sensor_height;
     var details = raw.entry[82..];
     const cmp1 = try box(&details, "CMP1");
-    // Single sensor tile, 14-bit RGGB, four planes, lossless,
-    // no wavelet levels and a 112-byte media header.
+    // One 14-bit RGGB tile. C-RAW uses three wavelet levels and
+    // a quantisation grid. Only the full sensor layout is measured.
+    const compressed = cmp1.len == 52 and be32(cmp1) == 0xff100030;
+    if (compressed and w != Layout.full.sensor_width) return invalid;
     try words(cmp1, &.{
-        0xff000030, 0x01000000, w,          h,          w, h, 0x0e400000, 112, 0,
-        0x01010000, 0x01010000, 0x01010000, 0x01010000,
+        if (compressed) 0xff100030 else 0xff000030, if (compressed) 0x02000000 else 0x01000000,
+        w,                                          h,
+        w,                                          h,
+        if (compressed) 0x0e400300 else 0x0e400000, if (compressed) 872 else 112,
+        0,                                          0x01010000,
+        0x01010000,                                 0x01010000,
+        0x01010000,
     });
     const cdi1 = try box(&details, "CDI1");
     const right: u32 = if (w == Layout.full.sensor_width) 7143 else 4503;
@@ -227,6 +235,7 @@ pub fn parse(file: Bytes) !Container {
     if (color.ptr != tables[0].ptr + 58 + 4608 or lens.ptr != tables[1].ptr + 70) return invalid;
     return .{
         .layout = layout,
+        .compressed = compressed,
         .cmt1 = cmt1,
         .cmt2 = cmt2,
         .cmt3 = cmt3,

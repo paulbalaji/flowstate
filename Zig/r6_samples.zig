@@ -16,7 +16,7 @@ pub export fn sg_r6_samples(bytes: [*]const u8, len: usize, output: [*]u16, coun
         break :blk .{ frame.planes, frame.geometry.wide };
     } else blk: {
         const camera = identity.read(file) catch return false;
-        break :blk .{ crx.parse(file.raw) catch return false, camera.focal == 20 };
+        break :blk .{ crx.parse(file.raw, file.compressed) catch return false, camera.focal == 20 };
     };
     const allocator = std.heap.page_allocator;
     const samples = if (full)
