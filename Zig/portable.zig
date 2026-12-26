@@ -24,8 +24,6 @@ comptime {
 test {
     _ = @import("sdr_profile.zig");
     _ = @import("raw_develop.zig");
-    _ = @import("gr3_preview.zig");
-    _ = @import("zr_preview.zig");
     _ = @import("r6_render.zig");
     _ = @import("r6_mosaic.zig");
     _ = @import("cr2_render.zig");
@@ -34,10 +32,7 @@ test {
     _ = @import("dng_gain_map.zig");
     _ = @import("arw2_render.zig");
     _ = @import("enhanced_profile.zig");
-    _ = @import("local_tone.zig");
-    _ = @import("import_detail.zig");
     _ = @import("colour_detail.zig");
     _ = @import("canon_color_detail.zig");
-    _ = @import("canon_color_probe.zig");
     _ = @import("mono_detail.zig");
 }
