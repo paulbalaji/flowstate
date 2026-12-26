@@ -13,10 +13,15 @@ const Camera = [3]u16;
 const r6 = @import("r6_render.zig");
 const canon = @import("canon_frame.zig");
 const cr2 = @import("cr2_ifd.zig");
+const shading = @import("sony_shading.zig");
 const Input = extern struct {
     imported: bool = false,
     detail: bool = false,
     lens: bool = false,
+    signed_noise: bool = false,
+    zoom: bool = false,
+    shading_rows: ?[*]const shading.Row = null,
+    row_count: usize = 0,
 };
 const Pixel = [4]u16;
 const Linear = sdr.Linear;
@@ -47,6 +52,7 @@ const Prepared = struct {
     input: Input = .{},
     colour: Plane = .{},
     raw: []const u8 = &.{},
+    mosaic: []u16 = &.{},
     width: usize,
     height: usize,
     neutral: [3]f64,
@@ -165,7 +171,16 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         return 0;
     } else |_| if (@import("arw2_input.zig").parse(data)) |input| {
-        if (!input.controlled()) return 1;
+        const mode: @import("arw2_render.zig").Mode = if (options.signed_noise) .signed else if (options.detail) .colour else .directional;
+        if (mode == .directional and !input.controlled()) return 1;
+        if (mode != .directional and (input.layout != .lossless or input.iso != 12800)) return 9;
+        if (options.imported and mode == .colour) return 8;
+        const lens = if (options.imported) blk: {
+            const rows = options.shading_rows orelse return 10;
+            if (options.row_count == 0 or options.row_count > 512 or options.zoom != (input.layout == .lossless)) return 10;
+            const focal, const aperture = input.lensSettings() catch return 1;
+            break :blk shading.interpolate(focal, aperture, options.zoom, rows[0..options.row_count]) catch return 10;
+        } else null;
         const sony = @import("sony_frame.zig");
         frame.* = .{
             .model = .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
@@ -175,7 +190,11 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .baseline = sdr.sony_baseline,
             .iso = input.iso,
         };
-        frame.colour.storage = sony.corrected(allocator, &input, .directional, null, null) catch return 5;
+        if (options.signed_noise and !options.imported) {
+            const w, const h = input.rawSize();
+            frame.mosaic = allocator.alloc(u16, w * h) catch return 5;
+        }
+        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null) catch return 5;
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (!zr.sg_zr_profile_supported(data.ptr, data.len, false)) return 1;
@@ -226,9 +245,19 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     frame.colour = .{};
     frame.raw = &.{};
     frame.cube = null;
+    frame.mosaic = &.{};
     const input = if (options) |value| value.* else Input{};
+    if ((input.shading_rows != null or input.row_count != 0 or input.zoom) and !input.imported) {
+        allocator.destroy(frame);
+        return 10;
+    }
     const status = decode(bytes.?[0..len], frame, input);
     frame.input = input;
+    frame.input.shading_rows = null;
+    if (status == 0 and (input.signed_noise or input.row_count != 0 or input.shading_rows != null or input.zoom) and frame.model != .a7iv) {
+        sg_raw_release(frame);
+        return 8;
+    }
     if (status == 0 and input.lens and frame.model != .r6) {
         sg_raw_release(frame);
         return 8;
@@ -250,7 +279,13 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
             return 6;
         };
     }
-    if ((frame.model == .canon5d4 or frame.model == .r6) and !input.imported and !input.lens) {
+    if (frame.model == .a7iv and input.imported and input.signed_noise) {
+        @import("camera_guide.zig").filter(allocator, frame.pixels(frame.colour), frame.width, frame.neutral, 1) catch {
+            sg_raw_release(frame);
+            return 6;
+        };
+    }
+    if ((frame.model == .canon5d4 or frame.model == .r6 or frame.model == .a7iv) and !input.imported and !input.lens) {
         frame.colour.pooled = sdr.pooledBlack(allocator, frame.pixels(frame.colour), frame.sensorWidth(), frame.neutral) catch {
             sg_raw_release(frame);
             return 6;
@@ -270,6 +305,7 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
     if (f.model == .iphone) f.model.iphone.deinit();
     if (f.cube) |cube| allocator.destroy(cube);
     allocator.free(f.raw);
+    allocator.free(f.mosaic);
     allocator.free(f.colour.storage);
     allocator.destroy(f);
 }
@@ -325,6 +361,7 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     dst.full_long_edge = @max(src.full_long_edge, src.width, src.height);
     // The preview shares one area-averaged plane across treatments.
     dst.raw = &.{};
+    dst.mosaic = &.{};
     if (dst.model == .canon5d4) dst.model.canon5d4.shadows.storage = null;
     dst.colour.storage = allocator.alloc(Camera, w * h) catch {
         allocator.destroy(dst);
@@ -415,13 +452,27 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         };
         return sdr.finishCanon(work, input, meta.high_pedestal, shadows, plus, frame.input.detail, gain);
     }
+    if (frame.model == .a7iv and (frame.input.signed_noise or frame.input.detail)) {
+        var work = job;
+        work.pixels = &.{};
+        if (frame.input.signed_noise and !frame.input.imported) work.treatment = .sony_mono_noise;
+        const status = sdr.finishProfile(work);
+        if (status != 0) return status;
+        if (frame.input.detail) @import("sony_color_detail.zig").finish(allocator, job.rgba, job.width) catch return 7;
+        if (frame.mosaic.len != 0) {
+            const arw = @import("arw2_input.zig");
+            const start = arw.crop[1] * arw.active_width + arw.crop[0];
+            @import("sony_mono_detail.zig").finish(job.rgba, job.width, frame.mosaic[start..], arw.active_width, plus);
+        }
+        return 0;
+    }
     const status = sdr.finishProfile(job);
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
         .r6, .canon5d4 => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, false),
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
-        .a7iv => |layout| return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, false),
+        .a7iv => |layout| return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, plus),
         .iphone => @import("mono_projection.zig").finish(allocator, job.rgba, job.width, .iphone) catch return 7,
         .q3 => if (frame.iso >= 100 and frame.iso <= 500) {
             @import("mono_contrast.zig").finish(allocator, job.rgba, job.width, if (plus) .q3_plus else .q3) catch return 7;
@@ -521,7 +572,9 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
         };
     }
     const imported = frame.input.imported or (frame.input.lens and selected != null);
-    if ((imported or frame.input.detail) and (edits.monochrome or selected == null)) return 8;
+    if ((imported or (frame.input.detail and frame.model != .a7iv)) and (edits.monochrome or selected == null)) return 8;
+    if (frame.input.signed_noise and !imported and !edits.monochrome) return 8;
+    if (frame.model == .a7iv and frame.input.detail and edits.monochrome) return 8;
     const extra = alternate(frame, edits.monochrome, selected == null) catch return 5;
     defer if (extra) |plane| allocator.free(plane.storage);
     const plane = extra orelse frame.colour;
@@ -534,10 +587,10 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
     if (frame.model == .r6 and selected != null and plus and ramp > 4 * peak) patch.extended = true;
     var storage: @import("dcp_map.zig").PhoneLook = undefined;
     const floor = if (phone) sdr.siteBlack(allocator, frame.model.iphone.sites, capture) catch return 6 else plane.floor;
-    const guide: []Pixel = if ((edits.monochrome or imported or frame.model == .canon5d4 or (frame.model == .r6 and !frame.input.lens)) and !frame.reduced) allocator.alloc(Pixel, output.len) catch return 5 else &.{};
+    const guide: []Pixel = if ((edits.monochrome or imported or frame.input.detail or frame.model == .canon5d4 or (frame.model == .r6 and !frame.input.lens)) and !frame.reduced) allocator.alloc(Pixel, output.len) catch return 5 else &.{};
     defer allocator.free(guide);
     const q3_import = frame.model == .q3 and imported and frame.iso >= 100 and frame.iso <= 500;
-    const job = sdr.Render{
+    var job = sdr.Render{
         .q3_detail_pass = q3_import or (frame.model == .q3 and frame.input.detail),
         .q3_weights = if (q3_import) @import("q3_detail.zig").sensorWeights(transform.forward, transform.neutral) catch null else null,
         .sensor = switch (frame.model) {
@@ -550,12 +603,12 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
             .a7iv => .{ .a7iv = patch },
             .iphone => .{ .iphone = if (edits.monochrome) null else profile.Phone.init(capture, @exp2(base), p.look, treatment, &storage) },
         },
-        .hue_projection = edits.monochrome and (phone or (frame.model == .a7iv and frame.model.a7iv == .lossless)),
+        .hue_projection = edits.monochrome and !frame.input.signed_noise and (phone or (frame.model == .a7iv and frame.model.a7iv == .lossless)),
         .gr3_mono_pass = ricoh_mono and frame.iso == 100,
         .gr3_hue = if (ricoh_mono) @import("gr3_mono.zig").projection(frame.iso, frame.black, frame.white, false) else null,
         .gr3_whites = if (ricoh_mono) sdr.gr3Whites(frame.iso, frame.black, frame.white, capture, @exp2(base)) catch return 4 else null,
         .r6_hue_weight = if (frame.model == .r6 and edits.monochrome) r6.hueWeight(capture) else null,
-        .texture = if (frame.input.lens and imported) .r6 else null,
+        .texture = if (frame.input.lens and imported) .r6 else if (frame.model == .a7iv and imported and !frame.input.signed_noise) .a7iv else null,
         .canon_mono_pass = frame.model == .canon5d4 and frame.iso == 100 and frame.model.canon5d4.orientation == 1 and edits.monochrome,
         .import_iso = if (frame.input.lens) 100 else if (imported) frame.iso else 0,
         .treatment = if (imported) .imported else if (edits.monochrome) .monochrome else .prophoto,
@@ -572,7 +625,14 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
         .look = treatment,
         .response = &sdr.tables().response,
     };
-    const status = render(frame, job, edits.exposure_ev >= 1, @exp2(base));
+    // Colour smoothing may modify the camera codes. Other profiles and
+    // concurrent renders must still see the unfiltered preparation.
+    const sony_shadows = frame.model == .a7iv and !frame.reduced and selected != null and !imported and !frame.input.signed_noise;
+    const copy = if (sony_shadows and !edits.monochrome and plane.pooled > 0) allocator.dupe(Camera, job.camera) catch return 5 else null;
+    defer if (copy) |pixels| allocator.free(pixels);
+    if (copy) |pixels| job.camera = pixels;
+    if (sony_shadows) job.pooled_black = sdr.applyShadows(allocator, job.camera, job.width, capture, ramp, job.black, !edits.monochrome, plane.pooled) catch return 6;
+    const status = render(frame, job, plus, @exp2(base));
     if (status != 0) return status;
     if (guide.len != 0) job.finishDetail() catch return 7;
     return 0;

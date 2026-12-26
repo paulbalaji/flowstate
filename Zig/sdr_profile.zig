@@ -2041,7 +2041,10 @@ test "noisy shadows use bounded neighbours and preserve flat black" {
 }
 
 pub fn prepareShadows(allocator: std.mem.Allocator, pixels: []Camera, width: usize, neutral: RGB, ramp: f64, black: f64, colour: bool) !f64 {
-    const floor = try pooledBlack(allocator, pixels, width, neutral);
+    return applyShadows(allocator, pixels, width, neutral, ramp, black, colour, try pooledBlack(allocator, pixels, width, neutral));
+}
+
+pub fn applyShadows(allocator: std.mem.Allocator, pixels: []Camera, width: usize, neutral: RGB, ramp: f64, black: f64, colour: bool, floor: f64) !f64 {
     if (floor == 0) return 0;
     // Fine texture can mimic noise. Fade out colour smoothing when
     // individual sites still measure at least half the pooled floor.

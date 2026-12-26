@@ -61,6 +61,10 @@ typedef struct {
     bool imported;
     bool detail;
     bool lens;
+    bool signed_noise;
+    bool zoom;
+    const double *shading_rows; // borrowed during prepare, five doubles per row
+    size_t row_count;
 } sg_raw_input;
 int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
