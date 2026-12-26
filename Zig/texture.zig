@@ -4,7 +4,7 @@ const std = @import("std");
 const develop = @import("develop.zig");
 const local = @import("neighbourhood.zig");
 const RGB = local.RGB;
-const Field = @Vector(4, f32);
+const Field = @Vector(6, f32);
 
 const Texture = struct {
     amount: f32,
@@ -12,16 +12,21 @@ const Texture = struct {
     pub fn measure(rgb: RGB) Field {
         const root = @sqrt(@max(@as(RGB, @splat(0)), rgb));
         const y = local.luminance(root);
-        return .{ root[0], root[1], root[2], y * y };
+        return .{ root[0], root[1], root[2], root[0] * y, root[1] * y, root[2] * y };
     }
 
     pub fn adjust(self: Texture, rgb: RGB, base: Field) RGB {
         const mean = RGB{ base[0], base[1], base[2] };
         const y = local.luminance(mean);
-        const variance = @max(0, base[3] - y * y);
-        const strength: RGB = @splat(self.amount / (1 + 170 * variance));
+        // Predict the part of each channel that follows local brightness.
+        // A strong edge should suppress only correlated variations. Colour
+        // detail crossing the edge still receives the full adjustment.
+        const covariance = RGB{ base[3], base[4], base[5] } - mean * @as(RGB, @splat(y));
+        const variance = @max(0, local.luminance(covariance));
         const root = @sqrt(@max(@as(RGB, @splat(0)), rgb));
-        const delta = (root - mean) * strength;
+        const slope = (local.luminance(root) - y) / (variance + 0.006);
+        const residual = root - mean - covariance * @as(RGB, @splat(slope));
+        const delta = residual * @as(RGB, @splat(self.amount / (1 + 4 * variance)));
         return rgb + delta * (root + @max(root + delta, @as(RGB, @splat(0))));
     }
 };
@@ -32,14 +37,15 @@ pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Alloca
     try local.window(pic, scratch, 21, Texture{ .amount = amount });
 }
 
-test "texture reveals or softens fine blue detail on a flat red and green field" {
+test "texture reveals or softens fine blue detail across a strong brightness edge" {
     for ([_]f32{ -50, 50 }) |value| {
         var data: [61 * 3]f32 = @splat(0.25);
+        for (0..30) |i| @memset(data[3 * i ..][0..2], 0.04);
         data[92] = 0.28;
         var pic = develop.Picture{ .pixels = &data, .width = 61, .height = 1, .full_long_edge = 61 };
         try apply(&pic, .{ .texture = value }, std.testing.allocator);
-        try std.testing.expect((data[92] - 0.28) * value > 0);
-        try std.testing.expectEqual(0.25, data[91]);
+        try std.testing.expect((data[92] - 0.28) * value > 0.4);
+        try std.testing.expect(@abs(data[91] - 0.25) < 0.025);
         try std.testing.expectEqual(0.25, data[2]);
     }
 }
