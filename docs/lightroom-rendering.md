@@ -163,3 +163,50 @@ The Zig luminance prototype is offline. Compare a single adjustment with both re
 ```
 
 On the same ZR scene, Shadows +50 reduced native mean absolute linear Y error from 0.03954 to 0.03314. Highlights −50 improved the change from reset but increased native error from 0.02825 to 0.03312. [Edge behaviour and colour validation](https://github.com/paulbalaji/silvergrain/issues/110) remain open.
+
+## Develop effect strength
+
+Each pair below is **Silvergrain / Lightroom Classic 16.1**. The three columns follow the settings in order, increasing in magnitude on each side of zero. All 24 manual controls listed here are in the shared Develop settings and preset reader. This measures the processing, not availability in the app's panels. It excludes automatic lens profiles, AI Denoise and masking tools. Style 1 is Highlight Priority, 2 Colour Priority and 3 Paint Overlay. Lightroom's RAW defaults for sharpening and colour noise reduction differ from the zero settings used to isolate changes. No import defaults changed.
+
+A strength pass means the scene-average measurement is within 15% of Classic at all three points and follows its direction between points. Compare styles separately, since they have no increasing direction. An average can hide a weak or strong result on an individual photo. These are tuning measurements on the same inputs throughout, not an independent test of each preset or a pixel match.
+
+| Effect | Option | Classic range (default) | Silvergrain range (default) | Settings | Property | Low | Middle | High | Strength |
+|---|---|---|---|---|---|---:|---:|---:|---|
+| Texture | Amount | −100…100 (0) | −100…100 (0) | −25, −50, −100 | RMS | 6.15 / 6.16 | 11.1 / 11.1 | 18.4 / 18.3 | Pass |
+| Texture | Amount | −100…100 (0) | −100…100 (0) | 25, 50, 100 | RMS | 7.58 / 7.64 | 13.6 / 13.4 | 22.6 / 21.1 | Pass |
+| Clarity | Amount | −100…100 (0) | −100…100 (0) | −25, −50, −100 | RMS | 10.6 / 10.8 | 19.4 / 20.1 | 33.2 / 34.2 | Pass |
+| Clarity | Amount | −100…100 (0) | −100…100 (0) | 25, 50, 100 | RMS | 13.8 / 15.5 | 27.5 / 31.0 | 55.0 / 62.1 | Pass |
+| Dehaze | Amount | −100…100 (0) | −100…100 (0) | −25, −50, −100 | RMS | 55.1 / 56.3 | 117.2 / 119.3 | 254.0 / 260.4 | Pass |
+| Dehaze | Amount | −100…100 (0) | −100…100 (0) | 25, 50, 100 | RMS | 29.6 / 30.9 | 63.4 / 67.1 | 140.1 / 160.5 | Pass |
+| Sharpening | Amount | 0…150 (40) | 0…150 (0) | 25, 50, 100 | RMS | 5.57 / 5.68 | 13.0 / 12.3 | 27.4 / 26.7 | Pass |
+| Sharpening | Radius | 0.5…3 (1) | 0.5…3 (1) | 0.5, 1.5, 3 | band ratio | 0.460 / 0.477 | 0.948 / 0.827 | 1.570 / 1.469 | Pass |
+| Sharpening | Detail | 0…100 (25) | 0…100 (25) | 0, 50, 100 | fine | 6.00 / 6.48 | 16.4 / 17.1 | 21.6 / 24.1 | Pass |
+| Sharpening | Masking | 0…100 (0) | 0…100 (0) | 0, 50, 100 | RMS | 22.0 / 21.8 | 18.4 / 19.0 | 7.28 / 7.60 | Pass |
+| Luminance NR | Luminance | 0…100 (0) | 0…100 (0) | 25, 50, 100 | RMS | 4.14 / 4.65 | 5.52 / 6.35 | 8.68 / 10.00 | Pass |
+| Luminance NR | Detail | 0…100 (50) | 0…100 (50) | 0, 50, 100 | fine | 6.99 / 7.16 | 6.66 / 7.02 | 5.82 / 6.57 | Pass |
+| Luminance NR | Contrast | 0…100 (0) | 0…100 (0) | 0, 50, 100 | mid | 2.39 / 2.27 | 2.33 / 2.23 | 2.27 / 2.19 | Pass |
+| Colour NR | Colour | 0…100 (25) | 0…100 (0) | 25, 50, 100 | colour | 13.4 / 13.0 | 13.9 / 13.5 | 14.3 / 14.0 | Pass |
+| Colour NR | Detail | 0…100 (50) | 0…100 (50) | 0, 50, 100 | fine colour | 15.2 / 15.5 | 15.0 / 15.4 | 10.7 / 9.60 | Pass |
+| Colour NR | Smoothness | 0…100 (50) | 0…100 (50) | 0, 50, 100 | broad colour | 8.74 / 9.79 | 10.5 / 10.8 | 11.2 / 11.4 | Pass |
+| Grain | Amount | 0…100 (0) | 0…100 (0) | 25, 50, 100 | SD | 30.4 / 31.0 | 64.2 / 61.9 | 138.4 / 123.4 | Pass |
+| Grain | Size | 0…100 (25) | 0…100 (25) | 0, 50, 100 | lag (px) | 0.427 / 0.427 | 0.786 / 0.726 | 1.375 / 1.311 | Pass |
+| Grain | Roughness | 0…100 (50) | 0…100 (50) | 0, 50, 100 | gradient | 169.0 / 156.2 | 88.2 / 86.1 | 78.3 / 71.7 | Pass |
+| Post-crop | Amount | −100…100 (0) | −100…100 (0) | −25, −50, −100 | RMS | 73.1 / 73.4 | 135.6 / 139.1 | 201.3 / 208.7 | Pass |
+| Post-crop | Amount | −100…100 (0) | −100…100 (0) | 25, 50, 100 | RMS | 64.7 / 68.3 | 181.5 / 184.6 | 323.2 / 325.8 | Pass |
+| Post-crop | Midpoint | 0…100 (50) | 0…100 (50) | 0, 50, 100 | area (%) | 69.1 / 68.3 | 31.9 / 30.6 | 0.630 / 0.588 | Pass |
+| Post-crop | Roundness | −100…100 (0) | −100…100 (0) | −100, 0, 100 | axis (%) | 1.332 / 1.289 | 12.5 / 12.1 | 17.5 / 16.9 | Pass |
+| Post-crop | Feather | 0…100 (50) | 0…100 (50) | 0, 50, 100 | width (%) | 3.31 / 3.16 | 59.8 / 59.7 | 53.4 / 52.8 | Pass |
+| Post-crop | Highlights | 0…100 (0) | 0…100 (0) | 0, 50, 100 | bright | 183.1 / 162.7 | 130.5 / 130.9 | 93.5 / 108.1 | Pass |
+| Post-crop | Style | 1…3 (1) | 1…3 (1) | 1, 2, 3 | RMS | 143.8 / 142.7 | 143.7 / 142.5 | 169.6 / 169.6 | Pass |
+| Lens vignette | Amount | −100…100 (0) | −100…100 (0) | −25, −50, −100 | RMS | 16.8 / 17.0 | 35.3 / 35.6 | 76.5 / 77.3 | Pass |
+| Lens vignette | Amount | −100…100 (0) | −100…100 (0) | 25, 50, 100 | RMS | 17.9 / 18.8 | 40.4 / 42.6 | 99.8 / 104.1 | Pass |
+| Lens vignette | Midpoint | 0…100 (50) | 0…100 (50) | 0, 50, 100 | area (%) | 42.3 / 42.5 | 5.99 / 6.04 | 2.41 / 2.44 | Pass |
+
+Use a matched RGB16 ProPhoto reset, process 15.4, no output sharpening. Apply one adjustment to the reset in Zig and subtract that reset from each result, including Lightroom's. For an option, set its parent to 50 (−50 for vignettes) and leave the other options at their defaults. Sharpening at its maximum of 150 also measured 38.0 / 40.7. The signed vignettes refer to the manual lens correction before framing and the post-crop effect after framing.
+
+* RMS is the root mean square change in square-root linear Y, in thousandths. Masking measures how much of the sharpening survives. The fine band subtracts a Gaussian blur of σ 0.8 px. The mid band subtracts the σ 3 blur from σ 1. Radius shifts energy from fine to mid, measured by the ratio of their RMS values. Noise reduction measures the signal removed. Colour uses the red and blue differences from green in square-root RGB, fine colour subtracts σ 1 and broad colour uses σ 2.
+* Grain SD is the standard deviation of the change. Size is the interpolated lag at half correlation across both axes. Roughness uses the RMS difference between adjacent horizontal samples of the change. SD and gradient are in thousandths. Independent seeds rule out using grain placement as an accuracy test.
+* On flat grey, area is the fraction of the frame beyond half peak change. Width is the fraction between 10% and 90%. Axis measures mean change through the central 8% horizontal strip relative to peak. Peak is the 99.95th percentile of absolute change. Bright measures mean absolute change above 0.7 in the reset. Style uses a grid of 16 greys.
+* Clarity, Dehaze, sharpening Amount and both noise amounts use five public RAWs (5D IV snow, Q3 mist, ZR field, α7 IV night and R6 III leaf). For broad effects sample every `max(1, long_edge // 1152)` pixels on both axes and retain the native edge for filter scaling. Detail measurements use the central 96 × 96 pixels of each of 8 × 6 evenly spaced native 160 × 160 tiles. Noise Detail and Smoothness use snow and night. Texture, sharpening options, noise Contrast and post-crop Highlights use the GR III and α7 IV preset frames. Grain and the remaining vignette tests use synthetic GR III charts.
+
+The five-scene visual check covered +30, +60 and +100 on a face, a backlit tree line, mist, a night street and a blue sky. No conspicuous rim or colour speckling was visible at +30. At +100 Dehaze, very pale mist still shows extra fine contrast. High-frequency RMS in one mist patch reached 1.52 times reset, compared with 5.10 before the adjustment. The plain sky patch stayed below reset. These checks do not establish halo-free output on arbitrary edges.

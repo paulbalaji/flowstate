@@ -77,22 +77,23 @@ const Haze = struct {
         const dark = @sqrt(std.math.clamp(@reduce(.Min, rgb), 0, 1)) - y;
         const bright = @sqrt(std.math.clamp(@reduce(.Max, rgb), 0, 1)) - y;
         const a = self.amount;
-        // Measure the separation from the dark channel and the
-        // displacement of the colour range from neutral. These distinguish
-        // a dark, saturated subject from a weak veil in a pale surround.
+        if (a > 0) {
+            // Use the surround for the transmission estimate on a smooth
+            // sky, and the pixel near a skyline. Bound the colour change
+            // relative to the new light instead of amplifying blue noise.
+            const gap = m - y;
+            const guide = y + gap / (1 + 1000 * gap * gap + 60 * spread * spread);
+            const square = guide * guide;
+            const headroom = 1 - square * square * square;
+            const depth = a * (1 + 0.35 * a) * headroom * (0.24 + 0.10 * v + 0.6 * dark + y);
+            const ratio = 1 / (guide + (1 - guide) * @exp(depth));
+            return veil(rgb, ratio, ratio * (1 + 0.24 * a));
+        }
         const contrast = v * (y - v);
         const gap = m - v;
-        const density = if (a > 0)
-            0.24 - 0.59 * y + 1.91 * v - 1.15 * contrast - 0.24 * gap +
-                1.34 * spread + 0.42 * (dark + bright) + a * (0.22 + 1.66 * v - y)
-        else
-            0.92 - 2.1 * y + 2.51 * v + 3.14 * contrast + 1.59 * gap +
-                spread + 0.95 * (dark + bright) - a * (0.14 + 0.79 * v - 0.25 * y);
-        const chroma = if (a > 0)
-            0.1 + 0.67 * y + 1.3 * v - 0.7 * (gap + spread) + 1.3 * dark + 0.35 * bright + a * (0.24 * v - 0.11)
-        else
-            -0.53 + 2 * y + 0.08 * v + 0.34 * gap - 1.68 * spread + 1.8 * (dark + bright) - a * (0.34 + 3.6 * v);
-        // Scale light relative to the remaining headroom to hold both endpoints.
+        const density = 0.92 - 2.1 * y + 2.51 * v + 3.14 * contrast + 1.59 * gap +
+            spread + 0.95 * (dark + bright) - a * (0.14 + 0.79 * v - 0.25 * y);
+        const chroma = -0.53 + 2 * y + 0.08 * v + 0.34 * gap - 1.68 * spread + 1.8 * (dark + bright) - a * (0.34 + 3.6 * v);
         const ratio = 1 / (y + (1 - y) * @exp(a * @max(0, density)));
         return veil(rgb, ratio, @exp(a * std.math.clamp(chroma, -1, 2.5)));
     }

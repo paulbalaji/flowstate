@@ -32,12 +32,12 @@ pub const Parameters = extern struct {
         const a = s.sharpen / 50;
         const t = s.detail / 25;
         const m = s.masking / 100;
-        const threshold = m * (0.032 + 0.118 * m * m);
+        const threshold = m * (0.018 + 0.075 * m * m);
         const r = s.radius * scale;
         const strength = a * scale;
         return .{
-            .spacing = @max(1, r),
-            .fine = strength * (0.31 + 1.09 * @min(1, t) + 0.55 * @max(0, t - 1)) / @max(1, r),
+            .spacing = 1 + 0.75 * @max(0, r - 1),
+            .fine = strength * (0.65 + 0.75 * @min(1, t) + 0.55 * @max(0, t - 1)) / @max(1, r),
             .broad = strength * (1.15 - 0.37 * t - 2.9 * @max(0, 1 - s.radius)),
             .boost = 0.98 * std.math.pow(f32, strength, 2.79) * std.math.pow(f32, t, 0.61) / @max(1, r),
             .balance = 0.067 + 0.32 * a,

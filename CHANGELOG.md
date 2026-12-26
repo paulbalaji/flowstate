@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Texture, Clarity, Dehaze, sharpening and noise reduction now respond more like Lightroom when applying presets. Strong Dehaze keeps blue skies cleaner.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 
 ## [0.1.0] - 2026-12-26

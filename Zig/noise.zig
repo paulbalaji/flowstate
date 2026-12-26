@@ -81,7 +81,7 @@ pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Alloca
     const floor = noiseFloor(pic);
     const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
     if (s.chroma != 0) {
-        const sigma = (0.030 + 0.00036 * s.chroma + 7 * floor + 0.16 * high) * (1.5 - s.chroma_detail / 100);
+        const sigma = (0.030 + 0.00036 * s.chroma + 7 * floor + 0.16 * high) * (1.64 - 0.0128 * s.chroma_detail);
         const radius = (1.8 + 0.035 * s.smoothness) * (1 + 130 * floor + high);
         try local.window(pic, scratch, radius, Colour{
             .amount = 1 - @exp(-s.chroma / (8 - 3 * high)),
@@ -91,11 +91,11 @@ pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Alloca
     }
     if (s.luminance != 0) {
         const amount = s.luminance / 100;
-        const sigma = (0.01 + 2 * floor + 0.055 * high) * (0.65 + amount) * (1.5 - s.luma_detail / 100);
+        const sigma = (0.01 + 2 * floor + 0.055 * high) * (0.65 + amount) * (1.4 - 0.008 * s.luma_detail);
         try local.window(pic, scratch, 1.75 + 65 * floor + high, Luminance{
-            .amount = @min(0.95, 0.14 + 810 * floor) * @sqrt(amount),
+            .amount = @min(0.95, 0.14 + 810 * floor) * @sqrt(amount) * (1 + 0.3 * @max(0, 1 - 2 * amount)),
             .noise = sigma * sigma,
-            .contrast = s.luma_contrast / 100,
+            .contrast = 0.001 * s.luma_contrast,
         });
     }
 }

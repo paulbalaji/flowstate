@@ -196,13 +196,13 @@ const Plan = struct {
         const scale = @as(f32, @floatFromInt(@max(w, h))) / full;
         var src: u32 = 4;
         if (s.texture != 0) {
-            self.window(src, w, h, 0, 21 * scale, s.texture * @as(f32, if (s.texture > 0) 0.0102 else 0.0084), 0, 0);
+            self.window(src, w, h, 0, 21 * scale, @import("texture.zig").strength(s.texture), 0, 0);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
         if (s.clarity != 0) {
             const a = s.clarity / 100;
-            if (a < 0) self.surround(src, w, h, -1.4 * a / (1 - 0.4 * a), false) else self.window(src, w, h, 2, @min(144, full * 0.025) * scale, a, 0, 0);
+            if (a < 0) self.surround(src, w, h, @import("clarity.zig").softening(a), false) else self.window(src, w, h, 2, @min(144, full * 0.025) * scale, a, 0, 0);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }

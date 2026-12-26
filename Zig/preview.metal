@@ -601,13 +601,13 @@ kernel void noiseFloor(device const RGB *src [[buffer(0)]], device Window *windo
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (id != 0) return;
     float noise = min(.04f, samples[512] * .74f), high = saturate(60 * (noise - .003f));
-    float sigma = (.030f + .00036f * p.chroma + 7 * noise + .16f * high) * (1.5f - p.detail / 100);
+    float sigma = (.030f + .00036f * p.chroma + 7 * noise + .16f * high) * (1.64f - .0128f * p.detail);
     float radius = (1.8f + .035f * p.smoothness) * (1 + 130 * noise + high);
     windows[0] = noiseWindow(p, radius, 1 - exp(-p.chroma / (8 - 3 * high)), sigma * sigma, high);
     float amount = p.luma / 100;
-    sigma = (.01f + 2 * noise + .055f * high) * (.65f + amount) * (1.5f - p.lumaDetail / 100);
-    windows[1] = noiseWindow(p, 1.75f + 65 * noise + high, min(.95f, .14f + 810 * noise) * sqrt(amount),
-                             sigma * sigma, p.contrast / 100);
+    sigma = (.01f + 2 * noise + .055f * high) * (.65f + amount) * (1.4f - .008f * p.lumaDetail);
+    windows[1] = noiseWindow(p, 1.75f + 65 * noise + high, min(.95f, .14f + 810 * noise) * sqrt(amount)
+                             * (1 + .3f * max(0.f, 1 - 2 * amount)), sigma * sigma, .001f * p.contrast);
 }
 
 // Accumulate the discarded bits separately. A small error in the mean
@@ -721,12 +721,17 @@ struct Moments {
         if (y <= 0) return rgb;
         float mean = value.x;
         float variance = max(0.0f, value.y - mean * mean);
-        float spread = sqrt(variance);
         float fade = clamp(8 * min(y, 1 - y), 0.0f, 1.0f);
         float difference = y - mean;
         float delta;
         if (features == 2) {
-            delta = p.amount * fade * (difference * 1.4f / (1 + 10 * spread));
+            float v = 150 * variance;
+            float weight = v / ((v + .15f) * (1 + v * v * v));
+            float lift = weight * difference / (1 + 100 * difference * difference);
+            float anchor = y - difference / (1 + 8 * v);
+            float contrast = (2.07f - .57f * y) * y * max(0.f, 1 - y) * (anchor - .4f);
+            float toe = y * y / (y * y + .000225f);
+            delta = p.amount * toe * (contrast + .55f * fade * lift);
         } else {
             float smooth = p.amount * p.detail / (p.detail + variance);
             float restore = p.extra * variance / (variance + p.detail);
@@ -924,19 +929,26 @@ float3 surround(float3 rgb, float3 base, float a) {
     float spread = min(sqrt(max(0.f, base.z - m * m)), 2 * max(0.f, m - v));
     float lo = low(rgb), hi = high(rgb);
     float dark = sqrt(saturate(lo)) - y, bright = sqrt(saturate(hi)) - y;
-    float contrast = v * (y - v), gap = m - v;
-    float density = a > 0 ? .24f - .59f * y + 1.91f * v - 1.15f * contrast - .24f * gap + 1.34f * spread
-                                + .42f * (dark + bright) + a * (.22f + 1.66f * v - y)
-                          : .92f - 2.1f * y + 2.51f * v + 3.14f * contrast + 1.59f * gap + spread
-                                + .95f * (dark + bright) - a * (.14f + .79f * v - .25f * y);
-    float chroma = a > 0 ? .1f + .67f * y + 1.3f * v - .7f * (gap + spread) + 1.3f * dark + .35f * bright
-                               + a * (.24f * v - .11f)
-                         : -.53f + 2 * y + .08f * v + .34f * gap - 1.68f * spread + 1.8f * (dark + bright)
-                               - a * (.34f + 3.6f * v);
-    float ratio = 1 / (y + (1 - y) * exp(a * max(0.f, density)));
+    float ratio, gain;
+    if (a > 0) {
+        float gap = m - y;
+        float guide = y + gap / (1 + 1000 * gap * gap + 60 * spread * spread);
+        float square = guide * guide;
+        float headroom = 1 - square * square * square;
+        float depth = a * (1 + .35f * a) * headroom * (.24f + .10f * v + .6f * dark + y);
+        ratio = 1 / (guide + (1 - guide) * exp(depth));
+        gain = ratio * ratio * (1 + .24f * a);
+    } else {
+        float contrast = v * (y - v), gap = m - v;
+        float density = .92f - 2.1f * y + 2.51f * v + 3.14f * contrast + 1.59f * gap + spread
+                        + .95f * (dark + bright) - a * (.14f + .79f * v - .25f * y);
+        float chroma = -.53f + 2 * y + .08f * v + .34f * gap - 1.68f * spread + 1.8f * (dark + bright)
+                       - a * (.34f + 3.6f * v);
+        ratio = 1 / (y + (1 - y) * exp(a * max(0.f, density)));
+        gain = ratio * exp(a * clamp(chroma, -1.f, 2.5f));
+    }
     float g = light(rgb);
     float target = g <= 0 || g >= 1 ? g : clamp(g * ratio * ratio, min(g, 1e-7f), max(g, .99997f));
-    float gain = ratio * exp(a * clamp(chroma, -1.f, 2.5f));
     if (lo < g) gain = min(gain, (target - min(1e-6f, lo)) / (g - lo));
     if (hi > g) gain = min(gain, (max(.99997f, hi) - target) / (hi - g));
     return target + (rgb - g) * gain;

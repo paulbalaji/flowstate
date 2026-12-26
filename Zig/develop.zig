@@ -289,3 +289,16 @@ test "green curves crossing black and white keep displayed brightness continuous
         }
     }
 }
+
+test "strong Clarity and Dehaze keep fine fluctuations in a smooth sky subdued" {
+    var pixels: [256 * 3]f32 = undefined;
+    var pic = Picture{ .pixels = &pixels, .width = 256, .height = 1, .full_long_edge = 256 };
+    for ([_]Settings{ .{ .clarity = 100 }, .{ .dehaze = 100 } }) |settings| {
+        for ([_]f32{ 0.5, 0.93 }) |grey| {
+            for (pic.rows(0, 1), 0..) |*rgb, i| rgb.* = @splat(if (i % 2 == 0) grey - 0.004 else grey + 0.004);
+            try apply(&pic, settings, std.testing.allocator);
+            const step = pixels[129 * 3] - pixels[128 * 3];
+            try std.testing.expect(step > 0 and step < 0.01);
+        }
+    }
+}

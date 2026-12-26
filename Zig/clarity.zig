@@ -30,17 +30,33 @@ const Enhance = struct {
     pub fn adjust(self: Enhance, rgb: local.RGB, base: @Vector(2, f32)) local.RGB {
         const y = local.light(rgb);
         const mean = base[0];
-        const spread = @sqrt(@max(0, base[1] - mean * mean));
+        // Raise contrast in textured midtones. Gate out smooth noise
+        // and broad steps before limiting the contribution of outliers.
+        const variance = @max(0, base[1] - mean * mean);
+        const difference = y - mean;
+        const v = 150 * variance;
+        const weight = v / ((v + 0.15) * (1 + v * v * v));
+        const lift = weight * difference / (1 + 100 * difference * difference);
+        // Keep the contrast pivot steady in smooth areas. At edges use
+        // the pixel itself, so neither plateau borrows its neighbour's tone.
+        const anchor = y - difference / (1 + 8 * v);
+        const contrast = (2.07 - 0.57 * y) * y * @max(0, 1 - y) * (anchor - 0.4);
         const fade = std.math.clamp(@min(y, 1 - y) * 8, 0, 1);
-        const lift = (y - mean) * 1.4 / (1 + 10 * spread);
-        return local.relight(rgb, y, self.amount * fade * lift, 1);
+        // Ease into the darkening before relight fades the correction at
+        // black. Otherwise a rising shadow ramp can turn back on itself.
+        const toe = y * y / (y * y + 0.000225);
+        return local.relight(rgb, y, self.amount * toe * (contrast + 0.55 * fade * lift), 1);
     }
 };
+
+pub fn softening(amount: f32) f32 {
+    return -1.68 * amount / (1 - 0.4 * amount);
+}
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     if (s.clarity == 0) return;
     const amount = s.clarity / 100;
-    if (amount < 0) return surround.apply(pic, scratch, Soften{ .strength = -1.4 * amount / (1 - 0.4 * amount) });
+    if (amount < 0) return surround.apply(pic, scratch, Soften{ .strength = softening(amount) });
     const native = @min(144, @as(f32, @floatFromInt(pic.full_long_edge)) * 0.025);
     try local.window(pic, scratch, native, Enhance{ .amount = amount });
 }
