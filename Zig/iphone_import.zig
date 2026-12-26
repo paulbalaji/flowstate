@@ -176,6 +176,11 @@ const Scratch = struct {
 // range slightly, keeping the mapping continuous into overexposure.
 fn level(value: f64) f64 {
     const black = 0.005;
+    // A fixed subtraction can erase the entire signal before the file's
+    // tone curve. Join the straight line at twice the offset with a
+    // quadratic that preserves both its value and its slope there.
+    if (value <= 0) return 0;
+    if (value < 2 * black) return value * value / (4 * black * (1 - black));
     const v = (value - black) / (1 - black);
     const shoulder = 0.002 * std.math.clamp((v - 0.96) / 0.04, 0, 1);
     return std.math.clamp(v - shoulder, 0, 1);
@@ -366,8 +371,9 @@ test "high contrast steps retain both plateaus without a lightness halo" {
     }
 }
 
-test "embedded import rolls off near white and still reaches both endpoints" {
-    try std.testing.expectEqual(@as(f64, 0), level(0.005));
+test "embedded import preserves faint signal and rolls off near white" {
+    try std.testing.expectEqual(@as(f64, 0), level(0));
+    try std.testing.expect(level(0.001) > 0 and level(0.001) < level(0.004));
     try std.testing.expectApproxEqAbs(@as(f64, 0.96), level(0.005 + 0.995 * 0.96), 1e-12);
     try std.testing.expectApproxEqAbs(@as(f64, 0.998), level(1), 1e-12);
     try std.testing.expectEqual(@as(f64, 1), level(1.01));

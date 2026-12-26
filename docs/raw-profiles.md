@@ -6144,21 +6144,24 @@ It ignores all Develop settings and requires a new TIFF path. The app
 verifies the selected original against its catalogue digest. Develop
 uses Apple RAW. JPEG export does too unless Match Lightroom is on.
 
-The Zig path accepts the measured 48 MP rear-camera layout with
-orientation 6. It recovers the as-shot white from AnalogBalance and
+The linear DNG path reads image dimensions, tile geometry, orientation
+and gain grid from the file. It recovers the as-shot white from AnalogBalance and
 the two embedded colour matrices. After baseline exposure, it samples
 the [DNG 1.6 ProfileGainTableMap](https://www.paulbourke.net/dataformats/dng/dng_spec_1_6_0_0.pdf#page=70)
-in sensor coordinates using linear ProPhoto RGB. The map has 12 rows,
-16 columns and 257 gains per site. RGB can exceed one until after gain.
-The renderer subtracts 0.005, divides by 0.995 and compresses the last
-4% of the range by up to 0.002 before applying the embedded 257-point
+in sensor coordinates using linear ProPhoto RGB. The original 48 MP
+controls have 12 rows, 16 columns and 257 gains per site. RGB can
+exceed one until after gain. From 0.01 upwards the renderer subtracts
+0.005 and divides by 0.995. Below 0.01 a quadratic joins that line
+smoothly to zero so the offset cannot erase all low values. The renderer
+compresses the last 4% by up to 0.002 before applying the embedded 257-point
 tone curve. It sharpens fine texture less in shadows than in midtones.
 After sharpening, it compares each pixel’s colour with its four nearest
 neighbours. In midtones it smooths changes in hue more than changes in
 saturation. It skips the preview and semantic mask.
 Unsupported tables or curves fail without a fallback.
 
-We tested one development scene per lens. The default Apple RAW path
+Before the change below 0.01 we tested one development scene per lens
+at 48 MP in orientation 6. The default Apple RAW path
 missed all three import targets. Unedited ProRAW TIFF export passed all
 three and matched RenderPairs exactly, including on edited photos.
 Each 6048 × 8064 ProPhoto RGB16 render repeated exactly. All 27
