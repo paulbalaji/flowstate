@@ -164,6 +164,8 @@ The Zig luminance prototype is offline. Compare a single adjustment with both re
 
 On the same ZR scene, Shadows +50 reduced native mean absolute linear Y error from 0.03954 to 0.03314. Highlights −50 improved the change from reset but increased native error from 0.02825 to 0.03312. [Edge behaviour and colour validation](https://github.com/paulbalaji/silvergrain/issues/110) remain open.
 
+The [spread experiment](reference-rendering.md#checking-the-transitions-on-14-more-photos) improved all 16 Canon Highlights and Shadows edits at ±50. Mean change error fell from 1.695 to 1.179 ΔE00 on the 5D Mark IV and from 1.560 to 1.035 on the R6 Mark III. These two cameras accounted for 93% of the net gain across seven cameras. The Q3, α7 IV and ZR lost ground. We dropped the spread estimate. Check exposure and camera profile placement on the Canons before changing the shared transitions again.
+
 ## Develop effect strength
 
 Each pair below is **Silvergrain / Lightroom Classic 16.1**. The three columns follow the settings in order, increasing in magnitude on each side of zero. All 24 manual controls listed here are in the shared Develop settings and preset reader. This measures the processing, not availability in the app's panels. It excludes automatic lens profiles, AI Denoise and masking tools. Style 1 is Highlight Priority, 2 Colour Priority and 3 Paint Overlay. Lightroom's RAW defaults for sharpening and colour noise reduction differ from the zero settings used to isolate changes. No import defaults changed.

@@ -19,7 +19,7 @@ const Tone = struct {
     }
 
     fn highlight(self: Tone, y: f32, guide: f32) f32 {
-        return self.highlights * (0.012 + 0.077 * y + 1.14 * @max(0, guide - self.key.highlight));
+        return self.highlights * (0.012 + 0.077 * y + 1.14 * @max(0, guide - self.key.mean - 0.06));
     }
 
     fn shadow(self: Tone, guide: f32) f32 {
@@ -50,15 +50,15 @@ const Tone = struct {
     }
 };
 
-const Scene = struct { highlight: f32, shadow: f32 };
+const Scene = struct { mean: f32, shadow: f32 };
 
-// Measure the spread around the picture mean in the same square-root
-// light as the guide. Wider distributions bring both transitions closer
-// to the midtones. The gain per slider unit stays fixed.
+// Estimate occupancy of both ends with soft thresholds. A bright tail
+// broadens Shadows, while a large near-black field narrows it.
 fn sceneKey(pic: *develop.Picture) Scene {
     const step = @max(1, @max(pic.width, pic.height) / 256);
     var total: f64 = 0;
-    var squares: f64 = 0;
+    var dark: f64 = 0;
+    var bright: f64 = 0;
     var count: usize = 0;
     var y: usize = @min(pic.height - 1, step / 2);
     while (y < pic.height) : (y += step) {
@@ -67,16 +67,18 @@ fn sceneKey(pic: *develop.Picture) Scene {
         while (x < pic.width) : (x += step) {
             const v = @min(1, local.light(row[x]));
             total += v;
-            squares += @as(f64, v) * v;
+            dark += @max(0, 0.15 - v);
+            bright += @max(0, v - 0.8);
             count += 1;
         }
     }
     const n: f64 = @floatFromInt(count);
     const mean = total / n;
-    const spread = @sqrt(@max(0, squares / n - mean * mean));
+    const low = dark / (0.15 * n);
+    const high = bright / (0.2 * n);
     return .{
-        .highlight = @floatCast(std.math.clamp(1.6 * mean - spread + 0.06, 0.08, 0.74)),
-        .shadow = @floatCast(std.math.clamp(0.4 * mean + spread, 0.18, 0.58)),
+        .mean = @floatCast(std.math.clamp(mean, 0.22, 0.68)),
+        .shadow = @floatCast(std.math.clamp(mean + 0.7 * high - 4 * low * low, 0.18, 0.58)),
     };
 }
 
@@ -163,4 +165,17 @@ test "extreme tone adjustments leave both sides of an oblique step flat" {
             }
         }
     }
+}
+
+test "reducing fine texture elsewhere leaves a flat Shadows patch unchanged" {
+    const pattern = [_]f32{ 0.41, 0.09, 0.01, 0.49 };
+    var full: [512][3]f32 = undefined;
+    var half: [256][3]f32 = undefined;
+    for (&full, 0..) |*rgb, i| rgb.* = @splat(if (i < 128) 0.0625 else pattern[i % 4]);
+    for (&half, 0..) |*rgb, i| rgb.* = @splat((full[2 * i][0] + full[2 * i + 1][0]) / 2);
+    for ([_][][3]f32{ &full, &half }) |row| {
+        var pic = develop.Picture{ .pixels = @ptrCast(row), .width = row.len, .height = 1, .full_long_edge = full.len };
+        try apply(&pic, .{ .shadows = -100 }, std.testing.allocator);
+    }
+    try std.testing.expectApproxEqAbs(full[32][0], half[16][0], 0.0001);
 }

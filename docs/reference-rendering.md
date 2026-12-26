@@ -856,8 +856,11 @@ weights eight edits equally, Highlights and Shadows at ±50 on both frames.
 | Canon EOS R6 Mark III | 1.560 | 1.035 | 4/8 |
 | All | 1.111 | 0.951 | 22/56 |
 
-We kept the revised estimate. It reduced error on 37 of 56 edits and
-four of seven cameras. Sony, Nikon and Leica regressed. We retained every
+We rejected the revised estimate. It reduced error on 37 of 56 edits and
+four of seven cameras. Sony, Nikon and Leica regressed. Fine texture also changed the
+transition when reducing an image for preview. We restored the
+previous mean and tail estimates and kept the step correction.
+We retained every
 pixel, including one displaced tile on the second R6 Mark III frame at
 reset and in each edit. All 14 repeated resets matched exactly.
 
@@ -875,8 +878,8 @@ Silvergrain Colour. They are separate from the Adobe Color scores.
 
 Shadows +100 washed out the roof in the backlit scene and flattened
 faces and foliage. Above +50 the lift now increases more slowly,
-reaching three quarters of the former maximum at +100. On the
-backlit frame the first percentile fell from 15.44 to 7.38 L*.
+reaching three quarters of the former maximum at +100. With the rejected spread estimate, the
+backlit frame’s first percentile fell from 15.44 to 7.38 L*.
 The six reset and six +50 Shadows previews were unchanged. We kept
 the full range of Whites and Blacks, including the raised black
 point at Blacks +100.
