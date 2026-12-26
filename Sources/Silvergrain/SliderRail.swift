@@ -49,6 +49,10 @@ struct SliderRail: View {
             }
             let fill = !look.enabled ? style.disabled : look.pressed || look.hovering ? .white : edited || bright ? style.handle : style.handleRest
             context.fill(cap(x, middle, grow: look.pressed ? 0.5 : 0), with: .color(fill))
+            // A lit centre marks a small edit, which this wide handle would otherwise cover.
+            if edited, look.enabled, style.cap == .grain {
+                context.fill(Path(ellipseIn: CGRect(x: x - 2, y: middle - 2, width: 4, height: 4)), with: .color(style.accent))
+            }
         }
     }
 

@@ -50,7 +50,7 @@ struct Style: Sendable {
         pressed: grey(30), selected: grey(50), rule: grey(40, 90), edge: grey(56, 120),
         ink: grey(236), label: grey(176, 215), quiet: grey(146, 200), disabled: grey(92, 130),
         accent: Color(red: 0.93, green: 0.42, blue: 0.24), onAccent: .black,
-        rail: grey(66, 110), railHover: grey(88, 130), handle: grey(236), handleRest: grey(158, 200), neutralMark: grey(104, 150),
+        rail: grey(66, 110), railHover: grey(88, 130), handle: grey(236), handleRest: grey(142, 200), neutralMark: grey(104, 150),
         railHeight: 2, cap: .grain, radius: 3, sheetRadius: 0, sheetGap: 0, headerHeight: 28, cellRadius: 0,
         sections: .open, tabs: .underline, canvasShade: 4, name: "Darkroom")
 
@@ -59,7 +59,7 @@ struct Style: Sendable {
         pressed: grey(52), selected: grey(82), rule: grey(28, 110), edge: grey(20, 130),
         ink: grey(242), label: grey(190, 222), quiet: grey(164, 208), disabled: grey(112, 146),
         accent: grey(222, 255), onAccent: grey(20),
-        rail: grey(92, 130), railHover: grey(112, 150), handle: grey(232), handleRest: grey(168, 206), neutralMark: grey(128, 170),
+        rail: grey(92, 130), railHover: grey(112, 150), handle: grey(232), handleRest: grey(146, 206), neutralMark: grey(128, 170),
         railHeight: 2, cap: .pointer, radius: 2, sheetRadius: 0, sheetGap: 0, headerHeight: 27, cellRadius: 0,
         sections: .strips, tabs: .fill, canvasShade: 3, name: "Silver")
 
@@ -68,7 +68,7 @@ struct Style: Sendable {
         pressed: grey(60), selected: grey(78), rule: grey(66, 120), edge: grey(84, 140),
         ink: grey(244), label: grey(196, 226), quiet: grey(170, 212), disabled: grey(118, 152),
         accent: Color(red: 0.51, green: 0.71, blue: 0.82), onAccent: grey(16),
-        rail: grey(90, 130), railHover: grey(110, 150), handle: grey(240), handleRest: grey(176, 210), neutralMark: grey(130, 170),
+        rail: grey(90, 130), railHover: grey(110, 150), handle: grey(240), handleRest: grey(156, 210), neutralMark: grey(130, 170),
         railHeight: 3, cap: .fader, radius: 5, sheetRadius: 6, sheetGap: 6, headerHeight: 28, cellRadius: 4,
         sections: .sheets, tabs: .segment, canvasShade: 3, name: "Studio")
 
@@ -158,11 +158,11 @@ struct FlatButtonBody<Label: View>: View {
         let style = Style.current
         let fill: Color = !look.enabled ? .clear
             : primary ? (look.pressed ? style.label : look.hovering ? .white : style.ink)
-            : look.pressed ? style.pressed : look.hovering ? style.hover : style.control
+            : look.pressed ? style.pressed : look.hovering ? style.hover : look.active ? style.selected : style.control
         label
             .foregroundStyle(!look.enabled ? style.disabled : primary ? style.window : style.ink)
             .frame(height: height).chip(fill)
-            .controlOutline(look.enabled ? .clear : style.rule)
+            .controlOutline(!look.enabled ? style.rule : look.active && !primary ? style.accent : .clear)
             .overlay {
                 if look.focused, look.enabled {
                     // Outside the button, so a pale button in the silver set shows its focus too.

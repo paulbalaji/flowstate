@@ -76,11 +76,12 @@ struct StudioForm<Content: View>: View {
 struct StudioButtonStyle: ButtonStyle {
     var primary = false
     var height: CGFloat = 24
+    var active = false
     @Environment(\.isEnabled) private var enabled
     @ViewState private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        FlatButtonBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, enabled: enabled),
+        FlatButtonBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, enabled: enabled, active: active),
                        primary: primary, height: height) {
             configuration.label.font(.system(size: Style.body, weight: primary ? .semibold : .regular))
                 .lineLimit(1).padding(.horizontal, 11)

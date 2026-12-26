@@ -466,8 +466,8 @@ struct Inspector: View {
             HStack(spacing: 5) {
                 Spacer()
                 Button("Auto") { lib.autoAdjust(photo, whiteBalance: false) }.buttonStyle(StudioButtonStyle(height: 20))
-                Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 9) }
-                    .buttonStyle(ToolButtonStyle(active: values.wrappedValue.profile == .mono, width: nil, height: 20))
+                Button { lib.monochrome() } label: { Text("B&W") }
+                    .buttonStyle(StudioButtonStyle(height: 20, active: values.wrappedValue.profile == .mono))
             }.frame(height: 26)
             HStack(spacing: 18) {
                 Text("Profile").foregroundStyle(Color.labelInk)
