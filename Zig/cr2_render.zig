@@ -17,6 +17,7 @@ fn unslice(scan: []const u16, sensor: []u16, half: usize) void {
 }
 
 pub fn decode(allocator: std.mem.Allocator, input: cr2.Input) ![]u16 {
+    if (input.reduced != null) return error.ExpectedMosaic;
     const size = cr2.sensor_width * cr2.sensor_height;
     const scan = try allocator.alloc(u16, size);
     defer allocator.free(scan);
@@ -39,6 +40,33 @@ pub fn main(init: std.process.Init) !void {
     const bytes = try dir.readFileAlloc(io, args[1], allocator, .limited(256 << 20));
     defer allocator.free(bytes);
     const input = try cr2.parse(bytes);
+    if (input.reduced) |r| {
+        if (mono or relative) return error.ExpectedMosaic;
+        const pixels = try r.cameraFrame(allocator, input.payload);
+        defer allocator.free(pixels);
+        const w = r.size.width();
+        const h = r.size.height();
+        const meta = try std.json.Stringify.valueAlloc(arena, .{
+            .model = "Canon EOS 5D Mark IV",
+            .orientation = input.orientation,
+            .width = w,
+            .height = h,
+            .rawWidth = w,
+            .rawHeight = h,
+            .left = 0,
+            .top = 0,
+            .crop = [4]usize{ 0, 0, w, h },
+            .black = [4]u16{ 0, 0, 0, 0 },
+            .white = cr2.white,
+            .neutral = input.neutral,
+            .iso = input.iso,
+            .rawCount = 1,
+            .shotSelect = 0,
+            .decoder = "silvergrain-cr2",
+            .demosaic = @as([]const u8, if (r.size == .medium) "mRAW" else "sRAW"),
+        }, .{});
+        return output.write(io, dir, args[2], pixels, meta);
+    }
     const sensor = try decode(allocator, input);
     defer allocator.free(sensor);
     const pixels = try allocator.alloc([3]u16, cr2.active_width * cr2.active_height);

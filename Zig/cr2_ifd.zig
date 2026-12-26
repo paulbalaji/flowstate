@@ -2,6 +2,7 @@
 // the primary full-resolution mosaic in IFD3, after two preview IFDs.
 const std = @import("std");
 const tiff = @import("dng_warp.zig");
+const reduced_raw = @import("cr2_reduced.zig");
 const Ifd = tiff.Ifd;
 
 pub const sensor_width = 6880;
@@ -23,9 +24,16 @@ pub const Input = struct {
     iso: u16,
     orientation: u16,
     dual: bool,
+    reduced: ?reduced_raw.Reduced = null,
+
+    pub fn dimensions(self: Input) [2]usize {
+        const w = if (self.reduced) |r| r.size.width() else width;
+        const h = if (self.reduced) |r| r.size.height() else height;
+        return if (self.orientation == 8) .{ h, w } else .{ w, h };
+    }
 
     pub fn uprightIso100(self: Input) bool {
-        return self.orientation == 1 and self.iso == 100;
+        return self.reduced == null and self.orientation == 1 and self.iso == 100;
     }
 };
 
@@ -63,14 +71,19 @@ fn canonNotes(exif: Ifd) !Ifd {
     return error.MissingTag;
 }
 
-fn asShot(maker: Ifd) ![3]f64 {
+fn asShot(maker: Ifd, exif: Ifd, input: *Input, comptime size: ?reduced_raw.Size) !void {
+    const w = comptime if (size) |r| r.width() else width;
+    const h = comptime if (size) |r| r.height() else height;
+    const x = if (size == null) left + crop_x else 0;
+    const y = if (size == null) top + crop_y else 0;
+    if (!try exif.matches(40962, &.{w}) or !try exif.matches(40963, &.{h})) return error.UnsupportedCr2;
     // AspectInfo must retain the full 3:2 frame without a crop offset.
-    if (!try longs(maker, 0x9a, &.{ 0, width, height, 0, 0 })) return error.UnsupportedCr2;
+    if (!try longs(maker, 0x9a, &.{ 0, w, h, 0, 0 })) return error.UnsupportedCr2;
     // SensorInfo includes the final crop's inclusive corners.
     if (try long(maker, 0x10) != 0x80000349 or !try maker.matches(0xe0, &.{
-        34,                        sensor_width,              sensor_height, 1, 1, left + crop_x, top + crop_y,
-        left + crop_x + width - 1, top + crop_y + height - 1, 0,             0, 0, 0,             0,
-        0,                         0,                         0,
+        34,        if (size == null) sensor_width else w, if (size == null) sensor_height else h, 1, 1, x, y,
+        x + w - 1, y + h - 1,                             0,                                      0, 0, 0, 0,
+        0,         0,                                     0,
     })) return error.UnsupportedCr2;
     // A multiple exposure can have the same dimensions and slices but
     // already has its white balance applied.
@@ -88,29 +101,42 @@ fn asShot(maker: Ifd) ![3]f64 {
     const green = (response[1] + response[2]) / 2;
     const neutral = [3]f64{ response[0] / green, 1, response[3] / green };
     for (neutral) |v| if (v < 0.001 or v > 1) return error.InvalidNeutral;
-    return neutral;
+    input.neutral = neutral;
+    if (size) |r| input.reduced = try reduced_raw.Reduced.init(r, color[0..3184]);
 }
 
 const Strip = struct {
     start: usize,
     bytes: []const u8,
     following: usize,
+    size: ?reduced_raw.Size,
 };
 
 fn strip(data: []const u8, preview_start: usize, offset: usize, auxiliary: bool) !Strip {
     const raw = try Ifd.init(data[0..preview_start], .little, offset);
     if (raw.rows.len != @as(usize, 9) + @intFromBool(auxiliary) or
-        !try raw.matches(256, &.{sensor_width}) or !try raw.matches(257, &.{sensor_height}) or
-        !try raw.matches(259, &.{6}) or try long(raw, 0xc5d8) != 1 or try long(raw, 0xc5e0) != 1 or
-        !try raw.matches(0xc640, &.{ 1, slice_width, slice_width }) or try long(raw, 0xc6c5) != 1)
+        !try raw.matches(259, &.{6}) or try long(raw, 0xc5d8) != 1 or try long(raw, 0xc5e0) != 1)
         return error.UnsupportedCr2;
+    const size: ?reduced_raw.Size = switch (try long(raw, 0xc6c5)) {
+        1 => if (try raw.matches(256, &.{sensor_width}) and try raw.matches(257, &.{sensor_height}) and
+            try raw.matches(0xc640, &.{ 1, slice_width, slice_width })) null else return error.UnsupportedCr2,
+        4 => blk: {
+            if (auxiliary or next(raw, offset) != 0) return error.UnsupportedCr2;
+            inline for (.{ reduced_raw.Size.medium, reduced_raw.Size.small }) |r| {
+                if (try raw.matches(256, &.{r.width()}) and try raw.matches(257, &.{r.height()}) and
+                    try raw.matches(0xc640, &.{ r.slices() - 1, r.sliceSamples(), r.sliceSamples() })) break :blk r;
+            }
+            return error.UnsupportedCr2;
+        },
+        else => return error.UnsupportedCr2,
+    };
     if (auxiliary) _ = try raw.read(0xc6dd, 3, 256);
     const start: usize = try long(raw, 273);
     if (start <= preview_start) return error.InvalidOffset;
     const bytes = try tiff.region(data, start, try long(raw, 279));
     if (!std.mem.startsWith(u8, bytes, "\xff\xd8") or !std.mem.endsWith(u8, bytes, "\xff\xd9"))
         return error.UnsupportedJpeg;
-    return .{ .start = start, .bytes = bytes, .following = next(raw, offset) };
+    return .{ .start = start, .bytes = bytes, .following = next(raw, offset), .size = size };
 }
 
 const header = "II*\x00\x10\x00\x00\x00CR\x02\x00";
@@ -149,15 +175,18 @@ pub fn parse(data: []const u8) !Input {
     } else if (end != data.len) return error.UnsupportedCr2;
 
     const exif = try Ifd.init(records, .little, try long(root, 34665));
-    if (!try exif.matches(40962, &.{width}) or !try exif.matches(40963, &.{height}))
-        return error.UnsupportedCr2;
-    return .{
+    var input = Input{
         .payload = primary.bytes,
-        .neutral = try asShot(try canonNotes(exif)),
+        .neutral = undefined,
         .iso = try tiff.importIso(root),
         .orientation = orientation,
         .dual = dual,
     };
+    const maker = try canonNotes(exif);
+    if (primary.size) |size| switch (size) {
+        inline else => |r| try asShot(maker, exif, &input, r),
+    } else try asShot(maker, exif, &input, null);
+    return input;
 }
 
 pub export fn sg_5d4_profile_supported(bytes: [*]const u8, len: usize) bool {
@@ -249,6 +278,7 @@ test "5D IV reads the primary strip and averages both green responses" {
     var data = fixture();
     const dual = try parse(&data);
     try std.testing.expect(dual.dual);
+    try std.testing.expectEqual([2]usize{ 6720, 4480 }, dual.dimensions());
     try std.testing.expectEqual(1, dual.orientation);
     try std.testing.expectEqual(100, dual.iso);
     try std.testing.expectEqual([3]f64{ 2.0 / 3.0, 1, 1.0 / 3.0 }, dual.neutral);
@@ -268,6 +298,7 @@ test "5D IV keeps a rotated primary in sensor coordinates" {
     data[74] = 8;
     const dual = try parse(&data);
     try std.testing.expectEqual(8, dual.orientation);
+    try std.testing.expectEqual([2]usize{ 4480, 6720 }, dual.dimensions());
     try std.testing.expectEqualSlices(u8, data[4306..4311], dual.payload);
     @memset(data[3650..3654], 0);
     const regular = try parse(data[0..4311]);
@@ -338,5 +369,36 @@ test "5D IV confines absolute offsets to their directories and checks both strip
         data = fixture();
         data[offset] ^= 1;
         try std.testing.expectError(error.UnsupportedJpeg, parse(&data));
+    }
+}
+
+test "5D IV reduced RAW requires matching slices, reduced dimensions and inverse gains" {
+    inline for (.{ reduced_raw.Size.medium, reduced_raw.Size.small }) |size| {
+        var data = fixture();
+        const w = size.width();
+        const h = size.height();
+        @memset(data[3650..3654], 0);
+        const bytes = data[0..4311];
+        std.mem.writeInt(u32, data[250..254], w, .little);
+        std.mem.writeInt(u32, data[254..258], h, .little);
+        for ([_]usize{ 158, 3550 }) |offset| std.mem.writeInt(u16, data[offset..][0..2], w, .little);
+        for ([_]usize{ 170, 3562 }) |offset| std.mem.writeInt(u16, data[offset..][0..2], h, .little);
+        for ([_]u16{ 34, w, h, 1, 1, 0, 0, w - 1, h - 1 }, 0..) |v, i|
+            std.mem.writeInt(u16, data[266 + i * 2 ..][0..2], v, .little);
+        data[3646] = 4;
+        for ([_]u16{ size.slices() - 1, size.sliceSamples(), size.sliceSamples() }, 0..) |v, i|
+            std.mem.writeInt(u16, data[3654 + 2 * i ..][0..2], v, .little);
+        try std.testing.expectError(error.InvalidNeutral, parse(bytes));
+        for ([_]u16{ 590, 1170, 1170, 792 }, 128..) |v, i|
+            std.mem.writeInt(u16, data[300 + 2 * i ..][0..2], v, .little);
+        const parsed = try parse(bytes);
+        try std.testing.expectEqual([2]usize{ w, h }, parsed.dimensions());
+        try std.testing.expectEqual([3]u16{ 674, 1336, 904 }, parsed.reduced.?.gains);
+        try std.testing.expect(!parsed.uprightIso100());
+        for ([_]usize{ 158, 250, 268, 276, 3550, 3646, 3654, 3656, 3658 }) |offset| {
+            data[offset] ^= 1;
+            try std.testing.expectError(error.UnsupportedCr2, parse(bytes));
+            data[offset] ^= 1;
+        }
     }
 }

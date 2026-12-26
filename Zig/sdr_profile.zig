@@ -1384,7 +1384,7 @@ fn finishCanonMono(pixels: [][4]u16, width: usize, shoulder: bool, plus: bool) v
 
 pub export fn sg_5d4_dimensions(bytes: [*]const u8, len: usize, width: *usize, height: *usize) bool {
     const input = cr2.parse(bytes[0..len]) catch return false;
-    width.*, height.* = canon.dimensions(input.orientation);
+    width.*, height.* = input.dimensions();
     return true;
 }
 
@@ -1394,7 +1394,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
     if ((imported or color_detail) and (mono or table_len == 0 or points_len == 0)) return 8;
     const input = cr2.parse(bytes[0..len]) catch return 1;
     if (color_detail and (input.iso < 2500 or input.iso > 8000)) return 9;
-    const width, const height = canon.dimensions(input.orientation);
+    const width, const height = input.dimensions();
     if (w != width or h != height) return 2;
     const look = readLook(table, table_len, points, points_len, mono) catch return 8;
     defer if (look) |l| l.deinit();
@@ -1482,7 +1482,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         @import("canon_color_detail.zig").finish(allocator, job.rgba, w, input.orientation, perturbed, input.iso) catch return 7;
         return 0;
     }
-    if (!mono or input.iso < 2500 or input.iso > 8000) return 0;
+    if (input.reduced != null or !mono or input.iso < 2500 or input.iso > 8000) return 0;
 
     // Keep the directional result for near-black and near-white detail.
     // A high ISO alone does not establish the measured sensor pedestal.
