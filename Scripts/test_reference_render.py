@@ -467,7 +467,8 @@ class SDRTests(unittest.TestCase):
         self.assertIn(b"only neutral or Adobe Color", self.reject(*args, look))
         look.write_text(COLOR)
         for extra in ((), (look,)):
-            self.assertIn(b"R6 Mark III CR3 with a supported RF lens table", self.reject(*args, *extra))
+            self.assertEqual(self.reject(*args, *extra).strip(),
+                             b"R6 Mark III export failed: Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table.")
         self.assertIn(b"TIFF", self.reject(raw, dcp, self.output.with_suffix(".jpg")))
         self.output.write_bytes(b"keep")
         self.assertIn(b"already exists", self.reject(*args))

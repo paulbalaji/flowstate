@@ -248,7 +248,7 @@ extension Imaging {
                     throw Failure("R6 Mark III replay requires controlled Adobe Monochrome.")
                 }
                 guard sg_r6_dimensions(source, bytes.count, &width, &height) else {
-                    throw Failure(ProfileCamera.invalidR6)
+                    throw Failure(r6Lens ? ProfileCamera.invalidR6Lens : ProfileCamera.invalidR6)
                 }
             case .q3:
                 if replaySource && (imported || detail || monoNeutral || look?.monochrome != true) {
