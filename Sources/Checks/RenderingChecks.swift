@@ -32,6 +32,8 @@ extension Checks {
         for (index, name) in ["here.jpg", "here.dng", "away.jpg", "away.dng"].enumerated() {
             let url = folder.appending(path: "second-" + name)
             if name.hasSuffix("dng") { try syntheticDNG(model: "RICOH GR III", at: url) } else { try fixture(at: url, stripes: index == 0) }
+            // Another byte at the end gives each file its own hash and preview.
+            try (Data(contentsOf: url) + Data([UInt8(index)])).write(to: url)
             var photo = try await engine.ingest(url)
             photo.edits = edited(photo)[index % 2].edits
             photo.edits.basic = BasicEdits()
@@ -156,8 +158,9 @@ extension Checks {
         try FileManager.default.moveItem(at: offline, to: source)
         let fresh = try await Imaging(previews: library.previews).load(photos[0], edge: 640)
         let photo = previewFile(photos[0], "1")
+        // The older one stays for other projects that may still need it offline.
         try expect(!fresh.outdated && FileManager.default.fileExists(atPath: library.previews.appending(path: photo).path) &&
-                   !FileManager.default.fileExists(atPath: legacy.path), "reconnecting replaces the older preview")
+                   FileManager.default.fileExists(atPath: legacy.path), "reconnecting draws a new preview and keeps the older one")
     }
 
     private static func edited(_ photo: Photo) -> [Photo] {
