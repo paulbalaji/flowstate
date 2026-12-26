@@ -521,6 +521,26 @@ class SDRTests(unittest.TestCase):
         self.check_invalid_profiles(os.environ["R6_CR3"], os.environ["R6_DCP"])
         self.check_sdr_looks("R6", "R6_CR3")
 
+    @unittest.skipUnless(all(os.getenv(key) for key in
+                             ("R6_HIGH_CR3", "R6_DCP", "R6_COLOR_XMP", "R6_MONO_XMP")),
+                         "requires a supported higher ISO R6 Mark III CR3 and local profiles")
+    def test_r6_higher_iso_refuses_unsupported_exports(self):
+        raw, dcp, colour, mono = (Path(os.environ[key]) for key in
+                                  ("R6_HIGH_CR3", "R6_DCP", "R6_COLOR_XMP", "R6_MONO_XMP"))
+        for path in (raw, dcp, colour, mono):
+            self.assertTrue(path.is_file(), path)
+        sdr = ("Expected a lossless R6 Mark III CR3 or converted DNG, upright or rotated left "
+               "at ISO 100–6400 with a supported RF lens.")
+        lens = "Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table."
+        for mode, extra, reason in (("--r6-sdr", [], sdr),
+                                    ("--r6-sdr", [colour, "--perturbed"], sdr),
+                                    ("--r6-sdr", [mono, "--replay-source"], sdr),
+                                    ("--r6-lens", [], lens)):
+            with self.subTest(mode=mode, extra=extra):
+                self.command[-1] = mode
+                self.assertEqual(self.reject(raw, dcp, self.output, *extra).decode().strip(),
+                                 "R6 Mark III export failed: " + reason)
+
     @unittest.skipUnless(os.getenv("R6_DNG") and os.getenv("R6_DCP"),
                          "requires an upright ISO 100 R6 Mark III conversion and matching local profile")
     def test_r6_sdr_prophoto_and_optional_looks(self):
