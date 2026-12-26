@@ -8,6 +8,12 @@ pub const Picture = struct {
     width: usize,
     height: usize,
     full_long_edge: usize,
+    // A monochrome camera profile has already discarded the source hues.
+    colour_guide: ?[]const [4]u16 = null,
+
+    pub fn rows(self: Picture, first: usize, end: usize) [][3]f32 {
+        return std.mem.bytesAsSlice([3]f32, std.mem.sliceAsBytes(self.pixels[3 * first * self.width .. 3 * end * self.width]));
+    }
 
     pub fn scale(self: Picture) f32 {
         return @as(f32, @floatFromInt(@max(self.width, self.height))) / @as(f32, @floatFromInt(self.full_long_edge));
@@ -96,7 +102,12 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
 
     inline for (.{
         // Contrast, whites, blacks, highlights, shadows.
-        // Curves, mixer, B&W mix, vibrance, saturation, colour grading.
+        @import("tone_curves.zig"),
+        @import("mixer.zig"),
+        @import("grey_mix.zig"),
+        @import("vibrance.zig"),
+        @import("saturation.zig"),
+        @import("colour_grading.zig"),
         // Texture, clarity, dehaze, noise reduction, sharpening.
         // Geometry and crop, vignette, grain.
     }) |stage| try stage.apply(picture, settings, scratch);
@@ -122,4 +133,67 @@ test "default Develop preserves extended RGB and rejects truncated rows" {
     try std.testing.expectEqualSlices(u8, std.mem.asBytes(&original), std.mem.asBytes(&values));
     try std.testing.expectEqual(2, sg_develop(&values, values.len - 1, 1, 2, 4, &.{}));
     try std.testing.expectEqual(2, sg_develop(&values, values.len, std.math.maxInt(usize), 2, std.math.maxInt(usize), &.{}));
+}
+
+test "Develop curves preserve endpoints, extended channels and ordering at extreme splits" {
+    const knots = [_]@import("curve.zig").Point{ .{ .x = 0, .y = 0.25 }, .{ .x = 1, .y = 0.75 } };
+    var settings = Settings{};
+    settings.curves[1] = .{ .points = &knots, .count = knots.len };
+    var strip = [_]f32{ 0, 1.4, -0.2, 1, 0.1, 0.6 };
+    var pic = Picture{ .pixels = &strip, .width = 2, .height = 1, .full_long_edge = 2 };
+    try apply(&pic, settings, std.testing.allocator);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.050876), strip[0], 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.522522), strip[3], 1e-5);
+    try std.testing.expectEqualSlices(f32, &.{ 1.4, -0.2 }, strip[1..3]);
+    settings.curves[1].count = 1;
+    try std.testing.expectError(error.InvalidCurve, apply(&pic, settings, std.testing.allocator));
+
+    var ramp: [1025][3]f32 = undefined;
+    pic = .{ .pixels = @ptrCast(&ramp), .width = ramp.len, .height = 1, .full_long_edge = ramp.len };
+    for ([_][3]f32{ .{ 1, 2, 99 }, .{ 25, 50, 75 }, .{ 1, 98, 99 } }) |splits| {
+        for ([_][4]f32{ .{ -100, -100, 100, 100 }, .{ 100, 100, -100, -100 } }) |regions| {
+            for (&ramp, 0..) |*rgb, i| rgb.* = @splat(@as(f32, @floatFromInt(i)) / 1024);
+            try apply(&pic, .{ .regions = regions, .splits = splits }, std.testing.allocator);
+            for (ramp[1..], ramp[0 .. ramp.len - 1]) |next, prev| try std.testing.expect(next[0] + 1e-6 >= prev[0]);
+            try std.testing.expectEqual(@as(f32, 0), ramp[0][0]);
+            try std.testing.expectEqual(@as(f32, 1), ramp[ramp.len - 1][0]);
+        }
+    }
+}
+
+test "Develop colour changes protect neutrals and retain the source hue for B&W" {
+    const original = [_]f32{ 0.6, 0.2, 0.2, 0.3, 0.3, 0.3, 0.2, 0.2, 0.6 };
+    var values = original;
+    var pic = Picture{ .pixels = &values, .width = 3, .height = 1, .full_long_edge = 3 };
+    var settings = Settings{};
+    settings.mixer[0] = .{ .hue = 50, .saturation = 0, .luminance = 0 };
+    try apply(&pic, settings, std.testing.allocator);
+    try std.testing.expect(values[1] > values[2]);
+    try std.testing.expectEqualSlices(f32, original[3..], values[3..]);
+    values = original;
+    try apply(&pic, .{ .vibrance = 50 }, std.testing.allocator);
+    try std.testing.expect(values[8] - values[7] > values[0] - values[1]);
+    try std.testing.expectEqualSlices(f32, original[3..6], values[3..6]);
+    try apply(&pic, .{ .saturation = -100 }, std.testing.allocator);
+    for (pic.rows(0, 1)) |rgb| try std.testing.expect(rgb[0] == rgb[1] and rgb[0] == rgb[2]);
+
+    const source = [_][4]u16{ .{ 54000, 12000, 12000, 65535 }, @splat(30000), .{ 12000, 12000, 54000, 65535 } };
+    pic.colour_guide = &source;
+    @memset(&values, 0.25);
+    try apply(&pic, .{ .grey_mix = .{ 50, 0, 0, 0, 0, -50, 0, 0 } }, std.testing.allocator);
+    try std.testing.expect(values[0] > values[3] and values[3] == 0.25 and values[6] < values[3]);
+}
+
+test "Develop preview and export agree on uniform patches including graded monochrome" {
+    var full: [512 * 256][3]f32 = undefined;
+    var small = [_][3]f32{ @splat(0.04), @splat(0.8) };
+    for (&full, 0..) |*pixel, i| pixel.* = small[i % 512 / 256];
+    var settings = Settings{};
+    settings.regions = .{ 20, -10, 10, -10 };
+    settings.grading[0] = .{ .hue = 240, .saturation = 25, .luminance = 0 };
+    settings.grading[2] = .{ .hue = 0, .saturation = 25, .luminance = 0 };
+    try std.testing.expectEqual(0, sg_develop(@ptrCast(&full), full.len * 3, 512, 256, 512, &settings));
+    try std.testing.expectEqual(0, sg_develop(@ptrCast(&small), 6, 2, 1, 512, &settings));
+    try std.testing.expect(small[0][2] > small[0][0] and small[1][0] > small[1][2]);
+    for (full, 0..) |pixel, i| try std.testing.expectEqual(small[i % 512 / 256], pixel);
 }

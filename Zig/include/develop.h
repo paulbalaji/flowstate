@@ -26,7 +26,7 @@ typedef struct {
     float splits[3]; // increasing percentages
     sg_develop_curve curves[4]; // composite, red, green, blue
     sg_control mixer[8]; // red, orange, yellow, green, aqua, blue, purple, magenta
-    float grey_mix[8]; // same order, requires source colour
+    float grey_mix[8]; // same order, nonzero selects B&W
     float vibrance, saturation;
     sg_control grading[4]; // shadows, midtones, highlights, global. Hue in degrees
     float blending, balance;
