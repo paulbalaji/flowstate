@@ -228,13 +228,13 @@ enum NativeExport {
         } else if mode == .q3SDR && !replaySource {
             note = " · approximates +8 Clarity at ISO 100–500"
         } else if mode == .a7ivSDR && !replaySource {
-            note = " · approximates +8 Clarity on compressed ISO 250 and lossless ISO 100"
+            note = " · approximates +8 Clarity on compressed ISO 100–250 and lossless ISO 100–6400"
         } else if mode == .eos5d4SDR && !replaySource {
             note = " · approximates +8 Clarity on upright ISO 100 CR2s"
         } else if mode == .gr3SDR && !replaySource {
             note = " · approximates +8 Clarity at ISO 320–500"
         } else if mode == .zrSDR {
-            note = " · approximates +8 Clarity at ISO 100"
+            note = " · approximates +8 Clarity at ISO 100–400"
         } else {
             note = " · omits +8 Clarity"
         }

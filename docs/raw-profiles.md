@@ -17,6 +17,31 @@ The comparison report counts requests, available Apple switches, mapped switches
 
 For Nikon ZR, check the full-resolution NEF subdirectory for [NEFInfo distortion metadata](https://github.com/exiftool/exiftool/blob/master/lib/Image/ExifTool/Nikon.pm#L12378-L12418). Only version 0100 with the required flag (3) qualifies. An optional correction remains optional. This check cannot add decoding support for High Efficiency★ files. On older catalogue entries, applying a lens-disable preset checks the source digest before saving previously unknown warp metadata. If the original is offline or replaced, the preset keeps the previous lens choice and applies its other controls. No existing edits are rewritten in bulk.
 
+## Profile TIFFs across the supported ISO ranges
+
+Across 198 full-size exports, the average frame mean ΔE00 from Lightroom Classic was **0.644**, down from 0.677. The average frame p95 was 1.689 and average linear Y SSIM was 0.99669. **177 of 198 passed**, including all 173 previous passes. Each pass requires nine aligned tiles, mean ΔE00 below 1, p95 below 3 and linear Y SSIM above 0.99. Six exports with ambiguous alignment remain in the denominator. We measured the whole frame without shifting or resizing.
+
+Above ISO 1600, results match Lightroom Classic less closely. Adobe Color passed 0 of 11, with frame means averaging 2.006 ΔE00. Adobe Monochrome passed 7 of 11. At ISO 1600 and below, 170 of 176 exports passed. The worst frame mean was 3.048 on an R6 Mark III Adobe Color export at ISO 6400. Individual results vary. On the Sony α7 IV at ISO 3200 and 6400, shadow brightness improved but Adobe Color mean ΔE00 increased from 1.174 to 1.359 and from 1.863 to 1.935 respectively.
+
+| Original format | Exports | Previous passes | Current passes | Previous mean ΔE00 | Current mean ΔE00 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5D Mark IV standard | 14 | 13 | 13 | 0.812 | 0.781 |
+| 5D Mark IV Dual Pixel | 68 | 55 | 58 | 0.773 | 0.722 |
+| R6 Mark III lossless | 76 | 68 | 68 | 0.587 | 0.560 |
+| α7 IV compressed | 4 | 4 | 4 | 0.569 | 0.567 |
+| α7 IV lossless | 22 | 19 | 20 | 0.660 | 0.642 |
+| ZR lossless | 14 | 14 | 14 | 0.620 | 0.610 |
+
+The comparison uses the same 99 public originals as the earlier range check at `68198db`. Each has paired Adobe Color and Adobe Monochrome exports from Lightroom Classic 16.1, process 15.4, with As Shot white balance, 0 EV, reset sliders, sharpening, noise reduction and optional lens corrections off. Repeated target pixels agreed. Untouched imports, Develop edits, duplicates, conversions of the same exposure and out-of-range diagnostics are separate.
+
+We used 14 originals to choose or check corrections during development. Those 28 exports averaged 1.018 ΔE00 with 17 passes. The other 170 averaged 0.583 with 160 passes. All had been measured before. There were no blind holdouts. The supported ranges still have little evidence for standard 5D Mark IV at ISO 200–5000, ZR with a NIKKOR lens above ISO 100 and lossless α7 IV at ISO 101–399.
+
+Apple RAW exports did not align with Lightroom on any of the 76 R6 comparisons or on 24 of 26 Sony comparisons. Only 88 of 198 aligned overall. Geometry affects the delivered image, so these comparisons cannot establish relative colour accuracy in isolation.
+
+The [endpoint measure](reference-rendering.md) counts each fully black or white pixel in Silvergrain where Lightroom retained at least one channel away from that limit. Before correction, 45 exports exceeded 0.05% additional white and two exceeded 0.05% additional black, all on the 5D Mark IV. None now exceeds either limit. On rotated ISO 400 file `ac22a3e4`, additional white fell from 2.778% to zero in Monochrome.
+
+High noise can push the lowest single samples to zero. The 5D Mark IV, R6 Mark III and α7 IV share an estimate from 8 × 8 blocks to reduce the resulting shadow lift. On R6 Mark III and lossless α7 IV Monochrome exports, saturated lights were also too dark. Converting to grey after both tone curves gave too little weight to saturated blue. The correction uses the earlier projection when it is brighter, fading out in shadows.
+
 ## Render a Q3 from the sensor mosaic
 
 This offline experiment compares a complete Zig render with the app's Apple decoder. It needs Zig 0.17.1 and the [comparison environment](../README.md#compare-with-lightroom-locally). Use an original 60 MP Leica Q3 DNG and its two [neutral exports](reference-rendering.md). Use new output paths. Keep sensor dumps as private as the original.
