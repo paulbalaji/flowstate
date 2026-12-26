@@ -15,6 +15,7 @@ const allocator = std.heap.page_allocator;
 
 const wb = @import("dcp_neutral.zig");
 const bayer = @import("bayer.zig");
+const stages = @import("develop.zig");
 const preview = @import("raw_preview.zig");
 const Shoulder = @import("profile_headroom.zig").PatchShoulder;
 const Plane = struct {
@@ -42,6 +43,7 @@ const Prepared = struct {
     white: u16 = 0,
     reverse: bool = false,
     reduced: bool = false,
+    full_long_edge: usize = 0,
     cube: ?*preview.Cube = null,
 
     // A landscape GR III crop occupies the prefix of the active allocation.
@@ -236,6 +238,7 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     dst.width = w;
     dst.height = h;
     dst.reduced = true;
+    dst.full_long_edge = @max(src.full_long_edge, src.width, src.height);
     // The preview shares one area-averaged plane across treatments.
     dst.raw = &.{};
     dst.colour.storage = allocator.alloc(Camera, w * h) catch {
@@ -267,6 +270,7 @@ const Settings = extern struct {
     tint: f64 = 0,
     monochrome: bool = false,
     custom_white: bool = false,
+    develop: ?*const stages.Settings = null,
 };
 
 fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
@@ -341,11 +345,38 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     };
     if (status != 0) return status;
     if (frame.reverse) std.mem.reverse(Pixel, output);
+    if (edits.develop) |settings| {
+        const rgb = allocator.alloc(f32, w * h * 3) catch return 5;
+        defer allocator.free(rgb);
+        var picture = stages.Picture{ .pixels = rgb, .width = w, .height = h, .full_long_edge = @max(frame.full_long_edge, w, h) };
+        tryStages(&picture, output, settings.*) catch return 7;
+    }
     if (temp) |buf| {
         const bytes: [*]u8 = @ptrCast(rgba.?);
         for (0..h) |row| @memcpy(bytes[row * row_bytes ..][0..packed_bytes], std.mem.sliceAsBytes(buf[row * w ..][0..w]));
     }
     return 0;
+}
+
+// Camera finishing (including monochrome projections) currently produces
+// ProPhoto codes. Linearise once for the entire stack, then encode for delivery.
+fn tryStages(picture: *stages.Picture, output: []Pixel, settings: stages.Settings) !void {
+    try stages.parallel(picture, output, decodeRows);
+    try stages.apply(picture, settings, allocator);
+    try stages.parallel(picture, output, encodeRows);
+}
+
+fn decodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
+    const table = &sdr.tables().decode;
+    for (first * picture.width..end * picture.width) |i| {
+        inline for (0..3) |c| picture.pixels[3 * i + c] = @floatCast(table[output[i][c]]);
+    }
+}
+
+fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
+    for (first * picture.width..end * picture.width) |i| {
+        inline for (0..3) |c| output[i][c] = sdr.proPhoto(picture.pixels[3 * i + c]);
+    }
 }
 
 fn develop(frame: *const Prepared, output: []Pixel, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings) c_int {
