@@ -238,19 +238,19 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     var nikon = try workspacePhoto(root.appending(path: "nikon.NEF"), bytes: Data([8]), camera: "NIKON ZR")
     guard nikon.profileCamera == nil else { throw Failure("Missing ZR ISO") }
     var exif = nikon.cameraSettings
-    exif.iso = 200
+    exif.iso = 401
     nikon.exif = exif
     guard nikon.profileCamera == nil else { throw Failure("Unsupported ZR ISO") }
-    nikon.exif?.iso = 100
+    nikon.exif?.iso = 400
     var leica = try workspacePhoto(root.appending(path: "leica.DNG"), bytes: Data([9]), camera: "LEICA Q3",
                                    width: 9520, height: 6336)
     guard leica.profileCamera == nil else { throw Failure("Missing Q3 ISO") }
     leica.exif = leica.cameraSettings
-    for iso in [99.0, 501, 3200] {
+    for iso in [99.0, 50001] {
         leica.exif?.iso = iso
         guard leica.profileCamera == nil else { throw Failure("Unsupported Q3 ISO") }
     }
-    leica.exif?.iso = 500
+    leica.exif?.iso = 6400
     var alternate = try workspacePhoto(root.appending(path: "alternate.DNG"), bytes: Data([10]), camera: "LEICA Q3 43",
                                        width: 9520, height: 6336)
     alternate.exif = leica.exif
@@ -259,11 +259,11 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     var canon = try workspacePhoto(root.appending(path: "canon.CR2"), bytes: Data([11]), camera: model)
     guard canon.profileCamera == nil else { throw Failure("Missing 5D Mark IV ISO") }
     canon.exif = canon.cameraSettings
-    for iso in [50.0, 200, 3200] {
+    for iso in [99.0, 6401] {
         canon.exif?.iso = iso
         guard canon.profileCamera == nil else { throw Failure("Unsupported 5D Mark IV ISO") }
     }
-    canon.exif?.iso = 100
+    canon.exif?.iso = 3200
     var previous = try workspacePhoto(root.appending(path: "previous.CR2"), bytes: Data([12]), camera: "Canon EOS 5D Mark III")
     previous.exif = canon.exif
     guard previous.profileCamera == nil else { throw Failure("5D Mark III selected for 5D Mark IV export") }
@@ -274,12 +274,12 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                                   width: 7008, height: 4672)
     guard sony.profileCamera == nil else { throw Failure("Missing Sony α7 IV ISO") }
     sony.exif = sony.cameraSettings
-    for iso in [50.0, 200, 320, 12800] {
+    for iso in [99.0, 6401] {
         sony.exif?.iso = iso
         guard sony.profileCamera == nil else { throw Failure("Unsupported Sony α7 IV ISO \(iso)") }
     }
-    sony.exif?.iso = 100
-    guard sony.profileCamera == .a7iv else { throw Failure("Sony α7 IV selection at ISO 100") }
+    sony.exif?.iso = 6400
+    guard sony.profileCamera == .a7iv else { throw Failure("Sony α7 IV selection at ISO 6400") }
     sony.exif?.iso = 250
     var otherSony = try workspacePhoto(root.appending(path: "other.ARW"), bytes: Data([15]), camera: "ILCE-7RM4",
                                        width: 7008, height: 4672)
@@ -294,15 +294,15 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                                 width: 6960, height: 4640)
     guard r6.profileCamera == nil else { throw Failure("Missing R6 Mark III ISO") }
     r6.exif = r6.cameraSettings
-    r6.exif?.iso = 200
+    r6.exif?.iso = 6401
     guard r6.profileCamera == nil else { throw Failure("Unsupported R6 Mark III ISO") }
-    r6.exif?.iso = 100
+    r6.exif?.iso = 200
     var cr3 = try workspacePhoto(root.appending(path: "r6.CR3"), bytes: Data([18]), camera: r6Model,
                                  width: 6960, height: 4640)
     cr3.exif = r6.exif
-    cr3.exif?.iso = 200
+    cr3.exif?.iso = 99
     guard cr3.profileCamera == nil else { throw Failure("Unsupported R6 Mark III CR3 ISO") }
-    cr3.exif?.iso = 100
+    cr3.exif?.iso = 6400
     try catalogue.save([first, jpeg, ricoh, other, nikon, leica, canon, sony, r6, cr3])
     let lib = try Library(catalogue: catalogue)
     for photo in [cr3, r6] {

@@ -46,7 +46,12 @@ const Level = struct {
     }
 
     fn expand(self: Level, y: usize) Pair {
-        return .{ .a = self.row(y / 2), .b = self.row(neighbour(y, self.height)) };
+        return .{
+            .a = self.row(y / 2),
+            .b = self.row(neighbour(y, self.height)),
+            .above = self.row(y / 2 -| 2),
+            .below = self.row(@min(y / 2 + 2, self.height - 1)),
+        };
     }
 };
 
@@ -61,11 +66,20 @@ fn neighbour(i: usize, n: usize) usize {
 const Pair = struct {
     a: []const f32,
     b: []const f32,
+    above: []const f32,
+    below: []const f32,
 
-    fn at(self: Pair, x: usize) f32 {
+    fn at(self: Pair, x: usize, value: f32) f32 {
         const i = x / 2;
         const j = neighbour(x, self.a.len);
-        return (9 * self.a[i] + 3 * (self.a[j] + self.b[i]) + self.b[j]) * 0.0625;
+        const parent = (9 * self.a[i] + 3 * (self.a[j] + self.b[i]) + self.b[j]) * 0.0625;
+        // A step has a matching plateau on one side. Only borrow light
+        // when the guide agrees on both sides of the current sample.
+        const left = self.a[i -| 2];
+        const right = self.a[@min(i + 2, self.a.len - 1)];
+        const lo = @min(left, right, self.above[i], self.below[i]);
+        const hi = @max(left, right, self.above[i], self.below[i]);
+        return std.math.clamp(parent, @min(value, 2 * hi - value), @max(value, 2 * lo - value));
     }
 };
 
@@ -82,7 +96,7 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
                 const pair = self.coarse.expand(y);
                 for (picture.rows(y, y + 1), 0..) |*rgb, x| {
                     const v = light(rgb.*);
-                    const guide = self.filter_op.remap(v, pair.at(x), 1);
+                    const guide = self.filter_op.remap(v, pair.at(x, v), 1);
                     rgb.* = self.filter_op.adjust(rgb.*, v, guide);
                 }
             }
@@ -110,7 +124,7 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
         const scale = @as(usize, 1) << @intCast(i + 1);
         for (0..dest.height) |y| {
             const pair = coarse.expand(y);
-            for (dest.row(y), 0..) |*v, x| v.* = op.remap(v.*, pair.at(x), scale);
+            for (dest.row(y), 0..) |*v, x| v.* = op.remap(v.*, pair.at(x, v.*), scale);
         }
     }
     try develop.parallel(pic, Pass{ .coarse = levels[0], .filter_op = op }, Pass.finish);

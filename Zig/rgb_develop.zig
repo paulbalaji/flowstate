@@ -1,7 +1,7 @@
 //! Finished RGB pictures through the same Develop stages as RAW files.
 const std = @import("std");
 const stages = @import("develop.zig");
-const raw = @import("raw_develop.zig");
+const sdr = @import("sdr_profile.zig");
 const wb = @import("dcp_neutral.zig");
 const Pixel = [4]u16;
 const allocator = std.heap.page_allocator;
@@ -54,7 +54,7 @@ fn render(picture: *stages.Picture, input: []const Pixel, output: []Pixel, profi
         if (pixel[3] != 65535) break;
     } else {
         try stages.apply(picture, develop, allocator);
-        return stages.parallel(picture, output, raw.encodeRows);
+        return stages.parallel(picture, output, encodeRows);
     }
 
     // Colour and detail work on unmultiplied pixels. Geometry blends
@@ -79,7 +79,7 @@ fn render(picture: *stages.Picture, input: []const Pixel, output: []Pixel, profi
         for (rgb) |*v| v.* = if (a[0] > 0) v.* / a[0] else 0;
     }
     try stages.applyFrom(picture, develop, allocator, null, .vignette, .calibration);
-    try stages.parallel(picture, output, raw.encodeRows);
+    try stages.parallel(picture, output, encodeRows);
     for (output, alpha.rows(0, alpha.height)) |*pixel, a| {
         for (pixel[0..3]) |*c| c.* = @intFromFloat(@round(@as(f32, @floatFromInt(c.*)) * a[0]));
         pixel[3] = @intFromFloat(@round(65535 * a[0]));
@@ -117,12 +117,22 @@ fn lighting(edits: Settings) !?[3]@Vector(3, f32) {
     return columns;
 }
 
+fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
+    for (picture.rows(first, end), output[first * picture.width .. end * picture.width]) |rgb, *pixel| {
+        for (rgb, pixel[0..3]) |v, *code| code.* = sdr.proPhoto(v);
+        pixel[3] = 65535;
+    }
+}
+
 const Source = struct {
     pixels: []const Pixel,
     light: ?[3]@Vector(3, f32),
 
     fn rows(self: *const Source, picture: *stages.Picture, first: usize, end: usize) void {
-        raw.decodeRows(self.pixels, picture, first, end);
+        const table = &sdr.tables().decode;
+        for (picture.rows(first, end), self.pixels[first * picture.width .. end * picture.width]) |*rgb, pixel| {
+            for (rgb, pixel[0..3]) |*v, code| v.* = @floatCast(table[code]);
+        }
         for (picture.rows(first, end), self.pixels[first * picture.width .. end * picture.width]) |*rgb, pixel| {
             // Codes are premultiplied after encoding, and the encoding is a power.
             if (pixel[3] == 65535 or pixel[3] == 0) continue;

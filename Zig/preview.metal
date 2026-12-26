@@ -9,7 +9,10 @@ struct Span {
     float start, finish;
 };
 struct Tables {
-    float delivery[4097], decode[65536], contrast[4097], ends[4097], point[4][4097];
+    float delivery[4097];
+    RGB destination[3], cameraMatrix[3], neutral;
+    float warmCast, cameraTone[4097];
+    float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float profilePoint[4][4097], encodeRGB[4097], decodeRGB[4097];
     RGB matrices[2][3], grid[32768];
@@ -21,7 +24,7 @@ struct Colour {
     uint width;
     float exposure, vibrance, saturation, tint;
     RGB hues, sat;
-    uint huesCount, satsCount, valsCount, grid;
+    uint huesCount, satsCount, valsCount, grid, count;
 };
 
 float low(float3 v) {
@@ -96,17 +99,17 @@ float3 mixer(float3 v, device const RGB *table) {
     float angle = hueDegrees(v, peak, span);
     float3 band = wheel(table, angle);
     if (all(band == 0)) return v;
-    float s = min(1.f, span / peak), x = min(1.f, peak);
+    float s = min(1.f, span / peak);
     float strength = band.y > 0 ? band.y * (1 - s) : band.y;
-    float level = peak + span * min(0.f, band.y) * .5f;
-    float change = band.z * min(2.65f * sqrt(x), band.z < 0 ? 1.7f : 5 * (1 - x));
-    float gain = max(0.f, 1 + s * change);
-    float chroma = span * (1 + strength) * gain * max(0.f, 1 - change * x * x * .65f);
+    float y = grey(v), exposure = exp2(2 * s * band.z);
+    float gain = exposure / (1 + (exposure - 1) * saturate(y));
+    if (band.x == 0 && band.y == 0) return v * gain;
+    float chroma = span * (1 + strength);
     float h = angle + band.x;
     h = h < 0 ? h + 360 : h >= 360 ? h - 360 : h;
     float3 tint =
         saturate(float3(h < 180 ? 120 - h : h - 240, h < 120 ? h : 240 - h, h < 240 ? h - 120 : 360 - h) / 60);
-    return level * gain + chroma * (tint - 1);
+    return gain * (y + chroma * (tint - grey(tint)));
 }
 float3 monochrome(float3 v, float3 guide, device const RGB *table) {
     float peak = high(guide), span = peak - low(guide);
@@ -133,19 +136,111 @@ float3 vibrance(float3 v, float amount) {
             v.r == peak ? saturate(v.g >= v.b ? (.83f - (v.g - v.b) / span) * 3 : 1 - (v.b - v.g) / span) : 0;
         float protect = red * red * (3 - 2 * red);
         boost = amount * light * (1.38f - 1.12f * s) * (1 - .8f * protect);
-        shift = boost * (.42f - .23f * x + .39f * protect);
+        shift = boost * max(span * (.42f - .23f * x + .39f * protect), peak - 1.5f * grey(v));
     } else {
         boost = amount * (1 + (1 + amount) * (.30f - .65f * s * s - .7f * s * x));
-        shift = amount * light * (1.90f - 1.48f * s);
+        shift = span * (amount * light * (1.90f - 1.48f * s));
     }
-    return v + ((v - peak) * boost + span * shift);
+    return v + ((v - peak) * boost + shift);
 }
 
-float3 decode(ushort4 code, device const Tables &t) {
-    return float3(t.decode[code.r], t.decode[code.g], t.decode[code.b]);
+// D50 Lab rays shared by the profile and final destination mapping.
+// Store f(X), f(Y), f(Z) directly to avoid cancelling the offsets at black.
+float3 labTransfer(float3 xyz) {
+    const float d = 6.f / 29;
+    return select(xyz / (3 * d * d) + 4.f / 29, pow(max(xyz, 0.f), float3(1.f / 3)), xyz > d * d * d);
+}
+float3 labPoint(float3 rgb) {
+    return labTransfer(
+        float3(.82728283634505184f * rgb.r + .14021189936011946f * rgb.g + .032505264294828674f * rgb.b, grey(rgb),
+               rgb.b));
+}
+float3 fromLab(float3 f) {
+    const float d = 6.f / 29;
+    float3 xyz = select(3 * d * d * (f - 4.f / 29), f * f * f, f > d);
+    return float3(1.297772902585876f * xyz.x - .2556103400015483f * xyz.y - .04216256258432774f * xyz.z,
+                  -.5250998532863147f * xyz.x + 1.5081604916604547f * xyz.y + .01693936162585993f * xyz.z, xyz.z);
+}
+float whiteDrop(float3 f) {
+    float gap = 116 * (1 - f.y);
+    if (gap >= 2) return 0;
+    float knee = min(2.f, .25f * length(float2(500 * (f.x - f.y), 200 * (f.y - f.z))));
+    return gap >= knee ? 0 : (knee * knee / (2 * knee - gap) - gap) / 116;
+}
+float3 convertToTarget(float3 rgb, device const Tables &t) {
+    if (!(features & (1 << 27))) return rgb;
+    return float3(dot(float3(t.destination[0]), rgb), dot(float3(t.destination[1]), rgb),
+                  dot(float3(t.destination[2]), rgb));
+}
+template <bool output> bool fits(float3 rgb, device const Tables &t) {
+    if (output) {
+        float3 v = convertToTarget(rgb, t);
+        return low(v) >= 0 && high(v) <= 1;
+    }
+    float r = rgb.r, g = rgb.g, b = rgb.b;
+    return r >= 0 && g >= .0001f * r && b >= .008f * g && .63f * r + .44f * g >= .09f * b
+           && .82f * r + .27f * g >= .103f * b && .20f * r + .81f * b >= .041f * g
+           && .05f * r + .96f * b >= .025f * g;
+}
+// Intersect the chord of the last Lab interval with all six faces of
+// the destination cube. Taking the first exit also handles cusps.
+float exitFraction(float3 a, float3 b) {
+    float3 distance = select(a, 1 - a, b > a);
+    return saturate(low(distance / max(abs(b - a), 1e-20f)));
+}
+
+float boundary(float origin, float3 ray, device const Tables &t) {
+    // Bound the interval on a coarse grid before the closed-form
+    // intersection. Keep the two sampled endpoints for the chord.
+    float lower = 0, upper = 1.25f;
+    float3 a = fromLab(origin), b = convertToTarget(fromLab(origin + ray * upper), t);
+    for (uint i = 0; i < 8; ++i) {
+        float mid = (lower + upper) * .5f;
+        float3 sample = convertToTarget(fromLab(origin + ray * mid), t);
+        if (low(sample) >= 0 && high(sample) <= 1) {
+            lower = mid;
+            a = sample;
+        } else {
+            upper = mid;
+            b = sample;
+        }
+    }
+    float f = exitFraction(a, b);
+    float x = lower + (upper - lower) * f;
+    float3 c = convertToTarget(fromLab(origin + ray * x), t);
+    if (low(c) >= 0 && high(c) <= 1) return x + (upper - x) * exitFraction(c, b);
+    return lower + (x - lower) * exitFraction(a, c);
+}
+template <bool output> float3 compress(float3 rgb, device const Tables &t) {
+    float3 lab = labPoint(rgb);
+    float origin = lab.y - (output ? whiteDrop(lab) : 0);
+    float3 ray = lab - origin;
+    float knee = output ? .8f : .96f;
+    float hi = 1 / knee;
+    if (fits<output>(rgb, t) && fits<output>(fromLab(origin + ray * hi), t)) return rgb;
+    float lo = 0;
+    if (output)
+        lo = boundary(origin, ray, t);
+    else
+        for (uint i = 0; i < 22; ++i) {
+            float mid = (lo + hi) * .5f;
+            if (fits<output>(fromLab(origin + ray * mid), t))
+                lo = mid;
+            else
+                hi = mid;
+        }
+    float excess = 1 - lo * knee, room = lo * (1 - knee);
+    return fromLab(origin + ray * (lo * knee + room * excess / (room + excess)));
+}
+float3 deliverColour(float3 rgb, device const Tables &t) {
+    if (grey(rgb) <= 0) return 0;
+    if (low(rgb) == high(rgb)) return min(rgb, 1.f);
+    return saturate(convertToTarget(compress<true>(rgb, t), t));
 }
 ushort4 encode(float3 v, device const Tables &t) {
-    float3 x = sqrt(saturate(v)) * 4096;
+    v = deliverColour(v, t);
+    if (features & (1 << 27)) return ushort4(ushort3(round(v * 65535)), 65535);
+    float3 x = sqrt(v) * 4096;
     return ushort4(
         ushort3(round(float3(linear(t.delivery, x.r), linear(t.delivery, x.g), linear(t.delivery, x.b)))), 65535);
 }
@@ -216,12 +311,98 @@ float3 profileRGB(float3 v, device const Tables &t, uint n) {
     return (features & (1 << 23)) ? transform(t.matrices[1], result) : result;
 }
 
-kernel void colour(device const void *src [[buffer(0)]], device void *dst [[buffer(1)]],
-                   device const ushort4 *guide [[buffer(2)]], device const Tables &t [[buffer(4)]],
-                   constant Colour &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+// The preparation holds fractional camera averages. Zig folds exposure,
+// white and the D50 forward transform into three rows per slider move.
+float3 sceneColour(float3 rgb) {
+    float y = grey(rgb);
+    if (y <= 0) return y;
+    float lo = low(rgb), knee = .04f * y;
+    if (lo >= knee) return rgb;
+    float floor = knee * knee / (2 * knee - lo);
+    return y + ((y - floor) / (y - lo)) * (rgb - y);
+}
+float3 holdHue(float3 scene, float3 colour) {
+    float hi = high(scene), lo = max(0.f, low(scene));
+    if (hi <= 0 || lo >= hi / 3) return colour;
+    float3 ray = max(0.f, scene / hi);
+    float weight = min(1.f, 2 - 6 * lo / hi);
+    if (ray.b == 1 && ray.r > ray.g) {
+        float span = 1 - ray.g, violet = (ray.r - ray.g) / span;
+        ray.g += max(0.f, min(violet / 2, (.5f - violet) / 3)) * span;
+    }
+    float3 aim = labPoint(ray), lab = labPoint(colour);
+    float2 a = aim.xz - aim.y, b = lab.xz - lab.y;
+    float distance = length(a * float2(500, 200));
+    if (distance == 0) return colour;
+    float scale = length(b * float2(500, 200)) / distance;
+    lab.xz = lab.y + b + weight * (scale * a - b);
+    return fromLab(lab);
+}
+float3 skyBlue(float3 rgb) {
+    float span = rgb.b - rgb.r;
+    if (span <= rgb.b / 8 || span >= 7 * rgb.b / 8) return rgb;
+    float distance = 12 * (rgb.g - rgb.r) / span - .5f;
+    if (abs(distance) >= 1) return rgb;
+    float weight = 1 - distance * distance, s = span / rgb.b;
+    float shift = span / 96 * weight * weight * min(1.f, min(4 * s - .5f, 7 - 8 * s));
+    return rgb + float3(-shift, shift * .2881226807626063f / .71187731923739372f, -shift);
+}
+float3 softenWhite(float3 v, float3 colour, float cast) {
+    float lo = low(v), y = grey(colour);
+    if (lo <= .5f) {
+        if (cast == 0 || colour.b >= y) return colour;
+        float blue = (y - colour.b) * cast * (1 - 2 * lo) * max(0.f, 1 - 2 * (high(colour) - low(colour)) / y);
+        float offset = blue * .00008563272085539291f / .9999143672791446f;
+        return colour + float3(-offset, -offset, blue);
+    }
+    float fraction = (2 * lo - 1) * max(0.f, 1 - 3 * (high(v) - lo));
+    return colour + fraction * (y - colour);
+}
+float3 camera(float3 codes, device const Tables &t, bool mono) {
+    float3 scene = transform(t.cameraMatrix, codes);
+    if (!mono) {
+        float3 src = codes / 65535.f;
+        float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
+        if (middle > 15.f / 16) {
+            float weight = saturate(16 * middle - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
+            scene += weight * (grey(scene) - scene);
+        }
+        scene = sceneColour(scene);
+    }
+    float3 v = saturate(scene);
+    float a = low(v), b = high(v);
+    float l = linear(t.cameraTone, a * 4096), h = linear(t.cameraTone, b * 4096);
+    float3 toned = b == a ? float3(l) : select(l + (h - l) * ((v - a) / (b - a)), float3(h), v == b);
+    if (mono) {
+        float value = .46f * toned.r + .44f * toned.g + .1f * toned.b;
+        if (value == 0) return min(0.f, grey(scene));
+        if (value == 1) return max(1.f, grey(scene));
+        return value;
+    }
+    float y = grey(v);
+    if (y != 0) {
+        float gain = grey(toned) / y;
+        if (high(toned) - low(toned) > gain * (high(v) - low(v))) toned = (gain * v + toned) / 2;
+    }
+    toned = skyBlue(toned);
+    if (t.warmCast >= 0) toned = softenWhite(v, toned, t.warmCast);
+    float3 colour = holdHue(scene, toned);
+    if (high(colour) != low(colour)) colour = compress<false>(colour, t);
+    if (low(colour) == 1 && low(scene) > 1) return low(scene);
+    if (high(colour) == 0 && high(scene) < 0) return high(scene);
+    return colour;
+}
+
+kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
+
+                   device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
+                   uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.width + pos.x;
-    float3 v = (features & 2) ? decode(((device const ushort4 *)src)[i], t)
-                              : float3(((device const RGB *)src)[i]) * p.exposure;
+    float3 v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
+    if (features & 2)
+        v = camera(v, t, (features & (1 << 25)) != 0);
+    else
+        v *= p.exposure;
     if (features & 4) v = calibrate(v, p);
     if (features & (1 << 15)) v = profileHSV(v, t, p);
     if (features & (1 << 17)) v = composite(t.profilePoint[0], v, true);
@@ -237,8 +418,8 @@ kernel void colour(device const void *src [[buffer(0)]], device void *dst [[buff
     for (uint c = 0; c < 3; ++c)
         if (features & (128u << c)) v[c] = lookup(t.point[c + 1], v[c], true);
     if (features & 1024) {
-        float3 original = (features & 2048) ? decode(guide[i], t) : v;
-        if (!(features & 2048)) v = grey(v);
+        float3 original = v;
+        v = grey(v);
         v = monochrome(v, original, t.grey);
     }
     if (features & 4096) v = vibrance(v, p.vibrance);

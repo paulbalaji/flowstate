@@ -12,7 +12,7 @@ pub const Picture = struct {
     height: usize,
     full_long_edge: usize,
     // A monochrome camera profile has already discarded the source hues.
-    colour_guide: ?[]const [4]u16 = null,
+    colour_guide: ?[]const [3]f32 = null,
 
     profile_curve: ?@import("dcp_curve.zig").Curve = null,
     pivot_ev: f64 = @import("develop_tone.zig").middle,
@@ -252,7 +252,7 @@ test "Develop colour changes protect neutrals and retain the source hue for B&W"
     try apply(&pic, .{ .saturation = -100 }, std.testing.allocator);
     for (pic.rows(0, 1)) |rgb| try std.testing.expect(rgb[0] == rgb[1] and rgb[0] == rgb[2]);
 
-    const source = [_][4]u16{ .{ 54000, 12000, 12000, 65535 }, @splat(30000), .{ 12000, 12000, 54000, 65535 } };
+    const source = [_][3]f32{ .{ 0.7, 0.1, 0.1 }, @splat(0.25), .{ 0.1, 0.1, 0.7 } };
     pic.colour_guide = &source;
     @memset(&values, 0.25);
     try apply(&pic, .{ .grey_mix = .{ 50, 0, 0, 0, 0, -50, 0, 0 } }, std.testing.allocator);

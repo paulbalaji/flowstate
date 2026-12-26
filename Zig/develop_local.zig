@@ -123,3 +123,32 @@ test "isolated greys follow their surrounds at preview and export sizes" {
         for (levels[0], levels[1]) |small, large| try std.testing.expectApproxEqAbs(large, small, 0.003);
     }
 }
+
+test "extreme tone adjustments leave both sides of an oblique step flat" {
+    const w = 257;
+    const h = 96;
+    const allocator = std.testing.allocator;
+    const pixels = try allocator.alloc(f32, w * h * 3);
+    defer allocator.free(pixels);
+    var pic = develop.Picture{ .width = w, .height = h, .pixels = pixels, .full_long_edge = w };
+    for ([_]develop.Settings{ .{ .highlights = -100 }, .{ .shadows = 100 } }) |settings| {
+        const dark: f32 = if (settings.highlights != 0) 0.0004 else 0.2025;
+        const light: f32 = if (settings.highlights != 0) 0.3025 else 0.9025;
+        for (0..h) |y| {
+            const row = pic.rows(y, y + 1);
+            const edge = w / 2 - h / 2 + y;
+            @memset(row[0..edge], @splat(dark));
+            @memset(row[edge..], @splat(light));
+        }
+        try develop.apply(&pic, settings, allocator);
+        for (0..h) |y| {
+            const row = pic.rows(y, y + 1);
+            const edge = w / 2 - h / 2 + y;
+            try std.testing.expect(row[0][0] < row[w - 1][0]);
+            for (row, 0..) |rgb, x| {
+                const plateau = if (x < edge) row[0] else row[w - 1];
+                try std.testing.expectApproxEqAbs(plateau[0], rgb[0], 0.00001);
+            }
+        }
+    }
+}

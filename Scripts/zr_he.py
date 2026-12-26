@@ -12,9 +12,9 @@ import numpy as np
 import tifffile
 
 if __package__:
-    from . import nikon_warp, profile_render, prophoto
+    from . import nikon_warp, profile_render, prophoto, raw_engine
 else:
-    import nikon_warp, profile_render, prophoto
+    import nikon_warp, profile_render, prophoto, raw_engine
 
 
 _MODES = ("import", "color", "monochrome")
@@ -37,26 +37,27 @@ def _decode(source, folder, *, imported):
 
 
 def _render(raw, neutral, lens, iso, profile, look, mode):
-    kernel = profile_render._library("sdr_profile.zig").sg_zr_he_sdr
+    lib = profile_render._library("raw_develop.zig")
+    prepare = lib.sg_raw_prepare_zr_he
     array = np.ctypeslib.ndpointer
-    blob = [ct.c_char_p, ct.c_size_t]
-    out = np.empty((*_SHAPE[:2], 4), dtype=np.uint16)
-    kernel.argtypes = [
+    prepare.argtypes = [
         array(np.uint16, shape=(4040, 6064), flags="C_CONTIGUOUS"), ct.c_size_t,
         array(np.float64, shape=(3,), flags="C_CONTIGUOUS"),
         array(np.float64, shape=(12,), flags="C_CONTIGUOUS"),
-        array(np.float64, shape=(5,), flags="C_CONTIGUOUS"), *blob,
-        array(np.uint16, shape=out.shape, flags="C_CONTIGUOUS,WRITEABLE"),
-        ct.c_size_t, ct.c_size_t, *blob, *blob, ct.c_uint16, ct.c_uint8,
+        array(np.float64, shape=(5,), flags="C_CONTIGUOUS"),
+        ct.c_uint16, ct.c_bool, ct.c_void_p, ct.c_void_p, ct.c_void_p,
     ]
-    kernel.restype = ct.c_int
-    status = kernel(raw, raw.size, neutral, lens[:12], lens[12:], profile, len(profile),
-                    out, out.shape[1], out.shape[0], *look, iso, _MODES.index(mode))
-    if status:
-        raise ValueError(f"ZR HE★ render failed at stage {status}")
-    if out[..., 3].min() != 65535:
-        raise ValueError("Nonopaque ZR output")
-    return out[..., :3].copy()
+    frame, w, h = ct.c_void_p(), ct.c_size_t(), ct.c_size_t()
+    status = prepare(raw, raw.size, neutral, lens[:12], lens[12:], iso, mode == "import",
+                     ct.byref(frame), ct.byref(w), ct.byref(h))
+    raw_engine.check(status, "ZR HE★ preparation")
+    try:
+        if (h.value, w.value) != _SHAPE[:2]:
+            raise ValueError("Unexpected ZR HE★ dimensions")
+        settings = raw_engine.RawSettings(monochrome=mode == "monochrome")
+        return raw_engine.render(lib, (frame, _SHAPE[:2]), profile, look, settings)
+    finally:
+        raw_engine.release(lib, frame)
 
 
 def render(source, dcp, xmp, reference, output, mode):
@@ -68,7 +69,7 @@ def render(source, dcp, xmp, reference, output, mode):
     meta, look = profile_render._look(xmp, monochrome=mono)
     if (meta["name"] != ("Adobe Monochrome" if mono else "Adobe Color")
             or meta["camera_profile"] != "Adobe Standard"):
-        raise ValueError("The Adobe Look must match the requested treatment and Adobe Standard base")
+        raise ValueError("The Adobe profile must match the requested treatment and Adobe Standard base")
     icc = prophoto.reference_icc(reference, _SHAPE)
     before = source.stat()
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:

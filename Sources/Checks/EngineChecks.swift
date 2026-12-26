@@ -69,7 +69,8 @@ extension Checks {
         let env = ProcessInfo.processInfo.environment
         for (path, resources) in [("Q3_DNG", "Q3_PROFILE_RESOURCES"), ("GR3_DNG", "GR3_PROFILE_RESOURCES"),
                                   ("A7IV_COMPRESSED_ARW", "A7IV_PROFILE_RESOURCES"), ("ZR_NEF", "ZR_PROFILE_RESOURCES"),
-                                  ("IPHONE_DNG", "IPHONE_PROFILE_RESOURCES")] {
+                                  ("IPHONE_DNG", "IPHONE_PROFILE_RESOURCES"), ("CANON_CR2", "CANON_PROFILE_RESOURCES"),
+                                  ("R6_CR3", "R6_PROFILE_RESOURCES")] {
             guard let file = env[path], let resources = env[resources] else {
                 print("SKIPPED Adobe profiles on a real file. Set \(path) and \(resources).")
                 continue

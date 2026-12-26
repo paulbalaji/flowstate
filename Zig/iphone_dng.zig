@@ -81,7 +81,6 @@ pub fn parse(data: []const u8) !Input {
         !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x06\x00\x00") or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
         !std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
-        !std.mem.eql(u8, try root.read(50936, 2, 29), "Apple Embedded Color Profile\x00") or
         !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21}))
         return error.UnsupportedDng;
     for (root.rows) |*row| switch (dng.short(row, .big)) {
@@ -193,10 +192,10 @@ pub fn fixture(name: []const u8) [3548]u8 {
 
 test "iPhone rear modules preserve signed calibration and all 48 sensor-order tile spans" {
     for (models) |name| {
-        const data = fixture(name);
+        var data = fixture(name);
         const input = try parse(&data);
         // A valid linear image alone lacks the embedded gain map and tone curve.
-        try std.testing.expectEqual(@as(c_int, 1), @import("iphone_import.zig").sg_iphone_import_check(&data, data.len));
+        try std.testing.expectEqual(@as(c_int, 3), @import("iphone_import.zig").sg_iphone_import_check(&data, data.len));
         try std.testing.expectEqualStrings(name, input.model);
         try std.testing.expectEqualStrings(name, std.mem.span(sg_iphone_profile_model(&data, data.len).?));
         try std.testing.expectEqual(-1, input.first[1]);
@@ -206,6 +205,11 @@ test "iPhone rear modules preserve signed calibration and all 48 sensor-order ti
         try std.testing.expectEqual(64, input.lut[1]);
         try std.testing.expectEqual(65535, input.lut[1023]);
         for (input.tiles, 0..) |tile, i| try std.testing.expectEqualSlices(u8, data[3164 + i * 8 ..][0..8], tile);
+        // A different profile name does not change the camera samples.
+        data[474] = 'X';
+        const renamed = try parse(&data);
+        try std.testing.expectEqual(input.lut, renamed.lut);
+        try std.testing.expectError(error.UnsupportedDng, @import("iphone_profile.zig").Profile.init(std.testing.allocator, &data, &renamed));
     }
 }
 

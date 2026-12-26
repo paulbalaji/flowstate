@@ -49,7 +49,7 @@ package final class EngineFrame: @unchecked Sendable {
     private let handle: OpaquePointer
     let width, height: Int
     private let dcp: Data
-    private let colour, mono: SDRLook
+    private let colour, mono: ProfileFile
     private let asShot: sg_raw_settings
 
     init(_ raw: Data, lightroom: URL?) throws {
@@ -64,7 +64,7 @@ package final class EngineFrame: @unchecked Sendable {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
         let status = raw.withUnsafeBytes { bytes in
-            sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &frame, &w, &h)
+            sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, nil, &frame, &w, &h)
         }
         // The header looked right but the layout inside is not one the engine reads.
         if status == 1 { throw UnsupportedByEngine() }
@@ -121,7 +121,7 @@ package final class EngineFrame: @unchecked Sendable {
             return try Imaging.engineImage(width, height, develop) { output, w, h in
                 let status = dcp.withUnsafeBytes { input in
                     profile.points.withUnsafeBytes { curve in
-                        sg_raw_look(handle, input.bindMemory(to: UInt8.self).baseAddress, input.count,
+                        sg_raw_render(handle, input.bindMemory(to: UInt8.self).baseAddress, input.count,
                                     output.baseAddress, width, height, output.count * 2, w * 8,
                                     profile.table, profile.table.count,
                                     curve.bindMemory(to: UInt8.self).baseAddress, curve.count, &settings)

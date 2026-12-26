@@ -144,3 +144,9 @@ export fn sweep_resident_bytes() usize {
     if (std.c.task_info(std.c.mach_task_self(), std.c.TASK.VM.INFO, @ptrCast(&info), &count) != 0) return 0;
     return info.resident_size;
 }
+
+const raw = @import("raw_develop.zig");
+
+pub export fn sweep_profile(frame: *const raw.Prepared, pixels: [*][4]u16, w: usize, h: usize, options: *const raw.Settings) c_int {
+    return raw.profileSized(frame, if (options.monochrome) 2 else 1, pixels, w, h, options);
+}
