@@ -1,15 +1,20 @@
-//! Integrate a fixed monochrome grain field over each output pixel. The
-//! same areas contribute whether we reduce before or after adding grain.
+//! Blend two independent monochrome grain fields. Integrating their cell
+//! weights over each pixel preserves texture when a preview is reduced.
 const std = @import("std");
 const develop = @import("develop.zig");
+const local = @import("neighbourhood.zig");
 const Picture = develop.Picture;
 const Settings = develop.Settings;
 
-fn noise(x: u32, y: u32) f32 {
-    var z = (x *% 0x9e3779b9) ^ (y *% 0x85ebca6b) ^ 0x73696c76;
+fn noise(x: u32, y: u32, seed: u32) f32 {
+    var z = (x *% 0x9e3779b9) ^ (y *% 0x85ebca6b) ^ seed;
     z = (z ^ (z >> 16)) *% 0x7feb352d;
     z = (z ^ (z >> 15)) *% 0x846ca68b;
-    return @as(f32, @floatFromInt(z >> 8)) / 8388608 - 1;
+    z ^= z >> 16;
+    // Sum four uniform bytes for a bell-shaped distribution of unit variance.
+    const pairs = (z & 0xff00ff) + ((z >> 8) & 0xff00ff);
+    const sum = (pairs & 0xffff) + (pairs >> 16);
+    return (@as(f32, @floatFromInt(sum)) - 510) * 0.006766;
 }
 
 const Span = struct {
@@ -19,8 +24,8 @@ const Span = struct {
     finish: f32,
 
     fn init(pos: usize, step: f64) Span {
-        const a = @as(f64, @floatFromInt(pos)) * step;
-        const b = @as(f64, @floatFromInt(pos + 1)) * step;
+        const a = @as(f64, @floatFromInt(pos)) * step + 1.21;
+        const b = @as(f64, @floatFromInt(pos + 1)) * step + 1.21;
         return .{
             .first = @intFromFloat(a),
             .last = @intFromFloat(@ceil(b) - 1),
@@ -29,61 +34,118 @@ const Span = struct {
         };
     }
 
-    fn weight(self: Span, i: u32, whole: f32) f32 {
+    fn coverage(self: Span, i: u32, whole: f32) f32 {
+        if (i < self.first or i > self.last) return 0;
         if (self.first == self.last) return 1;
         if (i == self.first) return self.start;
         if (i == self.last) return self.finish;
         return whole;
     }
+
+    // Fold the two negative taps into the pixel footprint. This removes
+    // broad fluctuations in fine grain without a separate blur of the image.
+    fn weight(self: Span, i: u32, layer: Layer) f32 {
+        const cell: f32 = @floatCast(layer.cell);
+        return self.coverage(i, cell) - layer.reject * (self.coverage(i -% 1, cell) + self.coverage(i + 1, cell));
+    }
 };
 
-fn average(xs: Span, ys: Span, whole: f32) f32 {
-    if (xs.first == xs.last and ys.first == ys.last) return noise(xs.first, ys.first);
-    var value: f32 = 0;
-    var y = ys.first;
-    while (y <= ys.last) : (y += 1) {
-        var row: f32 = 0;
-        var x = xs.first;
-        while (x <= xs.last) : (x += 1) row += xs.weight(x, whole) * noise(x, y);
-        value += row * ys.weight(y, whole);
+const Layer = struct {
+    cell: f64,
+    reject: f32,
+    amplitude: f32,
+    seed: u32,
+
+    fn init(cell: f32, reject: f32, strength: f32, scale: f32, seed: u32) Layer {
+        // Mean squared coverage for a full-size pixel crossing a cell
+        // boundary, accounting for covariance with the neighbouring tap.
+        const variance = 1 + 2 * reject * reject;
+        const coverage = variance - (variance + 2 * reject) / (3 * cell);
+        return .{ .cell = @as(f64, cell) * scale, .reject = reject, .amplitude = strength / coverage, .seed = seed };
     }
-    return value;
-}
+
+    fn average(layer: Layer, xs: Span, ys: Span) f32 {
+        var value: f32 = 0;
+        var y = ys.first - 1;
+        while (y <= ys.last + 1) : (y += 1) {
+            var row: f32 = 0;
+            var x = xs.first - 1;
+            while (x <= xs.last + 1) : (x += 1) row += xs.weight(x, layer) * noise(x, y, layer.seed);
+            value += row * ys.weight(y, layer);
+        }
+        return value * layer.amplitude;
+    }
+};
 
 const Grain = struct {
     columns: []const [2]Span,
-    cells: [2]f64,
-    amplitude: [2]f32,
+    layers: [2]Layer,
+    taper: f32,
 
     fn rows(g: Grain, pic: *Picture, first: usize, end: usize) void {
         for (first..end) |y| {
-            const ys = [2]Span{ Span.init(y, 1 / g.cells[0]), Span.init(y, 1 / g.cells[1]) };
-            for (g.columns, 0..) |xs, x| {
+            const ys = [2]Span{ Span.init(y, 1 / g.layers[0].cell), Span.init(y, 1 / g.layers[1].cell) };
+            for (g.columns, pic.rows(y, y + 1)) |xs, *rgb| {
                 var amount: f32 = 0;
-                inline for (0..2) |k| {
-                    if (g.amplitude[k] != 0) amount += g.amplitude[k] * average(xs[k], ys[k], @floatCast(g.cells[k]));
+                inline for (g.layers, 0..) |layer, k| {
+                    if (layer.amplitude != 0) amount += layer.average(xs[k], ys[k]);
                 }
-                const rgb = pic.pixels[(y * pic.width + x) * 3 ..][0..3];
-                for (rgb) |*c| c.* += amount * @max(0, @min(c.*, 1 - c.*));
+                for (rgb) |*c| {
+                    if (c.* <= 0 or c.* >= 1) continue;
+                    const root = @sqrt(c.*);
+                    const fade = @min(1, g.taper * @min(root, 1 - root));
+                    c.* += amount * root * (1 + 1.6 * @sqrt(root)) * fade;
+                }
             }
         }
     }
 };
 
+// Coarse grain also softens the picture. A pair of moving means
+// approximates the measured blur of square-root light on grey steps.
+// Signed roots carry out-of-range samples through the same operation.
+const Soften = struct {
+    pub fn measure(rgb: local.RGB) local.RGB {
+        const root = @sqrt(@abs(rgb));
+        return @select(f32, rgb < @as(local.RGB, @splat(0)), -root, root);
+    }
+
+    pub fn adjust(_: Soften, _: local.RGB, mean: local.RGB) local.RGB {
+        return mean * @abs(mean);
+    }
+};
+
 pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
     if (s.grain == 0) return;
-    if (!(s.size >= 0 and s.size <= 100 and s.roughness >= 0 and s.roughness <= 100 and s.grain > 0 and s.grain <= 100)) return error.InvalidPicture;
-    const edge: f64 = @floatFromInt(@max(pic.width, pic.height));
+    if (!(s.size >= 0 and s.size <= 100 and s.roughness >= 0 and s.roughness <= 100 and s.grain > 0 and s.grain <= 100) or pic.full_long_edge > std.math.maxInt(i32)) return error.InvalidPicture;
+    const edge: f32 = @floatFromInt(pic.full_long_edge);
     const mix = s.roughness / 100;
-    // Area integration already accounts for the preview attenuation.
-    const plan = @import("render.zig").sg_render_grain(@floatFromInt(pic.full_long_edge), edge, edge, s.size, mix);
+    const coarse_size = @max(0, s.size - 25) / 75;
+    if (coarse_size > 0) {
+        const sigma = edge * 0.0006;
+        const variance = sigma * sigma * coarse_size * @min(1, s.grain / 50);
+        const radius = 3 * variance / (1 + @sqrt(1 + 6 * variance));
+        try local.window(pic, scratch, radius, Soften{});
+        try local.window(pic, scratch, radius, Soften{});
+    }
+    // Size is relative to the finished frame. The finest texture approaches
+    // one native pixel and grows weaker as the cells grow wider.
+    const size = std.math.pow(f32, edge * s.size / 168000, 0.85);
+    const t = size / (1 + 0.15 * @max(0, size - 1));
+    const amount = s.grain / 50 * (1 + 0.1 * coarse_size * @max(0, t - 1));
+    const fine = amount * (1 - mix) * 0.044 / std.math.cbrt(0.04 + 0.96 * t * t * t);
+    const coarse = amount * mix * 0.044 / std.math.pow(f32, 0.08 + 0.92 * t, 0.42);
+    const layers = [2]Layer{
+        Layer.init(@sqrt(0.83 + 4.2 * t * t), 0.21, fine, pic.scale(), 0x73696c76),
+        Layer.init(@sqrt(0.83 + 9.2 * t * t), 0.20 * @exp(-6 * t), coarse, pic.scale(), 0x67726169),
+    };
     const columns = try scratch.alloc([2]Span, pic.width);
     defer scratch.free(columns);
-    for (columns, 0..) |*col, x| col.* = .{ Span.init(x, 1 / plan.smooth), Span.init(x, 1 / plan.rough) };
+    for (columns, 0..) |*col, x| col.* = .{ Span.init(x, 1 / layers[0].cell), Span.init(x, 1 / layers[1].cell) };
     try develop.parallel(pic, Grain{
         .columns = columns,
-        .cells = .{ plan.smooth, plan.rough },
-        .amplitude = .{ s.grain / 100 * (1 - mix), s.grain / 100 * mix },
+        .layers = layers,
+        .taper = 0.42 / @sqrt(fine * fine + coarse * coarse),
     }, Grain.rows);
 }
 
@@ -110,4 +172,48 @@ test "preview grain equals reduced export for fine and coarse mixes" {
         }
         try std.testing.expect(variance > 0.01);
     }
+}
+
+test "native grain has the measured amplitude and short correlation on mid-grey" {
+    const width = 6720;
+    const height = 12;
+    const pixels = try std.testing.allocator.alloc(f32, width * height * 3);
+    defer std.testing.allocator.free(pixels);
+    @memset(pixels, 0.16);
+    var pic = Picture{ .pixels = pixels, .width = width, .height = height, .full_long_edge = width };
+    try apply(&pic, .{ .grain = 50 }, std.testing.allocator);
+    var power: f64 = 0;
+    var pairs: f64 = 0;
+    for (0..height) |y| {
+        const line = pic.rows(y, y + 1);
+        for (line[0 .. width - 1], line[1..]) |left, right| {
+            const delta = @sqrt(left[0]) - 0.4;
+            power += delta * delta;
+            pairs += delta * (@sqrt(right[0]) - 0.4);
+        }
+    }
+    try std.testing.expectApproxEqAbs(@as(f64, 0.031), @sqrt(power / ((width - 1) * height)), 0.005);
+    try std.testing.expectApproxEqAbs(@as(f64, 0.62), pairs / power, 0.08);
+}
+
+test "large grain softens an edge without moving the adjacent flat tones" {
+    const width = 2000;
+    const height = 96;
+    const pixels = try std.testing.allocator.alloc(f32, width * height * 3);
+    defer std.testing.allocator.free(pixels);
+    var pic = Picture{ .pixels = pixels, .width = width, .height = height, .full_long_edge = width };
+    for (0..height) |j| {
+        const row = pixels[j * width * 3 ..][0 .. width * 3];
+        @memset(row[0 .. width * 3 / 2], 0.09);
+        @memset(row[width * 3 / 2 ..], 0.49);
+    }
+    try apply(&pic, .{ .grain = 50, .size = 100 }, std.testing.allocator);
+    var means: [4]f32 = @splat(0);
+    for (0..height) |j| {
+        const row = pic.rows(j, j + 1);
+        for (&means, [_]usize{ 960, 999, 1000, 1040 }) |*v, x| v.* += @sqrt(row[x][0]) / height;
+    }
+    try std.testing.expectApproxEqAbs(@as(f32, 0.3), means[0], 0.025);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.7), means[3], 0.025);
+    try std.testing.expect(means[1] > 0.38 and means[2] < 0.62 and means[1] < means[2]);
 }

@@ -13,7 +13,7 @@ fn tangent(slope: f64, other: f64) f64 {
 
 // Harmonic tangents flatten at changes of direction so a steep segment cannot
 // cause colour reversals. Evaluation order is part of the output contract.
-fn sample(points: []const Point, input: f64) f64 {
+pub fn sample(points: []const Point, input: f64) f64 {
     @setFloatMode(.strict);
     var right: usize = 0;
     while (right < points.len and !(points[right].x >= input)) right += 1;

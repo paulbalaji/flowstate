@@ -87,6 +87,7 @@ pub const Settings = extern struct {
     roundness: f32 = 0,
     feather: f32 = 50,
     vignette_highlights: f32 = 0,
+    vignette_style: u32 = 1,
     grain: f32 = 0,
     size: f32 = 25,
     roughness: f32 = 50,
