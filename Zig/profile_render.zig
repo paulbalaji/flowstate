@@ -206,8 +206,6 @@ pub const Phone = struct {
 pub const SensorGuide = struct {
     weights: RGB,
     transfer: []f64,
-    // Optional original sharpen input when replay and detail share a strip.
-    replay: ?[][3]u16,
 };
 
 fn lockedLook(look: enhanced.Look, response: *const Response, original: RGB, filtered: RGB) RGB {
@@ -219,8 +217,8 @@ fn lockedLook(look: enhanced.Look, response: *const Response, original: RGB, fil
 
 // Render the requested whole rows in place. Reuse the scene filter's
 // allocation for the plain Look before noise reduction. Caller frees it.
-pub fn applyImportLook(allocator: std.mem.Allocator, strip: []RGB, width: usize, first: usize, last: usize, iso: u16, look: enhanced.Look, response: *const Response, guide: ?SensorGuide) ![]RGB {
-    const plain = try scene.filter(allocator, strip, width, first, last, iso);
+pub fn applyImportLook(allocator: std.mem.Allocator, strip: []RGB, width: usize, first: usize, last: usize, iso: u16, look: enhanced.Look, response: *const Response, guide: ?SensorGuide, scale: f64) ![]RGB {
+    const plain = try scene.filter(allocator, strip, width, first, last, iso, scale);
     errdefer allocator.free(plain);
     const g = guide orelse {
         for (strip[first..last], plain) |*dst, *slot| {
@@ -256,7 +254,6 @@ pub fn applyImportLook(allocator: std.mem.Allocator, strip: []RGB, width: usize,
             const candidate = plain[i];
             plain[i] = p.rgb;
             const locked = lockedLook(look, response, p.rgb, candidate);
-            if (g.replay) |rgb| rgb[i] = scene.proPhotoCodes(locked);
             const t = q3_detail.sensorTransfer(window, x);
             g.transfer[i] = t;
             const dst = &strip[first + i];
@@ -525,7 +522,7 @@ export fn sg_profile_render(
         dst.* = rgb;
     }
     if (import_iso != 0) {
-        const plain = applyImportLook(allocator, output[0..count], width, 0, count, import_iso, look.?, response.?, null) catch return 9;
+        const plain = applyImportLook(allocator, output[0..count], width, 0, count, import_iso, look.?, response.?, null, 1) catch return 9;
         allocator.free(plain);
     }
     return 0;

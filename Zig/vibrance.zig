@@ -29,11 +29,15 @@ fn rows(amount: f32, picture: *d.Picture, first: usize, end: usize) void {
                 0;
             const protected = red * red * (3 - 2 * red);
             boost = amount * light * (1.38 - 1.12 * s) * (1 - 0.8 * protected);
-            shift = boost * (0.42 - 0.23 * v + 0.39 * protected);
+            // The peak can be many stops above Y on saturated blues.
+            // Limit the pivot to 1.5 Y so a boost cannot drive the
+            // whole colour through black as the blue channel rises.
+            const y: f32 = @floatCast(@import("import_scene.zig").luminance(.{ r, g, b }));
+            shift = boost * @max(span * (0.42 - 0.23 * v + 0.39 * protected), peak - 1.5 * y);
         } else {
             boost = amount * (1 + (1 + amount) * (0.30 - 0.65 * s * s - 0.7 * s * v));
-            shift = amount * light * (1.90 - 1.48 * s);
+            shift = span * (amount * light * (1.90 - 1.48 * s));
         }
-        for (rgb) |*value| value.* += (value.* - peak) * boost + span * shift;
+        for (rgb) |*value| value.* += (value.* - peak) * boost + shift;
     }
 }

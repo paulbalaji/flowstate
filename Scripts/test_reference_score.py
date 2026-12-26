@@ -298,6 +298,8 @@ class ReferenceScoreTests(unittest.TestCase):
         self.assertAlmostEqual(row["rmse_y"], 1 / 9)
         self.assertEqual(row["high"]["candidate_pct"], 0)
         self.assertEqual(row["low"]["reference_pct"], 100 * 80 / 81)
+        self.assertEqual(row["low"]["candidate_only_full_pct"], 100 / 81)
+        self.assertEqual(row["high"]["candidate_only_full_pct"], 0)
         for name in ("high", "low"):
             self.assertEqual(row[name]["disagreement_pct"], 100 / 81)
         a[0, 0, 0] = b[0, 0, 2] = 65535
@@ -349,6 +351,7 @@ class ReferenceScoreTests(unittest.TestCase):
         expected[0, 0] += 513 * 514 - 16
         np.testing.assert_array_equal(counts["high"], expected)
         self.assertEqual(row["high"]["disagreement_pct"], 600 / (513 * 514))
+        self.assertEqual(row["high"]["candidate_only_full_pct"], 300 / (513 * 514))
 
     def test_legacy_ssim_remains_encoded_rec709(self):
         a = np.zeros((9, 9, 3), np.uint8)

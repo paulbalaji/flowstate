@@ -53,15 +53,8 @@ extension Imaging {
             case 1: throw UnsupportedOriginal("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
             default: throw Failure("Invalid embedded profile in iPhone 18 Pro DNG.")
             }
-            let width = 6048, height = 8064
-            var pixels = Data(count: width * height * 8)
-            let status = pixels.withUnsafeMutableBytes { (output: UnsafeMutableRawBufferPointer) in
-                sg_iphone_import(source, bytes.count, output.bindMemory(to: UInt16.self).baseAddress, width, height)
-            }
-            guard status == 0 else { throw Failure("Could not process this iPhone 18 Pro DNG. The file may be damaged.") }
-            try Task.checkCancellation()
-            return try wrapCameraRGB16(pixels, width: width, height: height, proPhoto: true)
         }
+        return try renderProfileTIFF(raw, camera: .iphone, dcp: nil, profile: nil)
     }
 
     package static func readCameraFile(_ url: URL, limit: Int) throws -> Data {

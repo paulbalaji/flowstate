@@ -15,8 +15,10 @@ import numpy as np
 from PIL import Image, ImageCms, ImageOps
 
 if __package__:
+    from .raw_engine import Prepared, RawSettings, check, render as raw_render, scaled
     from . import metrics, profile_render, prophoto, reference_score
 else:
+    from raw_engine import Prepared, RawSettings, check, render as raw_render, scaled
     import metrics, profile_render, prophoto, reference_score
 
 
@@ -198,10 +200,6 @@ def preview_edge(edge, requested):
     return requested if requested < edge else max(1, edge // 2)
 
 
-def scaled(shape, edge):
-    return tuple(max(1, int(n * edge / max(shape) + .5)) for n in shape)
-
-
 def picture(name, edge):
     if name == "ramp":
         # Uniform in output codes to avoid over-weighting the brightest stop.
@@ -233,33 +231,10 @@ def picture(name, edge):
         return np.einsum("...c,dc->...d", metrics._LINEAR[np.asarray(image)], transform).astype(np.float32)
 
 
-class RawSettings(ct.Structure):
-    _fields_ = [("exposure_ev", ct.c_double), ("temperature", ct.c_double), ("tint", ct.c_double),
-                ("monochrome", ct.c_bool), ("custom_white", ct.c_bool), ("develop", Ptr)]
-
-
-def check(code, operation):
-    if code:
-        raise ValueError(f"{operation} returned {code}")
-
-
-class Raw:
-    """Use prepare once. Keep the source and reduced frame alive for all edits."""
+class Raw(Prepared):
     def __init__(self, stack, path, dcp, profiles):
-        lib = self.lib = profile_render._library("raw_develop.zig")
-        lib.sg_raw_prepare.argtypes = [Bytes, Size, Ptr, Ptr, Ptr]
-        lib.sg_raw_release.argtypes = [Ptr]
-        lib.sg_raw_release.restype = None
-        lib.sg_raw_reduce.argtypes = [Ptr, Size, Size, Ptr]
-        lib.sg_raw_as_shot.argtypes = [Ptr, Bytes, Size, Ptr]
-        lib.sg_raw_look.argtypes = [Ptr, Bytes, Size, Ptr, Size, Size, Size, Size,
-                                   Bytes, Size, Bytes, Size, Ptr]
-        buf = Path(path).read_bytes()
-        self.full = Ptr()
-        w, h = Size(), Size()
-        check(lib.sg_raw_prepare(buf, len(buf), ct.byref(self.full), ct.byref(w), ct.byref(h)), "prepare")
-        stack.callback(lib.sg_raw_release, self.full)
-        self.shape = h.value, w.value
+        lib = profile_render._library("raw_develop.zig")
+        super().__init__(stack, path, lib)
         self.dcp = dcp.read_bytes()
         self.profiles = [profile_render._look(profiles / f"Adobe {name}.xmp", monochrome=i == 1)[1]
                          for i, name in enumerate(("Color", "Monochrome"))]
@@ -267,15 +242,6 @@ class Raw:
         check(lib.sg_raw_as_shot(self.full, self.dcp, len(self.dcp), ct.byref(self.white)), "white")
         self.defaults = dict(exposure_ev=0, temperature=self.white.temperature,
                              tint=self.white.tint, monochrome=0)
-
-    def reduce(self, stack, edge):
-        if edge >= max(self.shape):
-            return self.full, self.shape
-        small = Ptr()
-        h, w = scaled(self.shape, edge)
-        check(self.lib.sg_raw_reduce(self.full, w, h, ct.byref(small)), "reduce")
-        stack.callback(self.lib.sg_raw_release, small)
-        return small, (h, w)
 
     def benchmark(self, source, stages, settings, edits):
         resident = stages.lib.sweep_resident_bytes
@@ -311,24 +277,18 @@ class Raw:
         return options
 
     def render(self, source, stages, settings, edits):
-        frame, shape = source
-        h, w = shape
         options = self.options(settings, edits)
-        output = np.empty((*stages.dimensions(shape, settings), 4), np.uint16)
-        check(self.lib.sg_raw_look(frame, self.dcp, len(self.dcp), output.ctypes.data, w, h,
-                                   output.nbytes, output.strides[0], *self.profiles[options.monochrome],
-                                   ct.byref(options)), "render")
-        return output[:, :, :3]
+        return raw_render(self.lib, source, self.dcp, self.profiles[options.monochrome], options,
+                          stages.dimensions(source[1], settings))
 
 
 class PreviewSource(ct.Structure):
-    _fields_ = [("frame", Ptr), ("profile", Bytes), ("profile_len", Size),
-                ("table", Bytes), ("table_len", Size), ("points", Bytes), ("points_len", Size)]
+    _fields_ = [("frame", Ptr), ("matrix", Ptr)]
 
 
 class Metal:
     """Keep the same reduced input across edits, including preview restarts."""
-    def __init__(self, stack, small, edge, raw, mono):
+    def __init__(self, stack, small, edge, raw):
         lib = self.lib = profile_render._library("preview.zig")
         lib.sg_preview_prepare.argtypes = [Size, Size, Size, Ptr, Ptr]
         lib.sg_preview_prepare.restype = Ptr
@@ -337,19 +297,30 @@ class Metal:
         lib.sg_preview_release.argtypes = [Ptr]
         lib.sg_preview_release.restype = None
         h, w = small[1] if raw else small.shape[:2]
-        source = None
-        if raw:
-            self.source = PreviewSource(small[0], raw.dcp, len(raw.dcp), *raw.profiles[mono])
-            source = ct.byref(self.source)
+        self.frame = small[0] if raw else None
+        source = PreviewSource(self.frame, None)
+        lib.sg_deliver.argtypes = [Ptr, Size, Size, Size, Ptr]
         pixels = Ptr()
-        self.handle = lib.sg_preview_prepare(w, h, edge, source, ct.byref(pixels))
+        self.handle = lib.sg_preview_prepare(w, h, edge, ct.byref(source), ct.byref(pixels))
         if not self.handle:
             raise ValueError("Metal preview preparation failed")
         stack.callback(lib.sg_preview_release, self.handle)
         if not raw:
             ct.memmove(pixels, small.ctypes.data, small.nbytes)
 
-    def compare(self, options, view, record):
+    def compare(self, stages, options, view, record):
+        h, w = view.shape[:2]
+        if self.frame:
+            # The Adobe reference run above has a different camera profile.
+            expected = np.empty((h, w, 4), np.uint16)
+            render = stages.lib.sweep_profile
+            render.argtypes = [Ptr, Ptr, Size, Size, Ptr]
+            check(render(self.frame, expected.ctypes.data, w, h, ct.byref(options)), "built-in profile")
+            view = prophoto._LINEAR[expected[:, :, :3]]
+        else:
+            view = view.copy()
+            matrix = np.eye(3)
+            check(self.lib.sg_deliver(view.ctypes.data, view.size, w, h, matrix.ctypes.data), "delivery")
         output = self.lib.sg_preview_render(self.handle, ct.byref(options), ct.byref(ct.c_double()))
         if not output:
             raise ValueError("Metal preview render failed")
@@ -509,7 +480,7 @@ def sweep(stages, name, args, stack, log):
                 raise ValueError("Camera adjustments require a prepared RAW")
         recipes = ((label, item["edits"], None) for label, item in reference.items())
     neighbours = Neighbours()
-    previews = {}
+    metal = None
     counts = Counter()
     slowest = {}
     total = failed = 0
@@ -555,10 +526,9 @@ def sweep(stages, name, args, stack, log):
                 inspect_pair(stages, view, export, edits, name, record, position, neighbours)
                 if "invalid" not in record["faults"]:
                     options = raw.options(settings, edits) if raw else RawSettings(develop=settings)
-                    mono = options.monochrome
-                    if mono not in previews:
-                        previews[mono] = Metal(stack, small, edge, raw, mono)
-                    previews[mono].compare(options, view, record)
+                    if metal is None:
+                        metal = Metal(stack, small, edge, raw)
+                    metal.compare(stages, options, view, record)
         except (ValueError, FloatingPointError) as exc:
             record["faults"].append("error")
             record["error"] = str(exc)
