@@ -41,9 +41,14 @@ pub const Body = enum { q3, eos5d4, eosr6iii, gr3, iphone, a7iv, zr };
 const Calibration = struct {
     matrices: ?Profile = null,
     compress: bool = false,
-    // Exposure offset for full-range sensor codes with no file baseline.
+    // Relative to the file baseline, or full-range codes without one.
     exposure_ev: f64 = 0,
+    warm_cast: f64 = 0,
 };
+
+// Linear DNG. The telephoto control overstates mid-grey lightness
+// and shows a weak yellow cast. Keep the capture white intact.
+pub const telephoto = Calibration{ .exposure_ev = -1.0 / 12.0, .warm_cast = 0.5 };
 
 // DNG entries read both matrices from the photograph at runtime. No
 // manufacturer coefficients are distributed. All other pairs use the
@@ -55,5 +60,5 @@ pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
     .eos5d4 = .{ .matrices = eos5d4, .compress = true, .exposure_ev = 1.0 / 3.0 }, // EOS 5D Mark IV
     .eosr6iii = .{ .matrices = r6_donor }, // EOS R6 Mark II
     .a7iv = .{ .matrices = a7iv, .exposure_ev = 1.0 / 3.0 }, // ILCE-7M4
-    .zr = .{ .matrices = zr_donor }, // Z f
+    .zr = .{ .matrices = zr_donor, .exposure_ev = 1.0 / 6.0 }, // Z f
 });

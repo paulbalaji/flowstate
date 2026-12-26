@@ -356,7 +356,10 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     if (w != frame.width or h != frame.height) return 2;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
     var response: profile.Response = undefined;
-    const calibration = measured.cameras.get(frame.model);
+    const calibration = if (frame.model == .iphone and std.mem.eql(u8, frame.model.iphone.model, wb.iphone_models[2]))
+        measured.telephoto
+    else
+        measured.cameras.get(frame.model);
     tone(choice, calibration.exposure_ev, &response);
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
@@ -365,7 +368,7 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
         .camera = frame.pixels(frame.colour),
         .rgba = rgba[0 .. w * h],
         .width = w,
-        .sensor = .{ .matrix_only = if (choice != .colour) .direct else if (calibration.compress) .compress else if (baseline > 0) .soften_white else .colour },
+        .sensor = .{ .matrix_only = if (choice != .colour) .direct else if (calibration.compress) .compress else if (baseline > 0) .{ .soften_white = calibration.warm_cast } else .colour },
         .transform = cameraTransform(frame, edits) catch return 4,
         .ramp = @exp2(baseline + edits.exposure_ev),
         .treatment = if (choice == .monochrome) .monochrome else .prophoto,
@@ -1239,7 +1242,7 @@ test "Colour and Monochrome keep balanced ramps neutral through exposure and bot
                 for (out) |rgb| {
                     const high = @max(rgb[0], rgb[1], rgb[2]);
                     const low = @min(rgb[0], rgb[1], rgb[2]);
-                    try std.testing.expect(high - low <= (if (choice == 2) @as(u16, 0) else 128));
+                    try std.testing.expect(high - low <= (if (choice == 2) @as(u16, 0) else 1));
                     try std.testing.expect(low >= previous);
                     previous = low;
                 }

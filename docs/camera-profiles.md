@@ -4,6 +4,69 @@
 
 The Q3 and three linear iPhone 18 Pro modules use their embedded A and D65 calibration. We verified rendering and slider response on those files, including a single correction for the phone’s capture gains. Neither body has a RAW chart here. No claim of colour accuracy follows from the embedded data.
 
+## One Colour profile
+
+The comparison starts at `9f75ae1`. Use the [same chart tests](#how-to-judge-colour) and [whole photographs](#whole-photographs), plus two ZR scenes from the same daylight shoot (SHA-256 prefixes `897320acd080` and `db8543821cf9`). All had been inspected. The 19 Neutral pairs are unchanged. Two charts ran natively and 17 used the existing diagnostic crops. There is still no measured R6 Mark III sensitivity curve in the available sources. The R6 II donor stays provisional. Neutral, hue and chroma retain the same passes. The R6 III daylight mean hue error is now 2.19° against 1.64° for Adobe Color. On ten ZR repeats the mean errors range from 2.94° to 3.16° and the worst from 6.36° to 6.88°. Each still beats the corresponding import on both measures.
+
+### Blue sky
+
+Use a 400 × 300 grid and select the same pixels throughout each comparison by controlled Adobe Color L* above 35, C* above 20 and D50 Lab hue between 240° and 292°. The two phone skies already lean towards violet relative to Adobe Color after the embedded matrix. The files have unity As Shot neutral. The reciprocal AnalogBalance sets the illuminant once. A balanced grey stays grey. On the main camera the saturation limit reduced median C* from 34.49 to 31.59 while hue stayed at 269.47°. On the ultra wide C* fell from 35.48 to 30.66 and hue moved by 0.08°.
+
+Use a narrow correction in linear ProPhoto after limiting saturation. Move green up and red and blue down at constant Y where blue dominates and red and green are close. Fade to zero for weak tints and saturated lights. On a synthetic sweep at four brightnesses the largest change was 2.02° or less and neighbouring hues stayed in order.
+
+The published Classic sky patch is 260.38°. The daylight 5D IV, GR III, R6 III, α7 IV and first ZR patch measured 255.0°, 250.1°, 260.8°, 253.6° and 259.9° before this change. A uniform rotation towards cyan would push four of them further from the target. The new correction moved each by less than 0.1°. The table gives medians on the two phone skies.
+
+| iPhone 18 Pro | Pixels | Hue before ° | Hue after ° | Adobe Color ° | C* before | C* after | L* before | L* after |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Main | 54,693 | 269.47 | 268.06 | 262.12 | 31.59 | 31.39 | 53.42 | 53.42 |
+| Ultra wide | 34,923 | 267.84 | 266.67 | 262.74 | 30.66 | 30.50 | 48.37 | 48.37 |
+
+### Exposure and grey
+
+Keep the same global power and knee. Apply +⅙ EV to the ZR and −1/12 EV to the linear telephoto with the existing gain that converges to unity at white. For weak warm casts on the telephoto, bring blue partway towards luminance and compensate red and green to hold Y. This fades out before the existing white taper. These are provisional calibrations from the three ZR photographs and one phone shoot. The other phone exposures and white balance are unchanged.
+
+For the telephoto, select reference greys with C* below 3 and L* between 35 and 80. On 5,804 grid samples the median b* difference fell from +5.69 to +4.24 and the L* difference from +2.28 to +0.71. The p90 minus p10 contrast fell from 61.82 to 61.50 L* against 61.27. The white endpoint and shoulder remain. Of the 26,492 bright detail pixels in the earlier comparison, 4,683 were unchanged. The largest channel change was four sRGB8 codes. Two phone samples miss the half-reference black floor. Below L* 2 the telephoto has 0.056% against 0.18%, the ultra wide 0.011% against 0.067%. The main camera has none in either render or the reference.
+
+Matching the façade across the three lenses gives a separate check. On a 108 × 144 grid of the telephoto view the median b* offset against main fell from +2.62 to +2.47, and against ultra wide from +0.75 to +0.60. Framing and exposure differ. The telephoto was already darker on that building by 25.69 and 15.76 L* respectively. Those gaps widened by about 1.4 L*. These photographs cannot establish agreement at equal exposure.
+
+For ZR shadows, take the median on pixels with reference L* from 2 to below 15. Midtone difference uses reference L* from 30 to below 70. All three retained over half the reference near-black share. Contrast stayed within 1 L* and the slope between the 35–45 and 55–65 bins stayed above the reference. Shadow C* rose by 0.35–0.39. Scaling the result back to the previous Y per pixel removed that rise. Pure white counts on the grid did not change.
+
+| ZR | Below L* 2 before % | After % | Adobe Color % | Shadow L* before | After | Adobe Color | Midtone difference before | After |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Control | 0.31 | 0.19 | 0.34 | 9.48 | 11.20 | 9.40 | −2.78 | +0.45 |
+| Waterwheel | 11.63 | 9.41 | 6.23 | 3.89 | 4.75 | 4.68 | −3.15 | +0.05 |
+| Bridge | 3.51 | 3.00 | 2.56 | 4.91 | 5.99 | 5.44 | −3.08 | +0.16 |
+
+### Extreme gains
+
+A separate probe used the floating-point endpoint extension from `a4bc26b` before the edit stack. It retained signed light and above-white values but did not remove the six casts or the Q3 blue reversal in the bounded view. A rounded camera grey can differ from its white-scaled peak by one code. Suppress that chroma at the rendered Y and taper out over the next code. Correcting the camera triplet directly made near-black reversals worse. Limit the neutral anchor for gamut compression to four times Y. On the 1024-level Q3 blue ramp at +5 EV the smallest encoded luminance step went from −0.00154 to +0.00006.
+
+On the [exposure and temperature checks](#exposure-and-temperature) all 20,916 settings and 540 ramps cleared the original tests. The separate hue test still found 16 jumps above 5° among neighbours with both L* and C* above 10.
+
+On the 65,536-level iPhone main ramps at +5 EV, 39 visible hue steps exceeded 5°. The worst was 34.09° between camera triplets (7, 5, 3) and (8, 5, 4). Keeping the synthetic input unrounded in a separate matrix and tone calculation reduced that count to one. Extending the output cannot undo input rounding.
+
+In a 320 × 320 crop centred 36% across and 31.5% down the GR III sign photograph (`9c007fd7b2e9`), select sRGB8 pixels with blue above 160, green below 100, red over ten codes above green and reference green at least five above reference red. All 5,510 already had red above green in linear ProPhoto after the matrix. Only 28 had a clipped camera channel. Extending endpoints left the violet edge visible. No correction was fitted to the sign.
+
+### Full-frame comparison
+
+Controlled Adobe Color at 0 EV, As Shot. All 117 registration tiles aligned. Mean and p95 ΔE00 fell on every frame. Linear Y SSIM improved or stayed level to five decimal places. No frame passed all three thresholds.
+
+| Frame | Mean before | Mean after | p95 before | p95 after | Y SSIM before | Y SSIM after |
+|---|---:|---:|---:|---:|---:|---:|
+| GR III dunes | 2.4312 | 2.4103 | 4.1952 | 4.1941 | 0.99000 | 0.99000 |
+| Q3 B | 2.4889 | 2.4860 | 5.1136 | 5.1129 | 0.98188 | 0.98188 |
+| GR III wall | 2.0258 | 2.0194 | 3.4827 | 3.4725 | 0.99113 | 0.99113 |
+| Q3 C | 3.2351 | 3.2268 | 5.7450 | 5.7440 | 0.98117 | 0.98117 |
+| iPhone main | 5.1782 | 4.9742 | 6.6136 | 6.2581 | 0.99807 | 0.99807 |
+| iPhone ultra wide | 3.9206 | 3.6609 | 5.4020 | 5.2141 | 0.99875 | 0.99875 |
+| iPhone telephoto | 4.3197 | 4.0299 | 5.5677 | 5.0936 | 0.99357 | 0.99796 |
+| ZR | 2.3067 | 1.4526 | 3.7063 | 3.0067 | 0.99181 | 0.99729 |
+| 5D IV | 1.5013 | 1.4542 | 3.1389 | 3.0015 | 0.99696 | 0.99699 |
+| α7 IV | 2.2021 | 2.2019 | 3.9127 | 3.9125 | 0.99198 | 0.99198 |
+| R6 III | 2.2939 | 2.2930 | 3.7372 | 3.7362 | 0.98149 | 0.98149 |
+| ZR waterwheel | 2.1440 | 1.4185 | 4.2804 | 3.2257 | 0.98901 | 0.99798 |
+| ZR bridge | 2.4743 | 1.6150 | 4.4100 | 3.5444 | 0.99183 | 0.99802 |
+
 ## How to judge Colour
 
 For Neutral, compare mean and maximum ΔE00 with Adobe Standard **after balancing both on the same printed grey**. Keep the earlier exposure normalisation. In each render adapt that patch's normalised XYZ to its published chromaticity by Bradford, using Classic patch 21 or SpyderCHECKR E3. This corrects a global cast in the exported pixels. It cannot recover channels clipped during development. The As Shot columns retain the original cast.
@@ -13,6 +76,8 @@ For Colour, keep both curves and compare absolute circular D50 Lab hue errors ag
 The [earlier measurements](#paired-chart-measurements) describe the files, exclusions, registration and exposure normalisation. For Colour the reference is a separate untouched import using Adobe Color, As Shot and default detail. These imports are distinct from the controlled Adobe Color comparisons of whole photographs. All charts had been inspected before this run. Neither the DPReview nor the c’t files supplied coefficients.
 
 ### Where the hue changes
+
+The following measurements through [Whole photographs](#whole-photographs) describe `9f75ae1`, before the sky and exposure changes above.
 
 The previous curve mapped the lowest and highest channels and interpolated the middle one. It could increase saturation even though it preserved the ordering and relative spacing of RGB channels. Sample 50,000 positions per frame as below. Select Adobe Color pixels with L* above 30, C* above 20 and hue between 240° and 292°. Median Lab hue moved by at most 0.2° through the old curve on the GR III dunes, iPhone main and 5D IV. The 5D IV gamut treatment changed it by about 0.2°. The difference from Adobe Color was already there before tone.
 
