@@ -28,6 +28,12 @@ pub const Transform = struct {
     map1: ?dcp.Table,
     map2: ?dcp.Table,
     look: ?dcp.Table,
+    shadow_tint: f32 = 0,
+
+    pub fn linearRgb(self: *const Transform, camera: RGB) !RGB {
+        const rgb = try matrix.applyForward(self.forward, self.neutral, camera);
+        return @import("develop_calibration.zig").shadows(rgb, self.shadow_tint);
+    }
 
     /// Zero infers the illuminant from the camera neutral. An explicit
     /// temperature selects calibration weights without changing white balance.
@@ -57,7 +63,7 @@ pub const Transform = struct {
         // Clip each sensor channel at its neutral before the matrix mixes channels.
         var clipped = camera;
         for (&clipped, self.neutral) |*c, n| c.* = @min(c.*, n);
-        var linear = try matrix.applyForward(self.forward, self.neutral, clipped);
+        var linear = try self.linearRgb(clipped);
         for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
         const mapped = if (self.map1) |a| maps.applyDual(a, self.map2 orelse a, self.share, linear) else linear;
         const looked = if (self.look) |t| maps.apply(t, mapped) else mapped;

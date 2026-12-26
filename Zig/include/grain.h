@@ -15,7 +15,7 @@
 #include "delivery.h"
 #include "histogram.h"
 #include "render.h"
-#include "curve.h"
+#include "develop.h"
 #include "catalogue.h"
 
 #ifdef __cplusplus
@@ -74,7 +74,24 @@ typedef struct {
     double tint;
     bool monochrome;
     bool custom_white;
+    const sg_develop_settings *develop; // NULL for no further edits
 } sg_raw_settings;
+
+// Pass the complete UTF-8 XMP or .lrtemplate file (8 MiB maximum).
+// On success the handle owns the settings, curves, profile and key strings.
+// The file buffer can be released immediately. Errors leave *out null.
+// 1 invalid argument, 2 malformed file, 3 invalid table, 4 allocation failure.
+typedef struct sg_preset sg_preset;
+int32_t sg_preset_read(const uint8_t *bytes, size_t len, sg_preset **out);
+const sg_raw_settings *sg_preset_settings(const sg_preset *preset);
+// Borrowed name or NULL. When present, tell the user which profile replaced
+// it and apply develop->black_and_white (true Monochrome, false Colour)
+// even if the preset omitted ConvertToGrayscale.
+const char *sg_preset_unavailable_profile(const sg_preset *preset);
+// Enumerate original Lightroom keys from index zero until NULL. An applied
+// zero is an explicit reset. Omitted settings retain their default values.
+const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);
+void sg_preset_release(sg_preset *preset);
 
 // Initialise the sliders within their ranges at 0 EV. As Shot always
 // uses the capture white, including outside these ranges. Set
@@ -89,8 +106,9 @@ int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
 // pass NULL and zero for both blobs and leave monochrome false.
 // For ProRAW use the matching rear camera profile or pass NULL and zero
 // for all three blobs to edit the embedded Apple profile with monochrome false.
-// Supply disjoint output matching the frame dimensions. rgba_len and
-// row_bytes are bytes. Each row needs width * 8 bytes, with an even stride.
+// Pass the input frame dimensions. For Develop, query sg_develop_size for
+// the output dimensions. Supply disjoint output with an even row_bytes stride
+// of at least output width * 8 bytes. rgba_len is the capacity in bytes.
 // The last row needs no trailing padding. Padding is left untouched.
 // Exposure applies scene gain with a fixed capture shoulder at both sizes.
 // Output is upright opaque ProPhoto RGBA16. Reduced frames share the colour
@@ -263,12 +281,6 @@ bool sg_nef_requires_warp(const uint8_t *bytes, size_t len);
 // aligned, non-overlapping buffers. 0 = success, 1 = invalid arguments.
 int32_t sg_focus(const uint8_t *pixels, size_t byte_count, size_t width,
                  size_t height, size_t stride, double *result);
-
-typedef struct {
-    double hue;
-    double saturation;
-    double luminance;
-} sg_control;
 
 // 8 mixer bands (red through magenta), 3 primaries (RGB), 4 wheels
 // (shadows, midtones, highlights, global). mix enables the hue adjustments.

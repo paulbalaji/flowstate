@@ -1,0 +1,102 @@
+//! Separable moving means for Develop. Each worker starts its own vertical
+//! window from immutable rows. No seams or dependencies between strips.
+const std = @import("std");
+const develop = @import("develop.zig");
+const Picture = develop.Picture;
+
+pub const RGB = @Vector(3, f32);
+
+pub fn luminance(rgb: RGB) f32 {
+    return @reduce(.Add, rgb * RGB{ 0.28804, 0.71187, 0.00009 });
+}
+
+pub fn light(rgb: RGB) f32 {
+    return @sqrt(@max(0, luminance(rgb)));
+}
+
+pub fn moments(rgb: RGB) @Vector(2, f32) {
+    const y = @max(0, luminance(rgb));
+    return .{ @sqrt(y), y };
+}
+
+pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op: anytype) !void {
+    const Op = @TypeOf(op);
+    const Field = @TypeOf(Op.measure(@as(RGB, @splat(0))));
+    const Sum = @Vector(@typeInfo(Field).vector.len, f64);
+    const Pass = struct {
+        horizontal: []Field,
+        r: usize,
+        trim: Sum,
+        factor: Sum,
+        filter: Op,
+
+        fn sample(pixels: []const f32, x: usize) Sum {
+            return @floatCast(Op.measure(pixels[x * 3 ..][0..3].*));
+        }
+
+        fn across(self: @This(), picture: *Picture, first: usize, end: usize) void {
+            const w = picture.width;
+            const r = self.r;
+            for (first..end) |y| {
+                const src = picture.pixels[3 * w * y ..][0 .. 3 * w];
+                const dst = self.horizontal[w * y ..][0..w];
+                var sum = sample(src, 0) * @as(Sum, @splat(@floatFromInt(r)));
+                for (0..r) |i| sum += sample(src, @min(i, w - 1));
+                for (dst, 0..) |*p, x| {
+                    const incoming = sample(src, @min(w - 1, x + r));
+                    const outgoing = sample(src, x -| r);
+                    sum += incoming;
+                    p.* = @floatCast((sum - self.trim * (incoming + outgoing)) * self.factor);
+                    sum -= outgoing;
+                }
+            }
+        }
+
+        fn down(self: @This(), picture: *Picture, first: usize, end: usize) void {
+            const w = picture.width;
+            const h = picture.height;
+            const r = self.r;
+            var sums: [128]Sum = undefined;
+            var left: usize = 0;
+            while (left < w) : (left += sums.len) {
+                const strip = sums[0..@min(sums.len, w - left)];
+                @memset(strip, @splat(0));
+                for (0..2 * r) |i| {
+                    const row = @min(h - 1, (first + i) -| r) * w + left;
+                    for (strip, 0..) |*s, x| s.* += @as(Sum, @floatCast(self.horizontal[row + x]));
+                }
+                for (first..end) |y| {
+                    const add = @min(h - 1, y + r) * w + left;
+                    const sub = (y -| r) * w + left;
+                    for (strip, 0..) |*s, x| {
+                        const incoming: Sum = @floatCast(self.horizontal[add + x]);
+                        const outgoing: Sum = @floatCast(self.horizontal[sub + x]);
+                        s.* += incoming;
+                        const mean: Field = @floatCast((s.* - self.trim * (incoming + outgoing)) * self.factor);
+                        const i = y * w + left + x;
+                        const rgb = picture.pixels[i * 3 ..][0..3];
+                        rgb.* = self.filter.adjust(rgb.*, mean);
+                        s.* -= outgoing;
+                    }
+                }
+            }
+        }
+    };
+    // Partial outer taps let subpixel preview radii taper continuously.
+    if (!(native_radius > 0 and native_radius <= 2048)) return error.InvalidPicture;
+    const r: f64 = native_radius * pic.scale();
+    const horizontal = try scratch.alloc(Field, pic.width * pic.height);
+    defer scratch.free(horizontal);
+    const pass = Pass{ .horizontal = horizontal, .r = @intFromFloat(@ceil(r)), .trim = @splat(@ceil(r) - r), .factor = @splat(1 / (2 * r + 1)), .filter = op };
+    try develop.parallel(pic, pass, Pass.across);
+    try develop.parallel(pic, pass, Pass.down);
+}
+
+// Change lightness and chroma independently. The chroma gain compensates
+// for converting the new lightness back from square root to linear.
+pub fn relight(rgb: RGB, y: f32, delta: f32, saturation: f32) RGB {
+    if (y <= 0) return rgb;
+    const target = @max(0, y + delta);
+    const gain: RGB = @splat(saturation * target / y);
+    return (rgb - @as(RGB, @splat(y * y))) * gain + @as(RGB, @splat(target * target));
+}

@@ -50,23 +50,7 @@ fn tileEv(pixels: []const [3]u16, stride: usize, weights: RGB) !f64 {
     return -@log2(@max(1, root * root - shift));
 }
 
-fn contrast(tiles: []f64) !f64 {
-    if (tiles.len < 2) return error.NoContrast;
-    var sum: f64 = 0;
-    for (tiles) |ev| sum += ev;
-    if (!std.math.isFinite(sum)) return error.InvalidSample;
-    const last = tiles.len - 1;
-    const mean = sum / @as(f64, @floatFromInt(tiles.len));
-    std.mem.sortUnstable(f64, tiles, {}, std.sort.asc(f64));
-    // Linear interpolation at the 0.01st and 99.99th percentiles in EV.
-    const tail = 0.0001 * @as(f64, @floatFromInt(last));
-    const i: usize = @intFromFloat(tail);
-    const t = tail - @as(f64, @floatFromInt(i));
-    const bright = tiles[i] + (tiles[i + 1] - tiles[i]) * t;
-    const dark = tiles[last - i] + (tiles[last - i - 1] - tiles[last - i]) * t;
-    if (dark <= bright) return error.NoContrast;
-    return -@log2(@as(f64, 0.18)) - 2 + 4 * (mean - bright) / (dark - bright);
-}
+const contrast = @import("develop_tone.zig").pivotEV;
 
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();

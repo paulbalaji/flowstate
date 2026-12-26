@@ -213,9 +213,10 @@ pub const Tone = struct {
     profile: Profile,
     m: Matrix,
     exposure: f64,
+    shadow_tint: f32 = 0,
 
     pub fn apply(self: *const Tone, camera: Camera, x: usize, y: usize) Pixel {
-        var rgb = linear(self.m, camera, self.exposure);
+        var rgb = @import("develop_calibration.zig").shadows(linear(self.m, camera, self.exposure), self.shadow_tint);
         const gain = self.profile.gain(x, y, rgb);
         // Preserve over-range values until after gain and compression.
         for (&rgb) |*v| v.* = level(v.* * gain);
