@@ -597,6 +597,106 @@ pivot estimates. The other nine used the prepared camera data. The
 original seven photos and synthetic charts informed the model. The six
 additional photos had been inspected in earlier comparisons.
 
+### Separating the Whites and Blacks errors
+
+All 11 Whites and Blacks misses failed on mean ΔE00 alone. Across
+478,107,648 edited pixels, we separated errors present at reset from
+errors in the edit. For each pixel, subtract the matched reset's
+difference from Classic in a* and b* from the edited result. This
+keeps the edited L* and the actual colour change. In a second test,
+keep the reset difference and substitute only Classic's change in a*
+and b*. Both diagnostics preserve Y, hence the original SSIM. No
+reference values enter the application.
+
+| Diagnostic | Mean of 16 edit means ΔE00 | Largest edit mean ΔE00 | Largest p95 ΔE00 | Absolute passes |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 1.013 | 1.222 | 2.837 | 5/16 |
+| Remove reset colour error | 0.699 | 0.973 | 2.420 | 16/16 |
+| Remove slider colour error | 0.806 | 1.025 | 2.550 | 15/16 |
+
+Even substituting Classic's entire L* plane leaves mean ΔE00 above
+one for Sony Whites −50, Sony Blacks +50 and R6 Mark III Blacks +50.
+Both starting colour and the way colour changes during an edit matter.
+Check the reset colour match before revising the endpoint curves.
+The reference substitutions diagnose the residual. They do not
+establish that a different starting colour would leave the slider
+response unchanged.
+
+### Highlights and Shadows in Develop
+
+The experimental shared stage missed the change target on six of the
+16 comparison edits. No default changed. All measurements below are
+Develop adjustments from a reset with Adobe Color, Classic 16.1,
+process 15.4. They do not measure untouched import.
+
+We compared four synthetic GR III mosaics. Two 2048 × 1536 pictures
+swapped dark and light fields around identical patches while keeping
+the raw histogram fixed. In the left patch at L* 44.60, Highlights +50
+gave +11.48 L* on dark and +18.69 on light. At L* 20.10, Shadows +50
+gave +1.06 and +0.59 respectively. Whites and Blacks gave the same
+change on both surrounds.
+
+At the upper step from L* 34.93 to 49.31, compare the slider change
+8 px from the edge with the change 17.5% of picture width away on
+the same side. Count the distance to the last sample at least halfway
+back to the near value. Highlights +50 had a +2.62 L* excursion on the
+left and −2.63 on the right. Half-height widths were 133 and 131 px.
+After swapping fields below that step the widths were 65 and 70 px.
+A quarter-size copy of the first design gave 36 and 35 px, measuring
+from 5 px. At the stronger L* 3.53 to 77.66 step, Shadows +50 had a
+70 px dark-side excursion at full size and 18 px at quarter size.
+The flat fields developed gradients, but neither step changed direction
+at ±50 or ±100.
+
+In the fourth picture only the outer 23% on each side changed.
+Eight pixels to the left of the upper step, Highlights +50 rose from
++11.57 to +17.08 L* and Shadows +50 from +0.42 to +1.21. This suggests
+a long-range contribution. A broad spatial filter can also see the
+changed columns, so the test cannot establish separate histogram
+metering in Classic.
+
+[Paris, Hasinoff and Kautz](https://people.csail.mit.edu/hasinoff/pubs/ParisEtAl11-lapfilters-lowres.pdf)
+remap the input around a local reference before extracting each
+Laplacian coefficient.
+[Aubry and colleagues](https://people.csail.mit.edu/sparis/publi/2014/tog/Aubry_14-Fast_Local_Laplacian_Filters.pdf)
+relate the method to bilateral filtering at several scales. Neither
+paper specifies the current sliders. [UCL](https://www.ucl.ac.uk/research-innovation/case-studies/2014/dec/new-photo-and-special-effects-processing-photographers)
+connects the earlier work to the 2012 Lightroom release. A related
+[HDR patent](https://patents.google.com/patent/US8831340B2/en#claims)
+reserves output range for detail. Review the claims before adopting
+that approach. We used no third-party implementation.
+
+Our approximation uses a single
+pyramid of square-root luminance. At each finer scale it reduces the
+influence of the expanded guide across strong edges. Highlights uses
+the picture mean, while Shadows also measures the dark and bright
+tails. The same guide feeds both controls. This still misses the
+strength and sometimes the sign of the measured excursions.
+
+We fitted on α7 IV 6932, 5D Mark IV 983, ZR 01 and R6 Mark III 05.
+We scored GR III 41 and 27, Q3 07 and R6 Mark III 03 once after
+fitting. Previous Contrast work had inspected these four. We used
+the same matched ProPhoto inputs and frozen app comparison as above.
+All 288 matched edit tiles aligned. No pixels or edits were excluded.
+Each row averages the eight edit means equally. The change test
+requires at least halving mean error and under 5% opposite changes
+among pixels Classic moved by more than one Lab unit.
+
+| Set | Control | App mean change ΔE00 | Trial mean change ΔE00 | Change passes | Absolute passes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fit | Highlights | 1.451 | 0.446 | 8/8 | 5/8 |
+| Fit | Shadows | 2.272 | 0.755 | 8/8 | 3/8 |
+| Comparison | Highlights | 2.109 | 1.120 | 4/8 | 1/8 |
+| Comparison | Shadows | 2.464 | 1.049 | 6/8 | 3/8 |
+
+Both signs missed halving for Highlights on GR III 41 and R6 Mark III
+03, and Shadows on GR III 27. The worst opposite rate was 0.026%.
+At ±100 on the two original fitting cameras, only 5D Mark IV
+Highlights +100 passed absolute parity. All 65,536 neutral codes
+stayed ordered. No horizontal pair within one code in every channel
+developed a step over 26 codes. No pair separated by over 64 codes
+became identical.
+
 ### Contrast in Develop
 
 We predicted how Adobe Monochrome responded to Contrast on two EOS R6 Mark III frames held out for this test, Photography Blog ISO 100 CR3s 04 and 16. The test needed three Adobe Color exports of **each frame** and its Monochrome reset. The app still lacks an independent pivot estimate.
