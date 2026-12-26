@@ -92,8 +92,8 @@ const Prepared = struct {
 fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
     if (frame.model == .canon5d4 or frame.model == .r6) return null;
     if (frame.model == .zr) {
-        if (!standard or frame.raw.len == 0) return null;
-        return .{ .storage = try zr.cameraFrame(allocator, try zr.parse(frame.raw), sdr.zrLosslessDirections(frame.iso, false)) };
+        if (frame.raw.len == 0 or (!standard and !(mono and frame.iso != 100))) return null;
+        return .{ .storage = try zr.cameraFrame(allocator, try zr.parse(frame.raw), if (mono) .shared else .local) };
     }
     const high_iso_standard = standard and frame.model == .q3 and bayer.isoStrength(frame.iso) > 0;
     if (frame.raw.len == 0 or !(mono or high_iso_standard)) return null;
@@ -197,7 +197,8 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null) catch return 5;
         return 0;
     } else |_| if (zr.parse(data)) |input| {
-        if (!zr.sg_zr_profile_supported(data.ptr, data.len, false)) return 1;
+        if (options.detail) return 8;
+        if (!zr.sg_zr_profile_supported(data.ptr, data.len, options.imported)) return 1;
         const crop = @import("zr_frame.zig").crop;
         const iso = dng.importIso(input.root) catch return 1;
         frame.* = .{
@@ -210,7 +211,10 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         const directions = sdr.zrLosslessDirections(iso, true);
         frame.colour.storage = zr.cameraFrame(allocator, input, directions) catch return 5;
-        if (directions == sdr.zrLosslessDirections(iso, false)) return 0;
+        if (options.imported) {
+            frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.width, input.neutral) catch return 6);
+            return 0;
+        }
     } else |_| {
         const grid = dng.q3Geometry(data) catch return 1;
         const geometry = grid.grid;
@@ -567,7 +571,9 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
     if (treatment) |*l| {
         if (!edits.monochrome) switch (frame.model) {
             .iphone => l.mode = .iphone,
-            .zr => l.mode = sdr.zrLookMode(frame.iso, false),
+            .zr => if (!frame.input.imported) {
+                l.mode = sdr.zrLookMode(frame.iso, edits.exposure_ev >= 1);
+            },
             else => {},
         };
     }
@@ -583,7 +589,7 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
     const ramp = @exp2(base + edits.exposure_ev);
     const peak = @min(capture[0], capture[1], capture[2]);
     const plus = edits.exposure_ev >= 1;
-    var patch = Shoulder.atPeak((if (frame.model == .r6) ramp else @exp2(base)) / peak);
+    var patch = Shoulder.atPeak((if (frame.model == .r6 or frame.model == .zr or frame.model == .q3) @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)) else @exp2(base)) / peak);
     if (frame.model == .r6 and selected != null and plus and ramp > 4 * peak) patch.extended = true;
     var storage: @import("dcp_map.zig").PhoneLook = undefined;
     const floor = if (phone) sdr.siteBlack(allocator, frame.model.iphone.sites, capture) catch return 6 else plane.floor;
@@ -608,7 +614,12 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
         .gr3_hue = if (ricoh_mono) @import("gr3_mono.zig").projection(frame.iso, frame.black, frame.white, false) else null,
         .gr3_whites = if (ricoh_mono) sdr.gr3Whites(frame.iso, frame.black, frame.white, capture, @exp2(base)) catch return 4 else null,
         .r6_hue_weight = if (frame.model == .r6 and edits.monochrome) r6.hueWeight(capture) else null,
-        .texture = if (frame.input.lens and imported) .r6 else if (frame.model == .a7iv and imported and !frame.input.signed_noise) .a7iv else null,
+        .texture = if (!imported) null else switch (frame.model) {
+            .r6 => .r6,
+            .a7iv => if (!frame.input.signed_noise) .a7iv else null,
+            .zr => .zr,
+            else => null,
+        },
         .canon_mono_pass = frame.model == .canon5d4 and frame.iso == 100 and frame.model.canon5d4.orientation == 1 and edits.monochrome,
         .import_iso = if (frame.input.lens) 100 else if (imported) frame.iso else 0,
         .treatment = if (imported) .imported else if (edits.monochrome) .monochrome else .prophoto,
