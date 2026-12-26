@@ -318,7 +318,7 @@ private struct ExportPanel: View {
                     Toggle("Match Lightroom", isOn: $matchLightroom)
                         .disabled(lightroom == nil).opacity(lightroom == nil ? 0.6 : 1)
                         .help("Use Lightroom Classic’s default profile on supported RAWs with only crop or rotation edits. " +
-                              "Everything else exports as usual. To see it in Develop, choose an Adobe profile there.")
+                              "Everything else uses the standard export. To see it in Develop, choose an Adobe profile there.")
                     if lightroom == nil {
                         Text("Lightroom Classic was not found.").font(.system(size: 11)).foregroundStyle(.secondary)
                     }

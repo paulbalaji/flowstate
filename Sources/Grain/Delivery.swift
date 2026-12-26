@@ -44,7 +44,8 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
-    // JPEGs that asked for a Lightroom match or an Adobe profile but kept Apple RAW.
+    // JPEGs that asked for a Lightroom match or an Adobe profile in a file that
+    // is not supported yet. Failures are never counted here.
     package fileprivate(set) var unmatched = 0
 }
 

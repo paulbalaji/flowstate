@@ -144,6 +144,8 @@ package final class EngineFrame: @unchecked Sendable {
                 }
             }
         }
+        // The camera cannot record a very low Temp with a strong magenta Tint.
+        if status == 8, settings.custom_white { throw Failure("This Temp and Tint can’t be used together. Raise Temp or reduce Tint.") }
         guard status == 0 else { throw Failure("Could not render \(edits.profile.title) (\(status)).") }
         return try Imaging.wrapCameraRGB16(pixels, width: width, height: height, proPhoto: true)
     }

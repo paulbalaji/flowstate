@@ -237,26 +237,34 @@ extension Checks {
         return data as Data
     }
 
-    // Mean sRGB difference per channel at an eighth of the size, where the
-    // sharper filter of a resized export no longer matters. That export can
-    // have one extra row at the top, so align both at the bottom left.
+    // Mean sRGB difference per channel over blocks of 16 pixels. Average light,
+    // not codes, so the sharper filter of a resized export does not matter.
+    // That export can have an extra row at the top. Align at the bottom left.
     private static func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
         guard abs(a.width - b.width) <= 1, abs(a.height - b.height) <= 1 else { throw Failure("Size mismatch") }
-        let width = a.width / 8, height = a.height / 8
-        func pixels(_ image: CGImage) throws -> [UInt8] {
-            var buffer = [UInt8](repeating: 0, count: width * height * 4)
-            try buffer.withUnsafeMutableBytes { bytes in
+        let columns = a.width / 16 - 1, rows = a.height / 16 - 1, width = columns * 16, height = rows * 16
+        func blocks(_ image: CGImage) throws -> [Double] {
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            try pixels.withUnsafeMutableBytes { bytes in
                 guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
                                               bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
                     throw Failure("Cannot read pixels")
                 }
-                context.interpolationQuality = .high
-                context.draw(image, in: CGRect(x: 0, y: 0, width: Double(image.width) / 8, height: Double(image.height) / 8))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             }
-            return buffer
+            let light = (0...255).map { pow(Double($0) / 255, 2.2) }
+            var sums = [Double](repeating: 0, count: columns * rows * 3)
+            for y in 0..<height {
+                for x in 0..<width {
+                    for channel in 0..<3 {
+                        sums[((y / 16) * columns + x / 16) * 3 + channel] += light[Int(pixels[(y * width + x) * 4 + channel])]
+                    }
+                }
+            }
+            return sums.map { 255 * pow($0 / 256, 1 / 2.2) }
         }
-        let total = try zip(pixels(a), pixels(b)).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
-        return Double(total) / Double(width * height * 3)
+        let left = try blocks(a), right = try blocks(b)
+        return zip(left, right).reduce(0) { $0 + abs($1.0 - $1.1) } / Double(left.count)
     }
 }
