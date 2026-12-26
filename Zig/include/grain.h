@@ -84,6 +84,10 @@ typedef struct {
 typedef struct sg_preset sg_preset;
 int32_t sg_preset_read(const uint8_t *bytes, size_t len, sg_preset **out);
 const sg_raw_settings *sg_preset_settings(const sg_preset *preset);
+// Borrowed name or NULL. When present, tell the user which profile replaced
+// it and apply develop->black_and_white (true Monochrome, false Colour)
+// even if the preset omitted ConvertToGrayscale.
+const char *sg_preset_unavailable_profile(const sg_preset *preset);
 // Enumerate original Lightroom keys from index zero until NULL. An applied
 // zero is an explicit reset. Omitted settings retain their default values.
 const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);

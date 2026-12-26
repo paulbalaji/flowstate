@@ -76,21 +76,24 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
     const key = node.key;
     const Field = struct { Str, *f32, f64, f64 };
     const fields = [_]Field{
-        .{ "Contrast2012", &s.contrast, -100, 100 },                  .{ "Whites2012", &s.whites, -100, 100 },                          .{ "Blacks2012", &s.blacks, -100, 100 },
-        .{ "ParametricShadows", &s.regions[0], -100, 100 },           .{ "ParametricDarks", &s.regions[1], -100, 100 },                 .{ "ParametricLights", &s.regions[2], -100, 100 },
-        .{ "ParametricHighlights", &s.regions[3], -100, 100 },        .{ "ParametricShadowSplit", &s.splits[0], 1, 99 },                .{ "ParametricMidtoneSplit", &s.splits[1], 1, 99 },
-        .{ "ParametricHighlightSplit", &s.splits[2], 1, 99 },         .{ "Vibrance", &s.vibrance, -100, 100 },                          .{ "Saturation", &s.saturation, -100, 100 },
-        .{ "ColorGradeBlending", &s.blending, 0, 100 },               .{ "SplitToningBalance", &s.balance, -100, 100 },                 .{ "Texture", &s.texture, -100, 100 },
-        .{ "Clarity2012", &s.clarity, -100, 100 },                    .{ "Dehaze", &s.dehaze, -100, 100 },                              .{ "LuminanceSmoothing", &s.luminance, 0, 100 },
-        .{ "LuminanceNoiseReductionDetail", &s.luma_detail, 0, 100 }, .{ "LuminanceNoiseReductionContrast", &s.luma_contrast, 0, 100 }, .{ "ColorNoiseReduction", &s.chroma, 0, 100 },
-        .{ "ColorNoiseReductionDetail", &s.chroma_detail, 0, 100 },   .{ "ColorNoiseReductionSmoothness", &s.smoothness, 0, 100 },      .{ "Sharpness", &s.sharpen, 0, 150 },
-        .{ "SharpenRadius", &s.radius, 0.5, 3 },                      .{ "SharpenDetail", &s.detail, 0, 100 },                          .{ "SharpenEdgeMasking", &s.masking, 0, 100 },
-        .{ "LensManualDistortionAmount", &s.distortion, -100, 100 },  .{ "VignetteAmount", &s.lens_amount, -100, 100 },                 .{ "VignetteMidpoint", &s.lens_midpoint, 0, 100 },
-        .{ "PerspectiveVertical", &s.vertical, -100, 100 },           .{ "PerspectiveHorizontal", &s.horizontal, -100, 100 },           .{ "PerspectiveRotate", &s.rotation, -10, 10 },
-        .{ "PerspectiveAspect", &s.aspect, -100, 100 },               .{ "PerspectiveScale", &s.scale, 50, 150 },                       .{ "PerspectiveX", &s.offset_x, -100, 100 },
-        .{ "PerspectiveY", &s.offset_y, -100, 100 },                  .{ "PostCropVignetteAmount", &s.vignette, -100, 100 },            .{ "PostCropVignetteMidpoint", &s.midpoint, 0, 100 },
-        .{ "PostCropVignetteRoundness", &s.roundness, -100, 100 },    .{ "PostCropVignetteFeather", &s.feather, 0, 100 },               .{ "PostCropVignetteHighlightContrast", &s.vignette_highlights, 0, 100 },
-        .{ "GrainAmount", &s.grain, 0, 100 },                         .{ "GrainSize", &s.size, 0, 100 },                                .{ "GrainFrequency", &s.roughness, 0, 100 },
+        .{ "Contrast2012", &s.contrast, -100, 100 },                   .{ "Whites2012", &s.whites, -100, 100 },                          .{ "Blacks2012", &s.blacks, -100, 100 },
+        .{ "Highlights2012", &s.highlights, -100, 100 },               .{ "Shadows2012", &s.shadows, -100, 100 },                        .{ "ShadowTint", &s.calibration.shadow_tint, -100, 100 },
+        .{ "RedHue", &s.calibration.hue[0], -100, 100 },               .{ "GreenHue", &s.calibration.hue[1], -100, 100 },                .{ "BlueHue", &s.calibration.hue[2], -100, 100 },
+        .{ "RedSaturation", &s.calibration.saturation[0], -100, 100 }, .{ "GreenSaturation", &s.calibration.saturation[1], -100, 100 },  .{ "BlueSaturation", &s.calibration.saturation[2], -100, 100 },
+        .{ "ParametricShadows", &s.regions[0], -100, 100 },            .{ "ParametricDarks", &s.regions[1], -100, 100 },                 .{ "ParametricLights", &s.regions[2], -100, 100 },
+        .{ "ParametricHighlights", &s.regions[3], -100, 100 },         .{ "ParametricShadowSplit", &s.splits[0], 1, 99 },                .{ "ParametricMidtoneSplit", &s.splits[1], 1, 99 },
+        .{ "ParametricHighlightSplit", &s.splits[2], 1, 99 },          .{ "Vibrance", &s.vibrance, -100, 100 },                          .{ "Saturation", &s.saturation, -100, 100 },
+        .{ "ColorGradeBlending", &s.blending, 0, 100 },                .{ "SplitToningBalance", &s.balance, -100, 100 },                 .{ "Texture", &s.texture, -100, 100 },
+        .{ "Clarity2012", &s.clarity, -100, 100 },                     .{ "Dehaze", &s.dehaze, -100, 100 },                              .{ "LuminanceSmoothing", &s.luminance, 0, 100 },
+        .{ "LuminanceNoiseReductionDetail", &s.luma_detail, 0, 100 },  .{ "LuminanceNoiseReductionContrast", &s.luma_contrast, 0, 100 }, .{ "ColorNoiseReduction", &s.chroma, 0, 100 },
+        .{ "ColorNoiseReductionDetail", &s.chroma_detail, 0, 100 },    .{ "ColorNoiseReductionSmoothness", &s.smoothness, 0, 100 },      .{ "Sharpness", &s.sharpen, 0, 150 },
+        .{ "SharpenRadius", &s.radius, 0.5, 3 },                       .{ "SharpenDetail", &s.detail, 0, 100 },                          .{ "SharpenEdgeMasking", &s.masking, 0, 100 },
+        .{ "LensManualDistortionAmount", &s.distortion, -100, 100 },   .{ "VignetteAmount", &s.lens_amount, -100, 100 },                 .{ "VignetteMidpoint", &s.lens_midpoint, 0, 100 },
+        .{ "PerspectiveVertical", &s.vertical, -100, 100 },            .{ "PerspectiveHorizontal", &s.horizontal, -100, 100 },           .{ "PerspectiveRotate", &s.rotation, -10, 10 },
+        .{ "PerspectiveAspect", &s.aspect, -100, 100 },                .{ "PerspectiveScale", &s.scale, 50, 150 },                       .{ "PerspectiveX", &s.offset_x, -100, 100 },
+        .{ "PerspectiveY", &s.offset_y, -100, 100 },                   .{ "PostCropVignetteAmount", &s.vignette, -100, 100 },            .{ "PostCropVignetteMidpoint", &s.midpoint, 0, 100 },
+        .{ "PostCropVignetteRoundness", &s.roundness, -100, 100 },     .{ "PostCropVignetteFeather", &s.feather, 0, 100 },               .{ "PostCropVignetteHighlightContrast", &s.vignette_highlights, 0, 100 },
+        .{ "GrainAmount", &s.grain, 0, 100 },                          .{ "GrainSize", &s.size, 0, 100 },                                .{ "GrainFrequency", &s.roughness, 0, 100 },
     };
     for (fields) |f| if (is(key, f[0])) {
         f[1].* = @floatCast(try scalar(node, f[2], f[3]));
@@ -157,6 +160,7 @@ const Preset = struct {
     raw: Raw = .{},
     edits: d.Settings = .{},
     profile: creative.Profile = .{},
+    unavailable: ?[*:0]const u8 = null,
     keys: [2]std.ArrayList([*:0]const u8) = .{ .empty, .empty },
 
     fn record(self: *Preset, key: Str, applied: bool) !void {
@@ -253,12 +257,26 @@ const Preset = struct {
         const wrapper = if (nested) |n| body(n) else root;
         const amount = if (wrapper.child("Amount")) |n| try scalar(n, 0, 2) else 1;
         try self.fields(root, root, standalone, if (standalone) amount else 1, scratch);
+        const params = if (wrapper.child("Parameters")) |p| body(p) else wrapper;
         if (nested != null) {
-            const params = if (wrapper.child("Parameters")) |p| body(p) else wrapper;
             try self.fields(root, params, true, amount, scratch);
             try self.record("Look", self.profile.colour != null or self.profile.rgb != null);
         }
         if (self.profile.colour != null or self.profile.rgb != null or !std.meta.eql(self.profile.curves, (creative.Profile{}).curves)) self.edits.profile = &self.profile;
+        // A profile name alone carries no rendering data. Prefer an explicit
+        // treatment, including a colour reset, over a hint in the name.
+        const named = if (nested == null) "" else wrapper.value("Name");
+        const camera = root.value("CameraProfile");
+        const missing = if (self.edits.profile == null and named.len != 0) named else camera;
+        if (missing.len != 0) {
+            self.unavailable = try self.arena.allocator().dupeSentinel(u8, missing, 0);
+            if (root.child("ConvertToGrayscale")) |mode| {
+                self.edits.black_and_white = try boolean(mode);
+            } else if (params.child("ConvertToGrayscale") == null) {
+                self.edits.black_and_white = std.ascii.endsWithIgnoreCase(missing, "Monochrome") or
+                    std.ascii.startsWithIgnoreCase(missing, "B&W ") or is(missing, "B&W");
+            }
+        }
         if (self.keys[0].items.len + self.keys[1].items.len == 0) return invalid;
         const a, const b, const c = self.edits.splits;
         const l, const t, const r, const bottom = self.edits.crop;
@@ -291,6 +309,10 @@ pub export fn sg_preset_settings(preset: *const Preset) *const Raw {
     return &preset.raw;
 }
 
+pub export fn sg_preset_unavailable_profile(preset: *const Preset) ?[*:0]const u8 {
+    return preset.unavailable;
+}
+
 pub export fn sg_preset_key(preset: *const Preset, applied: bool, index: usize) ?[*:0]const u8 {
     const keys = preset.keys[@intFromBool(applied)].items;
     return if (index >= keys.len) null else keys[index];
@@ -320,17 +342,17 @@ fn fixture(bytes: Str) !*Preset {
 }
 
 test "whole legacy and XMP presets produce the same pixels without applying a mask globally" {
-    const xmp = start ++ "c:Exposure2012=\"+1\" c:Vibrance=\"+22\" c:HueAdjustmentBlue=\"-18\" c:Sharpness=\"0\" c:CameraProfile=\"Unavailable\">" ++
+    const xmp = start ++ "c:Exposure2012=\"+1\" c:Highlights2012=\"-45\" c:Shadows2012=\"32\" c:BlueHue=\"40\" c:ShadowTint=\"15\" c:Vibrance=\"+22\" c:HueAdjustmentBlue=\"-18\" c:Sharpness=\"0\" c:CameraProfile=\"Unavailable\">" ++
         point_curve ++ "<c:Masks><r:Description c:Saturation=\"-100\"/></c:Masks>" ++ end;
     const template =
         \\s = { type = "Develop", value = { settings = {
-        \\  Exposure2012 = 1, Vibrance = 22, ["HueAdjustmentBlue"] = -18,
+        \\  Exposure2012 = 1, Highlights2012 = -45, Shadows2012 = 32, BlueHue = 40, ShadowTint = 15, Vibrance = 22, ["HueAdjustmentBlue"] = -18,
         \\  ToneCurvePV2012 = {0, 0, 255, 128}, Sharpness = 0,
         \\  Masks = { {Saturation = -100} }, CameraProfile = "Unavailable",
         \\} } }
     ;
     const points = [_]Point{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 128.0 / 255.0 } };
-    var expected = d.Settings{ .vibrance = 22 };
+    var expected = d.Settings{ .vibrance = 22, .highlights = -45, .shadows = 32, .calibration = .{ .hue = .{ 0, 0, 40 }, .shadow_tint = 15 } };
     expected.mixer[5].hue = -18;
     expected.curves[0] = .{ .points = &points, .count = 2 };
     const input = [_]f32{ 0.1, 0.25, 0.7, 0.7, 0.3, 0.1 };
@@ -341,7 +363,7 @@ test "whole legacy and XMP presets produce the same pixels without applying a ma
         defer sg_preset_release(handle);
         const settings = sg_preset_settings(handle);
         try std.testing.expectEqual(1, settings.exposure_ev);
-        try std.testing.expectEqual(5, handle.keys[1].items.len);
+        try std.testing.expectEqual(9, handle.keys[1].items.len);
         try std.testing.expectEqual(2, handle.keys[0].items.len);
         try std.testing.expectEqualStrings("CameraProfile", std.mem.span(sg_preset_key(handle, false, @intFromBool(is(bytes, template))).?));
         var pixels = input;
@@ -389,13 +411,24 @@ test "invalid documents, executable Lua, malformed tables and invalid sliders ne
     }
 }
 
-test "a named but missing profile leaves a usable monochrome mix on ordinary RGB" {
-    const preset = try fixture(start ++ "c:ConvertToGrayscale=\"True\"><c:Look><r:Description c:Name=\"Missing\"/></c:Look>" ++ end);
-    defer sg_preset_release(preset);
-    try std.testing.expectEqualStrings("Look", std.mem.span(sg_preset_key(preset, false, 0).?));
-    var rgb = [_]f32{ 0.6, 0.1, 0.3 };
-    try std.testing.expectEqual(0, d.sg_develop(&rgb, 3, 1, 1, 1, sg_preset_settings(preset).develop));
-    try std.testing.expect(rgb[0] == rgb[1] and rgb[1] == rgb[2] and rgb[0] > 0.1 and rgb[0] < 0.6);
+test "missing profiles retain the requested treatment and other preset edits" {
+    const mono = "<c:Look><r:Description c:Name=\"Adobe Monochrome\"/></c:Look>";
+    const cases = [_]struct { Str, Str, bool }{
+        .{ start ++ "c:Saturation=\"-50\">" ++ mono ++ end, "Adobe Monochrome", true },
+        .{ start ++ "c:Saturation=\"-50\" c:ConvertToGrayscale=\"False\">" ++ mono ++ end, "Adobe Monochrome", false },
+        .{ start ++ "c:Saturation=\"-50\" c:CameraProfile=\"Unavailable\" c:ConvertToGrayscale=\"True\">" ++ end, "Unavailable", true },
+        .{ start ++ "c:Saturation=\"-50\" c:CameraProfile=\"Adobe Color\">" ++ end, "Adobe Color", false },
+        .{ start ++ "c:Saturation=\"-50\"><c:Look><r:Description c:Name=\"B&amp;W example\"/></c:Look>" ++ end, "B&W example", true },
+    };
+    for (cases) |case| {
+        const preset = try fixture(case[0]);
+        defer sg_preset_release(preset);
+        try std.testing.expectEqualStrings(case[1], std.mem.span(sg_preset_unavailable_profile(preset).?));
+        var rgb = [_]f32{ 0.6, 0.1, 0.3 };
+        try std.testing.expectEqual(0, d.sg_develop(&rgb, 3, 1, 1, 1, sg_preset_settings(preset).develop));
+        try std.testing.expectEqual(case[2], rgb[0] == rgb[1] and rgb[1] == rgb[2]);
+        try std.testing.expect(rgb[0] < 0.6 and rgb[1] > 0.1);
+    }
 }
 
 test "inset channel knots hold the ends without bending the straight segment" {
