@@ -10,7 +10,7 @@ bin=$("${build[@]}" --show-bin-path)
 tool() {
     local name=$1
     shift
-    "${build[@]}" --product "$name" -Xlinker "$engine" >&2
+    "${build[@]}" --product "$name" -Xlinker "$engine" -Xlinker -lxml2 -Xlinker -lz >&2
     "$bin/$name" "$@"
 }
 
@@ -34,7 +34,7 @@ xcrun swift Scripts/icon.swift .build/Silvergrain.iconset
 iconutil --convert icns .build/Silvergrain.iconset --output .build/Silvergrain.icns
 cp .build/Silvergrain.icns "$app/Contents/Resources/Silvergrain.icns"
 xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libSilvergrainMac.a" "$engine" \
-    -Xlinker -dead_strip -lsqlite3 -framework Metal -framework AppKit \
+    -Xlinker -dead_strip -lsqlite3 -lxml2 -lz -framework Metal -framework AppKit \
     -o "$app/Contents/MacOS/Silvergrain"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

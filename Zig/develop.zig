@@ -45,6 +45,7 @@ pub const Settings = extern struct {
     curves: [4]Curve = @splat(.{}),
     mixer: [8]Control = @splat(zero),
     grey_mix: [8]f32 = @splat(0),
+    black_and_white: bool = false,
     vibrance: f32 = 0,
     saturation: f32 = 0,
     grading: [4]Control = @splat(zero),
@@ -91,6 +92,8 @@ pub const Settings = extern struct {
     grain: f32 = 0,
     size: f32 = 25,
     roughness: f32 = 50,
+    calibration: @import("develop_calibration.zig").Settings = .{},
+    profile: ?*const @import("creative_profile.zig").Profile = null,
 };
 
 // libdispatch lends the calling thread its current queue's workers. Split
@@ -129,7 +132,7 @@ pub fn parallel(picture: *Picture, context: anytype, comptime rows: anytype) !vo
 const restart = @import("develop_cache.zig");
 
 pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
-    try applyFrom(picture, settings, scratch, null, .contrast, .contrast);
+    try applyFrom(picture, settings, scratch, null, .calibration, .calibration);
 }
 
 pub fn applyFrom(picture: *Picture, settings: Settings, scratch: Allocator, cache: ?*restart.Cache, first: restart.Stage, save: restart.Stage) !void {
@@ -142,10 +145,13 @@ pub fn applyFrom(picture: *Picture, settings: Settings, scratch: Allocator, cach
     var work = std.heap.ArenaAllocator.init(scratch);
     defer work.deinit();
     inline for (.{
+        @import("develop_calibration.zig"),
+        @import("creative_profile.zig"),
         @import("develop_tone.zig"),
         @import("develop_local.zig"),
-        @import("tone_curves.zig"),
+        // Select the original hues before channel curves can tint greys.
         @import("mixer.zig"),
+        @import("tone_curves.zig"),
         @import("grey_mix.zig"),
         @import("vibrance.zig"),
         @import("saturation.zig"),

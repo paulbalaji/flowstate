@@ -22,6 +22,7 @@ const Controls = struct {
 
     fn visit(self: *Controls, comptime name: [:0]const u8, ptr: anytype) void {
         const T = @TypeOf(ptr.*);
+        if (T == @TypeOf((d.Settings{}).profile)) return;
         if (T == d.Curve) {
             self.scalar(name, &self.knots[self.curve][1].y);
             self.curve += 1;
@@ -39,12 +40,13 @@ const Controls = struct {
 
     fn scalar(self: *Controls, comptime name: [:0]const u8, ptr: anytype) void {
         const integer = @typeInfo(@TypeOf(ptr.*)) == .int;
+        const boolean = @TypeOf(ptr.*) == bool;
         if (self.names) |names| {
             names[self.index] = name.ptr;
-            self.values[self.index] = if (integer) @floatFromInt(ptr.*) else ptr.*;
+            self.values[self.index] = if (boolean) @floatFromInt(@intFromBool(ptr.*)) else if (integer) @floatFromInt(ptr.*) else ptr.*;
         } else {
             const value = self.values[self.index];
-            ptr.* = if (integer) @intFromFloat(value) else @floatCast(value);
+            ptr.* = if (boolean) value != 0 else if (integer) @intFromFloat(value) else @floatCast(value);
         }
         self.index += 1;
     }

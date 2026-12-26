@@ -282,7 +282,7 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     return 0;
 }
 
-const Settings = extern struct {
+pub const Settings = extern struct {
     exposure_ev: f64 = 0,
     temperature: f64 = 0,
     tint: f64 = 0,
@@ -295,6 +295,7 @@ const restart = @import("develop_cache.zig");
 const PreviewCache = struct {
     busy: bool = false,
     camera: Settings = .{},
+    calibration: @import("develop_calibration.zig").Settings = .{},
     profiles: [3]std.ArrayList(u8) = @splat(.empty),
     edits: restart.Cache = .{},
 
@@ -374,6 +375,11 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     if ((!embedded and dcp == null) or rgba == null or options == null) return 1;
     if (w != frame.width or h != frame.height or w == 0 or h == 0) return 2;
     const edits = options.?.*;
+    var remaining = if (edits.develop) |s| s.* else stages.Settings{};
+    const calibration = remaining.calibration;
+    calibration.validate() catch return 8;
+    // The camera transform consumes Calibration before the profile.
+    remaining.calibration = .{};
     var width = w;
     var height = h;
     if (edits.develop) |settings| {
@@ -383,6 +389,7 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     if (row_bytes < packed_bytes or row_bytes % @alignOf(Pixel) != 0 or
         rgba_len < packed_bytes or height - 1 > (rgba_len - packed_bytes) / row_bytes) return 2;
     if (!(@abs(edits.exposure_ev) <= 5)) return 8;
+    const p = if (embedded) null else readProfile(frame, dcp.?[0..dcp_len]) catch return 4;
     if (edits.custom_white and !(edits.temperature >= 2000 and edits.temperature <= 50000 and @abs(edits.tint) <= 150)) return 8;
     const temp = if (row_bytes == packed_bytes and width * height == w * h) null else allocator.alloc(Pixel, w * h) catch return 5;
     defer if (temp) |buf| allocator.free(buf);
@@ -393,10 +400,9 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
         null;
     defer if (guide) |buf| allocator.free(buf);
     if (embedded and (edits.monochrome or table_len != 0 or points_len != 0)) return 8;
-    const p = if (embedded) null else readProfile(frame, dcp.?[0..dcp_len]) catch return 4;
     const selected = if (embedded) null else sdr.readLook(table, table_len, points, points_len, edits.monochrome) catch return 8;
     defer if (selected) |l| l.deinit();
-    const active = if (edits.develop) |settings| !std.meta.eql(settings.*, stages.Settings{}) else false;
+    const active = !std.meta.eql(remaining, stages.Settings{});
     // A simultaneous request renders independently. Full-size exports
     // never retain checkpoint buffers.
     const cache = if (active and frame.cache != null and
@@ -411,11 +417,12 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     };
     var save: restart.Stage = .texture;
     if (cache) |c| {
-        if (c.matches(camera, blobs)) {
-            save = c.edits.changed(edits.develop.?.*);
+        if (c.matches(camera, blobs) and std.meta.eql(c.calibration, calibration)) {
+            save = c.edits.changed(remaining);
             if (@backingInt(save) < @backingInt(c.edits.stage.?)) c.edits.stage = null;
         } else {
             c.edits.stage = null;
+            c.calibration = calibration;
             c.remember(camera, blobs) catch return 5;
         }
     }
@@ -449,7 +456,7 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
             .pivot_ev = frame.pivot_ev,
             .profile_curve = if (selected) |l| l.curve else null,
         };
-        applyStages(&picture, output, edits.develop.?.*, if (cache) |c| &c.edits else null, save) catch {
+        applyStages(&picture, output, remaining, if (cache) |c| &c.edits else null, save) catch {
             if (cache) |c| c.edits.stage = null;
             return 7;
         };
@@ -470,7 +477,7 @@ fn applyStages(picture: *stages.Picture, output: []Pixel, settings: stages.Setti
     } else {
         try stages.parallel(picture, output, decodeRows);
     }
-    try stages.applyFrom(picture, settings, allocator, cache, first orelse .contrast, save);
+    try stages.applyFrom(picture, settings, allocator, cache, first orelse .profile, save);
     if (cache) |c| try c.remember(settings);
     try stages.parallel(picture, output, encodeRows);
 }
@@ -533,6 +540,10 @@ fn develop(frame: *const Prepared, output: []Pixel, p: Profile, selected: ?@impo
         };
         // The camera neutral divides the samples. Interpolate its reciprocal.
         for (&transform.neutral, target) |*v, to| v.* = if (mix == 1) to else 1 / ((1 - mix) / v.* + mix / to);
+    }
+    if (edits.develop) |s| {
+        transform.forward = s.calibration.fold(transform.forward, .xyz) catch return 4;
+        transform.shadow_tint = s.calibration.shadow_tint;
     }
     if (treatment) |*l| {
         if (!edits.monochrome) switch (frame.model) {
@@ -1206,7 +1217,8 @@ test "dragging between controls matches a fresh preview after curve, crop and ex
     var edits = stages.Settings{ .texture = 60, .dehaze = 35, .grain = 40 };
     edits.curves[0] = .{ .points = &points, .count = points.len };
     var options = Settings{ .develop = &edits };
-    for (0..10) |i| {
+    var profile_edits = @import("creative_profile.zig").Profile{};
+    for (0..17) |i| {
         switch (i) {
             0 => {},
             1, 2 => edits.grain += 5,
@@ -1217,6 +1229,19 @@ test "dragging between controls matches a fresh preview after curve, crop and ex
             7 => edits.contrast = -40,
             8 => edits.clarity = 80,
             9 => edits.grain = 70,
+            10 => edits.calibration.hue[0] = 55,
+            11 => edits.mixer[0].hue = 50,
+            12 => {
+                points[1].y = 0.45;
+                edits.mixer[0].hue = -60;
+            },
+            13 => {
+                profile_edits.curves[1] = edits.curves[0];
+                edits.profile = &profile_edits;
+            },
+            14 => profile_edits.curves[1] = .{},
+            15 => edits.profile = null,
+            16 => edits.black_and_white = true,
             else => unreachable,
         }
         var actual: [160]Pixel = @splat(@splat(0));
