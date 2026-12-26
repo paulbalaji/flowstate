@@ -15,12 +15,12 @@ struct SettingsPicker: View {
             HStack(spacing: 12) {
                 if let source = lib.active {
                     FrameView(engine: lib.viewer, photo: source, edge: 640, originalRevision: lib.revision(for: source))
-                        .frame(width: 72, height: 48).background(Color.stage).border(.black)
+                        .frame(width: 72, height: 48).background(Color.field)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(syncing ? "Synchronise Settings" : "Copy Settings")
                             .font(.system(size: 16, weight: .medium))
-                        Text(source.name).truncationMode(.middle).foregroundStyle(.secondary)
+                        Text(source.name).truncationMode(.middle).foregroundStyle(Color.labelInk)
                     }
                 }
                 Spacer(minLength: 8)
@@ -58,7 +58,7 @@ struct SettingsPicker: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .disabled(lib.subsetAction != nil)
-            .padding(.vertical, 14).background(Color(white: 0.215))
+            .padding(.vertical, 14).background(Color.sheet)
             PanelRule()
             HStack(spacing: 6) {
                 switch lib.subsetAction {
@@ -89,7 +89,7 @@ struct SettingsPicker: View {
         }
         .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).frame(width: 676)
-        .background(Color.panel).border(.black).contentShape(Rectangle())
+        .dialogueSurface()
     }
 
     private var subsetMenu: some View {
@@ -129,7 +129,7 @@ struct SettingsPicker: View {
         TextField("Subset name", text: $name)
             .textFieldStyle(StudioFieldStyle()).focused($editingName)
             .onAppear { editingName = true }
-        if duplicate { Text("Name already in use").foregroundStyle(.orange) }
+        if duplicate { Text("Name already in use").foregroundStyle(Color.warning) }
         Button("Cancel") { lib.cancelPresentation() }.keyboardShortcut(.cancelAction)
         Button(original == nil ? "Save" : "Rename") {
             if let original { subsets.rename(original, to: trimmed) }

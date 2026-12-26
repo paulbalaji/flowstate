@@ -88,14 +88,14 @@ struct Dialog: View {
             .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
             .textFieldStyle(StudioFieldStyle()).toggleStyle(StudioToggleStyle())
             .frame(height: sheet == .export ? min(630, space.height) : nil)
-            .background(Color.panel).border(.black).contentShape(Rectangle())
+            .dialogueSurface()
             .position(x: area.size.width / 2, y: area.size.height / 2)
         }
     }
 
     private func actions(_ plan: TimePlan?) -> some View {
         HStack {
-            Text("\(lib.selected.count) selected").foregroundStyle(.secondary)
+            Text("\(lib.selected.count) selected").foregroundStyle(Color.labelInk)
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button("Save") {
@@ -116,9 +116,9 @@ struct Dialog: View {
                     .lineLimit(1).truncationMode(.middle)
             } else if mode == .events {
                 Text("Match at least two distinct events. Only the camera under Adjust will change.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.labelInk)
             } else {
-                Text("\(plan?.targets.count ?? 0) will change. Original EXIF stays intact.").foregroundStyle(.secondary)
+                Text("\(plan?.targets.count ?? 0) will change. Original EXIF stays intact.").foregroundStyle(Color.labelInk)
             }
             if let plan {
                 Text(plan.before + " → " + plan.after).monospacedDigit()
@@ -140,7 +140,7 @@ struct Dialog: View {
                 }
                 if mode == .offset {
                     TextField("Signed minutes", text: $offset)
-                    Text("Minutes to add or subtract, e.g. -330").font(.caption)
+                    Text("Minutes to add or subtract, e.g. -330").font(.system(size: Style.small))
                 }
                 if mode == .reference {
                     Text("Set the active photo’s time. The same shift applies to all selected photos.")
@@ -245,7 +245,7 @@ private struct ExportPanel: View {
                             Text(destination?.path ?? "Select a destination on the left")
                                 .lineLimit(2).truncationMode(.middle).help(destination?.path ?? "Choose a folder")
                         }
-                        row("Existing files") { Text("Skip").foregroundStyle(.secondary) }
+                        row("Existing files") { Text("Skip").foregroundStyle(Color.labelInk) }
                     }
                     section("File Naming") {
                         row("Prefix") {
@@ -261,7 +261,7 @@ private struct ExportPanel: View {
                         }
                         row("Example") {
                             Text(plan.options == nil ? "—" : plan.text).lineLimit(2).truncationMode(.middle)
-                                .foregroundStyle(.secondary).help(plan.text)
+                                .foregroundStyle(Color.labelInk).help(plan.text)
                         }
                     }
                     fileSettings
@@ -279,7 +279,7 @@ private struct ExportPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Text("\(lib.selected.count) selected").foregroundStyle(.secondary)
+                Text("\(lib.selected.count) selected").foregroundStyle(Color.labelInk)
                 Spacer()
                 Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
                 Button("Export") {
@@ -310,7 +310,7 @@ private struct ExportPanel: View {
             if includesJPEG {
                 row(limitSize ? "Max quality" : "JPEG quality") {
                     DevelopRail(limitSize ? "Maximum quality" : "Quality", value: $options.quality,
-                                range: 0.1...1, neutral: 0.92, digits: 2)
+                                range: 0.1...1, neutral: 0.92, digits: 2, setting: true)
                     Text(options.quality, format: .percent.precision(.fractionLength(0)))
                         .monospacedDigit().frame(width: 40, alignment: .trailing)
                 }
@@ -320,7 +320,7 @@ private struct ExportPanel: View {
                         .help("Use Lightroom Classic’s default profile on supported RAWs with only crop or rotation edits. " +
                               "Everything else uses the standard export. Develop won’t show this profile.")
                     if lightroom == nil {
-                        Text("Lightroom Classic was not found.").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text("Lightroom Classic was not found.").font(.system(size: 11)).foregroundStyle(Color.labelInk)
                     }
                 }
                 row("File size") {
@@ -328,12 +328,12 @@ private struct ExportPanel: View {
                     TextField("1000", text: $kilobytes).frame(width: 90).monospacedDigit()
                         .accessibilityLabel("Maximum KB per JPEG")
                         .disabled(!limitSize).opacity(limitSize ? 1 : 0.5)
-                    Text("KB").foregroundStyle(.secondary).help("1 KB = 1,000 bytes")
+                    Text("KB").foregroundStyle(Color.labelInk).help("1 KB = 1,000 bytes")
                 }
                 if limitSize {
                     row("") {
                         Text("Quality can drop to 10%. JPEGs that still exceed the limit won’t be written.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(Color.labelInk)
                     }
                 }
             }
@@ -348,10 +348,10 @@ private struct ExportPanel: View {
                     if edgePreset == nil {
                         TextField("2048", text: $customEdge).frame(width: 76).monospacedDigit()
                             .accessibilityLabel("Long edge in pixels")
-                        Text("px").foregroundStyle(.secondary)
+                        Text("px").foregroundStyle(Color.labelInk)
                     }
                     if edgePreset != 0 {
-                        Text("Don’t enlarge").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text("Don’t enlarge").font(.system(size: 11)).foregroundStyle(Color.labelInk)
                     }
                 }
             }
@@ -377,7 +377,7 @@ private struct ExportPanel: View {
                     .disabled(!available).opacity(available ? 1 : 0.6)
                 if !available {
                     Text(includesJPEG ? "JPEGmini Pro was not found." : "JPEGmini Pro requires JPEGs.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
+                        .font(.system(size: 11)).foregroundStyle(Color.labelInk).fixedSize()
                 }
             }
         }
@@ -395,8 +395,8 @@ private struct ExportPanel: View {
                     Text(title).fontWeight(.semibold)
                     Spacer()
                 }
-                .padding(.horizontal, 8).frame(height: 23).background(Color(white: 0.29))
-                .overlay(alignment: .top) { Color.white.opacity(0.11).frame(height: 1) }.contentShape(Rectangle())
+                .padding(.horizontal, 8).frame(height: 23).background(Color.control)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
@@ -408,7 +408,7 @@ private struct ExportPanel: View {
 
     private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 10) {
-            Text(label).foregroundStyle(.secondary).frame(width: 96, alignment: .trailing)
+            Text(label).foregroundStyle(Color.labelInk).frame(width: 96, alignment: .trailing)
             content()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

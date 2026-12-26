@@ -29,18 +29,18 @@ struct DetailPanel: View {
                 }.frame(height: 20).contentShape(Rectangle())
             }.help("Show or hide detail preview")
             if zoom {
-                Color(white: 0.13).aspectRatio(1, contentMode: .fit)
+                Color.field.aspectRatio(1, contentMode: .fit)
                     .overlay {
                         FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo))
                             .frame(width: layout.detailMagnified, height: layout.detailMagnified)
                     }
-                    .clipped().border(.black).padding(.horizontal, layout.detailInset).padding(.bottom, 10)
+                    .clipShape(RoundedRectangle(cornerRadius: Style.current.radius)).padding(.horizontal, layout.detailInset).padding(.bottom, 10)
             }
             PanelRule()
             PanelTitle("Sharpening")
             VStack(spacing: 0) {
                 amount("Amount", \.sharpen, maximum: 150,
-                       colors: [.gray, .gray, Color(red: 0.6, green: 0.32, blue: 0.32)])
+                       colors: [Color(white: 0.45), Color(white: 0.5), Color(red: 0.70, green: 0.34, blue: 0.32)])
                 DevelopSlider("Radius", value: $value.radius, range: 0.5...3, neutral: 1, digits: 1)
                     .available(when: value.sharpen > 0)
                 DevelopSlider("Detail", value: $value.detail, range: 0...100, neutral: 25)
@@ -51,7 +51,7 @@ struct DetailPanel: View {
             PanelRule().padding(.top, 4)
             Button { noise.toggle() } label: {
                 HStack {
-                    Text("Manual Noise Reduction")
+                    Text("Manual Noise Reduction").fontWeight(.medium)
                     Spacer()
                     DisclosureMark(open: noise)
                 }.frame(height: 28).contentShape(Rectangle())
@@ -85,12 +85,7 @@ struct LensPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 11) {
-                Button("Profile") { manual = false }.foregroundStyle(manual ? Color(white: 0.78) : .white)
-                Divider().frame(height: 12)
-                Button("Manual") { manual = true }.foregroundStyle(manual ? Color.white : Color(white: 0.78))
-            }.frame(maxWidth: .infinity).frame(height: 24)
-            PanelRule()
+            TabRow(items: [false, true], selection: $manual) { $0 ? "Manual" : "Profile" }
             if manual {
                 PanelTitle("Distortion")
                 DevelopSlider("Amount", value: $value.distortion).adjustmentGroup("Lens Distortion")
@@ -108,7 +103,7 @@ struct LensPanel: View {
                     Text(lensName).lineLimit(2).truncationMode(.middle).help(lensName)
                         .padding(.leading, 67).padding(.bottom, 7)
                 } else {
-                    Label("No lens profile to adjust", systemImage: "info.circle").padding(.vertical, 9)
+                    Label("No lens profile to adjust", systemImage: "info.circle").foregroundStyle(Color.labelInk).padding(.vertical, 9)
                 }
             }
         }
@@ -164,6 +159,6 @@ struct EffectsPanel: View {
 
 private extension View {
     func available(when enabled: Bool) -> some View {
-        disabled(!enabled).opacity(enabled ? 1 : 0.45)
+        disabled(!enabled)
     }
 }

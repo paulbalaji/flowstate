@@ -49,18 +49,7 @@ struct MixerPanel: View {
 
     private var hsl: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 2) {
-                ForEach(sections + ["All"], id: \.self) { name in
-                    if name != "Hue" {
-                        Spacer(minLength: 0)
-                        Divider().frame(height: 11)
-                        Spacer(minLength: 0)
-                    }
-                    Button(name) { tab = name }
-                        .foregroundStyle(tab == name ? Color.white : Color(white: 0.75))
-                }
-            }.lineLimit(1).buttonStyle(.plain).frame(height: 27)
-            PanelRule()
+            TabRow(items: sections + ["All"], selection: $tab) { $0 }.padding(.bottom, 2)
             ForEach(sections, id: \.self) { section in
                 if tab == section || tab == "All" {
                     PanelTitle(section)
@@ -72,7 +61,7 @@ struct MixerPanel: View {
                         case "Hue":
                             DevelopSlider(name, value: band.hue, colors: [swatch(hue - 32), swatch(hue + 32)])
                         case "Saturation":
-                            DevelopSlider(name, value: band.saturation, colors: [.gray, swatch(hue)])
+                            DevelopSlider(name, value: band.saturation, colors: [Color(white: 0.5), swatch(hue)])
                         default:
                             DevelopSlider(name, value: band.luminance, colors: luminanceColors(hue))
                         }
@@ -98,7 +87,7 @@ struct CalibrationPanel: View {
                 PanelTitle("\(name) Primary")
                 VStack(spacing: 0) {
                     DevelopSlider("Hue", value: primary.hue, colors: [swatch(hue - 40), swatch(hue + 40)])
-                    DevelopSlider("Saturation", value: primary.saturation, colors: [.gray, swatch(hue)])
+                    DevelopSlider("Saturation", value: primary.saturation, colors: [Color(white: 0.5), swatch(hue)])
                 }.adjustmentGroup(name + " Primary")
             }
         }
@@ -112,14 +101,14 @@ struct GradingPanel: View {
 
     var body: some View {
         VStack(spacing: 9) {
-            HStack(spacing: 6) {
-                Text("Adjust").foregroundStyle(Color(white: 0.78))
+            HStack(spacing: 3) {
+                Text("Adjust").foregroundStyle(Color.labelInk)
                 tab("Three-way", "circle.grid.3x3.fill")
-                Divider().frame(height: 13)
+                VerticalHairline()
                 tab("Shadows", "circle")
                 tab("Midtones", "circle.inset.filled")
                 tab("Highlights", "circle.fill")
-                Divider().frame(height: 13)
+                VerticalHairline()
                 tab("Global", "circle.lefthalf.filled")
             }.buttonStyle(.plain).padding(.vertical, 3).frame(maxWidth: .infinity)
             if selected == "Three-way" {
@@ -135,7 +124,7 @@ struct GradingPanel: View {
                     DevelopSlider("Hue", value: band.hue, range: 0...360,
                                   colors: stride(from: 0.0, through: 360, by: 60).map { swatch($0) })
                     DevelopSlider("Saturation", value: band.saturation, range: 0...100,
-                                  colors: [.gray, swatch(band.wrappedValue.hue)])
+                                  colors: [Color(white: 0.5), swatch(band.wrappedValue.hue)])
                     DevelopSlider("Luminance", value: band.luminance)
                 }.adjustmentGroup("Colour Grading " + selected)
             }
@@ -161,8 +150,7 @@ struct GradingPanel: View {
                     }
                 } else { Image(systemName: image).font(.system(size: 15)) }
             }.frame(width: 16, height: 16)
-                .foregroundStyle(selected == name ? Color.white : Color(white: 0.7))
-        }.accessibilityLabel(name).help(name)
+        }.buttonStyle(ToolButtonStyle(active: selected == name, width: 25)).accessibilityLabel(name).help(name)
     }
 
     private func wheel(_ name: String, single: Bool = false) -> some View {
@@ -186,10 +174,10 @@ private struct GradeWheel: View {
 
     var body: some View {
         VStack(spacing: 7) {
-            Text(label).foregroundStyle(Color(white: 0.8))
+            Text(label).fontWeight(.medium).foregroundStyle(Color.ink)
             ZStack {
                 Circle().fill(AngularGradient(colors: colours, center: .center))
-                Circle().fill(RadialGradient(colors: [.gray, .clear], center: .center, startRadius: 0, endRadius: radius))
+                Circle().fill(RadialGradient(colors: [Color(white: 0.5), .clear], center: .center, startRadius: 0, endRadius: radius))
                 Circle().stroke(Color.black.opacity(0.6), lineWidth: 2)
                     .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 0.8).padding(1))
                     .frame(width: 12, height: 12)

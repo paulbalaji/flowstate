@@ -40,7 +40,7 @@ struct ImportWorkspace: View {
                     Button("Choose files…", action: chooseFiles)
                         .help("Select individual files or multiple folders with macOS")
                 }
-                .padding(.horizontal, 14).frame(height: 46).background(Color(white: 0.10))
+                .padding(.horizontal, 14).frame(height: 46).background(Color.panel)
                 HStack(spacing: 1) {
                     ImportBrowser(folder: Binding(get: { source }, set: { select([$0]) }), title: "Source")
                         .frame(width: max(210, layout.left))
@@ -76,12 +76,12 @@ struct ImportWorkspace: View {
                         .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && target == nil))
                 }.padding(.horizontal, 12).frame(height: 44).background(Color.panel)
                 Text(summary).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(message == nil ? Color.secondary : Color.orange)
+                    .foregroundStyle(message == nil ? Color.labelInk : Color.warning)
                     .padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 26).help(summary)
             }
         }
-        .background(Color(white: 0.065)).border(.black)
+        .background(Color.windowSurface)
         .buttonStyle(StudioButtonStyle()).textFieldStyle(StudioFieldStyle())
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {

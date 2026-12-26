@@ -33,7 +33,7 @@ private struct MetadataRow: View {
                     Text(field.rawValue).fixedSize()
                     Spacer(minLength: 1)
                     Text(summary).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(lib.metadata.ranges[field] == nil ? Color.secondary : .selectionInk)
+                        .foregroundStyle(lib.metadata.ranges[field] == nil ? Color.labelInk : .selectionInk)
                 }.frame(height: 22).contentShape(Rectangle())
             }
             .onHover { hovering = $0 }
@@ -47,7 +47,7 @@ private struct MetadataRow: View {
                 Button { lib.metadata.ranges[field] = nil } label: { Image(systemName: "xmark") }
                     .help("Clear " + field.rawValue.lowercased())
             } else {
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary).allowsHitTesting(false)
+                Image(systemName: "chevron.right").foregroundStyle(Color.quietInk).allowsHitTesting(false)
             }
         }.padding(.horizontal, 4).frame(height: 22)
             .background(hovering || showing ? Color.white.opacity(0.08) : .clear)
@@ -69,7 +69,7 @@ private struct MetadataChoices: View {
         let range = lib.metadata.ranges[field]
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(field.rawValue).font(.headline)
+                Text(field.rawValue).font(.system(size: Style.heading, weight: .semibold))
                 Spacer()
                 Button("Clear") {
                     lib.metadata.ranges[field] = nil
@@ -79,11 +79,11 @@ private struct MetadataChoices: View {
             }.buttonStyle(StudioButtonStyle())
             if field.supportsRange {
                 Text("Click a value, then Shift-click another for a range.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: Style.small)).foregroundStyle(Color.labelInk)
             }
             TextField("Find a value", text: $query).textFieldStyle(StudioFieldStyle())
             if choices.isEmpty {
-                Text("No matching values").foregroundStyle(.secondary)
+                Text("No matching values").foregroundStyle(Color.labelInk)
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -99,7 +99,7 @@ private struct MetadataChoices: View {
                                 Image(systemName: "checkmark").opacity(selected ? 1 : 0)
                                 Text(field.label(choice)).lineLimit(1).truncationMode(.middle)
                                 Spacer()
-                                Text("\(counts[choice, default: 0])").foregroundStyle(.secondary).monospacedDigit()
+                                Text("\(counts[choice, default: 0])").foregroundStyle(Color.labelInk).monospacedDigit()
                             }
                             .padding(.horizontal, 6).frame(height: 24)
                             .background(hovered == choice ? Color.white.opacity(0.17) : selected ? Color.white.opacity(0.09) : .clear)

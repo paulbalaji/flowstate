@@ -25,15 +25,15 @@ struct FolderPanel: View {
                 Button(action: lib.chooseTrackedFolder) {
                     HStack(spacing: 3) {
                         if rows.isEmpty { Text("Track…") }
-                        Image(systemName: "plus").frame(width: 20, height: 20)
-                    }.contentShape(Rectangle())
-                }
+                        Image(systemName: "plus")
+                    }
+                }.buttonStyle(ToolButtonStyle(width: rows.isEmpty ? nil : 22, height: 20))
                 .help("Track a folder for new photos and possible moves").accessibilityLabel("Track a folder")
                 .disabled(!lib.canUpdateOriginals || lib.scanningFolders)
             }
             if open && !rows.isEmpty {
                 Toggle("Include subfolders", isOn: $lib.includeSubfolders)
-                    .toggleStyle(StudioToggleStyle()).padding(.leading, 3).frame(height: 21)
+                    .toggleStyle(StudioToggleStyle()).padding(.leading, 6).frame(height: 21)
                     .help("Include photos from nested folders in folder counts and selections")
                 LazyVStack(spacing: 0) {
                     ForEach(rows, id: \.id) { folder($0) }
@@ -44,7 +44,7 @@ struct FolderPanel: View {
 
     private func arrow(_ expanded: Bool) -> some View {
         Image(systemName: expanded ? "chevron.down" : "chevron.right")
-            .font(.system(size: 9, weight: .semibold))
+            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk)
             .frame(width: 18, height: 22).contentShape(Rectangle())
     }
 
@@ -63,8 +63,8 @@ struct FolderPanel: View {
                     Image(systemName: selected ? "folder.fill" : "folder").frame(width: 14)
                     Text(row.name).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    Text(String(row.count)).font(.system(size: 11)).monospacedDigit().fixedSize()
-                        .foregroundStyle(selected ? Color.white : Color(white: 0.68))
+                    Text(String(row.count)).monospacedDigit().fixedSize()
+                        .foregroundStyle(selected ? Color.ink : .quietInk)
                 }.padding(.trailing, 5).frame(height: 22).contentShape(Rectangle())
             }
             .help(row.path)
@@ -73,7 +73,10 @@ struct FolderPanel: View {
         }
         // Preserve space for filenames and counts in the narrowest sidebar.
         .padding(.leading, CGFloat(min(row.depth, 5)) * 8)
-        .foregroundStyle(selected ? Color.white : Color(white: 0.82))
-        .background(selected ? Color(white: 0.36) : .clear)
+        .foregroundStyle(selected ? Color.ink : .labelInk)
+        .chip(selected ? .selected : .clear)
+        .overlay(alignment: .leading) {
+            if selected, Style.current.tabs != .fill { Rectangle().fill(Color.signal).frame(width: 2).padding(.vertical, 5) }
+        }
     }
 }

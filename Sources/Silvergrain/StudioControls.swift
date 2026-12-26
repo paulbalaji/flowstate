@@ -1,6 +1,12 @@
 import SwiftUI
 
 extension View {
+    func dialogueSurface() -> some View {
+        background(Color.panel, in: RoundedRectangle(cornerRadius: Style.current.sheetRadius))
+            .overlay(RoundedRectangle(cornerRadius: Style.current.sheetRadius).strokeBorder(Color.controlEdge).allowsHitTesting(false))
+            .clipShape(RoundedRectangle(cornerRadius: Style.current.sheetRadius)).contentShape(Rectangle())
+    }
+
     func studioOverlay<Panel: View>(presented: Bool, cancel: @escaping () -> Void,
                                     @ViewBuilder panel: () -> Panel) -> some View {
         disabled(presented)
@@ -69,38 +75,84 @@ struct StudioForm<Content: View>: View {
 
 struct StudioButtonStyle: ButtonStyle {
     var primary = false
+    var height: CGFloat = 24
     @Environment(\.isEnabled) private var enabled
+    @ViewState private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
+        FlatButtonBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, enabled: enabled),
+                       primary: primary, height: height) {
+            configuration.label.font(.system(size: Style.body, weight: primary ? .semibold : .regular))
+                .lineLimit(1).padding(.horizontal, 11)
+        }.onHover { hovering = $0 }
+    }
+}
+
+/// The full-width pair under each side panel.
+struct PanelActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @ViewState private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        FlatButtonBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, enabled: enabled), height: 26) {
+            configuration.label.font(.system(size: Style.body, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity)
+        }.onHover { hovering = $0 }
+    }
+}
+
+struct ModuleButtonStyle: ButtonStyle {
+    let active: Bool
+    let height: CGFloat
+    @Environment(\.isEnabled) private var enabled
+    @ViewState private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let style = Style.current
         configuration.label
-            .font(.system(size: 12, weight: primary ? .semibold : .regular))
-            .lineLimit(1).padding(.horizontal, 11).frame(height: 24)
-            .foregroundStyle(primary ? Color.black : Color(white: 0.92))
-            .background(primary ? Color(white: 0.8) : Color(white: 0.29))
-            .brightness(configuration.isPressed ? -0.12 : 0)
-            .border(.black.opacity(0.74), width: 0.75)
-            .contentShape(Rectangle()).opacity(enabled ? 1 : 0.44)
+            .foregroundStyle(!enabled ? style.disabled : active || hovering ? style.ink : style.quiet)
+            .padding(.horizontal, 13)
+            .frame(height: style.tabs == .segment ? 28 : height)
+            .chip(active && style.tabs == .segment ? style.sheet : .clear)
+            .overlay(alignment: .bottom) {
+                if active, style.tabs == .underline { Rectangle().fill(style.accent).frame(height: 2).padding(.horizontal, 13) }
+            }
+            .frame(height: height).contentShape(Rectangle()).onHover { hovering = $0 }
+            .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
 struct StudioFieldStyle: TextFieldStyle {
     func _body(configuration: TextField<Self._Label>) -> some View {
-        configuration.textFieldStyle(.plain).font(.system(size: 12)).padding(.horizontal, 7)
-            .frame(height: 24).background(Color(white: 0.105)).border(.black.opacity(0.74), width: 0.75)
+        configuration.textFieldStyle(.plain).modifier(Field())
+    }
+
+    private struct Field: ViewModifier {
+        @Environment(\.isEnabled) private var enabled
+        @FocusState private var focused: Bool
+
+        func body(content: Content) -> some View {
+            content.font(.system(size: Style.body)).focused($focused)
+                .foregroundStyle(enabled ? Color.ink : .disabledInk).padding(.horizontal, 7)
+                .frame(height: 24).chip(.field).controlOutline(focused ? .signal : .controlEdge)
+        }
     }
 }
 
 struct StudioToggleStyle: ToggleStyle {
     var mixed = false
+    @Environment(\.isEnabled) private var enabled
+
     func makeBody(configuration: Configuration) -> some View {
+        let on = mixed || configuration.isOn, style = Style.current
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 6) {
                 Image(systemName: mixed ? "minus" : "checkmark").font(.system(size: 9, weight: .bold))
-                    .opacity(mixed || configuration.isOn ? 1 : 0)
-                    .frame(width: 13, height: 13).background(Color(white: 0.105))
-                    .border(.white.opacity(0.28), width: 0.75)
-                configuration.label
-            }.font(.system(size: 11)).contentShape(Rectangle())
+                    .foregroundStyle(enabled ? style.onAccent : style.panel).opacity(on ? 1 : 0)
+                    .frame(width: 13, height: 13)
+                    .background(!on ? style.field : enabled ? style.accent : style.disabled, in: RoundedRectangle(cornerRadius: 2))
+                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(on ? .clear : style.edge, lineWidth: 1))
+                configuration.label.foregroundStyle(enabled ? style.ink : style.disabled)
+            }.font(.system(size: Style.body)).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityRepresentation {
@@ -140,13 +192,12 @@ struct StudioPicker<T: Hashable>: View {
                 Text(title(selection)).lineLimit(1).truncationMode(.middle)
                 if inline == nil { Spacer(minLength: 0) }
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.quietInk)
             }
-            .font(.system(size: 12))
+            .font(.system(size: Style.body)).foregroundStyle(hovering || showing ? .white : Color.ink)
             .padding(.horizontal, inline == nil ? 7 : 0)
             .frame(maxWidth: .infinity, minHeight: 22, alignment: inline ?? .leading)
-            .background(inline != nil ? Color.clear : Color(white: hovering || showing ? 0.27 : 0.21))
-            .border(.black.opacity(inline == nil ? 0.7 : 0), width: 0.75)
+            .chip(inline != nil ? .clear : hovering || showing ? .controlHover : .control)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(options.isEmpty)
@@ -166,7 +217,7 @@ struct StudioPicker<T: Hashable>: View {
                 choices
                     .frame(width: min(space.width, min(340, max(210, controlWidth))),
                            height: min(space.height * 0.45, CGFloat(max(1, min(16, options.count))) * 23))
-                    .padding(.vertical, 5).background(Color(white: 0.14)).preferredColorScheme(.dark)
+                    .padding(.vertical, 5).background(Color.panel).preferredColorScheme(.dark)
             }
         }
     }
@@ -198,7 +249,7 @@ struct StudioPicker<T: Hashable>: View {
                                 Spacer(minLength: 1)
                             }
                             .frame(height: 23).padding(.horizontal, 7)
-                            .background(i == cursor ? Color(white: 0.32) : .clear)
+                            .chip(i == cursor ? .selected : .clear).padding(.horizontal, 4)
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain).focusable(false).id(i)
                         .onHover { if $0 { cursor = i } }
@@ -236,10 +287,10 @@ struct StudioMenuRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12))
-            .foregroundStyle(configuration.role == .destructive ? Color.red : .primary)
+            .foregroundStyle(configuration.role == .destructive ? Color.danger : .ink)
             .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
             .contentShape(Rectangle())
-            .background(hovered || configuration.isPressed ? Color.white.opacity(0.12) : .clear)
+            .background(configuration.isPressed ? Color.controlPressed : hovered ? .controlHover : .clear)
             .onHover { hovered = $0 }
     }
 }

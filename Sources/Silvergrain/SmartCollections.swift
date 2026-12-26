@@ -18,6 +18,7 @@ struct SmartCollections: View {
                 SectionTitle("Smart collections")
                 Spacer()
                 Button { name = ""; saving = true } label: { Image(systemName: "plus") }
+                    .buttonStyle(ToolButtonStyle(width: 22, height: 20))
                     .help("Save current filters as a smart collection")
                     .popover(isPresented: $saving) {
                         StudioPresentation { space in
@@ -51,12 +52,12 @@ struct SmartCollections: View {
                                     lib.deleteFilter(saved)
                                 }
                             }.buttonStyle(StudioMenuRowStyle()).padding(.vertical, 4)
-                                .frame(width: min(space.width, 190)).background(Color(white: 0.14))
+                                .frame(width: min(space.width, 190)).background(Color.panel)
                         }
                     }
                 }
                 .padding(.horizontal, 6).frame(height: 23)
-                .foregroundStyle(lib.scope == .all && saved == lib.filter ? Color.selectionInk : .primary)
+                .foregroundStyle(lib.scope == .all && saved == lib.filter ? Color.signal : .labelInk)
             }
         }.buttonStyle(.plain).font(.system(size: 12))
     }
@@ -67,7 +68,7 @@ struct SmartCollections: View {
             StudioForm {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Applies the current search and filters to all photos in this project.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.labelInk)
                     TextField("Name", text: $name).textFieldStyle(StudioFieldStyle())
                     if duplicate { Text("This name is already in use.").foregroundStyle(Color.selectionInk) }
                 }

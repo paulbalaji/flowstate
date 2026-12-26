@@ -126,7 +126,7 @@ struct ImportGrid: View {
                     .monospacedDigit().lineLimit(1)
                 if selection.sourceCount > 1 {
                     ViewThatFits {
-                        Text("·  \(selection.sourceCount) sources").foregroundStyle(.secondary)
+                        Text("·  \(selection.sourceCount) sources").foregroundStyle(Color.labelInk)
                         EmptyView()
                     }
                 }
@@ -138,7 +138,7 @@ struct ImportGrid: View {
                     .disabled(selection.selectedCount == 0)
                     .help("Deselect all photos")
             }
-            .buttonStyle(StudioButtonStyle()).padding(7).background(Color(white: 0.18))
+            .buttonStyle(StudioButtonStyle()).padding(7).background(Color.panel)
             Group {
                 if selection.scanning {
                     HStack {
@@ -150,7 +150,7 @@ struct ImportGrid: View {
                     Text(error).lineLimit(4).help(error).padding()
                 } else if selection.files.isEmpty {
                     Text(selection.sourceCount == 0 ? "Choose files or folders to preview photos." : "No supported photos found.")
-                        .foregroundStyle(.secondary).padding()
+                        .foregroundStyle(Color.labelInk).padding()
                 } else {
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 4)], spacing: 4) {
@@ -162,7 +162,7 @@ struct ImportGrid: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .font(.system(size: 12)).background(Color(white: 0.105)).border(.black.opacity(0.75))
+        .font(.system(size: 12)).background(Color.field)
     }
 }
 
@@ -176,14 +176,14 @@ private struct ImportTile: View {
         let checked = selection.isSelected(url)
         Button { selection.toggle(url) } label: {
             VStack(spacing: 0) {
-                Color(white: 0.13).aspectRatio(1.5, contentMode: .fit)
+                Color.field.aspectRatio(1.5, contentMode: .fit)
                     .overlay {
                         if let image {
                             Image(decorative: image, scale: 1).resizable().scaledToFit()
                                 .opacity(checked ? 1 : 0.45)
                         } else {
                             Image(systemName: failed ? "exclamationmark.triangle" : "photo")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.labelInk)
                         }
                     }
                     .overlay(alignment: .topLeading) {
@@ -194,7 +194,7 @@ private struct ImportTile: View {
                 Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                     .padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 23)
             }
-            .background(Color(white: checked ? 0.27 : 0.17)).contentShape(Rectangle())
+            .background(checked ? Color.selected : Color.sheet).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel(url.lastPathComponent)
         .accessibilityAddTraits(checked ? .isSelected : [])

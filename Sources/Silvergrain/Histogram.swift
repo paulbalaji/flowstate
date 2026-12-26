@@ -17,7 +17,7 @@ struct Histogram: View {
             if !curveBackground {
                 for part in 1...3 {
                     let x = size.width * CGFloat(part) / 4
-                    context.fill(Path(CGRect(x: x, y: 0, width: 0.5, height: size.height)), with: .color(.white.opacity(0.19)))
+                    context.fill(Path(CGRect(x: x, y: 0, width: 0.5, height: size.height)), with: .color(.white.opacity(0.12)))
                 }
             }
             guard let plot else { return }
@@ -59,8 +59,8 @@ struct Histogram: View {
             inRed.clip(to: green)
             inRed.fill(blue, with: .color(Color(white: 0.78)))
         }
-        .background(Color(white: 0.075))
-        .overlay { if failed == key { Text("Preview unavailable").foregroundStyle(.secondary) } }
+        .background(Color.field)
+        .overlay { if failed == key { Text("Preview unavailable").foregroundStyle(Color.quietInk) } }
         .accessibilityLabel("RGB histogram of current preview")
         .accessibilityValue(plot?.summary ?? "")
         .help(plot?.summary ?? "sRGB preview")

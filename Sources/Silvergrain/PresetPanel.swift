@@ -8,13 +8,13 @@ struct PresetPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack {
+            HStack(spacing: 2) {
                 SectionTitle("Presets")
                 Spacer()
                 Button { lib.loadPresets() } label: { Image(systemName: "arrow.clockwise") }
                     .help("Rescan preset locations")
                 Button { choose() } label: { Image(systemName: "plus") }.help("Add XMP or Lightroom template files, or a catalogue preset folder")
-            }.buttonStyle(.plain).disabled(lib.scanning)
+            }.buttonStyle(ToolButtonStyle(width: 22, height: 20)).disabled(lib.scanning)
             if !lib.presets.isEmpty {
                 let grouped = Dictionary(grouping: lib.presets, by: \.name)
                 let labels = Dictionary(uniqueKeysWithValues: lib.presets.map { preset in
@@ -45,15 +45,15 @@ struct PresetPanel: View {
                         lib.before = false
                         lib.change { preset.apply(to: &$0) }
                     }.disabled(preset.supported.isEmpty || lib.current == nil)
-                    Text("Approximate · " + preset.supported.joined(separator: ", ")).foregroundStyle(.secondary)
+                    Text("Approximate · " + preset.supported.joined(separator: ", ")).foregroundStyle(Color.quietInk)
                 }
             } else {
-                Text(lib.scanning ? "Reading presets…" : "No develop presets found").foregroundStyle(.secondary)
+                Text(lib.scanning ? "Reading presets…" : "No develop presets found").foregroundStyle(Color.quietInk)
             }
             if !lib.presetFailures.isEmpty {
                 Button("\(lib.presetFailures.count) failed to load") { lib.error = lib.presetFailures.prefix(8).joined(separator: "\n") }
             }
-        }.font(.system(size: 11)).buttonStyle(StudioButtonStyle())
+        }.font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())
     }
 
     func choose() {

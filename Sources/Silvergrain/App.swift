@@ -6,18 +6,12 @@ func photoCountLabel(_ count: Int) -> String {
     count == 1 ? "1 photo" : "\(count) photos"
 }
 
-extension Color {
-    static let selectionInk = Color(white: 0.93)
-    static let panel = Color(white: 0.17)
-    static let stage = Color(white: 0.074)
-}
-
 @_cdecl("sg_macos_run")
 @MainActor public func runMacHost() { Silvergrain.main() }
 
 struct Silvergrain: App {
     @ViewState private var projects = Projects()
-    @AppStorage("canvasShade") private var canvasShade = 2
+    @AppStorage("canvasShade") private var canvasShade = Style.current.canvasShade
     private var library: Library? { projects.library }
     private var initialSize: CGSize {
         guard let screen = NSScreen.main else { return WorkspaceLayout.defaultSize }
@@ -40,7 +34,7 @@ struct Silvergrain: App {
             }
             .onOpenURL { projects.open($0) }
             .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
-            .preferredColorScheme(.dark).tint(.gray)
+            .preferredColorScheme(.dark).tint(.signal)
             .onAppear {
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate(ignoringOtherApps: true)
@@ -93,7 +87,7 @@ struct Silvergrain: App {
         library.toggleFolder(root.path)
         library.scope = .folder(root.path)
     }
-    return Workspace(lib: library, projects: Projects(library: library), canvasShade: .constant(2)).tint(.gray)
+    return Workspace(lib: library, projects: Projects(library: library), canvasShade: .constant(Style.current.canvasShade)).tint(.signal)
 }
 
 struct Workspace: View {
@@ -111,11 +105,8 @@ struct Workspace: View {
     func module(_ title: String, develop: Bool, height: CGFloat) -> some View {
         let active = lib.develop == develop
         return Button { lib.send(develop ? .develop : .grid); browsing = true } label: {
-            Text(title).font(.system(size: 17, weight: active ? .semibold : .medium))
-                .foregroundStyle(active ? .white : .secondary)
-                .padding(.horizontal, 13).frame(height: height)
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(develop && lib.current == nil)
+            Text(title).font(.system(size: 16, weight: .medium))
+        }.buttonStyle(ModuleButtonStyle(active: active, height: height)).disabled(develop && lib.current == nil)
     }
 
     private var single: Bool { lib.develop || lib.loupe }
@@ -142,7 +133,7 @@ struct Workspace: View {
             workspace(layout)
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .background(.black)
+        .background(Color.windowSurface)
         .background(WorkspaceKeys(presenting: lib.presenting, handle: handle))
         .onAppear { lib.undo = undo }
         .onDisappear { secondary.panel?.close() }
@@ -169,7 +160,7 @@ struct Workspace: View {
                     Button("OK", action: lib.cancelPresentation).keyboardShortcut(.defaultAction)
                         .buttonStyle(StudioButtonStyle(primary: true)).frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .padding(20).frame(width: 420).background(Color.panel).border(.black)
+                .padding(20).frame(width: 420).dialogueSurface()
             }
         }
         .onChange(of: lib.presenting) { browsing = !lib.presenting }
@@ -208,42 +199,40 @@ struct Workspace: View {
 
     func moduleBar(height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Image(systemName: "camera.aperture").font(.system(size: 23)).foregroundStyle(Color(white: 0.78))
-            Text("Silvergrain").font(.system(size: 16, weight: .medium)).padding(.leading, 8)
-            Divider().frame(height: 15).padding(.horizontal, 12)
+            Image(systemName: "camera.aperture").font(.system(size: 22, weight: .light)).foregroundStyle(Color.ink)
+            Text("Silvergrain").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.ink).padding(.leading, 8)
+            VerticalHairline().padding(.horizontal, 12)
             Menu {
                 ProjectActions(projects: projects)
             } label: {
                 Text(projects.title).lineLimit(1).truncationMode(.middle)
             }
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 235, alignment: .leading)
-            .menuStyle(.borderlessButton).disabled(projects.busy)
+            .menuStyle(.borderlessButton).tint(.labelInk).disabled(projects.busy)
             .help(projects.current?.path ?? "Project files and catalogue export")
             Spacer()
             module("Library", develop: false, height: height).help("Grid (G)")
-            Divider().frame(height: 15)
             module("Develop", develop: true, height: height).help("Develop (D)")
-        }.padding(.horizontal, 16).frame(height: height).background(Color(white: 0.036))
+        }.padding(.horizontal, 16).frame(height: height).background(Color.windowSurface)
     }
 
     func leftPanel(_ layout: WorkspaceLayout) -> some View {
         VStack(spacing: 0) {
             if let photo = lib.active {
-                HStack {
-                    Image(systemName: "arrowtriangle.down.fill").font(.caption)
-                    Text("Navigator").font(.system(size: 14))
+                HStack(spacing: 2) {
+                    SectionTitle("Navigator")
                     Spacer()
-                    Button("FIT") { lib.send(.magnify(-1)) }.foregroundStyle(!state.zoom ? .primary : .secondary)
-                    Button("2×") { lib.send(.magnify(1)) }.foregroundStyle(state.zoom ? .primary : .secondary)
-                }.font(.caption).buttonStyle(.plain).padding(.horizontal, 10).frame(height: 29)
+                    Button("Fit") { lib.send(.magnify(-1)) }.buttonStyle(ToolButtonStyle(active: !state.zoom, width: 28, height: 20))
+                    Button("2×") { lib.send(.magnify(1)) }.buttonStyle(ToolButtonStyle(active: state.zoom, width: 28, height: 20))
+                }.font(.system(size: Style.small)).padding(.leading, 10).padding(.trailing, 6).frame(height: 30)
                 FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
                           originalRevision: lib.revision(for: photo), before: lib.before)
                     .padding(8).frame(maxWidth: .infinity).frame(height: layout.navigator)
-                    .background(Color(white: 0.15)).border(.black.opacity(0.7)).padding(.horizontal, 6)
+                    .chip(.field).padding(.horizontal, 6).padding(.bottom, Style.current.sections == .sheets ? 6 : 4)
                     .onTapGesture { lib.send(.space) }
             }
             Sidebar(lib: lib)
-            Divider()
+            Hairline()
             HStack(spacing: 5) {
                 if lib.develop {
                     Button { lib.beginSettings(.copySettings) } label: { Text("Copy…").frame(maxWidth: .infinity) }
@@ -256,45 +245,46 @@ struct Workspace: View {
                     Button { lib.sheet = .export } label: { Text("Export…").frame(maxWidth: .infinity) }
                         .disabled(lib.current == nil || lib.job != nil).help("Export (⇧⌘E)")
                 }
-            }.buttonStyle(ClassicActionStyle()).padding(.leading, layout.stripInset).padding(.trailing, 6).padding(.vertical, 5)
+            }.buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: 41)
         }.frame(width: layout.left).background(Color.panel).clipped()
     }
 
     func toolbar(_ layout: WorkspaceLayout) -> some View {
-        HStack(spacing: layout.toolbarSpacing) {
+        HStack(spacing: layout.compactToolbar ? 2 : 4) {
             if !single {
-                Button { lib.send(.grid) } label: {
-                    ClassicToolIcon(symbol: "square.grid.2x2.fill", active: true)
-                }.help("Grid (G)").accessibilityLabel("Grid")
+                Button { lib.send(.grid) } label: { Image(systemName: "square.grid.2x2") }
+                    .buttonStyle(ToolButtonStyle(active: true)).help("Grid (G)").accessibilityLabel("Grid")
             }
             Button {
                 if lib.compare { lib.send(.compare) }
                 else if !lib.develop { lib.send(.loupe) }
                 else if lib.before { lib.send(.before) }
                 else if state.zoom { lib.send(.zoom) }
-            } label: { ClassicToolIcon(symbol: "rectangle", active: single && !lib.compare) }.help("Loupe")
+            } label: { Image(systemName: "rectangle") }
+                .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe")
             if single {
-                Button { lib.send(.compare) } label: { ClassicToolIcon(symbol: "rectangle.split.2x1", active: lib.compare) }.help("Before and after (Y)")
-                Button(lib.before ? "Show edits" : "Original") { lib.send(.before) }
+                Button { lib.send(.compare) } label: { Image(systemName: "rectangle.split.2x1") }
+                    .buttonStyle(ToolButtonStyle(active: lib.compare)).help("Before and after (Y)").accessibilityLabel("Before and after")
+                Button { lib.send(.before) } label: { Text(lib.before ? "Show edits" : "Original").padding(.horizontal, 7) }
+                    .buttonStyle(ToolButtonStyle(active: lib.before, width: nil))
                 Spacer()
-                if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").font(.caption) }
-                Button(state.zoom ? "Fit" : "2×") { lib.send(.zoom) }
+                if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(Color.labelInk) }
+                Button(state.zoom ? "Fit" : "2×") { lib.send(.zoom) }.buttonStyle(ToolButtonStyle())
             } else {
-                if !layout.compactToolbar { Text("Sort").foregroundStyle(Color(white: 0.82)) }
+                if !layout.compactToolbar { Text("Sort").foregroundStyle(Color.labelInk).padding(.leading, 6) }
                 StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
                     .frame(width: 122)
                 Spacer()
                 DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
-                            neutral: WorkspaceLayout.Grid.defaultThumbnail)
+                            neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true)
                     .frame(width: layout.thumbnailRail).help("Thumbnail size")
             }
             Button { lib.send(.sidebar) } label: { Image(systemName: "sidebar.left") }.help("Left panel (F7)")
             Button { lib.send(.inspector) } label: { Image(systemName: "sidebar.right") }.help("Right panel (F8)")
         }
-        .buttonStyle(.plain).controlSize(.small).padding(.horizontal, layout.compactToolbar ? 6 : 10)
+        .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small).padding(.horizontal, 6)
         .frame(height: layout.toolbarHeight)
-        .background(LinearGradient(colors: [Color(white: 0.32), Color(white: 0.23)], startPoint: .top, endPoint: .bottom))
-        .overlay(Rectangle().strokeBorder(.black.opacity(0.5)).allowsHitTesting(false))
+        .background(Color.panel)
     }
 
     private var scopeTitle: String {
@@ -305,11 +295,9 @@ struct Workspace: View {
 
     private func displayButton(_ number: Int, active: Bool, title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(String(number)).font(.system(size: 12, weight: .heavy))
-                .frame(width: 26, height: 16)
-                .overlay(Rectangle().strokeBorder(lineWidth: 1))
-                .overlay(alignment: .top) { Rectangle().frame(height: 2.5) }
-                .foregroundStyle(Color(white: active ? 0.68 : 0.48))
+            Text(String(number)).font(.system(size: Style.small, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(active ? Color.ink : .quietInk)
+                .frame(width: 24, height: 16).controlOutline(active ? .quietInk : .controlEdge)
                 .frame(height: 24).contentShape(Rectangle())
         }.help(title).accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -320,29 +308,28 @@ struct Workspace: View {
                 .disabled(lib.current == nil)
             displayButton(2, active: secondary.panel != nil, title: "Toggle secondary display") { secondary.toggle(lib) }
                 .disabled(lib.current == nil && secondary.panel == nil)
-            Divider().frame(height: 16).padding(.horizontal, 3)
+            VerticalHairline().padding(.horizontal, 3)
             HStack(spacing: 0) {
-                Button { lib.send(.grid) } label: {
-                    ClassicToolIcon(symbol: "square.grid.2x2.fill", active: !single)
-                }.help("Grid (G)").accessibilityLabel("Grid")
-                Button { lib.step(-1) } label: { ClassicToolIcon(symbol: "arrow.left", active: false) }
-                Button { lib.step(1) } label: { ClassicToolIcon(symbol: "arrow.right", active: false) }
-            }
-            Divider().frame(height: 16)
+                Button { lib.send(.grid) } label: { Image(systemName: "square.grid.2x2") }
+                    .help("Grid (G)").accessibilityLabel("Grid")
+                Button { lib.step(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous photo")
+                Button { lib.step(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next photo")
+            }.buttonStyle(ToolButtonStyle(width: 26))
+            VerticalHairline().padding(.trailing, 3)
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
             Text("\(photoCountLabel(lib.visible.count)) / \(lib.selected.count) selected").monospacedDigit().layoutPriority(1)
             if let photo = lib.active {
-                Text(photo.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color(white: 0.83))
+                Text(photo.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)
                 if photo.virtualCopy != nil {
-                    Text("Virtual copy").font(.system(size: 11)).layoutPriority(1)
+                    Text("Virtual copy").font(.system(size: Style.small)).layoutPriority(1)
                         .help("Independent edits of the same original file")
                 }
                 if let issue = lib.issue(for: photo) {
                     Button { lib.sheet = .findOriginals } label: {
                         Label(issue.badgeTitle, systemImage: issue.badgeSymbol)
-                            .foregroundStyle(.orange).frame(height: 24).contentShape(Rectangle())
+                            .foregroundStyle(Color.warning).frame(height: 24).contentShape(Rectangle())
                     }
                     .fixedSize().layoutPriority(1)
                     .disabled(projects.busy || lib.selected.isEmpty)
@@ -369,12 +356,12 @@ struct Workspace: View {
                     .fixedSize().foregroundStyle(Color.selectionInk).help("Turn off Auto Sync")
             }
             Button { lib.send(.strip) } label: {
-                Image(systemName: state.strip ? "arrowtriangle.down.fill" : "arrowtriangle.up.fill")
-                    .font(.system(size: 9)).frame(width: 22, height: 24).contentShape(Rectangle())
+                Image(systemName: state.strip ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 9, weight: .semibold)).frame(width: 22, height: 24).contentShape(Rectangle())
             }.help("Filmstrip (F6)").accessibilityLabel("Toggle filmstrip")
         }
         .buttonStyle(.plain).lineLimit(1).font(.system(size: 12))
-        .foregroundStyle(Color(white: 0.61)).background(.black)
+        .foregroundStyle(Color.quietInk).background(Color.windowSurface)
     }
 
     func filmstrip(_ layout: WorkspaceLayout) -> some View {
@@ -393,11 +380,10 @@ struct Workspace: View {
                 }
             }
             .frame(height: layout.stripCell.height)
-            .background(Color(white: 0.065))
             .padding(.horizontal, layout.stripInset)
             .padding(.top, layout.stripGap)
             .padding(.bottom, layout.stripInset)
-            .background(.black)
+            .background(Color.windowSurface)
             .onChange(of: lib.current, initial: true) { _, id in
                 if let id, let index = items.firstIndex(where: { $0.id == id }) { proxy.scrollTo(index, anchor: .center) }
             }
@@ -407,10 +393,10 @@ struct Workspace: View {
     @ViewBuilder var stage: some View {
         if lib.photos.isEmpty {
             VStack(spacing: 16) {
-                Image(systemName: "rectangle.stack").font(.system(size: 32, weight: .light)).foregroundStyle(.secondary)
-                Text("Empty catalogue").font(.system(size: 17, weight: .medium))
-                Text("Add a folder or copy from a card.").foregroundStyle(.secondary)
-                Button("Import photos…") { lib.sheet = .ingest }.buttonStyle(StudioButtonStyle()).disabled(lib.job != nil)
+                Image(systemName: "photo.stack").font(.system(size: 30, weight: .light)).foregroundStyle(Color.quietInk)
+                Text("Empty catalogue").font(.system(size: Style.title, weight: .medium)).foregroundStyle(Color.ink)
+                Text("Add a folder or copy from a card.").foregroundStyle(Color.labelInk)
+                Button("Import photos…") { lib.sheet = .ingest }.buttonStyle(StudioButtonStyle(primary: true)).disabled(lib.job != nil)
             }
         } else if let photo = lib.active {
             if single || state.full {
@@ -422,7 +408,7 @@ struct Workspace: View {
                     split {
                         if lib.compare {
                             FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo), before: true)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity).overlay(alignment: .topLeading) { Text("Before").padding(4).background(.black.opacity(0.6)) }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity).overlay(alignment: .topLeading) { Text("Before").photoPlate().padding(4) }
                         }
                         let frame = FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
@@ -452,8 +438,7 @@ struct Workspace: View {
                                 Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : photo.settings)
                             }
                             .lineLimit(1).truncationMode(.middle)
-                            .foregroundStyle(.white).padding(6).background(.black.opacity(0.6))
-                            .padding(4).allowsHitTesting(false)
+                            .foregroundStyle(.white).photoPlate(6).padding(4).allowsHitTesting(false)
                         }
                     }
                 }
@@ -479,7 +464,7 @@ struct Workspace: View {
         } else if let folder = lib.selectedFolder {
             VStack(spacing: 12) {
                 Label("No matching photos in " + FolderRow.label(folder), systemImage: "folder")
-                    .font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    .font(.system(size: Style.title, weight: .medium)).lineLimit(1).truncationMode(.middle)
                 HStack {
                     if !lib.includeSubfolders && lib.hasNestedPhotos {
                         Button("Include subfolders") { lib.includeSubfolders = true }
@@ -507,7 +492,7 @@ struct Workspace: View {
         HStack(spacing: 3) {
             if item.flag != .none {
                 Image(systemName: item.flag == .pick ? "flag.fill" : "xmark.circle.fill")
-                    .font(.caption).padding(4).background(.black.opacity(0.7))
+                    .font(.system(size: Style.small)).foregroundStyle(.white).photoPlate()
             }
             Spacer(minLength: 0)
             if let issue = lib.issue(for: item) {
@@ -515,50 +500,52 @@ struct Workspace: View {
                     Label(issue.badgeTitle, systemImage: issue.badgeSymbol).fixedSize()
                     Image(systemName: issue.badgeSymbol)
                 }
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
-                .padding(4).background(.black.opacity(0.86))
+                .font(.system(size: Style.small, weight: .medium)).foregroundStyle(Color.warning).photoPlate()
                 .accessibilityLabel("\(item.name), \(issue.badgeTitle) original")
                 .help(issue.badgeTitle + " · " + issue.badgeHelp)
             }
             if item.edits.framing != nil {
-                Image(systemName: "crop").font(.caption).padding(4).background(.black.opacity(0.7))
+                Image(systemName: "crop").font(.system(size: Style.small)).foregroundStyle(.white).photoPlate()
                     .accessibilityLabel("Imported crop").help("Imported crop · Press R to replace or reset")
             }
         }.padding(3)
     }
 
     func tile(_ item: Photo, height: CGFloat) -> some View {
-        VStack(spacing: 0) {
+        let current = lib.current == item.id, selected = lib.selected.contains(item.id)
+        let style = Style.current
+        return VStack(spacing: 0) {
             FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item))
                 .labelStyle(.iconOnly)
                 .frame(maxWidth: .infinity).frame(height: height)
                 .overlay(alignment: .top) { gridBadges(item) }
                 .overlay(alignment: .bottomLeading) {
                     if item.virtualCopy != nil {
-                        Text("Virtual copy").font(.system(size: 10, weight: .medium)).lineLimit(1)
-                            .foregroundStyle(.white).padding(.horizontal, 4).padding(.vertical, 2)
-                            .background(.black.opacity(0.75)).padding(4)
+                        Text("Virtual copy").font(.system(size: Style.caption, weight: .medium)).lineLimit(1)
+                            .foregroundStyle(.white).photoPlate(3).padding(4)
                             .help("Virtual copy of \(item.name)")
                     }
                 }
             if state.grid_style != 0 {
                 HStack(spacing: 4) {
                     Text(item.name).truncationMode(.middle).lineLimit(1).help(item.name)
+                        .foregroundStyle(selected ? Color.ink : .labelInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(String(repeating: "★", count: item.rating)).foregroundStyle(Color.selectionInk)
+                    Text(String(repeating: "★", count: item.rating)).foregroundStyle(selected ? Color.ink : .labelInk)
                         .fixedSize(horizontal: true, vertical: false)
-                }.font(.caption).padding(.horizontal, 7).frame(height: 23)
+                }.font(.system(size: Style.small)).padding(.horizontal, 7).frame(height: 23)
                 if state.grid_style == 2 {
                     Text(item.settings.isEmpty ? item.camera : item.settings)
-                        .lineLimit(1).font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).font(.system(size: Style.caption)).foregroundStyle(Color.quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 7)
                         .frame(height: 19, alignment: .top)
                 }
             }
         }
-        .background(Color(white: lib.selected.contains(item.id) ? 0.32 : 0.18))
-        .clipped()
-        .overlay(Rectangle().strokeBorder(lib.selected.contains(item.id) ? Color.selectionInk : .clear, lineWidth: lib.current == item.id ? 2 : 1))
+        .background(current || selected ? style.selected : style.sheet)
+        .clipShape(RoundedRectangle(cornerRadius: style.cellRadius))
+        .overlay(RoundedRectangle(cornerRadius: style.cellRadius)
+            .strokeBorder(current ? style.accent : selected ? style.label : .clear, lineWidth: current ? 2 : 1))
     }
 
     private func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View) -> some View {

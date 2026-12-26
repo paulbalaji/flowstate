@@ -102,7 +102,7 @@ struct ImportBrowser: View {
     }
 
     private func heading(_ name: String) -> some View {
-        Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+        Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.labelInk)
             .padding(.horizontal, 10).frame(height: 24).accessibilityAddTraits(.isHeader)
     }
 
@@ -117,14 +117,14 @@ struct ImportBrowser: View {
     private func row(_ place: BrowserPlace) -> some View {
         Button { browse(place.url) } label: {
             HStack(spacing: 6) {
-                Image(systemName: place.icon).frame(width: 15).foregroundStyle(.secondary)
+                Image(systemName: place.icon).frame(width: 15).foregroundStyle(Color.labelInk)
                 Text(place.name).lineLimit(1).truncationMode(.middle)
             }
         }.buttonStyle(StudioMenuRowStyle()).help(place.url.path)
     }
 
     private func message(_ text: String) -> some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(.secondary)
+        Text(text).font(.system(size: 11)).foregroundStyle(Color.labelInk)
             .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 6)
     }
 

@@ -1,4 +1,5 @@
 import Grain
+import GrainZig
 import Metal
 import StudioMetal
 import SwiftUI
@@ -9,6 +10,18 @@ private struct BasicWidthKey: EnvironmentKey {
 
 private struct FinishEditKey: EnvironmentKey {
     static let defaultValue: @MainActor () -> Void = {}
+}
+
+private extension sg_slider_geometry {
+    var centre: Double { thumb_x + thumb_size / 2 }
+}
+
+extension Color {
+    // Rails whose colour tells the photographer which way to move.
+    static let railTemperature = [Color(red: 0.27, green: 0.47, blue: 0.80), Color(white: 0.58), Color(red: 0.84, green: 0.70, blue: 0.26)]
+    static let railTint = [Color(red: 0.31, green: 0.66, blue: 0.36), Color(white: 0.58), Color(red: 0.73, green: 0.36, blue: 0.72)]
+    static let railRainbow = [Color(white: 0.42), Color(white: 0.5), Color(red: 0.33, green: 0.50, blue: 0.78),
+                              Color(red: 0.36, green: 0.65, blue: 0.42), Color(red: 0.83, green: 0.60, blue: 0.28), Color(red: 0.78, green: 0.32, blue: 0.28)]
 }
 
 extension EnvironmentValues {
@@ -27,9 +40,9 @@ struct DevelopRail: View {
     private let slider: DevelopSlider
 
     init(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = -100...100,
-         neutral: Double = 0, digits: Int = 0, colors: [Color] = []) {
+         neutral: Double = 0, digits: Int = 0, colors: [Color] = [], setting: Bool = false) {
         slider = DevelopSlider(title, value: value, range: range, neutral: neutral,
-                               digits: digits, colors: colors, compact: true)
+                               digits: digits, colors: colors, compact: true, setting: setting)
     }
 
     var body: some View { slider }
@@ -41,8 +54,10 @@ struct DevelopSlider: View {
     private let scale: SliderScale
     private let colors: [Color]
     private let compact: Bool
+    /// A preference such as thumbnail size, which has no edited state to show.
+    private let setting: Bool
     private let resetWhenNeutral: Bool
-    @Environment(\.self) private var environment
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.finishEdit) private var finishEdit
     @Environment(\.targetAdjustment) private var targetAdjustment
     @Environment(\.activeAdjustment) private var activeAdjustment
@@ -50,17 +65,18 @@ struct DevelopSlider: View {
     @ViewState private var drag = SliderScale.Drag()
     @ViewState private var editing = false
     @ViewState private var hovering = false
-    @ViewState private var rendered: (RailRequest, CGImage)?
+    @ViewState private var hoveringValue = false
     @FocusState private var focused: Bool
 
     init(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = -100...100,
          neutral: Double = 0, digits: Int = 0, colors: [Color] = [], compact: Bool = false,
-         resetWhenNeutral: Bool = false) {
+         setting: Bool = false, resetWhenNeutral: Bool = false) {
         self.title = title
         _value = value
         self.scale = SliderScale(range, digits: digits, neutral: neutral)
         self.colors = colors
         self.compact = compact
+        self.setting = setting
         self.resetWhenNeutral = resetWhenNeutral
     }
 
@@ -110,19 +126,19 @@ struct DevelopSlider: View {
                     Text(title)
                     Text(title).tracking(-0.4)
                 }
-                .fontWeight(active ? .medium : .regular)
-                .foregroundStyle(active ? Color.white : Color(white: 0.8))
-                .lineLimit(1)
-                .frame(width: row.label_width + 6, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
-                .padding(.leading, -6)
-                .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-                    focused = true
-                    switch gesture {
-                    case .first: reset()
-                    case .second: targetAdjustment(title, $value, scale.range, scale.digits)
-                    }
-                })
-                .help("Click to target \(title) for + and −. Double-click to reset.")
+                    .fontWeight(active ? .medium : .regular)
+                    .foregroundStyle(!enabled ? Color.disabledInk : active ? .signal : edited ? .ink : .labelInk)
+                    .lineLimit(1)
+                    .frame(width: row.label_width + 6, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
+                    .padding(.leading, -6)
+                    .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
+                        focused = true
+                        switch gesture {
+                        case .first: reset()
+                        case .second: targetAdjustment(title, $value, scale.range, scale.digits)
+                        }
+                    })
+                    .help("Click to target \(title) for + and −. Double-click to reset.")
             }
             GeometryReader { geo in
                 ZStack {
@@ -147,16 +163,20 @@ struct DevelopSlider: View {
                     } else {
                         Text(readout).monospacedDigit()
                             .fixedSize()
-                            .foregroundStyle(scale.rounded(value) == scale.neutral ? Color(white: 0.78) : .white)
+                            .foregroundStyle(!enabled ? Color.disabledInk : edited || hoveringValue ? .ink : .quietInk)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                            .contentShape(Rectangle()).gesture(slide(width: nil))
+                            .background(alignment: .trailing) {
+                                // Shows that the number can be typed or dragged.
+                                if hoveringValue, enabled { Color.clear.chip(.field).padding(.trailing, -4) }
+                            }
+                            .contentShape(Rectangle()).gesture(slide(width: nil)).onHover { hoveringValue = $0 }
                             .help("Click to type a value or drag to adjust. Hold Shift for fine control.")
                     }
                 }.frame(width: row.field_width, height: row.field_height)
             }
         }
         .padding(.trailing, row.trailing)
-        .font(.system(size: 12)).frame(height: compact ? row.rail_height : row.label_height)
+        .font(.system(size: Style.body)).frame(height: compact ? row.rail_height : row.label_height)
         .focusable().focusEffectDisabled().focused($focused)
         .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { key in
             guard !editing else { return .ignored }
@@ -166,88 +186,13 @@ struct DevelopSlider: View {
         }
     }
 
-    private struct RailRequest: Equatable {
-        let size: CGSize
-        let displayScale: CGFloat
-        let scheme: ColorScheme
-        let contrast: ColorSchemeContrast
-        let range: ClosedRange<Double>
-        let value: Double
-        let highlighted: Bool
-        let colors: [Color]
-    }
+    private var edited: Bool { scale.rounded(value) != scale.neutral }
 
     private func rail(_ size: CGSize) -> some View {
-        let request = RailRequest(size: size, displayScale: environment.displayScale,
-                                  scheme: environment.colorScheme, contrast: environment.colorSchemeContrast,
-                                  range: scale.range, value: value, highlighted: drag.active || hovering, colors: colors)
-        return Group {
-            if let rendered, rendered.0 == request {
-                Image(decorative: rendered.1, scale: request.displayScale)
-                    .resizable().interpolation(.none)
-            } else {
-                fallbackRail(width: size.width)
-            }
-        }
-        .frame(width: size.width, height: size.height)
-        .task(id: request) {
-            guard !Task.isCancelled, SliderSurface.ready, rendered?.0 != request,
-                  let parameters = scale.uniforms(
-                    request.value, width: size.width, height: size.height, highlighted: request.highlighted,
-                    stops: request.colors.map { color in
-                        let c = color.resolve(in: environment)
-                        return SIMD4(c.red, c.green, c.blue, c.opacity)
-                    }
-                  ) else { return }
-            let width = UInt(ceil(size.width * request.displayScale))
-            let height = UInt(ceil(size.height * request.displayScale))
-            guard let data = await SGSliderRenderer.render(parameters, width: width, height: height),
-                  !Task.isCancelled,
-                  let image = SliderSurface.image(data, width: Int(width), height: Int(height)) else { return }
-            rendered = (request, image)
-        }
-    }
-
-    private func fallbackRail(width: Double) -> some View {
-        let layout = scale.layout(value, width: width)
-        let thumb = Path { path in
-            path.move(to: CGPoint(x: layout.tip.x, y: layout.tip.y))
-            path.addLine(to: CGPoint(x: layout.right_shoulder.x, y: layout.right_shoulder.y))
-            path.addQuadCurve(to: CGPoint(x: layout.right_base.x, y: layout.right_base.y),
-                              control: CGPoint(x: layout.right_control.x, y: layout.right_control.y))
-            path.addLine(to: CGPoint(x: layout.left_base.x, y: layout.left_base.y))
-            path.addQuadCurve(to: CGPoint(x: layout.left_shoulder.x, y: layout.left_shoulder.y),
-                              control: CGPoint(x: layout.left_control.x, y: layout.left_control.y))
-            path.closeSubpath()
-        }
-        return ZStack(alignment: .leading) {
-            track(width: width, height: layout.track_height, inset: layout.track_inset,
-                  ticks: Int(layout.tick_count))
-            thumb
-                .fill(LinearGradient(colors: [Color(white: 0.84), Color(white: 0.58), Color(white: 0.34)],
-                                     startPoint: .top, endPoint: .bottom))
-                .brightness(drag.active || hovering ? 0.12 : 0)
-                .overlay(thumb.stroke(.black, lineWidth: 1))
-                .shadow(color: .black.opacity(0.55), radius: 1, y: 1)
-                .frame(width: layout.thumb_size, height: layout.thumb_size).offset(x: layout.thumb_x)
-        }
-    }
-
-    private func track(width: Double, height: Double, inset: Double, ticks: Int) -> some View {
-        let stops = colors.isEmpty ? [Color(white: 0.17), Color(white: 0.33), Color(white: 0.59)] : colors
-        return Capsule().fill(.black.opacity(0.62)).frame(height: height)
-            .overlay {
-                Capsule().fill(LinearGradient(colors: stops, startPoint: .leading, endPoint: .trailing))
-                    .opacity(colors.isEmpty ? 1 : 0.72).padding(inset)
-            }
-            .shadow(color: .white.opacity(0.13), radius: 0, y: 0.5)
-            .overlay(alignment: .leading) {
-                ForEach(0..<ticks, id: \.self) { i in
-                    let tick = scale.tick(i, width: width)
-                    Rectangle().fill(.black.opacity(0.42)).frame(width: tick.width, height: tick.height)
-                        .offset(x: tick.x, y: tick.y)
-                }
-            }
+        SliderRail(position: scale.layout(value, width: size.width).centre,
+                   neutral: setting ? 0 : scale.layout(scale.neutral, width: size.width).centre, edited: !setting && edited, colors: colors, bright: setting,
+                   look: ControlLook(hovering: hovering, pressed: drag.active, focused: focused, enabled: enabled, active: false))
+            .frame(width: size.width, height: size.height)
     }
 
     private func slide(width: Double?) -> some Gesture {
@@ -323,7 +268,8 @@ private struct SliderEntry: NSViewRepresentable {
         field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         field.alignment = .right
         field.isBordered = false
-        field.backgroundColor = .black.withAlphaComponent(0.4)
+        field.backgroundColor = NSColor(Color.field)
+        field.textColor = NSColor(Color.ink)
         field.focusRingType = .none
         DispatchQueue.main.async { field.selectText(nil) }
         return field

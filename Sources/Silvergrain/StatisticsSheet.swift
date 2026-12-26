@@ -31,7 +31,7 @@ struct StatisticsSheet: View {
                 Spacer()
                 Button("Done") { dismiss() }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
             }
-            Text("\(scope)   /   \(photoCountLabel(photos.count)) after filters").foregroundStyle(.secondary).lineLimit(1)
+            Text("\(scope)   /   \(photoCountLabel(photos.count)) after filters").foregroundStyle(Color.labelInk).lineLimit(1)
             Divider()
             if photos.isEmpty {
                 ContentUnavailableView("No photos in this view", systemImage: "chart.bar",
@@ -51,7 +51,7 @@ struct StatisticsSheet: View {
                                  options: MetadataField.allCases.filter { $0 != .flag && $0 != .capture },
                                  title: { $0.rawValue }).frame(maxWidth: 145)
                     Spacer()
-                    columns("Photos", "Picks", "Keeper rate").foregroundStyle(.secondary)
+                    columns("Photos", "Picks", "Keeper rate").foregroundStyle(Color.labelInk)
                 }
                 if let report, report.field == field, report.overall.total == photos.count {
                     table(report, width: width)
@@ -59,7 +59,7 @@ struct StatisticsSheet: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 Text("Keeper rate = picks / all photos in the group, including unflagged photos.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: Style.small)).foregroundStyle(Color.labelInk)
             }
         }
         .font(.system(size: 12)).padding(compact ? 12 : 20)
@@ -76,7 +76,7 @@ struct StatisticsSheet: View {
 
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.system(size: Style.small)).foregroundStyle(Color.labelInk)
             Text(value).font(.title2).monospacedDigit()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -86,7 +86,7 @@ struct StatisticsSheet: View {
             Text(total).frame(width: 62, alignment: .trailing)
             Text(picked).frame(width: 55, alignment: .trailing)
             Text(rate).frame(width: 78, alignment: .trailing)
-        }.font(.callout).monospacedDigit()
+        }.font(.system(size: Style.body)).monospacedDigit()
     }
 
     private func table(_ report: ShootingStats, width: CGFloat) -> some View {
@@ -101,7 +101,7 @@ struct StatisticsSheet: View {
                             Text(field.label(key)).lineLimit(1).truncationMode(.middle).help(field.label(key))
                                 .frame(width: min(290, width * 0.3), alignment: .leading)
                             GeometryReader { geo in
-                                Rectangle().fill(Color(white: 0.42))
+                                Rectangle().fill(Color.controlHover)
                                     .frame(width: geo.size.width * CGFloat(count.total) / CGFloat(peak))
                                 Rectangle().fill(Color.selectionInk)
                                     .frame(width: geo.size.width * CGFloat(count.picks) / CGFloat(peak))

@@ -6,7 +6,7 @@ private enum CurveMode: String, CaseIterable {
 
     var colour: Color {
         switch self {
-        case .region, .composite: Color(white: 0.9)
+        case .region, .composite: .ink
         case .red: Color(red: 1, green: 0.39, blue: 0.39)
         case .green: Color(red: 0.36, green: 0.84, blue: 0.46)
         case .blue: Color(red: 0.35, green: 0.63, blue: 1)
@@ -39,8 +39,8 @@ struct CurvePanel: View {
 
     var body: some View {
         VStack(spacing: 5) {
-            HStack(spacing: 4) {
-                Text("Adjust").foregroundStyle(Color(white: 0.78)).lineLimit(1)
+            HStack(spacing: 2) {
+                Text("Adjust").foregroundStyle(Color.labelInk).lineLimit(1)
                 ForEach(CurveMode.allCases, id: \.self) { item in
                     Button {
                         mode = item
@@ -50,16 +50,15 @@ struct CurvePanel: View {
                             if item == .region { Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").scaleEffect(x: 1, y: -1) }
                             else { Circle().fill(item.colour).frame(width: 12, height: 12) }
                         }
-                        .frame(width: 21, height: 21).background(mode == item ? Color.black.opacity(0.45) : .clear)
-                        .contentShape(Rectangle())
-                    }.help(item.rawValue + " curve").accessibilityLabel(item.rawValue + " curve")
+                    }.buttonStyle(ToolButtonStyle(active: mode == item, width: 23)).help(item.rawValue + " curve").accessibilityLabel(item.rawValue + " curve")
                 }
                 Spacer(minLength: 0)
-                Button("Reset") {
+                Button {
                     value = CurveEdits()
                     selected = nil
                     finishEdit()
-                }.disabled(value == CurveEdits()).help("Reset all curves")
+                } label: { Text("Reset").fixedSize().padding(.horizontal, 5) }
+                    .buttonStyle(ToolButtonStyle(width: nil)).disabled(value == CurveEdits()).help("Reset all curves")
             }.buttonStyle(.plain)
             VStack(spacing: 0) {
                 graph
@@ -80,7 +79,7 @@ struct CurvePanel: View {
     private var graph: some View {
         GeometryReader { geo in
             ZStack {
-                Color(white: 0.12)
+                Color.field
                 Histogram(lib: lib, photo: photo, curveBackground: true).saturation(0).opacity(0.58)
                 Canvas { context, size in
                     let current = curve
@@ -95,7 +94,7 @@ struct CurvePanel: View {
                     }
                     grid.move(to: CGPoint(x: 0, y: h))
                     grid.addLine(to: CGPoint(x: w, y: 0))
-                    context.stroke(grid, with: .color(.white.opacity(0.22)), lineWidth: 0.6)
+                    context.stroke(grid, with: .color(.white.opacity(0.14)), lineWidth: 0.5)
                     if mode == .region, let dragging {
                         let splits = value.splits
                         let rect = CGRect(x: splits[dragging] * w / 100, y: 0,
@@ -119,7 +118,7 @@ struct CurvePanel: View {
                     }
                 }
             }
-            .border(.black.opacity(0.55), width: 0.6).contentShape(Rectangle())
+            .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { event in
                 dragCurve(event, size: geo.size)
             }.onEnded { _ in dragging = nil; finishEdit() })
@@ -169,7 +168,7 @@ struct CurvePanel: View {
                     .frame(height: 5)
                 ForEach(1...3, id: \.self) { index in
                     Image(systemName: "triangle.fill").font(.system(size: 10))
-                        .foregroundStyle(splitter == index ? .white : Color(white: 0.72))
+                        .foregroundStyle(splitter == index ? .signal : Color.handleRest)
                         .position(x: value.splits[index] * width / 100, y: 10)
                 }
             }
@@ -200,7 +199,7 @@ struct CurvePanel: View {
                 } label: { Image(systemName: "minus.circle") }
                     .disabled(selected == 0 || selected == curve.points.count - 1).help("Remove selected point")
             } else {
-                Text(mode.rawValue + " point curve").foregroundStyle(Color(white: 0.78))
+                Text(mode.rawValue + " point curve").foregroundStyle(Color.labelInk)
             }
             Spacer(minLength: 0)
             Button("Linear") {
