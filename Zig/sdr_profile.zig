@@ -1444,9 +1444,10 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
     defer if (look) |l| l.deinit();
     const p = profiles.parse(dcp[0..dcp_len]) catch return 4;
     if (look != null and !supportsLook(p.name)) return 8;
-    // Match the measured standard and Dual Pixel controls. The standalone
-    // DCP supplies its own offset on top of the 5D Mark IV baseline.
-    const ev = 0.35 + p.exposure_offset;
+    // The camera's reduced RGB has a different exposure baseline.
+    // Both mRAW and sRAW retain their native white and As Shot gains.
+    const baseline: f64 = if (input.reduced != null) 0.20 else 0.35;
+    const ev = baseline + p.exposure_offset;
     if (p.curve != null or p.disable_black or !(ev >= 0 and ev <= 32)) return 4;
     const transform = Transform.init(p, "Canon EOS 5D Mark IV", 0, input.neutral) catch return 4;
     const allocator = std.heap.page_allocator;
