@@ -289,6 +289,7 @@ pub const Settings = extern struct {
     monochrome: bool = false,
     custom_white: bool = false,
     develop: ?*const stages.Settings = null,
+    cancelled: ?*const fn () callconv(.c) bool = null,
 };
 
 const restart = @import("develop_cache.zig");
@@ -410,6 +411,7 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     defer if (cache) |c| @atomicStore(bool, &c.busy, false, .release);
     var camera = edits;
     camera.develop = null;
+    camera.cancelled = null;
     const blobs = [3][]const u8{
         if (dcp) |b| b[0..dcp_len] else &.{},
         if (table) |b| b[0..table_len] else &.{},
@@ -455,10 +457,11 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
             .full_long_edge = @max(frame.full_long_edge, w, h),
             .pivot_ev = frame.pivot_ev,
             .profile_curve = if (selected) |l| l.curve else null,
+            .cancelled = edits.cancelled,
         };
-        applyStages(&picture, output, remaining, if (cache) |c| &c.edits else null, save) catch {
+        applyStages(&picture, output, remaining, if (cache) |c| &c.edits else null, save) catch |err| {
             if (cache) |c| c.edits.stage = null;
-            return 7;
+            return if (err == error.Cancelled) 9 else 7;
         };
     }
     if (temp) |buf| {

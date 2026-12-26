@@ -58,7 +58,7 @@ extension Edits {
     }
 
     private func tone(_ settings: inout sg_develop_settings) {
-        settings.contrast = Self.percent((contrast - 1) * 200 + (profile == .vivid ? 16 : profile == .soft ? -18 : 0))
+        settings.contrast = Self.percent((contrast - 1) * 200)
         if let basic {
             settings.whites = Float(basic.whites)
             settings.blacks = Float(basic.blacks)
@@ -77,7 +77,7 @@ extension Edits {
     private func colour(_ settings: inout sg_develop_settings) {
         if !profile.isMonochrome {
             settings.vibrance = Float((vibrance ?? 0) * 100)
-            settings.saturation = Self.percent((saturation - 1) * 100 + (profile == .vivid ? 16 : 0))
+            settings.saturation = Self.percent((saturation - 1) * 100)
         } else {
             // An Adobe profile has already removed the colour.
             settings.black_and_white = !profile.usesEngine
@@ -127,13 +127,24 @@ extension Edits {
 
     private static func percent(_ value: Double) -> Float { Float(max(-100, min(value, 100))) }
 
-    // Light for a picture that arrives finished. Its own white is 6500 K and 0.
-    func pictureSettings(_ develop: UnsafePointer<sg_develop_settings>) -> sg_rgb_settings {
-        var settings = sg_rgb_settings(exposure_ev: exposure, temperature: 6500, tint: 0, develop: develop)
-        guard !profile.usesEngine else { return settings }
-        settings.temperature = max(2000, min(6500 + warmth, 50_000))
-        settings.tint = max(-150, min(tint ?? 0, 150))
-        return settings
+    // Light and profile for a picture that arrives finished. Its own white is
+    // 6500 K and 0. The profile is a step before the sliders, never a part of them.
+    func withPictureSettings<T>(_ develop: UnsafePointer<sg_develop_settings>,
+                                _ body: (inout sg_rgb_settings) throws -> T) rethrows -> T {
+        var settings = sg_rgb_settings()
+        settings.exposure_ev = exposure
+        settings.temperature = profile.usesEngine ? 6500 : max(2000, min(6500 + warmth, 50_000))
+        settings.tint = profile.usesEngine ? 0 : max(-150, min(tint ?? 0, 150))
+        settings.develop = develop
+        guard profile == .vivid || profile == .soft else { return try body(&settings) }
+        var look = sg_develop_settings()
+        sg_develop_defaults(&look)
+        look.contrast = profile == .vivid ? 16 : -18
+        look.saturation = profile == .vivid ? 16 : 0
+        return try withUnsafePointer(to: look) {
+            settings.profile = $0
+            return try body(&settings)
+        }
     }
 
     // C arrays arrive in Swift as tuples.

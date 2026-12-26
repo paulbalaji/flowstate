@@ -68,7 +68,7 @@ extension Photo {
             case .grain: finish.grain > 0
             case .crop: hasDeliveryCrop
             case .lensProfile: correctable
-            case .grayMixer: edits.basic?.profile == .mono
+            case .grayMixer: edits.profile.isMonochrome
             default: true
             }
         }

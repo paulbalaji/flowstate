@@ -55,7 +55,7 @@ struct AdjustmentTarget {
     @MainActor func available(in lib: Library) -> AdjustmentTarget? {
         guard let photo = lib.active else { return nil }
         let profile = lib.previewPhoto(photo).edits.profile
-        if name.hasPrefix(EditGroup.grayMixer.title + "/") { return profile == .mono ? self : nil }
+        if name.hasPrefix(EditGroup.grayMixer.title + "/") { return profile.isMonochrome ? self : nil }
         if profile.isMonochrome {
             if name == "Basic/Vibrance" || name == "Basic/Saturation" || name.hasPrefix(EditGroup.mixer.title + "/") {
                 return nil

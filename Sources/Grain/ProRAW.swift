@@ -86,10 +86,12 @@ extension Imaging {
                               0.031341576, 0.000085633, 0.8249])
     }
 
-    package static func wrapCameraRGB16(_ pixels: Data, width: Int, height: Int, proPhoto: Bool) throws -> CGImage {
+    package static func wrapCameraRGB16(_ pixels: Data, width: Int, height: Int, proPhoto: Bool,
+                                         alpha: Bool = false) throws -> CGImage {
         // The buffer is already encoded. A second Core Image render
         // would introduce another colour transform and lose 16-bit precision.
-        let layout = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+        let layout = CGBitmapInfo.byteOrder16Little.rawValue |
+            (alpha ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast).rawValue
         guard let provider = CGDataProvider(data: pixels as CFData),
               let space = proPhoto ? proPhotoSpace() : CGColorSpace(name: CGColorSpace.sRGB),
               let image = CGImage(width: width, height: height, bitsPerComponent: 16, bitsPerPixel: 64,

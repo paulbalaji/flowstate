@@ -5,88 +5,28 @@ import ImageIO
 import UniformTypeIdentifiers
 
 extension Checks {
-    // Every saved Develop setting must change the engine's picture or be listed
-    // as not drawn yet. A field that nobody has mapped fails here.
+    // One control over its whole slider. Its measure must move one way at every
+    // step, so a reversed, swapped or clipped control fails, and so does one
+    // whose last tenth does nothing.
+    private struct Control {
+        let name: String
+        let range: ClosedRange<Double>
+        let neutral: Double
+        let set: (inout Edits, Double) -> Void
+        let measure: (Shot) -> Double
+        var falls = false
+        var before: (inout Edits) -> Void = { _ in }
+    }
+
     static func editSettingsChecks(root: URL) async throws {
         let previews = root.appending(path: "settings")
         try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: previews) }
-        let engine = Imaging(previews: previews)
-        let picture = try CIImage(cgImage: chart(width: 300, height: 200, space: CGColorSpace.sRGB))
-        typealias Change = (inout Edits) -> Void
-        func control(_ change: @escaping (inout ColourControl) -> Void) -> ColourControl {
-            var value = ColourControl()
-            change(&value)
-            return value
-        }
-        let framing = CropFraming(rect: [0.1, 0.2, 0.8, 0.9], angle: 3)
-        // Later steps start from the earlier ones in their row, since some settings only shape another.
-        let edits: [(String, [Change])] = [
-            ("contrast", [{ $0.contrast = 1.2 }]), ("saturation", [{ $0.saturation = 1.3 }]),
-            ("vibrance", [{ $0.vibrance = 0.4 }]), ("framing", [{ $0.framing = framing }]),
-            ("crop", [{ $0.crop = .square }]), ("centerX", [{ $0.crop = .square }, { $0.centerX = 0.1 }]),
-            ("centerY", [{ $0.crop = .wide }, { $0.centerY = 0.1 }]), ("turns", [{ $0.turns = 1 }]), ("lens", [{ $0.lens = false }]),
-            ("exposure", [{ $0.exposure = 0.5 }]), ("warmth", [{ $0.profile = .standard }, { $0.warmth = 900 }]),
-            ("tint", [{ $0.profile = .standard }, { $0.tint = 20 }]),
-            ("basic.profile", [{ $0.profile = .standard }, { $0.profile = .vivid }])
-        ]
-        let basic: [(String, (inout BasicEdits) -> Void)] = [
-            ("highlights", { $0.highlights = -50 }), ("shadows", { $0.shadows = 50 }), ("whites", { $0.whites = 50 }),
-            ("blacks", { $0.blacks = -50 }), ("texture", { $0.texture = 50 }), ("clarity", { $0.clarity = 50 }),
-            ("dehaze", { $0.dehaze = 50 })
-        ]
-        let curves: [(String, (inout CurveEdits) -> Void)] = [
-            ("shadows", { $0.shadows = 40 }), ("darks", { $0.darks = 40 }), ("lights", { $0.lights = 40 }),
-            ("highlights", { $0.highlights = 40 }), ("composite", { $0.composite.place(CurvePoint(0.5, 0.6)) }),
-            ("red", { $0.red.place(CurvePoint(0.5, 0.6)) }), ("green", { $0.green.place(CurvePoint(0.5, 0.6)) }),
-            ("blue", { $0.blue.place(CurvePoint(0.5, 0.6)) })
-        ]
-        let splits: [(String, (inout CurveEdits) -> Void)] = [
-            ("shadowSplit", { $0.shadowSplit = 10 }), ("midtoneSplit", { $0.midtoneSplit = 60 }),
-            ("highlightSplit", { $0.highlightSplit = 90 })
-        ]
-        let colour: [(String, (inout ColourEdits) -> Void)] = [
-            ("mixer", { $0.mixer["Red"] = control { $0.hue = 40 } }), ("grading", { $0.grading["Shadows"] = control { $0.saturation = 40 } }),
-            ("primaries", { $0.primaries["Red"] = control { $0.hue = 40 } }), ("shadowTint", { $0.shadowTint = 40 })
-        ]
-        let finishing: [(String, [(inout FinishingEdits) -> Void])] = [
-            ("sharpen", [{ $0.sharpen = 80 }]), ("radius", [{ $0.sharpen = 80 }, { $0.radius = 2 }]),
-            ("detail", [{ $0.sharpen = 80 }, { $0.detail = 90 }]), ("masking", [{ $0.sharpen = 80 }, { $0.masking = 80 }]),
-            ("luminance", [{ $0.luminance = 60 }]), ("lumaDetail", [{ $0.luminance = 60 }, { $0.lumaDetail = 0 }]),
-            ("lumaContrast", [{ $0.luminance = 60 }, { $0.lumaContrast = 100 }]),
-            ("chroma", [{ $0.chroma = 60 }]), ("chromaDetail", [{ $0.chroma = 60 }, { $0.chromaDetail = 0 }]),
-            ("smoothness", [{ $0.chroma = 60 }, { $0.smoothness = 100 }]),
-            ("distortion", [{ $0.distortion = 30 }]), ("lensAmount", [{ $0.lensAmount = -60 }]),
-            ("lensMidpoint", [{ $0.lensAmount = -60 }, { $0.lensMidpoint = 10 }]),
-            ("vertical", [{ $0.vertical = 30 }]), ("horizontal", [{ $0.horizontal = 30 }]), ("rotation", [{ $0.rotation = 4 }]),
-            ("aspect", [{ $0.aspect = 30 }]), ("scale", [{ $0.scale = 120 }]), ("offsetX", [{ $0.offsetX = 10 }]),
-            ("offsetY", [{ $0.offsetY = 10 }]), ("amount", [{ $0.amount = -60 }]),
-            ("midpoint", [{ $0.amount = -60 }, { $0.midpoint = 10 }]), ("roundness", [{ $0.amount = -60 }, { $0.roundness = 80 }]),
-            ("feather", [{ $0.amount = -60 }, { $0.feather = 10 }]), ("highlights", [{ $0.amount = -60 }, { $0.highlights = 90 }]),
-            ("grain", [{ $0.grain = 60 }]), ("size", [{ $0.grain = 60 }, { $0.size = 80 }]),
-            ("roughness", [{ $0.grain = 60 }, { $0.roughness = 0 }])
-        ]
-        func on<Group>(_ path: WritableKeyPath<Edits, Group?>, _ empty: Group, _ change: @escaping (inout Group) -> Void) -> Change {
-            { edits in
-                var group = edits[keyPath: path] ?? empty
-                change(&group)
-                edits[keyPath: path] = group
-            }
-        }
-        var rows = edits
-        rows += basic.map { ("basic." + $0.0, [on(\.basic, .init(), $0.1)]) }
-        rows += curves.map { ("curves." + $0.0, [on(\.curves, .init(), $0.1)]) }
-        let regions = on(\.curves, CurveEdits()) { ($0.shadows, $0.darks, $0.lights, $0.highlights) = (40, 20, -20, -40) }
-        rows += splits.map { ("curves." + $0.0, [regions, on(\.curves, .init(), $0.1)]) }
-        rows += colour.map { ("colour." + $0.0, [on(\.colour, .init(), $0.1)]) }
-        let grading = on(\.colour, ColourEdits()) { $0.grading["Shadows"] = control { $0.saturation = 40 } }
-        rows += [("colour.blending", [grading, on(\.colour, .init()) { $0.blending = 0 }]),
-                 ("colour.balance", [grading, on(\.colour, .init()) { $0.balance = 60 }]),
-                 ("colour.grayMixer", [{ $0.profile = .adobeMonochrome }, on(\.colour, .init()) { $0.setGrayMixer("Red", value: 60) }])]
-        rows += finishing.map { row in ("finishing." + row.0, row.1.map { on(\.finishing, .init(), $0) }) }
+        let engine = Imaging(previews: previews), controls = Self.controls()
 
-        // Only a RAW stores absolute white balance. The engine adds no sharpening or noise reduction of its own to turn off.
-        let elsewhere: Set = ["white", "basic", "curves", "colour", "finishing",
+        // Nobody can add a saved setting without a check here.
+        let elsewhere: Set = ["white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "basic.profile",
+                              // The engine adds no sharpening or noise reduction of its own to turn off.
                               "finishing.disableRawSharpening", "finishing.disableRawLuminanceNoiseReduction",
                               "finishing.disableRawColorNoiseReduction"]
         func fields(_ value: Any, _ prefix: String = "") -> [String] {
@@ -94,23 +34,370 @@ extension Checks {
         }
         let saved = Set(fields(Edits()) + fields(BasicEdits(), "basic.") + fields(CurveEdits(), "curves.") +
                         fields(ColourEdits(), "colour.") + fields(FinishingEdits(), "finishing."))
-        let tested = Set(rows.map(\.0))
+        let tested = Set(controls.map { $0.name.split(separator: " ")[0] }.map(String.init))
         try expect(saved == tested.union(elsewhere), "every saved setting is checked \(saved.symmetricDifference(tested.union(elsewhere)).sorted())")
 
-        var wrong = [String]()
-        for (name, steps) in rows {
-            var edits = Edits()
-            edits.profile = .adobeColor
-            for step in steps.dropLast() { step(&edits) }
-            let before = try await engine.develop(picture, edits: edits, edge: 0, nativeEdge: 1500).dataProvider?.data
-            steps.last?(&edits)
-            let after = try await engine.develop(picture, edits: edits, edge: 0, nativeEdge: 1500).dataProvider?.data
-            let missing = Edits.undrawn.contains { $0.isSet(edits) }
-            if (before == after) != missing { wrong.append(name) }
+        let chart = try CIImage(cgImage: settingsChart())
+        func shot(_ edits: Edits) async throws -> Shot {
+            Shot(try await engine.develop(chart, edits: edits, edge: 0, nativeEdge: Shot.width, format: .RGBA16, outputSpace: Shot.space))
         }
-        try expect(wrong.isEmpty, "each saved setting changes the picture or is listed as not drawn yet \(wrong)")
-        print("Not drawn yet:", Edits.undrawn.map(\.setting).joined(separator: ", "))
+        var wrong = [String]()
+        for control in controls {
+            var values = [Double]()
+            for step in [-1, -0.9, -0.5, 0, 0.5, 0.9, 1] {
+                let end = step < 0 ? control.range.lowerBound : control.range.upperBound
+                guard step == 0 || end != control.neutral else { continue }
+                var edits = Edits()
+                control.before(&edits)
+                control.set(&edits, control.neutral + abs(step) * (end - control.neutral))
+                values.append(try await control.measure(shot(edits)))
+            }
+            let steps = zip(values, values.dropFirst()).map { control.falls ? $0 - $1 : $1 - $0 }
+            if !steps.allSatisfy({ $0 > 1e-7 }) {
+                wrong.append(control.name)
+                print("Not in order:", control.name, values.map { String(format: "%.6f", $0) })
+            }
+        }
+        try expect(wrong.isEmpty, "each control moves the picture one way over its whole slider \(wrong)")
+
+        // Hue on the grading wheels is a circle.
+        for (hue, channel) in [(0.0, 0), (120, 1), (240, 2)] {
+            var edits = Edits(), colour = ColourEdits(), control = ColourControl()
+            (control.hue, control.saturation) = (hue, 60)
+            colour.grading["Global"] = control
+            edits.colour = colour
+            let means = try await shot(edits).means(Shot.flat)
+            try expect(means[channel] == means.max(), "grading hue \(hue) tints the picture")
+        }
+        // Monochrome is grey, and profiles leave the sliders their range.
+        var grey = Edits()
+        grey.profile = .mono
+        try expect(try await shot(grey).spread(Shot.hues) < 1e-3, "Monochrome is grey")
+        for profile in [Profile.vivid, .soft] {
+            var edits = Edits()
+            edits.profile = profile
+            edits.saturation = 0
+            try expect(try await shot(edits).spread(Shot.hues) < 1e-3, "Saturation at the minimum is grey with \(profile.title)")
+        }
+        let drawn = Edits.undrawn.map(\.setting)
+        try expect(drawn == ["Lens corrections off"], "only lens corrections are missing, found \(drawn)")
         try await pictureChecks(engine, folder: previews)
+        try await transparencyChecks(engine, folder: previews)
+        try await memoryChecks(chart, folder: previews)
+    }
+
+    private static func controls() -> [Control] {
+        func on<Group>(_ path: WritableKeyPath<Edits, Group?>, _ empty: Group, _ key: WritableKeyPath<Group, Double>) -> (inout Edits, Double) -> Void {
+            { edits, value in
+                var group = edits[keyPath: path] ?? empty
+                group[keyPath: key] = value
+                edits[keyPath: path] = group
+            }
+        }
+        let signed = -100.0...100, positive = 0.0...100
+        var all = [Control]()
+        for profile in [Profile.standard, .vivid, .soft] {
+            all += [
+                Control(name: "contrast \(profile.title)", range: 0.5...1.5, neutral: 1, set: { $0.contrast = $1 },
+                        measure: { $0.light($0.ramp(0.5, 1)) - $0.light($0.ramp(0, 0.5)) }, before: { $0.profile = profile }),
+                Control(name: "saturation \(profile.title)", range: 0...2, neutral: 1, set: { $0.saturation = $1 },
+                        measure: { $0.spread(Shot.hues) }, before: { $0.profile = profile })
+            ]
+        }
+        all += [
+            Control(name: "vibrance", range: -1...1, neutral: 0, set: { $0.vibrance = $1 }, measure: { $0.spread(Shot.hues) }),
+            Control(name: "exposure", range: -5...5, neutral: 0, set: { $0.exposure = $1 }, measure: { $0.light($0.ramp(0, 1)) }),
+            Control(name: "warmth", range: -4500...3500, neutral: 0, set: { $0.warmth = $1 }, measure: { $0.tint(Shot.flat, [1, 0, -1]) }),
+            Control(name: "tint", range: -150...150, neutral: 0, set: { $0.tint = $1 }, measure: { $0.tint(Shot.flat, [0.5, -1, 0.5]) }),
+            Control(name: "centerX", range: 0...1, neutral: 0.5, set: { $0.centerX = $1 }, measure: { $0.marker().x }, falls: true, before: { $0.crop = .portrait }),
+            Control(name: "centerY", range: 0...1, neutral: 0.5, set: { $0.centerY = $1 }, measure: { $0.marker().y }, falls: true, before: { $0.crop = .wide })
+        ]
+
+        func basic(_ name: String, _ key: WritableKeyPath<BasicEdits, Double>, _ measure: @escaping (Shot) -> Double) {
+            all.append(Control(name: "basic." + name, range: signed, neutral: 0, set: on(\.basic, .init(), key), measure: measure))
+        }
+        basic("highlights", \.highlights) { $0.light($0.ramp(0.6, 0.95)) }
+        basic("shadows", \.shadows) { $0.light($0.ramp(0.05, 0.4)) }
+        basic("whites", \.whites) { $0.light($0.ramp(0.7, 0.95)) }
+        basic("blacks", \.blacks) { $0.light($0.ramp(0.05, 0.3)) }
+        basic("texture", \.texture) { $0.detail(Shot.detail) }
+        basic("clarity", \.clarity) { $0.detail(Shot.detail) }
+        basic("dehaze", \.dehaze) { $0.light($0.ramp(0.5, 0.9)) - $0.light($0.ramp(0.1, 0.5)) }
+
+        for (index, key) in [\CurveEdits.shadows, \.darks, \.lights, \.highlights].enumerated() {
+            let name = ["shadows", "darks", "lights", "highlights"][index], from = Double(index) / 4
+            all.append(Control(name: "curves." + name, range: signed, neutral: 0, set: on(\.curves, .init(), key),
+                               measure: { $0.light($0.ramp(from, from + 0.25)) }))
+        }
+        // The dark regions lift and the light ones lower, so a later split brightens.
+        for (name, key, range) in [("shadowSplit", \CurveEdits.shadowSplit, 10.0...45), ("midtoneSplit", \.midtoneSplit, 30...70),
+                                   ("highlightSplit", \.highlightSplit, 55...90)] {
+            all.append(Control(name: "curves." + name, range: range, neutral: CurveEdits()[keyPath: key], set: on(\.curves, .init(), key),
+                               measure: { $0.light($0.ramp(0, 1)) },
+                               before: { $0.curves = $0.curves ?? CurveEdits(); $0.curves?.shadows = 60; $0.curves?.darks = 20
+                                         $0.curves?.lights = -20; $0.curves?.highlights = -60 }))
+        }
+        for (name, key, weights) in [("composite", \CurveEdits.composite, [0.3, 0.6, 0.1]), ("red", \.red, [1, -0.5, -0.5]),
+                                     ("green", \.green, [-0.5, 1, -0.5]), ("blue", \.blue, [-0.5, -0.5, 1])] {
+            all.append(Control(name: "curves." + name, range: 0.2...0.8, neutral: 0.5, set: { edits, value in
+                var curves = CurveEdits()
+                curves[keyPath: key].place(CurvePoint(0.5, value))
+                edits.curves = curves
+            }, measure: { $0.tint($0.ramp(0, 1), weights) }))
+        }
+
+        func colour(_ name: String, _ range: ClosedRange<Double>, neutral: Double = 0, falls: Bool = false,
+                    before: @escaping (inout ColourEdits) -> Void = { _ in },
+                    _ set: @escaping (inout ColourEdits, Double) -> Void, _ measure: @escaping (Shot) -> Double) {
+            all.append(Control(name: "colour." + name, range: range, neutral: neutral, set: { edits, value in
+                var colour = edits.colour ?? ColourEdits()
+                set(&colour, value)
+                edits.colour = colour
+            }, measure: measure, falls: falls, before: {
+                var colour = ColourEdits()
+                before(&colour)
+                $0.colour = colour
+            }))
+        }
+        for (index, name) in ColourEdits.names.enumerated() {
+            let patch = Shot.hue(index)
+            colour("mixer \(name) Hue", signed, { $0.mixer[name, default: .init()].hue = $1 }, { $0.hue(patch, around: ColourEdits.hues[index]) })
+            colour("mixer \(name) Saturation", signed, { $0.mixer[name, default: .init()].saturation = $1 }, { $0.spread(patch) })
+            colour("mixer \(name) Luminance", signed, { $0.mixer[name, default: .init()].luminance = $1 }, { $0.light(patch) })
+            all.append(Control(name: "colour.grayMixer \(name)", range: signed, neutral: 0, set: { edits, value in
+                var colour = ColourEdits()
+                colour.setGrayMixer(name, value: value)
+                edits.colour = colour
+            }, measure: { $0.light(patch) }, before: { $0.profile = .mono }))
+        }
+        for (name, from, to) in [("Shadows", 0.1, 0.3), ("Midtones", 0.4, 0.6), ("Highlights", 0.7, 0.9), ("Global", 0.1, 0.9)] {
+            colour("grading \(name) Saturation", positive, before: { $0.grading[name] = .init(); $0.grading[name]?.hue = 240 },
+                   { $0.grading[name]?.saturation = $1 }, { $0.tint($0.ramp(from, to), [-0.5, -0.5, 1]) })
+            colour("grading \(name) Luminance", signed, { $0.grading[name, default: .init()].luminance = $1 }, { $0.light($0.ramp(from, to)) })
+        }
+        func blueShadows(_ colour: inout ColourEdits) {
+            var blue = ColourControl()
+            (blue.hue, blue.saturation) = (240, 60)
+            colour.grading["Shadows"] = blue
+        }
+        colour("blending", positive, neutral: 50, before: blueShadows, { $0.blending = $1 }, { $0.tint($0.ramp(0.45, 0.8), [-0.5, -0.5, 1]) })
+        colour("balance", signed, falls: true, before: blueShadows, { $0.balance = $1 }, { $0.tint($0.ramp(0.1, 0.8), [-0.5, -0.5, 1]) })
+        for (index, name) in ColourEdits.primaryNames.enumerated() {
+            let band = [0, 3, 5][index], patch = Shot.hue(band)
+            colour("primaries \(name) Hue", signed, { $0.primaries[name, default: .init()].hue = $1 }, { $0.hue(patch, around: ColourEdits.hues[band]) })
+            colour("primaries \(name) Saturation", signed, { $0.primaries[name, default: .init()].saturation = $1 }, { $0.spread(patch) })
+        }
+        colour("shadowTint", signed, { $0.shadowTint = $1 }, { $0.tint($0.ramp(0.02, 0.3), [0.5, -1, 0.5]) })
+
+        func finishing(_ name: String, _ key: WritableKeyPath<FinishingEdits, Double>, _ range: ClosedRange<Double>, neutral: Double = 0,
+                       falls: Bool = false, _ measure: @escaping (Shot) -> Double,
+                       before: @escaping (inout FinishingEdits) -> Void = { _ in }) {
+            all.append(Control(name: "finishing." + name, range: range, neutral: neutral, set: on(\.finishing, .init(), key), measure: measure,
+                               falls: falls, before: { var value = FinishingEdits(); before(&value); $0.finishing = value }))
+        }
+        let detail: (Shot) -> Double = { $0.detail(Shot.detail) }, noise: (Shot) -> Double = { $0.detail(Shot.noise) }
+        let colourNoise: (Shot) -> Double = { $0.colourNoise(Shot.noise) }
+        finishing("sharpen", \.sharpen, 0...150, detail)
+        finishing("radius", \.radius, 0.5...3, neutral: 1, detail, before: { $0.sharpen = 80 })
+        finishing("detail", \.detail, positive, neutral: 25, noise, before: { $0.sharpen = 80 })
+        finishing("masking", \.masking, positive, falls: true, noise, before: { $0.sharpen = 80 })
+        finishing("luminance", \.luminance, positive, falls: true, noise)
+        finishing("lumaDetail", \.lumaDetail, positive, neutral: 50, noise, before: { $0.luminance = 60 })
+        finishing("lumaContrast", \.lumaContrast, positive, noise, before: { $0.luminance = 60 })
+        finishing("chroma", \.chroma, positive, falls: true, colourNoise)
+        finishing("chromaDetail", \.chromaDetail, positive, neutral: 50, colourNoise, before: { $0.chroma = 60 })
+        finishing("smoothness", \.smoothness, positive, neutral: 50, falls: true, colourNoise, before: { $0.chroma = 60 })
+        finishing("distortion", \.distortion, signed, { $0.marker().distance })
+        finishing("vertical", \.vertical, signed, { $0.marker().x })
+        finishing("horizontal", \.horizontal, signed, { $0.marker().y })
+        finishing("rotation", \.rotation, -10...10, { $0.marker().angle })
+        finishing("aspect", \.aspect, signed, { $0.marker().x })
+        finishing("scale", \.scale, 50...150, neutral: 100, { $0.marker().distance })
+        finishing("offsetX", \.offsetX, signed, { $0.marker().x })
+        finishing("offsetY", \.offsetY, signed, { $0.marker().y })
+        finishing("lensAmount", \.lensAmount, signed, { $0.light(Shot.corner) })
+        finishing("lensMidpoint", \.lensMidpoint, positive, neutral: 50, { $0.light(Shot.flat) }, before: { $0.lensAmount = -60 })
+        finishing("amount", \.amount, signed, { $0.light(Shot.corner) })
+        finishing("midpoint", \.midpoint, positive, neutral: 50, { $0.light(Shot.flat) }, before: { $0.amount = -60 })
+        finishing("roundness", \.roundness, signed, { $0.light(Shot.corner) }, before: { $0.amount = -60 })
+        finishing("feather", \.feather, positive, neutral: 50, { $0.light(Shot.corner) }, before: { $0.amount = -60 })
+        finishing("highlights", \.highlights, positive, { $0.light(Shot.bright) }, before: { $0.amount = -60 })
+        finishing("grain", \.grain, positive, { $0.detail(Shot.flat) })
+        finishing("size", \.size, positive, neutral: 25, { $0.coarseness(Shot.flat) }, before: { $0.grain = 60 })
+        finishing("roughness", \.roughness, positive, neutral: 50, { $0.unevenness(Shot.flat) }, before: { $0.grain = 60 })
+        return all
+    }
+
+    // 16-bit ProPhoto pixels of the chart below, in encoded values from 0 to 1.
+    private struct Shot {
+        typealias Area = (x: Range<Int>, y: Range<Int>)
+        static let width = 512, height = 384
+        static let space = CGColorSpace(name: CGColorSpace.rommrgb)!
+        static let hues: Area = (0..<512, 104..<184), detail: Area = (8..<248, 200..<280), noise: Area = (264..<504, 200..<280)
+        static let flat: Area = (120..<240, 296..<376), corner: Area = (0..<40, 350..<384), bright: Area = (480..<512, 0..<40)
+        static func hue(_ index: Int) -> Area { (index * 64 + 8..<index * 64 + 56, 104..<184) }
+
+        let width: Int, height: Int, values: [Double]
+
+        init(_ image: CGImage) {
+            (width, height) = (image.width, image.height)
+            var pixels = [UInt16](repeating: 0, count: width * height * 4)
+            pixels.withUnsafeMutableBytes {
+                CGContext(data: $0.baseAddress, width: image.width, height: image.height, bitsPerComponent: 16, bytesPerRow: image.width * 8,
+                          space: Self.space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue)!
+                    .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            values = pixels.map { Double($0) / 65535 }
+        }
+
+        func ramp(_ from: Double, _ to: Double) -> Area { (Int(from * 512)..<Int(to * 512), 8..<88) }
+
+        private func mean(_ area: Area, _ value: (Int) -> Double) -> Double {
+            var sum = 0.0
+            for y in area.y { for x in area.x { sum += value((y * width + x) * 4) } }
+            return sum / Double(area.x.count * area.y.count)
+        }
+
+        func means(_ area: Area) -> [Double] { (0..<3).map { c in mean(area) { values[$0 + c] } } }
+        func tint(_ area: Area, _ weights: [Double]) -> Double { zip(means(area), weights).reduce(0) { $0 + $1.0 * $1.1 } }
+        func light(_ area: Area) -> Double { tint(area, [0.3, 0.6, 0.1]) }
+        func spread(_ area: Area) -> Double { mean(area) { max(values[$0], values[$0 + 1], values[$0 + 2]) - min(values[$0], values[$0 + 1], values[$0 + 2]) } }
+        private func light(at i: Int) -> Double { 0.3 * values[i] + 0.6 * values[i + 1] + 0.1 * values[i + 2] }
+
+        // Degrees from the patch's own hue, so red does not wrap.
+        func hue(_ area: Area, around centre: Double) -> Double {
+            let m = means(area)
+            let angle = atan2(sqrt(3) * (m[1] - m[2]), 2 * m[0] - m[1] - m[2]) * 180 / .pi
+            return (angle - centre + 540).truncatingRemainder(dividingBy: 360) - 180
+        }
+
+        func detail(_ area: Area) -> Double { mean((area.x.dropLast(), area.y)) { abs(light(at: $0 + 4) - light(at: $0)) } }
+        func colourNoise(_ area: Area) -> Double {
+            mean((area.x.dropLast(), area.y)) { abs(values[$0 + 4] - values[$0 + 6] - values[$0] + values[$0 + 2]) }
+        }
+        // Coarser grain changes less from one pixel to the next than overall.
+        func coarseness(_ area: Area) -> Double {
+            let middle = light(area)
+            return mean(area) { abs(light(at: $0) - middle) } / detail(area)
+        }
+        // Rougher grain has more large deviations for its average.
+        func unevenness(_ area: Area) -> Double {
+            let middle = light(area)
+            return mean(area) { pow(light(at: $0) - middle, 4) } / pow(mean(area) { pow(light(at: $0) - middle, 2) }, 2)
+        }
+
+        // Where the white dot in the flat part went, from the middle of the picture.
+        func marker() -> (x: Double, y: Double, distance: Double, angle: Double) {
+            var x = 0.0, y = 0.0, weight = 0.0
+            for row in 0..<height { for column in 0..<width {
+                let i = (row * width + column) * 4
+                // Pure magenta, which the rest of the chart does not have.
+                let w = max(0, min(values[i], values[i + 2]) - values[i + 1] - 0.45)
+                (x, y, weight) = (x + w * Double(column), y + w * Double(row), weight + w)
+            } }
+            guard weight > 0 else { return (.nan, .nan, .nan, .nan) }
+            let dx = x / weight - Double(width - 1) / 2, dy = y / weight - Double(height - 1) / 2
+            return (dx, dy, hypot(dx, dy), atan2(dy, dx))
+        }
+    }
+
+    // From the top: a grey ramp, the eight Mixer hues, grey detail beside colour
+    // noise, and flat grey with a dot.
+    private static func settingsChart() throws -> CGImage {
+        let width = Shot.width, height = Shot.height
+        var pixels = [UInt16](repeating: 65535, count: width * height * 4), seed: UInt64 = 7
+        func noise() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 40) / Double(1 << 24) - 0.5
+        }
+        for y in 0..<height {
+            for x in 0..<width {
+                var rgb: [Double]
+                switch y / 96 {
+                case 0: rgb = Array(repeating: (Double(x) + 0.5) / 512, count: 3)
+                case 1:
+                    let hue = ColourEdits.hues[x / 64] * .pi / 180
+                    rgb = (0..<3).map { 0.5 + 0.15 * cos(hue - Double($0) * 2 * .pi / 3) }
+                case 2 where x < 256:
+                    let wave = [3.0, 7, 17, 41].reduce(0) { $0 + sin(2 * .pi * Double(x + y / 2) / $1) }
+                    rgb = Array(repeating: 0.45 + 0.04 * wave, count: 3)
+                case 2: rgb = (0..<3).map { _ in 0.45 + 0.16 * noise() }
+                default: rgb = hypot(Double(x) - 316, Double(y) - 316) < 9 ? [0.9, 0.05, 0.9] : [0.45, 0.45, 0.45]
+                }
+                for channel in 0..<3 { pixels[(y * width + x) * 4 + channel] = UInt16((65535 * rgb[channel]).rounded()) }
+            }
+        }
+        let layout = CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+        guard let provider = CGDataProvider(data: pixels.withUnsafeBytes { Data($0) } as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: width * 8, space: Shot.space,
+                                  bitmapInfo: CGBitmapInfo(rawValue: layout), provider: provider, decode: nil, shouldInterpolate: false,
+                                  intent: .defaultIntent) else { throw Failure("Chart") }
+        return image
+    }
+
+    // A clear background stays clear, at the edges of the subject too. Core Image
+    // drew these files before, so compare with it.
+    private static func transparencyChecks(_ engine: Imaging, folder: URL) async throws {
+        let width = 2400, height = 1600, space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(red: 0.8, green: 0.5, blue: 0.2, alpha: 1)
+        context.fillEllipse(in: CGRect(x: 300, y: 200, width: 1200, height: 1200))
+        context.setFillColor(red: 0.2, green: 0.4, blue: 0.9, alpha: 0.5)
+        context.fill(CGRect(x: 1500, y: 300, width: 600, height: 900))
+        guard let source = context.makeImage() else { throw Failure("Transparent chart") }
+        func bytes(_ image: CGImage) -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            bytes.withUnsafeMutableBytes {
+                CGContext(data: $0.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                          space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                    .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            return bytes
+        }
+        func gap(_ a: CGImage, _ b: CGImage) throws -> (mean: Double, worst: Int) {
+            guard (a.width, a.height) == (b.width, b.height) else { throw Failure("Size mismatch \(a.width) x \(a.height), \(b.width) x \(b.height)") }
+            let gaps = zip(bytes(a), bytes(b)).map { abs(Int($0) - Int($1)) }
+            return (Double(gaps.reduce(0, +)) / Double(gaps.count), gaps.max() ?? 255)
+        }
+        for type in [UTType.png, .tiff] {
+            let url = folder.appending(path: "clear." + (type.preferredFilenameExtension ?? ""))
+            guard let file = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else { throw Failure("Clear") }
+            CGImageDestinationAddImage(file, source, nil)
+            guard CGImageDestinationFinalize(file) else { throw Failure("Clear") }
+            var photo = try await engine.ingest(url)
+            guard let picture = CIImage(contentsOf: url) else { throw Failure("Clear") }
+            for (label, change) in [("no edits", { _ in }), ("a turn and a crop", { $0.turns = 1; $0.crop = .square })] as [(String, (inout Edits) -> Void)] {
+                photo.edits = Edits()
+                change(&photo.edits)
+                let before = try await engine.render(picture, edits: photo.edits, edge: 2048)
+                for (place, image) in [("Develop", try await engine.preview(photo, edge: 2048)),
+                                       ("the full picture", try await engine.develop(picture, edits: photo.edits, edge: 2048, nativeEdge: width))] {
+                    let gap = try gap(image, before)
+                    print("Transparent \(url.lastPathComponent), \(label), \(place): mean \(gap.mean), worst \(gap.worst)")
+                    try expect(gap.mean < 0.2, "\(url.lastPathComponent) keeps its transparency in \(place) with \(label)")
+                }
+                let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: 2048)
+                let flat = try await engine.flattened(before)
+                try expect(try gap(exported, flat).mean < 1, "\(url.lastPathComponent) exports the same background with \(label)")
+            }
+            photo.edits = Edits()
+            let tile = try await engine.preview(photo, edge: 640), whole = try await engine.flattened(engine.preview(photo, edge: 2048))
+            try expect(try difference(tile, whole, scaled: true).size < 2, "\(url.lastPathComponent) has the same background in the grid as in an export")
+        }
+    }
+
+    private static func memoryChecks(_ chart: CIImage, folder: URL) async throws {
+        let needed = UInt64(Double(Shot.width * Shot.height) * Imaging.bytesPerPixel / 0.75)
+        let room = Imaging(previews: folder, memory: needed + 100), tight = Imaging(previews: folder, memory: needed - 100)
+        _ = try await room.develop(chart, edits: Edits(), edge: 0, nativeEdge: Shot.width)
+        do {
+            _ = try await tight.develop(chart, edits: Edits(), edge: 0, nativeEdge: Shot.width)
+            throw Failure("FAIL a picture larger than memory was accepted")
+        } catch {
+            try expect(error.localizedDescription == "This photo is too large to edit on this Mac. It needs about 1 GB of memory.",
+                       "a picture that needs more memory than the Mac has is refused, found \(error.localizedDescription)")
+        }
     }
 
     // JPEG, HEIC, PNG and TIFF keep their own colours without edits, and Develop

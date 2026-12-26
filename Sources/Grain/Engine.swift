@@ -47,11 +47,10 @@ extension Edits {
 // that uses it, including on eviction, cancellation and project close.
 package final class EngineFrame: @unchecked Sendable {
     private let handle: OpaquePointer
-    private let width, height: Int
+    let width, height: Int
     private let dcp: Data
     private let colour, mono: SDRLook
     private let asShot: sg_raw_settings
-    let nativeEdge: Double
 
     init(_ raw: Data, lightroom: URL?) throws {
         let name: String? = raw.withUnsafeBytes { bytes in
@@ -76,11 +75,11 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_release(frame)
             throw Failure("Silvergrain can’t use the \(name) camera profile from Lightroom Classic.")
         }
-        (handle, width, height, nativeEdge, asShot) = (frame, w, h, Double(max(w, h)), settings)
+        (handle, width, height, asShot) = (frame, w, h, settings)
     }
 
     private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int) {
-        (dcp, colour, mono, nativeEdge) = (source.dcp, source.colour, source.mono, source.nativeEdge)
+        (dcp, colour, mono) = (source.dcp, source.colour, source.mono)
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
     }
 
@@ -96,7 +95,7 @@ package final class EngineFrame: @unchecked Sendable {
 
     // The copy owns its pixels and can outlive the full frame.
     func reduced(edge: Int) throws -> EngineFrame {
-        let scale = Double(edge) / nativeEdge
+        let scale = Double(edge) / Double(max(width, height))
         guard scale < 1 else { return self }
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
@@ -111,6 +110,7 @@ package final class EngineFrame: @unchecked Sendable {
         var settings = asShot
         settings.exposure_ev = edits.exposure
         settings.monochrome = profile.monochrome
+        settings.cancelled = Imaging.cancelled(width, height)
         if let white = edits.white {
             settings.custom_white = true
             settings.temperature = min(max(white.temperature, 2000), 50_000)
@@ -201,9 +201,26 @@ extension Imaging {
         }
     }
 
-    // The neutral picture at this white balance, in tenths.
+    // White balance and B&W Mix need the RAW's colours, so a saved picture has
+    // them already. Its name holds their values in tenths.
+    private static func baked(_ edits: Edits) -> Edits {
+        var saved = Edits()
+        saved.profile = edits.profile
+        saved.white = edits.white
+        if edits.profile.isMonochrome, let mix = edits.colour?.grayMixer {
+            var colour = ColourEdits()
+            colour.grayMixer = mix
+            saved.colour = colour
+        }
+        return saved
+    }
+
     package nonisolated func engineKey(_ photo: Photo) -> PreviewKey {
-        key(photo, photo.edits.white.map { "white_\(Int(($0.temperature * 10).rounded()))_\(Int(($0.tint * 10).rounded()))" } ?? "asshot")
+        func tenths(_ values: [Double]) -> String { values.map { "_\(Int(($0 * 10).rounded()))" }.joined() }
+        let saved = Self.baked(photo.edits)
+        let white = saved.white.map { "white" + tenths([$0.temperature, $0.tint]) } ?? "asshot"
+        let mix = saved.colour?.grayMixer.map { bands in "_mix" + tenths(ColourEdits.names.map { bands[$0] ?? 0 }) } ?? ""
+        return key(photo, white + mix)
     }
 
     // Nil if the profile is missing.
@@ -233,13 +250,30 @@ extension Imaging {
 
     // Every engine call writes 16-bit ProPhoto RGB at the size the edits ask for.
     static func engineImage(_ width: Int, _ height: Int, _ develop: UnsafePointer<sg_develop_settings>,
+                            alpha: Bool = false,
                             _ draw: (UnsafeMutableBufferPointer<UInt16>, Int, Int) throws -> Int32) throws -> CGImage {
         var w = 0, h = 0
         guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
         var pixels = Data(count: w * h * 8)
         let status = try pixels.withUnsafeMutableBytes { try draw($0.bindMemory(to: UInt16.self), w, h) }
+        if status == 9 { throw CancellationError() }
         guard status == 0 else { throw Failure("Could not apply these settings (\(status)).") }
-        return try wrapCameraRGB16(pixels, width: w, height: h, proPhoto: true)
+        return try wrapCameraRGB16(pixels, width: w, height: h, proPhoto: true, alpha: alpha)
+    }
+
+    // Large pictures stop between steps. A preview takes milliseconds, and the
+    // next one reuses its work.
+    static func cancelled(_ width: Int, _ height: Int) -> (@convention(c) () -> Bool)? {
+        max(width, height) > 2048 ? { Task.isCancelled } : nil
+    }
+
+    // The engine works on whole pictures. Say so before it asks for more memory
+    // than the Mac has, since a failed allocation would close the app.
+    private func checkMemory(_ width: Int, _ height: Int) throws {
+        let needed = Double(width) * Double(height) * Self.bytesPerPixel
+        guard needed <= Double(memory) * 0.75 else {
+            throw Failure("This photo is too large to edit on this Mac. It needs about \(Int((needed / 1e9).rounded(.up))) GB of memory.")
+        }
     }
 
     // The only route from the engine to a finished picture. Develop passes a
@@ -247,6 +281,7 @@ extension Imaging {
     func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
+        try checkMemory(frame.width, frame.height)
         let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly)
         try Task.checkCancellation()
         return try convert(image, format: format, space: outputSpace)
@@ -258,12 +293,15 @@ extension Imaging {
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         let width = Int(picture.extent.width), height = Int(picture.extent.height)
+        try checkMemory(width, height)
         let source = try proPhoto(picture, width, height)
         let image = try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
-            var settings = (geometryOnly ? Edits() : edits).pictureSettings(develop)
-            return try Self.engineImage(width, height, develop) { output, w, h in
-                source.withUnsafeBufferPointer {
-                    sg_rgb_look($0.baseAddress, width, height, max(nativeEdge, width, height), &settings, output.baseAddress, w, h)
+            try (geometryOnly ? Edits() : edits).withPictureSettings(develop) { settings in
+                settings.cancelled = Self.cancelled(width, height)
+                return try Self.engineImage(width, height, develop, alpha: true) { output, w, h in
+                    source.withUnsafeBufferPointer {
+                        sg_rgb_look($0.baseAddress, width, height, max(nativeEdge, width, height), &settings, output.baseAddress, w, h)
+                    }
                 }
             }
         }
@@ -291,27 +329,25 @@ extension Imaging {
 
     // Thumbnails and offline previews start from a saved picture at 0 EV, like
     // the Apple RAW ones. Nil means neither it nor a prepared frame exists.
-    // White balance cannot be added later, so it is part of that picture. Keep
-    // only the latest one of this session for each photo.
+    // Keep only the latest one of this session for each photo.
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
         guard let file = engineProxy(photo) else { return nil }
-        let edits = photo.edits
+        var edits = photo.edits
         func saved(_ source: CGImageSource?) -> CGImage? {
             source.flatMap { Self.thumbnail($0, edge: edits.needsDetail ? 2048 : edge) }
         }
         var proxy = saved(CGImageSourceCreateWithURL(file as CFURL, nil))
         if proxy == nil, let frame = engine.frame(photo.digest) {
-            var neutral = Edits()
-            neutral.profile = edits.profile
-            neutral.white = edits.white
+            let neutral = Self.baked(edits)
             let data = try jpeg(develop(frame, edits: neutral, edge: 2048), quality: 0.94)
             try? data.write(to: file, options: .atomic)
-            if edits.white != nil, let old = customProxies.updateValue(file, forKey: photo.id), old != file {
+            if neutral.white != nil || neutral.colour != nil, let old = customProxies.updateValue(file, forKey: photo.id), old != file {
                 try? FileManager.default.removeItem(at: old)
             }
             proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
         }
         guard let proxy else { return nil }
+        edits.colour?.grayMixer = nil
         return try develop(CIImage(cgImage: proxy), edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
     }
 }

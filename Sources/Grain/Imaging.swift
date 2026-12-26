@@ -99,7 +99,11 @@ package actor Imaging {
     // Lightroom Classic's resources folder holds the Adobe profiles. Silvergrain bundles none.
     package nonisolated let lightroom: URL?
     package nonisolated let engine = EngineQueue()
-    // Saved pictures with a custom white balance, by photo.
+    // Bytes of memory in this Mac. Tests make it small.
+    nonisolated let memory: UInt64
+    // Measured at the peak of a full-size export with every control set.
+    package static let bytesPerPixel = 64.0
+    // Saved pictures with a custom white balance or B&W Mix, by photo.
     var customProxies = [String: URL]()
     // Tests stand in for a macOS update here.
     private nonisolated let rawDecoder: String
@@ -150,10 +154,12 @@ package actor Imaging {
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
     package init(previews: URL, lightroom: URL? = nil, rawDecoder: String = PreviewKey.macOSBuild,
+                 memory: UInt64 = ProcessInfo.processInfo.physicalMemory,
                  profile: (@Sendable (Photo) -> ProfileIdentity?)? = nil) {
         self.previews = previews
         self.lightroom = lightroom
         self.rawDecoder = rawDecoder
+        self.memory = memory
         self.profile = profile ?? Self.profiles(lightroom)
         if let device = MTLCreateSystemDefaultDevice() {
             context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
@@ -302,6 +308,8 @@ package actor Imaging {
         }
         guard digest == photo.digest else { throw Failure("Original changed since import. Preview skipped.") }
         let frame = try decode(photo.url, edge: 2048, lens: photo.edits.lens)
+        // The file can be swapped after it was hashed.
+        guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import. Preview skipped.") }
         activePicture = (digest, stamp, photo.url, frame)
         return frame
     }
@@ -421,6 +429,13 @@ package actor Imaging {
             throw Failure("Could not create the image.")
         }
         return result
+    }
+
+    // A picture as its JPEG shows it, on the same background.
+    package func flattened(_ image: CGImage) throws -> CGImage {
+        guard let source = CGImageSourceCreateWithData(try jpeg(image, quality: 1) as CFData, nil),
+              let flat = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("Cannot write the image.") }
+        return flat
     }
 
     func jpeg(_ image: CGImage, quality: Double) throws -> Data {
@@ -653,6 +668,7 @@ package actor Imaging {
     private func exportFrame(_ photo: Photo, edge: Int, format: CIFormat,
                              decoderExposure: Bool, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
+        let stamp = try FileStamp(photo.url)
         guard try Self.digest(photo.url) == photo.digest else {
             throw Failure("Original changed since import. Export skipped.")
         }
@@ -665,7 +681,10 @@ package actor Imaging {
         let full = try decode(photo.url, edge: 0, lens: edits.lens, exposure: delta,
                               detail: RawDetail(edits.finishing))
         guard photo.isRaw else {
-            return try develop(full, edits: edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
+            let image = try develop(full, edits: edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
+            // The pixels were read after the hash.
+            guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import. Export skipped.") }
+            return image
         }
         return try render(full, edits: edits, edge: edge, format: format, outputSpace: outputSpace)
     }

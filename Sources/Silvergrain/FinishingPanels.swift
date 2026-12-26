@@ -101,7 +101,9 @@ struct LensPanel: View {
                     .available(when: value.lensAmount != 0)
             } else {
                 if photo.edits.profile.usesEngine {
-                    Label("Set by \(photo.edits.profile.title)", systemImage: "info.circle").padding(.vertical, 9)
+                    // The saved choice returns with the next profile that can use it.
+                    Toggle("Enable Profile Corrections", isOn: .constant(false)).disabled(true).padding(.vertical, 9)
+                        .help("You can’t turn lens corrections on or off with \(photo.edits.profile.title) yet.")
                 } else if photo.correctable {
                     Toggle("Enable Profile Corrections", isOn: $lens).padding(.vertical, 9)
                     PanelRule(soft: true)

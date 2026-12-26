@@ -54,7 +54,7 @@ In **Basic**, set **Profile** to **Adobe Color** or **Adobe Monochrome** to edit
 - The first view of a photo takes a few seconds. Until then you see a temporary picture with the profile name below it, and Temp and Tint wait unless you have already set them.
 - Temp and Tint work as in Lightroom. A photo stores As Shot or its own Kelvin and Tint, and the WB menu uses Lightroom’s numbers. Other profiles keep separate values, where 6500 and 0 mean As Shot.
 - JPEG export uses the same profile with your edits, at full size.
-- The lens corrections switch does nothing yet with an Adobe profile. The other controls work, but we have not compared all of them with Lightroom across their whole range.
+- You can’t turn lens corrections on or off with an Adobe profile yet. The other controls work, but we have not compared all of them with Lightroom across their whole range.
 - Copy, Sync and Paste carry the profile. A photo that cannot use it keeps its own profile and white balance, and the status bar counts it.
 - If a file does not work with the profile, or Lightroom’s profiles are missing, you see the reason in place of the photo and get no JPEG. Choose another profile to see the photo.
 - When the original is offline, Develop shows the last saved preview and labels it.

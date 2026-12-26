@@ -75,6 +75,9 @@ typedef struct {
     bool monochrome;
     bool custom_white;
     const sg_develop_settings *develop; // NULL for no further edits
+    // Asked between Develop stages on the calling thread. NULL never cancels.
+    // True makes the render return 9. Discard its output.
+    bool (*cancelled)(void);
 } sg_raw_settings;
 
 // A preview owns shared input, intermediates and packed ProPhoto RGBA16
@@ -147,14 +150,17 @@ typedef struct {
     double exposure_ev;  // -5..5
     double temperature;  // 2000..50000 K. 6500 leaves the picture as it is
     double tint;         // -150..150. 0 leaves the picture as it is
+    const sg_develop_settings *profile; // Colour and tone before develop. NULL for none
     const sg_develop_settings *develop; // NULL for no further edits
+    bool (*cancelled)(void); // As in sg_raw_settings
 } sg_rgb_settings;
 
 // Same Develop stages for a finished RGB picture. Source and output are
-// tightly packed ProPhoto RGBA16 and must not overlap. Query
-// sg_develop_size for the output dimensions. Output alpha is opaque.
+// tightly packed ProPhoto RGBA16 with premultiplied alpha and must not
+// overlap. Geometry moves the alpha too, no other edit changes it. Query
+// sg_develop_size for the output dimensions.
 // 0 = success, 1 = null, 2 = invalid layout, 5 = memory, 7 = processing,
-// 8 = invalid settings. Discard output on failure.
+// 8 = invalid settings, 9 = cancelled. Discard output on failure.
 int32_t sg_rgb_look(const uint16_t *source, size_t width, size_t height,
                     size_t full_long_edge, const sg_rgb_settings *settings,
                     uint16_t *rgba, size_t out_width, size_t out_height);

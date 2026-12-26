@@ -442,11 +442,7 @@ struct Inspector: View {
             }
             let monochrome = edits.profile.isMonochrome
             section(monochrome ? EditGroup.grayMixer.title : EditGroup.mixer.title) {
-                if edits.profile == .adobeMonochrome {
-                    Label("Not available with Adobe Monochrome", systemImage: "info.circle").padding(.vertical, 9)
-                } else {
-                    MixerPanel(value: colourEdits, monochrome: monochrome)
-                }
+                MixerPanel(value: colourEdits, monochrome: monochrome)
             }
             section("Colour Grading") { GradingPanel(value: colourEdits) }
             section("Detail") {
