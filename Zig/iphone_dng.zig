@@ -127,7 +127,7 @@ pub fn parse(data: []const u8) !Input {
     return input;
 }
 
-fn fixture(name: []const u8) [3548]u8 {
+pub fn fixture(name: []const u8) [3548]u8 {
     var data: [3548]u8 = @splat(0);
     @memcpy(data[0..8], "MM\x00*\x00\x00\x00\x08");
     data[9] = 15;
@@ -209,7 +209,7 @@ test "iPhone rear modules preserve signed calibration and all 48 sensor-order ti
     }
 }
 
-test "iPhone rejects other modules, transforms, invalid calibration and non-increasing linearization" {
+test "iPhone rejects other modules, transforms, invalid calibration and non-increasing linearisation" {
     const front = fixture("iPhone19,2 front camera");
     try std.testing.expectError(error.UnsupportedDng, parse(&front));
     try std.testing.expect(sg_iphone_profile_model(&front, front.len) == null);

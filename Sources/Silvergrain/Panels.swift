@@ -323,7 +323,7 @@ struct Inspector: View {
                 heading("Analysis")
                 VStack(alignment: .leading, spacing: 6) {
                     detail("Sharpness", photo.focus.formatted(.number.precision(.fractionLength(1))))
-                        .help("Edge variance. Compare similar scenes at the same scale.")
+                        .help("Estimated from edge contrast. Compare similar scenes at the same scale.")
                     detail("Subjects", photo.tags.joined(separator: ", "))
                     if lib.isDuplicate(photo) {
                         Label("Identical file in library", systemImage: "square.on.square").foregroundStyle(Color.selectionInk)
@@ -442,7 +442,7 @@ struct Inspector: View {
                     MixerPanel(value: colourEdits, monochrome: monochrome)
                 }
             }
-            section("Color Grading") { GradingPanel(value: colourEdits) }
+            section("Colour Grading") { GradingPanel(value: colourEdits) }
             section("Detail") {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }
@@ -868,7 +868,7 @@ private struct Fold<Content: View>: View {
         case "Tone Curve": edits.curves = nil
         case EditGroup.mixer.title: edits.apply(Edits(), groups: [.mixer])
         case EditGroup.grayMixer.title: edits.apply(Edits(), groups: [.grayMixer])
-        case "Color Grading": edits.colour?.grading = [:]
+        case "Colour Grading": edits.colour?.grading = [:]
         case "Calibration":
             edits.colour?.primaries = [:]
             edits.colour?.shadowTint = 0

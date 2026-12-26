@@ -136,25 +136,15 @@ package final class EngineFrame: @unchecked Sendable {
         }
         let stride = width * 8
         var pixels = Data(count: stride * height)
-        func render() -> Int32 {
-            pixels.withUnsafeMutableBytes { output in
-                dcp.withUnsafeBytes { input in
-                    profile.points.withUnsafeBytes { curve in
-                        sg_raw_look(handle, input.bindMemory(to: UInt8.self).baseAddress, input.count,
-                                    output.bindMemory(to: UInt16.self).baseAddress, width, height, output.count, stride,
-                                    profile.table, profile.table.count,
-                                    curve.bindMemory(to: UInt8.self).baseAddress, curve.count, &settings)
-                    }
+        let status = pixels.withUnsafeMutableBytes { output in
+            dcp.withUnsafeBytes { input in
+                profile.points.withUnsafeBytes { curve in
+                    sg_raw_look(handle, input.bindMemory(to: UInt8.self).baseAddress, input.count,
+                                output.bindMemory(to: UInt16.self).baseAddress, width, height, output.count, stride,
+                                profile.table, profile.table.count,
+                                curve.bindMemory(to: UInt8.self).baseAddress, curve.count, &settings)
                 }
             }
-        }
-        var status = render()
-        // TEMPORARY: the engine rejects a magenta Tint the camera cannot record
-        // at a low Temp, before it draws. Use the nearest one it accepts. Remove
-        // this loop when the engine does so itself.
-        while status == 8, settings.custom_white, settings.tint > 0 {
-            settings.tint = max(0, settings.tint - 1)
-            status = render()
         }
         guard status == 0 else {
             throw Failure(status == 4 || status == 8 ? "Silvergrain can’t use the \(edits.profile.title) profile from Lightroom Classic."
