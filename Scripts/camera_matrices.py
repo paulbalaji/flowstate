@@ -32,18 +32,32 @@ def colour_matrix(camera, observer, patches, kelvin):
     light = WAVELENGTHS.astype(float)**-5 / np.expm1(1.438776877e7 / (WAVELENGTHS * kelvin))
     rgb = light[:, None] * camera / (light @ camera[:, 1])
     xyz = light[:, None] * observer / (light @ observer[:, 1])
+    return np.linalg.inv(fit(rgb, xyz, patches))
+
+
+def fit(rgb, xyz, patches):
     neutral, white = rgb.sum(axis=0), xyz.sum(axis=0)
     samples, target = (np.einsum("wp,wc->pc", patches, s) for s in (rgb, xyz))
     grey = samples[:, 1:2]
     residuals = (samples - grey * neutral)[:, [0, 2]]
-    fit, _, rank, _ = np.linalg.lstsq(residuals, target - grey * white, rcond=None)
+    coeff, _, rank, _ = np.linalg.lstsq(residuals, target - grey * white, rcond=None)
     if rank != 2:
         raise ValueError("Insufficient independent colours")
-    forward = np.stack([fit[0], white - neutral[[0, 2]] @ fit, fit[1]], axis=1)
-    return np.linalg.inv(forward)
+    return np.stack([coeff[0], white - neutral[[0, 2]] @ coeff, coeff[1]], axis=1)
+
+
+def forward_matrix(camera, observer, patches, light, d50):
+    # Map white-balanced camera samples directly to D50. The same surface
+    # has one target colour, even when the capture illuminant changes.
+    rgb = camera * light[:, None]
+    xyz = observer * d50[:, None]
+    return fit(rgb / rgb.sum(axis=0), xyz / xyz[:, 1].sum(), patches)
 
 
 def generate(data):
+    from colour import SDS_ILLUMINANTS
+
+    lights = {key: SDS_ILLUMINANTS[key][WAVELENGTHS] for key in ("A", "D65", "D50")}
     observer = read(data / "cmf/cmf_1931.json", "CC-BY-4.0", 3)
     patches = read(data / "training/training_spectral.json", "Apache-2.0", 190)
     for name, model in (("eos5d4", "Canon_EOS_5D_Mark_IV"), ("a7iv", "Sony_ILCE-7M4"),
@@ -54,6 +68,12 @@ def generate(data):
             values = colour_matrix(camera, observer, patches, kelvin)
             row = ", ".join(f"{value:.8f}" for value in values.flat)
             print(f"    .matrix{number} = .{{ {row} }},")
+        if name in ("a7iv", "r6_donor"):
+            print(f'    .model = "{model}",')
+            for number, key in enumerate(("A", "D65"), 1):
+                values = forward_matrix(camera, observer, patches, lights[key], lights["D50"])
+                row = ", ".join(f"{value:.8f}" for value in values.flat)
+                print(f"    .forward{number} = .{{ {row} }},")
         print("    .illuminant1 = 17,\n    .illuminant2 = 21,\n};")
 
 

@@ -247,7 +247,7 @@ pub const Render = struct {
     width: usize,
     transform: Transform,
     ramp: f64,
-    sensor: union(enum) { matrix_only: enum { direct, mono, colour, compress }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
+    sensor: union(enum) { matrix_only: union(enum) { direct, mono, colour, compress, soften_white: f64 }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
     pooled_black: f64 = 0,
     response: *const profile.Response,
@@ -344,12 +344,16 @@ pub const Render = struct {
             return profile.applyLook(look, self.response, linear);
         }
         const toned = curves.applyTone(linear, self.response, profile.lookup);
-        if (self.sensor == .matrix_only and self.sensor.matrix_only != .direct) {
-            if (self.sensor.matrix_only == .mono) return @splat(0.46 * toned[0] + 0.44 * toned[1] + 0.10 * toned[2]);
-            const colour = if (self.sensor.matrix_only == .compress) compressColour(toned) else toned;
-            return if (self.ramp > 1) softenWhite(linear, colour) else colour;
-        }
-        return toned;
+        if (self.sensor != .matrix_only or self.sensor.matrix_only == .direct) return toned;
+        const colour = skyBlue(balanceChroma(linear, toned));
+        const result = switch (self.sensor.matrix_only) {
+            .mono => return @splat(0.46 * toned[0] + 0.44 * toned[1] + 0.10 * toned[2]),
+            .direct => unreachable,
+            .colour => colour,
+            .compress => compressColour(colour),
+            .soften_white => |cast| softenWhite(linear, colour, cast),
+        };
+        return balanceRounding(self.camera[i], self.transform.neutral, result);
     }
 
     // The SDR curves are measured only between black and white. Carry
@@ -1600,11 +1604,103 @@ const to_srgb = [3][3]f64{
 
 const quantize = @import("warp_probe.zig").quantize;
 
+// Rounding an unbalanced grey and its strongest channel separately
+// can leave up to one camera code of disagreement. High exposure gains
+// magnify that error. Preserve the rendered Y even when the first few
+// codes of a coloured ramp are indistinguishable from grey.
+fn balanceRounding(src: Camera, white: RGB, rgb: RGB) RGB {
+    if (@max(white[0], white[1], white[2]) != 1 or @min(white[0], white[1], white[2]) == 1) return rgb;
+    const peak: f64 = @floatFromInt(@max(src[0], src[1], src[2]));
+    var error_codes: f64 = 0;
+    inline for (src, white) |c, w| {
+        error_codes = @max(error_codes, @abs(peak * w - @as(f64, @floatFromInt(c))));
+        if (error_codes >= 2) return rgb;
+    }
+    const y = scene.luminance(rgb);
+    if (error_codes <= 1) return @splat(y);
+    var result: RGB = undefined;
+    inline for (&result, rgb) |*out, c| out.* = y + (error_codes - 1) * (c - y);
+    return result;
+}
+
+// A small move towards cyan at constant Y. In linear ProPhoto, the sky
+// samples have green just above red. Taper to zero either side of that
+// hue and exclude weak tints and saturated lights.
+fn skyBlue(rgb: RGB) RGB {
+    const r, const g, const b = rgb;
+    const span = b - r;
+    if (span <= b / 8 or span >= 7 * b / 8) return rgb;
+    const distance = 12 * (g - r) / span - 0.5;
+    if (@abs(distance) >= 1) return rgb;
+    const weight = 1 - distance * distance;
+    const saturation = span / b;
+    const shift = span / 96 * weight * weight * @min(1, 4 * saturation - 0.5, 7 - 8 * saturation);
+    const green = shift * scene.luminance(.{ 1, 0, 1 }) / scene.luminance(.{ 0, 1, 0 });
+    return .{ r - shift, g + green, b - shift };
+}
+
+test "Colour keeps sky gradients ordered and leaves neighbouring colours alone" {
+    for ([_]RGB{ @splat(0.2), .{ 0.5, 0.3, 0.2 }, .{ 0.1, 0.4, 0.2 }, .{ 0.3, 0.1, 0.5 }, .{ 0.01, 0.01, 1 } }) |src|
+        try std.testing.expectEqual(src, skyBlue(src));
+    var previous: f64 = 100;
+    for (0..101) |i| {
+        const src = RGB{ 0.2, 0.18 + @as(f64, @floatFromInt(i)) / 2000, 0.4 };
+        const before = scene.toLab(src);
+        const after = scene.toLab(skyBlue(src));
+        try std.testing.expectApproxEqAbs(before[0], after[0], 1e-10);
+        try std.testing.expect(after[1] < previous);
+        try std.testing.expect(after[1] <= before[1]);
+        try std.testing.expect(std.math.hypot(after[1], after[2]) <= std.math.hypot(before[1], before[2]) + 0.001);
+        previous = after[1];
+    }
+}
+
+// When the curve increases saturation in the shadows, blend
+// equally with a luminance-only gain at the same output Y. Both colours
+// are in gamut there. Keep the shoulder's own roll-off as white approaches.
+fn balanceChroma(linear: RGB, toned: RGB) RGB {
+    const y = scene.luminance(linear);
+    if (y == 0) return toned;
+    const gain = scene.luminance(toned) / y;
+    const span = @max(linear[0], linear[1], linear[2]) - @min(linear[0], linear[1], linear[2]);
+    const rise = @max(toned[0], toned[1], toned[2]) - @min(toned[0], toned[1], toned[2]);
+    if (rise <= gain * span) return toned;
+    var result: RGB = undefined;
+    for (&result, linear, toned) |*v, src, dst| v.* = (gain * src + dst) / 2;
+    return result;
+}
+
+test "Colour holds luminance and limits excess shadow saturation without flattening highlights" {
+    for ([_]RGB{ .{ 0.02, 0.05, 0.15 }, .{ 0.05, 0.15, 0.02 } }) |src| {
+        var shadow: RGB = undefined;
+        for (&shadow, src) |*v, x| v.* = x * x;
+        const dst = balanceChroma(src, shadow);
+        try std.testing.expectApproxEqAbs(scene.luminance(shadow), scene.luminance(dst), 1e-12);
+        const low: usize = if (src[0] < src[2]) 0 else 2;
+        const high: usize = if (low == 0) 2 else 1;
+        const ratio = dst[low] / dst[high];
+        try std.testing.expect(ratio > shadow[low] / shadow[high]);
+        try std.testing.expect(ratio < src[low] / src[high]);
+    }
+    const shoulder = RGB{ 0.9, 0.98, 1 };
+    try std.testing.expectEqual(shoulder, balanceChroma(.{ 0.65, 0.9, 1 }, shoulder));
+}
+
 // Fade weak casts as all three channels approach white. Use the input
 // spread to protect saturated highlights and preserve the toned luminance.
-fn softenWhite(linear: RGB, toned: RGB) RGB {
+fn softenWhite(linear: RGB, toned: RGB, warm_cast: f64) RGB {
     const low = @min(linear[0], linear[1], linear[2]);
-    if (low <= 0.5) return toned;
+    if (low <= 0.5) {
+        if (warm_cast == 0) return toned;
+        const y = scene.luminance(toned);
+        if (toned[2] >= y) return toned;
+        // Reduce a weak blue deficit without shifting the grey axis.
+        // Fade out at the shoulder and on strongly coloured surfaces.
+        const range = @max(toned[0], toned[1], toned[2]) - @min(toned[0], toned[1], toned[2]);
+        const blue = (y - toned[2]) * warm_cast * (1 - 2 * low) * @max(0, 1 - 2 * range / y);
+        const offset = blue * scene.luminance(.{ 0, 0, 1 }) / scene.luminance(.{ 1, 1, 0 });
+        return .{ toned[0] - offset, toned[1] - offset, toned[2] + blue };
+    }
     const spread = @max(linear[0], linear[1], linear[2]) - low;
     const fraction = (2 * low - 1) * @max(0, 1 - 3 * spread);
     const y = scene.luminance(toned);
@@ -1614,11 +1710,11 @@ fn softenWhite(linear: RGB, toned: RGB) RGB {
 }
 
 // The Colour curve can drive a weak sRGB channel through zero. Ease
-// towards the ProPhoto mean from half grey, leaving the channel sum
-// and relative RGB differences intact. The weakest display channel
-// then approaches zero smoothly instead of clipping noisy samples.
+// towards the ProPhoto mean from half grey. Bound that anchor to two
+// stops above Y so a clipped blue cannot lift darker samples above
+// their brighter neighbours as the weak channel comes back into gamut.
 fn compressColour(rgb: RGB) RGB {
-    const mean = (rgb[0] + rgb[1] + rgb[2]) / 3;
+    const mean = @min((rgb[0] + rgb[1] + rgb[2]) / 3, 4 * scene.luminance(rgb));
     var low = mean;
     inline for (to_srgb) |row| {
         low = @min(low, row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]);
@@ -1632,11 +1728,11 @@ fn compressColour(rgb: RGB) RGB {
 
 test "Colour reduces highlight casts without shifting luminance or bleaching saturated colour" {
     const warm = RGB{ 0.98, 0.97, 0.92 };
-    const white = softenWhite(.{ 0.91, 0.88, 0.8 }, warm);
+    const white = softenWhite(.{ 0.91, 0.88, 0.8 }, warm, 0);
     try std.testing.expect(white[0] > white[1] and white[1] > white[2]);
     try std.testing.expect(white[0] - white[2] < warm[0] - warm[2]);
     try std.testing.expectApproxEqAbs(scene.luminance(warm), scene.luminance(white), 1e-12);
-    try std.testing.expectEqual(warm, softenWhite(.{ 1, 0.8, 0.6 }, warm));
+    try std.testing.expectEqual(warm, softenWhite(.{ 1, 0.8, 0.6 }, warm, 0));
 }
 
 test "Colour retains separation near the sRGB floor in blue sky and yellow greens" {
@@ -1648,6 +1744,11 @@ test "Colour retains separation near the sRGB floor in blue sky and yellow green
         try std.testing.expectApproxEqAbs(src[0] + src[1] + src[2], dst[0] + dst[1] + dst[2], 1e-12);
         try std.testing.expectApproxEqAbs((src[0] - src[1]) / (src[2] - src[1]), (dst[0] - dst[1]) / (dst[2] - dst[1]), 1e-12);
     }
+    // Adjacent samples of an overexposed blue ramp. The brightest
+    // channel is in the shoulder while red and green are still rising.
+    const a = compressColour(.{ 0.14389, 0.02073, 0.97128 });
+    const b = compressColour(.{ 0.14847, 0.02147, 0.97412 });
+    try std.testing.expect(scene.luminance(a) < scene.luminance(b));
 }
 
 fn encode(rgb: RGB) [3]u16 {

@@ -65,12 +65,6 @@ int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,
 const char *sg_raw_camera(const sg_raw_frame *frame);
 void sg_raw_release(sg_raw_frame *frame);
 
-// As Shot camera matrices at 0 EV. Upright opaque ProPhoto RGBA16 at frame size.
-// Missing camera calibration returns 4. No external profile or fallback.
-enum { SG_NEUTRAL = 0, SG_COLOUR = 1, SG_MONOCHROME = 2 };
-int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
-                       uint16_t *rgba, size_t width, size_t height);
-
 // Zero-initialise for As Shot at 0 EV. For a custom white supply both
 // temperature in K (2000..50000) and tint (-150..150). Slider gains
 // blend from the original camera white near the As Shot position.
@@ -82,6 +76,14 @@ typedef struct {
     bool custom_white;
     const sg_develop_settings *develop; // NULL for no further edits
 } sg_raw_settings;
+
+// Upright opaque ProPhoto RGBA16 at frame size. The selection sets
+// Monochrome. Only exposure and white balance come from settings.
+// Missing camera calibration returns 4. No external profile or fallback.
+enum { SG_NEUTRAL = 0, SG_COLOUR = 1, SG_MONOCHROME = 2 };
+int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
+                       uint16_t *rgba, size_t width, size_t height,
+                       const sg_raw_settings *settings);
 
 // Initialise the sliders within their ranges at 0 EV. As Shot always
 // uses the capture white, including outside these ranges. Set

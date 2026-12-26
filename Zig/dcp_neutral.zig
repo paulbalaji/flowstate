@@ -414,6 +414,11 @@ pub fn adaptedForward(p: dcp.Profile, neutral: Vector) !struct { forward: Matrix
 // Use the requested temperature directly. Re-inferring it from a bounded
 // camera white can move the illuminant or leave the Robertson table.
 pub fn customToProPhoto(p: dcp.Profile, kelvin: f64, tint: f64) !Matrix {
+    const t = try customForward(p, kelvin, tint);
+    return toProPhoto(t.forward, t.white);
+}
+
+pub fn customForward(p: dcp.Profile, kelvin: f64, tint: f64) !struct { forward: Matrix, white: Vector } {
     var xyz = try sliderXYZ(kelvin, tint);
     const m = try calibrationAt(p, kelvin);
     const camera = try boundedResponse(multiply(m, xyz));
@@ -421,7 +426,7 @@ pub fn customToProPhoto(p: dcp.Profile, kelvin: f64, tint: f64) !Matrix {
     for (&xyz) |*v| v.* /= peak;
     const source = try boundedResponse(multiply(bradford_matrix, xyz));
     const white = try matrix.cameraWhite(camera);
-    return toProPhoto(try adaptWhite(m, white, source), white);
+    return .{ .forward = try adaptWhite(m, white, source), .white = white };
 }
 
 fn adaptWhite(m: Matrix, white: Vector, source: Vector) !Matrix {
