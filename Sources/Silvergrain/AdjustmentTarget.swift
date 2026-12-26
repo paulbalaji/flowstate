@@ -54,12 +54,12 @@ struct AdjustmentTarget {
     // Keep the target across profile and photo changes, but pause hidden controls.
     @MainActor func available(in lib: Library) -> AdjustmentTarget? {
         guard let photo = lib.active else { return nil }
-        if lib.previewPhoto(photo).edits.basic?.profile == .mono {
+        let profile = lib.previewPhoto(photo).edits.profile
+        if name.hasPrefix(EditGroup.grayMixer.title + "/") { return profile == .mono ? self : nil }
+        if profile.isMonochrome {
             if name == "Basic/Vibrance" || name == "Basic/Saturation" || name.hasPrefix(EditGroup.mixer.title + "/") {
                 return nil
             }
-        } else if name.hasPrefix(EditGroup.grayMixer.title + "/") {
-            return nil
         }
         return self
     }

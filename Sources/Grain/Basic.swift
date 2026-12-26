@@ -29,7 +29,7 @@ package enum BasicGroup: Sendable {
 
 extension Edits {
     package mutating func reset(_ group: BasicGroup) {
-        let fields = sg_basic_reset_fields(group == .presence, basic?.profile == .mono)
+        let fields = sg_basic_reset_fields(group == .presence, profile.isMonochrome)
         let defaults = Edits(), neutral = BasicEdits()
         // Imported presets can explicitly store neutral values. Leave those
         // records intact when there is nothing to reset.
@@ -51,6 +51,28 @@ extension Edits {
 
 package enum Profile: String, CaseIterable, Codable, Sendable {
     case standard = "Standard", vivid = "Vivid", soft = "Soft", mono = "Monochrome"
+    // These render in the Zig engine instead of Apple RAW.
+    case adobeColor = "Adobe Color", adobeMonochrome = "Adobe Monochrome"
+
+    // Raw values are saved in catalogues and select the renderer, so never
+    // reuse one. "Monochrome" always means the Apple RAW treatment above.
+    // Rename or add display names here only.
+    package var title: String { rawValue }
+
+    // The profile of newly imported photos. Set .adobeColor here to make it the
+    // default. Photos the engine does not offer keep Standard, and so do Reset
+    // and Before.
+    package static let imported = Profile.standard
+
+    package var isAdobe: Bool { self == .adobeColor || self == .adobeMonochrome }
+    package var isMonochrome: Bool { self == .mono || self == .adobeMonochrome }
+
+    // Switch between colour and black and white without changing the renderer.
+    package func treatment(monochrome: Bool) -> Profile {
+        guard monochrome != isMonochrome else { return self }
+        if isAdobe { return monochrome ? .adobeMonochrome : .adobeColor }
+        return monochrome ? .mono : .standard
+    }
 }
 
 package struct BasicEdits: Hashable, Codable, Sendable {
@@ -122,6 +144,7 @@ extension Imaging {
     package func meter(_ photo: Photo, point: CGPoint? = nil) throws -> (exposure: Double, warmth: Double, tint: Double) {
         var sample = photo
         sample.edits = Edits()
+        sample.edits.profile = photo.edits.profile.isAdobe ? .adobeColor : .standard
         sample.edits.lens = photo.edits.lens
         sample.edits.turns = photo.edits.turns
         sample.edits.crop = photo.edits.crop

@@ -434,16 +434,20 @@ struct Inspector: View {
             section("Tone Curve") {
                 CurvePanel(value: staged(\.curves, CurveEdits()), lib: lib, photo: displayed)
             }
-            let monochrome = edits.profile == .mono
+            let monochrome = edits.profile.isMonochrome
             section(monochrome ? EditGroup.grayMixer.title : EditGroup.mixer.title) {
-                MixerPanel(value: colourEdits, monochrome: monochrome)
+                if edits.profile == .adobeMonochrome {
+                    Label("Not available with Adobe Monochrome", systemImage: "info.circle").padding(.vertical, 9)
+                } else {
+                    MixerPanel(value: colourEdits, monochrome: monochrome)
+                }
             }
             section("Color Grading") { GradingPanel(value: colourEdits) }
             section("Detail") {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }
             section("Lens Corrections") {
-                LensPanel(value: staged(\.finishing, FinishingEdits()), lens: setting(\.lens), photo: photo)
+                LensPanel(value: staged(\.finishing, FinishingEdits()), lens: setting(\.lens), photo: displayed)
             }
             section("Transform") { TransformPanel(value: staged(\.finishing, FinishingEdits())) }
             section("Effects") { EffectsPanel(value: staged(\.finishing, FinishingEdits())) }
@@ -467,12 +471,12 @@ struct Inspector: View {
                 Spacer()
                 Button("Auto") { lib.autoAdjust(photo, whiteBalance: false) }
                 Button("B&W") { lib.monochrome() }
-                    .foregroundStyle(values.wrappedValue.profile == .mono ? .white : Color(white: 0.87))
+                    .foregroundStyle(values.wrappedValue.profile.isMonochrome ? .white : Color(white: 0.87))
             }.buttonStyle(DevelopPill()).frame(height: 26)
             rule
             HStack(spacing: 18) {
                 Text("Profile").foregroundStyle(Color(white: 0.76))
-                StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, inline: .leading) { $0.rawValue }
+                StudioPicker("Profile", selection: setting(\.profile), options: lib.profiles(for: photo), inline: .leading) { $0.title }
                     .foregroundStyle(Color(white: 0.88))
             }.frame(height: 39)
             rule
@@ -495,8 +499,9 @@ struct Inspector: View {
                     PanelRule(soft: true).padding(.leading, SliderScale.row.label_width + SliderScale.row.gap)
                         .padding(.trailing, 28).padding(.bottom, 4)
                 }
-            DevelopSlider("Temp", value: stage(\.temperature), range: 2000...10000, neutral: 6500, colors: [.blue, .yellow])
-            DevelopSlider("Tint", value: stage(\.tintAmount), range: -150...150, colors: [.green, .purple])
+            let white = asShot
+            DevelopSlider("Temp", value: temperature, range: 2000...10000, neutral: white.temperature, colors: [.blue, .yellow])
+            DevelopSlider("Tint", value: tint, range: -150...150, neutral: white.tint, colors: [.green, .purple])
             rule.padding(.top, 4)
             groupTitle("Tone", .tone)
             DevelopSlider("Exposure", value: stage(\.exposure), range: -5...5, digits: 2)
@@ -511,7 +516,7 @@ struct Inspector: View {
             DevelopSlider("Texture", value: values.texture)
             DevelopSlider("Clarity", value: values.clarity)
             DevelopSlider("Dehaze", value: values.dehaze)
-            if values.wrappedValue.profile != .mono {
+            if !values.wrappedValue.profile.isMonochrome {
                 PanelRule(soft: true).padding(.vertical, 5)
                 DevelopSlider("Vibrance", value: stage(\.vibranceAmount), colors: rainbow)
                 DevelopSlider("Saturation", value: stage(\.saturationAmount), colors: rainbow)
@@ -618,6 +623,25 @@ struct Inspector: View {
 
     var colourEdits: Binding<ColourEdits> { staged(\.colour, ColourEdits()) }
 
+    // With an Adobe profile, Temp and Tint show the photo's own values once it
+    // has loaded. Until then, and with other profiles, 6500 and 0 mean As Shot.
+    private var loaded: EngineFrame? { lib.active.flatMap { lib.engineFrame(lib.previewPhoto($0)) } }
+    private var asShot: (temperature: Double, tint: Double) { loaded?.whiteBalance(Edits()) ?? (6500, 0) }
+
+    private var temperature: Binding<Double> {
+        let stored = stage(\.self)
+        return Binding(get: { loaded?.whiteBalance(stored.wrappedValue).temperature ?? stored.wrappedValue.temperature }, set: {
+            if let loaded { loaded.setTemperature($0, in: &stored.wrappedValue) } else { stored.wrappedValue.temperature = $0 }
+        })
+    }
+
+    private var tint: Binding<Double> {
+        let stored = stage(\.self)
+        return Binding(get: { loaded?.whiteBalance(stored.wrappedValue).tint ?? stored.wrappedValue.tintAmount }, set: {
+            if let loaded { loaded.setTint($0, in: &stored.wrappedValue) } else { stored.wrappedValue.tintAmount = $0 }
+        })
+    }
+
     private func stage<T>(_ key: WritableKeyPath<Edits, T>) -> Binding<T> {
         // A keyboard adjustment can outlive this view's photo or its latest render.
         Binding(get: { [lib] in
@@ -692,15 +716,6 @@ private extension Edits {
             }
             framing = nil
             crop = newValue
-        }
-    }
-
-    var profile: Profile {
-        get { basic?.profile ?? .standard }
-        set {
-            var settings = basic ?? BasicEdits()
-            settings.profile = newValue
-            basic = settings == BasicEdits() ? nil : settings
         }
     }
 

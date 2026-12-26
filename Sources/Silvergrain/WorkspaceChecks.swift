@@ -39,6 +39,8 @@ import SwiftUI
         print("PASS explicit RAW detail resets, Auto Sync, Undo and Redo")
         try checkMixers(root)
         print("PASS Color Mixer and B&W Mix targets, profile changes and resets")
+        try checkAdobeProfiles(root)
+        print("PASS Adobe profiles through V, Copy, Paste, Sync, Undo and Redo")
         try checkSettings(root)
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
@@ -506,6 +508,55 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard try catalogue.load().map(\.edits) == [saved, second.edits] else {
         throw Failure("B&W Mix reset left a neutral record or changed another photo")
     }
+}
+
+@MainActor private func checkAdobeProfiles(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Profiles"))
+    let ricoh = try workspacePhoto(root.appending(path: "a.dng"), bytes: Data([1]), camera: "RICOH GR III")
+    let second = try workspacePhoto(root.appending(path: "b.dng"), bytes: Data([2]), camera: "RICOH GR III")
+    let jpeg = try workspacePhoto(root.appending(path: "c.jpg"), bytes: Data([3]))
+    try catalogue.save([ricoh, second, jpeg])
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    lib.undo = undo
+    func profiles() -> [Profile] {
+        [ricoh, second, jpeg].compactMap { photo in lib.photos.first { $0.id == photo.id }?.edits.profile }
+    }
+    func grouped(_ action: () -> Void) {
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        action()
+        undo.endUndoGrouping()
+    }
+    guard !lib.profiles(for: jpeg).contains(where: \.isAdobe),
+          lib.profiles(for: ricoh).contains(.adobeColor) == (Library.lightroomResources != nil) else {
+        throw Failure("Adobe profiles offered to the wrong photo")
+    }
+    lib.select(ricoh)
+    lib.send(.develop)
+    guard lib.engineRequest == nil else { throw Failure("Standard asked for an Adobe profile") }
+    grouped { lib.change([ricoh.id]) { $0.edits.profile = .adobeColor } }
+    guard lib.engineRequest != nil else { throw Failure("Adobe Color was not loaded") }
+    grouped { lib.monochrome() }
+    guard profiles() == [.adobeMonochrome, .standard, .standard] else { throw Failure("V changed the renderer") }
+    grouped { lib.monochrome() }
+    lib.beginSettings(.copySettings)
+    lib.confirmSettings([.profile])
+    lib.selected = [ricoh.id, second.id, jpeg.id]
+    lib.beginSettings(.syncSettings)
+    grouped { lib.confirmSettings([.profile]) }
+    let synced: [Profile] = [.adobeColor, .adobeColor, .standard]
+    guard profiles() == synced, try catalogue.load().filter({ $0.edits.profile == .adobeColor }).count == 2 else {
+        throw Failure("Sync Adobe Color")
+    }
+    undo.undo()
+    guard profiles() == [.adobeColor, .standard, .standard] else { throw Failure("Undo Adobe Color") }
+    undo.redo()
+    guard profiles() == synced else { throw Failure("Redo Adobe Color") }
+    undo.undo()
+    lib.select(second)
+    grouped { lib.paste() }
+    guard profiles() == synced else { throw Failure("Paste Adobe Color") }
 }
 
 @MainActor private func checkSettings(_ root: URL) throws {

@@ -373,8 +373,7 @@ package struct Preset: Identifiable, Sendable {
     private static func applyExtra(_ key: String, _ value: Double, to edits: inout Edits) -> Bool {
         var basic = edits.basic ?? BasicEdits()
         if key == grayscale {
-            if value == 1 { basic.profile = .mono }
-            else if basic.profile == .mono { basic.profile = .standard }
+            basic.profile = basic.profile.treatment(monochrome: value == 1)
             edits.basic = basic == BasicEdits() ? nil : basic
             return true
         }

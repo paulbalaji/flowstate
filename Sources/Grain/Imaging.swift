@@ -68,7 +68,8 @@ extension Photo {
     // Import only writes the lens-on preview.
     package func retryPreviewOnReconnect(edge: Int, original: Bool = false) -> Bool {
         let lens = original || edits.lens
-        return needsRawPreview(edge: edge) || proxyRevision(lens: lens) != nil || (isRaw && !lens)
+        return needsRawPreview(edge: edge) || proxyRevision(lens: lens) != nil || (isRaw && !lens) ||
+            (!original && edits.profile.isAdobe)
     }
 
     // A normally stable thumbnail can fail if both the proxy and the original
@@ -83,9 +84,17 @@ extension Photo {
     }
 }
 
+extension Edits {
+    var needsDetail: Bool { framing != nil || crop.ratio != nil || (finishing?.grain ?? 0) > 0 }
+}
+
 package actor Imaging {
     let context: CIContext
     let previews: URL
+    // Lightroom Classic's resources folder holds the Adobe profiles. Silvergrain bundles none.
+    package nonisolated let lightroom: URL?
+    package nonisolated let engine = EngineQueue()
+    var lastProfiled: (frame: EngineFrame, edits: Edits, image: CIImage)?
 
     struct RawDetail: Equatable {
         let disableSharpening: Bool
@@ -125,8 +134,9 @@ package actor Imaging {
     static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    package init(previews: URL) {
+    package init(previews: URL, lightroom: URL? = nil) {
         self.previews = previews
+        self.lightroom = lightroom
         if let device = MTLCreateSystemDefaultDevice() {
             context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
         } else {
@@ -134,7 +144,7 @@ package actor Imaging {
         }
     }
 
-    func cache(_ digest: String, lens: Bool, revision: String? = nil) -> URL {
+    nonisolated func cache(_ digest: String, lens: Bool, revision: String? = nil) -> URL {
         let key = revision ?? (lens ? "1" : "0")
         return previews.appending(path: "\(digest)-\(key).jpg")
     }
@@ -261,12 +271,13 @@ package actor Imaging {
                         nativeEdge: Double = 0, format: CIFormat = .RGBA8,
                         outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         // Zig decides each step. Swift supplies the extents only Core Image knows, then executes.
+        // Adobe photos arrive here through develop() with the engine's steps removed.
         var settings = sg_render_settings(
             turns: Int64(edits.turns), exposure: edits.exposure, contrast: edits.contrast,
             saturation: edits.saturation, warmth: edits.warmth, tint: edits.tint ?? 0,
             vibrance: edits.vibrance ?? 0, has_tint: edits.tint == nil ? 0 : 1,
             has_vibrance: edits.vibrance == nil ? 0 : 1, has_finishing: edits.finishing == nil ? 0 : 1,
-            geometry_only: geometryOnly ? 1 : 0, monochrome: edits.basic?.profile == .mono ? 1 : 0)
+            geometry_only: geometryOnly ? 1 : 0, monochrome: edits.profile.isMonochrome ? 1 : 0)
         var steps = sg_render_steps()
         try Self.planned(sg_render_plan(&settings, &steps))
         let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
@@ -305,7 +316,7 @@ package actor Imaging {
         if let basic = edits.basic { image = try basic.apply(image, grayMixer: edits.colour?.grayMixer) }
         if let curves = edits.curves { image = try curves.apply(image) }
         if var colour = edits.colour {
-            if edits.basic?.profile == .mono { colour.mixer = [:] }
+            if edits.profile.isMonochrome { colour.mixer = [:] }
             image = try colour.apply(image)
         }
         if steps.apply_finishing == 1, let finishing = edits.finishing {
@@ -389,7 +400,19 @@ package actor Imaging {
             // Filmstrip and grid keep using small cached proxies. Develop,
             // Navigator and the histogram share the original's RAW settings.
             // Switching to the JPEG at exactly zero EV causes a visible jump.
-            let edits = original ? Edits() : photo.edits
+            var edits = original ? Edits() : photo.edits
+            if edits.profile.isAdobe {
+                if let reason = engine.failure(photo.digest) { throw Failure(reason) }
+                if photo.needsRawPreview(edge: edge), let frame = engine.frame(photo.digest) {
+                    return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
+                }
+                // A saved picture only stands in for the large previews.
+                if photo.needsRawPreview(edge: edge) { cacheable = false }
+                if let image = try engineProxyPreview(photo, edge: edge, geometryOnly: geometryOnly) { return image }
+                // Never cache Apple RAW pixels under an Adobe profile.
+                cacheable = false
+                edits = edits.onAppleRAW
+            }
             if photo.needsRawPreview(edge: edge) {
                 let detail = RawDetail(geometryOnly ? nil : edits.finishing)
                 if let source = try rawPreview(photo, edits: edits, detail: detail) {
@@ -420,8 +443,7 @@ package actor Imaging {
     private func makePreview(_ photo: Photo, edits: Edits, edge: Int, geometryOnly: Bool,
                              cacheable: inout Bool) throws -> CGImage {
         // Crop and add grain before reducing the proxy to the grid or filmstrip size.
-        let needsDetail = edits.framing != nil || edits.crop.ratio != nil || (edits.finishing?.grain ?? 0) > 0
-        let proxyEdge = needsDetail ? 2048 : edge
+        let proxyEdge = edits.needsDetail ? 2048 : edge
         let nativeEdge = Double(max(photo.width, photo.height))
         let revision = photo.proxyRevision(lens: edits.lens)
         let file = cache(photo.digest, lens: edits.lens, revision: revision)
@@ -486,7 +508,7 @@ package actor Imaging {
         guard try Self.digest(photo.url) == photo.digest else {
             throw Failure("Original changed since import. Export skipped.")
         }
-        var edits = photo.edits
+        var edits = photo.edits.onAppleRAW
         let delta = decoderExposure ? edits.exposure : 0
         if decoderExposure {
             guard photo.isRaw else { throw Failure("Expected RAW.") }
@@ -516,16 +538,16 @@ package actor Imaging {
                                      proPhotoReference: URL? = nil) throws {
         try autoreleasepool {
             let space = try proPhotoReference.map(Self.referenceSpace) ?? Self.rgb
-            let result = try exportFrame(photo, edge: 0, format: .RGBA16, decoderExposure: decoderExposure,
-                                         outputSpace: space)
+            let result = try matchedFrame(photo, edge: 0, resources: nil, format: .RGBA16, outputSpace: space) ??
+                exportFrame(photo, edge: 0, format: .RGBA16, decoderExposure: decoderExposure, outputSpace: space)
             try writeRenderedTIFF(result, to: destination)
         }
     }
 
-    // Returns whether the JPEG matches Lightroom.
+    // Returns whether the JPEG has the photo's Adobe profile or matches Lightroom.
     func writeJPEG(_ photo: Photo, to destination: URL, options: ExportOptions) throws -> Bool {
         try autoreleasepool {
-            let matched = try options.lightroom.flatMap { try matchedFrame(photo, edge: options.longEdge, resources: $0) }
+            let matched = try matchedFrame(photo, edge: options.longEdge, resources: options.lightroom)
             let result = try matched ??
                 exportFrame(photo, edge: options.longEdge, format: .RGBA8, decoderExposure: photo.isRaw)
             try writeRenderedJPEG(result, to: destination, options: options)

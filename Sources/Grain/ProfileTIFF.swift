@@ -78,22 +78,33 @@ package enum ExportProfile: String, Sendable {
 
     func read(for camera: ProfileCamera, raw: Data, from resources: URL) throws -> (Data, SDRLook) {
         let name = try camera.profileName(for: raw)
-        let standard = resources.appending(path: "CameraProfiles/Adobe Standard/\(name).dcp")
-        let xmp = resources.appending(path: "Settings/Adobe/Profiles/Adobe Raw/\(lookName).xmp")
         do {
-            let dcp = try Imaging.readCameraFile(standard, limit: 64 << 20)
+            let dcp = try Self.camera(name, from: resources)
             if camera == .q3 {
                 let matched = dcp.withUnsafeBytes { bytes in
                     sg_q3_profile_v2(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
                 }
                 guard matched else { throw Failure("Mismatched Q3 profile.") }
             }
-            let look = try SDRLook(Imaging.readCameraFile(xmp, limit: 1 << 20))
-            guard look.name == lookName else { throw Failure("Mismatched Look.") }
-            return (dcp, look)
+            return (dcp, try adobe(from: resources))
         } catch {
             throw Failure("Cannot read matching \(name) and \(lookName) profiles from Lightroom Classic.")
         }
+    }
+
+    static func camera(_ name: String, from resources: URL) throws -> Data {
+        do {
+            return try Imaging.readCameraFile(resources.appending(path: "CameraProfiles/Adobe Standard/\(name).dcp"),
+                                              limit: 64 << 20)
+        } catch { throw Failure("Cannot read the \(name) camera profile from Lightroom Classic.") }
+    }
+
+    func adobe(from resources: URL) throws -> SDRLook {
+        let xmp = resources.appending(path: "Settings/Adobe/Profiles/Adobe Raw/\(lookName).xmp")
+        guard let look = try? SDRLook(Imaging.readCameraFile(xmp, limit: 1 << 20)), look.name == lookName else {
+            throw Failure("Cannot read the \(lookName) profile from Lightroom Classic.")
+        }
+        return look
     }
 }
 
@@ -165,11 +176,18 @@ extension Imaging {
                                      r6Lens: r6Lens, sonyShading: shading)
     }
 
-    // Nil means the renderer cannot match this photo. A changed original,
-    // cancellation or a failure after rendering is still an error.
-    func matchedFrame(_ photo: Photo, edge: Int, resources: URL) throws -> CGImage? {
+    // A photo with an Adobe profile exports through the engine that drew its
+    // preview. Pass resources to match Lightroom's default look on the rest.
+    // Nil means the photo is unsupported and stays on Apple RAW. A changed
+    // original, cancellation or a failure in the engine is still an error.
+    func matchedFrame(_ photo: Photo, edge: Int, resources: URL?, format: CIFormat = .RGBA8,
+                      outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage? {
         try Task.checkCancellation()
-        guard let camera = photo.profileCamera, let look = photo.lightroomLook else { return nil }
+        if photo.edits.profile.isAdobe {
+            guard let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom) else { return nil }
+            return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
+        }
+        guard let resources, let camera = photo.profileCamera, let look = photo.lightroomLook else { return nil }
         let raw = try Self.verifiedOriginal(photo)
         let image: CGImage
         do {

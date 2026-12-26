@@ -97,6 +97,17 @@ int32_t sg_raw_look(const sg_raw_frame *frame, const uint8_t *profile,
                     const uint8_t *table, size_t table_len, const uint8_t *points,
                     size_t points_len, const sg_raw_settings *settings);
 
+// Develop's support checks. sg_raw_offered is a hint from catalogue fields.
+// sg_raw_profile_name reads the original and names the static Adobe Standard
+// camera profile to load, or returns NULL when the file is unsupported.
+bool sg_raw_offered(const char *model, int64_t iso);
+const char *sg_raw_profile_name(const uint8_t *bytes, size_t len);
+
+// Develop stores Temp as warmth, the distance from a neutral 6500 K. Convert
+// between that and the Kelvin value of a photo with the given As Shot white.
+double sg_white_kelvin(double as_shot, double warmth);
+double sg_white_warmth(double as_shot, double kelvin);
+
 // Edited lens-on, automatic CA off. Original R6 Mark III CR3 at ISO 100.
 // Supply Adobe Color for default detail, or omit the Look for neutral.
 int32_t sg_r6_lens(const uint8_t *bytes, size_t len, const uint8_t *profile,

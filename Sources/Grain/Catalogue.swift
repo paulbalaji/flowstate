@@ -135,6 +135,10 @@ package struct Photo: Identifiable, Codable, Sendable {
                 edits.finishing?.disableRawColorNoiseReduction = nil
                 if edits.finishing == FinishingEdits() { edits.finishing = nil }
             }
+            // They can also carry an Adobe profile to a photo the engine does not offer.
+            if edits.profile.isAdobe, !oldValue.profile.isAdobe, !offersAdobe {
+                edits.profile = oldValue.profile.treatment(monochrome: edits.profile.isMonochrome)
+            }
         }
     }
     package var flag = Flag.none
@@ -210,7 +214,7 @@ package final class Catalogue {
     private init(file: URL, cache: URL, project: Bool, create: Bool) throws {
         self.file = file
         projectURL = project ? file : nil
-        // Shared disposable previews are keyed by original digest and lens mode, never by edits.
+        // Shared disposable previews are keyed by original digest, lens mode and renderer, never by edits.
         previews = cache.appending(path: "Previews")
         try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
         var handle: OpaquePointer?

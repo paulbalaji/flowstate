@@ -33,10 +33,10 @@ extension Imaging {
         try writeRenderedTIFF(image, to: destination)
     }
 
-    static func verifiedOriginal(_ photo: Photo) throws -> Data {
+    static func verifiedOriginal(_ photo: Photo, for purpose: String = "Export") throws -> Data {
         let raw = try readCameraFile(photo.url, limit: 256 << 20)
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-        guard digest == photo.digest else { throw Failure("Original changed since import. Export skipped.") }
+        guard digest == photo.digest else { throw Failure("Original changed since import. \(purpose) skipped.") }
         try Task.checkCancellation()
         return raw
     }

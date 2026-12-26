@@ -222,6 +222,45 @@ final class Library {
         if scope == .unavailable { refresh() }
     }
 
+    func profiles(for photo: Photo) -> [Profile] {
+        Profile.allCases.filter { !$0.isAdobe || (viewer.lightroom != nil && photo.offersAdobe) }
+    }
+
+    // Reading the revision updates the sliders when a photo finishes loading.
+    func engineFrame(_ photo: Photo) -> EngineFrame? {
+        _ = originalRevision
+        return photo.edits.profile.isAdobe ? viewer.engine.frame(photo.digest) : nil
+    }
+
+    // The photo on the stage, if its profile needs the engine. A new original
+    // status starts another attempt, such as after a drive returns.
+    struct EngineRequest: Equatable {
+        let photo, digest: String
+        let issue: OriginalIssue?
+    }
+    var engineRequest: EngineRequest? {
+        guard develop || loupe, let photo = active, photo.edits.profile.isAdobe else { return nil }
+        return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo))
+    }
+    // Nil while preparing.
+    private(set) var engineState: (request: EngineRequest, state: EngineState?)?
+
+    func prepareEngine() async {
+        guard let request = engineRequest, let photo = active, !viewer.hasEngineFrame(photo) else {
+            engineState = nil
+            return
+        }
+        engineState = (request, nil)
+        do {
+            // Let quick steps through the filmstrip pass without starting work.
+            try await Task.sleep(for: .milliseconds(200))
+            let state = try await viewer.prepareEngine(photo)
+            if engineState?.request == request { engineState = (request, state) }
+            // Replace provisional frames, even if another photo is on the stage now.
+            originalRevision &+= 1
+        } catch { /* Another photo or profile replaced this one. */ }
+    }
+
     var job: Task<Void, Never>?
     @ObservationIgnored private var folders = FolderIndex()
     private(set) var folderRows = [FolderRow]()
@@ -275,8 +314,9 @@ final class Library {
 
     init(catalogue: Catalogue) throws {
         self.catalogue = catalogue
-        viewer = Imaging(previews: catalogue.previews)
-        worker = Imaging(previews: catalogue.previews)
+        let lightroom = Self.lightroomResources
+        viewer = Imaging(previews: catalogue.previews, lightroom: lightroom)
+        worker = Imaging(previews: catalogue.previews, lightroom: lightroom)
         photos = try catalogue.load()
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
@@ -467,7 +507,7 @@ final class Library {
         guard draft == nil, let active else { return }
         var edits = active.edits
         var basic = edits.basic ?? BasicEdits()
-        basic.profile = basic.profile == .mono ? .standard : .mono
+        basic.profile = basic.profile.treatment(monochrome: !basic.profile.isMonochrome)
         edits.basic = basic == BasicEdits() ? nil : basic
         commit(active, edits)
     }

@@ -145,6 +145,7 @@ struct Workspace: View {
         .background(.black)
         .background(WorkspaceKeys(presenting: lib.presenting, handle: handle))
         .onAppear { lib.undo = undo }
+        .task(id: lib.engineRequest) { await lib.prepareEngine() }
         .onDisappear { secondary.panel?.close() }
         .onChange(of: undo) { lib.undo = undo }
         .studioOverlay(presented: lib.sheet != nil, cancel: lib.cancelPresentation) {
@@ -444,6 +445,7 @@ struct Workspace: View {
                         .onTapGesture(count: 2) { lib.send(.zoom) }
                     }
                     .frame(width: area.size.width, height: area.size.height)
+                    .overlay(alignment: .bottom) { EngineNote(lib: lib) }
                     .overlay(alignment: .topLeading) {
                         if state.info != 0 && !lib.compare {
                             VStack(alignment: .leading) {

@@ -100,7 +100,9 @@ struct LensPanel: View {
                 DevelopSlider("Midpoint", value: $value.lensMidpoint, range: 0...100, neutral: 50)
                     .available(when: value.lensAmount != 0)
             } else {
-                if photo.correctable {
+                if photo.edits.profile.isAdobe {
+                    Label("Set by \(photo.edits.profile.title)", systemImage: "info.circle").padding(.vertical, 9)
+                } else if photo.correctable {
                     Toggle("Enable Profile Corrections", isOn: $lens).padding(.vertical, 9)
                     PanelRule(soft: true)
                     PanelTitle("Lens Profile")

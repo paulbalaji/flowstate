@@ -43,7 +43,7 @@ See [selection and sorting](../Sources/Silvergrain/Library.swift), [workspace](.
 
 ## Develop and batch-edit
 
-[Classic Develop](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/develop-module-tools.html) and [desktop Edit](https://helpx.adobe.com/lightroom/desktop/edit-photos/edit-photos.html) share many controls. Silvergrain uses Core Image with Metal when available. Its preview pipeline applies edits to reduced images. Export decodes the original again, so highlights, fine detail and colour can differ. See the [rendering comparison plan](lightroom-rendering.md).
+[Classic Develop](https://helpx.adobe.com/lightroom-classic/desktop/process-and-develop-photos/develop-module-tools.html) and [desktop Edit](https://helpx.adobe.com/lightroom/desktop/edit-photos/edit-photos.html) share many controls. Silvergrain uses Core Image with Metal when available. Its preview pipeline applies edits to reduced images. Export decodes the original again, so highlights, fine detail and colour can differ. [Adobe Color and Adobe Monochrome](../README.md#use-an-adobe-profile-in-develop) are available for the Ricoh GR III and for the Leica Q3 at ISO 100 to 500. They render exposure and white balance on the RAW, in Develop and in JPEG export. See the [rendering comparison plan](lightroom-rendering.md).
 
 | Task | Classic | Lightroom desktop | Silvergrain |
 | --- | --- | --- | --- |

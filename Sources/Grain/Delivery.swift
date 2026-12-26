@@ -44,7 +44,7 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
-    // JPEGs that asked for a Lightroom match but kept the standard renderer.
+    // JPEGs that asked for a Lightroom match or an Adobe profile but kept Apple RAW.
     package fileprivate(set) var unmatched = 0
 }
 
@@ -170,7 +170,7 @@ extension Imaging {
                         source = raw
                     }
                     let matched = try writeJPEG(source, to: destination, options: options)
-                    if options.lightroom != nil, !matched { report.unmatched += 1 }
+                    if options.lightroom != nil || source.edits.profile.isAdobe, !matched { report.unmatched += 1 }
                     report.renderedJPEG = RenderedJPEG(destination)
                 }
                 report.written.append(destination)
