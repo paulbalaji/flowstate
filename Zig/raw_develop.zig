@@ -10,6 +10,12 @@ const gr3 = @import("gr3_dng.zig");
 const ricoh = @import("gr3_frame.zig");
 const Transform = @import("profile_probe.zig").Transform;
 const Camera = [3]u16;
+const canon = @import("canon_frame.zig");
+const cr2 = @import("cr2_ifd.zig");
+const Input = extern struct {
+    imported: bool = false,
+    detail: bool = false,
+};
 const Pixel = [4]u16;
 const Linear = sdr.Linear;
 const allocator = std.heap.page_allocator;
@@ -22,9 +28,11 @@ const Shoulder = @import("profile_headroom.zig").PatchShoulder;
 const Plane = struct {
     storage: []Camera = &.{},
     floor: f64 = 0,
+    pooled: f64 = 0,
 };
 
 const Model = union(enum) {
+    canon5d4: struct { high_pedestal: bool, orientation: u16, shadows: canon.Shadows },
     q3,
     gr3,
     iphone: @import("raw_iphone.zig").Calibration,
@@ -33,6 +41,7 @@ const Model = union(enum) {
 };
 const Prepared = struct {
     model: Model,
+    input: Input = .{},
     colour: Plane = .{},
     raw: []const u8 = &.{},
     width: usize,
@@ -56,6 +65,7 @@ const Prepared = struct {
 // Keep one plane for Develop. A full-size export borrows its own
 // alternative interpolation for the duration of that render only.
 fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
+    if (frame.model == .canon5d4) return null;
     if (frame.model == .zr) {
         if (!standard or frame.raw.len == 0) return null;
         return .{ .storage = try zr.cameraFrame(allocator, try zr.parse(frame.raw), sdr.zrLosslessDirections(frame.iso, false)) };
@@ -75,8 +85,28 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
     return .{ .storage = camera, .floor = try sdr.estimateBlack(allocator, camera[0 .. frame.width * frame.height], frame.width, frame.neutral) };
 }
 
-fn decode(data: []const u8, frame: *Prepared) c_int {
-    if (gr3.parse(data)) |input| {
+fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
+    if (cr2.parse(data)) |input| {
+        if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
+        if (options.detail and (input.iso < 2500 or input.iso > 8000)) return 9;
+        if (!options.detail and (input.iso < 100 or input.iso > 6400)) return 1;
+        const w, const h = canon.dimensions(input.orientation);
+        var shadows = canon.Shadows{};
+        const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (input.uprightIso100()) &shadows else null) catch |err| {
+            return if (err == error.ExpectedHighPedestal) 9 else 5;
+        };
+        frame.* = .{
+            .model = .{ .canon5d4 = .{ .high_pedestal = source.high_pedestal, .orientation = input.orientation, .shadows = shadows } },
+            .width = w,
+            .height = h,
+            .neutral = input.neutral,
+            .baseline = 0.35,
+            .iso = input.iso,
+            .colour = .{ .storage = source.pixels },
+        };
+        // Lifted high-pedestal Monochrome also reads the masked sensor.
+        if (!source.high_pedestal or options.detail or options.imported) return 0;
+    } else |_| if (gr3.parse(data)) |input| {
         const w, const h = gr3.dimensions(input.orientation);
         frame.* = .{
             .model = .gr3,
@@ -157,21 +187,29 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
     return 0;
 }
 
-pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, out: ?*?*Prepared, w: ?*usize, h: ?*usize) c_int {
+pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const Input, out: ?*?*Prepared, w: ?*usize, h: ?*usize) c_int {
     if (bytes == null or out == null or w == null or h == null) return 1;
     const frame = allocator.create(Prepared) catch return 5;
     frame.model = .q3;
     frame.colour = .{};
     frame.raw = &.{};
     frame.cube = null;
-    const status = decode(bytes.?[0..len], frame);
+    const input = if (options) |value| value.* else Input{};
+    const status = decode(bytes.?[0..len], frame, input);
+    frame.input = input;
     if (status != 0) {
         sg_raw_release(frame);
         return status;
     }
     // Lossless ZR uses sensor black. Linear DNG black needs its module profile.
-    if (frame.model != .iphone and frame.model != .zr) {
+    if (frame.model != .iphone and frame.model != .zr and frame.model != .canon5d4) {
         frame.colour.floor = sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.width, frame.neutral) catch {
+            sg_raw_release(frame);
+            return 6;
+        };
+    }
+    if (frame.model == .canon5d4 and !input.imported) {
+        frame.colour.pooled = sdr.pooledBlack(allocator, frame.pixels(frame.colour), frame.width, frame.neutral) catch {
             sg_raw_release(frame);
             return 6;
         };
@@ -184,6 +222,9 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, out: ?*?*Prepared,
 
 pub export fn sg_raw_release(frame: ?*Prepared) void {
     const f = frame orelse return;
+    if (f.model == .canon5d4) {
+        if (f.model.canon5d4.shadows.storage) |storage| allocator.free(storage);
+    }
     if (f.model == .iphone) f.model.iphone.deinit();
     if (f.cube) |cube| allocator.destroy(cube);
     allocator.free(f.raw);
@@ -242,6 +283,7 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     dst.full_long_edge = @max(src.full_long_edge, src.width, src.height);
     // The preview shares one area-averaged plane across treatments.
     dst.raw = &.{};
+    if (dst.model == .canon5d4) dst.model.canon5d4.shadows.storage = null;
     dst.colour.storage = allocator.alloc(Camera, w * h) catch {
         allocator.destroy(dst);
         return 5;
@@ -277,6 +319,7 @@ const Settings = extern struct {
 fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const p = try @import("dcp.zig").parse(data);
     const supported = switch (frame.model) {
+        .canon5d4 => std.ascii.eqlIgnoreCase(p.model, "Canon EOS 5D Mark IV") and sdr.supportsLook(p.name),
         .q3 => sdr.q3ProfileV2(p),
         .a7iv => std.ascii.eqlIgnoreCase(p.model, "Sony ILCE-7M4") and sdr.supportsLook(p.name),
         .zr => std.ascii.eqlIgnoreCase(p.model, "Nikon ZR") and sdr.supportsLook(p.name),
@@ -304,14 +347,34 @@ pub export fn sg_raw_as_shot(source: ?*const Prepared, dcp: ?[*]const u8, len: u
     return 0;
 }
 
-fn render(frame: *const Prepared, job: sdr.Render) c_int {
+fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int {
     if (frame.reduced) {
         preview.render(&job, frame.cube) catch return 7;
         return 0;
     }
+    if (frame.model == .canon5d4) {
+        const meta = frame.model.canon5d4;
+        // The two-pass filters reuse their inputs. Never modify a shared handle.
+        var work = job;
+        work.camera = allocator.dupe(Camera, job.camera) catch return 5;
+        defer allocator.free(work.camera);
+        work.pixels = &.{};
+        var shadows = meta.shadows;
+        if (shadows.storage) |storage| shadows.storage = allocator.dupe(Camera, storage[0..job.camera.len]) catch return 5;
+        defer if (shadows.storage) |storage| allocator.free(storage);
+        const input = if (frame.raw.len != 0) cr2.parse(frame.raw) catch return 1 else cr2.Input{
+            .payload = &.{},
+            .iso = frame.iso,
+            .neutral = frame.neutral,
+            .orientation = meta.orientation,
+            .dual = false,
+        };
+        return sdr.finishCanon(work, input, meta.high_pedestal, shadows, plus, frame.input.detail, gain);
+    }
     const status = sdr.finishProfile(job);
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
+        .canon5d4 => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, false),
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
         .a7iv => |layout| return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, false),
@@ -401,6 +464,8 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
             else => {},
         };
     }
+    const imported = frame.input.imported;
+    if ((imported or frame.input.detail) and (edits.monochrome or selected == null)) return 8;
     const extra = alternate(frame, edits.monochrome, selected == null) catch return 5;
     defer if (extra) |plane| allocator.free(plane.storage);
     const plane = extra orelse frame.colour;
@@ -410,10 +475,11 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
     const patch = Shoulder.atPeak(@exp2(base) / @min(capture[0], capture[1], capture[2]));
     var storage: @import("dcp_map.zig").PhoneLook = undefined;
     const floor = if (phone) sdr.siteBlack(allocator, frame.model.iphone.sites, capture) catch return 6 else plane.floor;
-    const guide: []Pixel = if (edits.monochrome and !frame.reduced) allocator.alloc(Pixel, output.len) catch return 5 else &.{};
+    const guide: []Pixel = if ((edits.monochrome or imported or frame.model == .canon5d4) and !frame.reduced) allocator.alloc(Pixel, output.len) catch return 5 else &.{};
     defer allocator.free(guide);
     const job = sdr.Render{
         .sensor = switch (frame.model) {
+            .canon5d4 => .{ .canon5d4 = if (!imported and selected != null) sdr.canonShoulder(capture, @exp2(base), edits.monochrome) else null },
             .q3 => .{ .q3 = patch },
             // Keep the reset projection and its finishing fixed as gain moves.
             .gr3 => if (ricoh_mono) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
@@ -425,7 +491,9 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
         .gr3_mono_pass = ricoh_mono and frame.iso == 100,
         .gr3_hue = if (ricoh_mono) @import("gr3_mono.zig").projection(frame.iso, frame.black, frame.white, false) else null,
         .gr3_whites = if (ricoh_mono) sdr.gr3Whites(frame.iso, frame.black, frame.white, capture, @exp2(base)) catch return 4 else null,
-        .treatment = if (edits.monochrome) .monochrome else .prophoto,
+        .canon_mono_pass = frame.model == .canon5d4 and frame.iso == 100 and frame.model.canon5d4.orientation == 1 and edits.monochrome,
+        .import_iso = if (imported) frame.iso else 0,
+        .treatment = if (imported) .imported else if (edits.monochrome) .monochrome else .prophoto,
         .mono_noise = if (frame.model == .q3) bayer.isoStrength(frame.iso) else 0,
         .camera = frame.pixels(plane),
         .rgba = guide,
@@ -435,10 +503,11 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
         .recovery_neutral = capture,
         .ramp = ramp,
         .black = @min(1.0 / 256.0, ramp * floor),
+        .pooled_black = if (selected != null and frame.reduced) @min(1.0 / 256.0, ramp * plane.pooled) else 0,
         .look = treatment,
         .response = &sdr.tables().response,
     };
-    const status = render(frame, job);
+    const status = render(frame, job, edits.exposure_ev >= 1, @exp2(base));
     if (status != 0) return status;
     if (guide.len != 0) job.finishDetail() catch return 7;
     return 0;
@@ -469,7 +538,7 @@ test "RAW patterned captures match the original upright SDR exports after input 
                 .iphone => fixtures.linearDng(),
             };
             defer std.testing.allocator.free(data);
-            try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, &frame, &w, &h));
+            try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, null, &frame, &w, &h));
             original = try allocator.alloc(Pixel, w * h);
             errdefer allocator.free(original);
             const status = switch (body) {
@@ -663,6 +732,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
     const profiles = [_]Treatment{ .standard, .colour, .monochrome, .embedded };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const name: []const u8 = switch (model) {
+            .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
@@ -729,12 +799,12 @@ test "RAW boundary rejects nulls, mismatched Q3 calibration and short or overflo
     var w: usize = 1;
     var h: usize = 2;
     const data = gr3.fixture();
-    try std.testing.expectEqual(1, sg_raw_prepare("", 0, &slot, &w, &h));
-    try std.testing.expectEqual(5, sg_raw_prepare(&data, data.len, &slot, &w, &h));
-    try std.testing.expectEqual(1, sg_raw_prepare(null, 1, &slot, &w, &h));
-    try std.testing.expectEqual(1, sg_raw_prepare("", 0, null, &w, &h));
-    try std.testing.expectEqual(1, sg_raw_prepare("", 0, &slot, null, &h));
-    try std.testing.expectEqual(1, sg_raw_prepare("", 0, &slot, &w, null));
+    try std.testing.expectEqual(1, sg_raw_prepare("", 0, null, &slot, &w, &h));
+    try std.testing.expectEqual(5, sg_raw_prepare(&data, data.len, null, &slot, &w, &h));
+    try std.testing.expectEqual(1, sg_raw_prepare(null, 1, null, &slot, &w, &h));
+    try std.testing.expectEqual(1, sg_raw_prepare("", 0, null, null, &w, &h));
+    try std.testing.expectEqual(1, sg_raw_prepare("", 0, null, &slot, null, &h));
+    try std.testing.expectEqual(1, sg_raw_prepare("", 0, null, &slot, &w, null));
     try std.testing.expect(slot == null and w == 1 and h == 2);
 
     var pixels = [_]Camera{ @splat(0), @splat(2048), @splat(65535) };
@@ -971,6 +1041,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
     const size = @sizeOf(@TypeOf(out));
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, phone }, 0..) |model, i| {
         const name: []const u8 = switch (model) {
+            .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",

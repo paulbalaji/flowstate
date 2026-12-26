@@ -57,7 +57,11 @@ bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 // On success (0) the caller owns *out. Release each handle once, after
 // outstanding reads finish. On failure *out is unchanged.
 typedef struct sg_raw_frame sg_raw_frame;
-int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, sg_raw_frame **out,
+typedef struct {
+    bool imported;
+    bool detail;
+} sg_raw_input;
+int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
 // Area-average to smaller dimensions. Round the short edge to the nearest pixel.
 // The reduced frame can outlive the source. Use a distinct output slot.

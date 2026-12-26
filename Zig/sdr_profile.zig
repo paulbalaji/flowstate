@@ -301,7 +301,7 @@ pub const Render = struct {
             .gr3, .canon5d4 => blk: {
                 if (self.sensor == .canon5d4) {
                     if (self.sensor.canon5d4) |patch| {
-                        const recovered = headroom.recoverAt(self.camera, self.width, i, src, self.transform.neutral);
+                        const recovered = headroom.recoverAt(self.camera, self.width, i, src, self.recovery_neutral orelse self.transform.neutral);
                         break :blk try headroom.develop(self.transform, recovered, self.ramp, self.transform.look, patch, true);
                     }
                 }
@@ -1448,7 +1448,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
     const transform = Transform.init(p, "Canon EOS 5D Mark IV", 0, input.neutral) catch return 4;
     const allocator = std.heap.page_allocator;
     const upright_low = input.uprightIso100();
-    var shadows = canon.Shadows{ .mono = mono };
+    var shadows = canon.Shadows{};
     // The offline hue replay was calibrated on directional source images.
     const paired = !replay_source and upright_low;
     const frame = canon.cameraFrame(allocator, input, imported, color_detail, if (paired) &shadows else null) catch |err| switch (err) {
@@ -1464,15 +1464,12 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         canonShoulder(transform.neutral, @exp2(ev), mono)
     else
         null;
-    const broad = mono and paired and canon_mono.needsShoulder(camera, w, transform.neutral);
-    // The shoulder is calibrated at the sensor baseline. Apply the
-    // Develop stop to scene gain without changing that calibration.
-    const exposure: f64 = if (perturbed) 1 else 0;
-    var job = Render{
+    defer allocator.free(camera);
+    defer if (shadows.storage) |storage| allocator.free(storage);
+    const job = Render{
         .response = &response,
         .sensor = .{ .canon5d4 = patch },
         .canon_mono_pass = mono and paired,
-        .canon_projection = if (mono and paired and look != null and !broad and shadows.storage == null) perturbed else null,
         .import_iso = if (imported) input.iso else 0,
         .look = look,
         .treatment = if (imported) .imported else if (mono) .monochrome else .prophoto,
@@ -1480,13 +1477,29 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         .rgba = rgba[0 .. w * h],
         .width = w,
         .transform = transform,
-        .ramp = @exp2(ev + exposure),
+        .ramp = @exp2(ev + @as(f64, if (perturbed) 1 else 0)),
     };
+    return finishCanon(job, input, frame.high_pedestal, shadows, perturbed, color_detail, @exp2(ev));
+}
+
+// The directional and relative reconstructions are independent of the
+// profile. Choose the shadow blend only once the treatment is known.
+pub fn finishCanon(settings: Render, input: cr2.Input, high_pedestal: bool, shadows: canon.Shadows, perturbed: bool, colour_detail: bool, gain: f64) c_int {
+    const allocator = std.heap.page_allocator;
+    var job = settings;
+    const camera = job.camera;
+    const w = job.width;
+    const h = camera.len / w;
+    const transform = job.transform;
+    const mono = job.treatment == .monochrome;
+    const broad = job.canon_mono_pass and canon_mono.needsShoulder(camera, w, input.neutral);
+    if (job.canon_mono_pass and !broad and shadows.storage == null) job.canon_projection = perturbed;
     if (shadows.storage) |storage| pair: {
-        defer allocator.free(camera);
-        defer allocator.free(storage);
-        const floor = estimateBlack(allocator, camera, w, transform.neutral) catch return 6;
-        if (imported) return runCanonImport(job, storage[0..camera.len], floor, shadows);
+        const floor = estimateBlack(allocator, camera, w, input.neutral) catch return 6;
+        if (shadows.weight > 0) {
+            for (camera, storage[0..camera.len]) |base, *relative| relative.* = canon_shadow.combine(base, relative.*, input.neutral, mono, shadows.weight);
+        }
+        if (job.treatment == .imported) return runCanonImport(job, storage[0..camera.len], floor, shadows);
         // Reuse the directional buffer for fallback codes, including
         // the ordinary Monochrome finish before any endpoint checks.
         const original = runProfile(job);
@@ -1495,22 +1508,21 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         for (camera, job.rgba) |*base, pixel| base.* = pixel[0..3].*;
         job.camera = storage[0..camera.len];
         job.canon_bias = canon_shadow.offset(floor, job.ramp, shadows.weight);
-        if (perturbed and patch == null) {
+        if (perturbed and job.sensor.canon5d4 == null) {
             // Neutral +1 EV also uses the curve for the second estimate.
-            job.sensor = .{ .canon5d4 = headroom.PatchShoulder.init(transform.neutral, @exp2(ev)) catch break :pair };
+            job.sensor = .{ .canon5d4 = headroom.PatchShoulder.init(input.neutral, gain) catch break :pair };
         }
         const adjusted = runProfile(job);
         if (adjusted != 0) return adjusted;
         if (mono) finishCanonMono(job.rgba, w, broad or perturbed, false);
         for (camera, job.rgba, job.camera) |base, *pixel, sensor| {
-            pixel[0..3].* = canon_shadow.finish(base, pixel[0..3].*, sensor, perturbed and look == null, if (perturbed) shadows.weight else 1);
+            pixel[0..3].* = canon_shadow.finish(base, pixel[0..3].*, sensor, perturbed and job.look == null, if (perturbed) shadows.weight else 1);
         }
         if (perturbed) @import("canon_plus_detail.zig").finish(job.rgba, camera[0..w], shadows.weight);
     } else {
         const result = runProfile(job);
-        allocator.free(camera);
         if (result != 0) return result;
-        if (mono and upright_low) finishCanonMono(job.rgba, w, broad, perturbed and !broad);
+        if (job.canon_mono_pass) finishCanonMono(job.rgba, w, broad, perturbed and !broad);
     }
     // Apply local contrast once to the final RGB16 codes, after both
     // camera buffers have been released. Replays supply their own pass.
@@ -1519,11 +1531,11 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         if (job.canon_projection) |plus| canon_mono.finishProjection(job.rgba, w, plus);
         return 0;
     }
-    if (color_detail) {
+    if (colour_detail) {
         @import("canon_color_detail.zig").finish(allocator, job.rgba, w, input.orientation, perturbed, input.iso) catch return 7;
         return 0;
     }
-    if (!mono or !frame.high_pedestal) return 0;
+    if (!mono or !high_pedestal) return 0;
 
     // Keep the directional result for near-black and near-white detail.
     // The first decode already measured the pedestal in the masked columns.
@@ -1547,7 +1559,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
     return 0;
 }
 
-fn canonShoulder(neutral: RGB, gain: f64, mono: bool) headroom.PatchShoulder {
+pub fn canonShoulder(neutral: RGB, gain: f64, mono: bool) headroom.PatchShoulder {
     // Only the curve selection is limited by the measured gain knots.
     const low = @min(neutral[0], neutral[1], neutral[2]);
     var patch = headroom.PatchShoulder.atPeak(std.math.clamp(gain / low, 1.5, 4));
@@ -2031,7 +2043,7 @@ pub fn prepareShadows(allocator: std.mem.Allocator, pixels: []Camera, width: usi
 /// measure read noise. Use the quieter tenth of the green blocks to
 /// reduce the influence of edges. Variance divided by mean accounts for
 /// shot noise increasing with signal. Both are in camera RGB16 codes.
-fn pooledBlack(allocator: std.mem.Allocator, pixels: []const Camera, width: usize, neutral: RGB) !f64 {
+pub fn pooledBlack(allocator: std.mem.Allocator, pixels: []const Camera, width: usize, neutral: RGB) !f64 {
     const height = pixels.len / width;
     if (width < 12 or height < 12) return 0;
     const cols = 1 + (width - 12) / 17;

@@ -35,7 +35,6 @@ const Reconstruction = enum { directional, imported, mono_detail, color_detail }
 /// Optional second camera estimate for upright ISO 100 imports and controls.
 /// The caller owns the active-area allocation when present.
 pub const Shadows = struct {
-    mono: bool,
     highlights: bool = false,
     weight: f64 = 0,
     storage: ?[]Camera = null,
@@ -77,10 +76,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
                 // destination, so the active buffer can hold the second frame.
                 for (0..cr2.height) |y| {
                     const first = (cr2.crop_y + y) * cr2.active_width + cr2.crop_x;
-                    for (0..cr2.width) |x| {
-                        const i = y * cr2.width + x;
-                        active[i] = shadow.combine(upright[i], active[first + x], input.neutral, pair.mono, pair.weight);
-                    }
+                    @memmove(active[y * cr2.width ..][0..cr2.width], active[first..][0..cr2.width]);
                 }
             }
             // A bright import without resolved shadows reuses the directional
