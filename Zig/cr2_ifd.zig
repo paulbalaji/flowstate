@@ -201,6 +201,7 @@ pub fn parse(data: []const u8) !Input {
 
 pub export fn sg_5d4_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
     const input = parse(bytes[0..len]) catch return false;
+    if (input.multiple or input.reduced != null) return false;
     if (imported) return input.uprightIso100();
     return input.iso >= 100 and input.iso <= 6400;
 }
