@@ -233,20 +233,70 @@ pub const Ifd = struct {
     }
 };
 
-const Q3 = struct { root: Ifd, raw: Ifd, orientation: u16 };
+pub const Q3View = struct {
+    rotation: Rotation,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+
+    pub fn reversed(self: Q3View) bool {
+        return self.rotation == .right or self.rotation == .half;
+    }
+
+    fn init(raw: Ifd, rotation: Rotation) !Q3View {
+        const origin = try raw.read(50719, 3, 2);
+        const extent = try raw.read(50720, 3, 2);
+        var view = Q3View{
+            .rotation = rotation,
+            .x = short(origin, raw.order),
+            .y = short(origin[2..], raw.order),
+            .w = short(extent, raw.order),
+            .h = short(extent[2..], raw.order),
+        };
+        // Keep the original 4 px left and 12 px right sensor margins.
+        if (view.x < 4 or view.y < 4 or 2 * view.x + view.w != 9528 or 2 * view.y + view.h != 6344)
+            return error.UnsupportedDng;
+        if (raw.find(51125) != null) {
+            const crop = try raw.read(51125, 5, 4);
+            var edges: [4]usize = undefined;
+            for (&edges, [_]usize{ view.h, view.w, view.h, view.w }, 0..) |*edge, size, i| {
+                const n = word(crop[8 * i ..], raw.order);
+                const d = word(crop[8 * i + 4 ..], raw.order);
+                if (d == 0 or n > d) return error.UnsupportedDng;
+                edge.* = (size * n + d / 2) / d;
+            }
+            const top, const left, const bottom, const right = edges;
+            if (left >= right or top >= bottom or left + right != view.w or top + bottom != view.h)
+                return error.UnsupportedDng;
+            view.x += left;
+            view.y += top;
+            view.w = right - left;
+            view.h = bottom - top;
+        }
+        if (view.w < 2048 or view.h < 1024 or view.w <= view.h) return error.UnsupportedDng;
+        return view;
+    }
+};
+
+pub fn q3View(data: []const u8) !Q3View {
+    return (try q3Layout(data)).view;
+}
+
+const Q3 = struct { root: Ifd, raw: Ifd, view: Q3View };
 
 fn q3Layout(data: []const u8) !Q3 {
     const order = try byteOrder(data);
     const main = try Ifd.init(data, order, word(data[4..], order));
     const version = try main.read(50706, 1, 4);
-    const orientation = short(try main.read(274, 3, 1), order);
-    if (version[0] != 1 or version[1] < 3 or (orientation != 1 and orientation != 8) or
+    const rotation = Rotation.fromRoot(main) catch return error.UnsupportedDng;
+    if (version[0] != 1 or version[1] < 3 or
         !std.mem.eql(u8, try main.read(272, 2, 9), "LEICA Q3\x00") or
         !std.mem.eql(u8, try main.read(50708, 2, 9), "LEICA Q3\x00") or
         word(try main.read(254, 4, 1), order) != 1) return error.UnsupportedDng;
 
     // Accept only the verified 60 MP Bayer layout. Do not apply this to
-    // linear DNGs, digital zoom crops or other Q3 resolution modes.
+    // linear DNGs or other Q3 resolution modes.
     const children = try main.read(330, 4, 3);
     const raw = try Ifd.init(data, order, word(children, order));
     for (1..3) |i| {
@@ -257,9 +307,8 @@ fn q3Layout(data: []const u8) !Q3 {
         word(try raw.read(256, 4, 1), order) != 9536 or word(try raw.read(257, 4, 1), order) != 6344 or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
-        !try raw.matches(50829, &.{ 0, 0, 6344, 9536 }) or !try raw.matches(50719, &.{ 4, 4 }) or
-        !try raw.matches(50720, &.{ 9520, 6336 }) or !try raw.unit(50718, &.{ 1, 1 }) or
-        !try raw.unit(50780, &.{1}) or !try raw.unit(51125, &.{ 0, 0, 1, 1 }) or
+        !try raw.matches(50829, &.{ 0, 0, 6344, 9536 }) or
+        !try raw.unit(50718, &.{ 1, 1 }) or !try raw.unit(50780, &.{1}) or
         raw.find(274) != null or raw.find(50710) != null or raw.find(51009) != null) return error.UnsupportedDng;
     if (raw.find(51008) != null) {
         const first = try raw.read(51008, 7, 28);
@@ -268,7 +317,7 @@ fn q3Layout(data: []const u8) !Q3 {
             word(first[12..], .big) != 0 or word(first[16..], .big) != 8)
             return error.UnsupportedDng;
     }
-    return .{ .root = main, .raw = raw, .orientation = orientation };
+    return .{ .root = main, .raw = raw, .view = try Q3View.init(raw, rotation) };
 }
 
 // Original sensor order, before defect correction, black subtraction or crop.
@@ -378,7 +427,7 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
 fn q3Geometry(data: []const u8) ![17]f64 {
     const layout = try q3Layout(data);
     const raw = layout.raw;
-    const orientation = layout.orientation;
+    const view = layout.view;
     const list = try raw.read(51022, 7, 184);
     if (!try required(list, 3) or word(list, .big) != 1 or
         word(list[12..], .big) != 0) return error.InvalidWarp;
@@ -400,9 +449,16 @@ fn q3Geometry(data: []const u8) ![17]f64 {
         const center: f64 = @bitCast(std.mem.readInt(u64, params[144 + axis * 8 ..][0..8], .big));
         if (center != 0.5) return error.InvalidCenter;
     }
-    const cx = 9536 / 2 - 4;
-    const cy = 6344 / 2 - 4;
-    result[0..4].* = if (orientation == 1) .{ 9520, 6336, cx, cy } else .{ 6336, 9520, cy, 9520 - 1 - cx };
+    const w: f64 = @floatFromInt(view.w);
+    const h: f64 = @floatFromInt(view.h);
+    const cx: f64 = @floatFromInt(4768 - view.x);
+    const cy: f64 = @floatFromInt(3172 - view.y);
+    result[0..4].* = switch (view.rotation) {
+        .none => .{ w, h, cx, cy },
+        .half => .{ w, h, w - 1 - cx, h - 1 - cy },
+        .left => .{ h, w, cy, w - 1 - cx },
+        .right => .{ h, w, h - 1 - cy, cx },
+    };
     result[4] = std.math.hypot(@as(f64, 9536 / 2), @as(f64, 6344 / 2));
     return result;
 }
@@ -833,12 +889,27 @@ test "Q3 upright optical centre and per-channel radial mapping" {
     try std.testing.expectEqualSlices(f64, &.{ 1, -0.04, 0, 0, 1, -0.05, 0, 0, 1, -0.06, 0, 0 }, geometry[5..]);
 }
 
+test "Q3 centred digital zoom maps the lens centre into every upright crop" {
+    var b = q3Fixture();
+    put(&b, 238, (1588 << 16) | 2384, .little);
+    put(&b, 250, (3168 << 16) | 4760, .little);
+    for ([_]u8{ 1, 3, 6, 8 }, [_][4]f64{
+        .{ 4760, 3168, 2384, 1584 }, .{ 4760, 3168, 2375, 1583 },
+        .{ 3168, 4760, 1583, 2384 }, .{ 3168, 4760, 1584, 2375 },
+    }) |tag, dimensions| {
+        b[42] = tag;
+        try std.testing.expectEqual(dimensions, (try q3Geometry(&b))[0..4].*);
+    }
+    b[42] = 2;
+    try std.testing.expectError(error.UnsupportedDng, q3Geometry(&b));
+}
+
 test "Q3 declines unsupported crops, orientations, opcodes and unbounded maps without output" {
     const original = q3Fixture();
     var out: [17]f64 = @splat(42);
     const before = out;
     for (0..original.len) |n| try std.testing.expect(!sg_q3_geometry(&original, n, &out));
-    for ([_]usize{ 22, 30, 42, 50, 298, 92, 166, 190, 226, 238, 250, 288, 270, 339, 343, 351, 359, 392, 504 }) |offset| {
+    for ([_]usize{ 22, 30, 50, 298, 92, 166, 190, 226, 238, 250, 288, 270, 339, 343, 351, 359, 392, 504 }) |offset| {
         var b = original;
         b[offset] ^= 2;
         try std.testing.expect(!sg_q3_geometry(&b, b.len, &out));

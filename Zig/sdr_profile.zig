@@ -90,6 +90,7 @@ fn canonColorBlend(plain: Camera, recovered: Camera, weight: f64) Camera {
 // Keep the full active area until bicubic correction has sampled the margins.
 // Only the upright crop and one strip of floating point codes are needed here.
 pub fn corrected(allocator: std.mem.Allocator, data: []const u8, geometry: [17]f64, neutral: RGB, w: usize, h: usize, relative: bool, noise: bayer.Q3Noise) ![]Camera {
+    const view = try dng.q3View(data);
     const frame = if (relative)
         try q3.relativeFrame(allocator, data, h > w, neutral, noise)
     else
@@ -103,7 +104,7 @@ pub fn corrected(allocator: std.mem.Allocator, data: []const u8, geometry: [17]f
     var y: usize = 0;
     while (y < h) : (y += rows) {
         const n = @min(rows, h - y);
-        try q3.warpRows(frame, temp.ptr, w, h, geometry, y, n, true);
+        try q3.warpRows(frame, temp.ptr, w, h, geometry, view, y, n, true);
         for (camera[y * w ..][0 .. n * w], temp[0 .. n * w]) |*pixel, v| {
             inline for (0..3) |c| pixel[c] = quantize(std.math.clamp(v[c], 0, 65535));
         }

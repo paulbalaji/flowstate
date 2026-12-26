@@ -118,12 +118,19 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
     return upright;
 }
 
-pub fn warpRows(frame: []const Camera, output: [*]RGB, w: usize, h: usize, geometry: [17]f64, y: usize, rows: usize, bicubic: bool) !void {
+pub fn warpRows(frame: []const Camera, output: [*]RGB, w: usize, h: usize, geometry: [17]f64, view: dng.Q3View, y: usize, rows: usize, bicubic: bool) !void {
     const rotated = h > w;
-    // The 4 px left crop becomes a 12 px top margin after rotation.
-    const top: usize = if (rotated) width - 4 - h else 4;
+    // Use the existing two sensor phase grids. For 3 and 6 reverse both
+    // axes after interpolation, including the order of strips.
+    const reverse = view.reversed();
+    const left = if (rotated) view.y else view.x;
+    const top = if (rotated) width - view.x - view.w else view.y;
+    const start = if (reverse) h - y - rows else y;
+    const cx = if (reverse) @as(f64, @floatFromInt(w - 1)) - geometry[2] else geometry[2];
+    const cy = if (reverse) @as(f64, @floatFromInt(h - 1)) - geometry[3] else geometry[3];
     const k = [3][4]f64{ geometry[5..9].*, geometry[9..13].*, geometry[13..17].* };
-    if (warp.sg_warp_camera(frame.ptr, if (rotated) height else width, if (rotated) width else height, output, 4, top + y, w, rows, geometry[2] + 4, geometry[3] + @as(f64, @floatFromInt(top)), geometry[4], &k, bicubic, rotated) != 0) return error.InvalidWarp;
+    if (warp.sg_warp_camera(frame.ptr, if (rotated) height else width, if (rotated) width else height, output, left, top + start, w, rows, cx + @as(f64, @floatFromInt(left)), cy + @as(f64, @floatFromInt(top)), geometry[4], &k, bicubic, rotated) != 0) return error.InvalidWarp;
+    if (reverse) std.mem.reverse(RGB, output[0 .. w * rows]);
 }
 
 // The caller supplies a disjoint, tightly packed RGB float output. Width
@@ -140,7 +147,8 @@ pub export fn sg_q3_render(bytes: [*]const u8, len: usize, output: [*]RGB, w: us
     const frame = cameraFrame(allocator, data, rotated, calibration.neutral) catch return 5;
     defer allocator.free(frame);
 
-    warpRows(frame, output, w, h, geometry, 0, h, false) catch return 6;
+    const view = dng.q3View(data) catch return 1;
+    warpRows(frame, output, w, h, geometry, view, 0, h, false) catch return 6;
     for (output[0 .. w * h]) |*pixel| pixel.* = develop(pixel.*, &matrix);
     return 0;
 }
@@ -177,16 +185,17 @@ pub fn main(init: std.process.Init) !void {
     else
         try cameraFrame(std.heap.page_allocator, data, false, calibration.neutral);
     defer std.heap.page_allocator.free(pixels);
+    const view = try dng.q3View(data);
     const meta = try std.json.Stringify.valueAlloc(arena, .{
         .model = "LEICA Q3",
-        .orientation = @as(u8, if (geometry[1] > geometry[0]) 8 else 1),
+        .orientation = view.rotation.tag(),
         .width = width,
         .height = height,
         .rawWidth = width,
         .rawHeight = height,
         .left = 0,
         .top = 0,
-        .crop = [4]usize{ 4, 4, 9520, 6336 },
+        .crop = [4]usize{ view.x, view.y, view.w, view.h },
         .black = @as([4]u16, @splat(512)),
         .white = 16383,
         .neutral = calibration.neutral,
