@@ -1566,6 +1566,19 @@ test "5D IV invalid source or import treatment leaves dimensions and pixels alon
 pub export fn sg_iphone_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, out_w: usize, out_h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, perturbed: bool, mono_neutral: bool, replay_source: bool) c_int {
     const w: usize = phone.width;
     const h: usize = phone.height;
+    const mosaic = @import("iphone_mosaic.zig");
+    if ((out_w == mosaic.width and out_h == mosaic.height) or (out_w == mosaic.height and out_h == mosaic.width)) {
+        if (mono_neutral or replay_source) return 8;
+        const raw = @import("raw_develop.zig");
+        _ = mosaic.parse(bytes[0..len]) catch return 1;
+        var prepared: ?*raw.Prepared = null;
+        var cols: usize = undefined;
+        var rows: usize = undefined;
+        const status = raw.sg_raw_prepare(bytes, len, &prepared, &cols, &rows);
+        if (status != 0) return status;
+        defer raw.sg_raw_release(prepared);
+        return raw.sg_raw_look(prepared.?, dcp, dcp_len, rgba, out_w, out_h, table, table_len, points, points_len, &.{ .monochrome = mono, .exposure_ev = if (perturbed) 1 else 0 });
+    }
     if ((out_w != w or out_h != h) and (out_w != h or out_h != w)) return 2;
     if (replay_source and !mono) return 8;
     if (mono_neutral and (mono or table_len != 0 or points_len != 0)) return 8;

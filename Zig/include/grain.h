@@ -151,8 +151,9 @@ int32_t sg_q3_import_detail(const uint8_t *bytes, size_t len, const uint8_t *pro
                             const uint8_t *table, size_t table_len, const uint8_t *points,
                             size_t points_len);
 
-// Controlled linear iPhone 18 Pro DNG, 8064 x 6048 before rotation.
-// Static NUL-terminated rear camera model, or NULL for unsupported input.
+// Controlled iPhone 18 Pro DNG. Query upright dimensions before allocation.
+bool sg_iphone_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
+// Static NUL-terminated camera model, or NULL for unsupported input.
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);
 // mono_neutral selects the calibration shoulder without a Look.
 // replay_source skips local contrast and requires a Monochrome Look.

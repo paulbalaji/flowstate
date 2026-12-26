@@ -55,7 +55,7 @@ package enum ProfileCamera: String, Sendable {
             return try raw.withUnsafeBytes { bytes in
                 guard let source = bytes.bindMemory(to: UInt8.self).baseAddress,
                       let model = sg_iphone_profile_model(source, bytes.count) else {
-                    throw Failure("Expected a supported linear iPhone 18 Pro DNG.")
+                    throw Failure("Expected a supported iPhone 18 Pro DNG.")
                 }
                 return "Apple " + String(cString: model) + " Adobe Standard"
             }
@@ -207,7 +207,11 @@ extension Imaging {
                 if replaySource && (imported || detail || monoNeutral || look?.monochrome != true) {
                     throw Failure("iPhone replay requires controlled Adobe Monochrome.")
                 }
-                (width, height) = sg_raw_portrait(source, bytes.count) ? (6048, 8064) : (8064, 6048)
+                var cols = 0, rows = 0
+                guard sg_iphone_dimensions(source, bytes.count, &cols, &rows) else {
+                    throw Failure("Expected a supported iPhone 18 Pro DNG.")
+                }
+                (width, height) = (cols, rows)
             }
             try Task.checkCancellation()
             var pixels = Data(count: width * height * 8)
@@ -276,7 +280,7 @@ extension Imaging {
             case 0: break
             case 1 where r6Lens: throw Failure("Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table.")
             case 1 where camera == .r6: throw ProfileCamera.invalidR6
-            case 1 where camera == .iphone: throw Failure("Expected a supported linear iPhone 18 Pro DNG.")
+            case 1 where camera == .iphone: throw Failure("Expected a supported iPhone 18 Pro DNG.")
             case 1 where camera == .a7iv: throw Failure("Expected a supported upright full-size α7 IV ARW.")
             case 1 where camera == .zr: throw Failure("Expected a supported upright lossless Nikon ZR NEF.")
             case 4 where camera == .iphone: throw Failure("Unsupported or mismatched iPhone 18 Pro camera profile.")

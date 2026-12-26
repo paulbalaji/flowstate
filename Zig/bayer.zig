@@ -1,4 +1,4 @@
-//! Offline demosaic for unrotated 14-bit RGGB active areas.
+//! Offline demosaic for unrotated RGGB active areas.
 //! The additive green estimate follows Malvar, He and Cutler, "High-Quality Linear Interpolation for
 //! Demosaicing of Bayer-Patterned Color Images" (ICASSP 2004).
 const std = @import("std");
@@ -88,8 +88,8 @@ pub fn zrRelativeWithDirections(raw: []const u16, width: usize, height: usize, o
     return interpolate(.{ .black = zr_levels.black, .relative = true }, raw, width, height, output, neutral, .{ .directions = directions });
 }
 
-pub fn gr3(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, comptime black: u16, comptime white: u16) !void {
-    // These Ricoh strips have no bad-pixel opcode. Preserve zero as
+pub fn rggb(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, comptime black: u16, comptime white: u16) !void {
+    // These uncorrected strips have no bad-pixel opcode. Preserve zero as
     // a below-black code in the same way as other shadow samples.
     return interpolate(.{ .black = black, .white = white, .allow_zero = true }, raw, width, height, output, neutral, .{});
 }
@@ -803,20 +803,20 @@ test "green follows a smooth quadratic until a high-contrast step crosses it" {
 test "GR III uses the Ricoh black pedestal and DNG white" {
     const raw = [_]u16{ 64, 65, 8189, 16314 };
     var rgb: [4][3]u16 = undefined;
-    try gr3(&raw, 2, 2, &rgb, test_neutral, 64, 16314);
+    try rggb(&raw, 2, 2, &rgb, test_neutral, 64, 16314);
     try testing.expectEqual(0, rgb[0][0]);
     try testing.expectEqual(4, rgb[1][1]);
     try testing.expectEqual(32768, rgb[2][1]);
     try testing.expectEqual(65535, rgb[3][2]);
-    try testing.expectError(error.InvalidSample, gr3(&.{ 64, 65, 8189, 16315 }, 2, 2, &rgb, test_neutral, 64, 16314));
+    try testing.expectError(error.InvalidSample, rggb(&.{ 64, 65, 8189, 16315 }, 2, 2, &rgb, test_neutral, 64, 16314));
 }
 
 test "GR III scales missing colours against the same DNG levels as measured sites" {
     const raw = [_]u16{ 511, 1512, 1512, 15355 };
     var rgb: [4][3]u16 = undefined;
-    try gr3(&raw, 2, 2, &rgb, test_neutral, 512, 15355);
+    try rggb(&raw, 2, 2, &rgb, test_neutral, 512, 15355);
     for (rgb) |pixel| try testing.expectEqual([3]u16{ 0, 4415, 65535 }, pixel);
-    try testing.expectError(error.InvalidSample, gr3(&.{ 511, 1512, 1512, 15356 }, 2, 2, &rgb, test_neutral, 512, 15355));
+    try testing.expectError(error.InvalidSample, rggb(&.{ 511, 1512, 1512, 15356 }, 2, 2, &rgb, test_neutral, 512, 15355));
 }
 
 test "a narrow stripe with constant colour differences has no alternating tint along its length" {

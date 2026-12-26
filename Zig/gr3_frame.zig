@@ -16,7 +16,7 @@ fn reconstruct(active: []u16, width: usize, height: usize, out: []Camera, neutra
         inline for (dng.levels) |pair| {
             if (black == pair[0] and white == pair[1]) {
                 switch (interpolation) {
-                    .directional => try bayer.gr3(active, width, height, out, neutral, pair[0], pair[1]),
+                    .directional => try bayer.rggb(active, width, height, out, neutral, pair[0], pair[1]),
                     inline else => |mode| try bayer.gr3EdgeGreen(active, width, height, out, neutral, pair[0], pair[1], mode == .profile),
                 }
                 break :demosaic;
@@ -86,7 +86,7 @@ test "GR III preserves measured channels and uses clipped neighbours" {
     var rgb: [8]Camera = undefined;
     try reconstruct(&raw, 4, 2, &rgb, neutral, 64, 16314, .directional);
     var expected: [8]Camera = undefined;
-    try bayer.gr3(&.{ 63, 64, 65, 255, 1000, 16314, 16314, 67 }, 4, 2, &expected, neutral, 64, 16314);
+    try bayer.rggb(&.{ 63, 64, 65, 255, 1000, 16314, 16314, 67 }, 4, 2, &expected, neutral, 64, 16314);
     for (&expected, [_]u16{ 0, 0, 4, 770, 3774, 65535, 65535, 12 }, [_]usize{ 0, 1, 0, 1, 1, 2, 1, 2 }) |*pixel, code, c| pixel[c] = code;
     try std.testing.expectEqual(expected, rgb);
     raw[5] = 16384;

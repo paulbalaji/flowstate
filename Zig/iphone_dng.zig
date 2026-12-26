@@ -21,21 +21,21 @@ fn long(ifd: Ifd, tag: u16) !u32 {
     return dng.word(try ifd.read(tag, 4, 1), .big);
 }
 
-fn module(root: Ifd) ![:0]const u8 {
+pub fn module(root: Ifd) ![:0]const u8 {
     inline for (models) |name| {
         if (root.read(50708, 2, name.len + 1)) |text| {
             if (std.mem.eql(u8, text, name[0 .. name.len + 1])) return name;
-        } else |_| {}
+        } else |err| if (err == error.InvalidOffset) return err;
     }
     return error.UnsupportedDng;
 }
 
-fn rationals(root: Ifd, tag: u16, comptime T: type, comptime count: u32) ![count]f64 {
+pub fn rationals(root: Ifd, tag: u16, comptime T: type, comptime count: u32) ![count]f64 {
     const bytes = try root.read(tag, if (T == i32) 10 else 5, count);
     var values: [count]f64 = undefined;
     for (&values, 0..) |*value, i| {
-        const num = std.mem.readInt(T, bytes[8 * i ..][0..4], .big);
-        const den = std.mem.readInt(T, bytes[8 * i + 4 ..][0..4], .big);
+        const num = std.mem.readInt(T, bytes[8 * i ..][0..4], root.order);
+        const den = std.mem.readInt(T, bytes[8 * i + 4 ..][0..4], root.order);
         if (den <= 0) return error.UnsupportedDng;
         value.* = @as(f64, @floatFromInt(num)) / @as(f64, @floatFromInt(den));
     }
@@ -67,11 +67,23 @@ pub fn linearImage(root: Ifd) !Ifd {
     return raw;
 }
 
-// Only return a static name from the supported rear modules, never a
+// Only return a static name from the supported modules, never a
 // string borrowed from the file. The host uses it to locate Adobe Standard.
 pub export fn sg_iphone_profile_model(bytes: [*]const u8, len: usize) ?[*:0]const u8 {
-    const input = parse(bytes[0..len]) catch return null;
-    return input.model.ptr;
+    if (parse(bytes[0..len])) |input| return input.model.ptr else |_| {}
+    return (@import("iphone_mosaic.zig").parse(bytes[0..len]) catch return null).model.ptr;
+}
+
+pub export fn sg_iphone_dimensions(bytes: [*]const u8, len: usize, w: *usize, h: *usize) bool {
+    const mosaic = @import("iphone_mosaic.zig");
+    const frame = @import("iphone_frame.zig");
+    if (parse(bytes[0..len])) |input| {
+        w.*, h.* = input.rotation.size(frame.width, frame.height);
+    } else |_| {
+        const input = mosaic.parse(bytes[0..len]) catch return false;
+        w.*, h.* = input.rotation.size(mosaic.width, mosaic.height);
+    }
+    return true;
 }
 
 pub fn parse(data: []const u8) !Input {
@@ -149,7 +161,7 @@ fn fixture(name: []const u8) [3548]u8 {
     dng.field(&data, 142, .big, 50730, 10, 1, 704);
     dng.field(&data, 154, .big, 50778, 3, 1, 17 << 16);
     dng.field(&data, 166, .big, 50779, 3, 1, 21 << 16);
-    dng.field(&data, 178, .big, 50936, 2, 29, 474);
+    dng.field(&data, 178, .big, 50936, 2, 29, 475);
     data[201] = 16;
     dng.field(&data, 202, .big, 254, 4, 1, 0);
     dng.field(&data, 214, .big, 256, 4, 1, 8064);
@@ -173,7 +185,7 @@ fn fixture(name: []const u8) [3548]u8 {
     @memcpy(data[420..426], "Apple\x00");
     @memcpy(data[426..440], "iPhone 18 Pro\x00");
     @memcpy(data[440..][0..name.len], name);
-    @memcpy(data[474..503], "Apple Embedded Color Profile\x00");
+    @memcpy(data[475..504], "Apple Embedded Color Profile\x00");
     @memcpy(data[504..512], "\x00\x00\x00\xc8\x00\x00\x01\x90");
     for ([_]i32{
         1, -1, 0, 0, 1, 0, 0,  0, 1,
@@ -195,7 +207,7 @@ fn fixture(name: []const u8) [3548]u8 {
     return data;
 }
 
-test "iPhone rear modules preserve signed calibration and all 48 sensor-order tile spans" {
+test "iPhone modules preserve signed calibration and all 48 sensor-order tile spans" {
     for (models) |name| {
         const data = fixture(name);
         const input = try parse(&data);

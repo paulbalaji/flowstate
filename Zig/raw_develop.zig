@@ -20,10 +20,11 @@ const Plane = struct {
     floor: f64 = 0,
 };
 
-const Prepared = struct {
+pub const Prepared = struct {
     model: union(enum) {
         q3,
         gr3,
+        iphone_bayer: @import("dcp.zig").Profile,
         iphone: @import("raw_iphone.zig").Calibration,
         a7iv: enum { compressed, lossless },
         zr,
@@ -79,6 +80,17 @@ fn decode(data: []const u8, frame: *Prepared) c_int {
             .baseline = input.baseline,
             .color = .{ .storage = camera },
         };
+    } else |_| if (@import("iphone_mosaic.zig").parse(data)) |input| {
+        const phone = @import("iphone_mosaic.zig");
+        frame.* = .{
+            .model = .{ .iphone_bayer = input.profile },
+            .rotation = input.rotation,
+            .width = phone.width,
+            .height = phone.height,
+            .neutral = input.neutral,
+            .baseline = input.baseline,
+        };
+        frame.color.storage = input.cameraFrame(allocator) catch return 5;
     } else |_| if (@import("arw2_input.zig").parse(data)) |input| {
         if (!input.supportsProfile()) return 1;
         const sony = @import("sony_frame.zig");
@@ -314,13 +326,14 @@ pub export fn sg_raw_look(frame: *const Prepared, dcp: ?[*]const u8, dcp_len: us
         if (status != 0) return status;
         return frame.rotation.finish(rgba[0 .. w * h], w);
     }
-    const p = @import("dcp.zig").parse((dcp orelse return 4)[0..dcp_len]) catch return 4;
+    const embedded = frame.model == .iphone_bayer and dcp == null and dcp_len == 0;
+    const p = if (embedded) frame.model.iphone_bayer else @import("dcp.zig").parse((dcp orelse return 4)[0..dcp_len]) catch return 4;
     const q3 = frame.model == .q3;
     if (p.curve != null or p.disable_black) return 4;
     switch (frame.model) {
         .a7iv, .zr => if (table_len != 0 and !sdr.supportsLook(p.name)) return 8,
         .q3 => if (!std.mem.eql(u8, p.name, "Adobe Standard v2")) return 4,
-        .gr3, .iphone => if (!std.mem.eql(u8, p.name, "Adobe Standard")) return 4,
+        .gr3, .iphone, .iphone_bayer => if (!embedded and !std.mem.eql(u8, p.name, "Adobe Standard")) return 4,
     }
     const baseline = if (phone and !edits.monochrome) @import("dcp_neutral.zig").iphoneBaseline(frame.baseline) else frame.baseline;
     const base = baseline + p.exposure_offset;
@@ -332,9 +345,16 @@ pub export fn sg_raw_look(frame: *const Prepared, dcp: ?[*]const u8, dcp_len: us
             .gr3 => "RICOH GR III",
             .a7iv => "Sony ILCE-7M4",
             .zr => "Nikon ZR",
+            .iphone_bayer => |cal| cal.model,
             .iphone => unreachable,
         };
-        break :blk Transform.init(p, model, edits.temperature, white) catch return 4;
+        var calibration = p;
+        if (embedded) {
+            const forward = @import("dcp_neutral.zig").cameraForward(p, white) catch return 4;
+            calibration.forward1 = forward;
+            calibration.forward2 = forward;
+        }
+        break :blk Transform.init(calibration, model, edits.temperature, white) catch return 4;
     };
     const look = sdr.readLook(table, table_len, points, points_len, edits.monochrome) catch return 8;
     defer if (look) |l| l.deinit();
@@ -355,6 +375,8 @@ pub export fn sg_raw_look(frame: *const Prepared, dcp: ?[*]const u8, dcp_len: us
     const job = sdr.Render{
         .hue_projection = edits.monochrome and (phone or (frame.model == .a7iv and frame.model.a7iv == .lossless)),
         .sensor = switch (frame.model) {
+            // Bayer has an as-shot neutral, without the ProRAW profile curve.
+            .iphone_bayer => .{ .iphone = null },
             .iphone => .{ .iphone = if (edits.monochrome) null else profile.Phone.init(transform, ramp, transform.look, look, &storage) },
             .q3 => .{ .q3 = patch },
             .gr3 => .{ .gr3_shoulder = patch },
@@ -376,6 +398,7 @@ pub export fn sg_raw_look(frame: *const Prepared, dcp: ?[*]const u8, dcp_len: us
     // Preserve the reset projection below zero. Interpolate continuously
     // towards the +1 calibration only where the two paths differ.
     const changes = switch (frame.model) {
+        .iphone_bayer => false,
         .iphone => look != null and !edits.monochrome,
         .zr => look != null and !edits.monochrome and sdr.zrLookMode(frame.iso, false) != sdr.zrLookMode(frame.iso, true),
         .q3 => edits.monochrome and !frame.reduced and frame.iso >= 100 and frame.iso <= 500,

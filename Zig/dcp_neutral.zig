@@ -170,6 +170,7 @@ pub const iphone_models = [_][:0]const u8{
     "iPhone19,2 back camera",
     "iPhone19,2 back ultra wide camera",
     "iPhone19,2 back telephoto camera",
+    "iPhone19,2 front ultra wide camera",
 };
 
 pub fn iphoneNeutral(p: dcp.Profile, model: []const u8, a: Matrix, d65: Matrix, analog: Vector) ![4]f64 {
@@ -341,9 +342,8 @@ pub fn sg_iphone_controlled(
 }
 
 /// Dual ColorMatrix path for identity CameraCalibration and unity AnalogBalance.
-/// Multiply unbalanced linear camera RGB by this row-major matrix exactly once.
-/// The result is signed linear ProPhoto RGB, with no exposure or tone adjustment.
-pub fn cameraToProPhoto(p: dcp.Profile, neutral: Vector) !Matrix {
+/// Adapt the white-balanced camera channels to D50 XYZ.
+pub fn cameraForward(p: dcp.Profile, neutral: Vector) !Matrix {
     if (p.forward1 != null or p.forward2 != null) return error.UnsupportedProfile;
     const first = try calibration(p.matrix1);
     const second = try calibration(p.matrix2);
@@ -367,6 +367,13 @@ pub fn cameraToProPhoto(p: dcp.Profile, neutral: Vector) !Matrix {
         const adapted = try solveLinear(bradford_matrix, cone);
         for (adapted, 0..) |v, row| forward[3 * row + col] = v;
     }
+    return forward;
+}
+
+/// Convert unbalanced linear camera RGB directly to signed ProPhoto RGB.
+pub fn cameraToProPhoto(p: dcp.Profile, neutral: Vector) !Matrix {
+    const forward = try cameraForward(p, neutral);
+    const white = try matrix.cameraWhite(neutral);
     var result: Matrix = undefined;
     for (0..3) |col| {
         var unit = Vector{ 0, 0, 0 };

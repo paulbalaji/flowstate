@@ -195,7 +195,7 @@ pub const Ifd = struct {
         return .{ .data = data, .order = order, .rows = rows };
     }
 
-    fn find(self: Ifd, tag: u16) ?*const [12]u8 {
+    pub fn find(self: Ifd, tag: u16) ?*const [12]u8 {
         for (self.rows) |*row| {
             if (short(row, self.order) == tag) return row;
         }
