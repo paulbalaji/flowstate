@@ -25,12 +25,12 @@ fn clamp(v: f64) f64 {
     return @min(1, @max(0, v));
 }
 
-fn smooth(v: f64) f64 {
+pub fn smooth(v: f64) f64 {
     const t = clamp(v);
     return t * t * (3 - 2 * t);
 }
 
-fn hueVector(hue: f64) RGB {
+pub fn hueVector(hue: f64) RGB {
     const h = @rem(hue + 360, 360) / 60;
     return .{ clamp(@abs(h - 3) - 1), clamp(2 - @abs(h - 2)), clamp(2 - @abs(h - 4)) };
 }

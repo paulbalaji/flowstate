@@ -29,6 +29,7 @@ const allocator = std.heap.page_allocator;
 
 const wb = @import("dcp_neutral.zig");
 const bayer = @import("bayer.zig");
+const tone = @import("develop_tone.zig");
 const stages = @import("develop.zig");
 const preview = @import("raw_preview.zig");
 const Shoulder = @import("profile_headroom.zig").PatchShoulder;
@@ -62,6 +63,7 @@ const Prepared = struct {
     white: u16 = 0,
     reverse: bool = false,
     reduced: bool = false,
+    pivot_ev: f64 = tone.middle,
     full_long_edge: usize = 0,
     cube: ?*preview.Cube = null,
 
@@ -301,6 +303,10 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
             return 6;
         };
     }
+    frame.pivot_ev = tone.estimate(allocator, frame.pixels(frame.colour), frame.width) catch {
+        sg_raw_release(frame);
+        return 6;
+    };
     w.?.* = frame.width;
     h.?.* = frame.height;
     out.?.* = frame;
@@ -508,22 +514,32 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     if (!(@abs(edits.exposure_ev) <= 5)) return 8;
     const output = allocator.alloc(Linear, w * h) catch return 5;
     defer allocator.free(output);
+    const guide = if (edits.monochrome and edits.develop != null and !std.mem.allEqual(f32, &edits.develop.?.grey_mix, 0))
+        allocator.alloc(Linear, w * h) catch return 5
+    else
+        null;
+    defer if (guide) |buf| allocator.free(buf);
     if (embedded and (edits.monochrome or table_len != 0 or points_len != 0)) return 8;
     const p = if (embedded) null else readProfile(frame, dcp.?[0..dcp_len]) catch return 4;
     const selected = if (embedded) null else sdr.readLook(table, table_len, points, points_len, edits.monochrome) catch return 8;
     defer if (selected) |l| l.deinit();
+    if (guide) |buf| {
+        var colour = edits;
+        colour.monochrome = false;
+        const result = develop(frame, buf, p.?, null, colour);
+        if (result != 0) return result;
+        orient(frame, buf) catch return 5;
+    }
     const status = if (p) |camera_profile|
         develop(frame, output, camera_profile, selected, edits)
     else
         frame.model.iphone.import(frame.pixels(frame.colour), output, w, frame.baseline, edits);
     if (status != 0) return status;
-    if (frame.rotate()) {
-        const copy = allocator.dupe(Linear, output) catch return 5;
-        defer allocator.free(copy);
-        r6.rotateLeft(copy, output, h, w);
-    }
-    if (frame.reverse) std.mem.reverse(Linear, output);
+    orient(frame, output) catch return 5;
     var picture = stages.Picture{
+        .colour_guide = guide,
+        .pivot_ev = frame.pivot_ev,
+        .profile_curve = if (selected) |l| l.curve else null,
         .pixels = @as([*]f32, @ptrCast(output.ptr))[0 .. w * h * 3],
         .width = w,
         .height = h,
@@ -534,6 +550,15 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     const target = Destination{ .data = @ptrCast(rgba.?), .stride = row_bytes / 2 };
     stages.parallel(&picture, target, Destination.encodeRows) catch return 7;
     return 0;
+}
+
+fn orient(frame: *const Prepared, output: []Linear) !void {
+    if (frame.rotate()) {
+        const copy = allocator.dupe(Linear, output) catch return error.OutOfMemory;
+        defer allocator.free(copy);
+        r6.rotateLeft(copy, output, frame.height, frame.width);
+    }
+    if (frame.reverse) std.mem.reverse(Linear, output);
 }
 
 const Destination = struct {
@@ -553,6 +578,31 @@ const Destination = struct {
 };
 
 fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings) c_int {
+    // The measured monochrome projections and some colour profiles
+    // change at +1 EV. Interpolate the two calibrated results in linear
+    // light so a slider move never changes projection in a single step.
+    if (edits.exposure_ev > 0 and edits.exposure_ev < 1 and selected != null and
+        (edits.monochrome or frame.model == .iphone or frame.model == .zr or frame.model == .r6))
+    {
+        var setting = edits;
+        setting.exposure_ev = 0;
+        const status = applyProfile(frame, output, p, selected, setting);
+        if (status != 0) return status;
+        const upper = allocator.alloc(Linear, output.len) catch return 5;
+        defer allocator.free(upper);
+        setting.exposure_ev = 1;
+        const other = applyProfile(frame, upper, p, selected, setting);
+        if (other != 0) return other;
+        const fraction: f32 = @floatCast(@exp2(edits.exposure_ev) - 1);
+        for (output, upper) |*low, high| {
+            inline for (0..3) |c| low[c] += (high[c] - low[c]) * fraction;
+        }
+        return 0;
+    }
+    return applyProfile(frame, output, p, selected, edits);
+}
+
+fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings) c_int {
     var treatment = selected;
     const phone = frame.model == .iphone;
     const ricoh_mono = frame.model == .gr3 and edits.monochrome;
@@ -590,12 +640,14 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
     const extra = alternate(frame, edits.monochrome, selected == null) catch return 5;
     defer if (extra) |plane| allocator.free(plane.storage);
     const plane = extra orelse frame.colour;
-    // Only scene gain moves with exposure. Calibrate the shoulder and
-    // sensor recovery from the capture, independently of slider white.
+    // Calibrate recovery from the capture, independently of slider white.
     const ramp = @exp2(base + edits.exposure_ev);
     const peak = @min(capture[0], capture[1], capture[2]);
     const plus = edits.exposure_ev >= 1;
-    var patch = Shoulder.atPeak((if (frame.model == .r6 or frame.model == .zr or frame.model == .q3 or frame.model == .gr3) @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)) else @exp2(base)) / peak);
+    var patch = switch (frame.model) {
+        .r6, .zr, .q3, .gr3 => Shoulder.atExposure(@exp2(base) / peak, edits.exposure_ev),
+        else => Shoulder.atPeak(@exp2(base) / peak),
+    };
     if (frame.model == .r6 and selected != null and plus and ramp > 4 * peak) patch.extended = true;
     var storage: @import("dcp_map.zig").PhoneLook = undefined;
     const floor = if (phone) sdr.siteBlack(allocator, frame.model.iphone.sites, capture) catch return 6 else plane.floor;
@@ -721,6 +773,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     src.reverse = true;
     src.neutral = .{ 0.5, 1, 0.75 };
     src.colour.floor = 0.001;
+    src.pivot_ev = 2.1;
     var out: ?*Prepared = null;
     defer sg_raw_release(out);
     try std.testing.expectEqual(2, sg_raw_reduce(&src, 0, 1, &out));
@@ -732,6 +785,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     try std.testing.expectEqualSlices(Camera, &.{ .{ 1, 2, 3 }, .{ 5, 2, 7 }, .{ 1, 10, 11 }, .{ 5, 10, 15 }, .{ 1, 18, 19 }, .{ 5, 18, 23 } }, out.?.pixels(out.?.colour));
     try std.testing.expectEqual(src.colour.floor, out.?.colour.floor);
     try std.testing.expectEqual(src.neutral, out.?.neutral);
+    try std.testing.expectEqual(src.pivot_ev, out.?.pivot_ev);
     try std.testing.expect(out.?.reduced and out.?.reverse);
 }
 
@@ -789,6 +843,26 @@ test "RAW render validates the profile and EV, preserves camera samples and reve
     std.mem.reverse(Pixel, &out);
     try std.testing.expectEqual(out, reduced);
     try std.testing.expectEqual(original, pixels);
+}
+
+test "Develop RAW delivery retains source hues for the B&W mix at both sizes" {
+    var pixels = [_]Camera{.{ preview.knot(48), preview.knot(70), preview.knot(35) }};
+    var frame = testFrame(.q3, &pixels, 1);
+    frame.iso = 800;
+    const p = testProfile("LEICA Q3", "Adobe Standard v2");
+    var table: TestTable = undefined;
+    testTable(&table);
+    const points = std.mem.asBytes(&[_]f32{ 0, 0, 1, 1 });
+    for ([_]bool{ false, true }) |reduced| {
+        frame.reduced = reduced;
+        var codes: [3]Pixel = undefined;
+        for ([_]f32{ -50, 0, 50 }, &codes) |amount, *out| {
+            const settings = stages.Settings{ .grey_mix = @splat(amount) };
+            try std.testing.expectEqual(0, sg_raw_look(&frame, &p, p.len, @ptrCast(out), 1, 1, 8, 8, &table, table.len, points, points.len, &.{ .monochrome = true, .develop = &settings }));
+            try std.testing.expectEqual(Pixel{ out[0], out[0], out[0], 65535 }, out.*);
+        }
+        try std.testing.expect(codes[0][0] < codes[1][0] and codes[1][0] < codes[2][0]);
+    }
 }
 
 test "RAW As Shot starts either slider independently and rejects a broken matrix in both modes" {
