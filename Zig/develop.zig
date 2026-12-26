@@ -270,20 +270,28 @@ test "Develop preview and export agree on uniform patches including graded monoc
     for (full, 0..) |pixel, i| try std.testing.expectEqual(small[i % 512 / 256], pixel);
 }
 
-test "green curves crossing black and white keep displayed brightness continuous through detail controls" {
+test "detail and colour controls keep rising grey ramps ordered near black and white" {
     const local = @import("neighbourhood.zig");
-    var ramp: [2048][3]f32 = undefined;
+    var ramp: [4096][3]f32 = undefined;
     var pic = Picture{ .pixels = @ptrCast(&ramp), .width = ramp.len, .height = 1, .full_long_edge = ramp.len };
-    for ([_]Settings{ .{ .luminance = 100 }, .{ .dehaze = -100 } }, [_]f64{ 0, 1 }) |edits, green| {
-        for (&ramp, 0..) |*rgb, i| rgb.* = @splat(std.math.pow(f32, @as(f32, @floatFromInt(i)) / 2047, 461.0 / 256.0));
-        const points = [_]@import("curve.zig").Point{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = green }, .{ .x = 1, .y = 1 } };
-        var settings = edits;
-        settings.curves[2] = .{ .points = &points, .count = points.len };
+    const Case = struct { channel: usize, middle: f64, edits: Settings };
+    const cases = [_]Case{
+        .{ .channel = 2, .middle = 0, .edits = .{ .luminance = 100 } },
+        .{ .channel = 2, .middle = 1, .edits = .{ .dehaze = -100 } },
+        .{ .channel = 2, .middle = 0, .edits = .{ .dehaze = -100 } },
+        .{ .channel = 3, .middle = 1, .edits = .{ .vibrance = 100 } },
+        .{ .channel = 0, .middle = 0.5, .edits = .{ .clarity = 100 } },
+    };
+    for (cases) |case| {
+        for (&ramp, 0..) |*rgb, i| rgb.* = @splat(std.math.pow(f32, @as(f32, @floatFromInt(i)) / 4095, 461.0 / 256.0));
+        const points = [_]@import("curve.zig").Point{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = case.middle }, .{ .x = 1, .y = 1 } };
+        var settings = case.edits;
+        if (case.channel != 0) settings.curves[case.channel] = .{ .points = &points, .count = points.len };
         try apply(&pic, settings, std.testing.allocator);
         var previous: f32 = 0;
         for (ramp) |rgb| {
             const clipped = @min(@as(local.RGB, @splat(1)), @max(@as(local.RGB, @splat(0)), @as(local.RGB, rgb)));
-            const light = local.light(clipped);
+            const light = std.math.pow(f32, local.luminance(clipped), 256.0 / 461.0);
             try std.testing.expect(light + 1.0 / 1024.0 >= previous);
             previous = light;
         }
