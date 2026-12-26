@@ -42,6 +42,12 @@ struct Silvergrain: App {
             .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
             .preferredColorScheme(.dark).tint(.gray)
             .onAppear {
+                // Test runs stay behind whatever is being used on this Mac.
+                if ProcessInfo.processInfo.environment["SILVERGRAIN_BACKGROUND"] != nil {
+                    NSApp.setActivationPolicy(.accessory)
+                    DispatchQueue.main.async { NSApp.windows.forEach { $0.orderBack(nil) } }
+                    return
+                }
                 NSApp.setActivationPolicy(.regular)
                 NSApp.activate(ignoringOtherApps: true)
             }
