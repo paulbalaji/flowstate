@@ -35,7 +35,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
     if (input.reduced) |r| {
         if (mode == .mono_detail or mode == .color_detail) return error.ExpectedHighPedestal;
         const pixels = try r.cameraFrame(allocator, input.payload);
-        if (input.orientation == 1) return pixels;
+        if (input.grid() == 1) return pixels;
         defer allocator.free(pixels);
         const out = try allocator.alloc(Camera, pixels.len);
         const w: usize = r.size.width();
@@ -68,7 +68,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         if (shadows) |pair| {
             const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
             errdefer allocator.free(upright);
-            crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.orientation);
+            crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
             pair.weight = shadow.strength(upright, cr2.width, input.neutral);
             if (pair.weight > 0) {
                 try frame.interpolate(rows[0..active.len], cr2.active_width, cr2.active_height, active, input.neutral, black, true);
@@ -94,7 +94,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         }
     }
     const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
-    crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.orientation);
+    crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
     return upright;
 }
 

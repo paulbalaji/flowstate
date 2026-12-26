@@ -1471,6 +1471,9 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         if (result != 0) return result;
         if (mono and upright_low) finishCanonMono(job.rgba, w, patch != null, perturbed and !needs_shoulder);
     }
+    // All remaining exits have a populated frame. Keep sensor phase
+    // through the detail filters, then complete the requested rotation.
+    defer if (input.orientation == 3 or input.orientation == 6) std.mem.reverse([4]u16, job.rgba);
     // Apply local contrast once to the final RGB16 codes, after both
     // camera buffers have been released. Replays supply their own pass.
     if (job.canon_mono_pass) {
@@ -1479,7 +1482,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
         return 0;
     }
     if (color_detail) {
-        @import("canon_color_detail.zig").finish(allocator, job.rgba, w, input.orientation, perturbed, input.iso) catch return 7;
+        @import("canon_color_detail.zig").finish(allocator, job.rgba, w, input.grid(), perturbed, input.iso) catch return 7;
         return 0;
     }
     if (input.reduced != null or !mono or input.iso < 2500 or input.iso > 8000) return 0;
@@ -1505,7 +1508,7 @@ pub export fn sg_5d4_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_l
     job.black = @min(1.0 / 256.0, job.ramp * black);
     const status = runProfile(job);
     if (status != 0) return status;
-    @import("canon_mono_detail.zig").finish(allocator, job.rgba, w, input.orientation, plain, lifted, mosaic) catch return 7;
+    @import("canon_mono_detail.zig").finish(allocator, job.rgba, w, input.grid(), plain, lifted, mosaic) catch return 7;
     return 0;
 }
 

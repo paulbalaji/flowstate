@@ -24,16 +24,23 @@ pub const Input = struct {
     iso: u16,
     orientation: u16,
     dual: bool,
+    multiple: bool = false,
     reduced: ?reduced_raw.Reduced = null,
+
+    // The detail filters use the sensor grid or its counterclockwise turn.
+    // Orientations 3 and 6 need a final half-turn after filtering.
+    pub fn grid(self: Input) u16 {
+        return if (self.orientation == 8 or self.orientation == 6) 8 else 1;
+    }
 
     pub fn dimensions(self: Input) [2]usize {
         const w = if (self.reduced) |r| r.size.width() else width;
         const h = if (self.reduced) |r| r.size.height() else height;
-        return if (self.orientation == 8) .{ h, w } else .{ w, h };
+        return if (self.grid() == 8) .{ h, w } else .{ w, h };
     }
 
     pub fn uprightIso100(self: Input) bool {
-        return self.reduced == null and self.orientation == 1 and self.iso == 100;
+        return self.reduced == null and !self.multiple and self.orientation == 1 and self.iso == 100;
     }
 };
 
@@ -87,7 +94,10 @@ fn asShot(maker: Ifd, exif: Ifd, input: *Input, comptime size: ?reduced_raw.Size
     })) return error.UnsupportedCr2;
     // A multiple exposure can have the same dimensions and slices but
     // already has its white balance applied.
-    if (!try longs(maker, 0x4021, &.{ 20, 0, 0, 0, 1 })) return error.UnsupportedCr2;
+    input.multiple = try longs(maker, 0x4021, &.{ 20, 1, 0, 2, 2 });
+    if (input.multiple) {
+        if (input.dual or size != null) return error.UnsupportedCr2;
+    } else if (!try longs(maker, 0x4021, &.{ 20, 0, 0, 0, 1 })) return error.UnsupportedCr2;
     const color = try maker.read(0x4001, 3, 1592);
     if (tiff.short(color, .little) != 13) return error.UnsupportedCr2;
     // ColorData v13 as-shot RGGB gains. The probe derives black from
@@ -101,7 +111,7 @@ fn asShot(maker: Ifd, exif: Ifd, input: *Input, comptime size: ?reduced_raw.Size
     const green = (response[1] + response[2]) / 2;
     const neutral = [3]f64{ response[0] / green, 1, response[3] / green };
     for (neutral) |v| if (v < 0.001 or v > 1) return error.InvalidNeutral;
-    input.neutral = neutral;
+    input.neutral = if (input.multiple) @splat(1) else neutral;
     if (size) |r| input.reduced = try reduced_raw.Reduced.init(r, color[0..3184]);
 }
 
@@ -151,7 +161,7 @@ pub fn parse(data: []const u8) !Input {
     if (!try root.matches(256, &.{width}) or !try root.matches(257, &.{height}) or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Canon\x00") or
         !std.mem.eql(u8, try root.read(272, 2, 21), "Canon EOS 5D Mark IV\x00") or
-        (orientation != 1 and orientation != 8)) return error.UnsupportedCr2;
+        (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8)) return error.UnsupportedCr2;
 
     // Require the TIFF chain and CR2 header to agree on the primary.
     const thumb = next(root, 16);
@@ -305,6 +315,22 @@ test "5D IV keeps a rotated primary in sensor coordinates" {
     try std.testing.expectEqual(8, regular.orientation);
     try std.testing.expectEqual(dual.neutral, regular.neutral);
     data[74] = 6;
+    try std.testing.expectEqual([2]usize{ 4480, 6720 }, (try parse(data[0..4311])).dimensions());
+    data[74] = 3;
+    try std.testing.expectEqual([2]usize{ 6720, 4480 }, (try parse(data[0..4311])).dimensions());
+}
+
+test "5D IV two-shot composite keeps the recorded white balance" {
+    var data = fixture();
+    data[3488] = 1;
+    data[3496] = 2;
+    data[3500] = 2;
+    try std.testing.expectError(error.UnsupportedCr2, parse(&data));
+    @memset(data[3650..3654], 0);
+    const input = try parse(data[0..4311]);
+    try std.testing.expect(input.multiple and !input.uprightIso100());
+    try std.testing.expectEqual([3]f64{ 1, 1, 1 }, input.neutral);
+    data[3496] = 3;
     try std.testing.expectError(error.UnsupportedCr2, parse(data[0..4311]));
 }
 
