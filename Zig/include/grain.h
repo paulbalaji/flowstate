@@ -78,7 +78,8 @@ typedef struct {
 } sg_raw_settings;
 
 // Upright opaque ProPhoto RGBA16 at frame size. The selection sets
-// Monochrome. Only exposure and white balance come from settings.
+// Monochrome. Exposure and white balance precede optional Develop
+// adjustments. These must preserve the output dimensions.
 // Missing camera calibration returns 4. No external profile or fallback.
 enum { SG_NEUTRAL = 0, SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
@@ -88,8 +89,8 @@ int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
 // Initialise the sliders within their ranges at 0 EV. As Shot always
 // uses the capture white, including outside these ranges. Set
 // custom_white when either slider moves, preserving the other value.
-// With custom_white false both slider values are ignored. For the embedded
-// ProRAW profile pass NULL and zero here and in sg_raw_render.
+// With custom_white false both slider values are ignored. Pass NULL and
+// zero for sg_raw_profile or for the embedded ProRAW treatment.
 int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
                        size_t profile_len, sg_raw_settings *out);
 
