@@ -23,6 +23,7 @@ else:
 # Low, high and small step in the native units of the control. Crop edges
 # stay on their own side of the centre, even in opposite extreme pairs.
 LIMITS = {
+    "vignette_style": (1, 3, 1),
     "radius": (.5, 3, .1), "sharpen": (0, 150, 1), "scale": (50, 150, 1),
     "rotation": (-10, 10, .1), "straighten": (-45, 45, .1), "turns": (0, 3, 1),
     "centre_x": (0, 1, .01), "centre_y": (0, 1, .01), "crop_ratio": (.5, 2, .01),
@@ -54,7 +55,7 @@ PARENTS = {
     "luma_detail luma_contrast": {"luminance": 45},
     "chroma_detail smoothness": {"chroma": 45},
     "lens_midpoint": {"lens_amount": -50},
-    "midpoint feather roundness vignette_highlights": {"vignette": -50},
+    "midpoint feather roundness vignette_highlights vignette_style": {"vignette": -50},
     "size roughness": {"grain": 40},
     "centre_x centre_y": {"crop_ratio": 1},
     "blending balance": {"grading.0.saturation": 25, "grading.2.hue": 220,
@@ -79,8 +80,8 @@ def active(values, raw):
 
 def positions(key, neutral):
     lo, hi, step = limits(key)
-    if key in ("turns", "monochrome", "black_and_white"):
-        return list(range(hi + 1))
+    if key in ("turns", "monochrome", "black_and_white", "vignette_style"):
+        return list(range(lo, hi + 1))
     if key == "crop_ratio":
         neutral = 1
     points = [lo, hi, (lo + hi) / 2, -50, 50]
@@ -116,7 +117,7 @@ def cases(defaults, full, seed):
             if key in ("centre_x", "centre_y", "crop_ratio", "turns", "monochrome", "black_and_white"):
                 continue
             lo, hi, _ = limits(key)
-            edits[key] = rng.uniform(lo, hi)
+            edits[key] = rng.randint(lo, hi) if key == "vignette_style" else rng.uniform(lo, hi)
         for i, x in enumerate(sorted(rng.sample(range(1, 100), 3))):
             edits[f"splits.{i}"] = x
         edits["turns"] = rng.randrange(4)
@@ -157,7 +158,7 @@ class Stages:
         for key, value in edits.items():
             if key not in self.defaults and key not in RAW_KEYS:
                 raise ValueError(f"Unknown control {key}")
-            if not np.isfinite(value) or (key == "turns" and value not in range(4)):
+            if not np.isfinite(value) or (key in ("turns", "vignette_style") and value not in positions(key, 0)):
                 raise ValueError(f"Invalid {key}")
             if key not in RAW_KEYS:
                 values[self.names[key]] = value
@@ -301,19 +302,66 @@ class Raw:
         del output
         return dict(ms=ms, peak_resident_bytes=peak, shape=source[1])
 
-    def render(self, source, stages, settings, edits):
-        frame, shape = source
-        h, w = shape
+    def options(self, settings, edits):
         options = RawSettings.from_buffer_copy(self.white)
         options.develop = settings
         for key in self.defaults.keys() & edits.keys():
             setattr(options, key, edits[key])
         options.custom_white = "tint" in edits or "temperature" in edits
+        return options
+
+    def render(self, source, stages, settings, edits):
+        frame, shape = source
+        h, w = shape
+        options = self.options(settings, edits)
         output = np.empty((*stages.dimensions(shape, settings), 4), np.uint16)
         check(self.lib.sg_raw_look(frame, self.dcp, len(self.dcp), output.ctypes.data, w, h,
                                    output.nbytes, output.strides[0], *self.profiles[options.monochrome],
                                    ct.byref(options)), "render")
         return output[:, :, :3]
+
+
+class PreviewSource(ct.Structure):
+    _fields_ = [("frame", Ptr), ("profile", Bytes), ("profile_len", Size),
+                ("table", Bytes), ("table_len", Size), ("points", Bytes), ("points_len", Size)]
+
+
+class Metal:
+    """Keep the same reduced input across edits, including preview restarts."""
+    def __init__(self, stack, small, edge, raw, mono):
+        lib = self.lib = profile_render._library("preview.zig")
+        lib.sg_preview_prepare.argtypes = [Size, Size, Size, Ptr, Ptr]
+        lib.sg_preview_prepare.restype = Ptr
+        lib.sg_preview_render.argtypes = [Ptr, Ptr, Ptr]
+        lib.sg_preview_render.restype = ct.POINTER(ct.c_uint16)
+        lib.sg_preview_release.argtypes = [Ptr]
+        lib.sg_preview_release.restype = None
+        h, w = small[1] if raw else small.shape[:2]
+        source = None
+        if raw:
+            self.source = PreviewSource(small[0], raw.dcp, len(raw.dcp), *raw.profiles[mono])
+            source = ct.byref(self.source)
+        pixels = Ptr()
+        self.handle = lib.sg_preview_prepare(w, h, edge, source, ct.byref(pixels))
+        if not self.handle:
+            raise ValueError("Metal preview preparation failed")
+        stack.callback(lib.sg_preview_release, self.handle)
+        if not raw:
+            ct.memmove(pixels, small.ctypes.data, small.nbytes)
+
+    def compare(self, options, view, record):
+        output = self.lib.sg_preview_render(self.handle, ct.byref(options), ct.byref(ct.c_double()))
+        if not output:
+            raise ValueError("Metal preview render failed")
+        packed = np.ctypeslib.as_array(output, shape=(*view.shape[:2], 4))
+        rgb = prophoto._LINEAR[packed[:, :, :3]]
+        # Match the Zig preview test. Measure before reducing the export so
+        # downsampling differences cannot obscure a stale Metal stage.
+        peak = float(np.max(np.abs(rgb - np.clip(view, 0, 1))))
+        record["metal_max"] = peak
+        if peak > .00015:
+            record["faults"].append("metal")
+            record["metal_mean"], record["metal_p95"] = differences(view, rgb)
 
 
 def differences(a, b):
@@ -461,6 +509,7 @@ def sweep(stages, name, args, stack, log):
                 raise ValueError("Camera adjustments require a prepared RAW")
         recipes = ((label, item["edits"], None) for label, item in reference.items())
     neighbours = Neighbours()
+    previews = {}
     counts = Counter()
     slowest = {}
     total = failed = 0
@@ -504,6 +553,12 @@ def sweep(stages, name, args, stack, log):
                 if label == "default" and name == "hue":
                     neighbours.baseline = export
                 inspect_pair(stages, view, export, edits, name, record, position, neighbours)
+                if "invalid" not in record["faults"]:
+                    options = raw.options(settings, edits) if raw else RawSettings(develop=settings)
+                    mono = options.monochrome
+                    if mono not in previews:
+                        previews[mono] = Metal(stack, small, edge, raw, mono)
+                    previews[mono].compare(options, view, record)
         except (ValueError, FloatingPointError) as exc:
             record["faults"].append("error")
             record["error"] = str(exc)

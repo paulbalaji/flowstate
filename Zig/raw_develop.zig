@@ -31,7 +31,7 @@ const Model = union(enum) {
     a7iv: enum { compressed, lossless },
     zr,
 };
-const Prepared = struct {
+pub const Prepared = struct {
     model: Model,
     colour: Plane = .{},
     raw: []const u8 = &.{},
@@ -491,7 +491,7 @@ pub fn decodeRows(codes: []const Pixel, picture: *stages.Picture, first: usize, 
 
 // Quadratic spacing resolves the ProPhoto toe to less than half a code.
 // Round-trip every possible camera output, including near-black samples.
-const delivery_codes = blk: {
+pub const delivery_codes = blk: {
     @setEvalBranchQuota(10000);
     var table: [4097]f32 = undefined;
     table[0] = 0;

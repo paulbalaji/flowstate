@@ -33,7 +33,13 @@ def _library(source):
         raise ValueError("Expected Zig 0.17.1")
     with tempfile.TemporaryDirectory() as tmp:
         lib = Path(tmp) / "profile.dylib"
-        subprocess.run([zig, "build-lib", ROOT / "Zig" / source, "-dynamic",
+        extra = []
+        if source == "preview.zig":
+            obj = Path(tmp) / "preview.o"
+            subprocess.run(["xcrun", "clang", "-target", "arm64-apple-macos14", "-fobjc-arc", "-O2", "-c",
+                            ROOT / "Zig/preview.m", "-o", obj], check=True)
+            extra = [obj, "-lc", "-framework", "Metal", "-framework", "Foundation"]
+        subprocess.run([zig, "build-lib", ROOT / "Zig" / source, "-dynamic", *extra,
                         "-O", "ReleaseSafe", f"-femit-bin={lib}"], check=True)
         return ct.CDLL(str(lib))
 

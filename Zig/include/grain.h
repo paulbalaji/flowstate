@@ -77,6 +77,30 @@ typedef struct {
     const sg_develop_settings *develop; // NULL for no further edits
 } sg_raw_settings;
 
+// A preview owns shared input, intermediates and packed ProPhoto RGBA16
+// output. Use one handle per picture and one render at a time. For RAW,
+// borrow the reduced frame and the immutable profile data until release.
+// For RGB pass NULL for source and fill *input once with linear ProPhoto
+// f32 triples before the first render. edge is the original long edge.
+// A NULL preparation result leaves the existing Zig path available.
+// Render returns NULL on error. Consume its output before the next render
+// or release. Query output dimensions with sg_develop_size. Exports use Zig.
+typedef struct sg_preview sg_preview;
+typedef struct {
+    const sg_raw_frame *frame;
+    const uint8_t *profile;
+    size_t profile_len;
+    const uint8_t *table;
+    size_t table_len;
+    const uint8_t *points;
+    size_t points_len;
+} sg_preview_source;
+sg_preview *sg_preview_prepare(size_t width, size_t height, size_t edge,
+                               const sg_preview_source *source, float **input);
+const uint16_t *sg_preview_render(sg_preview *preview, const sg_raw_settings *settings,
+                                  double *gpu_seconds);
+void sg_preview_release(sg_preview *preview);
+
 // Pass the complete UTF-8 XMP or .lrtemplate file (8 MiB maximum).
 // On success the handle owns the settings, curves, profile and key strings.
 // The file buffer can be released immediately. Errors leave *out null.

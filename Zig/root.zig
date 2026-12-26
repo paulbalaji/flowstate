@@ -5,6 +5,7 @@ comptime {
     _ = @import("raw_develop.zig");
     _ = @import("rgb_develop.zig");
     _ = @import("raw_support.zig");
+    _ = @import("preview.zig");
     _ = @import("preset.zig");
     _ = @import("r6_render.zig");
 }

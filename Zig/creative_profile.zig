@@ -113,7 +113,7 @@ fn convert(matrix: Matrix, pixel: RGB) RGB {
 }
 
 // D50-adapted transforms from linear ProPhoto to sRGB and Adobe RGB and back.
-const spaces = [_][2]Matrix{
+pub const spaces = [_][2]Matrix{
     .{
         .{ .{ 2.034076, -0.727334, -0.306742 }, .{ -0.228813, 1.231730, -0.002917 }, .{ -0.008570, -0.153287, 1.161857 } },
         .{ .{ 0.529346, 0.330073, 0.140581 }, .{ 0.098374, 0.873461, 0.028165 }, .{ 0.016883, 0.117673, 0.865444 } },

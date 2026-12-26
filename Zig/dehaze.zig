@@ -4,13 +4,27 @@ const std = @import("std");
 const develop = @import("develop.zig");
 const local = @import("neighbourhood.zig");
 const surround = @import("surround.zig");
-const Field = @Vector(2, f32);
+const Field = @Vector(3, f32);
+const RGB = local.RGB;
 
-const Remove = struct {
+// Limit the change of chroma at the new luminance. Keep headroom in the
+// brightest channel and leave existing out-of-range values available.
+fn veil(rgb: RGB, ratio: f32, saturation: f32) RGB {
+    const y = local.luminance(rgb);
+    const lo = @reduce(.Min, rgb);
+    const hi = @reduce(.Max, rgb);
+    const target = if (y <= 0 or y >= 1) y else std.math.clamp(y * ratio * ratio, @min(y, 1e-7), @max(y, 0.99997));
+    var gain = ratio * saturation;
+    if (lo < y) gain = @min(gain, (target - @min(1e-6, lo)) / (y - lo));
+    if (hi > y) gain = @min(gain, (@max(0.99997, hi) - target) / (hi - y));
+    return @as(RGB, @splat(target)) + (rgb - @as(RGB, @splat(y))) * @as(RGB, @splat(gain));
+}
+
+const Haze = struct {
     amount: f32,
     pub const sigma = 0.08;
 
-    pub fn measure(_: Remove, tile: surround.Tile) Field {
+    pub fn measure(_: Haze, tile: surround.Tile) Field {
         // Average before taking minima so a single noisy site cannot set the veil.
         const step = @max(1, (tile.width + 2) / 4);
         var dark: f32 = 1;
@@ -31,8 +45,8 @@ const Remove = struct {
                 total += local.luminance(rgb) * @as(f32, @floatFromInt(patch.width * patch.height));
             }
         }
-        const light = total / @as(f32, @floatFromInt(tile.width * tile.height));
-        return .{ @sqrt(@max(0, dark)), @sqrt(std.math.clamp(light, 0, 1)) };
+        const light = std.math.clamp(total / @as(f32, @floatFromInt(tile.width * tile.height)), 0, 1);
+        return .{ @sqrt(@max(0, dark)), @sqrt(light), light };
     }
 
     pub fn prepare(data: []Field, tmp: []Field, w: usize, h: usize) void {
@@ -54,47 +68,39 @@ const Remove = struct {
         }
     }
 
-    pub fn adjust(self: Remove, rgb: local.RGB, base: Field) local.RGB {
+    pub fn adjust(self: Haze, rgb: RGB, base: Field) RGB {
         const y = @min(1, local.light(rgb));
         const v = std.math.clamp(base[0], 0, 1);
-        const light = std.math.clamp(base[1], 0, 1);
-        const dark = @sqrt(@max(0, @reduce(.Min, rgb)));
+        const m = std.math.clamp(base[1], 0, 1);
+        // A black edge can inflate the variance even in a flat region.
+        const spread = @min(@sqrt(@max(0, base[2] - m * m)), 2 * @max(0, m - v));
+        const dark = @sqrt(std.math.clamp(@reduce(.Min, rgb), 0, 1)) - y;
+        const bright = @sqrt(std.math.clamp(@reduce(.Max, rgb), 0, 1)) - y;
         const a = self.amount;
-        const density = 0.3 + v * (3.65 * (1 - y) + 0.86 * v + 0.56 * a) + y * (1.28 * y - 1.66) + 0.5 * light;
-        const chroma = 0.48 + 2 * (v - light) + 1.44 * v * v + 0.53 * y + 1.42 * (dark - y);
-        // Scale the ratio of light to remaining headroom to hold both endpoints.
-        const divisor = y + (1 - y) * @exp(a * @max(0, density));
-        const saturation = @exp(a * std.math.clamp(chroma, 0, 2));
-        if (y == 0 or y == 1) {
-            // A channel curve can take Y past white or below black while
-            // other channels remain visible. Continue the limiting chroma
-            // gain without compressing the extra luminance.
-            const grey: local.RGB = @splat(local.luminance(rgb));
-            return grey + (rgb - grey) * @as(local.RGB, @splat(saturation / divisor));
-        }
-        return local.relight(rgb, y, y / divisor - y, saturation);
-    }
-};
-
-const Add = struct {
-    amount: f32,
-    pub const measure = local.moments;
-
-    pub fn adjust(self: Add, rgb: local.RGB, base: @Vector(2, f32)) local.RGB {
-        const y = local.light(rgb);
-        if (y <= 0) return rgb;
-        // Carry the limiting chroma correction through white. A green
-        // curve can cross it with red and blue still in display range.
-        const saturation = 1 + self.amount * 1.5 * @min(1, y);
-        const lift = -self.amount * @max(0, 1 - y) * (2 * y + 0.6 * (base[0] - y)) / (1 + 1.25 * y);
-        return local.relight(rgb, y, lift, saturation);
+        // Measure the separation from the dark channel and the
+        // displacement of the colour range from neutral. These distinguish
+        // a dark, saturated subject from a weak veil in a pale surround.
+        const contrast = v * (y - v);
+        const gap = m - v;
+        const density = if (a > 0)
+            0.24 - 0.59 * y + 1.91 * v - 1.15 * contrast - 0.24 * gap +
+                1.34 * spread + 0.42 * (dark + bright) + a * (0.22 + 1.66 * v - y)
+        else
+            0.92 - 2.1 * y + 2.51 * v + 3.14 * contrast + 1.59 * gap +
+                spread + 0.95 * (dark + bright) - a * (0.14 + 0.79 * v - 0.25 * y);
+        const chroma = if (a > 0)
+            0.1 + 0.67 * y + 1.3 * v - 0.7 * (gap + spread) + 1.3 * dark + 0.35 * bright + a * (0.24 * v - 0.11)
+        else
+            -0.53 + 2 * y + 0.08 * v + 0.34 * gap - 1.68 * spread + 1.8 * (dark + bright) - a * (0.34 + 3.6 * v);
+        // Scale light relative to the remaining headroom to hold both endpoints.
+        const ratio = 1 / (y + (1 - y) * @exp(a * @max(0, density)));
+        return veil(rgb, ratio, @exp(a * std.math.clamp(chroma, -1, 2.5)));
     }
 };
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     if (s.dehaze == 0) return;
-    if (s.dehaze < 0) return local.window(pic, scratch, 89, Add{ .amount = s.dehaze / 100 });
-    try surround.apply(pic, scratch, Remove{ .amount = s.dehaze / 100 });
+    try surround.apply(pic, scratch, Haze{ .amount = s.dehaze / 100 });
 }
 
 test "dehaze responds to a dark surround, preserves neutral endpoints and reverses direction" {
@@ -110,5 +116,16 @@ test "dehaze responds to a dark surround, preserves neutral endpoints and revers
         try std.testing.expect((data[450] - 0.25) * value < 0);
         try std.testing.expect(@abs(data[450] - 0.25) > @abs(data[180] - 0.25));
         try std.testing.expectEqual(data[450], data[452]);
+    }
+}
+
+test "strong dehaze keeps saturated colours in gamut and in channel order" {
+    for ([_]f32{ -100, 100 }) |amount| {
+        var pixels = [_]f32{ 0.001, 0.12, 0.99, 0.3, 0.8, 0.99 };
+        var pic = develop.Picture{ .pixels = &pixels, .width = 2, .height = 1, .full_long_edge = 2 };
+        try apply(&pic, .{ .dehaze = amount }, std.testing.allocator);
+        for (pic.rows(0, 1)) |rgb| {
+            try std.testing.expect(0 < rgb[0] and rgb[0] < rgb[1] and rgb[1] < rgb[2] and rgb[2] < 1);
+        }
     }
 }
