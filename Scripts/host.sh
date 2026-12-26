@@ -4,13 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 action=$1
 engine=$2
-shift 2
+preview=$3
+shift 3
 build=(swift build -c release)
 bin=$("${build[@]}" --show-bin-path)
 tool() {
     local name=$1
     shift
-    "${build[@]}" --product "$name" -Xlinker "$engine" -Xlinker -lxml2 -Xlinker -lz >&2
+    "${build[@]}" --product "$name" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz >&2
     "$bin/$name" "$@"
 }
 
@@ -33,7 +34,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 xcrun swift Scripts/icon.swift .build/Silvergrain.iconset
 iconutil --convert icns .build/Silvergrain.iconset --output .build/Silvergrain.icns
 cp .build/Silvergrain.icns "$app/Contents/Resources/Silvergrain.icns"
-xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libSilvergrainMac.a" "$engine" \
+xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libSilvergrainMac.a" "$engine" "$preview" \
     -Xlinker -dead_strip -lsqlite3 -lxml2 -lz -framework Metal -framework AppKit \
     -o "$app/Contents/MacOS/Silvergrain"
 cat > "$app/Contents/Info.plist" <<'PLIST'

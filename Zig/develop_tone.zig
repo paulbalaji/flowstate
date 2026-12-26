@@ -83,9 +83,9 @@ fn endpoints(linear: f64, whites: f64, blacks: f64) f64 {
 // Compose the edits before the profile point curve. Sample its inverse
 // once per table, never per pixel. Without a profile the input is linear.
 const steps = 4096;
-const Table = [steps + 1]f32;
+pub const Table = [steps + 1]f32;
 
-fn build(table: *Table, curve: ?Curve, ev: f64, settings: develop.Settings, comptime contrast: bool) void {
+pub fn build(table: *Table, curve: ?Curve, ev: f64, settings: develop.Settings, comptime contrast: bool) void {
     var lo: f64 = 0;
     var hi: f64 = 0;
     var step: usize = 0;

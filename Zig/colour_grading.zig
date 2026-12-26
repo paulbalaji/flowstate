@@ -5,11 +5,11 @@ const scene = @import("import_scene.zig");
 
 const RGB = [3]f32;
 const steps = 1024;
-const Table = [steps + 1]RGB;
+pub const Table = [steps + 1]RGB;
 
 // A wheel shifts log(x / (1 - x)). Multiplying the odds preserves
 // black and white. Precompute the gains across the channel range.
-fn gains(settings: d.Settings) !Table {
+pub fn gains(settings: d.Settings) !Table {
     const blend = settings.blending;
     if (!(blend >= 0 and blend <= 100 and @abs(settings.balance) <= 100)) return error.InvalidGrading;
     var wheels: [4][3]f64 = undefined;

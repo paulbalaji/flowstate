@@ -12,13 +12,13 @@ fn noise(x: u32, y: u32) f32 {
     return @as(f32, @floatFromInt(z >> 8)) / 8388608 - 1;
 }
 
-const Span = struct {
+pub const Span = extern struct {
     first: u32,
     last: u32,
     start: f32,
     finish: f32,
 
-    fn init(pos: usize, step: f64) Span {
+    pub fn init(pos: usize, step: f64) Span {
         const a = @as(f64, @floatFromInt(pos)) * step;
         const b = @as(f64, @floatFromInt(pos + 1)) * step;
         return .{

@@ -131,7 +131,7 @@ const Frame = struct {
     }
 };
 
-const Plan = struct {
+pub const Plan = struct {
     frame: Frame,
     projection: Projection,
     origin: Point,
@@ -144,7 +144,7 @@ const Plan = struct {
     centre: Point,
     inv_radius: f64,
 
-    fn init(w: usize, h: usize, s: Settings) !Plan {
+    pub fn init(w: usize, h: usize, s: Settings) !Plan {
         if (w == 0 or h == 0 or w > std.math.maxInt(u32) or h > std.math.maxInt(u32)) return error.InvalidPicture;
         const l, const t, const r, const b = s.crop;
         if (!(0 <= l and l < r and r <= 1 and 0 <= t and t < b and b <= 1 and
@@ -245,10 +245,14 @@ const Job = struct {
     }
 };
 
-pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
-    if (!framed(s) and s.crop_ratio == 0 and s.turns % 4 == 0 and s.distortion == 0 and
+pub fn unchanged(w: usize, h: usize, s: Settings) bool {
+    return !framed(s) and s.crop_ratio == 0 and s.turns % 4 == 0 and s.distortion == 0 and
         s.rotation == 0 and s.scale == 100 and s.aspect == 0 and s.offset_x == 0 and s.offset_y == 0 and
-        s.vertical == 0 and s.horizontal == 0 and (s.edge == 0 or s.edge >= @max(pic.width, pic.height))) return;
+        s.vertical == 0 and s.horizontal == 0 and (s.edge == 0 or s.edge >= @max(w, h));
+}
+
+pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
+    if (unchanged(pic.width, pic.height, s)) return;
     if (pic.full_long_edge > std.math.maxInt(u32)) return error.InvalidPicture;
     const plan = try Plan.init(pic.width, pic.height, s);
     const data = try scratch.alloc(f32, plan.width * plan.height * 3);
