@@ -919,6 +919,7 @@ float3 surround(float3 rgb, float3 base, float a) {
     float y = sqrt(max(0.f, light(rgb)));
     if (!features) {
         if (y <= .06f || y >= 1) return rgb;
+        // The host supplies the same unit-bounded softening as export.
         float gain = min(.69f, min(2.23f * (y - .06f), 1.48f * (1 - y)));
         float difference = base.x - y * y;
         float lift = difference / (1 + .85f * max(0.f, difference));

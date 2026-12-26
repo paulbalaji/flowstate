@@ -310,3 +310,72 @@ test "strong Clarity and Dehaze keep fine fluctuations in a smooth sky subdued" 
         }
     }
 }
+
+test "effects preserve the order of adjacent tones on ramps, steps, checks and fine texture" {
+    const w = 1024;
+    const h = 16;
+    const data = try std.testing.allocator.alloc([3]f32, w * h);
+    defer std.testing.allocator.free(data);
+    var pic = Picture{ .pixels = @ptrCast(data), .width = w, .height = h, .full_long_edge = w };
+    const Chart = enum { ramp, step, checks, texture, dark, bright };
+    for ([_]f32{ 0, 100 }) |end| {
+        const signed = 2 * end - 100;
+        for ([_]Settings{
+            .{},
+            .{ .clarity = signed },
+            .{ .texture = signed },
+            .{ .dehaze = signed },
+            .{ .luminance = 100, .luma_detail = end },
+            .{ .luminance = 100, .luma_contrast = end },
+            .{ .chroma = 100, .chroma_detail = end },
+            .{ .chroma = 100, .smoothness = end },
+            .{ .sharpen = 150, .radius = if (end == 0) 0.5 else 3 },
+            .{ .sharpen = 150, .detail = end },
+            .{ .sharpen = 150, .masking = end },
+            .{ .grain = 100, .size = end },
+            .{ .grain = 100, .roughness = end },
+            .{ .lens_amount = signed, .lens_midpoint = end },
+            .{ .vignette = signed, .midpoint = end },
+            .{ .vignette = signed, .roundness = signed, .vignette_style = 2 },
+            .{ .vignette = signed, .feather = end, .vignette_style = 3 },
+            .{ .vignette = -100, .vignette_highlights = end },
+        }) |settings| {
+            for (std.enums.values(Chart)) |chart| {
+                var grain: [h]f32 = undefined;
+                for ([_]bool{ false, true }) |mirror| {
+                    if (mirror and settings.grain == 0) break;
+                    for (data, 0..) |*rgb, i| {
+                        const x = if (mirror) w - 1 - i % w else i % w;
+                        const y = i / w;
+                        rgb.* = @splat(switch (chart) {
+                            .ramp => @as(f32, @floatFromInt(x)) / (w - 1),
+                            .step => if (x < w / 2) 0.16 else 0.49,
+                            .checks => if ((x / 4 + y / 4) % 2 == 0) 0.16 else 0.49,
+                            .texture => if (x % 2 == 0) 0.246 else 0.254,
+                            .dark, .bright => switch (x) {
+                                511 => 0.2916,
+                                512 => 0.36,
+                                else => if (chart == .dark) 0.01 else 0.95,
+                            },
+                        });
+                    }
+                    try apply(&pic, settings, std.testing.allocator);
+                    // Grain changes between sites. Subtract the same pair with
+                    // the chart mirrored under the identical grain field.
+                    for (0..h) |y| {
+                        const row = pic.rows(y, y + 1);
+                        const sign: f32 = if ((chart == .checks and y / 4 % 2 == 0) or chart == .texture) -1 else 1;
+                        const delta = sign * (row[512][0] - row[511][0]);
+                        if (settings.grain == 0) {
+                            try std.testing.expect(delta >= -1e-6);
+                        } else if (!mirror) {
+                            grain[y] = delta;
+                        } else {
+                            try std.testing.expect(grain[y] - delta >= -1e-6);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

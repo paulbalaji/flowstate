@@ -50,7 +50,8 @@ const Enhance = struct {
 };
 
 pub fn softening(amount: f32) f32 {
-    return -1.68 * amount / (1 - 0.4 * amount);
+    // A unit blend keeps the response increasing even on a white surround.
+    return -1.68 * amount / (1 - 0.68 * amount);
 }
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
