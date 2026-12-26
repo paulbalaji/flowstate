@@ -15,6 +15,7 @@ const allocator = std.heap.page_allocator;
 
 const wb = @import("dcp_neutral.zig");
 const bayer = @import("bayer.zig");
+const stages = @import("develop.zig");
 const preview = @import("raw_preview.zig");
 const Shoulder = @import("profile_headroom.zig").PatchShoulder;
 const Plane = struct {
@@ -42,6 +43,7 @@ const Prepared = struct {
     white: u16 = 0,
     reverse: bool = false,
     reduced: bool = false,
+    full_long_edge: usize = 0,
     cube: ?*preview.Cube = null,
 
     // A landscape GR III crop occupies the prefix of the active allocation.
@@ -236,6 +238,7 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     dst.width = w;
     dst.height = h;
     dst.reduced = true;
+    dst.full_long_edge = @max(src.full_long_edge, src.width, src.height);
     // The preview shares one area-averaged plane across treatments.
     dst.raw = &.{};
     dst.colour.storage = allocator.alloc(Camera, w * h) catch {
@@ -267,6 +270,7 @@ const Settings = extern struct {
     tint: f64 = 0,
     monochrome: bool = false,
     custom_white: bool = false,
+    develop: ?*const stages.Settings = null,
 };
 
 fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
@@ -323,12 +327,17 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     const embedded = frame.model == .iphone and dcp == null and dcp_len == 0;
     if ((!embedded and dcp == null) or rgba == null or options == null) return 1;
     if (w != frame.width or h != frame.height or w == 0 or h == 0) return 2;
-    const packed_bytes = w * @sizeOf(Pixel);
-    if (row_bytes < packed_bytes or row_bytes % @alignOf(Pixel) != 0 or
-        rgba_len < packed_bytes or h - 1 > (rgba_len - packed_bytes) / row_bytes) return 2;
     const edits = options.?.*;
+    var width = w;
+    var height = h;
+    if (edits.develop) |settings| {
+        if (stages.sg_develop_size(w, h, settings, &width, &height) != 0) return 8;
+    }
+    const packed_bytes = width * @sizeOf(Pixel);
+    if (row_bytes < packed_bytes or row_bytes % @alignOf(Pixel) != 0 or
+        rgba_len < packed_bytes or height - 1 > (rgba_len - packed_bytes) / row_bytes) return 2;
     if (!(@abs(edits.exposure_ev) <= 5)) return 8;
-    const temp = if (row_bytes == packed_bytes) null else allocator.alloc(Pixel, w * h) catch return 5;
+    const temp = if (row_bytes == packed_bytes and width * height == w * h) null else allocator.alloc(Pixel, w * h) catch return 5;
     defer if (temp) |buf| allocator.free(buf);
     const output = temp orelse rgba.?[0 .. w * h];
     const status = if (embedded) blk: {
@@ -341,11 +350,38 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     };
     if (status != 0) return status;
     if (frame.reverse) std.mem.reverse(Pixel, output);
+    if (edits.develop) |settings| {
+        const rgb = allocator.alloc(f32, w * h * 3) catch return 5;
+        defer allocator.free(rgb);
+        var picture = stages.Picture{ .pixels = rgb, .width = w, .height = h, .full_long_edge = @max(frame.full_long_edge, w, h) };
+        tryStages(&picture, output, settings.*) catch return 7;
+    }
     if (temp) |buf| {
         const bytes: [*]u8 = @ptrCast(rgba.?);
-        for (0..h) |row| @memcpy(bytes[row * row_bytes ..][0..packed_bytes], std.mem.sliceAsBytes(buf[row * w ..][0..w]));
+        for (0..height) |row| @memcpy(bytes[row * row_bytes ..][0..packed_bytes], std.mem.sliceAsBytes(buf[row * width ..][0..width]));
     }
     return 0;
+}
+
+// Camera finishing (including monochrome projections) currently produces
+// ProPhoto codes. Linearise once for the entire stack, then encode for delivery.
+fn tryStages(picture: *stages.Picture, output: []Pixel, settings: stages.Settings) !void {
+    try stages.parallel(picture, output, decodeRows);
+    try stages.apply(picture, settings, allocator);
+    try stages.parallel(picture, output, encodeRows);
+}
+
+fn decodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
+    const table = &sdr.tables().decode;
+    for (first * picture.width..end * picture.width) |i| {
+        inline for (0..3) |c| picture.pixels[3 * i + c] = @floatCast(table[output[i][c]]);
+    }
+}
+
+fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usize) void {
+    for (first * picture.width..end * picture.width) |i| {
+        inline for (0..3) |c| output[i][c] = sdr.proPhoto(picture.pixels[3 * i + c]);
+    }
 }
 
 fn develop(frame: *const Prepared, output: []Pixel, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings) c_int {
@@ -969,4 +1005,19 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
             }
         }
     }
+}
+
+test "Develop packs a snapped portrait crop into padded RAW rows" {
+    var pixels = [_]Camera{ @splat(0), @splat(2048), @splat(65535) };
+    var frame = testFrame(.q3, &pixels, 3);
+    frame.iso = 200;
+    const p = testProfile("LEICA Q3", "Adobe Standard v2");
+    var out: [10]u16 = @splat(123);
+    const dst: [*]Pixel = @ptrCast(&out);
+    // EXIF 3 snaps the far margin from 0.5 to 1. The crop starts at black.
+    const settings = Settings{ .develop = &.{ .crop = .{ 1.0 / 6.0, 0, 5.0 / 6.0, 1 }, .sensor_orientation = 3, .turns = 1 } };
+    try std.testing.expectEqual(2, sg_raw_look(&frame, &p, p.len, dst, 3, 1, 17, 10, null, 0, null, 0, &settings));
+    try std.testing.expectEqual(0, sg_raw_look(&frame, &p, p.len, dst, 3, 1, 18, 10, null, 0, null, 0, &settings));
+    try std.testing.expect(out[0] == 0 and out[5] > 0 and out[5] < 65535);
+    try std.testing.expect(out[3] == 65535 and out[8] == 65535 and out[4] == 123 and out[9] == 123);
 }
