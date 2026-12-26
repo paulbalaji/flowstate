@@ -38,8 +38,8 @@ def _library(source):
             obj = Path(tmp) / "preview.o"
             subprocess.run(["xcrun", "clang", "-target", "arm64-apple-macos14", "-fobjc-arc", "-O2", "-c",
                             ROOT / "Zig/preview.m", "-o", obj], check=True)
-            extra = [obj, "-lc", "-framework", "Metal", "-framework", "Foundation"]
-        subprocess.run([zig, "build-lib", ROOT / "Zig" / source, "-dynamic", *extra,
+            extra = [obj, "-framework", "Metal", "-framework", "Foundation"]
+        subprocess.run([zig, "build-lib", ROOT / "Zig" / source, "-dynamic", "-lc", *extra,
                         "-O", "ReleaseSafe", f"-femit-bin={lib}"], check=True)
         return ct.CDLL(str(lib))
 
