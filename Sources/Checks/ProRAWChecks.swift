@@ -29,21 +29,20 @@ extension Checks {
         try data.write(to: invalid)
         var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(jpeg)) as? [String: Any] ?? [:]
         record["url"] = invalid.absoluteString
-        record["camera"] = "iPhone 18 Pro"
-        record["width"] = 6048
-        record["height"] = 8064
+        record["camera"] = "iPhone 17 Pro"
+        record["width"] = 4032
+        record["height"] = 3024
         let fake = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         try expect(fake.proRAWCandidate, "ProRAW menu eligibility is independent of file access")
         try await expectError("ProRAW export rejects a misleading catalogue record") {
             try await engine.exportUneditedProRAW(fake, to: output)
         }
-        try expect(fake.profileCamera == .iphone, "iPhone profile export recognises a 48 MP DNG record")
+        try expect(fake.profileCamera == .iphone, "iPhone profile export recognises a 12 MP DNG record")
         do {
             try await engine.exportProfileTIFF(fake, profile: .color, resources: root, to: output)
             throw Failure("Accepted mislabelled iPhone DNG")
         } catch {
-            let message = error.localizedDescription
-            try expect(message.contains("iPhone 18 Pro") && message.contains("DNG"),
+            try expect(error is UnsupportedOriginal,
                        "iPhone profile export checks verified camera bytes before loading profiles")
         }
         try Data([1]).write(to: invalid)

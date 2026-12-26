@@ -10,7 +10,7 @@ pub fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lu
     @memset(lut, .{});
     var cursor: usize = 0;
     var symbol: usize = 16;
-    var seen: [if (precision == 14) 15 else 16]bool = @splat(false);
+    var seen: [@min(precision + 1, 16)]bool = @splat(false);
     for (data[0..16], 1..) |count, bits| {
         if (count == 0) continue;
         if (bits > max_bits) return error.UnsupportedTable;
@@ -102,7 +102,7 @@ pub fn decodeScan16(
     return decodeScan(15, 16, 2, 2, dc, entropy, width, height, pixels);
 }
 
-fn decodeScan(
+pub fn decodeScan(
     comptime max_bits: u4,
     comptime precision: u5,
     comptime components: usize,

@@ -147,6 +147,7 @@ fn convert(pixels: []Pixel, width: usize, vertical: bool, gains: [3]u16) void {
             // Understanding What is Stored in a Canon RAW .CR2 File (sRAW).
             // Cb = B - Y and Cr = R - Y. Green removes 0.19 Cb and
             // 0.5 Cr in Q12. The stored channel gain has unity at 1024.
+            // Cross-checked against LibRaw canon_sraw_load_raw and decoded RGB.
             const green = @divFloor(4096 * luma - 778 * cb - 2048 * cr, 4096);
             for (pixel, [3]i32{ luma + cr, green, luma + cb }, gains) |*out, code, gain|
                 out.* = @intCast(std.math.clamp((code * gain) >> 10, 0, 65535));

@@ -1,5 +1,4 @@
-// Measured 48 MP iPhone 18 Pro rear modules. Read the linear RGB SubIFD
-// in sensor order. JPEG syntax and decoding belong to iphone_jpeg.zig.
+// Apple linear RGB SubIFD in sensor order, before the embedded profile.
 const std = @import("std");
 const Rotation = @import("raw_rotation.zig").Rotation;
 const dng = @import("dng_warp.zig");
@@ -14,22 +13,74 @@ pub const Input = struct {
     analog: [3]f64,
     baseline: f64,
     lut: [1024]u16,
-    tiles: [48][]const u8,
+    tiles: Tiles,
+    jxl: bool,
+    noise_profile: ?[2]f64,
 };
 
 fn long(ifd: Ifd, tag: u16) !u32 {
     return dng.word(try ifd.read(tag, 4, 1), .big);
 }
 
-pub fn module(root: Ifd) ![:0]const u8 {
-    inline for (models) |name| {
-        if (root.read(50708, 2, name.len + 1)) |text| {
-            if (std.mem.eql(u8, text, name[0 .. name.len + 1])) return name;
-        } else |err| if (err == error.InvalidOffset) return err;
+// The image and each complete tile are bounded before allocation.
+// Offsets remain borrowed only until the sensor has been unpacked.
+pub const Tiles = struct {
+    width: usize,
+    height: usize,
+    tw: usize,
+    th: usize,
+    count: usize,
+    bytes: []const u8,
+    offsets: []const u8,
+    sizes: []const u8,
+
+    pub fn init(raw: Ifd) !Tiles {
+        const w: usize = try long(raw, 256);
+        const h: usize = try long(raw, 257);
+        const tw: usize = try long(raw, 322);
+        const th: usize = try long(raw, 323);
+        if (w < 8 or h < 8 or w > 65535 or h > 65535 or w * h > 100_000_000 or
+            tw == 0 or th == 0 or w % tw != 0 or h % th != 0) return error.InvalidDimensions;
+        const count: u32 = @intCast(w / tw * (h / th));
+        const tiles = Tiles{ .width = w, .height = h, .tw = tw, .th = th, .count = count, .bytes = raw.data, .offsets = try raw.read(324, 4, count), .sizes = try raw.read(325, 4, count) };
+        var end: usize = 0;
+        for (0..count) |i| {
+            const start: usize = dng.word(tiles.offsets[i * 4 ..], .big);
+            const size: usize = dng.word(tiles.sizes[i * 4 ..], .big);
+            if (start < end or size == 0) return error.InvalidOffset;
+            _ = try dng.region(raw.data, start, size);
+            end = start + size;
+        }
+        return tiles;
     }
-    return error.UnsupportedDng;
+
+    pub fn get(self: Tiles, i: usize) []const u8 {
+        const start: usize = dng.word(self.offsets[i * 4 ..], .big);
+        return self.bytes[start..][0..dng.word(self.sizes[i * 4 ..], .big)];
+    }
+};
+
+pub fn noise(raw: Ifd) !?[2]f64 {
+    if (raw.find(51041) == null) return null;
+    const values = try raw.read(51041, 12, 2);
+    var result: [2]f64 = undefined;
+    for (&result, 0..) |*v, i| {
+        v.* = @bitCast(std.mem.readInt(u64, values[i * 8 ..][0..8], .big));
+        if (!std.math.isFinite(v.*) or v.* < 0) return error.UnsupportedDng;
+    }
+    return result;
 }
 
+pub fn module(root: Ifd) ![:0]const u8 {
+    const entry = root.find(50708) orelse return error.MissingTag;
+    const n = dng.word(entry[4..], root.order);
+    if (n < 2 or n > 128) return error.UnsupportedDng;
+    const bytes = try root.read(50708, 2, n);
+    if (bytes[n - 1] != 0 or !std.mem.startsWith(u8, bytes, "iPhone")) return error.UnsupportedDng;
+    // The comparison tool uses this as one component of a profile filename.
+    for (bytes[0 .. n - 1]) |c| if (!std.ascii.isAlphanumeric(c) and c != ',' and c != ' ' and c != '-') return error.UnsupportedDng;
+    return bytes[0 .. n - 1 :0];
+}
 pub fn rationals(root: Ifd, tag: u16, comptime T: type, comptime count: u32) ![count]f64 {
     const bytes = try root.read(tag, if (T == i32) 10 else 5, count);
     var values: [count]f64 = undefined;
@@ -43,16 +94,20 @@ pub fn rationals(root: Ifd, tag: u16, comptime T: type, comptime count: u32) ![c
 }
 
 pub fn linearImage(root: Ifd) !Ifd {
-    // The full-size primary image is a preview. The second SubIFD is a
-    // semantic mask, unused by the controlled Adobe Standard rendering.
-    const children = try root.read(330, 4, 2);
+    // Ignore any semantic masks, never treat one as a colour image.
+    const sub_ifds = root.find(330) orelse return error.MissingTag;
+    const count = dng.word(sub_ifds[4..], .big);
+    if (count == 0 or count > 64) return error.InvalidDirectory;
+    const children = try root.read(330, 4, count);
     const raw = try Ifd.init(root.data, .big, dng.word(children, .big));
-    const mask = try Ifd.init(root.data, .big, dng.word(children[4..], .big));
-    if (try long(mask, 254) != 65540 or try long(raw, 254) != 0 or
-        try long(raw, 256) != 8064 or try long(raw, 257) != 6048 or
-        !try raw.matches(258, &.{ 10, 10, 10 }) or !try raw.matches(259, &.{7}) or
+    for (1..count) |i| {
+        const mask = try Ifd.init(root.data, .big, dng.word(children[i * 4 ..], .big));
+        if (try long(mask, 254) != 65540) return error.UnsupportedDng;
+    }
+    if (try long(raw, 254) != 0 or
+        !try raw.matches(258, &.{ 10, 10, 10 }) or (!try raw.matches(259, &.{7}) and !try raw.matches(259, &.{52546})) or
         !try raw.matches(262, &.{34892}) or !try raw.matches(277, &.{3}) or
-        !try raw.matches(284, &.{1}) or try long(raw, 322) != 1008 or try long(raw, 323) != 1008 or
+        !try raw.matches(284, &.{1}) or try long(raw, 322) != try long(raw, 323) or
         !try raw.matches(50714, &.{ 0, 0, 0 }) or !try raw.matches(50717, &.{ 65535, 65535, 65535 }))
         return error.UnsupportedDng;
 
@@ -67,8 +122,7 @@ pub fn linearImage(root: Ifd) !Ifd {
     return raw;
 }
 
-// Only return a static name from the supported modules, never a
-// string borrowed from the file. The host uses it to locate Adobe Standard.
+// The name borrows the original bytes for the duration of the host lookup.
 pub export fn sg_iphone_profile_model(bytes: [*]const u8, len: usize) ?[*:0]const u8 {
     if (parse(bytes[0..len])) |input| return input.model.ptr else |_| {}
     return (@import("iphone_mosaic.zig").parse(bytes[0..len]) catch return null).model.ptr;
@@ -76,12 +130,11 @@ pub export fn sg_iphone_profile_model(bytes: [*]const u8, len: usize) ?[*:0]cons
 
 pub export fn sg_iphone_dimensions(bytes: [*]const u8, len: usize, w: *usize, h: *usize) bool {
     const mosaic = @import("iphone_mosaic.zig");
-    const frame = @import("iphone_frame.zig");
     if (parse(bytes[0..len])) |input| {
-        w.*, h.* = input.rotation.size(frame.width, frame.height);
+        w.*, h.* = input.rotation.size(input.tiles.height, input.tiles.width);
     } else |_| {
         const input = mosaic.parse(bytes[0..len]) catch return false;
-        w.*, h.* = input.rotation.size(mosaic.width, mosaic.height);
+        w.*, h.* = input.rotation.size(input.width, input.height);
     }
     return true;
 }
@@ -93,9 +146,8 @@ pub fn parse(data: []const u8) !Input {
     const rotation = Rotation.fromRoot(root) catch return error.UnsupportedDng;
     if (dng.word(data[offset + 2 + root.rows.len * 12 ..], .big) != 0 or
         try long(root, 254) != 1 or
-        !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x06\x00\x00") or
+        (try root.read(50706, 1, 4))[0] != 1 or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
-        !std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
         !std.mem.eql(u8, try root.read(50936, 2, 29), "Apple Embedded Color Profile\x00") or
         !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21}))
         return error.UnsupportedDng;
@@ -103,7 +155,7 @@ pub fn parse(data: []const u8) !Input {
         254, 256...259, 262, 271...274, 277...279, 305, 306, 330, 34665, 34853 => {},
         50707 => {
             const version = dng.word(try root.read(50707, 1, 4), .big);
-            if (version < 0x01000000 or version > 0x01060000) return error.UnsupportedDng;
+            if (version < 0x01000000 or version > 0x01070000) return error.UnsupportedDng;
         },
         50706, 50708, 50721, 50722, 50727, 50728, 50730, 50732, 50778, 50779, 50935, 50936, 50940 => {},
         else => return error.UnsupportedDng,
@@ -130,16 +182,9 @@ pub fn parse(data: []const u8) !Input {
     }
     if (input.lut[0] != 0 or input.lut[1023] != 65535) return error.UnsupportedDng;
 
-    const offsets = try raw.read(324, 4, input.tiles.len);
-    const counts = try raw.read(325, 4, input.tiles.len);
-    var end: usize = 0;
-    for (&input.tiles, 0..) |*tile, i| {
-        const start: usize = dng.word(offsets[4 * i ..], .big);
-        const count = dng.word(counts[4 * i ..], .big);
-        if (start < end or count == 0) return error.InvalidOffset;
-        tile.* = try dng.region(data, start, count);
-        end = start + count;
-    }
+    input.tiles = try Tiles.init(raw);
+    input.jxl = try raw.matches(259, &.{52546});
+    input.noise_profile = try noise(raw);
     return input;
 }
 
@@ -221,12 +266,12 @@ test "iPhone modules preserve signed calibration and all 48 sensor-order tile sp
         try std.testing.expectEqual(-0.5, input.baseline);
         try std.testing.expectEqual(64, input.lut[1]);
         try std.testing.expectEqual(65535, input.lut[1023]);
-        for (input.tiles, 0..) |tile, i| try std.testing.expectEqualSlices(u8, data[3164 + i * 8 ..][0..8], tile);
+        for (0..input.tiles.count) |i| try std.testing.expectEqualSlices(u8, data[3164 + i * 8 ..][0..8], input.tiles.get(i));
     }
 }
 
-test "iPhone rejects other modules, transforms, invalid calibration and non-increasing linearisation" {
-    const front = fixture("iPhone19,2 front camera");
+test "iPhone rejects unsafe module names, transforms, invalid calibration and non-increasing linearisation" {
+    const front = fixture("iPhone19,2 ../camera");
     try std.testing.expectError(error.UnsupportedDng, parse(&front));
     try std.testing.expect(sg_iphone_profile_model(&front, front.len) == null);
     try std.testing.expect(sg_iphone_profile_model("", 0) == null);
@@ -251,7 +296,7 @@ test "iPhone rejects truncated, overlapping or empty final tile" {
     try std.testing.expectError(error.InvalidOffset, parse(&data));
 }
 
-test "iPhone checks the optional minimum reader version against DNG 1.6" {
+test "iPhone checks the optional minimum reader version against DNG 1.7" {
     // Move the root to leave room for an extra directory entry.
     const base = fixture(models[0]);
     var data = base ++ @as([198]u8, @splat(0));

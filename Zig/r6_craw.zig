@@ -151,8 +151,8 @@ fn detail(data: Bytes, band: []i32, w: usize) !void {
 }
 
 fn dequantise(band: []i32, w: usize, grid: []const i32, step: usize, diagonal: bool) !void {
-    // CRX uses the six inverse-quantiser factors from HEVC (ITU-T H.265,
-    // Table 8-15). The CRX QP mapping was identified in LibRaw crx.cpp
+    // CRX uses the six inverse-quantiser factors from HEVC (ITU-T H.265).
+    // The CRX QP mapping was identified in LibRaw crx.cpp
     // (crxMakeQStep). A six-index rise doubles the step, with 6 fractional
     // bits. Each cell covers 8 x 2 component samples before subsampling.
     const units = [_]i32{ 40, 45, 51, 57, 64, 72 };

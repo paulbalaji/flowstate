@@ -10,8 +10,6 @@ const neutral = @import("dcp_neutral.zig");
 const Pixel = [3]f64;
 const Matrix = [9]f64;
 const Camera = [3]u16;
-const width = frame.width;
-const height = frame.height;
 
 fn transform(input: *const phone.Input) !Matrix {
     return embeddedMatrix(input.first, input.second, input.analog, null);
@@ -169,9 +167,9 @@ fn smooth(rows: [3][]const Sample, x: usize) Pixel {
 
 const sdr = @import("sdr_profile.zig");
 const Scratch = struct {
-    detailed: [3][width]Sample,
-    row: [width]Sample,
-    ring: [7][width]Site,
+    detailed: [3][]Sample,
+    row: []Sample,
+    ring: [7][]Site,
 };
 
 // Both offsets are empirical. Compress the last 4% of the linear
@@ -217,6 +215,7 @@ const Render = struct {
     output: []sdr.Linear,
 
     fn row(self: *const Render, y: usize, dst: []Sample) void {
+        const width = self.tone.profile.width;
         for (dst, self.camera[y * width ..][0..width], 0..) |*out, c, x| {
             const toned = self.tone.apply(c, x, y);
             var guide = toned;
@@ -226,19 +225,20 @@ const Render = struct {
     }
 
     fn strip(self: *const Render, start: usize, stop: usize, scratch: *Scratch) void {
+        const height = self.tone.profile.height;
         // One extra row on each side for chroma, three for detail.
         const first = start -| 1;
         const last = @min(stop + 1, height);
         for (first..last + 6) |i| {
             // Read four rows ahead. At the bottom, finish all clamped reads before writing the last row.
             const y = @min(i -| 3, height - 1);
-            self.row(y, &scratch.row);
-            for (&scratch.ring[i % 7], 0..) |*site, x| site.* = horizontal(&scratch.row, x);
+            self.row(y, scratch.row);
+            for (scratch.ring[i % 7], 0..) |*site, x| site.* = horizontal(scratch.row, x);
             if (i < first + 6) continue;
             const center = i - 6;
             var rows: [7][]const Site = undefined;
-            for (&rows, 0..) |*r, j| r.* = &scratch.ring[(center + j) % 7];
-            for (&scratch.detailed[center % 3], 0..) |*pixel, x| pixel.* = detail(rows, x);
+            for (&rows, 0..) |*r, j| r.* = scratch.ring[(center + j) % 7];
+            for (scratch.detailed[center % 3], 0..) |*pixel, x| pixel.* = detail(rows, x);
             if (center <= start) continue;
             self.write(scratch, center - 1);
         }
@@ -246,15 +246,27 @@ const Render = struct {
     }
 
     fn write(self: *const Render, scratch: *const Scratch, y: usize) void {
+        const width = self.tone.profile.width;
+        const height = self.tone.profile.height;
         var neighbors: [3][]const Sample = undefined;
-        for (&neighbors, 0..) |*line, i| line.* = &scratch.detailed[@min((y + i) -| 1, height - 1) % 3];
+        for (&neighbors, 0..) |*line, i| line.* = scratch.detailed[@min((y + i) -| 1, height - 1) % 3];
         for (self.output[y * width ..][0..width], 0..) |*out, x| out.* = sdr.narrow(smooth(neighbors, x));
     }
 
     fn run(self: *const Render, allocator: std.mem.Allocator) !void {
-        const count = 8;
-        const scratch = try allocator.alloc(Scratch, count);
-        defer allocator.free(scratch);
+        const count = 5;
+        const height = self.tone.profile.height;
+        const width = self.tone.profile.width;
+        var scratch: [count]Scratch = undefined;
+        const samples = try allocator.alloc(Sample, count * 4 * width);
+        defer allocator.free(samples);
+        const sites = try allocator.alloc(Site, count * 7 * width);
+        defer allocator.free(sites);
+        for (&scratch, 0..) |*work, i| {
+            work.row = samples[4 * i * width ..][0..width];
+            for (&work.detailed, 0..) |*line, j| line.* = samples[(4 * i + 1 + j) * width ..][0..width];
+            for (&work.ring, 0..) |*line, j| line.* = sites[(7 * i + j) * width ..][0..width];
+        }
         var threads: [count - 1]std.Thread = undefined;
         var started: usize = 0;
         defer for (threads[0..started]) |thread| thread.join();
@@ -273,17 +285,18 @@ pub export fn sg_iphone_import_check(raw: [*]const u8, len: usize) c_int {
 }
 
 pub export fn sg_iphone_import(raw: [*]const u8, len: usize, rgba: [*][4]u16, w: usize, h: usize) c_int {
-    if ((w != width or h != height) and (w != height or h != width)) return 2;
     return render(raw[0..len], rgba, w, h);
 }
 
 fn render(bytes: []const u8, output: ?[*][4]u16, w: usize, h: usize) c_int {
     const allocator = std.heap.page_allocator;
     const input = phone.parse(bytes) catch return 1;
+    const width = input.tiles.height;
+    const height = input.tiles.width;
     if (output != null and !input.rotation.matches(w, h, width, height)) return 2;
     const profile = Profile.init(allocator, bytes, &input) catch |err| return switch (err) {
-        // Another gain map or profile layout, not a damaged file.
-        error.UnsupportedDng, error.MissingTag, error.InvalidDirectory => 1,
+        // Once we recognise a profile, a broken map or curve must fail the export.
+        error.MissingTag => 1,
         else => 3,
     };
     defer profile.deinit(allocator);
@@ -304,9 +317,10 @@ test "embedded import rejects invalid DNGs and output sizes before writing" {
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import_check("", 0));
     const truncated = "MM\x00*\x00\x00\x00\x08";
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import_check(truncated, truncated.len));
-    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import("", 0, &pixel, 8064, 6047));
+    const valid = phone.fixture(neutral.iphone_models[0]);
+    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import(&valid, valid.len, &pixel, 8064, 6047));
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import("", 0, &pixel, 6048, 8064));
-    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import("", 0, &pixel, 6048, 8063));
+    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import(&valid, valid.len, &pixel, 6048, 8063));
     try std.testing.expectEqual([4]u16{ 11, 11, 11, 11 }, pixel[0]);
 }
 

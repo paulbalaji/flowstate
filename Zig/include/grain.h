@@ -33,12 +33,12 @@ bool sg_raw_portrait(const uint8_t *bytes, size_t len);
 bool sg_q3_geometry(const uint8_t *bytes, size_t len, double values[17]);
 bool sg_zr_rectilinear(const uint8_t *bytes, size_t len, double values[17]);
 
-// iPhone 18 Pro linear DNG, orientation 6. Preflight checks the layout and
+// iPhone linear DNG. Preflight checks the layout and
 // embedded Apple profile without decoding the compressed tiles.
 // Both return 0 on success, 1 for an unsupported layout, 3 for a bad profile
 // or processing failure. Rendering also returns 2 for incorrect dimensions.
 int32_t sg_iphone_import_check(const uint8_t *raw, size_t len);
-// Upright 48 MP opaque native-endian ProPhoto RGBA16. Discard on error.
+// Upright opaque native-endian ProPhoto RGBA16. Discard on error.
 int32_t sg_iphone_import(const uint8_t *raw, size_t len, uint16_t *rgba,
                          size_t width, size_t height);
 
@@ -52,7 +52,7 @@ int32_t sg_q3_profile(const uint8_t *bytes, size_t len, const uint8_t *profile,
 bool sg_q3_profile_supported(const uint8_t *bytes, size_t len, bool imported);
 bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 
-// Prepare Q3, GR III, linear iPhone 18 Pro, full 5D Mark IV and R6 Mark III CR3
+// Prepare Q3, GR III, Bayer or linear iPhone DNG, 5D Mark IV and R6 Mark III CR3
 // (including converted DNG), supported Sony a7 IV or
 // lossless Nikon ZR originals. The frame owns RGB16, black calibration
 // and, when another interpolation is needed, a copy of the compressed RAW.
@@ -100,7 +100,7 @@ typedef struct {
 // uses the capture white, including outside these ranges. Set
 // custom_white when either slider moves, preserving the other value.
 // With custom_white false both slider values are ignored. For the embedded
-// ProRAW profile pass NULL and zero here and in sg_raw_look.
+// ProRAW profile or Bayer DNG matrices pass NULL and zero here and in sg_raw_look.
 int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
                        size_t profile_len, sg_raw_settings *out);
 
@@ -188,9 +188,9 @@ int32_t sg_q3_import_detail(const uint8_t *bytes, size_t len, const uint8_t *pro
                             const uint8_t *table, size_t table_len, const uint8_t *points,
                             size_t points_len);
 
-// Controlled iPhone 18 Pro DNG. Query upright dimensions before allocation.
+// Controlled iPhone DNG. Query upright dimensions before allocation.
 bool sg_iphone_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
-// Static NUL-terminated camera model, or NULL for unsupported input.
+// NUL-terminated camera model borrowed from the source bytes, or NULL for unsupported input.
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);
 // mono_neutral selects the calibration shoulder without a Look.
 // replay_source skips local contrast and requires a Monochrome Look.

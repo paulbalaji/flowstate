@@ -22,7 +22,7 @@ pub fn fromContainer(boxes: container.Container) !Frame {
     if (boxes.layout.width != container.Layout.full.width) return error.UnsupportedCrop;
     const camera = try identity.read(boxes);
     var cal = try calibration(camera.levels, camera.neutral, std.mem.bytesAsSlice(u16, boxes.color));
-    cal.rotated = camera.rotated;
+    cal.rotation = camera.rotation;
     const lens = std.mem.bytesAsSlice(u16, boxes.lens);
     return .{
         .cal = cal,

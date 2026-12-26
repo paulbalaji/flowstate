@@ -26,7 +26,7 @@ package enum ProfileCamera: String, Sendable {
         switch self {
         case .canon5d4:
             guard check({ sg_5d4_profile_supported($0, $1, imported) }) else {
-                let scope = imported ? "upright at ISO 100" : "upright or rotated left at ISO 100–6400"
+                let scope = imported ? "upright at ISO 100" : "at ISO 100 to 6400"
                 throw UnsupportedOriginal("Expected a full-size 5D Mark IV CR2, \(scope).")
             }
             return "Canon EOS 5D Mark IV Adobe Standard"
@@ -48,7 +48,7 @@ package enum ProfileCamera: String, Sendable {
             return "LEICA Q3 Adobe Standard v2"
         case .a7iv:
             guard check({ sg_a7iv_profile_supported($0, $1, imported) }) else {
-                throw UnsupportedOriginal("Expected an upright Sony α7 IV ARW, compressed at ISO 100–250 or lossless at ISO 100–6400.")
+                throw UnsupportedOriginal("Expected a full-size Sony α7 IV ARW with colour fringing data, compressed at ISO 100 to 250 or lossless or uncompressed at ISO 100 to 6400.")
             }
             guard !imported || check({ sg_a7iv_import_lens($0, $1) != 0 }) else {
                 throw UnsupportedOriginal("Sharpening and noise reduction are not available for this Sony α7 IV lens or capture setting.")
@@ -56,14 +56,14 @@ package enum ProfileCamera: String, Sendable {
             return "Sony ILCE-7M4 Adobe Standard"
         case .zr:
             guard check({ sg_zr_profile_supported($0, $1, imported) }) else {
-                throw UnsupportedOriginal("Expected a supported upright lossless Nikon ZR NEF at ISO 100–400.")
+                throw UnsupportedOriginal("Expected a landscape lossless Nikon ZR NEF with supported lens corrections.")
             }
             return "Nikon ZR Adobe Standard"
         case .iphone:
             return try raw.withUnsafeBytes { bytes in
                 guard let source = bytes.bindMemory(to: UInt8.self).baseAddress,
                       let model = sg_iphone_profile_model(source, bytes.count) else {
-                    throw UnsupportedOriginal("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
+                    throw UnsupportedOriginal("The iPhone DNG is missing a required tag or uses an unsupported layout.")
                 }
                 return "Apple " + String(cString: model) + " Adobe Standard"
             }
@@ -71,7 +71,7 @@ package enum ProfileCamera: String, Sendable {
     }
 
     fileprivate static let invalidR6 =
-        "Expected a lossless R6 Mark III CR3 or converted DNG, upright or rotated left at ISO 100–6400 with a supported RF lens."
+        "Expected a full-size R6 Mark III RAW or C-RAW at ISO 100 to 6400, or a supported lossless DNG conversion."
     fileprivate static let invalidR6Lens = "Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table."
 }
 
@@ -285,7 +285,7 @@ extension Imaging {
                 }
                 var cols = 0, rows = 0
                 guard sg_iphone_dimensions(source, bytes.count, &cols, &rows) else {
-                    throw Failure("Expected a supported iPhone 18 Pro DNG.")
+                    throw Failure("Expected a supported iPhone DNG.")
                 }
                 (width, height) = (cols, rows)
             }
@@ -356,10 +356,10 @@ extension Imaging {
             case 0: break
             case 1 where r6Lens: throw Failure(ProfileCamera.invalidR6Lens)
             case 1 where camera == .r6: throw Failure(ProfileCamera.invalidR6)
-            case 1 where camera == .iphone: throw Failure("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
+            case 1 where camera == .iphone: throw Failure("The iPhone DNG is missing a required tag or uses an unsupported layout.")
             case 1 where camera == .a7iv: throw Failure("Expected a supported upright full-size α7 IV ARW.")
             case 1 where camera == .zr: throw Failure("Expected a supported upright lossless Nikon ZR NEF.")
-            case 4 where camera == .iphone: throw Failure("Unsupported or mismatched iPhone 18 Pro camera profile.")
+            case 4 where camera == .iphone: throw Failure("Unsupported or mismatched iPhone camera profile.")
             case 4 where camera == .r6: throw Failure("Unsupported R6 Mark III camera profile.")
             case 4: throw Failure("Unsupported or mismatched \(camera.rawValue) camera profile.")
             case 8: throw Failure("The Adobe profile is not supported or does not match the camera profile.")

@@ -1,4 +1,4 @@
-"""Offline decoding for the three measured 48 MP iPhone 18 Pro rear DNGs.
+"""Offline decoding for tiled linear iPhone DNGs.
 
 Use the camera RGB and calibration only. The embedded profile tone curve,
 profile gain table and semantic mask do not enter the Adobe Standard control.
@@ -14,11 +14,6 @@ else:
     from dng_reference import _numbers
 
 
-_MODELS = ("iPhone19,2 back camera", "iPhone19,2 back ultra wide camera", "iPhone19,2 back telephoto camera")
-_SHAPE = (6048, 8064, 3)
-_TILE = 1008
-
-
 def _rationals(page, code, dtype, count):
     tag = page.tags.get(code)
     if tag is None or tag.dtype != dtype or tag.count != count:
@@ -29,16 +24,21 @@ def _rationals(page, code, dtype, count):
 def _check_tiles(handle, raw):
     # The measured JFIF APP0 segment is followed by SOF3, precision 10.
     # Each tile contains three full-resolution components with IDs 0, 1, 2.
-    frame = struct.pack(">HHBHHB", 0xffc3, 17, 10, _TILE, _TILE, 3) + bytes.fromhex("001100 011100 021100")
-    if len(raw.dataoffsets) != 48 or len(raw.databytecounts) != 48:
-        raise ValueError("Expected 48 iPhone DNG tiles")
+    side = raw.tilewidth
+    frame = struct.pack(">HHBHHB", 0xffc3, 17, 10, side, side, 3) + bytes.fromhex("001100 011100 021100")
+    tiles = raw.shape[0] // side * (raw.shape[1] // side)
+    if len(raw.dataoffsets) != tiles or len(raw.databytecounts) != tiles:
+        raise ValueError("Wrong number of iPhone DNG tiles")
     end = 0
     for offset, count in zip(raw.dataoffsets, raw.databytecounts):
         if offset < end or count <= 20 + len(frame) or offset + count > handle.size:
             raise ValueError("Invalid iPhone DNG tile bounds")
         handle.seek(offset)
         header = handle.read(20 + len(frame))
-        if header[:6] != b"\xff\xd8\xff\xe0\x00\x10" or header[20:] != frame:
+        if raw.compression == 52546:
+            if header[:12] != bytes.fromhex("0000000c 4a584c20 0d0a870a"):
+                raise ValueError("Expected JPEG XL tiles")
+        elif header[:6] != b"\xff\xd8\xff\xe0\x00\x10" or header[20:] != frame:
             raise ValueError("Expected 10-bit lossless JPEG tiles")
         end = offset + count
 
@@ -47,20 +47,24 @@ def _header(dng):
     main, = dng.pages
     tags = main.tags
     model = tags.valueof(50708)
-    if (not main.is_reduced or tags.valueof(50706) != b"\x01\x06\x00\x00"
-            or tags.valueof(271) != "Apple" or tags.valueof(272) != "iPhone 18 Pro"
-            or model not in _MODELS or tags.valueof(274) != 6
+    orientation = tags.valueof(274)
+    if (not main.is_reduced or tags.valueof(50706, b"")[:1] != b"\x01"
+            or tags.valueof(271) != "Apple"
+            or not isinstance(model, str) or not model.startswith("iPhone") or orientation not in (1, 3, 6, 8)
             or tags.valueof(50936) != "Apple Embedded Color Profile"
             or (tags.valueof(50778), tags.valueof(50779)) != (17, 21)):
-        raise ValueError("Expected an iPhone 18 Pro rear camera DNG with orientation 6")
+        raise ValueError("Expected a linear iPhone DNG with unmirrored orientation")
 
     # The full-size primary IFD is only a JPEG preview. Ignore the separate sky mask.
     raw, = (p for p in (main.pages or ()) if p.subfiletype == 0)
-    if (raw.photometric != 34892 or raw.shape != _SHAPE or raw.planarconfig != 1
+    if (raw.photometric != 34892 or raw.shape[-1:] != (3,) or raw.planarconfig != 1
             or raw.dtype != np.uint16 or raw.tags.valueof(258) != (10, 10, 10)
-            or raw.compression != 7 or raw.predictor != 1 or raw.tags.valueof(274, 6) != 6
-            or (raw.tilewidth, raw.tilelength) != (_TILE, _TILE)):
-        raise ValueError("Expected tiled 8064x6048 10-bit linear RGB")
+            or raw.compression not in (7, 52546) or raw.predictor != 1
+            or raw.tags.valueof(274, orientation) != orientation
+            or not 0 < raw.tilewidth == raw.tilelength <= 65535
+            or raw.shape[0] % raw.tilewidth or raw.shape[1] % raw.tilewidth
+            or raw.shape[0] * raw.shape[1] > 100_000_000):
+        raise ValueError("Expected tiled 10-bit linear RGB")
 
     # These captures use the full image, no extra white-balance or camera
     # transforms, and no opcodes. Reject additional DNG processing tags.
@@ -86,9 +90,9 @@ def _header(dng):
             or np.any(analog <= 0) or analog[1] != 1 or np.any(neutral != 1) or abs(baseline) > 32):
         raise ValueError("Invalid iPhone DNG calibration or white balance")
     _check_tiles(dng.filehandle, raw)
-    height, width, _ = _SHAPE
+    height, width, _ = raw.shape
     meta = dict(model=model, neutral=neutral.tolist(), width=width, height=height,
-                crop=[0, 0, width, height], orientation=6)
+                crop=[0, 0, width, height], orientation=orientation)
     return raw, lut, meta, first, second, analog, baseline
 
 
@@ -98,8 +102,12 @@ def read(path, folder):
         raw, lut, meta, first, second, analog, baseline = _header(dng)
         # tifffile uses imagecodecs for lossless JPEG and returns unlinearised codes.
         codes = raw.asarray(maxworkers=1)
-    if codes.dtype != np.uint16 or codes.shape != _SHAPE or codes.max() >= len(lut):
+    if codes.dtype != np.uint16 or codes.shape != raw.shape:
         raise ValueError("Expected decoded 10-bit iPhone RGB codes")
+    if raw.compression == 52546:
+        codes = codes >> 6
+    if codes.max() >= len(lut):
+        raise ValueError("Invalid linearisation index")
     with (folder / "camera.bin").open("xb") as stream:
         for y in range(0, len(codes), 128):
             stream.write(lut[codes[y:y+128]].tobytes())

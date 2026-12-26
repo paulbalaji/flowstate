@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from functools import lru_cache
 
@@ -33,8 +34,10 @@ def _library(source):
         raise ValueError("Expected Zig 0.17.1")
     with tempfile.TemporaryDirectory() as tmp:
         lib = Path(tmp) / "profile.dylib"
+        frameworks = (["-framework", "ImageIO", "-framework", "CoreGraphics",
+                       "-framework", "CoreFoundation"] if sys.platform == "darwin" else [])
         subprocess.run([zig, "build-lib", ROOT / "Zig" / source, "-dynamic",
-                        "-O", "ReleaseSafe", f"-femit-bin={lib}"], check=True)
+                        "-O", "ReleaseSafe", *frameworks, f"-femit-bin={lib}"], check=True)
         return ct.CDLL(str(lib))
 
 
@@ -689,7 +692,7 @@ def render_iphone_dng(folder, profile, output, *, prophoto_reference=None, enhan
         solve.restype = ct.c_int
         result = np.empty(5)
         if solve(data, len(data), meta["model"].encode(), first, second, analog, baseline, rounded, result):
-            raise ValueError("Expected a matching iPhone 18 Pro Adobe Standard profile and valid white balance")
+            raise ValueError("Expected a matching iPhone Adobe Standard profile and valid white balance")
         meta["neutral"] = result[1:4].tolist()
         applied = float(result[4])
         (frame / "meta.json").write_text(json.dumps(meta, allow_nan=False))
@@ -768,7 +771,7 @@ if __name__ == "__main__":
     source.add_argument("--r6-dng", action="store_const", const=render_r6_dng, dest="run",
                         help="Read a lossless EOS R6 Mark III DNG with LibRaw")
     source.add_argument("--iphone-dng", action="store_const", const=render_iphone_dng, dest="run",
-                        help="Read a linear iPhone 18 Pro DNG for a controlled SDR comparison")
+                        help="Read a linear iPhone DNG for a controlled SDR comparison")
     parser.add_argument("--perturbed", action="store_true", default=argparse.SUPPRESS,
                         help="Compare +1 EV with --iphone-dng or controlled --r6-dng")
     parser.set_defaults(run=render)

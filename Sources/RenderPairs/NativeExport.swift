@@ -45,7 +45,7 @@ enum NativeExport {
         }
         var camera: String {
             if self == .r6SDR || self == .r6Lens { return ProfileCamera.r6.rawValue }
-            if isPhone { return "iPhone 18 Pro" }
+            if isPhone { return "iPhone" }
             if isZR { return "Nikon ZR" }
             if is5D4 { return "5D Mark IV" }
             if isA7IV { return "α7 IV" }

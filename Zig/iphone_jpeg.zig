@@ -1,10 +1,6 @@
-// iPhone 18 Pro linear DNG tiles. Keep the three 10-bit codes in sensor
+// iPhone linear DNG tiles. Keep the three 10-bit codes in sensor
 // order for the DNG linearisation table, before orientation or colour work.
 const std = @import("std");
-
-pub fn decode(bytes: []const u8, output: [][3]u16) !void {
-    return unpack(bytes, 1008, output);
-}
 
 // JFIF, SOF3, unit sampling and three separate DC tables. The interleaved
 // scan selects predictor 7 with no point transform (T.81 Annex H).
@@ -80,7 +76,7 @@ const Scan = struct {
     }
 };
 
-fn unpack(bytes: []const u8, comptime side: usize, output: [][3]u16) !void {
+pub fn unpack(bytes: []const u8, side: usize, output: [][3]u16) !void {
     const offset = start.len + 4;
     if (bytes.len < offset + frame.len + 2 or !std.mem.startsWith(u8, bytes, start) or
         !std.mem.eql(u8, bytes[offset..][0..frame.len], frame) or
@@ -127,7 +123,7 @@ test "iPhone predictor 7 uses each channel's left and upper neighbours" {
         .{ 3, 1021, 510 }, .{ 515, 513, 256 }, .{ 767, 257, 130 },
         .{ 4, 1022, 511 }, .{ 259, 767, 384 }, .{ 512, 511, 256 },
     }, pixels);
-    try std.testing.expectError(error.InvalidDimensions, decode(bytes, &pixels));
+    try std.testing.expectError(error.InvalidDimensions, unpack(bytes, 4, &pixels));
     try std.testing.expectError(error.InvalidDimensions, unpack(bytes, 3, pixels[0..8]));
 }
 

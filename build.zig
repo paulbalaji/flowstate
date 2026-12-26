@@ -35,7 +35,7 @@ pub fn build(b: *std.Build) void {
     const tests = b.addTest(.{ .root_module = core, .emit_object = true });
     const link = b.addSystemCommand(&.{ "xcrun", "clang", "-target", "arm64-apple-macos14", "-isysroot", sdk });
     link.addFileArg(tests.getEmittedBin());
-    link.addArgs(&.{ "-lsqlite3", "-o" });
+    link.addArgs(&.{ "-lsqlite3", "-framework", "ImageIO", "-framework", "CoreGraphics", "-framework", "CoreFoundation", "-o" });
     const binary = link.addOutputFileArg("tests");
     const run = b.addSystemCommand(&.{"/usr/bin/env"});
     run.addFileArg(binary);

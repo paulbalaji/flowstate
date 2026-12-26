@@ -49,7 +49,7 @@ const Model = union(measured.Body) {
     a7iv: enum { compressed, lossless },
     zr,
 };
-const Prepared = struct {
+pub const Prepared = struct {
     model: Model,
     camera_profile: ?Transform = null,
     input: Input = .{},
@@ -63,19 +63,11 @@ const Prepared = struct {
     iso: u16 = 0,
     black: u16 = 0,
     white: u16 = 0,
-    reverse: bool = false,
+    rotation: @import("raw_rotation.zig").Rotation = .none,
     reduced: bool = false,
     pivot_ev: f64 = tone.middle,
     full_long_edge: usize = 0,
     cube: ?*preview.Cube = null,
-
-    fn rotate(self: *const Prepared) bool {
-        return self.model == .r6 and self.model.r6.cal.rotated and !self.reduced;
-    }
-
-    fn sensorWidth(self: *const Prepared) usize {
-        return if (self.rotate()) self.height else self.width;
-    }
 
     fn referenceWhite(self: *const Prepared) [3]f64 {
         var white = self.neutral;
@@ -151,7 +143,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .height = h,
             .neutral = input.neutral,
             .baseline = if (input.reduced != null) 0.20 else 0.35,
-            .reverse = input.orientation == 3 or input.orientation == 6,
+            .rotation = if (input.orientation == 3 or input.orientation == 6) .half else .none,
             .iso = input.iso,
             .colour = .{ .storage = source.pixels },
         };
@@ -159,9 +151,9 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (!source.high_pedestal or options.detail or options.imported) return 0;
     } else |_| if (r6.inspect(data)) |file| {
         if (options.imported or options.detail) return 8;
-        const w, const h = file.dimensions();
+        const w, const h = .{ @import("r6_camera.zig").width, @import("r6_camera.zig").height };
         const cal = file.cal;
-        frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
+        frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .rotation = cal.rotation, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
         frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
         frame.colour.floor = r6.prepare(data, file, options.lens, frame.colour.storage) catch |err| {
             return if (err == error.UnsupportedLens) 1 else 5;
@@ -176,7 +168,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .height = h,
             .neutral = input.neutral,
             .baseline = input.baseline,
-            .reverse = input.reverse(),
+            .rotation = if (input.reverse()) .half else .none,
             .iso = gr3.importIso(data) catch 0,
             .black = input.black,
             .white = input.white,
@@ -197,12 +189,28 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         frame.* = .{
             .model = .{ .iphone = calibration },
             .camera_profile = phoneTransform(&input) catch null,
-            .width = phone.width,
-            .height = phone.height,
+            .width = input.tiles.height,
+            .height = input.tiles.width,
+            .rotation = input.rotation,
             .neutral = @splat(1),
             .baseline = input.baseline,
             .colour = .{ .storage = camera },
         };
+        return 0;
+    } else |_| if (@import("iphone_mosaic.zig").parse(data)) |input| {
+        if (options.imported or options.detail) return 8;
+        const transform = measuredWhite(input.profile, input.neutral) catch return 4;
+        const name = allocator.dupe(u8, input.model) catch return 5;
+        frame.* = .{
+            .model = .{ .iphone = .{ .model = name, .first = input.profile.matrix1.?, .second = input.profile.matrix2.?, .analog = @splat(1), .embedded = null, .sites = &.{}, .bayer = true, .noise = input.noise } },
+            .camera_profile = transform,
+            .rotation = input.rotation,
+            .width = input.width,
+            .height = input.height,
+            .neutral = input.neutral,
+            .baseline = input.baseline,
+        };
+        frame.colour.storage = input.cameraFrame(allocator) catch return 5;
         return 0;
     } else |_| if (@import("arw2_input.zig").parse(data)) |input| {
         if (input.rotation != .none and input.rotation != .half) return 1;
@@ -219,7 +227,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const sony = @import("sony_frame.zig");
         frame.* = .{
             .model = .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
-            .reverse = input.rotation == .half,
+            .rotation = input.rotation,
             .width = sony.width,
             .height = sony.height,
             .neutral = input.neutral,
@@ -263,7 +271,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         frame.* = .{
             .model = .q3,
             .camera_profile = measuredWhite(cal.profile, cal.neutral) catch null,
-            .reverse = grid.reversed(),
+            .rotation = if (grid.reversed()) .half else .none,
             .width = w,
             .height = h,
             .neutral = cal.neutral,
@@ -330,7 +338,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         };
     }
     if ((frame.model == .canon5d4 or frame.model == .r6 or frame.model == .a7iv) and !input.imported and !input.lens) {
-        frame.colour.pooled = sdr.pooledBlack(allocator, frame.pixels(frame.colour), frame.sensorWidth(), frame.neutral) catch {
+        frame.colour.pooled = sdr.pooledBlack(allocator, frame.pixels(frame.colour), frame.width, frame.neutral) catch {
             sg_raw_release(frame);
             return 6;
         };
@@ -339,8 +347,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         sg_raw_release(frame);
         return 6;
     };
-    w.?.* = frame.width;
-    h.?.* = frame.height;
+    w.?.*, h.?.* = frame.rotation.size(frame.width, frame.height);
     out.?.* = frame;
     return 0;
 }
@@ -380,7 +387,7 @@ const Reduction = struct {
                     const dy = @min(bottom, (sy + 1) * dst.height) - @max(top, sy * dst.height);
                     for (left / dst.width..(right - 1) / dst.width + 1) |sx| {
                         const dx = @min(right, (sx + 1) * dst.width) - @max(left, sx * dst.width);
-                        const pos = if (src.rotate()) sx * src.height + (src.height - 1 - sy) else sy * src.width + sx;
+                        const pos = sy * src.width + sx;
                         const pixel = src.colour.storage[pos];
                         inline for (0..3) |c| sum[c] += pixel[c] * dx * dy;
                     }
@@ -393,8 +400,9 @@ const Reduction = struct {
     }
 };
 
-pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared) c_int {
+pub export fn sg_raw_reduce(source: ?*const Prepared, out_w: usize, out_h: usize, out: ?*?*Prepared) c_int {
     const src = source orelse return 1;
+    const w, const h = src.rotation.size(out_w, out_h);
     if (out == null) return 1;
     if (w == 0 or h == 0 or w >= src.width or h >= src.height) return 2;
     // Round the short edge to the nearest pixel at the requested long edge.
@@ -457,7 +465,7 @@ fn profileTone(choice: Selection, exposure_ev: f64, samples: *profile.Response) 
 }
 
 pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]Pixel, w: usize, h: usize) c_int {
-    if (w != frame.width or h != frame.height) return 2;
+    if (!frame.rotation.matches(w, h, frame.width, frame.height)) return 2;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
     var response: profile.Response = undefined;
     const calibration = measured.cameras.get(frame.model);
@@ -471,7 +479,7 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
         .camera = frame.pixels(frame.colour),
         .rgba = &.{},
         .pixels = output,
-        .width = frame.sensorWidth(),
+        .width = frame.width,
         .sensor = .{ .matrix_only = if (choice == .monochrome) .mono else if (choice == .neutral) .direct else if (calibration.compress) .compress else .colour },
         .transform = frame.camera_profile orelse return 4,
         .ramp = @exp2(baseline),
@@ -517,8 +525,14 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     return p;
 }
 
+fn embeddedBayer(frame: *const Prepared) ?Profile {
+    const cal = frame.model.iphone;
+    if (!cal.bayer) return null;
+    return .{ .matrix1 = cal.first, .matrix2 = cal.second, .illuminant1 = 17, .illuminant2 = 21 };
+}
+
 fn asShot(frame: *const Prepared, p: ?Profile) ![2]f64 {
-    if (frame.model == .iphone) return frame.model.iphone.asShot();
+    if (frame.model == .iphone and !frame.model.iphone.bayer) return frame.model.iphone.asShot();
     return wb.asShot(p.?, frame.referenceWhite());
 }
 
@@ -527,8 +541,8 @@ pub export fn sg_raw_as_shot(source: ?*const Prepared, dcp: ?[*]const u8, len: u
     if (out == null) return 1;
     const embedded = frame.model == .iphone and dcp == null and len == 0;
     if (dcp == null and !embedded) return 1;
-    const p = if (embedded) null else readProfile(frame, dcp.?[0..len]) catch return 4;
-    if (frame.model == .iphone) {
+    const p = if (embedded) embeddedBayer(frame) else readProfile(frame, dcp.?[0..len]) catch return 4;
+    if (frame.model == .iphone and !frame.model.iphone.bayer) {
         const phone = frame.model.iphone;
         if (embedded and phone.embedded == null) return 3;
         if (p) |camera| _ = phone.captureWhite(camera) catch return 4;
@@ -585,7 +599,9 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
         .a7iv => |layout| return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, plus),
-        .iphone => @import("mono_projection.zig").finish(allocator, job.rgba, job.width, .iphone) catch return 7,
+        .iphone => |cal| if (!cal.bayer) {
+            @import("mono_projection.zig").finish(allocator, job.rgba, job.width, .iphone) catch return 7;
+        },
         .q3 => if (frame.iso >= 100 and frame.iso <= 500) {
             @import("mono_contrast.zig").finish(allocator, job.rgba, job.width, if (plus) .q3_plus else .q3) catch return 7;
         },
@@ -597,7 +613,7 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     const frame = source orelse return 1;
     const embedded = frame.model == .iphone and dcp == null and dcp_len == 0;
     if ((!embedded and dcp == null) or rgba == null or options == null) return 1;
-    if (w != frame.width or h != frame.height or w == 0 or h == 0) return 2;
+    if (!frame.rotation.matches(w, h, frame.width, frame.height) or w == 0 or h == 0) return 2;
     var edits = options.?.*;
     var width = w;
     var height = h;
@@ -616,7 +632,7 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
         null;
     defer if (guide) |buf| allocator.free(buf);
     if (embedded and (edits.monochrome or table_len != 0 or points_len != 0)) return 8;
-    const p = if (embedded) null else readProfile(frame, dcp.?[0..dcp_len]) catch return 4;
+    const p = if (embedded) embeddedBayer(frame) else readProfile(frame, dcp.?[0..dcp_len]) catch return 4;
     if (edits.custom_white) {
         if (!(edits.temperature >= 2000 and edits.temperature <= 50000 and @abs(edits.tint) <= 150)) return 8;
         // An As Shot white below the slider starts at its left edge.
@@ -638,7 +654,7 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     const status = if (p) |camera_profile|
         develop(frame, output, camera_profile, selected, edits)
     else
-        frame.model.iphone.import(frame.pixels(frame.colour), output, w, frame.baseline, edits);
+        frame.model.iphone.import(frame.pixels(frame.colour), output, frame.width, frame.baseline, edits);
     if (status != 0) return status;
     orient(frame, output) catch return 5;
     var picture = stages.Picture{
@@ -658,12 +674,15 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
 }
 
 fn orient(frame: *const Prepared, output: []Linear) !void {
-    if (frame.rotate()) {
-        const copy = allocator.dupe(Linear, output) catch return error.OutOfMemory;
-        defer allocator.free(copy);
-        r6.rotateLeft(copy, output, frame.height, frame.width);
+    switch (frame.rotation) {
+        .none => {},
+        .half => std.mem.reverse(Linear, output),
+        .left, .right => {
+            const copy = try allocator.dupe(Linear, output);
+            defer allocator.free(copy);
+            frame.rotation.turn(Linear, copy, output, frame.width);
+        },
     }
-    if (frame.reverse) std.mem.reverse(Linear, output);
 }
 
 const Destination = struct {
@@ -709,7 +728,7 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
 
 fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings) c_int {
     var treatment = selected;
-    const phone = frame.model == .iphone;
+    const phone = frame.model == .iphone and !frame.model.iphone.bayer;
     const ricoh_mono = frame.model == .gr3 and edits.monochrome;
     const base = (if (phone and !edits.monochrome) wb.iphoneBaseline(frame.baseline) else frame.baseline) + p.exposure_offset;
     const shot = if (phone) frame.model.iphone.captureWhite(p) catch return 4 else [1]f64{0} ++ frame.neutral;
@@ -723,13 +742,15 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
         for (&white, frame.model.r6.cal.diagonal) |*v, scale| v.* *= scale;
         white = @import("dcp_matrix.zig").cameraWhite(white) catch return 4;
     }
-    const transform = if (frame.model == .r6 and !edits.custom_white)
+    const transform = if (frame.model == .iphone and !phone and p.forward1 == null) measuredWhite(p, white) catch return 4 else if (frame.model == .r6 and !edits.custom_white)
         r6.cameraTransform(p, capture, frame.model.r6.cal.diagonal, frame.model.r6.cal.signature) catch return 4
     else
         Transform.init(p, p.model, if (edits.custom_white) edits.temperature else shot[0], white) catch return 4;
     if (treatment) |*l| {
         if (!edits.monochrome) switch (frame.model) {
-            .iphone => l.mode = if (edits.exposure_ev >= 1) .iphone_plus_one else .iphone,
+            .iphone => if (phone) {
+                l.mode = if (edits.exposure_ev >= 1) .iphone_plus_one else .iphone;
+            },
             .zr => if (!frame.input.imported) {
                 l.mode = sdr.zrLookMode(frame.iso, edits.exposure_ev >= 1);
             },
@@ -773,7 +794,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
             } else if (ricoh_mono and !plus) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
             .zr => .{ .zr = patch },
             .a7iv => .{ .a7iv = patch },
-            .iphone => .{ .iphone = if (edits.monochrome) null else profile.Phone.init(capture, @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)), p.look, treatment, &storage) },
+            .iphone => .{ .iphone = if (!phone or edits.monochrome) null else profile.Phone.init(capture, @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)), p.look, treatment, &storage) },
         },
         .hue_projection = edits.monochrome and !frame.input.signed_noise and (phone or (frame.model == .a7iv and frame.model.a7iv == .lossless)),
         .gr3_import_profile = ricoh_patch != null,
@@ -794,7 +815,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
         .camera = frame.pixels(plane),
         .rgba = guide,
         .pixels = output,
-        .width = frame.sensorWidth(),
+        .width = frame.width,
         .transform = transform,
         .recovery_neutral = capture,
         .ramp = ramp,
@@ -873,7 +894,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
         pixel.* = .{ x, y, x + y };
     }
     var src = testFrame(.gr3, &pixels, 3);
-    src.reverse = true;
+    src.rotation = .half;
     src.neutral = .{ 0.5, 1, 0.75 };
     src.colour.floor = 0.001;
     src.pivot_ev = 2.1;
@@ -889,7 +910,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     try std.testing.expectEqual(src.colour.floor, out.?.colour.floor);
     try std.testing.expectEqual(src.neutral, out.?.neutral);
     try std.testing.expectEqual(src.pivot_ev, out.?.pivot_ev);
-    try std.testing.expect(out.?.reduced and out.?.reverse);
+    try std.testing.expect(out.?.reduced and out.?.rotation == .half);
 }
 
 fn testFrame(model: Model, storage: []Camera, width: usize) Prepared {
@@ -921,7 +942,7 @@ test "RAW render validates the profile and EV, preserves camera samples and reve
     const original = [_]Camera{ @splat(0), @splat(preview.knot(48)), @splat(preview.knot(80)), @splat(65535) };
     var pixels = original;
     var frame = testFrame(.gr3, &pixels, 2);
-    frame.reverse = true;
+    frame.rotation = .half;
     const gr = testProfile("RICOH GR III", "Adobe Standard");
     const q = testProfile("LEICA Q3", "Adobe Standard v2");
     var table: TestTable = undefined;
@@ -939,7 +960,7 @@ test "RAW render validates the profile and EV, preserves camera samples and reve
     try std.testing.expect(out[0][0] > out[1][0] and out[1][0] > out[2][0] and out[2][0] > out[3][0]);
     for (out) |pixel| try std.testing.expectEqual(65535, pixel[3]);
     frame.model = .q3;
-    frame.reverse = false;
+    frame.rotation = .none;
     frame.reduced = true;
     var reduced: [4]Pixel = undefined;
     try std.testing.expectEqual(0, sg_raw_look(&frame, &q, q.len, &reduced, 2, 2, 32, 16, &table, table.len, points, points.len, &.{}));
@@ -1014,10 +1035,10 @@ test "RAW Q3 Monochrome uses the ISO blend and requests only its native interpol
     // An invalid retained strip makes any unintended decode observable.
     frame.raw = "invalid";
     try std.testing.expect(try alternate(&frame, false, false) == null);
-    try std.testing.expectError(error.InvalidDng, alternate(&frame, false, true));
+    try std.testing.expectError(error.InvalidHeader, alternate(&frame, false, true));
     frame.iso = 100;
     try std.testing.expect(try alternate(&frame, false, true) == null);
-    try std.testing.expectError(error.InvalidDng, alternate(&frame, true, false));
+    try std.testing.expectError(error.InvalidHeader, alternate(&frame, true, false));
 }
 
 const TestTable = [24 + 36 * 16 * 16 * 12]u8;
@@ -1335,7 +1356,7 @@ test "RAW lossless ZR defers Standard and renders the same fractional exposure i
     try std.testing.expectEqual(5, sg_raw_look(&frame, &p, p.len, &output, 16, 16, 2048, 128, null, 0, null, 0, &.{}));
     try std.testing.expectEqual(0, sg_raw_look(&frame, &p, p.len, &output, 16, 16, 2048, 128, &table, table.len, points, points.len, &.{}));
     try std.testing.expectEqual(Pixel{ 0, 0, 0, 65535 }, output[0]);
-    // At a grid vertex, the fractional exposure must match the full patch.
+    // Compare fractional exposure at a grid vertex to isolate quantisation.
     @memset(&shared, .{ preview.knot(26), preview.knot(25), preview.knot(24) });
     const edits = Settings{ .exposure_ev = 0.5 };
     try std.testing.expectEqual(0, sg_raw_look(&frame, &p, p.len, &output, 16, 16, 2048, 128, &table, table.len, points, points.len, &edits));
@@ -1343,7 +1364,10 @@ test "RAW lossless ZR defers Standard and renders the same fractional exposure i
     frame.reduced = true;
     frame.raw = &.{};
     try std.testing.expectEqual(0, sg_raw_look(&frame, &p, p.len, &output, 16, 16, 2048, 128, &table, table.len, points, points.len, &edits));
-    try std.testing.expectEqual(expected, output[0]);
+    // The native ZR detail kernel rounds its input to RGB16 at each
+    // endpoint. The preview interpolates the unrounded linear values.
+    for (expected[0..3], output[0][0..3]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+    try std.testing.expectEqual(expected[3], output[0][3]);
 }
 test "RAW slider edges render at both sizes and keep a warm ProRAW capture independent of the sliders" {
     const identity = [9]f64{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
@@ -1510,7 +1534,7 @@ test "matrix profile checks requests, shares preparation and reverses the reduce
     try std.testing.expectEqual(0, sg_raw_profile(&frame, 2, &mono, 3, 1));
     for (mono) |v| try std.testing.expect(v[0] == v[1] and v[1] == v[2] and v[3] == 65535);
     frame.reduced = true;
-    frame.reverse = true;
+    frame.rotation = .half;
     var small: [3]Pixel = undefined;
     try std.testing.expectEqual(0, sg_raw_profile(&frame, 1, &small, 3, 1));
     std.mem.reverse(Pixel, &out);
@@ -1549,7 +1573,7 @@ test "Q3 import detail keeps sensor phase through a half turn" {
     var result: [2][pixels.len]Pixel = undefined;
     for (&result, [_]u16{ 1, 3 }) |*out, tag| {
         const projection = dng.Q3Geometry{ .orientation = tag, .grid = undefined };
-        frame.reverse = projection.reversed();
+        frame.rotation = if (projection.reversed()) .half else .none;
         try std.testing.expectEqual(0, sg_raw_look(&frame, &p, p.len, out, 32, 32, @sizeOf(@TypeOf(out.*)), 256, &table, table.len, points, points.len, &.{}));
     }
     try std.testing.expect(!std.meta.eql(result[0][0], result[1][0]));

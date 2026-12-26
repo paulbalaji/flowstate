@@ -67,13 +67,14 @@ def _mode(raw):
                     and (pages[0].compression, iso) in ((32767, 250), (7, 100))):
                 return "--a7iv-sdr"
             raise ValueError("Expected compressed ISO 250 or lossless ISO 100 Sony α7 IV ARW")
+    if isinstance(model, str) and model.startswith("iPhone"):
+        return "--iphone-sdr"
     mode = {
         "LEICA Q3": "--q3-sdr",
         "RICOH GR III": "--gr3-sdr",
-        "iPhone 18 Pro": "--iphone-sdr",
     }.get(model)
     if mode is None:
-        raise ValueError("Expected a Q3, GR III, R6 Mark III or iPhone 18 Pro DNG, "
+        raise ValueError("Expected a Q3, GR III, R6 Mark III or iPhone DNG, "
                          "EOS R6 Mark III CR3, EOS 5D Mark IV CR2, Sony α7 IV ARW or Nikon ZR NEF")
     return mode
 
@@ -124,7 +125,7 @@ def render(raw, dcp, profile, output, *, renderer, measured_tone, hue_chart, per
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("raw", type=Path, help="Q3, GR III or iPhone 18 Pro DNG, upright ISO 100 EOS R6 Mark III "
+    parser.add_argument("raw", type=Path, help="Q3, GR III or iPhone DNG, upright ISO 100 EOS R6 Mark III "
                                               "RAW CR3 or converted DNG, upright full-size ISO 100 EOS 5D Mark IV CR2, "
                                               "upright lossless ISO 100 Nikon ZR NEF, or α7 IV ARW "
                                               "(lossless ISO 100 or compressed ISO 250)")

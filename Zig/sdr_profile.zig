@@ -1621,9 +1621,6 @@ test "5D IV invalid source or import treatment leaves dimensions and pixels alon
 }
 
 pub export fn sg_iphone_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, out_w: usize, out_h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, perturbed: bool, mono_neutral: bool, replay_source: bool) c_int {
-    const w: usize = phone.width;
-    const h: usize = phone.height;
-    if ((out_w != w or out_h != h) and (out_w != h or out_h != w)) return 2;
     if (replay_source and !mono) return 8;
     if (mono_neutral and (mono or table_len != 0 or points_len != 0)) return 8;
     var look = readLook(table, table_len, points, points_len, mono) catch return 8;
@@ -1631,7 +1628,21 @@ pub export fn sg_iphone_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dc
     if (look) |*l| {
         if (!mono) l.mode = if (perturbed) .iphone_plus_one else .iphone;
     }
-    const input = @import("iphone_dng.zig").parse(bytes[0..len]) catch return 1;
+    const input = @import("iphone_dng.zig").parse(bytes[0..len]) catch {
+        if (mono_neutral or replay_source) return 1;
+        _ = @import("iphone_mosaic.zig").parse(bytes[0..len]) catch return 1;
+        const raw = @import("raw_develop.zig");
+        var prepared: ?*raw.Prepared = null;
+        var cols: usize = undefined;
+        var rows: usize = undefined;
+        const status = raw.sg_raw_prepare(bytes, len, null, &prepared, &cols, &rows);
+        if (status != 0) return status;
+        defer raw.sg_raw_release(prepared);
+        if (out_w != cols or out_h != rows) return 2;
+        return raw.sg_raw_look(prepared, dcp, dcp_len, rgba, cols, rows, cols * rows * 8, cols * 8, table, table_len, points, points_len, &.{ .exposure_ev = if (perturbed) 1 else 0, .monochrome = mono });
+    };
+    const w = input.tiles.height;
+    const h = input.tiles.width;
     if (!input.rotation.matches(out_w, out_h, w, h)) return 2;
     const p = profiles.parse(dcp[0..dcp_len]) catch return 4;
     // Keep the as-shot white and fitted response fixed. Match the Lightroom
@@ -1673,7 +1684,8 @@ pub export fn sg_iphone_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dc
 
 test "iPhone SDR rejects unsupported dimensions, missing Look and invalid DNG before writing" {
     var pixel: [1][4]u16 = @splat(@splat(11));
-    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_sdr("", 0, "", 0, &pixel, 8064, 6047, null, 0, null, 0, false, false, false, false));
+    const phone_data = @import("iphone_dng.zig").fixture(@import("dcp_neutral.zig").iphone_models[0]);
+    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_sdr(&phone_data, phone_data.len, "", 0, &pixel, 8064, 6047, null, 0, null, 0, false, false, false, false));
     try std.testing.expectEqual(@as(c_int, 8), sg_iphone_sdr("", 0, "", 0, &pixel, 6048, 8064, null, 0, null, 0, true, true, false, false));
     try std.testing.expectEqual(@as(c_int, 8), sg_iphone_sdr("", 0, "", 0, &pixel, 6048, 8064, null, 0, null, 0, true, false, true, false));
     try std.testing.expectEqual(@as(c_int, 8), sg_iphone_sdr("", 0, "", 0, &pixel, 6048, 8064, "x", 1, null, 0, false, true, true, false));

@@ -284,9 +284,6 @@ test "custom RAW white round trips dual illuminants and signed tint" {
 
 fn iphoneWhite(p: dcp.Profile, model: []const u8, a: Matrix, d65: Matrix, analog: Vector, comptime rounded: bool) ![4]f64 {
     if (!std.mem.eql(u8, p.model, model)) return error.WrongModel;
-    for (iphone_models) |expected| {
-        if (std.mem.eql(u8, model, expected)) break;
-    } else return error.WrongModel;
     if (!std.mem.eql(u8, p.name, "Adobe Standard") or p.illuminant1 != 17 or p.illuminant2 != 21 or
         p.matrix2 == null) return error.UnsupportedProfile;
 
@@ -545,8 +542,6 @@ test "iPhone neutral rejects other modules, incompatible lights and invalid numb
     const d65 = dual_fixture.matrix2.?;
     const analog = Vector{ 1.0 / 0.8961515711721773, 1, 1.0 / 0.5087875681266146 };
     var p = dual_fixture;
-    p.model = "iPhone19,2 front camera";
-    try std.testing.expectError(error.WrongModel, iphoneNeutral(p, p.model, a, d65, analog));
     p.model = iphone_models[0];
     try std.testing.expectError(error.WrongModel, iphoneNeutral(p, iphone_models[1], a, d65, analog));
     p.name = "Adobe Standard v2";

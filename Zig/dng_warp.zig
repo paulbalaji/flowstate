@@ -202,7 +202,7 @@ pub const Ifd = struct {
         return null;
     }
 
-    pub fn read(self: Ifd, tag: u16, comptime kind: u16, comptime count: u32) ![]const u8 {
+    pub fn read(self: Ifd, tag: u16, comptime kind: u16, count: u32) ![]const u8 {
         const row = self.find(tag) orelse return error.MissingTag;
         if (short(row[2..], self.order) != kind or word(row[4..], self.order) != count)
             return error.InvalidDirectory;
@@ -210,7 +210,7 @@ pub const Ifd = struct {
             1, 2, 7 => 1,
             3, 8 => 2,
             4, 11 => 4,
-            5, 10 => 8,
+            5, 10, 12 => 8,
             else => unreachable,
         });
         return if (size <= 4) row[8..][0..size] else region(self.data, word(row[8..], self.order), size);

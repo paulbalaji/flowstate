@@ -407,9 +407,6 @@ export fn sg_profile_render(
     const is_phone = mode == .iphone or mode == .iphone_plus_one;
     if (is_phone) {
         if (stage != .tone or colour_tone or import_iso != 0) return 7;
-        for (wb.iphone_models) |expected| {
-            if (std.mem.eql(u8, std.mem.span(model), expected)) break;
-        } else return 7;
     }
     if (canon_plus_one and (stage != .tone or colour_tone or import_iso != 0 or
         !std.mem.eql(u8, std.mem.span(model), "Canon EOS 5D Mark IV"))) return 7;

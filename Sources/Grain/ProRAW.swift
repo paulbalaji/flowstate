@@ -7,15 +7,14 @@ extension Photo {
     // Only a menu hint. The original's layout, orientation and embedded
     // profile are checked from the verified bytes at export.
     package var proRAWCandidate: Bool {
-        format == "DNG" && camera.trimmingCharacters(in: .whitespacesAndNewlines) == "iPhone 18 Pro"
-            && min(width, height) == 6048 && max(width, height) == 8064
+        format == "DNG" && camera.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("iPhone")
     }
 }
 
 extension Imaging {
     package func exportUneditedProRAW(_ photo: Photo, to destination: URL) throws {
         try Task.checkCancellation()
-        guard photo.proRAWCandidate else { throw Failure("Select one 48 MP iPhone 18 Pro DNG.") }
+        guard photo.proRAWCandidate else { throw Failure("Select one iPhone ProRAW DNG.") }
         try exportOriginalTIFF(photo, to: destination, render: Self.renderProRAW)
     }
 
@@ -47,18 +46,21 @@ extension Imaging {
         try raw.withUnsafeBytes { bytes in
             guard let source = bytes.bindMemory(to: UInt8.self).baseAddress else { throw Failure("Empty input.") }
             try Task.checkCancellation()
-            // Reject other DNG layouts before reserving the 48 MP output buffer.
+            // Reject other DNG layouts before reserving the output buffer.
             switch sg_iphone_import_check(source, bytes.count) {
             case 0: break
-            case 1: throw UnsupportedOriginal("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
-            default: throw Failure("Invalid embedded profile in iPhone 18 Pro DNG.")
+            case 1: throw UnsupportedOriginal("Expected a linear iPhone ProRAW DNG with an embedded profile.")
+            default: throw Failure("Invalid embedded profile in iPhone DNG.")
             }
-            let (width, height) = sg_raw_portrait(source, bytes.count) ? (6048, 8064) : (8064, 6048)
+            var width = 0, height = 0
+            guard sg_iphone_dimensions(source, bytes.count, &width, &height) else {
+                throw Failure("Invalid iPhone ProRAW dimensions.")
+            }
             var pixels = Data(count: width * height * 8)
             let status = pixels.withUnsafeMutableBytes { (output: UnsafeMutableRawBufferPointer) in
                 sg_iphone_import(source, bytes.count, output.bindMemory(to: UInt16.self).baseAddress, width, height)
             }
-            guard status == 0 else { throw Failure("Could not process this iPhone 18 Pro DNG. The file may be damaged.") }
+            guard status == 0 else { throw Failure("Could not process this iPhone DNG. The file may be damaged.") }
             try Task.checkCancellation()
             return try wrapCameraRGB16(pixels, width: width, height: height, proPhoto: true)
         }

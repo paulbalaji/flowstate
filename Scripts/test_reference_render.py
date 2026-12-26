@@ -343,7 +343,7 @@ class SDRTests(unittest.TestCase):
 
     def test_zr_import_requires_color_and_a_new_tiff(self):
         self.command[-1] = "--zr-import"
-        self.check_import_inputs(b"Expected a supported upright lossless Nikon ZR NEF", "bad.NEF")
+        self.check_import_inputs(b"Expected a supported lossless Nikon ZR NEF", "bad.NEF")
 
     def test_5d4_import_requires_color_and_a_new_tiff(self):
         self.command[-1] = "--5d4-import"
@@ -485,7 +485,7 @@ class SDRTests(unittest.TestCase):
         self.assertIn(usage, self.reject(self.root / "bad.r6probe", dcp, self.output))
         replay, plus = "--replay-source", "--perturbed"
         self.assertIn(b"MONO.xmp --replay-source", self.reject("bad.NEF", dcp, self.output, look, replay))
-        invalid = b"R6 Mark III CR3 or converted DNG"
+        invalid = b"full-size R6 Mark III RAW or C-RAW"
         for name in ("bad.dng", "bad.CR3"):
             raw = self.root / name
             raw.write_bytes(b"invalid")
@@ -511,7 +511,7 @@ class SDRTests(unittest.TestCase):
 
     def test_iphone_sdr_requires_a_new_tiff_and_a_supported_input(self):
         self.command[-1] = "--iphone-sdr"
-        self.check_sdr_inputs(b"Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro")
+        self.check_sdr_inputs(b"Expected a supported iPhone DNG")
 
     def test_iphone_replay_requires_monochrome_and_excludes_mono_neutral(self):
         raw, dcp, look = (self.root / name for name in ("bad.dng", "bad.dcp", "look.xmp"))
@@ -524,7 +524,7 @@ class SDRTests(unittest.TestCase):
             self.command[-1] = "--iphone-sdr"
             for extra in ([], [neutral], [look, neutral], [look, replay], [look, plus]):
                 self.assertIn(usage, self.reject(*args, *extra, *flags))
-            for xml, message in ((MONO, b"ProRAW DNG from an iPhone 18 Pro"), (COLOR, b"requires Adobe Monochrome")):
+            for xml, message in ((MONO, b"Expected a supported iPhone DNG"), (COLOR, b"requires Adobe Monochrome")):
                 look.write_text(xml)
                 self.assertIn(message, self.reject(*args, look, *flags))
             self.command[-1] = "--iphone-import"
@@ -545,8 +545,8 @@ class SDRTests(unittest.TestCase):
                                   ("R6_HIGH_CR3", "R6_DCP", "R6_COLOR_XMP", "R6_MONO_XMP"))
         for path in (raw, dcp, colour, mono):
             self.assertTrue(path.is_file(), path)
-        sdr = ("Expected a lossless R6 Mark III CR3 or converted DNG, upright or rotated left "
-               "at ISO 100–6400 with a supported RF lens.")
+        sdr = ("Expected a full-size R6 Mark III RAW or C-RAW at ISO 100 to 6400, "
+               "or a supported lossless DNG conversion.")
         lens = "Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table."
         for mode, extra, reason in (("--r6-sdr", [], sdr),
                                     ("--r6-sdr", [colour, "--perturbed"], sdr),
@@ -565,13 +565,13 @@ class SDRTests(unittest.TestCase):
         self.check_sdr_looks("R6")
 
     @unittest.skipUnless(os.getenv("IPHONE_DNG") and os.getenv("IPHONE_DCP"),
-                         "requires a rear iPhone 18 Pro linear DNG and matching local profile")
+                         "requires a rear iPhone linear DNG and matching local profile")
     def test_iphone_sdr_prophoto_and_optional_looks(self):
         self.command[-1] = "--iphone-sdr"
         self.check_sdr_looks("IPHONE")
 
     @unittest.skipUnless(os.getenv("IPHONE_DNG") and os.getenv("IPHONE_DCP"),
-                         "requires a rear iPhone 18 Pro linear DNG and matching local profile")
+                         "requires a rear iPhone linear DNG and matching local profile")
     def test_iphone_sdr_rejects_invalid_profiles_without_fallback(self):
         self.command[-1] = "--iphone-sdr"
         self.check_invalid_profiles(os.environ["IPHONE_DNG"], os.environ["IPHONE_DCP"])
@@ -705,7 +705,7 @@ class SDRTests(unittest.TestCase):
 
     def test_zr_sdr_requires_a_new_tiff_and_a_supported_input(self):
         self.command[-1] = "--zr-sdr"
-        self.check_sdr_inputs(b"Expected a supported upright lossless Nikon ZR NEF", "other.NEF")
+        self.check_sdr_inputs(b"Expected a supported lossless Nikon ZR NEF", "other.NEF")
 
     def test_a7iv_sdr_requires_a_new_tiff_and_a_supported_input(self):
         self.command[-1] = "--a7iv-sdr"
@@ -1085,7 +1085,7 @@ class SDRTests(unittest.TestCase):
                 self.assertIn(b"R6 Mark III", result.stdout)
                 self.assertEqual(rgb.shape, (4640, 6960, 3))
             elif camera == "IPHONE":
-                self.assertIn(b"iPhone 18 Pro linear DNG", result.stdout)
+                self.assertIn(b"iPhone linear DNG", result.stdout)
                 self.assertEqual(b"linear DNG replay source" in result.stdout, "--replay-source" in look)
                 self.assertEqual(rgb.shape, (8064, 6048, 3))
             elif camera == "ZR":

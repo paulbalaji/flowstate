@@ -787,7 +787,7 @@ final class Library {
         guard job == nil, !presenting, draft == nil, let photo = proRAWSelection else { return }
         let panel = NSSavePanel()
         panel.title = "Export Unedited ProRAW TIFF"
-        panel.message = "Saves the original iPhone 18 Pro DNG as a 16-bit ProPhoto RGB TIFF " +
+        panel.message = "Saves the original iPhone ProRAW DNG as a 16-bit ProPhoto RGB TIFF " +
             "without your edits or crop. Choose a new filename."
         panel.allowedContentTypes = [.tiff]
         panel.nameFieldStringValue = photo.url.deletingPathExtension().lastPathComponent + "-ProRAW.tif"

@@ -20,7 +20,7 @@ pub const Source = struct {
     planes: ?crx.Planes,
 
     pub fn dimensions(self: *const Source) [2]usize {
-        return if (self.cal.rotated) .{ camera.height, camera.width } else .{ camera.width, camera.height };
+        return self.cal.rotation.size(camera.width, camera.height);
     }
 };
 
@@ -41,7 +41,7 @@ export fn sg_r6_dimensions(bytes: [*]const u8, len: usize, width: *usize, height
 
 // The lens fit covers original CR3 files with three RF lenses.
 fn correctionLens(file: cr3.Frame) !@import("r6_lens.zig").Lens {
-    if (file.cal.levels != .base or file.cal.rotated) return error.UnsupportedLens;
+    if (file.cal.levels != .base or file.cal.rotation != .none) return error.UnsupportedLens;
     return @import("r6_lens.zig").fit(file.calibrated_lens);
 }
 
@@ -158,7 +158,7 @@ export fn sg_r6_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: u
     const cal = file.cal;
     const width, const height = file.dimensions();
     if (w != width or h != height) return 1;
-    if ((cal.levels != .base or cal.rotated) and (perturbed or replay_source or table_len == 0 or points_len == 0)) return 1;
+    if ((cal.levels != .base or cal.rotation != .none) and (perturbed or replay_source or table_len == 0 or points_len == 0)) return 1;
     const g = file.geometry;
     // Refuse an unmeasured white balance before the slow decode.
     {
@@ -191,28 +191,7 @@ export fn sg_r6_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: u
     if (mono and !replay_source) {
         @import("mono_contrast.zig").finish(allocator, rgba[0..count], camera.width, if (perturbed) .r6_plus else .r6) catch return 5;
     }
-    if (cal.rotated) {
-        const copy = allocator.dupe([4]u16, rgba[0..count]) catch return 5;
-        defer allocator.free(copy);
-        rotateLeft(copy, rgba[0..count], camera.width, camera.height);
-    }
-    return 0;
-}
-
-// Lens correction, the Bayer crop and Monochrome detail all use sensor axes.
-pub fn rotateLeft(src: anytype, dst: anytype, width: usize, height: usize) void {
-    for (0..height) |y| {
-        for (0..width) |x| dst[(width - 1 - x) * height + y] = src[y * width + x];
-    }
-}
-
-test "R6 orientation 8 rotates the finished RGBA frame left" {
-    var pixels: [6][4]u16 = undefined;
-    for (&pixels, 1..) |*p, i| p.* = @splat(@intCast(i));
-    var result: [6][4]u16 = undefined;
-    rotateLeft(&pixels, &result, 3, 2);
-    for (result, [_]u16{ 3, 6, 2, 5, 1, 4 }) |pixel, code|
-        try std.testing.expectEqual(@as([4]u16, @splat(code)), pixel);
+    return cal.rotation.finish(rgba[0..count], camera.width);
 }
 
 test "R6 expands packed ProPhoto RGB in the same buffer" {

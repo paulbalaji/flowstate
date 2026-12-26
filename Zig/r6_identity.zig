@@ -50,17 +50,11 @@ pub const Levels = enum {
     }
 };
 
-pub fn rotated(orientation: u16) !bool {
-    return switch (orientation) {
-        1 => false,
-        8 => true,
-        else => error.UnsupportedCamera,
-    };
-}
+const Rotation = @import("raw_rotation.zig").Rotation;
 
 pub const Identity = struct {
     levels: Levels,
-    rotated: bool,
+    rotation: Rotation,
     prime: ?u16,
     neutral: [3]f64,
 };
@@ -138,7 +132,7 @@ pub fn read(boxes: cr3.Container) !Identity {
         .prime = prime,
         .neutral = try asShot(boxes.color, levels),
         .levels = levels,
-        .rotated = try rotated(try scalar(root, 274)),
+        .rotation = try Rotation.fromTag(try scalar(root, 274)),
     };
 }
 
@@ -178,7 +172,4 @@ test "R6 checks both range edges and selects recorded levels between them" {
         try std.testing.expectError(error.UnsupportedCamera, Levels.parse(iso, 512));
     try std.testing.expectError(error.UnsupportedLevels, Levels.parse(100, 2048));
     try std.testing.expectError(error.UnsupportedLevels, Levels.parse(640, 513));
-    try std.testing.expect(!try rotated(1));
-    try std.testing.expect(try rotated(8));
-    try std.testing.expectError(error.UnsupportedCamera, rotated(6));
 }
