@@ -226,6 +226,7 @@ pub const Render = struct {
     ramp: f64,
     sensor: union(enum) { iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, replay, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
+    pooled_black: f64 = 0,
     response: *const profile.Response,
 
     treatment: Treatment = .srgb,
@@ -264,6 +265,7 @@ pub const Render = struct {
 
     fn linearPixel(self: *const Render, i: usize) !RGB {
         var src = headroom.unpack(self.camera[i]);
+        if (self.pooled_black > 0) src = recoverShadows(self.camera, self.width, i, src, self.pooled_black / self.ramp);
         if (self.canon_bias > 0) src = canon_shadow.adjust(src, self.transform.neutral, self.canon_bias);
         var linear = switch (self.sensor) {
             .gr3_shoulder, .r6, .q3, .a7iv, .zr => |patch| blk: {
@@ -285,7 +287,11 @@ pub const Render = struct {
                 break :blk profile.applyGain((try transform.stages(src)).mapped, self.ramp, self.transform.look);
             },
         };
-        if (self.black > 0) linear = profile.adjustBlack(linear, self.black);
+        // A block estimate can exceed a single noisy sample. Preserve
+        // its brightness ordering instead of crushing it to black.
+        const peak = @max(linear[0], linear[1], linear[2]);
+        const black = @max(self.black, @min(self.pooled_black, peak * 0.625));
+        if (black > 0) linear = profile.adjustBlack(linear, black);
         return linear;
     }
 
@@ -1813,6 +1819,11 @@ fn runProfile(settings: Render) c_int {
         const floor = if (job.sensor == .zr) black * 0.5 else black;
         job.black = @min(1.0 / 256.0, job.ramp * floor);
     }
+    if ((job.sensor == .canon5d4 or job.sensor == .a7iv) and job.look != null and
+        (job.treatment == .prophoto or job.treatment == .monochrome))
+    {
+        job.pooled_black = prepareShadows(allocator, job.camera, job.width, job.transform.neutral, job.ramp, job.treatment == .prophoto) catch return 6;
+    }
     if (job.camera_chroma > 0) {
         @import("camera_guide.zig").filter(allocator, job.camera, job.width, job.transform.neutral, job.camera_chroma) catch return 6;
     }
@@ -1850,6 +1861,98 @@ fn percentile(sorted: []const f64, fraction: f64) f64 {
     const a = sorted[i];
     const b = sorted[i + 1];
     return if (t < 0.5) a + (b - a) * t else b - (b - a) * (1 - t);
+}
+
+// Below the measured floor, borrow up to a quarter of the axial mean.
+// Cap each neighbour at the floor so a bright edge cannot bleed into black.
+fn recoverShadows(pixels: []const Camera, width: usize, i: usize, src: RGB, floor: f64) RGB {
+    const peak = @max(src[0], src[1], src[2]);
+    if (peak >= floor) return src;
+    const x = i % width;
+    const neighbours = [_]usize{
+        if (x > 0) i - 1 else i,
+        if (x + 1 < width) i + 1 else i,
+        if (i >= width) i - width else i,
+        if (i + width < pixels.len) i + width else i,
+    };
+    var result = src;
+    const weight = (1 - peak / floor) / 16;
+    for (neighbours) |j| {
+        for (&result, src, headroom.unpack(pixels[j])) |*out, v, other| out.* += weight * (@min(floor, other) - v);
+    }
+    return result;
+}
+
+test "noisy shadows use bounded neighbours and preserve flat black" {
+    var pixels: [9]Camera = @splat(@splat(0));
+    const black: RGB = @splat(0);
+    const floor = 32.0 / 65535.0;
+    try std.testing.expectEqual(black, recoverShadows(&pixels, 3, 4, black, floor));
+    pixels[1] = @splat(65535);
+    try std.testing.expectEqual(@as(RGB, @splat(floor / 16)), recoverShadows(&pixels, 3, 4, black, floor));
+    try std.testing.expectEqual(black, recoverShadows(&pixels, 3, 3, black, floor));
+    const grey: RGB = @splat(floor);
+    try std.testing.expectEqual(grey, recoverShadows(&pixels, 3, 4, grey, floor));
+}
+
+pub fn prepareShadows(allocator: std.mem.Allocator, pixels: []Camera, width: usize, neutral: RGB, ramp: f64, colour: bool) !f64 {
+    const floor = try pooledBlack(allocator, pixels, width, neutral);
+    if (floor == 0) return 0;
+    if (colour) try @import("camera_guide.zig").filter(allocator, pixels, width, neutral, @min(0.375, floor * 512));
+    return @min(1.0 / 256.0, ramp * floor);
+}
+
+/// Estimate a floor from neighbourhoods when the darkest single sites
+/// measure read noise. Use the quieter tenth of the green blocks to
+/// reduce the influence of edges. Variance divided by mean accounts for
+/// shot noise increasing with signal. Both are in camera RGB16 codes.
+fn pooledBlack(allocator: std.mem.Allocator, pixels: []const Camera, width: usize, neutral: RGB) !f64 {
+    const height = pixels.len / width;
+    if (width < 12 or height < 12) return 0;
+    const cols = 1 + (width - 12) / 17;
+    const rows = 1 + (height - 12) / 17;
+    const count = rows * cols;
+    if (count < 2) return 0;
+    const samples = try allocator.alloc(f64, count * 2);
+    defer allocator.free(samples);
+    const floors = samples[0..count];
+    const noise = samples[count..];
+    for (0..rows) |y| {
+        for (0..cols) |x| {
+            const first = (4 + 17 * y) * width + 4 + 17 * x;
+            var sum: [3]u32 = @splat(0);
+            var squares: u64 = 0;
+            for (0..8) |dy| {
+                for (pixels[first + dy * width ..][0..8]) |rgb| {
+                    inline for (&sum, rgb) |*v, code| v.* += code;
+                    squares += @as(u64, rgb[1]) * rgb[1];
+                }
+            }
+            const i = y * cols + x;
+            const green: f64 = @floatFromInt(sum[1]);
+            noise[i] = (@as(f64, @floatFromInt(squares)) - green * green / 64) / (green + 64);
+            floors[i] = @min(@as(f64, @floatFromInt(sum[0])) / neutral[0], green, @as(f64, @floatFromInt(sum[2])) / neutral[2]);
+        }
+    }
+    std.mem.sortUnstable(f64, noise, {}, std.sort.asc(f64));
+    // Fade in from three to four codes of normalised standard deviation.
+    const weight = std.math.clamp((percentile(noise, 0.10) - 9) / 7, 0, 1);
+    if (weight == 0) return 0;
+    std.mem.sortUnstable(f64, floors, {}, std.sort.asc(f64));
+    // Keep a quarter of the measured signal in the darkest blocks.
+    return weight * 0.75 * percentile(floors, 0.0005) / (64 * 65535.0);
+}
+
+test "pooled black rejects quiet and isolated samples but measures a noisy pedestal" {
+    const w = 64;
+    const alloc = std.testing.allocator;
+    const neutral = RGB{ 0.5, 1, 0.5 };
+    var pixels: [w * w]Camera = @splat(.{ 50, 100, 50 });
+    pixels[8 * w + 8] = @splat(0);
+    try std.testing.expectEqual(0, try pooledBlack(alloc, &pixels, w, neutral));
+    for (&pixels, 0..) |*p, i| p.* = .{ 50, if (i % 2 == 0) 0 else 200, 50 };
+    try std.testing.expectEqual(0, try estimateBlack(alloc, &pixels, w, neutral));
+    try std.testing.expectApproxEqAbs(75.0 / 65535.0, try pooledBlack(alloc, &pixels, w, neutral), 1e-12);
 }
 
 /// Sample the upright, warped RGB16 crop before chroma filtering.
