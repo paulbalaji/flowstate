@@ -101,7 +101,7 @@ def cases(defaults, full, seed):
         for x, y in itertools.product(limits(a)[:2], limits(b)[:2]):
             # Moving the middle split past the outer split is forbidden.
             if a.startswith("splits.") and b.startswith("splits.") and x >= y:
-                x, y = y - 1, x + 1
+                y = x + 1
             yield f"{a}={x:g},{b}={y:g}", active({a: x, b: y}, raw), None
     rng = random.Random(seed)
     for index in range(200):
@@ -154,6 +154,8 @@ class Stages:
     def settings(self, edits):
         values = self.values.copy()
         for key, value in edits.items():
+            if key not in self.defaults and key not in RAW_KEYS:
+                raise ValueError(f"Unknown control {key}")
             if not np.isfinite(value) or (key == "turns" and value not in range(4)):
                 raise ValueError(f"Invalid {key}")
             if key not in RAW_KEYS:
@@ -188,6 +190,10 @@ class Stages:
             raise ValueError("SizeMismatch")
         out = data.reshape(-1, 3)[:shape[0]*shape[1]].reshape(*shape, 3)
         return out, dict(ms=ms, peak_bytes=result[2]) if bench else {}
+
+
+def preview_edge(edge, requested):
+    return requested if requested < edge else max(1, edge // 2)
 
 
 def scaled(shape, edge):
@@ -409,16 +415,23 @@ def sweep(stages, name, args, stack, log):
         defaults.update(raw.defaults)
         edge = max(raw.shape)
         large = raw.reduce(stack, args.edge or edge)
-        small = raw.reduce(stack, min(args.preview, max(large[1]) // 2))
+        small = raw.reduce(stack, preview_edge(max(large[1]), args.preview))
     else:
         native = picture(name, args.edge or (512 if name == "ramp" else 96))
         edge = max(native.shape)
         large = stages.reduce(native, scaled(native.shape[:2], min(args.edge or edge, edge)))
-        small = stages.reduce(large, scaled(large.shape[:2], min(args.preview, max(large.shape)//2)))
+        small = stages.reduce(large, scaled(large.shape[:2], preview_edge(max(large.shape[:2]), args.preview)))
     recipes = cases(defaults, args.full, args.seed)
     reference = {}
     if args.recipes:
         reference = json.loads(args.recipes.read_text())
+        for item in reference.values():
+            if ("reference" in item) != ("repeat" in item):
+                raise ValueError("Reference and repeat must be supplied together")
+            if "reference" in item and (not raw or args.edge):
+                raise ValueError("Lightroom comparisons require the original RAW at native size")
+            if not raw and RAW_KEYS.intersection(item["edits"]):
+                raise ValueError("Camera adjustments require a prepared RAW")
         recipes = ((label, item["edits"], None) for label, item in reference.items())
     neighbours = Neighbours()
     counts = Counter()
