@@ -4,26 +4,53 @@ const std = @import("std");
 const develop = @import("develop.zig");
 const local = @import("neighbourhood.zig");
 const RGB = local.RGB;
-const Field = @Vector(4, f32);
+const Field = @Vector(7, f32);
+
+// Diagonal differences cancel a linear ramp. Their median estimates the
+// noise floor even with a few strong edges crossing the sample grid.
+fn noiseFloor(pic: *develop.Picture) f32 {
+    const side = 32;
+    var samples: [side * side]f32 = undefined;
+    if (pic.width < 2 or pic.height < 2) return 0;
+    for (0..side) |j| {
+        const y = (2 * j + 1) * (pic.height - 1) / (2 * side);
+        const a = pic.rows(y, y + 1);
+        const b = pic.rows(y + 1, y + 2);
+        for (0..side) |i| {
+            const x = (2 * i + 1) * (pic.width - 1) / (2 * side);
+            const dx = local.light(a[x]) - local.light(a[x + 1]);
+            const below = local.light(b[x]) - local.light(b[x + 1]);
+            samples[j * side + i] = @abs(dx - below);
+        }
+    }
+    std.mem.sortUnstable(f32, &samples, {}, std.sort.asc(f32));
+    return @min(0.04, samples[samples.len / 2] * 0.74);
+}
 
 const Colour = struct {
     amount: f32,
-    detail: f32,
+    threshold: f32,
+    guide: f32,
 
     pub fn measure(rgb: RGB) Field {
         const y = local.luminance(rgb);
-        const red = rgb[0] - y;
-        const blue = rgb[2] - y;
-        return .{ red, blue, red * red + blue * blue, y * y };
+        const scale = @sqrt(@max(0.002, y));
+        const red = (rgb[0] - y) / scale;
+        const blue = (rgb[2] - y) / scale;
+        return .{ red, blue, red * red + blue * blue, scale, scale * scale, red * scale, blue * scale };
     }
 
     pub fn adjust(self: Colour, rgb: RGB, mean: Field) RGB {
         const point = measure(rgb);
         const variance = @max(0, mean[2] - mean[0] * mean[0] - mean[1] * mean[1]);
-        const threshold = 0.00005 + 0.01 * mean[3];
-        const weight = self.amount * threshold / (threshold + variance * self.detail);
-        const dr = (mean[0] - point[0]) * weight;
-        const db = (mean[1] - point[1]) * weight;
+        const ratio = variance / self.threshold;
+        const weight = self.amount * point[3] / (1 + ratio * ratio);
+        // A wider window needs an edge guide. Regress both colour
+        // residuals on light, with regularisation in flat patches.
+        const spread = @max(0, mean[4] - mean[3] * mean[3]);
+        const slope = self.guide * (point[3] - mean[3]) / (spread + 0.004);
+        const dr = (mean[0] - point[0] + slope * (mean[5] - mean[3] * mean[0])) * weight;
+        const db = (mean[1] - point[1] + slope * (mean[6] - mean[3] * mean[1])) * weight;
         // Solve for the green residual so the correction has zero Y.
         return rgb + RGB{ dr, -(0.28804 * dr + 0.00009 * db) / 0.71187, db };
     }
@@ -31,18 +58,16 @@ const Colour = struct {
 
 const Luminance = struct {
     amount: f32,
-    detail: f32,
+    noise: f32,
     contrast: f32,
     pub const measure = local.moments;
 
     pub fn adjust(self: Luminance, rgb: RGB, mean: @Vector(2, f32)) RGB {
         const y = local.light(rgb);
         const variance = @max(0, mean[1] - mean[0] * mean[0]);
-        const sigma = 0.001 + self.amount * 0.1;
-        const noise = sigma * sigma;
-        const smooth = self.amount * noise / (noise + variance * (1 + 12 * self.detail));
+        const smooth = self.amount * self.noise / (self.noise + variance);
         // Retain local contrast where the signal exceeds the noise floor.
-        const restore = self.contrast * variance / (variance + noise);
+        const restore = self.contrast * variance / (variance + self.noise);
         // Opposing channel values can cancel at black. Fade the correction
         // there so that a tiny positive Y cannot amplify a colour fringe.
         const positive = local.luminance(@max(rgb, @as(RGB, @splat(0))));
@@ -52,15 +77,27 @@ const Luminance = struct {
 };
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.chroma != 0) try local.window(pic, scratch, 0.75 + s.smoothness * 0.05, Colour{
-        .amount = s.chroma / 100,
-        .detail = s.chroma_detail / 100,
-    });
-    if (s.luminance != 0) try local.window(pic, scratch, 1.5, Luminance{
-        .amount = s.luminance / 100,
-        .detail = s.luma_detail / 100,
-        .contrast = s.luma_contrast / 100,
-    });
+    if (s.chroma == 0 and s.luminance == 0) return;
+    const floor = noiseFloor(pic);
+    const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
+    if (s.chroma != 0) {
+        const sigma = (0.030 + 0.00036 * s.chroma + 7 * floor + 0.16 * high) * (1.5 - s.chroma_detail / 100);
+        const radius = (1.8 + 0.035 * s.smoothness) * (1 + 130 * floor + high);
+        try local.window(pic, scratch, radius, Colour{
+            .amount = 1 - @exp(-s.chroma / (8 - 3 * high)),
+            .threshold = sigma * sigma,
+            .guide = high,
+        });
+    }
+    if (s.luminance != 0) {
+        const amount = s.luminance / 100;
+        const sigma = (0.01 + 2 * floor + 0.055 * high) * (0.65 + amount) * (1.5 - s.luma_detail / 100);
+        try local.window(pic, scratch, 1.75 + 65 * floor + high, Luminance{
+            .amount = @min(0.95, 0.14 + 810 * floor) * @sqrt(amount),
+            .noise = sigma * sigma,
+            .contrast = s.luma_contrast / 100,
+        });
+    }
 }
 
 test "colour noise reduction removes a blue speck without moving luminance or bleeding over a colour edge" {

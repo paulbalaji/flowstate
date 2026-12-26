@@ -13,7 +13,24 @@ const allocator = std.heap.page_allocator;
 const Pixel = [4]u16;
 
 const geometry = @import("geometry.zig");
-const Mask = @import("vignette.zig").Mask;
+// Layout and parameters for the Metal falloff and delivery kernels.
+const Mask = extern struct {
+    gain: f32,
+    radius: f32,
+    spread: f32,
+    roundness: f32,
+    protect: f32,
+
+    pub fn init(amount: f32, midpoint: f32, feather: f32, roundness: f32, protect: f32) Mask {
+        return .{
+            .gain = @exp2(amount / 40) - 1,
+            .radius = 350 + midpoint * 8,
+            .spread = 1 + feather * 4,
+            .roundness = roundness / 100,
+            .protect = if (amount < 0) protect / 100 else 0,
+        };
+    }
+};
 const Span = @import("grain.zig").Span;
 const Falloff = extern struct { width: u32, height: u32, mask: Mask };
 const Effects = extern struct { width: u32, height: u32, mask: Mask, amplitude: [2]f32 };
@@ -466,7 +483,7 @@ const Preview = struct {
             const dims = [2]usize{ g.width, g.height };
             if (!std.meta.eql(self.cells, cells) or self.grain_size[0] != dims[0] or self.grain_size[1] != dims[1]) {
                 for (0..@max(g.width, g.height)) |i| {
-                    inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, 1 / cells[k]);
+                    inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, 1 / cells[k], 0);
                 }
                 plan.add("grainField", 0, g.width, g.height, .{ 10, 0, 0, 0 }, Grain{
                     .width = @intCast(g.width),
@@ -568,24 +585,15 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
         .vibrance = 18,
         .texture = 65,
         .clarity = 27,
-        .dehaze = 40,
-        .chroma = 48,
-        .luminance = 30,
-        .sharpen = 55,
         .distortion = 14,
-        .lens_amount = 30,
         .turns = 1,
-        .grain = 24,
     };
     var scratch: [w * h * 3]f32 = undefined;
-    for (0..7) |step| {
+    for (0..4) |step| {
         switch (step) {
             0 => {},
-            1 => s.grain = 43,
-            2 => s.vignette = 45,
-            3 => s.turns = 2,
-            4 => s.clarity = -35,
-            5 => s.dehaze = -25,
+            1 => s.turns = 2,
+            2 => s.clarity = -35,
             else => s.calibration.shadow_tint = 15,
         }
         @memcpy(&scratch, pixels[0..scratch.len]);
@@ -599,5 +607,33 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
                 try std.testing.expectApproxEqAbs(@as(f64, std.math.clamp(v, 0, 1)), result, 0.00015);
             }
         }
+    }
+
+    // The sweep measures spatial parity with Zig. Check that a restart
+    // always gives the same pixels as a fresh Metal render, too.
+    s.dehaze = 40;
+    s.chroma = 48;
+    s.luminance = 30;
+    s.sharpen = 55;
+    s.lens_amount = 30;
+    s.grain = 24;
+    for (0..7) |step| {
+        switch (step) {
+            0 => {},
+            1 => s.grain = 43,
+            2 => s.vignette = 45,
+            3 => s.turns = 1,
+            4 => s.clarity = 27,
+            5 => s.dehaze = -25,
+            else => s.calibration.shadow_tint = 0,
+        }
+        var input: [*]f32 = undefined;
+        const fresh = sg_preview_prepare(w, h, 415, null, &input) orelse return error.Metal;
+        defer sg_preview_release(fresh);
+        @memcpy(input[0..scratch.len], pixels[0..scratch.len]);
+        var seconds: f64 = undefined;
+        const expected = sg_preview_render(fresh, &.{ .develop = &s }, &seconds) orelse return error.Metal;
+        const out = sg_preview_render(preview, &.{ .develop = &s }, &seconds) orelse return error.Metal;
+        try std.testing.expectEqualSlices(Pixel, expected[0 .. w * h], out[0 .. w * h]);
     }
 }

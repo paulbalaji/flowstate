@@ -45,6 +45,7 @@ typedef struct {
     double crop_ratio, centre_x, centre_y; // ratio crop after Transform if no framing
     size_t edge; // long edge limit, zero for original size
     float vignette, midpoint, roundness, feather, vignette_highlights;
+    uint32_t vignette_style; // 1 highlight priority, 2 colour priority, 3 paint overlay
     float grain, size, roughness;
     struct {
         float shadow_tint;

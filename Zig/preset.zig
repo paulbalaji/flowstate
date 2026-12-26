@@ -135,6 +135,12 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
             return true;
         }
     }
+    if (is(key, "PostCropVignetteStyle")) {
+        const style = try scalar(node, 1, 3);
+        if (style != @trunc(style)) return invalid;
+        s.vignette_style = @intFromFloat(style);
+        return true;
+    }
     if (is(key, "CropAngle")) {
         s.straighten = try scalar(node, -45, 45);
         return true;
