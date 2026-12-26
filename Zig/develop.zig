@@ -115,6 +115,7 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
     inline for (.{
         @import("creative_profile.zig"),
         @import("develop_tone.zig"),
+        @import("develop_local.zig"),
         // Select the original hues before channel curves can tint greys.
         @import("mixer.zig"),
         @import("tone_curves.zig"),
