@@ -269,44 +269,21 @@ const Render = struct {
 // Validate the layout and colour processing without decoding tiles or
 // allocating either full-resolution frame. Tile decoding can still fail.
 pub export fn sg_iphone_import_check(raw: [*]const u8, len: usize) c_int {
-    return render(raw[0..len], null);
-}
-
-pub export fn sg_iphone_import(raw: [*]const u8, len: usize, rgba: [*][4]u16, w: usize, h: usize) c_int {
-    if (w != width or h != height) return 2;
-    return render(raw[0..len], rgba);
-}
-
-fn render(bytes: []const u8, output: ?[*][4]u16) c_int {
+    const bytes = raw[0..len];
     const allocator = std.heap.page_allocator;
     const input = phone.parse(bytes) catch return 1;
-    const profile = Profile.init(allocator, bytes, &input) catch |err| return switch (err) {
-        // Another gain map or profile layout, not a damaged file.
-        error.UnsupportedDng, error.MissingTag, error.InvalidDirectory => 1,
-        else => 3,
-    };
+    // The file identifies a supported ProRAW layout. Missing or invalid
+    // profile data must fail this export instead of changing decoders.
+    const profile = Profile.init(allocator, bytes, &input) catch return 3;
     defer profile.deinit(allocator);
-    const m = transform(&input) catch return 3;
-    const rgba = output orelse return 0;
-    const camera = frame.cameraFrame(allocator, &input) catch return 1;
-    defer allocator.free(camera);
-    const pixels = allocator.alloc(sdr.Linear, camera.len) catch return 3;
-    defer allocator.free(pixels);
-    const tone = Tone{ .profile = profile, .m = m, .exposure = @exp2(input.baseline) };
-    tone.finish(camera, pixels) catch return 3;
-    for (pixels, rgba[0..camera.len]) |rgb, *dst| dst.* = scene.proPhotoCodes(@as(@Vector(3, f64), @floatCast(@as(@Vector(3, f32), rgb)))) ++ [1]u16{65535};
+    _ = transform(&input) catch return 3;
     return 0;
 }
 
-test "embedded import rejects invalid DNGs and output sizes before writing" {
-    var pixel: [1][4]u16 = @splat(@splat(11));
+test "embedded import rejects invalid DNGs before decoding" {
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import_check("", 0));
     const truncated = "MM\x00*\x00\x00\x00\x08";
     try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import_check(truncated, truncated.len));
-    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import("", 0, &pixel, 8064, 6048));
-    try std.testing.expectEqual(@as(c_int, 1), sg_iphone_import("", 0, &pixel, 6048, 8064));
-    try std.testing.expectEqual(@as(c_int, 2), sg_iphone_import("", 0, &pixel, 6048, 8063));
-    try std.testing.expectEqual([4]u16{ 11, 11, 11, 11 }, pixel[0]);
 }
 
 test "embedded matrix undoes analog balance once and keeps headroom for gain" {

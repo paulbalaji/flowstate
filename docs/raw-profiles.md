@@ -1,12 +1,12 @@
 # RAW profiles and lens corrections
 
-Silvergrain uses Core Image for RAW development. A preset can describe several distinct operations. Treating them as one switch loses information.
+Silvergrain uses Core Image for Develop and a [shared RAW path](reference-rendering.md#current-raw-comparison-path) for matched JPEGs and unedited profile TIFFs. The offline replay commands in the experiments below are historical. A preset can describe several distinct operations. Treating them as one switch loses information.
 
 | Stage | What Silvergrain does |
 | --- | --- |
-| Camera colour | The app uses the system decoder. A separate Zig probe evaluates local DCP forward matrices, HueSat maps and the DCP LookTable on camera RGB. |
+| Camera colour | Develop uses the system decoder. Profile exports apply the camera profile matrices and hue tables to camera RGB. |
 | White balance | As Shot resets relative temperature and tint to the decoder default. A preset that omits white balance preserves existing adjustments. Custom temperature and tint are still approximations. |
-| Creative look | The importer reports unsupported CameraProfile and Look fields. Adobe Color and Adobe Monochrome can be separate looks over a base profile. A monochrome treatment alone does not reproduce the look. |
+| Profile | The importer reports unsupported `CameraProfile` and `Look` fields. Adobe Color and Adobe Monochrome can share a camera profile. Desaturating a photo alone does not reproduce the monochrome profile. |
 | Required lens geometry | Inspect full-resolution metadata for a mandatory, non-identity DNG WarpRectilinear operation or required Nikon ZR distortion correction. When an imported preset disables the optional profile, keep correction enabled where supported and report the conflict. The manual switch remains available. |
 | Optional lens profile | Where available, map LensProfileEnable to the lens correction switch. A named LCP, its strength controls and independent automatic lateral CA are still unsupported. |
 | Framing | Apply manual distortion and lens falloff around the original centre before an imported crop. Keep post-crop effects relative to the cropped image. |

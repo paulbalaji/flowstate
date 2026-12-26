@@ -139,9 +139,10 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
 pub fn warpRows(frame: []const Camera, output: [*]RGB, w: usize, h: usize, geometry: [17]f64, y: usize, rows: usize, bicubic: bool) !void {
     const rotated = h > w;
     // The 4 px left crop becomes a 12 px top margin after rotation.
-    const top: usize = if (rotated) width - 4 - h else 4;
+    const left: usize = 4 + ((if (rotated) @as(usize, 6336) else 9520) - w) / 2;
+    const top: usize = if (rotated) 12 + (9520 - h) / 2 else 4 + (6336 - h) / 2;
     const k = [3][4]f64{ geometry[5..9].*, geometry[9..13].*, geometry[13..17].* };
-    if (warp.sg_warp_camera(frame.ptr, if (rotated) height else width, if (rotated) width else height, output, 4, top + y, w, rows, geometry[2] + 4, geometry[3] + @as(f64, @floatFromInt(top)), geometry[4], &k, bicubic, rotated) != 0) return error.InvalidWarp;
+    if (warp.sg_warp_camera(frame.ptr, if (rotated) height else width, if (rotated) width else height, output, left, top + y, w, rows, geometry[2] + @as(f64, @floatFromInt(left)), geometry[3] + @as(f64, @floatFromInt(top)), geometry[4], &k, bicubic, rotated) != 0) return error.InvalidWarp;
 }
 
 // The caller supplies a disjoint, tightly packed RGB float output. Width
@@ -204,7 +205,7 @@ pub fn main(init: std.process.Init) !void {
         .rawHeight = height,
         .left = 0,
         .top = 0,
-        .crop = [4]usize{ 4, 4, 9520, 6336 },
+        .crop = [4]usize{ 4 + geometry.margins[0], 4 + geometry.margins[1], 9520 - 2 * geometry.margins[0], 6336 - 2 * geometry.margins[1] },
         .black = @as([4]u16, @splat(512)),
         .white = 16383,
         .neutral = calibration.neutral,

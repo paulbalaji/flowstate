@@ -2,7 +2,63 @@
 
 [Rendering parity milestone](https://github.com/paulbalaji/silvergrain/milestone/1) · Audited against Silvergrain `616a201`, Lightroom Classic 16.1 build 202612111216, process 15.4. This document separates measured behaviour from proposed engine changes.
 
-**First match the RAW import.** Use two independent comparisons. Import shows what the photographer sees with the actual defaults. Neutral isolates the requested camera profile and a recorded subset of controls. A neutral match can still miss the creative Look, sharpening, noise reduction and optional lens corrections present on import. Keep Develop feature expansion and slider fitting behind the baseline work.
+**First match the RAW import.** Use two independent comparisons. Import shows what the photographer sees with the actual defaults. Neutral isolates the requested camera profile and a recorded subset of controls. A neutral match can still miss the selected profile, sharpening, noise reduction and optional lens corrections present on import. Keep Develop feature expansion and slider fitting behind the baseline work.
+
+## Current RAW comparison path
+
+The shared path for profile TIFFs, matched JPEGs and RenderPairs is
+`sg_raw_prepare`, optional `sg_raw_reduce`, `sg_raw_render`, then
+`sg_raw_release`. The input selects lens correction, interpolation and
+import detail. The render selects the camera profile, colour or monochrome
+profile, white balance, exposure and Develop settings. A null camera profile
+selects the embedded ProRAW treatment. The camera profile is supplied locally
+and never stored in the app.
+
+Develop stages receive interleaved linear ProPhoto RGB floats. Spatial
+corrections originally measured in encoded units still use integer guides.
+At the endpoints of the measured SDR curves, carry signed scene values
+through the edits. Encode the result after the last stage. Reduced frames
+keep the original calibration and scale the radius of colour noise reduction.
+For 60 MP Q3 files with a centred DefaultUserCrop, apply the lens correction
+in full sensor coordinates and sample the requested rectangle. Its edges
+must fall on pixel boundaries. The app still uses Core Image for Develop
+and standard JPEGs.
+For the built-in Colour and Monochrome comparisons, use
+[`sg_raw_profile`](camera-profiles.md) on the same prepared frame.
+These profiles use the photograph or the built-in camera measurements.
+They need no local Adobe files and do not change the app defaults.
+
+Use the existing camera-specific RenderPairs options with the original,
+camera profile, new TIFF path and optional Adobe Color or Adobe Monochrome
+XMP. Add `--perturbed` for the +1 EV comparison. For example,
+
+```sh
+Scripts/zig.sh render -- --q3-sdr "$raw" "$dcp" "$output" "$mono_xmp" --perturbed
+```
+
+The older replay experiments below combined intermediate exports offline.
+Their commands and measurements describe the revisions cited there. The
+current Monochrome comparison takes the finished image directly from
+RenderPairs. The Q3 response pair still writes separate import and Adobe
+Color files.
+
+### ProRAW white balance comparison
+
+The previous full-size colour export rounded the As Shot white. The shared
+path keeps the unrounded white at both sizes. We compared the same three
+public rear-camera ProRAW files at 0 and +1 EV with matching Lightroom
+exports. All 12 references repeated exactly and passed registration.
+Each row averages six per-frame mean ΔE00 scores. Lower is closer.
+
+| Profile | Rounded | Unrounded |
+| --- | ---: | ---: |
+| Adobe Color | 0.168 | 0.205 |
+| Adobe Standard, neutral controls | 0.128 | 0.174 |
+
+The change increased average error. All 12 results still passed individually.
+The highest mean went from 0.254 to 0.275, the highest p95 from 0.506 to
+0.481 and the lowest linear Y SSIM from 0.999897 to 0.999890. These figures
+exclude the embedded Apple import and Adobe Monochrome.
 
 ## Verify the required RAW cameras
 

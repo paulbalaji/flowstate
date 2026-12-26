@@ -126,7 +126,7 @@ extension Checks {
                 throw Failure("Accepted mislabelled CR2")
             } catch {
                 try expect(error.localizedDescription.contains("5D Mark IV CR2"),
-                           "5D Mark IV checks verified camera bytes before reading \(profile.lookName)")
+                           "5D Mark IV checks verified camera bytes before reading \(profile.profileName)")
             }
         }
         try FileManager.default.removeItem(at: cr2)
@@ -276,9 +276,9 @@ extension Checks {
                                          engine: Imaging, output: URL, expectedISO: Double? = nil,
                                          expectedSonyLens: Int? = nil) async throws {
         var photo = try await engine.ingest(URL(fileURLWithPath: path))
-        try expect(photo.profileCamera == camera, "recognised " + camera.rawValue)
+        try expect(photo.profileCamera == camera, "recognised " + camera.title)
         if let expectedISO {
-            try expect(photo.cameraSettings.iso == expectedISO, "\(camera.rawValue) fixture expects ISO \(expectedISO)")
+            try expect(photo.cameraSettings.iso == expectedISO, "\(camera.title) fixture expects ISO \(expectedISO)")
         }
         let profiles = URL(fileURLWithPath: resources)
         var withoutLens: URL?
@@ -325,7 +325,7 @@ extension Checks {
             try await cancelled.value
             throw Failure("Accepted cancelled export")
         } catch is CancellationError {
-            try expect(!FileManager.default.fileExists(atPath: output.path), "cancelled \(camera.rawValue) export leaves no TIFF")
+            try expect(!FileManager.default.fileExists(atPath: output.path), "cancelled \(camera.title) export leaves no TIFF")
         }
         var renders = Set<Data>()
         for profile in photo.exportProfiles {
@@ -334,7 +334,7 @@ extension Checks {
             let digest = try autoreleasepool {
                 guard let file = CGImageSourceCreateWithURL(output as CFURL, nil),
                       let image = CGImageSourceCreateImageAtIndex(file, 0, nil),
-                      let pixels = image.dataProvider?.data else { throw Failure("Missing \(camera.rawValue) TIFF pixels") }
+                      let pixels = image.dataProvider?.data else { throw Failure("Missing \(camera.title) TIFF pixels") }
                 let fullSize = switch camera {
                 case .a7iv: image.width == 7008 && image.height == 4672
                 case .canon5d4: image.width == 6720 && image.height == 4480
@@ -346,15 +346,15 @@ extension Checks {
                 }
                 try expect(fullSize && image.bitsPerComponent == 16 && image.colorSpace?.model == .rgb &&
                            image.colorSpace?.copyICCData() != nil,
-                           "\(camera.rawValue) \(profile.rawValue) exports tagged full-size RGB16 despite crop")
+                           "\(camera.title) \(profile.rawValue) exports tagged full-size RGB16 despite crop")
                 return Data(SHA256.hash(data: pixels as Data))
             }
             renders.insert(digest)
-            try await expectError("\(camera.rawValue) export preserves an existing TIFF") {
+            try await expectError("\(camera.title) export preserves an existing TIFF") {
                 try await engine.exportProfileTIFF(photo, profile: profile, resources: source, to: output)
             }
             try FileManager.default.removeItem(at: output)
         }
-        try expect(renders.count == photo.exportProfiles.count, "\(camera.rawValue) profile choices produce distinct pixels")
+        try expect(renders.count == photo.exportProfiles.count, "\(camera.title) profile choices produce distinct pixels")
     }
 }

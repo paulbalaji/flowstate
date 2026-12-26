@@ -232,7 +232,26 @@ pub const Ifd = struct {
     }
 };
 
-const Q3 = struct { root: Ifd, raw: Ifd, orientation: u16 };
+const Q3 = struct { root: Ifd, raw: Ifd, orientation: u16, margins: [2]usize };
+
+// DefaultUserCrop is a rectangle of fractions inside DefaultCrop, before
+// orientation. Accept centred crops on pixel boundaries. Never round a
+// malformed rectangle into a plausible export or silently drop the crop.
+fn q3Margins(raw: Ifd) ![2]usize {
+    if (raw.find(51125) == null) return .{ 0, 0 };
+    const bounds = try raw.read(51125, 5, 4);
+    var edges: [4]usize = undefined;
+    for (&edges, [_]usize{ 6336, 9520, 6336, 9520 }, 0..) |*edge, span, i| {
+        const num = word(bounds[8 * i ..], raw.order);
+        const den = word(bounds[8 * i + 4 ..], raw.order);
+        if (den == 0 or num > den or span * num % den != 0) return error.UnsupportedDng;
+        edge.* = span * num / den;
+    }
+    const top, const left, const bottom, const right = edges;
+    if (top + bottom != 6336 or left + right != 9520 or bottom <= top or right <= left or
+        bottom - top < 16 or right - left <= bottom - top) return error.UnsupportedDng;
+    return .{ left, top };
+}
 
 fn q3Layout(data: []const u8) !Q3 {
     const order = try byteOrder(data);
@@ -245,7 +264,7 @@ fn q3Layout(data: []const u8) !Q3 {
         word(try main.read(254, 4, 1), order) != 1) return error.UnsupportedDng;
 
     // Accept only the verified 60 MP Bayer layout. Do not apply this to
-    // linear DNGs, digital zoom crops or other Q3 resolution modes.
+    // linear DNGs or other Q3 resolution modes.
     const children = try main.read(330, 4, 3);
     const raw = try Ifd.init(data, order, word(children, order));
     for (1..3) |i| {
@@ -258,7 +277,7 @@ fn q3Layout(data: []const u8) !Q3 {
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
         !try raw.matches(50829, &.{ 0, 0, 6344, 9536 }) or !try raw.matches(50719, &.{ 4, 4 }) or
         !try raw.matches(50720, &.{ 9520, 6336 }) or !try raw.unit(50718, &.{ 1, 1 }) or
-        !try raw.unit(50780, &.{1}) or !try raw.unit(51125, &.{ 0, 0, 1, 1 }) or
+        !try raw.unit(50780, &.{1}) or
         raw.find(274) != null or raw.find(50710) != null or raw.find(51009) != null) return error.UnsupportedDng;
     if (raw.find(51008) != null) {
         const first = try raw.read(51008, 7, 28);
@@ -267,7 +286,7 @@ fn q3Layout(data: []const u8) !Q3 {
             word(first[12..], .big) != 0 or word(first[16..], .big) != 8)
             return error.UnsupportedDng;
     }
-    return .{ .root = main, .raw = raw, .orientation = orientation };
+    return .{ .root = main, .raw = raw, .orientation = orientation, .margins = try q3Margins(raw) };
 }
 
 // Original sensor order, before defect correction, black subtraction or crop.
@@ -284,7 +303,7 @@ pub fn q3Strip(data: []const u8) ![]const u8 {
 }
 
 // Import requires ISO for noise reduction. Controlled Q3 SDR uses it for
-// interpolation when available. The calibrated replay neutral ignores it.
+// interpolation when available.
 pub fn q3ImportIso(data: []const u8) !u16 {
     return importIso((try q3Layout(data)).root);
 }
@@ -383,6 +402,7 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
 pub const Q3Geometry = struct {
     grid: [17]f64,
     orientation: u16,
+    margins: [2]usize,
 
     pub fn reversed(self: *const Q3Geometry) bool {
         return self.orientation == 3 or self.orientation == 6;
@@ -414,16 +434,21 @@ pub fn q3Geometry(data: []const u8) !Q3Geometry {
         const center: f64 = @bitCast(std.mem.readInt(u64, params[144 + axis * 8 ..][0..8], .big));
         if (center != 0.5) return error.InvalidCenter;
     }
-    const cx = 9536 / 2 - 4;
-    const cy = 6344 / 2 - 4;
-    result[0..4].* = if (orientation == 1 or orientation == 3) .{ 9520, 6336, cx, cy } else .{ 6336, 9520, cy, 9520 - 1 - cx };
+    const left, const top = layout.margins;
+    const w: f64 = @floatFromInt(9520 - 2 * left);
+    const h: f64 = @floatFromInt(6336 - 2 * top);
+    const cx = w / 2 + 4;
+    const cy = h / 2;
+    result[0..4].* = if (orientation == 1 or orientation == 3) .{ w, h, cx, cy } else .{ h, w, cy, w - 1 - cx };
     result[4] = std.math.hypot(@as(f64, 9536 / 2), @as(f64, 6344 / 2));
-    return .{ .grid = result, .orientation = orientation };
+    return .{ .grid = result, .orientation = orientation, .margins = layout.margins };
 }
 
 // The external geometry describes the upright crop in pixel indices.
 pub export fn sg_q3_geometry(bytes: [*]const u8, len: usize, values: *[17]f64) bool {
     const geometry = q3Geometry(bytes[0..len]) catch return false;
+    // Core Image supplies a full-frame warp, with no user-crop origin.
+    if (geometry.margins[0] != 0 or geometry.margins[1] != 0) return false;
     values.* = geometry.grid;
     if (geometry.reversed()) {
         values[2] = values[0] - 1 - values[2];
@@ -868,6 +893,25 @@ test "Q3 upright optical centre and per-channel radial mapping" {
     try std.testing.expect(sg_q3_geometry(&b, b.len, &geometry));
     try std.testing.expectEqualSlices(f64, &.{ 6336, 9520, 3168, 4755 }, geometry[0..4]);
     try std.testing.expectEqualSlices(f64, &.{ 1, -0.04, 0, 0, 1, -0.05, 0, 0, 1, -0.06, 0, 0 }, geometry[5..]);
+}
+
+test "Q3 centres the optical axis inside an integral user crop before rotation" {
+    var file: [768]u8 = @splat(0);
+    file[0..520].* = q3Fixture();
+    put(&file, 298, 520, .little);
+    @memcpy(file[520..654], file[144..278]);
+    file[520] = 12;
+    field(&file, 654, .little, 51125, 5, 4, 680);
+    for ([_]u32{ 1, 4, 1, 4, 3, 4, 3, 4 }, 0..) |v, i| put(&file, 680 + i * 4, v, .little);
+    const landscape = try q3Geometry(&file);
+    try std.testing.expectEqualSlices(f64, &.{ 4760, 3168, 2384, 1584 }, landscape.grid[0..4]);
+    file[42] = 8;
+    const portrait = try q3Geometry(&file);
+    try std.testing.expectEqualSlices(f64, &.{ 3168, 4760, 1584, 2375 }, portrait.grid[0..4]);
+    for ([_]u32{ 0, 3, 5 }) |den| {
+        put(&file, 684, den, .little);
+        try std.testing.expectError(error.UnsupportedDng, q3Geometry(&file));
+    }
 }
 
 test "Q3 declines unsupported crops, orientations, opcodes and unbounded maps without output" {

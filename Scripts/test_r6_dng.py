@@ -117,7 +117,6 @@ class R6DngTests(unittest.TestCase):
                 with self.subTest(options=options):
                     self.run_conversion(perturbed=True, **options)
                     self.assertTrue(render.call_args.kwargs["perturbed"])
-                    self.assertTrue(render.call_args.kwargs["_r6_wide"])
                     for key, value in options.items():
                         self.assertEqual(render.call_args.kwargs[key], value)
 
@@ -133,7 +132,6 @@ class R6DngTests(unittest.TestCase):
             for lens in ("RF45mm F1.2 STM", "RF50mm F1.4 L VCM", "RF20mm F1.4 L VCM"):
                 exif["LensModel"] = lens
                 self.run_conversion(r6_detail=True)
-                self.assertEqual(render.call_args.kwargs["_r6_wide"], lens == "RF20mm F1.4 L VCM")
             self.assertEqual(probe.call_count, 4)
 
     def test_detail_requires_the_controlled_conversion_recipe(self):
@@ -219,7 +217,6 @@ class R6DngTests(unittest.TestCase):
                         patch.object(profile_render, "_frame", return_value=frame) as read, \
                         patch.object(profile_render, "_look", return_value=(look, table)) as load_look, \
                         patch.object(r6_detail, "geometry") as geometry, patch.object(profile_render, "_library"), \
-                        patch.object(r6_detail, "prepare", return_value=(pixels, .0002)), \
                         patch.object(r6_detail, "render", side_effect=render) as native:
                     result = profile_render.render(
                         root, dcp, output, _r6_source=self.source, r6_detail=not mono,
@@ -233,14 +230,14 @@ class R6DngTests(unittest.TestCase):
                     load_look.assert_not_called()
                 else:
                     load_look.assert_called_once_with(profile, monochrome=mono)
-                self.assertEqual(native.call_args.args[-5], table if profile else (None, 0, None, 0))
+                self.assertEqual(native.call_args.args[-4], table if profile else (None, 0, None, 0))
                 self.assertEqual(result["enhancedProfile"], name)
                 self.assertEqual(result["baselineEV"], .26)
                 self.assertEqual(result.get("exposureEV", 0), 1 if plus else 0)
-                self.assertEqual(native.call_args.args[-4], plus)
+                self.assertEqual(native.call_args.args[-3], plus)
                 self.assertTrue(result["r6Native"])
                 self.assertEqual(result.get("r6Detail", False), not mono)
-                self.assertEqual(read.call_args.args[1]["crop"], [0, 0, 6986, 4664])
-                self.assertEqual(native.call_args.args[-3], mono)
+                self.assertEqual(native.call_args.args[1], self.source)
+                self.assertEqual(native.call_args.args[-2], mono)
                 self.assertEqual(profile_render.prophoto.reference_icc(output, pixels.shape), icc)
                 np.testing.assert_array_equal(profile_render.tifffile.imread(output), pixels)

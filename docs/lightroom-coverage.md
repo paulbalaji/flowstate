@@ -1,5 +1,7 @@
 # Lightroom workflow coverage
 
+[Develop and export parity](https://github.com/paulbalaji/silvergrain/issues/74) is partial. Match Lightroom JPEGs and unedited profile TIFFs share RAW processing across the seven cameras. Develop previews and standard JPEGs still use Apple RAW. Switching Develop and replacing the Adobe profiles are separate, pending steps.
+
 Silvergrain can take a mounted card through a local project, manual selection, global adjustments and delivery of JPEGs or original RAWs. Keep Lightroom available for full catalogue migration, moving folders on disk, local masks, retouching and print proofing.
 
 This comparison covers the macOS source tree and Adobe’s [Lightroom Classic guide](https://helpx.adobe.com/lightroom-classic/desktop.html) and [Lightroom desktop guide](https://helpx.adobe.com/lightroom/desktop.html). Desktop includes both Cloud and Local workflows. Features can depend on the storage mode, camera or app version. **Available** means the named task has a code path. **Partial** identifies a narrower workflow. **Missing** means no corresponding workflow was found. Live verification and rendering accuracy need separate tests.

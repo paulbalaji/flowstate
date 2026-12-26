@@ -14,8 +14,10 @@ import numpy as np
 from PIL import Image, ImageCms, ImageOps
 
 if __package__:
+    from .raw_engine import Prepared, RawSettings, check, render as raw_render, scaled
     from . import metrics, profile_render, prophoto, reference_score
 else:
+    from raw_engine import Prepared, RawSettings, check, render as raw_render, scaled
     import metrics, profile_render, prophoto, reference_score
 
 
@@ -190,10 +192,6 @@ class Stages:
         return out, dict(ms=ms, peak_bytes=result[2]) if bench else {}
 
 
-def scaled(shape, edge):
-    return tuple(max(1, int(n * edge / max(shape) + .5)) for n in shape)
-
-
 def picture(name, edge):
     if name == "ramp":
         # Uniform in output codes to avoid over-weighting the brightest stop.
@@ -225,33 +223,10 @@ def picture(name, edge):
         return np.einsum("...c,dc->...d", metrics._LINEAR[np.asarray(image)], transform).astype(np.float32)
 
 
-class RawSettings(ct.Structure):
-    _fields_ = [("exposure_ev", ct.c_double), ("temperature", ct.c_double), ("tint", ct.c_double),
-                ("monochrome", ct.c_bool), ("custom_white", ct.c_bool), ("develop", Ptr)]
-
-
-def check(code, operation):
-    if code:
-        raise ValueError(f"{operation} returned {code}")
-
-
-class Raw:
-    """Use prepare once. Keep the source and reduced frame alive for all edits."""
+class Raw(Prepared):
     def __init__(self, stack, path, dcp, profiles):
-        lib = self.lib = profile_render._library("raw_develop.zig")
-        lib.sg_raw_prepare.argtypes = [Bytes, Size, Ptr, Ptr, Ptr, Ptr]
-        lib.sg_raw_release.argtypes = [Ptr]
-        lib.sg_raw_release.restype = None
-        lib.sg_raw_reduce.argtypes = [Ptr, Size, Size, Ptr]
-        lib.sg_raw_as_shot.argtypes = [Ptr, Bytes, Size, Ptr]
-        lib.sg_raw_look.argtypes = [Ptr, Bytes, Size, Ptr, Size, Size, Size, Size,
-                                   Bytes, Size, Bytes, Size, Ptr]
-        buf = Path(path).read_bytes()
-        self.full = Ptr()
-        w, h = Size(), Size()
-        check(lib.sg_raw_prepare(buf, len(buf), None, ct.byref(self.full), ct.byref(w), ct.byref(h)), "prepare")
-        stack.callback(lib.sg_raw_release, self.full)
-        self.shape = h.value, w.value
+        lib = profile_render._library("raw_develop.zig")
+        super().__init__(stack, path, lib)
         self.dcp = dcp.read_bytes()
         self.profiles = [profile_render._look(profiles / f"Adobe {name}.xmp", monochrome=i == 1)[1]
                          for i, name in enumerate(("Color", "Monochrome"))]
@@ -260,28 +235,14 @@ class Raw:
         self.defaults = dict(exposure_ev=0, temperature=self.white.temperature,
                              tint=self.white.tint, monochrome=0)
 
-    def reduce(self, stack, edge):
-        if edge >= max(self.shape):
-            return self.full, self.shape
-        small = Ptr()
-        h, w = scaled(self.shape, edge)
-        check(self.lib.sg_raw_reduce(self.full, w, h, ct.byref(small)), "reduce")
-        stack.callback(self.lib.sg_raw_release, small)
-        return small, (h, w)
-
     def render(self, source, stages, settings, edits):
-        frame, shape = source
-        h, w = shape
         options = RawSettings.from_buffer_copy(self.white)
         options.develop = settings
         for key in self.defaults.keys() & edits.keys():
             setattr(options, key, edits[key])
         options.custom_white = "tint" in edits or "temperature" in edits
-        output = np.empty((*stages.dimensions(shape, settings), 4), np.uint16)
-        check(self.lib.sg_raw_look(frame, self.dcp, len(self.dcp), output.ctypes.data, w, h,
-                                   output.nbytes, output.strides[0], *self.profiles[options.monochrome],
-                                   ct.byref(options)), "render")
-        return output[:, :, :3]
+        return raw_render(self.lib, source, self.dcp, self.profiles[options.monochrome], options,
+                          stages.dimensions(source[1], settings))
 
 
 def differences(a, b):

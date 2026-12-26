@@ -3,13 +3,20 @@ import Foundation
 import GrainZig
 
 package enum ProfileCamera: String, Sendable {
-    case canon5d4 = "5D Mark IV"
-    case r6 = "R6 Mark III"
-    case gr3 = "GR III"
-    case a7iv = "Sony α7 IV"
-    case zr = "Nikon ZR"
-    case iphone = "iPhone"
-    case q3 = "Leica Q3"
+    // Stable identifiers returned by sg_raw_camera.
+    case canon5d4, r6, gr3, a7iv, zr, iphone, q3
+
+    package var title: String {
+        switch self {
+        case .canon5d4: "5D Mark IV"
+        case .r6: "R6 Mark III"
+        case .gr3: "GR III"
+        case .a7iv: "Sony α7 IV"
+        case .zr: "Nikon ZR"
+        case .iphone: "iPhone"
+        case .q3: "Leica Q3"
+        }
+    }
 
     fileprivate var supportsImportDetail: Bool {
         switch self {
@@ -19,7 +26,7 @@ package enum ProfileCamera: String, Sendable {
     }
 
     // Check everything the file itself can decide before profiles are read.
-    func profileName(for raw: Data, imported: Bool = false, r6Lens: Bool = false) throws -> String {
+    package func profileName(for raw: Data, imported: Bool = false, r6Lens: Bool = false) throws -> String {
         func check(_ supported: (UnsafePointer<UInt8>?, Int) -> Bool) -> Bool {
             raw.withUnsafeBytes { supported($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         }
@@ -88,14 +95,14 @@ package enum ExportProfile: String, Sendable {
 
     fileprivate static let importUnavailable = Failure("\(importColor.title) is unavailable for this photo.")
 
-    package var lookName: String { self == .monochrome ? "Adobe Monochrome" : "Adobe Color" }
-    package var title: String { lookName + (self == .importColor ? " with Sharpening and Noise Reduction" : "") }
-    package var fileSuffix: String { lookName + (self == .importColor ? " sharpened" : "") }
+    package var profileName: String { self == .monochrome ? "Adobe Monochrome" : "Adobe Color" }
+    package var title: String { profileName + (self == .importColor ? " with Sharpening and Noise Reduction" : "") }
+    package var fileSuffix: String { profileName + (self == .importColor ? " sharpened" : "") }
 
-    func read(for camera: ProfileCamera, raw: Data, r6Lens: Bool, from resources: URL) throws -> (Data, SDRLook) {
+    func read(for camera: ProfileCamera, raw: Data, r6Lens: Bool, from resources: URL) throws -> (Data, ProfileFile) {
         let name = try camera.profileName(for: raw, imported: self == .importColor, r6Lens: r6Lens)
         let standard = resources.appending(path: "CameraProfiles/Adobe Standard/\(name).dcp")
-        let xmp = resources.appending(path: "Settings/Adobe/Profiles/Adobe Raw/\(lookName).xmp")
+        let xmp = resources.appending(path: "Settings/Adobe/Profiles/Adobe Raw/\(profileName).xmp")
         do {
             let dcp = try Imaging.readCameraFile(standard, limit: 64 << 20)
             if camera == .q3 {
@@ -104,17 +111,17 @@ package enum ExportProfile: String, Sendable {
                 }
                 guard matched else { throw Failure("Mismatched Q3 profile.") }
             }
-            let look = try SDRLook(Imaging.readCameraFile(xmp, limit: 1 << 20))
-            guard look.name == lookName else { throw Failure("Mismatched profile.") }
-            return (dcp, look)
+            let profile = try ProfileFile(Imaging.readCameraFile(xmp, limit: 1 << 20))
+            guard profile.name == profileName else { throw Failure("Mismatched profile.") }
+            return (dcp, profile)
         } catch {
-            throw Failure("Cannot read matching \(name) and \(lookName) profiles from Lightroom Classic.")
+            throw Failure("Cannot read matching \(name) and \(profileName) profiles from Lightroom Classic.")
         }
     }
 }
 
 // Lightroom opens ProRAW with the DNG's embedded profile instead of Adobe Color.
-package enum LightroomLook: Equatable, Sendable {
+package enum LightroomProfile: Equatable, Sendable {
     case adobe(ExportProfile), embedded
 }
 
@@ -132,9 +139,9 @@ extension Photo {
         return offerImport ? [.color, .importColor, .monochrome] : [.color, .monochrome]
     }
 
-    // Lightroom's default look for JPEGs, or nil if the renderer would drop an
+    // Lightroom's default profile for JPEGs, or nil if the renderer would drop an
     // edit or disagree with the lens switch. Crop and rotation happen afterwards.
-    package var lightroomLook: LightroomLook? {
+    package var lightroomProfile: LightroomProfile? {
         guard let camera = profileCamera else { return nil }
         let imported = exportProfiles.contains(.importColor)
         // Only the ISO 100 ZR import checks mandatory distortion and shading.
@@ -179,10 +186,10 @@ extension Imaging {
 
     private static func renderProfile(_ profile: ExportProfile, raw: Data, camera: ProfileCamera,
                                       resources: URL, r6Lens: Bool = false) throws -> CGImage {
-        let (dcp, look) = try profile.read(for: camera, raw: raw, r6Lens: r6Lens, from: resources)
+        let (dcp, file) = try profile.read(for: camera, raw: raw, r6Lens: r6Lens, from: resources)
         let imported = profile == .importColor
         let shading = camera == .a7iv && imported ? try SonyShading.read(for: raw, from: resources) : nil
-        return try renderProfileTIFF(raw, camera: camera, dcp: dcp, look: look, imported: imported,
+        return try renderProfileTIFF(raw, camera: camera, dcp: dcp, profile: file, imported: imported,
                                      r6Lens: r6Lens, sonyShading: shading)
     }
 
@@ -190,12 +197,12 @@ extension Imaging {
     // file, any error fails the export instead of changing renderer.
     func matchedFrame(_ photo: Photo, edge: Int, resources: URL) throws -> CGImage? {
         try Task.checkCancellation()
-        guard let camera = photo.profileCamera, let look = photo.lightroomLook,
+        guard let camera = photo.profileCamera, let profile = photo.lightroomProfile,
               let stamp = try FileStamp(photo.url), stamp.size <= Self.originalLimit else { return nil }
         let image: CGImage
         do {
             let raw = try Self.verifiedOriginal(photo)
-            image = switch look {
+            image = switch profile {
             case .embedded: try Self.renderProRAW(raw)
             case .adobe(let profile):
                 try Self.renderProfile(profile, raw: raw, camera: camera, resources: resources,
@@ -211,162 +218,78 @@ extension Imaging {
         return try render(CIImage(cgImage: image), edits: geometry, edge: edge)
     }
 
-    package static func q3Dimensions(_ source: UnsafePointer<UInt8>, count: Int) throws -> (Int, Int) {
-        var geometry = [Double](repeating: 0, count: 17)
-        guard sg_q3_geometry(source, count, &geometry) else {
-            throw Failure("Expected a supported full-size Q3 DNG.")
-        }
-        return (Int(geometry[0]), Int(geometry[1]))
-    }
-
-    // The app supplies a Look at 0 EV. RenderPairs also measures neutral
-    // and a one-stop adjustment with these decoders.
-    package static func renderProfileTIFF(_ raw: Data, camera: ProfileCamera, dcp: Data, look: SDRLook?,
-                                          imported: Bool = false, detail: Bool = false,
-                                          perturbed: Bool = false, r6Lens: Bool = false, monoNeutral: Bool = false,
-                                          replaySource: Bool = false, sonyShading: SonyShading? = nil) throws -> CGImage {
-        if r6Lens && (camera != .r6 || perturbed || replaySource || (look != nil && look?.name != "Adobe Color")) {
-            throw Failure("R6 Mark III lens correction requires neutral or Adobe Color at 0 EV.")
-        }
-        if imported && !camera.supportsImportDetail {
-            throw ExportProfile.importUnavailable
-        }
-        guard (camera == .a7iv && imported) == (sonyShading != nil) else {
-            throw Failure("Sharpening and noise reduction for the Sony α7 IV need a matching lens profile.")
-        }
-        return try raw.withUnsafeBytes { bytes in
-            guard let source = bytes.bindMemory(to: UInt8.self).baseAddress else { throw Failure("Empty input.") }
-            var width = 0, height = 0
-            switch camera {
-            case .canon5d4:
-                guard sg_5d4_dimensions(source, bytes.count, &width, &height) else {
-                    throw Failure("Expected a supported full-size 5D Mark IV CR2.")
-                }
-            case .r6:
-                guard !detail, !monoNeutral else {
-                    throw Failure("R6 Mark III export supports controlled profiles only.")
-                }
-                if replaySource && look?.monochrome != true {
-                    throw Failure("R6 Mark III replay requires controlled Adobe Monochrome.")
-                }
-                guard sg_r6_dimensions(source, bytes.count, &width, &height) else {
-                    throw Failure(r6Lens ? ProfileCamera.invalidR6Lens : ProfileCamera.invalidR6)
-                }
-            case .q3:
-                if replaySource && (imported || detail || monoNeutral || look?.monochrome != true) {
-                    throw Failure("Q3 replay requires controlled Adobe Monochrome.")
-                }
-                if monoNeutral && (imported || detail || look != nil) {
-                    throw Failure("Q3 Monochrome neutral requires controlled input without a profile.")
-                }
-                (width, height) = try q3Dimensions(source, count: bytes.count)
-            case .gr3:
-                if replaySource {
-                    let valid = imported ? look?.name == "Adobe Color" && !perturbed : look?.monochrome == true
-                    guard valid, !detail, !monoNeutral else {
-                        throw Failure("GR III replay requires the default Adobe Color import or controlled Adobe Monochrome.")
-                    }
-                }
-                guard sg_gr3_dimensions(source, bytes.count, &width, &height) else {
-                    throw Failure("Expected a supported full-size GR III DNG.")
-                }
-            case .a7iv:
-                if replaySource && (imported || detail || monoNeutral || look?.monochrome != true) {
-                    throw Failure("α7 IV replay requires controlled Adobe Monochrome.")
-                }
-                (width, height) = (7008, 4672)
-            case .zr:
-                (width, height) = (6048, 4032)
-            case .iphone:
-                if replaySource && (imported || detail || monoNeutral || look?.monochrome != true) {
-                    throw Failure("iPhone replay requires controlled Adobe Monochrome.")
-                }
-                (width, height) = (6048, 8064)
+    package static func renderProfileTIFF(_ raw: Data, camera: ProfileCamera, dcp: Data?, profile: ProfileFile?,
+                                          imported: Bool = false, detail: Bool = false, perturbed: Bool = false,
+                                          r6Lens: Bool = false, sonyShading: SonyShading? = nil,
+                                          signedNoise: Bool = false, srgb: Bool = false) throws -> CGImage {
+        try Task.checkCancellation()
+        var input = sg_raw_input()
+        input.imported = imported
+        input.lens = r6Lens
+        input.detail = detail
+        input.signed_noise = signedNoise
+        input.srgb = srgb
+        input.zoom = sonyShading?.zoom ?? false
+        var frame: OpaquePointer?
+        var width = 0, height = 0
+        let prepared = raw.withUnsafeBytes { bytes in
+            (sonyShading?.samples ?? []).withUnsafeBufferPointer { samples in
+                input.shading_rows = samples.isEmpty ? nil : samples.baseAddress
+                input.row_count = samples.count / 5
+                return sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count,
+                                      &input, &frame, &width, &height)
             }
-            try Task.checkCancellation()
-            var pixels = Data(count: width * height * 8)
-            let status = pixels.withUnsafeMutableBytes { (output: UnsafeMutableRawBufferPointer) in
-                dcp.withUnsafeBytes { input in
-                    (look?.table ?? []).withUnsafeBufferPointer { table in
-                        (look?.points ?? []).withUnsafeBytes { curve in
-                            let profile = input.bindMemory(to: UInt8.self).baseAddress
-                            let rgba = output.bindMemory(to: UInt16.self).baseAddress
-                            let points = curve.bindMemory(to: UInt8.self).baseAddress
-                            let mono = look?.monochrome ?? false
-                            switch camera {
-                            case .canon5d4:
-                                return sg_5d4_sdr(source, bytes.count, profile, input.count, rgba, width, height,
-                                                  table.baseAddress, table.count, points, curve.count, mono,
-                                                  imported, perturbed, detail, replaySource)
-                            case .r6:
-                                if r6Lens {
-                                    return sg_r6_lens(source, bytes.count, profile, input.count, rgba, width, height,
-                                                      table.baseAddress, table.count, points, curve.count)
-                                }
-                                return sg_r6_sdr(source, bytes.count, profile, input.count, rgba, width, height,
-                                                 table.baseAddress, table.count, points, curve.count, mono, perturbed, replaySource)
-                            case .q3:
-                                if replaySource {
-                                    return sg_q3_sdr_replay(source, bytes.count, profile, input.count, rgba, width, height,
-                                                            table.baseAddress, table.count, points, curve.count, perturbed)
-                                }
-                                if monoNeutral {
-                                    return sg_q3_mono_neutral(source, bytes.count, profile, input.count, rgba, width, height, perturbed)
-                                }
-                                return sg_q3_sdr(source, bytes.count, profile, input.count, rgba, width, height,
-                                                 table.baseAddress, table.count, points, curve.count, mono,
-                                                 imported, perturbed)
-                            case .gr3:
-                                if replaySource {
-                                    return sg_gr3_sdr_replay(source, bytes.count, profile, input.count, rgba, width, height,
-                                                             table.baseAddress, table.count, points, curve.count, imported, perturbed)
-                                }
-                                return sg_gr3_sdr(source, bytes.count, profile, input.count, rgba, width, height,
-                                                  table.baseAddress, table.count, points, curve.count, mono,
-                                                  imported, detail, perturbed)
-                            case .iphone:
-                                return sg_iphone_sdr(source, bytes.count, profile, input.count, rgba, width, height,
-                                                     table.baseAddress, table.count, points, curve.count, mono,
-                                                     perturbed, monoNeutral, replaySource)
-                            case .a7iv:
-                                if replaySource {
-                                    return sg_a7iv_sdr_replay(source, bytes.count, profile, input.count, rgba, width, height,
-                                                              table.baseAddress, table.count, points, curve.count, perturbed)
-                                }
-                                return sg_a7iv_sdr(source, bytes.count, profile, input.count, rgba, width, height,
-                                                   table.baseAddress, table.count, points, curve.count, mono,
-                                                   false, sonyShading?.samples,
-                                                   (sonyShading?.samples.count ?? 0) / 5, sonyShading?.zoom ?? false, perturbed)
-                            case .zr:
-                                return sg_zr_sdr(source, bytes.count, profile, input.count, rgba, width, height,
-                                                 table.baseAddress, table.count, points, curve.count, mono,
-                                                 imported, perturbed)
-                            }
-                        }
-                    }
-                }
-            }
+        }
+        func check(_ status: Int32) throws {
             switch status {
-            case 0: break
+            case 0: return
             case 1 where r6Lens: throw Failure(ProfileCamera.invalidR6Lens)
             case 1 where camera == .r6: throw Failure(ProfileCamera.invalidR6)
             case 1 where camera == .iphone: throw Failure("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
             case 1 where camera == .a7iv: throw Failure("Expected a supported upright full-size α7 IV ARW.")
             case 1 where camera == .zr: throw Failure("Expected a supported upright lossless Nikon ZR NEF.")
+            case 1 where camera == .canon5d4: throw Failure("Expected a supported full-size 5D Mark IV CR2.")
+            case 1 where camera == .q3: throw Failure("Expected a supported full-size Q3 DNG.")
+            case 1: throw Failure("Expected a supported full-size \(camera.title) DNG.")
             case 4 where camera == .iphone: throw Failure("Unsupported or mismatched iPhone 18 Pro camera profile.")
             case 4 where camera == .r6: throw Failure("Unsupported R6 Mark III camera profile.")
-            case 4: throw Failure("Unsupported or mismatched \(camera.rawValue) camera profile.")
+            case 4: throw Failure("Unsupported or mismatched \(camera.title) camera profile.")
+            case 5: throw Failure("Could not process this \(camera.title) photo. The file may be damaged.")
             case 8: throw Failure("The Adobe profile is not supported or does not match the camera profile.")
             case 9 where camera == .canon5d4 && detail:
                 throw Failure("5D Mark IV colour detail requires ISO 2500–8000 and high optical black levels.")
+            case 9 where camera == .a7iv: throw Failure("Expected a lossless α7 IV ARW at ISO 12800.")
+            case 9 where camera == .q3 && detail: throw Failure("Q3 import detail requires ISO 100 to 500 or 3200 to 12500.")
             case 9 where detail: throw Failure("GR III detail requires a supported ISO 500 DNG.")
-            case 9: throw Failure("This \(camera.rawValue) photo needs a valid ISO in its EXIF data.")
-            case 10 where camera == .a7iv: throw Failure("The Sony lens profile is invalid or does not match this photo.")
-            case 11: throw UnsupportedOriginal("The \(camera.rawValue) white balance is outside the supported range.")
-            default: throw Failure("Could not export this \(camera.rawValue) photo. The file may not be supported (code \(status)).")
+            case 9: throw Failure("This \(camera.title) photo needs a valid ISO in its EXIF data.")
+            case 10: throw Failure("The Sony lens profile is invalid or does not match this photo.")
+            default: throw Failure("Could not export this \(camera.title) photo (code \(status)).")
             }
-            try Task.checkCancellation()
-            return try wrapCameraRGB16(pixels, width: width, height: height, proPhoto: true)
         }
+        try check(prepared)
+        defer { sg_raw_release(frame) }
+        guard let frame, String(cString: sg_raw_camera(frame)) == camera.rawValue else {
+            throw Failure("Expected a \(camera.title) original.")
+        }
+        try Task.checkCancellation()
+        var settings = sg_raw_settings()
+        settings.exposure_ev = perturbed ? 1 : 0
+        settings.monochrome = profile?.monochrome ?? false
+        var pixels = Data(count: width * height * 8)
+        let status = pixels.withUnsafeMutableBytes { (output: UnsafeMutableRawBufferPointer) in
+            (dcp ?? Data()).withUnsafeBytes { bytes in
+                (profile?.table ?? []).withUnsafeBufferPointer { table in
+                    (profile?.points ?? []).withUnsafeBytes { curve in
+                        sg_raw_render(frame, dcp == nil ? nil : bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count,
+                                      output.bindMemory(to: UInt16.self).baseAddress, width, height, output.count, width * 8,
+                                      table.baseAddress, table.count, curve.bindMemory(to: UInt8.self).baseAddress,
+                                      curve.count, &settings)
+                    }
+                }
+            }
+        }
+        try check(status)
+        try Task.checkCancellation()
+        return try wrapCameraRGB16(pixels, width: width, height: height, proPhoto: !srgb)
     }
 }

@@ -82,124 +82,6 @@ pub fn cameraTransform(p: @import("dcp.zig").Profile, neutral: RGB, diagonal: RG
     const temperature = try @import("dcp_neutral.zig").infer(p, reference);
     return Transform.init(p, "Canon EOS R6 Mark III", temperature, neutral);
 }
-
-// Edited lens-on controls, automatic CA off. A Color Look selects the
-// default sharpening and colour noise settings. Neutral has both at zero.
-export fn sg_r6_lens(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, w: usize, h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize) c_int {
-    if (w != camera.width or h != camera.height) return 1;
-    const file = cr3.read(bytes[0..len]) catch return 1;
-    const lens = correctionLens(file) catch return 1;
-    const cal = file.cal;
-    const p = @import("dcp.zig").parse(dcp[0..dcp_len]) catch return 4;
-    if (!sdr.supportsLook(p.name)) return 4;
-    const transform = cameraTransform(p, cal.neutral, cal.diagonal, cal.signature) catch return 4;
-    const ev = cal.baseline + p.exposure_offset;
-    if (!(ev >= 0 and ev <= 32)) return 4;
-    const ramp = @exp2(ev);
-    const patch = headroom.PatchShoulder.init(transform.neutral, ramp) catch return headroom.unsupported_gain;
-    const look = sdr.readLook(table, table_len, points, points_len, false) catch return 8;
-    defer if (look) |l| l.deinit();
-
-    const allocator = std.heap.page_allocator;
-    const filtered = allocator.alloc(Pixel, count) catch return 5;
-    defer allocator.free(filtered);
-    const floor = blk: {
-        const pixels = allocator.alloc(Pixel, count) catch return 5;
-        defer allocator.free(pixels);
-        {
-            const raw = crx.decode(allocator, file.planes) catch return 5;
-            const rgb = reconstruct(allocator, raw, cal) catch return 5;
-            defer allocator.free(rgb);
-            camera.correct(allocator, rgb, pixels, file.geometry.planes, file.geometry.radius, lens) catch return 5;
-        }
-        const black = sdr.estimateBlack(allocator, pixels, w, cal.neutral) catch return 5;
-        @import("camera_chroma.zig").cross(pixels, filtered, w, 0, transform.neutral, true) catch return 5;
-        break :blk black;
-    };
-    var response: profile.Response = undefined;
-    profile.sg_fitted_response(&response);
-    const decode = if (look != null) allocator.create([65536]f64) catch return 5 else null;
-    defer if (decode) |t| allocator.destroy(t);
-    if (decode) |t| sdr.decodeTable(t);
-    const job = sdr.Render{
-        .sensor = .{ .r6 = patch },
-        .treatment = if (look != null) .imported else .prophoto,
-        .import_iso = 100,
-        .texture = if (look != null) .r6 else null,
-        .look = look,
-        .camera = filtered,
-        .rgba = rgba[0..count],
-        .width = w,
-        .transform = transform,
-        .ramp = ramp,
-        .response = &response,
-        .black = @min(1.0 / 256.0, floor * ramp),
-        .decode = decode,
-    };
-    job.render() catch return 5;
-    return 0;
-}
-
-fn expand(pixels: [][4]u16) void {
-    // Expand backwards so no unread RGB values are overwritten.
-    const packed_rgb: [*]const Pixel = @ptrCast(pixels.ptr);
-    var i = pixels.len;
-    while (i > 0) {
-        i -= 1;
-        const rgb = packed_rgb[i];
-        pixels[i] = rgb ++ [1]u16{65535};
-    }
-}
-
-export fn sg_r6_sdr(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, rgba: [*][4]u16, w: usize, h: usize, table: ?[*]const u8, table_len: usize, points: ?[*]const u8, points_len: usize, mono: bool, perturbed: bool, replay_source: bool) c_int {
-    if (replay_source and !mono) return 8;
-    const data = bytes[0..len];
-    const file = inspect(data) catch return 1;
-    const cal = file.cal;
-    const width, const height = file.dimensions();
-    if (w != width or h != height) return 1;
-    if ((cal.levels != .base or cal.rotated) and (perturbed or replay_source or table_len == 0 or points_len == 0)) return 1;
-    const g = file.geometry;
-    // Refuse an unmeasured white balance before the slow decode.
-    {
-        const p = @import("dcp.zig").parse(dcp[0..dcp_len]) catch return 4;
-        const transform = cameraTransform(p, cal.neutral, cal.diagonal, cal.signature) catch return 4;
-        const ramp = @exp2(cal.baseline + p.exposure_offset + @as(f64, if (perturbed) 1 else 0));
-        _ = shoulder(transform.neutral, ramp, perturbed, false) catch return headroom.unsupported_gain;
-    }
-    const allocator = std.heap.page_allocator;
-    const raw = if (file.planes) |planes|
-        crx.decode(allocator, planes) catch return 5
-    else
-        mosaic.decode(allocator, data) catch return 5;
-    const output: [*]Pixel = @ptrCast(rgba);
-    const floor = blk: {
-        const rgb = reconstruct(allocator, raw, cal) catch return 5;
-        defer allocator.free(rgb);
-        break :blk camera.prepare(allocator, rgb, output[0..count], g.planes, g.radius, cal.neutral) catch return 5;
-    };
-    var info: [8]f64 = undefined;
-    const mode: Output = if (!mono) .color else if (replay_source) .replay else .monochrome;
-    const result = renderProfile(output[0..count], &g.planes, g.radius, floor, &cal.neutral, &cal.diagonal, cal.signature, cal.baseline, dcp[0..dcp_len], "Adobe Standard", table, table_len, points, points_len, perturbed, mode, g.wide, &info);
-    switch (result) {
-        0 => {},
-        2 => return 4,
-        3 => return 8,
-        else => return result,
-    }
-    expand(rgba[0..count]);
-    if (mono and !replay_source) {
-        @import("mono_contrast.zig").finish(allocator, rgba[0..count], camera.width, if (perturbed) .r6_plus else .r6) catch return 5;
-    }
-    if (cal.rotated) {
-        const copy = allocator.dupe([4]u16, rgba[0..count]) catch return 5;
-        defer allocator.free(copy);
-        rotateLeft(copy, rgba[0..count], camera.width, camera.height);
-    }
-    return 0;
-}
-
-// Lens correction, the Bayer crop and Monochrome detail all use sensor axes.
 pub fn rotateLeft(src: anytype, dst: anytype, width: usize, height: usize) void {
     for (0..height) |y| {
         for (0..width) |x| dst[(width - 1 - x) * height + y] = src[y * width + x];
@@ -214,80 +96,6 @@ test "R6 orientation 8 rotates the finished RGBA frame left" {
     for (result, [_]u16{ 3, 6, 2, 5, 1, 4 }) |pixel, code|
         try std.testing.expectEqual(@as([4]u16, @splat(code)), pixel);
 }
-
-test "R6 expands packed ProPhoto RGB in the same buffer" {
-    var pixels = [_][4]u16{ .{ 1, 2, 3, 4 }, .{ 5, 6, 7, 8 }, .{ 9, 0, 0, 0 } };
-    expand(&pixels);
-    try std.testing.expectEqual([4]u16{ 1, 2, 3, 65535 }, pixels[0]);
-    try std.testing.expectEqual([4]u16{ 4, 5, 6, 65535 }, pixels[1]);
-    try std.testing.expectEqual([4]u16{ 7, 8, 9, 65535 }, pixels[2]);
-}
-
-test "R6 rejects unrelated files before touching output" {
-    var pixel: [4]u16 = @splat(37);
-    var w: usize = 0;
-    var h: usize = 0;
-    try std.testing.expect(!sg_r6_dimensions("cr3", 3, &w, &h));
-    try std.testing.expectEqual(@as(c_int, 1), sg_r6_sdr("cr3", 3, "", 0, @ptrCast(&pixel), camera.width, camera.height, null, 0, null, 0, false, true, false));
-    try std.testing.expectEqual(@as(c_int, 8), sg_r6_sdr("cr3", 3, "", 0, @ptrCast(&pixel), camera.width, camera.height, null, 0, null, 0, false, false, true));
-    try std.testing.expectEqual([4]u16{ 37, 37, 37, 37 }, pixel);
-}
-
-// The patch fit ends at a peak gain of four. At +1 EV hold only
-// the curve lookup at the last measured knot. Leave the full exposure
-// in the camera gain, black estimate and subsequent tone processing.
-fn shoulder(neutral: RGB, ramp: f64, perturbed: bool, has_look: bool) !headroom.PatchShoulder {
-    const limit = 4 * @min(neutral[0], neutral[1], neutral[2]);
-    var patch = try headroom.PatchShoulder.init(neutral, if (perturbed) @min(ramp, limit) else ramp);
-    patch.extended = has_look and perturbed and ramp > limit;
-    return patch;
-}
-
-// Release the mapped camera input after warping and before allocating
-// the development strips. The output buffer is shared by both passes.
-export fn sg_r6_prepare(
-    input: [*]const Pixel,
-    input_count: usize,
-    output: [*]Pixel,
-    output_count: usize,
-    planes: *const [3][4]f64,
-    radius: f64,
-    neutral: *const RGB,
-    floor: *f64,
-) c_int {
-    if (input_count != 6986 * 4664 or output_count != count or
-        !std.mem.eql(f64, &planes[1], &.{ 1, 0, 0, 0 })) return 1;
-    floor.* = camera.prepare(std.heap.page_allocator, input[0..input_count], output[0..count], planes.*, radius, neutral.*) catch return 4;
-    return 0;
-}
-
-export fn sg_r6_render(
-    output: [*]Pixel,
-    output_count: usize,
-    planes: *const [3][4]f64,
-    radius: f64,
-    floor: f64,
-    neutral: *const RGB,
-    diagonal: *const RGB,
-    signature: [*:0]const u8,
-    baseline: f64,
-    dcp: [*]const u8,
-    dcp_len: usize,
-    base: ?[*:0]const u8,
-    table: ?[*]const u8,
-    table_len: usize,
-    points: ?[*]const u8,
-    points_len: usize,
-    perturbed: bool,
-    mono: bool,
-    wide: bool,
-    info: *[8]f64,
-) c_int {
-    if (output_count != count) return 1;
-    return renderProfile(output[0..count], planes, radius, floor, neutral, diagonal, signature, baseline, dcp[0..dcp_len], base, table, table_len, points, points_len, perturbed, if (mono) .replay else .color, wide, info);
-}
-
-const Output = enum { color, replay, monochrome };
 
 // Only mix in the hue projection near equal red and blue gains.
 // Taper to the original projection at a five percent difference.
@@ -306,67 +114,7 @@ test "R6 hue weight is symmetric and independent of white balance scale" {
     try std.testing.expectEqual(0, hueWeight(.{ 0.65, 1, 0.5 }));
 }
 
-fn renderProfile(
-    pixels: []Pixel,
-    planes: *const [3][4]f64,
-    radius: f64,
-    floor: f64,
-    neutral: *const RGB,
-    diagonal: *const RGB,
-    signature: [*:0]const u8,
-    baseline: f64,
-    dcp: []const u8,
-    base: ?[*:0]const u8,
-    table: ?[*]const u8,
-    table_len: usize,
-    points: ?[*]const u8,
-    points_len: usize,
-    perturbed: bool,
-    mode: Output,
-    wide: bool,
-    info: *[8]f64,
-) c_int {
-    if (!(floor >= 0 and std.math.isFinite(floor)) or
-        !std.mem.eql(f64, &planes[1], &.{ 1, 0, 0, 0 })) return 1;
-    const p = @import("dcp.zig").parse(dcp) catch return 2;
-    const transform = cameraTransform(p, neutral.*, diagonal.*, std.mem.span(signature)) catch return 2;
-    const ev = baseline + p.exposure_offset;
-    if (!(ev >= 0 and ev <= 32)) return 2;
-    const ramp = @exp2(ev + @as(f64, if (perturbed) 1 else 0));
-    const mono = mode != .color;
-    const look = sdr.readLook(table, table_len, points, points_len, mono) catch return 3;
-    defer if (look) |l| l.deinit();
-    if (look != null) {
-        const name = std.mem.span(base orelse return 3);
-        if (!std.mem.eql(u8, p.name, name) and
-            !(std.mem.eql(u8, name, "Adobe Standard") and std.mem.eql(u8, p.name, "Adobe Standard v2"))) return 3;
-    }
-
-    const black = @min(1.0 / 256.0, floor * ramp);
-    const patch = shoulder(transform.neutral, ramp, perturbed, look != null) catch return 2;
-    const status = finish(pixels, .{ .planes = planes.*, .radius = radius, .wide = wide }, .{
-        .sensor = .{ .r6 = patch },
-        .treatment = if (mono) .monochrome else .prophoto,
-        .r6_hue_weight = if (mode == .monochrome and look != null) hueWeight(neutral.*) else null,
-        .look = look,
-        .camera = &.{},
-        .rgba = &.{},
-        .width = camera.width,
-        .transform = transform,
-        .ramp = ramp,
-        .response = &sdr.tables().response,
-        .black = black,
-    });
-    if (status != 0) return status;
-    info.* = .{
-        transform.kelvin,             transform.share,              p.exposure_offset,
-        if (p.map1 != null) 1 else 0, if (p.look != null) 1 else 0, 0,
-        1,                            black,
-    };
-    return 0;
-}
-
-pub fn finish(pixels: []Pixel, g: geometry.Geometry, settings: sdr.Render) c_int {
+fn finish(pixels: []Pixel, g: geometry.Geometry, settings: sdr.Render) c_int {
     const allocator = std.heap.page_allocator;
     const mono = settings.treatment == .monochrome;
     const neutral = settings.recovery_neutral orelse settings.transform.neutral;
@@ -465,27 +213,6 @@ fn develop(allocator: std.mem.Allocator, pixels: []Pixel, drops: ?[]u8, settings
     }
 }
 
-test "R6 validates geometry and profile before reading camera samples or writing output" {
-    var out = [1]Pixel{.{ 10, 20, 30 }};
-    const unity: RGB = @splat(1);
-    var planes: [3][4]f64 = @splat(.{ 1, 0, 0, 0 });
-    var info: [8]f64 = @splat(0);
-    var black: f64 = 0;
-    try std.testing.expectEqual(@as(c_int, 1), sg_r6_prepare(&out, 1, &out, count, &planes, 4200, &unity, &black));
-    try std.testing.expectEqual(@as(c_int, 2), sg_r6_render(&out, count, &planes, 4200, 0, &unity, &unity, "", 0, "", 0, null, null, 0, null, 0, true, true, false, &info));
-    const full = count;
-    const call = struct {
-        fn run(n: usize, k: *const [3][4]f64, target: *[1]Pixel, metadata: *[8]f64) c_int {
-            return sg_r6_render(target, n, k, 4200, 0, &unity, &unity, "", 0, "", 0, null, null, 0, null, 0, false, false, false, metadata);
-        }
-    };
-    try std.testing.expectEqual(@as(c_int, 1), call.run(full - 1, &planes, &out, &info));
-    try std.testing.expectEqual(@as(c_int, 2), call.run(full, &planes, &out, &info));
-    planes[1][1] = 0.001;
-    try std.testing.expectEqual(@as(c_int, 1), call.run(full, &planes, &out, &info));
-    try std.testing.expectEqual(Pixel{ 10, 20, 30 }, out[0]);
-}
-
 test "R6 cross and recovery retain two rows of context through a one-row final strip" {
     const matrix = [9]f64{ 0.7977, 0.1352, 0.0313, 0.2880, 0.7119, 0.0001, 0, 0, 0.8249 };
     const p = @import("dcp.zig").Profile{ .model = "Test", .matrix1 = matrix, .forward1 = matrix };
@@ -520,7 +247,8 @@ test "R6 cross and recovery retain two rows of context through a one-row final s
         if (mode == 1) job.treatment = .monochrome;
         if (mode == 2) {
             job.ramp = 2.4;
-            job.sensor.r6 = try shoulder(transform.neutral, job.ramp, true, true);
+            job.sensor.r6 = headroom.PatchShoulder.atPeak(4);
+            job.sensor.r6.extended = true;
         }
         try job.render();
         var actual = original;
@@ -554,18 +282,6 @@ test "R6 cross and recovery retain two rows of context through a one-row final s
     try std.testing.expectEqual([4]u16{ gray, gray, gray, 65535 }, reference[seam]);
 }
 
-test "R6 +1 EV holds only the shoulder at the highest measured gain" {
-    const wb = RGB{ 0.5, 1, 0.625 };
-    const last = try headroom.PatchShoulder.init(wb, 2);
-    var extended = last;
-    extended.extended = true;
-    try std.testing.expectEqual(extended, try shoulder(wb, 2.4, true, true));
-    try std.testing.expectEqual(last, try shoulder(wb, 2.4, true, false));
-    try std.testing.expectEqual(last, try shoulder(wb, 2, true, true));
-    try std.testing.expectEqual(try headroom.PatchShoulder.init(wb, 1.75), try shoulder(wb, 1.75, true, true));
-    try std.testing.expectError(error.UnsupportedGain, shoulder(wb, 2.4, false, true));
-}
-
 test "R6 Color bounds the post-detail change and preserves channel order" {
     var pixels = [_]Pixel{ .{ 65535, 65407, 65279 }, @splat(65535), @splat(65535), .{ 65534, 65535, 65535 }, .{ 0, 61440, 65279 } };
     applyDrops(&pixels, &.{ 16, 0, 16, 16, 16 });
@@ -574,13 +290,4 @@ test "R6 Color bounds the post-detail change and preserves channel order" {
     try std.testing.expectEqual(@as(Pixel, @splat(65519)), pixels[2]);
     try std.testing.expectEqual(Pixel{ 65518, 65519, 65519 }, pixels[3]);
     try std.testing.expectEqual(Pixel{ 0, 61440, 65279 }, pixels[4]);
-}
-
-test "R6 lens controls reject invalid dimensions and non-CR3 data before writing" {
-    var pixel: [4]u16 = @splat(42);
-    for ([_]usize{ 0, camera.width }) |w| {
-        try std.testing.expectEqual(@as(c_int, 1), sg_r6_lens("II", 2, "", 0, @ptrCast(&pixel), w, camera.height, null, 0, null, 0));
-    }
-    try std.testing.expectEqual([4]u16{ 42, 42, 42, 42 }, pixel);
-    try std.testing.expect(!sg_r6_lens_supported("II", 2));
 }

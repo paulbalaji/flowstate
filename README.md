@@ -31,7 +31,7 @@ These are the limits for **Export Unedited TIFF**. [Match Lightroom](#match-ligh
 
 | Camera | ISO | File | Orientation |
 |---|---|---|---|
-| Leica Q3 | 100 to 50000 | Full-size 60 MP DNG. Not the Q3 43 | Landscape or portrait |
+| Leica Q3 | 100 to 50000 | 60 MP DNG, including centred digital zoom crops. Excludes the Q3 43 | Landscape or portrait |
 | Canon EOS R6 Mark III | 100 to 6400 | Full-size RAW CR3, or a lossless DNG made from it in Lightroom Classic. No C-RAW | Landscape or portrait rotated 90° anticlockwise |
 | Canon EOS 5D Mark IV | 100 to 6400 | Full-size CR2, including Dual Pixel. No mRAW, sRAW or multiple exposures | Landscape or portrait rotated 90° anticlockwise |
 | Nikon ZR | 100 to 400 | Lossless 14-bit NEF with Nikon’s lens data. No High Efficiency | Landscape |
@@ -159,7 +159,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Not done yet
 
-**Planned:** [one Zig renderer](https://github.com/paulbalaji/silvergrain/issues/74) for Develop, previews and export, with our own colour and no need for Adobe software or Apple’s RAW decoder. Match Lightroom is temporary and will go when this lands.
+**Planned** [Develop previews that match your exports](https://github.com/paulbalaji/silvergrain/issues/74). Match Lightroom and Export Unedited TIFF now share the same camera processing. Develop and standard JPEGs still use Apple RAW. Our own colour profiles will eventually replace Match Lightroom and remove the need for Lightroom Classic.
 
 Also open:
 
