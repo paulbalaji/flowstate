@@ -23,9 +23,9 @@ pub const Span = extern struct {
     start: f32,
     finish: f32,
 
-    pub fn init(pos: usize, step: f64, offset: f64) Span {
-        const a = @as(f64, @floatFromInt(pos)) * step + offset;
-        const b = @as(f64, @floatFromInt(pos + 1)) * step + offset;
+    pub fn init(pos: usize, step: f64) Span {
+        const a = @as(f64, @floatFromInt(pos)) * step + 1.21;
+        const b = @as(f64, @floatFromInt(pos + 1)) * step + 1.21;
         return .{
             .first = @intFromFloat(a),
             .last = @intFromFloat(@ceil(b) - 1),
@@ -77,26 +77,26 @@ const Layer = struct {
     }
 };
 
-// The integrated noise depends on output coordinates, grain size and scale
-// alone. Keep the two fields independent so Amount and Roughness stay live.
 pub const Field = struct {
     values: [][2]f32 = &.{},
     width: usize = 0,
-    shape: [2]f32 = .{ 0, 0 },
+    reject: f32 = 0,
+    cells: [2]f64 = .{ 0, 0 },
 
     pub fn deinit(self: *Field) void {
         std.heap.page_allocator.free(self.values);
     }
 
-    fn prepare(self: *Field, area: usize, width: usize, shape: [2]f32) !bool {
-        const same = self.values.len == area and self.width == width and std.meta.eql(self.shape, shape);
+    fn prepare(self: *Field, area: usize, width: usize, cells: [2]f64, reject: f32) !bool {
+        const same = self.values.len == area and self.width == width and self.reject == reject and std.meta.eql(self.cells, cells);
         if (self.values.len != area) {
             const values = try std.heap.page_allocator.alloc([2]f32, area);
             self.deinit();
             self.values = values;
         }
         self.width = width;
-        self.shape = shape;
+        self.reject = reject;
+        self.cells = cells;
         return same;
     }
 };
@@ -109,7 +109,7 @@ const Grain = struct {
 
     fn rows(g: Grain, pic: *Picture, first: usize, end: usize) void {
         for (first..end) |y| {
-            const ys = [2]Span{ Span.init(y, 1 / g.layers[0].cell, 1.21), Span.init(y, 1 / g.layers[1].cell, 1.21) };
+            const ys = [2]Span{ Span.init(y, 1 / g.layers[0].cell), Span.init(y, 1 / g.layers[1].cell) };
             for (pic.rows(y, y + 1), 0..) |*rgb, x| {
                 const i = y * pic.width + x;
                 var amount: f32 = 0;
@@ -145,44 +145,56 @@ const Soften = struct {
     }
 };
 
-pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
-    if (s.grain == 0) return;
-    if (!(s.size >= 0 and s.size <= 100 and s.roughness >= 0 and s.roughness <= 100 and s.grain > 0 and s.grain <= 100) or pic.full_long_edge > std.math.maxInt(i32)) return error.InvalidPicture;
-    const edge: f32 = @floatFromInt(pic.full_long_edge);
-    const mix = s.roughness / 100;
-    const coarse_size = @max(0, s.size - 25) / 75;
-    if (coarse_size > 0) {
+pub const Plan = struct {
+    layers: [2]Layer,
+    taper: f32,
+    radius: f32,
+
+    pub fn init(full_edge: usize, scale: f32, s: Settings) !Plan {
+        if (!(s.size >= 0 and s.size <= 100 and s.roughness >= 0 and s.roughness <= 100 and s.grain > 0 and s.grain <= 100) or full_edge > std.math.maxInt(i32)) return error.InvalidPicture;
+        const edge: f32 = @floatFromInt(full_edge);
+        const mix = s.roughness / 100;
+        const coarse_size = @max(0, s.size - 25) / 75;
         const sigma = edge * 0.0006;
         const variance = sigma * sigma * coarse_size * @min(1, s.grain / 50);
         const radius = 3 * variance / (1 + @sqrt(1 + 6 * variance));
-        try local.window(pic, scratch, radius, Soften{});
-        try local.window(pic, scratch, radius, Soften{});
+        // Size is relative to the finished frame. The finest texture approaches
+        // one native pixel and grows weaker as the cells grow wider.
+        const size = std.math.pow(f32, edge * s.size / 168000, 0.85);
+        const t = size / (1 + 0.15 * @max(0, size - 1));
+        const amount = s.grain / 50 * (1 + 0.1 * coarse_size * @max(0, t - 1));
+        const fine = amount * (1 - mix) * 0.044 / std.math.cbrt(0.04 + 0.96 * t * t * t);
+        const coarse = amount * mix * 0.044 / std.math.pow(f32, 0.08 + 0.92 * t, 0.42);
+        const layers = [2]Layer{
+            Layer.init(@sqrt(0.83 + 4.2 * t * t), 0.21, fine, scale, 0x73696c76),
+            Layer.init(@sqrt(0.83 + 9.2 * t * t), 0.20 * @exp(-6 * t), coarse, scale, 0x67726169),
+        };
+        return .{ .layers = layers, .radius = radius, .taper = 0.42 / @sqrt(fine * fine + coarse * coarse) };
     }
-    // Size is relative to the finished frame. The finest texture approaches
-    // one native pixel and grows weaker as the cells grow wider.
-    const size = std.math.pow(f32, edge * s.size / 168000, 0.85);
-    const t = size / (1 + 0.15 * @max(0, size - 1));
-    const amount = s.grain / 50 * (1 + 0.1 * coarse_size * @max(0, t - 1));
-    const fine = amount * (1 - mix) * 0.044 / std.math.cbrt(0.04 + 0.96 * t * t * t);
-    const coarse = amount * mix * 0.044 / std.math.pow(f32, 0.08 + 0.92 * t, 0.42);
-    const layers = [2]Layer{
-        Layer.init(@sqrt(0.83 + 4.2 * t * t), 0.21, fine, pic.scale(), 0x73696c76),
-        Layer.init(@sqrt(0.83 + 9.2 * t * t), 0.20 * @exp(-6 * t), coarse, pic.scale(), 0x67726169),
-    };
+};
+
+pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
+    if (s.grain == 0) return;
+    const plan = try Plan.init(pic.full_long_edge, pic.scale(), s);
+    if (plan.radius > 0) {
+        try local.window(pic, scratch, plan.radius, Soften{});
+        try local.window(pic, scratch, plan.radius, Soften{});
+    }
+    const layers = plan.layers;
+    const cells = [2]f64{ layers[0].cell, layers[1].cell };
     const field = if (pic.cache) |cache| &cache.grain else null;
-    const reuse = if (field) |f| try f.prepare(pic.width * pic.height, pic.width, .{ t, pic.scale() }) else false;
+    const reuse = if (field) |f| try f.prepare(pic.width * pic.height, pic.width, cells, layers[1].reject) else false;
     errdefer if (field) |f| {
         f.width = 0;
     };
     const columns = try scratch.alloc([2]Span, if (reuse) 0 else pic.width);
-
     defer scratch.free(columns);
-    for (columns, 0..) |*col, x| col.* = .{ Span.init(x, 1 / layers[0].cell, 1.21), Span.init(x, 1 / layers[1].cell, 1.21) };
+    for (columns, 0..) |*col, x| col.* = .{ Span.init(x, 1 / layers[0].cell), Span.init(x, 1 / layers[1].cell) };
     try develop.parallel(pic, Grain{
         .field = if (field) |f| f.values else null,
         .columns = columns,
         .layers = layers,
-        .taper = 0.42 / @sqrt(fine * fine + coarse * coarse),
+        .taper = plan.taper,
     }, Grain.rows);
 }
 

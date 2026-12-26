@@ -75,7 +75,7 @@ fn contours(value: f32, stops: [5]Contours) [normal.len]curve.Point {
     return result;
 }
 
-const Mask = struct {
+pub const Mask = struct {
     density: [2049]f32,
     x: Axis,
     y: Axis,
@@ -83,7 +83,7 @@ const Mask = struct {
     protect: f32,
     style: Style,
 
-    const Axis = struct {
+    pub const Axis = extern struct {
         offset: f32,
         scale: f32,
         weight: f32,
@@ -93,9 +93,12 @@ const Mask = struct {
         }
     };
 
-    fn init(pic: *Picture, s: Settings) Mask {
-        const w: f32 = @floatFromInt(pic.width);
-        const h: f32 = @floatFromInt(pic.height);
+    pub fn init(width: usize, height: usize, s: Settings) !Mask {
+        if (s.vignette_style < 1 or s.vignette_style > 3 or !(@abs(s.vignette) <= 100 and @abs(s.roundness) <= 100 and
+            s.midpoint >= 0 and s.midpoint <= 100 and s.feather >= 0 and s.feather <= 100 and
+            s.vignette_highlights >= 0 and s.vignette_highlights <= 100)) return error.InvalidPicture;
+        const w: f32 = @floatFromInt(width);
+        const h: f32 = @floatFromInt(height);
         const round = s.roundness / 100;
         const side = @max(w, h) * (1 + 0.9 * @min(round, 0));
         const wx = 0.5 + @max(0, round) * (w * w / (w * w + h * h) - 0.5);
@@ -213,10 +216,7 @@ const Mask = struct {
 
 pub fn apply(pic: *Picture, s: Settings, _: std.mem.Allocator) !void {
     if (s.vignette == 0) return;
-    if (s.vignette_style < 1 or s.vignette_style > 3 or !(@abs(s.vignette) <= 100 and @abs(s.roundness) <= 100 and
-        s.midpoint >= 0 and s.midpoint <= 100 and s.feather >= 0 and s.feather <= 100 and
-        s.vignette_highlights >= 0 and s.vignette_highlights <= 100)) return error.InvalidPicture;
-    const mask = Mask.init(pic, s);
+    const mask = try Mask.init(pic.width, pic.height, s);
     try develop.parallel(pic, &mask, Mask.rows);
 }
 
