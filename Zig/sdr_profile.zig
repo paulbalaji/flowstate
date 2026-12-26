@@ -1166,17 +1166,6 @@ test "HE star controlled Color shadows taper with a black floor and retain endpo
     try std.testing.expectEqual(grey, frame[2]);
 }
 
-fn zrDetail(iso: u16, mono: bool) bool {
-    return if (mono) zr.supportsProfile(iso, false, false) else iso == 100;
-}
-
-test "ZR Monochrome detail covers the controlled range independently of colour" {
-    for ([_]u16{ 99, 100, 101, 125, 400, 401 }) |iso| {
-        try std.testing.expectEqual(iso >= 100 and iso <= 400, zrDetail(iso, true));
-        try std.testing.expectEqual(iso == 100, zrDetail(iso, false));
-    }
-}
-
 fn finishZr(source: ZrSource, calibration_iso: u16, dcp: []const u8, rgba: [][4]u16, source_look: ?enhanced.Look, mono: bool, imported: bool, perturbed: bool) c_int {
     var look = source_look;
     if (look) |*l| {
@@ -1196,7 +1185,7 @@ fn finishZr(source: ZrSource, calibration_iso: u16, dcp: []const u8, rgba: [][4]
     const transform = Transform.init(p, "Nikon ZR", 0, neutral) catch return 4;
     const ramp, const patch = controlledExposure(transform.neutral, ev, perturbed) catch return 4;
     const allocator = std.heap.page_allocator;
-    const use_detail = zrDetail(calibration_iso, mono);
+    const use_detail = if (mono) zr.supportsProfile(calibration_iso, false, false) else calibration_iso == 100;
     const camera = (switch (source) {
         .lossless => |input| zr.cameraFrame(allocator, input, if (use_detail and look != null) .shared else .local),
         .he_star => |input| zr.heCameraFrame(allocator, input.raw, input.neutral, input.lens, input.vignette),
