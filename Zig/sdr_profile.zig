@@ -909,7 +909,7 @@ fn renderSony(bytes: [*]const u8, len: usize, dcp: [*]const u8, dcp_len: usize, 
 
     var response: profile.Response = undefined;
     profile.sg_fitted_response(&response);
-    const native_mono = mono and mode == .directional and !replay_source and input.supportsDetail();
+    const native_mono = mono and mode == .directional and !replay_source and input.controlled();
     const status = runProfile(.{
         .sensor = .{ .a7iv = patch },
         .hue_projection = native_mono and input.layout == .lossless,
@@ -1187,15 +1187,15 @@ test "HE star controlled Color shadows taper with a black floor and retain endpo
     try std.testing.expectEqual(grey, frame[2]);
 }
 
-fn zrLosslessDirections(iso: u16, has_look: bool) bayer.DirectionMode {
-    return if (iso == 100 and has_look) .shared else .local;
+fn zrDetail(iso: u16, mono: bool) bool {
+    return if (mono) zr.supportsProfile(iso, false, false) else iso == 100;
 }
 
-test "ZR lossless shares green directions only for ISO 100 with a Look" {
-    try std.testing.expectEqual(.shared, zrLosslessDirections(100, true));
-    try std.testing.expectEqual(.local, zrLosslessDirections(100, false));
-    for ([_]u16{ 0, 99, 101, 200 }) |iso|
-        try std.testing.expectEqual(.local, zrLosslessDirections(iso, true));
+test "ZR Monochrome detail covers the controlled range independently of colour" {
+    for ([_]u16{ 99, 100, 101, 125, 400, 401 }) |iso| {
+        try std.testing.expectEqual(iso >= 100 and iso <= 400, zrDetail(iso, true));
+        try std.testing.expectEqual(iso == 100, zrDetail(iso, false));
+    }
 }
 
 fn finishZr(source: ZrSource, calibration_iso: u16, dcp: []const u8, rgba: [][4]u16, source_look: ?enhanced.Look, mono: bool, imported: bool, perturbed: bool) c_int {
@@ -1217,8 +1217,9 @@ fn finishZr(source: ZrSource, calibration_iso: u16, dcp: []const u8, rgba: [][4]
     const transform = Transform.init(p, "Nikon ZR", 0, neutral) catch return 4;
     const ramp, const patch = controlledExposure(transform.neutral, ev, perturbed) catch return 4;
     const allocator = std.heap.page_allocator;
+    const use_detail = zrDetail(calibration_iso, mono);
     const camera = (switch (source) {
-        .lossless => |input| zr.cameraFrame(allocator, input, zrLosslessDirections(calibration_iso, look != null)),
+        .lossless => |input| zr.cameraFrame(allocator, input, if (use_detail and look != null) .shared else .local),
         .he_star => |input| zr.heCameraFrame(allocator, input.raw, input.neutral, input.lens, input.vignette),
     }) catch |err| return if (err == error.OutOfMemory) 5 else 1;
     var response: profile.Response = undefined;
@@ -1240,7 +1241,7 @@ fn finishZr(source: ZrSource, calibration_iso: u16, dcp: []const u8, rgba: [][4]
     });
     allocator.free(camera);
     if (status != 0 or !mono) return status;
-    if (calibration_iso == 100)
+    if (use_detail)
         @import("mono_texture.zig").finish(allocator, rgba, w, .zr) catch return 7;
     return 0;
 }

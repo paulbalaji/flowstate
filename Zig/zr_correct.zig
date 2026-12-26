@@ -28,7 +28,7 @@ pub export fn sg_zr_profile_supported(bytes: [*]const u8, len: usize, imported: 
     return supportsProfile(dng.importIso(input.root) catch return false, imported, input.vignette[4] > 0);
 }
 
-fn supportsProfile(iso: u16, imported: bool, shading: bool) bool {
+pub fn supportsProfile(iso: u16, imported: bool, shading: bool) bool {
     return if (imported) iso == 100 and shading else iso >= 100 and iso <= 400;
 }
 

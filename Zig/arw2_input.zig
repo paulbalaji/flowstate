@@ -28,7 +28,7 @@ pub const Input = struct {
     neutral: [3]f64,
     iso: u16,
 
-    fn controlled(self: *const Input) bool {
+    pub fn controlled(self: *const Input) bool {
         const maximum: u16 = if (self.layout == .compressed) 250 else 6400;
         if (self.iso < 100 or self.iso > maximum) return false;
         _ = self.lateralCA() catch return false;
