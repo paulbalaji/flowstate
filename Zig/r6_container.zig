@@ -147,8 +147,23 @@ fn makers(t: Track) ![2]Bytes {
     return out;
 }
 
+// A box that claims more bytes than the file has left was cut short.
+fn complete(file: Bytes) bool {
+    var rest = file;
+    while (rest.len >= 8) {
+        const large = be32(rest) == 1;
+        if (large and rest.len < 16) return false;
+        const size: u64 = if (large) be64(rest[8..]) else be32(rest);
+        if (size < 8) return true; // Not a size. The parser declines it.
+        if (size > rest.len) return false;
+        rest = rest[@intCast(size)..];
+    }
+    return rest.len == 0;
+}
+
 pub fn parse(file: Bytes) !Container {
     if (file.len > 256 << 20) return invalid;
+    if (file.len >= 12 and std.mem.eql(u8, file[4..12], "ftypcrx ") and !complete(file)) return error.DamagedFile;
     var rest = file;
     try words(try box(&rest, "ftyp"), &.{ 0x63727820, 1, 0x63727820, 0x69736f6d });
     var movie = try box(&rest, "moov");
