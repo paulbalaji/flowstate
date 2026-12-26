@@ -5,6 +5,7 @@ const Allocator = std.mem.Allocator;
 
 pub const Picture = struct {
     pixels: []f32,
+    cache: ?*restart.Cache = null,
     width: usize,
     height: usize,
     full_long_edge: usize,
@@ -125,11 +126,21 @@ pub fn parallel(picture: *Picture, context: anytype, comptime rows: anytype) !vo
     strips(Pass{ .ctx = context, .picture = picture }, picture.height, count, Pass.run);
 }
 
+const restart = @import("develop_cache.zig");
+
 pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
+    try applyFrom(picture, settings, scratch, null, .contrast, .contrast);
+}
+
+pub fn applyFrom(picture: *Picture, settings: Settings, scratch: Allocator, cache: ?*restart.Cache, first: restart.Stage, save: restart.Stage) !void {
     const area = std.math.mul(usize, picture.width, picture.height) catch return error.InvalidPicture;
     if (picture.width == 0 or picture.height == 0 or picture.full_long_edge < @max(picture.width, picture.height) or
         picture.pixels.len % 3 != 0 or picture.pixels.len / 3 != area) return error.InvalidPicture;
 
+    // The window passes release their single horizontal plane before
+    // the next pass. Reuse its storage, keeping each stage's own input.
+    var work = std.heap.ArenaAllocator.init(scratch);
+    defer work.deinit();
     inline for (.{
         @import("develop_tone.zig"),
         @import("develop_local.zig"),
@@ -148,7 +159,14 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
         @import("geometry.zig"),
         @import("vignette.zig"),
         @import("grain.zig"),
-    }) |stage| try stage.apply(picture, settings, scratch);
+    }, std.enums.values(restart.Stage)) |stage, key| {
+        if (@backingInt(key) >= @backingInt(first)) {
+            if (cache) |c| if (key == save and c.stage != save) try c.save(picture, key);
+            picture.cache = cache;
+            const reuse = @backingInt(key) >= @backingInt(restart.Stage.texture);
+            try stage.apply(picture, settings, if (reuse) work.allocator() else scratch);
+        }
+    }
 }
 
 pub export fn sg_develop_size(width: usize, height: usize, settings: ?*const Settings, out_width: ?*usize, out_height: ?*usize) c_int {
