@@ -25,6 +25,7 @@ else:
 # Low, high and small step in the native units of the control. Crop edges
 # stay on their own side of the centre, even in opposite extreme pairs.
 LIMITS = {
+    "vignette_style": (1, 3, 1),
     "radius": (.5, 3, .1), "sharpen": (0, 150, 1), "scale": (50, 150, 1),
     "rotation": (-10, 10, .1), "straighten": (-45, 45, .1), "turns": (0, 3, 1),
     "centre_x": (0, 1, .01), "centre_y": (0, 1, .01), "crop_ratio": (.5, 2, .01),
@@ -56,7 +57,7 @@ PARENTS = {
     "luma_detail luma_contrast": {"luminance": 45},
     "chroma_detail smoothness": {"chroma": 45},
     "lens_midpoint": {"lens_amount": -50},
-    "midpoint feather roundness vignette_highlights": {"vignette": -50},
+    "midpoint feather roundness vignette_highlights vignette_style": {"vignette": -50},
     "size roughness": {"grain": 40},
     "centre_x centre_y": {"crop_ratio": 1},
     "blending balance": {"grading.0.saturation": 25, "grading.2.hue": 220,
@@ -81,8 +82,8 @@ def active(values, raw):
 
 def positions(key, neutral):
     lo, hi, step = limits(key)
-    if key in ("turns", "monochrome", "black_and_white"):
-        return list(range(hi + 1))
+    if key in ("turns", "monochrome", "black_and_white", "vignette_style"):
+        return list(range(lo, hi + 1))
     if key == "crop_ratio":
         neutral = 1
     points = [lo, hi, (lo + hi) / 2, -50, 50]
@@ -118,7 +119,7 @@ def cases(defaults, full, seed):
             if key in ("centre_x", "centre_y", "crop_ratio", "turns", "monochrome", "black_and_white"):
                 continue
             lo, hi, _ = limits(key)
-            edits[key] = rng.uniform(lo, hi)
+            edits[key] = rng.randint(lo, hi) if key == "vignette_style" else rng.uniform(lo, hi)
         for i, x in enumerate(sorted(rng.sample(range(1, 100), 3))):
             edits[f"splits.{i}"] = x
         edits["turns"] = rng.randrange(4)
@@ -159,7 +160,7 @@ class Stages:
         for key, value in edits.items():
             if key not in self.defaults and key not in RAW_KEYS:
                 raise ValueError(f"Unknown control {key}")
-            if not np.isfinite(value) or (key == "turns" and value not in range(4)):
+            if not np.isfinite(value) or (key in ("turns", "vignette_style") and value not in positions(key, 0)):
                 raise ValueError(f"Invalid {key}")
             if key not in RAW_KEYS:
                 values[self.names[key]] = value
