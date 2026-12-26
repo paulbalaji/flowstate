@@ -49,7 +49,8 @@ int32_t sg_q3_profile(const uint8_t *bytes, size_t len, const uint8_t *profile,
 bool sg_q3_profile_supported(const uint8_t *bytes, size_t len, bool imported);
 bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 
-// Prepare Q3, GR III, linear iPhone 18 Pro and supported Sony a7 IV or
+// Prepare Q3, GR III, linear iPhone 18 Pro, full 5D Mark IV and R6 Mark III CR3
+// (including converted DNG), supported Sony a7 IV or
 // lossless Nikon ZR originals. The frame owns RGB16, black calibration
 // and, when another interpolation is needed, a copy of the compressed RAW.
 // ProRAW may also retain its embedded profile. The caller may release
@@ -73,6 +74,12 @@ int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *opt
 int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,
                       sg_raw_frame **out);
 void sg_raw_release(sg_raw_frame *frame);
+
+// As Shot camera matrices at 0 EV. Upright opaque ProPhoto RGBA16 at frame size.
+// Missing camera calibration returns 4. No external profile or fallback.
+enum { SG_NEUTRAL = 0, SG_COLOUR = 1, SG_MONOCHROME = 2 };
+int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
+                       uint16_t *rgba, size_t width, size_t height);
 
 // Zero-initialise for As Shot at 0 EV. For a custom white supply both
 // temperature in K (2000..50000) and tint (-150..150). Rendering bounds

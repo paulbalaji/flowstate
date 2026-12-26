@@ -39,7 +39,8 @@ const Plane = struct {
     pooled: f64 = 0,
 };
 
-const Model = union(enum) {
+const measured = @import("camera_profiles.zig");
+const Model = union(measured.Body) {
     r6: struct { cal: @import("r6_mosaic.zig").Calibration, geometry: @import("r6_geometry.zig").Geometry },
     canon5d4: struct { high_pedestal: bool, orientation: u16, shadows: canon.Shadows },
     q3,
@@ -50,6 +51,7 @@ const Model = union(enum) {
 };
 const Prepared = struct {
     model: Model,
+    camera_profile: ?Transform = null,
     input: Input = .{},
     colour: Plane = .{},
     raw: []const u8 = &.{},
@@ -111,6 +113,27 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
     return .{ .storage = camera, .floor = try sdr.estimateBlack(allocator, camera[0 .. frame.width * frame.height], frame.width, frame.neutral) };
 }
 
+// Keep only numbers. The caller may release the DNG immediately after prepare.
+fn measuredWhite(p: @import("dcp.zig").Profile, neutral: [3]f64) !Transform {
+    const adapted = try wb.adaptedForward(p, neutral);
+    return .{
+        .kelvin = adapted.kelvin,
+        .forward = adapted.forward,
+        .share = try wb.weight(p, adapted.kelvin),
+        .neutral = try @import("dcp_matrix.zig").cameraWhite(neutral),
+        .map1 = null,
+        .map2 = null,
+        .look = null,
+    };
+}
+
+fn phoneTransform(input: *const @import("iphone_dng.zig").Input) !Transform {
+    const p, const white = try @import("iphone_import.zig").embeddedWhite(input.first, input.second, input.analog);
+    var result = try measuredWhite(p, white);
+    result.neutral = @splat(1);
+    return result;
+}
+
 fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
     if (cr2.parse(data)) |input| {
         if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
@@ -146,6 +169,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const w, const h = gr3.dimensions(input.orientation);
         frame.* = .{
             .model = .gr3,
+            .camera_profile = if (gr3.cameraProfile(data)) |p| measuredWhite(p, input.neutral) catch null else |_| null,
             .width = w,
             .height = h,
             .neutral = input.neutral,
@@ -170,6 +194,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         frame.* = .{
             .model = .{ .iphone = calibration },
+            .camera_profile = phoneTransform(&input) catch null,
             .width = phone.width,
             .height = phone.height,
             .neutral = @splat(1),
@@ -233,6 +258,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (options.detail and (!options.imported or (!(iso >= 100 and iso <= 500) and !@import("q3_import_noise.zig").supported(iso)))) return 9;
         frame.* = .{
             .model = .q3,
+            .camera_profile = measuredWhite(cal.profile, cal.neutral) catch null,
             .reverse = grid.reversed(),
             .width = w,
             .height = h,
@@ -277,6 +303,8 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         sg_raw_release(frame);
         return status;
     }
+    if (measured.cameras.get(frame.model).matrices) |p|
+        frame.camera_profile = measuredWhite(p, frame.neutral) catch null;
     // Lossless ZR uses sensor black. Linear DNG black needs its module profile.
     if (frame.model != .iphone and frame.model != .zr and frame.model != .canon5d4 and frame.model != .r6) {
         const paired = frame.model == .gr3 and input.imported and @import("gr3_detail.zig").supported(frame.iso, frame.black, frame.white);
@@ -402,6 +430,64 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     return 0;
 }
 
+const Selection = enum(c_int) { neutral, colour, monochrome };
+
+fn profileTone(choice: Selection, exposure_ev: f64, samples: *profile.Response) void {
+    // A steeper power deepens shadows. Compress the upper range and
+    // normalise at white. Only the profile changes these two parameters.
+    const power: f64 = if (choice == .monochrome) 1.815 else 1.75;
+    const knee: f64 = if (choice == .monochrome) 0.0646 else 0.074;
+    const gain = if (choice == .colour) @exp2(exposure_ev) else 1;
+    for (samples, 0..) |*value, i| {
+        const x = @as(f64, @floatFromInt(i)) / (samples.len - 1);
+        if (choice == .neutral) {
+            value.* = x;
+            continue;
+        }
+        // Apply the calibration gain at black and converge to unity at
+        // sensor white. A plain multiplier would clip the brightest stop.
+        const exposed = gain * x / (1 + (gain - 1) * x);
+        const y = std.math.pow(f64, exposed, power);
+        value.* = (1 + knee) * y / (knee + y);
+    }
+}
+
+pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]Pixel, w: usize, h: usize) c_int {
+    if (w != frame.width or h != frame.height) return 2;
+    const choice = std.enums.fromInt(Selection, selection) orelse return 8;
+    var response: profile.Response = undefined;
+    const calibration = measured.cameras.get(frame.model);
+    profileTone(choice, calibration.exposure_ev, &response);
+    // Only the DNG baseline comes from the file. Keep the comparison
+    // profiles' exposure assumptions out of our camera calibration.
+    const baseline = if (calibration.matrices == null) frame.baseline else 0;
+    const output = allocator.alloc(Linear, w * h) catch return 5;
+    defer allocator.free(output);
+    const job = sdr.Render{
+        .camera = frame.pixels(frame.colour),
+        .rgba = &.{},
+        .pixels = output,
+        .width = frame.sensorWidth(),
+        .sensor = .{ .matrix_only = if (choice == .monochrome) .mono else if (choice == .neutral) .direct else if (calibration.compress) .compress else .colour },
+        .transform = frame.camera_profile orelse return 4,
+        .ramp = @exp2(baseline),
+        .treatment = .prophoto,
+        .response = &response,
+    };
+    const status = render(frame, job, false, job.ramp);
+    if (status != 0) return status;
+    orient(frame, output) catch return 5;
+    var picture = stages.Picture{
+        .pixels = @as([*]f32, @ptrCast(output.ptr))[0 .. w * h * 3],
+        .width = w,
+        .height = h,
+        .full_long_edge = @max(w, h),
+    };
+    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w };
+    stages.parallel(&picture, target, Destination.encodeRows) catch return 7;
+    return 0;
+}
+
 const Settings = extern struct {
     exposure_ev: f64 = 0,
     temperature: f64 = 0,
@@ -453,6 +539,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         preview.render(&job, frame.cube) catch return 7;
         return 0;
     }
+    if (job.sensor == .matrix_only) return sdr.finishProfile(job);
     if (frame.model == .r6 and !frame.input.lens) return r6.finishPrepared(job, frame.model.r6.geometry, plus);
     if (frame.model == .canon5d4) {
         const meta = frame.model.canon5d4;
@@ -1343,4 +1430,104 @@ test "RAW white retains distinct highlight levels in the linear Develop picture"
     var pixels: [2]Pixel = undefined;
     try std.testing.expectEqual(0, sg_raw_look(&frame, &p, p.len, &pixels, 2, 1, 16, 16, null, 0, null, 0, &settings));
     for (pixels) |pixel| try std.testing.expectEqual(65535, pixel[1]);
+}
+
+test "profile tone deepens shadows and lifts midtones without clipping" {
+    var neutral: profile.Response = undefined;
+    profileTone(.neutral, 0, &neutral);
+    for (neutral, 0..) |x, i| try std.testing.expectEqual(@as(f64, @floatFromInt(i)) / 4096, x);
+    for ([_]Selection{ .colour, .colour, .monochrome }, [_]f64{ 0, measured.cameras.get(.a7iv).exposure_ev, 0 }) |choice, ev| {
+        var curve: profile.Response = undefined;
+        profileTone(choice, ev, &curve);
+        try std.testing.expectEqual(0, curve[0]);
+        try std.testing.expectEqual(1, curve[4096]);
+        for (curve[0..4096], curve[1..]) |x, y| try std.testing.expect(x < y);
+        try std.testing.expect(curve[64] < neutral[64]);
+        try std.testing.expect(curve[1024] > neutral[1024]);
+    }
+}
+
+test "measured profiles preserve As Shot grey without a file or an external profile" {
+    const neutral = [3]f64{ 0.5, 1, 0.625 };
+    for (measured.cameras.values) |entry| {
+        const p = entry.matrices orelse continue;
+        const t = try measuredWhite(p, neutral);
+        const grey = try t.stages(.{ 0.125, 0.25, 0.15625 });
+        for (grey.linear) |v| try std.testing.expectApproxEqAbs(0.25, v, 1e-10);
+        try std.testing.expectEqual(grey.linear, grey.looked);
+    }
+}
+
+test "Monochrome applies file exposure before tone and mixes after tone" {
+    var pixels = [_]Camera{.{ 15000, 18000, 9000 }};
+    const neutral = [3]f64{ 0.5, 1, 0.625 };
+    const transform = try measuredWhite(measured.eos5d4, neutral);
+    const frame = Prepared{
+        .model = .gr3,
+        .colour = .{ .storage = &pixels },
+        .width = 1,
+        .height = 1,
+        .neutral = neutral,
+        .baseline = -1,
+        .camera_profile = transform,
+    };
+    var pixel: [1]Pixel = undefined;
+    try std.testing.expectEqual(0, sg_raw_profile(&frame, 2, &pixel, 1, 1));
+    const src = @import("profile_headroom.zig").unpack(pixels[0]);
+    const rgb = profile.applyGain((try transform.stages(src)).mapped, 0.5, null);
+    var curve: profile.Response = undefined;
+    profileTone(.monochrome, 0, &curve);
+    const toned = @import("dcp_curve.zig").applyTone(rgb, @as(*const profile.Response, &curve), profile.lookup);
+    const grey = sdr.proPhoto(0.46 * toned[0] + 0.44 * toned[1] + 0.10 * toned[2]);
+    try std.testing.expectEqual(Pixel{ grey, grey, grey, 65535 }, pixel[0]);
+}
+
+test "matrix profile checks requests, shares preparation and reverses the reduced crop" {
+    const original = [_]Camera{ @splat(0), .{ preview.knot(68), preview.knot(52), preview.knot(60) }, @splat(65535) };
+    var pixels = original;
+    var frame = Prepared{
+        .model = .gr3,
+        .colour = .{ .storage = &pixels },
+        .width = 3,
+        .height = 1,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+    };
+    var out: [3]Pixel = undefined;
+    try std.testing.expectEqual(4, sg_raw_profile(&frame, 0, &out, 3, 1));
+    frame.camera_profile = try measuredWhite(measured.eos5d4, frame.neutral);
+    try std.testing.expectEqual(2, sg_raw_profile(&frame, 1, &out, 1, 3));
+    try std.testing.expectEqual(8, sg_raw_profile(&frame, -1, &out, 3, 1));
+    try std.testing.expectEqual(0, sg_raw_profile(&frame, 1, &out, 3, 1));
+    try std.testing.expectEqual(Pixel{ 0, 0, 0, 65535 }, out[0]);
+    try std.testing.expect(out[1][0] != out[1][1]);
+    try std.testing.expectEqual(Pixel{ 65535, 65535, 65535, 65535 }, out[2]);
+    var mono: [3]Pixel = undefined;
+    try std.testing.expectEqual(0, sg_raw_profile(&frame, 2, &mono, 3, 1));
+    for (mono) |v| try std.testing.expect(v[0] == v[1] and v[1] == v[2] and v[3] == 65535);
+    frame.reduced = true;
+    frame.reverse = true;
+    var small: [3]Pixel = undefined;
+    try std.testing.expectEqual(0, sg_raw_profile(&frame, 1, &small, 3, 1));
+    std.mem.reverse(Pixel, &out);
+    try std.testing.expectEqual(out, small);
+    try std.testing.expectEqual(0, sg_raw_profile(&frame, 2, &small, 3, 1));
+    std.mem.reverse(Pixel, &mono);
+    try std.testing.expectEqual(mono, small);
+    try std.testing.expectEqual(original, pixels);
+}
+
+test "linear iPhone camera profile applies AnalogBalance only once" {
+    var input: @import("iphone_dng.zig").Input = undefined;
+    input.first = .{ 0.6, 0, 0, 0, 1, 0, 0, 0, 0.7 };
+    input.second = .{ 0.5, 0, 0, 0, 1, 0, 0, 0, 0.6 };
+    input.analog = .{ 2, 1, 1.6 };
+    const t = try phoneTransform(&input);
+    const m = try @import("iphone_import.zig").embeddedMatrix(input.first, input.second, input.analog, null);
+    const sample = [3]f64{ 0.2, 0.25, 0.35 };
+    const rgb = (try t.stages(sample)).linear;
+    for (rgb, 0..) |v, i| {
+        const row = m[3 * i ..][0..3];
+        try std.testing.expectApproxEqAbs(row[0] * sample[0] + row[1] * sample[1] + row[2] * sample[2], v, 1e-10);
+    }
 }

@@ -312,7 +312,7 @@ pub const Q3Calibration = struct {
     neutral: [3]f64,
 };
 
-fn q3Matrix(root: Ifd, tag: u16) ![9]f64 {
+pub fn colourMatrix(root: Ifd, tag: u16) ![9]f64 {
     const bytes = try root.read(tag, 10, 9);
     var matrix: [9]f64 = undefined;
     for (&matrix, 0..) |*value, i| {
@@ -368,8 +368,8 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
     if (neutral[1] != 1) return error.UnsupportedDng;
     return .{
         .profile = .{
-            .matrix1 = try q3Matrix(root, 50721),
-            .matrix2 = try q3Matrix(root, 50722),
+            .matrix1 = try colourMatrix(root, 50721),
+            .matrix2 = try colourMatrix(root, 50722),
             .illuminant1 = light1,
             .illuminant2 = light2,
         },
