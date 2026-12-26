@@ -67,7 +67,7 @@ void sg_raw_release(sg_raw_frame *frame);
 
 // Zero-initialise for As Shot at 0 EV. For a custom white supply both
 // temperature in K (2000..50000) and tint (-150..150). Extreme whites
-// are limited gradually as the sliders move away from As Shot.
+// use gain limits derived from the capture white.
 typedef struct {
     double exposure_ev;  // -5..5
     double temperature;
@@ -85,6 +85,10 @@ enum { SG_NEUTRAL = 0, SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
                        uint16_t *rgba, size_t width, size_t height,
                        const sg_raw_settings *settings);
+// Same render before delivery. Supply width * height * 3 floats for
+// upright linear ProPhoto RGB. Call sg_deliver once after the last edit.
+int32_t sg_raw_profile_linear(const sg_raw_frame *frame, int32_t selection,
+                              float *pixels, size_t count, const sg_raw_settings *settings);
 
 // Initialise the sliders within their ranges at 0 EV. As Shot always
 // uses the capture white, including outside these ranges. Set

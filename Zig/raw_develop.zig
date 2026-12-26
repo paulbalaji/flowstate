@@ -4,6 +4,7 @@ const std = @import("std");
 const zr = @import("zr_correct.zig");
 const profile = @import("profile_render.zig");
 const Profile = @import("dcp.zig").Profile;
+const gamut = @import("gamut.zig");
 const sdr = @import("sdr_profile.zig");
 const dng = @import("dng_warp.zig");
 const gr3 = @import("gr3_dng.zig");
@@ -544,9 +545,23 @@ fn profileTone(choice: Selection, exposure_ev: f64, samples: *profile.Response) 
 }
 
 pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]Pixel, w: usize, h: usize, settings: ?*const Settings) c_int {
+    if (w != frame.width or h != frame.height) return 2;
+    const output = allocator.alloc(Linear, w * h) catch return 5;
+    defer allocator.free(output);
+    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true };
+    return renderProfile(frame, selection, output, target, settings);
+}
+
+pub export fn sg_raw_profile_linear(frame: *const Prepared, selection: c_int, pixels: ?[*]Linear, count: usize, settings: ?*const Settings) c_int {
+    const data = pixels orelse return 1;
+    const n = frame.width * frame.height;
+    if (count != 3 * n) return 2;
+    return renderProfile(frame, selection, data[0..n], .{ .width = frame.width, .height = frame.height }, settings);
+}
+
+fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, target: Destination, settings: ?*const Settings) c_int {
     const edits = (settings orelse return 1).*;
     if (!edits.valid()) return 8;
-    if (w != frame.width or h != frame.height) return 2;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
     var response: profile.Response = undefined;
     const calibration = if (frame.model == .iphone and std.mem.eql(u8, frame.model.iphone.model, wb.iphone_models[2]))
@@ -557,15 +572,13 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
-    const output = allocator.alloc(Linear, w * h) catch return 5;
-    defer allocator.free(output);
     const job = sdr.Render{
         .camera = frame.colour.storage,
         .averages = frame.colour.averages,
         .rgba = &.{},
         .pixels = output,
         .width = frame.sensorWidth(),
-        .sensor = .{ .matrix_only = if (choice == .monochrome) .mono else if (choice == .neutral) .direct else if (calibration.compress) .compress else if (baseline > 0) .{ .soften_white = calibration.warm_cast } else .colour },
+        .sensor = .{ .matrix_only = if (choice == .monochrome) .mono else if (choice == .neutral) .direct else if (baseline > 0) .{ .soften_white = calibration.warm_cast } else .colour },
         .transform = cameraTransform(frame, edits) catch return 4,
         .ramp = @exp2(baseline + edits.exposure_ev),
         .treatment = .prophoto,
@@ -573,7 +586,6 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     };
     const status = render(frame, job, false, job.ramp);
     if (status != 0) return status;
-    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .selection = choice };
     return target.finish(frame, output, null, null, edits);
 }
 
@@ -767,9 +779,9 @@ fn orient(frame: *const Prepared, output: []Linear) !void {
 }
 
 const Destination = struct {
-    selection: ?Selection = null,
-    data: [*]u16,
-    stride: usize,
+    built_in: bool = false,
+    data: ?[*]u16 = null,
+    stride: usize = 0,
     width: usize,
     height: usize,
 
@@ -788,17 +800,18 @@ const Destination = struct {
         };
         if (edits.develop) |settings| stages.apply(&picture, settings.*, allocator) catch return 7;
         if (picture.width != self.width or picture.height != self.height) return 7;
+        if (self.data == null) return 0;
         stages.parallel(&picture, self, Destination.encodeRows) catch return 7;
         return 0;
     }
 
     fn encodeRows(self: Destination, picture: *stages.Picture, first: usize, end: usize) void {
         for (first..end) |y| {
-            const row = self.data + y * self.stride;
+            const row = self.data.? + y * self.stride;
             for (0..picture.width) |x| {
                 const i = 3 * (y * picture.width + x);
                 const pixel = picture.pixels[i..][0..3].*;
-                const rgb = if (self.selection == .colour) sdr.displayColour(pixel) else pixel;
+                const rgb = if (self.built_in) gamut.deliver(gamut.prophoto, pixel) else pixel;
                 inline for (0..3) |c| row[4 * x + c] = sdr.proPhoto(rgb[c]);
                 row[4 * x + 3] = 65535;
             }

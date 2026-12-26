@@ -26,6 +26,7 @@ const RGB = [3]f64;
 pub const workers = 8;
 const enhanced = @import("enhanced_profile.zig");
 const detail = @import("colour_detail.zig");
+const gamut = @import("gamut.zig");
 const scene = @import("import_scene.zig");
 const import_texture = @import("import_texture.zig");
 const sharpen = @import("import_sharpen.zig");
@@ -248,7 +249,7 @@ pub const Render = struct {
     width: usize,
     transform: Transform,
     ramp: f64,
-    sensor: union(enum) { matrix_only: union(enum) { direct, mono, colour, compress, soften_white: f64 }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
+    sensor: union(enum) { matrix_only: union(enum) { direct, mono, colour, soften_white: f64 }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
     pooled_black: f64 = 0,
     response: *const profile.Response,
@@ -305,8 +306,10 @@ pub const Render = struct {
             .matrix_only => blk: {
                 var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
                 for (&rgb) |*c| c.* *= self.ramp;
-                if (self.sensor.matrix_only != .direct and self.sensor.matrix_only != .mono)
+                if (self.sensor.matrix_only != .direct and self.sensor.matrix_only != .mono) {
                     recoverWhite(src, self.transform.neutral, &rgb);
+                    rgb = gamut.sceneColour(rgb);
+                }
                 break :blk rgb;
             },
             .gr3, .canon5d4 => blk: {
@@ -369,10 +372,9 @@ pub const Render = struct {
             .mono => return @splat(0.46 * toned[0] + 0.44 * toned[1] + 0.10 * toned[2]),
             .direct => unreachable,
             .colour => colour,
-            .compress => compressColour(colour),
             .soften_white => |cast| softenWhite(linear, colour, cast),
         };
-        const balanced = holdHue(light, result);
+        const balanced = gamut.working(holdHue(light, result));
         return if (self.averages.len != 0) balanced else balanceRounding(self.camera[i], self.transform.neutral, balanced);
     }
 
@@ -391,7 +393,7 @@ pub const Render = struct {
                 if (@min(r, g, b) > 1) return @splat(@floatCast(@min(r, g, b)));
                 if (@max(r, g, b) < 0) return @splat(@floatCast(@max(r, g, b)));
             }
-            return displayColour(narrow(value));
+            return narrow(value);
         }
         if (@min(value[0], value[1], value[2]) > 0 and @max(value[0], value[1], value[2]) < 1)
             return narrow(value);
@@ -1680,51 +1682,7 @@ fn holdHue(light: RGB, colour: RGB) RGB {
     const scale = @sqrt((lab[1] * lab[1] + lab[2] * lab[2]) / length);
     const a = lab[1] + weight * (scale * aim[1] - lab[1]);
     const b_star = lab[2] + weight * (scale * aim[2] - lab[2]);
-    return fitChroma(.{ lab[0], a, b_star }, scene.luminance(colour), false);
-}
-
-fn inGamut(rgb: RGB, comptime display: bool) bool {
-    if (@min(rgb[0], rgb[1], rgb[2]) < 0 or @max(rgb[0], rgb[1], rgb[2]) > 1) return false;
-    if (display) {
-        inline for (to_srgb) |row| {
-            const light = row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2];
-            if (light < 0 or light > 1) return false;
-        }
-    }
-    return true;
-}
-
-// Preserve lightness and hue. Search along chroma only when the point
-// would lose a channel. Fourteen steps resolve less than one Lab tenth.
-fn fitChroma(lab: RGB, y: f64, comptime display: bool) RGB {
-    var lo: f64 = 0;
-    var hi: f64 = 1;
-    var result: RGB = @splat(y);
-    var fraction: f64 = 1;
-    for (0..14) |_| {
-        const candidate = scene.fromLab(.{ lab[0], fraction * lab[1], fraction * lab[2] });
-        if (inGamut(candidate, display)) {
-            if (fraction == 1) return candidate;
-            result = candidate;
-            lo = fraction;
-        } else hi = fraction;
-        fraction = (lo + hi) / 2;
-    }
-    return result;
-}
-
-// Apply the same boundary before Develop and at delivery. In between,
-// the mixer and other edits can move a channel outside sRGB again.
-pub fn displayColour(pixel: Linear) Linear {
-    // Restore the black endpoint before measuring display lightness.
-    // A negative extension belongs to the scene, not the toned colour.
-    // Keep positive headroom here so bright blues retain their hue.
-    const rgb = RGB{ @max(0, pixel[0]), @max(0, pixel[1]), @max(0, pixel[2]) };
-    if (inGamut(rgb, true)) return narrow(rgb);
-    const y = scene.luminance(rgb);
-    if (y <= 0) return @splat(0);
-    if (y >= 1) return @splat(1);
-    return narrow(fitChroma(scene.toLab(rgb), y, true));
+    return scene.fromLab(.{ lab[0], a, b_star });
 }
 
 // Rounding an unbalanced grey and its strongest channel separately
@@ -1832,23 +1790,6 @@ fn softenWhite(linear: RGB, toned: RGB, warm_cast: f64) RGB {
     return result;
 }
 
-// The Colour curve can drive a weak sRGB channel through zero. Ease
-// towards the ProPhoto mean from half grey. Bound that anchor to two
-// stops above Y so a clipped blue cannot lift darker samples above
-// their brighter neighbours as the weak channel comes back into gamut.
-fn compressColour(rgb: RGB) RGB {
-    const mean = @min((rgb[0] + rgb[1] + rgb[2]) / 3, 4 * scene.luminance(rgb));
-    var low = mean;
-    inline for (to_srgb) |row| {
-        low = @min(low, row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]);
-    }
-    if (low >= mean / 2) return rgb;
-    const t = (mean / 2 - low) / (mean - low);
-    var result: RGB = undefined;
-    for (&result, rgb) |*out, v| out.* = v + t * t * (mean - v);
-    return result;
-}
-
 test "Colour reduces highlight casts without shifting luminance or bleaching saturated colour" {
     const warm = RGB{ 0.98, 0.97, 0.92 };
     const white = softenWhite(.{ 0.91, 0.88, 0.8 }, warm, 0);
@@ -1856,22 +1797,6 @@ test "Colour reduces highlight casts without shifting luminance or bleaching sat
     try std.testing.expect(white[0] - white[2] < warm[0] - warm[2]);
     try std.testing.expectApproxEqAbs(scene.luminance(warm), scene.luminance(white), 1e-12);
     try std.testing.expectEqual(warm, softenWhite(.{ 1, 0.8, 0.6 }, warm, 0));
-}
-
-test "Colour retains separation near the sRGB floor in blue sky and yellow greens" {
-    for ([_]RGB{ @splat(0), @splat(1), .{ 0.4, 0.45, 0.5 } }) |rgb|
-        try std.testing.expectEqual(rgb, compressColour(rgb));
-    for ([_]RGB{ .{ 0.08, 0.12, 0.36 }, .{ 0.2, 0.3, 0.01 } }) |src| {
-        const dst = compressColour(src);
-        for (encode(dst)) |code| try std.testing.expect(code > 0 and code < 65535);
-        try std.testing.expectApproxEqAbs(src[0] + src[1] + src[2], dst[0] + dst[1] + dst[2], 1e-12);
-        try std.testing.expectApproxEqAbs((src[0] - src[1]) / (src[2] - src[1]), (dst[0] - dst[1]) / (dst[2] - dst[1]), 1e-12);
-    }
-    // Adjacent samples of an overexposed blue ramp. The brightest
-    // channel is in the shoulder while red and green are still rising.
-    const a = compressColour(.{ 0.14389, 0.02073, 0.97128 });
-    const b = compressColour(.{ 0.14847, 0.02147, 0.97412 });
-    try std.testing.expect(scene.luminance(a) < scene.luminance(b));
 }
 
 fn encode(rgb: RGB) [3]u16 {
@@ -2140,19 +2065,4 @@ test "ProPhoto codes round trip across the entire transfer and clamp at both end
     try std.testing.expectEqual(@as(u16, 10000), proPhoto(@as(f32, near)));
     try std.testing.expectEqual(@as(u16, 0), proPhoto(-0.001));
     try std.testing.expectEqual(@as(u16, 65535), proPhoto(4));
-}
-
-test "Colour keeps the hue and lightness of bright blues when a display channel clips" {
-    for ([_]Linear{ .{ 0.48, 0.60, 1.04 }, .{ 0.12, 0.22, 0.80 } }) |pixel| {
-        const src = RGB{ pixel[0], pixel[1], pixel[2] };
-        try std.testing.expect(!inGamut(src, true));
-        const out = displayColour(pixel);
-        const rgb = RGB{ out[0], out[1], out[2] };
-        try std.testing.expect(inGamut(rgb, true));
-        const before = scene.toLab(src);
-        const after = scene.toLab(rgb);
-        try std.testing.expectApproxEqAbs(before[0], after[0], 0.001);
-        try std.testing.expect(after[2] < -10);
-        try std.testing.expectApproxEqAbs(before[1] / before[2], after[1] / after[2], 0.001);
-    }
 }
