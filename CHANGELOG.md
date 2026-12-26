@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - All previews are drawn again after the update. While an original is offline, its photo shows the old preview, marked as out of date.
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
 - A photo that needs more memory than your Mac has shows an error instead of opening.
+- Unedited TIFF exports now support more ISO settings on the seven cameras, including Leica Q3 files up to ISO 50,000. iPhone ProRAW colour exports use the full precision of the camera’s white balance.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 
 ## [0.1.0] - 2026-12-26

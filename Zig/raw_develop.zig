@@ -98,11 +98,13 @@ pub const Prepared = struct {
 
     // High-ISO colour and import kernels measure noise on individual
     // sites. Averaging before that step changes the noise distribution.
+    // The 5D Mark IV blends two reconstructions and Q3 detail needs
+    // neighbouring sensor sites even at low ISO.
     fn nativeColour(self: *const Prepared) bool {
         return switch (self.model) {
-            .canon5d4 => self.iso >= 2500,
+            .canon5d4 => self.input.imported or self.iso >= 2500,
             .a7iv => self.iso == 12800,
-            .q3 => self.iso >= 3200,
+            .q3 => self.input.imported or self.iso >= 3200,
             else => false,
         };
     }
@@ -966,7 +968,11 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
     else
         Transform.init(p, p.model, if (edits.custom_white) edits.temperature else shot[0], capture) catch return 4;
     if (edits.custom_white) {
-        const analog: [3]f64 = if (phone) frame.model.iphone.analog else if (frame.model == .r6) frame.model.r6.cal.diagonal else @splat(1);
+        const analog: [3]f64 = switch (frame.model) {
+            .iphone => |meta| meta.analog,
+            .r6 => |meta| meta.cal.diagonal,
+            else => @splat(1),
+        };
         transform.neutral = wb.custom(p, .{ edits.temperature, edits.tint }, analog, transform.neutral) catch |err| switch (err) {
             error.InvalidTemperature, error.InvalidNeutral => return 8,
             else => return 4,
@@ -1190,12 +1196,19 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     try std.testing.expect(out.?.reduced and out.?.reverse);
 }
 
-test "high ISO preview keeps native samples after release and integrates signed light" {
-    for ([_]Model{ .{ .a7iv = .lossless }, .q3 }, [_]u16{ 12800, 3200 }) |model, iso| {
+test "preview keeps native samples after release and integrates signed light" {
+    const models = [_]Model{
+        .{ .a7iv = .lossless },
+        .q3,
+        .q3,
+        .{ .canon5d4 = .{ .high_pedestal = false, .orientation = 1, .shadows = .{} } },
+    };
+    for (models, [_]u16{ 12800, 3200, 250, 100 }, [_]bool{ false, false, true, true }) |model, iso, imported| {
         const src = try Handle.create();
         const pixels = try allocator.alloc(Camera, 15);
         @memset(pixels, @splat(1234));
         src.* = testFrame(model, pixels, 3);
+        src.input.imported = imported;
         src.iso = iso;
         var small: ?*Prepared = null;
         const status = sg_raw_reduce(src, 2, 3, &small);

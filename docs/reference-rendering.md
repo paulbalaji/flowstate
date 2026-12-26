@@ -20,8 +20,10 @@ At the endpoints of the measured SDR curves, carry signed scene values
 through the edits. Encode the result after the last stage. Reduced frames
 keep the original calibration and scale the radius of colour noise reduction.
 High-ISO colour treatments on the 5D Mark IV, α7 IV and Q3 measure noise
-at sensor resolution. They retain the original preparation,
-apply the profile before area reduction and run Develop at preview size.
+at sensor resolution. Even at low ISO, the 5D Mark IV import blends two
+reconstructions and Q3 import detail compares adjacent sensor samples.
+These modes retain the original preparation, apply the profile before area
+reduction and run Develop at preview size.
 This costs memory and time when changing exposure or white balance.
 For 60 MP Q3 files with a centred DefaultUserCrop, apply the lens correction
 in full sensor coordinates and sample the requested rectangle. Its edges
