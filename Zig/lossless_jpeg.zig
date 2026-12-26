@@ -1,7 +1,14 @@
 // Horizontal lossless JPEG predictor for 14- and 16-bit camera mosaics (T.81 Annex H).
 const std = @import("std");
 
-const Code = struct { bits: u4 = 0, category: u4 = 0 };
+pub const Code = struct {
+    total: u5 = 0,
+    category: u4 = 0,
+
+    pub fn init(bits: usize, category: u8) Code {
+        return .{ .total = @intCast(bits + category), .category = @intCast(category) };
+    }
+};
 
 // The 14-bit cameras use every category. Converted 16-bit DNGs have
 // sparse tables and no category 16 escape. Bound code lengths per layout.
@@ -20,7 +27,7 @@ fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *
             const k = data[symbol];
             if (k >= seen.len or seen[k]) return error.InvalidTable;
             seen[k] = true;
-            @memset(lut[cursor..][0..size], .{ .bits = @intCast(bits), .category = @intCast(k) });
+            @memset(lut[cursor..][0..size], Code.init(bits, k));
             cursor += size;
             symbol += 1;
         }
@@ -29,45 +36,52 @@ fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *
     if (precision == 16 and (!seen[15] or cursor == lut.len)) return error.InvalidTable;
 }
 
-const Scan = struct {
+// Keep the next prefix in the high bits, zero-padded only for the
+// final lookup. A complete symbol (prefix plus amplitude) fits in 30 bits.
+pub const Scan = struct {
     rest: []const u8,
-    buffer: u32 = 0,
-    available: u5 = 0,
+    buffer: u64 = 0,
+    available: u6 = 0,
 
-    fn fill(self: *Scan, n: u5) !void {
-        while (self.available < n and self.rest.len != 0) {
+    inline fn fill(self: *Scan, comptime stuffed: bool, comptime need: u6) !void {
+        if (self.available >= need) return;
+        if (self.rest.len >= 4) {
+            const word = std.mem.readInt(u32, self.rest[0..4], .big);
+            // A zero byte in the complement flags a possible 0xff.
+            if (!stuffed or ((~word -% 0x01010101) & word & 0x80808080) == 0) {
+                self.buffer |= @as(u64, word) << (32 - self.available);
+                self.available += 32;
+                self.rest = self.rest[4..];
+                return;
+            }
+        }
+        while (self.available < need and self.rest.len != 0) {
             const byte = self.rest[0];
             self.rest = self.rest[1..];
-            if (byte == 0xff) {
+            if (stuffed and byte == 0xff) {
                 if (self.rest.len == 0 or self.rest[0] != 0) return error.InvalidStuffing;
                 self.rest = self.rest[1..];
             }
-            self.buffer = (self.buffer << 8) | byte;
+            self.buffer |= @as(u64, byte) << (56 - self.available);
             self.available += 8;
         }
     }
 
-    fn sample(self: *Scan, comptime max_bits: u4, comptime precision: u5, lut: *const [1 << max_bits]Code, prediction: u16) !u16 {
-        try self.fill(max_bits);
-        // A short final code may have fewer than max_bits left to peek.
-        const prefix = if (self.available >= max_bits)
-            self.buffer >> (self.available - max_bits)
-        else
-            self.buffer << (max_bits - self.available);
-        const code = lut[prefix & (lut.len - 1)];
-        if (code.bits == 0 or code.bits > self.available) return error.InvalidCode;
-        self.available -= code.bits;
-        const n = code.category;
-        if (n == 0) return prediction;
-        try self.fill(n);
-        if (self.available < n) return error.Truncated;
-        self.available -= n;
-        const span = @as(i32, 1) << n;
-        const bits: i32 = @intCast((self.buffer >> self.available) & @as(u32, @intCast(span - 1)));
-        const delta = if (bits < (span >> 1)) bits - (span - 1) else bits;
-        const value = prediction + delta;
-        if (value < 0 or value >= 1 << precision) return error.InvalidSample;
-        return @intCast(value);
+    pub inline fn difference(self: *Scan, comptime stuffed: bool, comptime max_bits: u4, comptime amplitude: u5, lut: *const [1 << max_bits]Code) !i32 {
+        try self.fill(stuffed, @as(u6, max_bits) + amplitude);
+        const code = lut[self.buffer >> (0 -% @as(u6, max_bits))];
+        if (code.total == 0) return error.InvalidCode;
+        if (code.total > self.available) return error.Truncated;
+        const tail: u32 = @truncate(self.buffer >> (0 -% @as(u6, code.total)));
+        self.buffer <<= code.total;
+        self.available -= code.total;
+        const mask = (@as(u32, 1) << code.category) - 1;
+        const bits: i32 = @intCast(tail & mask);
+        return if (bits <= mask / 2) bits - @as(i32, @intCast(mask)) else bits;
+    }
+
+    pub fn finish(self: Scan) !void {
+        if (self.rest.len != 0 or self.available > 7 or @clz(~self.buffer) < self.available) return error.InvalidPadding;
     }
 };
 
@@ -117,12 +131,16 @@ fn decodeScan(
         const base = y * width;
         // Each component starts at half scale, then predicts from its own
         // left neighbour or from above at the beginning of each row.
-        for (0..width) |x| {
-            const i = base + x;
-            const prior = if (x >= components) pixels[i - components] else if (y != 0) pixels[i - width] else 1 << (precision - 1);
-            pixels[i] = try reader.sample(max_bits, precision, &lut[x % tables], prior);
+        var prior: [components]u16 = if (y == 0) @splat(1 << (precision - 1)) else pixels[base - width ..][0..components].*;
+        var x: usize = 0;
+        while (x < width) : (x += components) {
+            inline for (0..components) |c| {
+                const value = prior[c] + try reader.difference(true, max_bits, if (precision == 14) 14 else 15, &lut[c % tables]);
+                if (value < 0 or value >= 1 << precision) return error.InvalidSample;
+                prior[c] = @intCast(value);
+            }
+            pixels[base + x ..][0..components].* = prior;
         }
     }
-    const mask = (@as(u32, 1) << reader.available) - 1;
-    if (reader.rest.len != 0 or reader.available > 7 or reader.buffer & mask != mask) return error.InvalidPadding;
+    try reader.finish();
 }

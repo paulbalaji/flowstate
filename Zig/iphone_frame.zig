@@ -30,14 +30,21 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const dng.Input) ![]Cam
 pub fn decode(comptime channels: usize, allocator: std.mem.Allocator, input: *const dng.Input, dst: [][channels]u16) !void {
     comptime std.debug.assert(channels == 3 or channels == 4);
     std.debug.assert(dst.len == width * height);
-    const tile = try allocator.alloc(Camera, tile_side * tile_side);
-    defer allocator.free(tile);
-    for (input.tiles, 0..) |payload, index| {
-        try jpeg.decode(payload, tile);
-        const col = width - tile_side * (1 + index / 8);
-        const row = tile_side * (index % 8);
-        place(channels, dst[row * width + col ..], width, tile, tile_side, &input.lut);
-    }
+    const Jobs = struct {
+        source: *const dng.Input,
+        pixels: [][channels]u16,
+
+        fn tiles(self: *const @This(), tile: []Camera, first: usize, end: usize) !void {
+            for (first..end) |index| {
+                try jpeg.decode(self.source.tiles[index], tile);
+                const col = width - tile_side * (1 + index / 8);
+                const row = tile_side * (index % 8);
+                place(channels, self.pixels[row * width + col ..], width, tile, tile_side, &self.source.lut);
+            }
+        }
+    };
+    const jobs = Jobs{ .source = input, .pixels = dst };
+    try @import("raw_blocks.zig").run(Camera, allocator, tile_side * tile_side, input.tiles.len, &jobs, Jobs.tiles);
 }
 
 test "iPhone orientation 6 turns each tile clockwise without touching neighbours" {

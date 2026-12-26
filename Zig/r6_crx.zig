@@ -39,7 +39,16 @@ pub fn decode(allocator: std.mem.Allocator, planes: Planes) ![]u16 {
     const height = mosaic.sensor_height;
     const pixels = try allocator.alloc(u16, width * height);
     errdefer allocator.free(pixels);
-    for (planes, 0..) |data, i| try plane(width, height, data, pixels, i);
+    const Jobs = struct {
+        data: Planes,
+        out: []u16,
+
+        fn phases(self: *const @This(), _: []void, first: usize, end: usize) !void {
+            for (first..end) |i| try plane(width, height, self.data[i], self.out, i);
+        }
+    };
+    const jobs = Jobs{ .data = planes, .out = pixels };
+    try @import("raw_blocks.zig").run(void, allocator, 0, planes.len, &jobs, Jobs.phases);
     return pixels;
 }
 

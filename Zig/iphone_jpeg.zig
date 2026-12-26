@@ -12,7 +12,8 @@ const start = "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x02\x01\x00\x48\x00\x48\x00\
 const frame = "\x03\x00\x11\x00\x01\x11\x00\x02\x11\x00";
 const scan = "\xff\xda\x00\x0c\x03\x00\x00\x01\x10\x02\x20\x07\x00\x00";
 
-const Code = struct { bits: u4 = 0, category: u4 = 0 };
+const jpeg = @import("lossless_jpeg.zig");
+const Code = jpeg.Code;
 const Table = [1 << 10]Code;
 
 // Each channel only encodes the categories present in this tile.
@@ -34,7 +35,7 @@ fn readTable(bytes: []const u8, channel: usize, table: *Table) ![]const u8 {
             const k = bytes[symbol];
             if (k >= seen.len or seen[k]) return error.InvalidTable;
             seen[k] = true;
-            @memset(table[cursor..][0..size], .{ .bits = @intCast(bits), .category = @intCast(k) });
+            @memset(table[cursor..][0..size], Code.init(bits, k));
             cursor += size;
             symbol += 1;
         }
@@ -43,42 +44,6 @@ fn readTable(bytes: []const u8, channel: usize, table: *Table) ![]const u8 {
     @memset(table[cursor..], .{});
     return bytes[end..];
 }
-
-const Scan = struct {
-    rest: []const u8,
-    buffer: u32 = 0,
-    available: u5 = 0,
-
-    fn sample(self: *Scan, table: *const Table, prediction: u16) !u16 {
-        // At most ten prefix bits and ten bits of signed difference.
-        while (self.available < 20 and self.rest.len != 0) {
-            const byte = self.rest[0];
-            self.rest = self.rest[1..];
-            if (byte == 0xff) {
-                if (self.rest.len == 0 or self.rest[0] != 0) return error.InvalidStuffing;
-                self.rest = self.rest[1..];
-            }
-            self.buffer = (self.buffer << 8) | byte;
-            self.available += 8;
-        }
-        const prefix = if (self.available >= 10)
-            self.buffer >> (self.available - 10)
-        else
-            self.buffer << (10 - self.available);
-        const code = table[prefix & (table.len - 1)];
-        if (code.bits == 0) return error.InvalidCode;
-        const consumed = @as(u5, code.bits) + code.category;
-        if (consumed > self.available) return error.Truncated;
-        self.available -= consumed;
-        if (code.category == 0) return prediction;
-        const span = @as(u16, 1) << code.category;
-        const bits: i32 = @intCast((self.buffer >> self.available) & (span - 1));
-        const delta = if (bits < (span >> 1)) bits - (span - 1) else bits;
-        const value = prediction + delta;
-        if (value < 0 or value >= 1024) return error.InvalidSample;
-        return @intCast(value);
-    }
-};
 
 fn unpack(bytes: []const u8, comptime side: usize, output: [][3]u16) !void {
     const offset = start.len + 4;
@@ -92,7 +57,7 @@ fn unpack(bytes: []const u8, comptime side: usize, output: [][3]u16) !void {
     var tables: [3]Table = undefined;
     for (&tables, 0..) |*table, c| rest = try readTable(rest, c, table);
     if (!std.mem.startsWith(u8, rest, scan)) return error.UnsupportedJpeg;
-    var reader = Scan{ .rest = rest[scan.len..] };
+    var reader = jpeg.Scan{ .rest = rest[scan.len..] };
     for (output, 0..) |*pixel, i| {
         for (pixel, 0..) |*value, c| {
             const prediction: u16 = if (i == 0)
@@ -103,11 +68,12 @@ fn unpack(bytes: []const u8, comptime side: usize, output: [][3]u16) !void {
                 output[i - side][c]
             else
                 (output[i - 1][c] + output[i - side][c]) >> 1;
-            value.* = try reader.sample(&tables[c], prediction);
+            const sample = prediction + try reader.difference(true, 10, 10, &tables[c]);
+            if (sample < 0 or sample >= 1024) return error.InvalidSample;
+            value.* = @intCast(sample);
         }
     }
-    const mask = (@as(u32, 1) << reader.available) - 1;
-    if (reader.rest.len != 0 or reader.available > 7 or reader.buffer & mask != mask) return error.InvalidPadding;
+    try reader.finish();
 }
 
 // Synthetic 3x3 RGB tile with distinct tables, signed extrema, stuffed

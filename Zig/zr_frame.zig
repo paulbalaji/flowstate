@@ -10,50 +10,22 @@ pub const crop = [4]usize{ 8, 4, 6048, 4032 };
 
 // Nikon F0, 14-bit lossless. Each row gives the signed difference
 // categories for canonical prefixes of the same length, from 2 to 8 bits.
-const Code = struct { prefix: u4, category: u4 };
+const jpeg = @import("lossless_jpeg.zig");
 const codes = blk: {
     const groups = [_][]const u4{
         &.{7}, &.{ 6, 8, 5, 9 }, &.{ 4, 10 }, &.{ 3, 11 }, &.{ 12, 2, 0 }, &.{1}, &.{ 13, 14 },
     };
-    var table: [256]Code = undefined;
+    var table: [256]jpeg.Code = undefined;
     var start: usize = 0;
     for (groups, 2..) |group, bits| {
         for (group) |category| {
             const end = start + (table.len >> bits);
-            @memset(table[start..end], .{ .prefix = @intCast(bits), .category = category });
+            @memset(table[start..end], jpeg.Code.init(bits, category));
             start = end;
         }
     }
     std.debug.assert(start == table.len);
     break :blk table;
-};
-
-// One MSB-first strip. Unlike a JPEG scan, 0xff is a literal data byte.
-const Strip = struct {
-    rest: []const u8,
-    buffer: u32 = 0,
-    available: u5 = 0,
-
-    fn difference(self: *Strip) !i32 {
-        while (self.available < 8 + 14 and self.rest.len != 0) {
-            self.buffer = (self.buffer << 8) | self.rest[0];
-            self.rest = self.rest[1..];
-            self.available += 8;
-        }
-        // The final short code can end with fewer than eight bits to peek.
-        const prefix = if (self.available >= 8)
-            self.buffer >> (self.available - 8)
-        else
-            self.buffer << (8 - self.available);
-        const code = codes[prefix & 255];
-        const total = @as(u5, code.prefix) + code.category;
-        if (self.available < total) return error.Truncated;
-        self.available -= total;
-        const mask = (@as(u32, 1) << code.category) - 1;
-        const bits = (self.buffer >> self.available) & mask;
-        const delta: i32 = @intCast(bits);
-        return if (bits <= mask / 2) delta - @as(i32, @intCast(mask)) else delta;
-    }
 };
 
 // NEFInfo record 14 carries the same F0 data as MakerNote 0x96.
@@ -64,17 +36,22 @@ pub fn supported(compression: []const u8) bool {
 
 fn unpack(payload: []const u8, compression: []const u8, w: usize, raw: []u16) !void {
     if (!supported(compression)) return error.UnsupportedNef;
-    var strip = Strip{ .rest = payload };
-    for (raw, 0..) |*sample, i| {
-        // Predict from the previous site in this Bayer phase. At the
-        // left edge use the start of the previous row of the same phase.
-        const prior: i32 = if (i % w >= 2) raw[i - 2] else if (i >= 2 * w) raw[i - 2 * w] else 2048;
-        const value = prior + try strip.difference();
-        if (value <= 0 or value > 16383) return error.InvalidSample;
-        sample.* = @intCast(value);
+    // F0 stores literal 0xff bytes. Predict independently for each Bayer phase.
+    var strip = jpeg.Scan{ .rest = payload };
+    var base: usize = 0;
+    while (base < raw.len) : (base += w) {
+        var prior: [2]u16 = if (base < 2 * w) @splat(2048) else raw[base - 2 * w ..][0..2].*;
+        var x: usize = 0;
+        while (x < w) : (x += 2) {
+            inline for (0..2) |c| {
+                const value = prior[c] + try strip.difference(false, 8, 14, &codes);
+                if (value <= 0 or value > 16383) return error.InvalidSample;
+                prior[c] = @intCast(value);
+            }
+            raw[base + x ..][0..2].* = prior;
+        }
     }
-    const mask = (@as(u32, 1) << strip.available) - 1;
-    if (strip.rest.len != 0 or strip.available > 7 or strip.buffer & mask != mask) return error.InvalidPadding;
+    try strip.finish();
 }
 
 pub fn decode(payload: []const u8, compression: []const u8, raw: []u16) !void {
