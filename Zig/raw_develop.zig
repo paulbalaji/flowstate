@@ -97,7 +97,7 @@ const Prepared = struct {
         return switch (self.model) {
             .canon5d4 => self.iso >= 2500,
             .a7iv => self.iso == 12800,
-            .q3 => self.input.imported and self.iso >= 3200,
+            .q3 => self.iso >= 3200,
             else => false,
         };
     }
@@ -1060,25 +1060,27 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
 }
 
 test "high ISO preview keeps native samples after release and integrates signed light" {
-    const src = try Handle.create();
-    const pixels = try allocator.alloc(Camera, 15);
-    @memset(pixels, @splat(1234));
-    src.* = testFrame(.{ .a7iv = .lossless }, pixels, 3);
-    src.iso = 12800;
-    var small: ?*Prepared = null;
-    const status = sg_raw_reduce(src, 2, 3, &small);
-    sg_raw_release(src);
-    try std.testing.expectEqual(0, status);
-    defer sg_raw_release(small);
-    const full = small.?.native orelse return error.LostSensorData;
-    try std.testing.expectEqual(1234, full.colour.storage[14][1]);
-    var input: [15]Linear = undefined;
-    for (&input, 0..) |*sample, i| sample.* = .{ @floatFromInt(i % 3), @floatFromInt(i / 3), -0.5 };
-    var output: [6]Linear = undefined;
-    const pass = Reduction(Linear){ .src = full, .dst = small.?, .input = &input, .output = &output };
-    try sdr.parallel(&pass, Reduction(Linear).run);
-    try std.testing.expectEqual(Linear{ 1.0 / 3.0, 0.4, -0.5 }, output[0]);
-    try std.testing.expectEqual(Linear{ 5.0 / 3.0, 3.6, -0.5 }, output[5]);
+    for ([_]Model{ .{ .a7iv = .lossless }, .q3 }, [_]u16{ 12800, 3200 }) |model, iso| {
+        const src = try Handle.create();
+        const pixels = try allocator.alloc(Camera, 15);
+        @memset(pixels, @splat(1234));
+        src.* = testFrame(model, pixels, 3);
+        src.iso = iso;
+        var small: ?*Prepared = null;
+        const status = sg_raw_reduce(src, 2, 3, &small);
+        sg_raw_release(src);
+        try std.testing.expectEqual(0, status);
+        defer sg_raw_release(small);
+        const full = small.?.native orelse return error.LostSensorData;
+        try std.testing.expectEqual(1234, full.colour.storage[14][1]);
+        var input: [15]Linear = undefined;
+        for (&input, 0..) |*sample, i| sample.* = .{ @floatFromInt(i % 3), @floatFromInt(i / 3), -0.5 };
+        var output: [6]Linear = undefined;
+        const pass = Reduction(Linear){ .src = full, .dst = small.?, .input = &input, .output = &output };
+        try sdr.parallel(&pass, Reduction(Linear).run);
+        try std.testing.expectEqual(Linear{ 1.0 / 3.0, 0.4, -0.5 }, output[0]);
+        try std.testing.expectEqual(Linear{ 5.0 / 3.0, 3.6, -0.5 }, output[5]);
+    }
 }
 
 fn testFrame(model: Model, storage: []Camera, width: usize) Prepared {
