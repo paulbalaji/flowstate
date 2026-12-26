@@ -2,7 +2,7 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
-    const name = b.option([]const u8, "kernel", "Zig file without its extension") orelse @panic("Pass -Dkernel=NAME");
+    const name = b.option([]const u8, "kernel", "Zig file without its extension") orelse return;
     b.installArtifact(b.addLibrary(.{
         .name = name,
         .linkage = .dynamic,
