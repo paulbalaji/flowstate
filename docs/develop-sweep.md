@@ -32,8 +32,9 @@ exercise exposure, temperature, tint and profile selection. The RGB tests
 start at `develop.apply`. Neither path uses Apple RAW.
 
 The quick run covers each scalar, including Calibration, black and white
-treatment, each mixer channel, grading wheel and the middle knot on the
-composite and three channel curves. The optional preset profile stays null. It tries
+treatment, all three vignette styles, each mixer channel, grading wheel
+and the middle knot on the composite and three channel curves. The optional
+preset profile stays null. It tries
 endpoints, ±50 when in range and small steps around neutral. It activates
 parents such as sharpening for radius. Crop edges stay on their side of
 centre, split points stay ordered and quarter turns are discrete. Sensor
@@ -54,6 +55,13 @@ Seams and reversals are checked on smooth charts. The ramp check exempts
 intentional tints, spatial effects and border-generating transforms as
 appropriate. It detects interior flat runs bounded by visible steps.
 Negative channels and values above white are valid before encoding.
+
+The sweep also checks Metal against Zig on the same reduced input. A
+`metal` flag means the largest absolute linear channel difference exceeded
+0.00015. The accompanying `metal_mean` and `metal_p95` values are ΔE00.
+The separate `preview` flag compares Zig to its scaled export. Keep the
+two results separate when investigating a fault. Benchmarks measure Zig
+without running the Metal comparison.
 
 For a full-size confirmation, omit `--edge` on real inputs. Supply
 `--recipes path.json` to select named cases. Use the following shape, with
