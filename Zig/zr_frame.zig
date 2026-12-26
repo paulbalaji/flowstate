@@ -36,22 +36,7 @@ pub fn supported(compression: []const u8) bool {
 
 fn unpack(payload: []const u8, compression: []const u8, w: usize, raw: []u16) !void {
     if (!supported(compression)) return error.UnsupportedNef;
-    // F0 stores literal 0xff bytes. Predict independently for each Bayer phase.
-    var strip = jpeg.Scan{ .rest = payload };
-    var base: usize = 0;
-    while (base < raw.len) : (base += w) {
-        var prior: [2]u16 = if (base < 2 * w) @splat(2048) else raw[base - 2 * w ..][0..2].*;
-        var x: usize = 0;
-        while (x < w) : (x += 2) {
-            inline for (0..2) |c| {
-                const value = prior[c] + try strip.difference(false, 8, 14, &codes);
-                if (value <= 0 or value > 16383) return error.InvalidSample;
-                prior[c] = @intCast(value);
-            }
-            raw[base + x ..][0..2].* = prior;
-        }
-    }
-    try strip.finish();
+    try jpeg.decodeF0(&codes, payload, w, raw);
 }
 
 pub fn decode(payload: []const u8, compression: []const u8, raw: []u16) !void {
