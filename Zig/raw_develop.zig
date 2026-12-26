@@ -538,7 +538,8 @@ pub export fn sg_raw_as_shot(source: ?*const Prepared, dcp: ?[*]const u8, len: u
         if (p) |camera| _ = phone.captureWhite(camera) catch return 4;
     }
     const k, const tint = asShot(frame, p) catch return 4;
-    out.?.* = .{ .temperature = std.math.clamp(k, 2000, 50000), .tint = std.math.clamp(tint, -150, 150) };
+    const position = wb.sliderPosition(k, tint);
+    out.?.* = .{ .temperature = position[0], .tint = position[1] };
     return 0;
 }
 
@@ -605,7 +606,7 @@ pub export fn sg_raw_render(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len
     const embedded = frame.model == .iphone and dcp == null and dcp_len == 0;
     if ((!embedded and dcp == null) or rgba == null or options == null) return 1;
     if (w != frame.width or h != frame.height or w == 0 or h == 0) return 2;
-    var edits = options.?.*;
+    const edits = options.?.*;
     var width = w;
     var height = h;
     if (edits.develop) |settings| {
@@ -618,6 +619,7 @@ pub export fn sg_raw_render(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len
     if (frame.input.srgb and (edits.develop != null or edits.custom_white or edits.exposure_ev != 0 or edits.monochrome or table_len != 0 or points_len != 0 or frame.reduced)) return 8;
     if (embedded and (edits.monochrome or table_len != 0 or points_len != 0)) return 8;
     const p = if (embedded) null else readProfile(frame, dcp.?[0..dcp_len]) catch return 4;
+    if (edits.custom_white and !(edits.temperature >= 2000 and edits.temperature <= 50000 and @abs(edits.tint) <= 150)) return 8;
     // The unedited sRGB calibration probe already writes final display codes.
     if (frame.input.srgb) {
         const tight = row_bytes == packed_bytes;
@@ -639,15 +641,6 @@ pub export fn sg_raw_render(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len
     else
         null;
     defer if (guide) |buf| allocator.free(buf);
-    if (edits.custom_white) {
-        if (!(edits.temperature >= 2000 and edits.temperature <= 50000 and @abs(edits.tint) <= 150)) return 8;
-        // An As Shot white below the slider starts at its left edge.
-        // Taper that offset to zero by the first calibration illuminant.
-        if (edits.temperature < 2856) {
-            const k, _ = asShot(frame, p) catch return 4;
-            if (k < 2000) edits.temperature -= (2000 - k) * (2856 - edits.temperature) / (2856 - 2000);
-        }
-    }
     const selected = if (embedded) null else sdr.readLook(table, table_len, points, points_len, edits.monochrome) catch return 8;
     defer if (selected) |l| l.deinit();
     if (guide) |buf| {
@@ -747,19 +740,24 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
     const base = (if (phone and !edits.monochrome) wb.iphoneBaseline(frame.baseline) else frame.baseline) + p.exposure_offset;
     const shot = if (phone) frame.model.iphone.captureWhite(p) catch return 4 else [1]f64{0} ++ frame.neutral;
     const capture = shot[1..4].*;
-    const analog: [3]f64 = if (phone) frame.model.iphone.analog else @splat(1);
-    var white = if (!edits.custom_white) capture else wb.custom(p, edits.temperature, edits.tint, analog) catch |err| switch (err) {
-        error.InvalidTemperature, error.InvalidNeutral => return 8,
-        else => return 4,
-    };
-    if (frame.model == .r6 and edits.custom_white) {
-        for (&white, frame.model.r6.cal.diagonal) |*v, scale| v.* *= scale;
-        white = @import("dcp_matrix.zig").cameraWhite(white) catch return 4;
-    }
-    const transform = if (frame.model == .r6 and !edits.custom_white)
+    var transform = if (frame.model == .r6 and !edits.custom_white)
         r6.cameraTransform(p, capture, frame.model.r6.cal.diagonal, frame.model.r6.cal.signature) catch return 4
     else
-        Transform.init(p, p.model, if (edits.custom_white) edits.temperature else shot[0], white) catch return 4;
+        Transform.init(p, p.model, if (edits.custom_white) edits.temperature else shot[0], capture) catch return 4;
+    if (edits.custom_white) {
+        const pair, const mix = wb.slider(asShot(frame, p) catch return 4, .{ edits.temperature, edits.tint });
+        const analog: [3]f64 = if (phone) frame.model.iphone.analog else @splat(1);
+        var target = wb.custom(p, pair[0], pair[1], analog) catch |err| switch (err) {
+            error.InvalidTemperature, error.InvalidNeutral => return 8,
+            else => return 4,
+        };
+        if (frame.model == .r6) {
+            for (&target, frame.model.r6.cal.diagonal) |*v, scale| v.* *= scale;
+            target = @import("dcp_matrix.zig").cameraWhite(target) catch return 4;
+        }
+        // The camera neutral divides the samples. Interpolate its reciprocal.
+        for (&transform.neutral, target) |*v, to| v.* = if (mix == 1) to else 1 / ((1 - mix) / v.* + mix / to);
+    }
     if (treatment) |*l| {
         if (!edits.monochrome) switch (frame.model) {
             .iphone => l.mode = if (edits.exposure_ev >= 1) .iphone_plus_one else .iphone,
@@ -1475,12 +1473,24 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
                 try std.testing.expectEqual(2000, shot.temperature);
                 try std.testing.expectEqual(0, sg_raw_render(&frame, data, len, &out, samples.len, 1, size, size, null, 0, null, 0, &shot));
                 const reset = out;
+                // The synthetic linear DNG is balanced even though its blue
+                // cone response falls below the limit for slider whites.
+                if (data == null) try std.testing.expect(reset[1][0] == reset[1][1] and reset[1][1] == reset[1][2]);
                 shot.custom_white = true;
                 try std.testing.expectEqual(0, sg_raw_render(&frame, data, len, &out, samples.len, 1, size, size, null, 0, null, 0, &shot));
                 for (reset[1], out[1]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 3);
-                shot.tint += 1;
-                try std.testing.expectEqual(0, sg_raw_render(&frame, data, len, &out, samples.len, 1, size, size, null, 0, null, 0, &shot));
-                try std.testing.expect(!std.meta.eql(reset, out));
+                var previous = reset[1];
+                var distances = [_]u64{ 0, 0 };
+                for (&distances) |*squared| {
+                    shot.tint += 1;
+                    try std.testing.expectEqual(0, sg_raw_render(&frame, data, len, &out, samples.len, 1, size, size, null, 0, null, 0, &shot));
+                    for (previous, out[1]) |a, b| {
+                        const delta: u64 = @max(a, b) - @min(a, b);
+                        squared.* += delta * delta;
+                    }
+                    previous = out[1];
+                }
+                try std.testing.expect(distances[0] > 0 and distances[0] <= 4 * distances[1]);
             }
             for ([_]f64{ 2000, 2025, 2500, 2856, 4000, 6504, 12000, 25000, 49975, 50000 }) |k| {
                 for ([_]f64{ -150, -149, 40, 149, 150 }) |tint| {
