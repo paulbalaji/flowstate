@@ -3,7 +3,20 @@
 const std = @import("std");
 const Bytes = []const u8;
 const invalid = error.InvalidContainer;
+pub const Layout = struct {
+    sensor_width: u16,
+    sensor_height: u16,
+    left: u16,
+    top: u16 = 108,
+    width: u16,
+    height: u16,
+
+    pub const full = Layout{ .sensor_width = 7144, .sensor_height = 4760, .left = 172, .width = 6960, .height = 4640 };
+    pub const crop = Layout{ .sensor_width = 4512, .sensor_height = 2994, .left = 180, .width = 4320, .height = 2880 };
+};
+
 pub const Container = struct {
+    layout: Layout,
     cmt1: Bytes,
     cmt2: Bytes,
     cmt3: Bytes,
@@ -179,21 +192,30 @@ pub fn parse(file: Bytes) !Container {
     const raw = try track(&movie, 3, file, &lower);
     const tables = try makers(try track(&movie, 4, file, &lower));
     if (movie.len != 0 or lower != file.len) return invalid;
-    if (raw.entry.len < 82 or be32(raw.entry[24..]) != 6960 << 16 | 4640 or be32(raw.entry[78..]) != 0x10001) return invalid;
+    if (raw.entry.len < 82 or be32(raw.entry[78..]) != 0x10001) return invalid;
+    const layout: Layout = switch (be32(raw.entry[24..])) {
+        6960 << 16 | 4640 => Layout.full,
+        4320 << 16 | 2880 => Layout.crop,
+        else => return invalid,
+    };
+    const w: u32 = layout.sensor_width;
+    const h: u32 = layout.sensor_height;
     var details = raw.entry[82..];
     const cmp1 = try box(&details, "CMP1");
-    // Single 7144 x 4760 tile, 14-bit RGGB, four planes, lossless,
+    // Single sensor tile, 14-bit RGGB, four planes, lossless,
     // no wavelet levels and a 112-byte media header.
     try words(cmp1, &.{
-        0xff000030, 0x01000000, 7144,       4760,       7144, 4760, 0x0e400000, 112, 0,
+        0xff000030, 0x01000000, w,          h,          w, h, 0x0e400000, 112, 0,
         0x01010000, 0x01010000, 0x01010000, 0x01010000,
     });
     const cdi1 = try box(&details, "CDI1");
+    const right: u32 = if (w == Layout.full.sensor_width) 7143 else 4503;
+    const bottom: u32 = if (h == Layout.full.sensor_height) 4751 else 2993;
     try words(cdi1, &.{
-        0, 56, 0x49414431, 0, 7144 << 16 | 4760, 0x10002, 0x10000,
-        172 << 16 | 108, 7131 << 16 | 4747, // inclusive crop
-        0,              159 << 16 | 4751,  160 << 16, 7143 << 16 | 95, // masked margins
-        160 << 16 | 96, 7143 << 16 | 4751,
+        0, 56, 0x49414431, 0, w << 16 | h, 0x10002, 0x10000,
+        @as(u32, layout.left) << 16 | layout.top, @as(u32, layout.left + layout.width - 1) << 16 | (layout.top + layout.height - 1), // inclusive crop
+        0,              159 << 16 | bottom,   160 << 16, right << 16 | 95, // masked margins
+        160 << 16 | 96, right << 16 | bottom,
     });
     _ = try box(&details, "free");
     if (details.len != 0) return invalid;
@@ -204,6 +226,7 @@ pub fn parse(file: Bytes) !Container {
     // starts immediately after item 9's directory. Reject redirected tags.
     if (color.ptr != tables[0].ptr + 58 + 4608 or lens.ptr != tables[1].ptr + 70) return invalid;
     return .{
+        .layout = layout,
         .cmt1 = cmt1,
         .cmt2 = cmt2,
         .cmt3 = cmt3,

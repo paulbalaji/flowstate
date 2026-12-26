@@ -14,7 +14,11 @@ pub const Frame = struct {
 };
 
 pub fn read(data: []const u8) !Frame {
-    const boxes = try container.parse(data);
+    return fromContainer(try container.parse(data));
+}
+
+pub fn fromContainer(boxes: container.Container) !Frame {
+    if (boxes.layout.width != container.Layout.full.width) return error.UnsupportedCrop;
     const camera = try identity.read(boxes);
     return .{
         .cal = try calibration(camera.neutral, std.mem.bytesAsSlice(u16, boxes.color)),

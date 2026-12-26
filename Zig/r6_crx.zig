@@ -35,8 +35,10 @@ pub fn parse(tile: []const u8) !Planes {
 }
 
 pub fn decode(allocator: std.mem.Allocator, planes: Planes) ![]u16 {
-    const width = mosaic.sensor_width;
-    const height = mosaic.sensor_height;
+    return decodeSensor(allocator, planes, mosaic.sensor_width, mosaic.sensor_height);
+}
+
+pub fn decodeSensor(allocator: std.mem.Allocator, planes: Planes, comptime width: usize, comptime height: usize) ![]u16 {
     const pixels = try allocator.alloc(u16, width * height);
     errdefer allocator.free(pixels);
     for (planes, 0..) |data, i| try plane(width, height, data, pixels, i);

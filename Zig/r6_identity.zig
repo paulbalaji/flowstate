@@ -1,4 +1,4 @@
-//! Metadata checks for the measured full-size R6 Mark III lossless CR3 layout.
+//! Metadata checks for the measured R6 Mark III lossless CR3 layout.
 //! The container parser checks the 14-bit RGGB CMP1 and CDI1 crop boxes.
 const std = @import("std");
 const cr3 = @import("r6_container.zig");
@@ -76,10 +76,11 @@ pub fn read(boxes: cr3.Container) !Identity {
     if (short(settings, 3) != raw_quality) return error.UnsupportedQuality;
     const sensor = try cr3.field(maker, 0xe0, 3, 17);
     // SensorInfo stores inclusive left, top, right and bottom borders.
-    if (short(sensor, 1) != 7144 or short(sensor, 2) != 4760 or
-        short(sensor, 5) != 172 or short(sensor, 6) != 108 or
-        short(sensor, 7) != 7131 or short(sensor, 8) != 4747 or
-        try scalar(exif, 40962) != 6960 or try scalar(exif, 40963) != 4640) return error.UnsupportedCrop;
+    const area = boxes.layout;
+    if (short(sensor, 1) != area.sensor_width or short(sensor, 2) != area.sensor_height or
+        short(sensor, 5) != area.left or short(sensor, 6) != area.top or
+        short(sensor, 7) != area.left + area.width - 1 or short(sensor, 8) != area.top + area.height - 1 or
+        try scalar(exif, 40962) != area.width or try scalar(exif, 40963) != area.height) return error.UnsupportedCrop;
     return .{ .focal = try lensModel(exif, maker, boxes.lens), .neutral = try asShot(boxes.color) };
 }
 
