@@ -415,53 +415,76 @@ fn develop(frame: *const Prepared, output: []Pixel, p: Profile, selected: ?@impo
     return render(frame, job);
 }
 
-test "RAW patterned captures match the original upright SDR exports after input release" {
+const PatternBody = enum { gr3, q3, sony, zr, iphone };
+
+fn expectSameExport(body: PatternBody) !void {
     const fixtures = @import("raw_fixtures.zig");
-    const Body = enum { gr3, q3, sony, zr, iphone };
-    for ([_]Body{ .gr3, .q3, .sony, .zr, .iphone }) |body| {
-        var frame: ?*Prepared = null;
-        defer sg_raw_release(frame);
-        var w: usize = 0;
-        var h: usize = 0;
-        var p = switch (body) {
-            .q3 => testProfile("LEICA Q3", "Adobe Standard v2"),
-            .gr3 => testProfile("RICOH GR III", "Adobe Standard"),
-            .sony => testProfile("Sony ILCE-7M4", "Adobe Standard"),
-            .zr => testProfile("Nikon ZR", "Adobe Standard"),
-            .iphone => testProfile(wb.iphone_models[0], "Adobe Standard"),
+    var frame: ?*Prepared = null;
+    defer sg_raw_release(frame);
+    var w: usize = 0;
+    var h: usize = 0;
+    var p = switch (body) {
+        .q3 => testProfile("LEICA Q3", "Adobe Standard v2"),
+        .gr3 => testProfile("RICOH GR III", "Adobe Standard"),
+        .sony => testProfile("Sony ILCE-7M4", "Adobe Standard"),
+        .zr => testProfile("Nikon ZR", "Adobe Standard"),
+        .iphone => testProfile(wb.iphone_models[0], "Adobe Standard"),
+    };
+    if (body == .sony or body == .zr) p[256] = 0;
+    var original: []Pixel = undefined;
+    {
+        const data = try switch (body) {
+            .gr3, .q3 => fixtures.mosaicDng(body == .q3),
+            .sony => fixtures.arw(),
+            .zr => fixtures.nef(),
+            .iphone => fixtures.linearDng(),
         };
-        if (body == .sony or body == .zr) p[256] = 0;
-        var original: []Pixel = undefined;
-        {
-            const data = try switch (body) {
-                .gr3, .q3 => fixtures.mosaicDng(body == .q3),
-                .sony => fixtures.arw(),
-                .zr => fixtures.nef(),
-                .iphone => fixtures.linearDng(),
-            };
-            defer std.testing.allocator.free(data);
-            try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, &frame, &w, &h));
-            original = try allocator.alloc(Pixel, w * h);
-            errdefer allocator.free(original);
-            const status = switch (body) {
-                .q3 => sdr.sg_q3_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, false),
-                .gr3 => sdr.sg_gr3_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, false, false),
-                .sony => sdr.sg_a7iv_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, null, 0, false, false),
-                .zr => sdr.sg_zr_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, false),
-                .iphone => sdr.sg_iphone_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, false, false),
-            };
-            try std.testing.expectEqual(0, status);
-        }
-        defer allocator.free(original);
-        const split = try allocator.alloc(Pixel, w * h);
-        defer allocator.free(split);
-        try std.testing.expectEqual(0, sg_raw_look(frame, &p, p.len, split.ptr, w, h, w * h * 8, w * 8, null, 0, null, 0, &.{}));
-        try std.testing.expectEqualSlices(Pixel, original, split);
-        // A flat or symmetric fixture would conceal a reversed crop.
-        for (original, 0..) |rgb, i| {
-            if (rgb[0] != rgb[2] and !std.meta.eql(rgb, original[original.len - 1 - i])) break;
-        } else return error.MissingPattern;
+        defer std.testing.allocator.free(data);
+        try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, &frame, &w, &h));
+        original = try allocator.alloc(Pixel, w * h);
+        errdefer allocator.free(original);
+        const status = switch (body) {
+            .q3 => sdr.sg_q3_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, false),
+            .gr3 => sdr.sg_gr3_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, false, false),
+            .sony => sdr.sg_a7iv_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, null, 0, false, false),
+            .zr => sdr.sg_zr_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, false),
+            .iphone => sdr.sg_iphone_sdr(data.ptr, data.len, &p, p.len, original.ptr, w, h, null, 0, null, 0, false, false, false, false),
+        };
+        try std.testing.expectEqual(0, status);
     }
+    defer allocator.free(original);
+    const split = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(split);
+    try std.testing.expectEqual(0, sg_raw_look(frame, &p, p.len, split.ptr, w, h, w * h * 8, w * 8, null, 0, null, 0, &.{}));
+    try std.testing.expectEqualSlices(Pixel, original, split);
+    // A flat or symmetric fixture would conceal a reversed crop.
+    for (original, 0..) |rgb, i| {
+        if (rgb[0] != rgb[2] and !std.meta.eql(rgb, original[original.len - 1 - i])) break;
+    } else return error.MissingPattern;
+}
+
+test "RAW patterned captures match the original upright SDR exports after input release" {
+    const Run = struct {
+        next: std.atomic.Value(usize) = .init(0),
+        results: [5]anyerror!void = @splat(error.NotRun),
+
+        fn work(self: *@This()) void {
+            while (true) {
+                const i = self.next.fetchAdd(1, .monotonic);
+                if (i >= self.results.len) return;
+                self.results[i] = expectSameExport(@fromBackingInt(@intCast(i)));
+            }
+        }
+    };
+    // Lens warps use one core, so render several cameras at a time.
+    var run = Run{};
+    var threads: [3]std.Thread = undefined;
+    for (&threads) |*thread| thread.* = try std.Thread.spawn(.{}, Run.work, .{&run});
+    for (threads) |thread| thread.join();
+    for (run.results, 0..) |result, i| result catch |err| {
+        std.debug.print("{t}: {t}\n", .{ @as(PatternBody, @fromBackingInt(@intCast(i))), err });
+        return err;
+    };
 }
 
 test "RAW reduction shares fractional footprints and preserves full-size calibration" {
