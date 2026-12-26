@@ -13,28 +13,21 @@ const allocator = std.heap.page_allocator;
 const Pixel = [4]u16;
 
 const geometry = @import("geometry.zig");
-// Layout and parameters for the Metal falloff and delivery kernels.
-const Mask = extern struct {
-    gain: f32,
-    radius: f32,
-    spread: f32,
-    roundness: f32,
-    protect: f32,
-
-    pub fn init(amount: f32, midpoint: f32, feather: f32, roundness: f32, protect: f32) Mask {
-        return .{
-            .gain = @exp2(amount / 40) - 1,
-            .radius = 350 + midpoint * 8,
-            .spread = 1 + feather * 4,
-            .roundness = roundness / 100,
-            .protect = if (amount < 0) protect / 100 else 0,
-        };
-    }
-};
+const Mask = @import("vignette.zig").Mask;
 const Span = @import("grain.zig").Span;
-const Falloff = extern struct { width: u32, height: u32, mask: Mask };
-const Effects = extern struct { width: u32, height: u32, mask: Mask, amplitude: [2]f32 };
-const Grain = extern struct { width: u32, smooth: f32, rough: f32 };
+const Falloff = extern struct { width: u32, height: u32, strength: f32, power: f32 };
+const Effects = extern struct {
+    width: u32,
+    height: u32,
+    x: Mask.Axis = .{ .offset = 0, .scale = 0, .weight = 0 },
+    y: Mask.Axis = .{ .offset = 0, .scale = 0, .weight = 0 },
+    protect: f32 = 0,
+    style: u32 = 0,
+    darken: u32 = 0,
+    amplitude: [2]f32 = @splat(0),
+    taper: f32 = 0,
+};
+const Grain = extern struct { width: u32, cells: [2]f32, reject: [2]f32, seeds: [2]u32 };
 const Geometry = extern struct {
     width: u32,
     height: u32,
@@ -152,13 +145,18 @@ const Plan = struct {
             .extra = extra,
         };
         const stride: usize = switch (kind) {
-            0 => 32,
-            1 => 16,
+            0, 1 => 32,
+            3 => 16,
             else => 8,
         };
         self.sizes[6] = @max(self.sizes[6], w * h * stride);
-        self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, 0 }, data);
-        self.add("down", kind, w, (h + 7) / 8, .{ src, 6, next(src), 0 }, data);
+        const noise: u32 = if (kind == 1 or kind == 4) 7 else 0;
+        // Coarse grain follows framing. Reuse the local maps without
+        // overwriting the cached spatial result or geometry.
+        const dst: u32 = if (kind == 3) (if (src == 7) 8 else 7) else next(src);
+        self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
+        self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, noise }, data);
+        self.add("down", kind, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
     }
 
     fn surround(self: *Plan, src: u32, w: usize, h: usize, amount: f32, remove: bool) void {
@@ -177,8 +175,8 @@ const Plan = struct {
             .amount = amount,
         };
         const flag: u32 = @intFromBool(remove);
-        self.sizes[7] = @max(self.sizes[7], rows * cols * 8);
-        self.sizes[8] = @max(self.sizes[8], rows * cols * 8);
+        self.sizes[7] = @max(self.sizes[7], rows * cols * 16);
+        self.sizes[8] = @max(self.sizes[8], rows * cols * 16);
         self.add("measureMap", flag, cols, rows, .{ src, 7, 0, 0 }, map);
         if (remove) {
             self.add("erode", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
@@ -208,26 +206,43 @@ const Plan = struct {
             self.sizes[src] = w * h * 12;
         }
         if (s.dehaze != 0) {
-            if (s.dehaze > 0) self.surround(src, w, h, s.dehaze / 100, true) else self.window(src, w, h, 3, 89 * scale, s.dehaze / 100, 0, 0);
+            self.surround(src, w, h, s.dehaze / 100, true);
             src = next(src);
             self.sizes[src] = w * h * 12;
         }
-        if (s.chroma != 0) {
-            if (!(s.smoothness >= 0 and s.smoothness <= 100)) return error.InvalidAmount;
-            self.window(src, w, h, 1, (0.75 + s.smoothness * 0.05) * scale, s.chroma / 100, s.chroma_detail / 100, 0);
-            src = next(src);
-            self.sizes[src] = w * h * 12;
-        }
-        if (s.luminance != 0) {
-            self.window(src, w, h, 4, 1.5 * scale, s.luminance / 100, s.luma_detail / 100, s.luma_contrast / 100);
-            src = next(src);
-            self.sizes[src] = w * h * 12;
+        if (s.chroma != 0 or s.luminance != 0) {
+            if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
+            const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32 };
+            self.sizes[7] = @max(self.sizes[7], 2 * 9 * 4);
+            self.add("noiseFloor", 0, 32, 4, .{ src, 7, 0, 0 }, Noise{
+                .width = @intCast(w),
+                .height = @intCast(h),
+                .scale = scale,
+                .chroma = s.chroma,
+                .detail = s.chroma_detail,
+                .smoothness = s.smoothness,
+                .luma = s.luminance,
+                .luma_detail = s.luma_detail,
+                .contrast = s.luma_contrast,
+            });
+            if (s.chroma != 0) {
+                self.window(src, w, h, 1, 0, 0, 0, 0);
+                src = next(src);
+            }
+            if (s.luminance != 0) {
+                self.window(src, w, h, 4, 0, 0, 0, 0);
+                src = next(src);
+            }
         }
         if (s.sharpen != 0) {
-            if (!(s.radius >= 0.5 and s.radius <= 3)) return error.InvalidPicture;
-            self.window(src, w, h, 5, s.radius * scale, s.sharpen / 100, s.detail / 150, s.masking / 1000);
+            const Parameters = @import("sharpen.zig").Parameters;
+            const Sharpen = extern struct { width: u32, height: u32, parameters: Parameters };
+            const data = Sharpen{ .width = @intCast(w), .height = @intCast(h), .parameters = try Parameters.init(s, scale) };
+            self.sizes[6] = @max(self.sizes[6], w * h * 12);
+            self.sizes[next(src)] = w * h * 12;
+            self.add("sharpenRows", 0, w, h, .{ src, 6, 0, 0 }, data);
+            self.add("sharpenColumns", 0, w, h, .{ src, 6, next(src), 0 }, data);
             src = next(src);
-            self.sizes[src] = w * h * 12;
         }
         return src;
     }
@@ -255,6 +270,7 @@ const Tables = extern struct {
     decode_rgb: tone.Table,
     matrices: [2][3][3]f32,
     grid: [32 * 32 * 32][3]f32,
+    density: [2049]f32,
     spans: [4096][2]Span,
     hsv: [4 << 20]u8,
 };
@@ -294,6 +310,7 @@ const Preview = struct {
     source: ?Source,
     previous: ?raw.Settings = null,
     cells: [2]f64 = .{ 0, 0 },
+    reject: f32 = 0,
     grain_size: [2]usize = .{ 0, 0 },
     spatial_slot: u32 = 4,
     edits: restart.Cache = .{},
@@ -426,10 +443,10 @@ const Preview = struct {
         const reuse = @backingInt(first) >= @backingInt(restart.Stage.vignette);
         var input = src;
         if (s.lens_amount != 0) {
-            const lens = Mask.init(s.lens_amount, s.lens_midpoint, 65, 100, 0);
+            const lens = Falloff{ .width = @intCast(w), .height = @intCast(h), .strength = @exp2(@abs(s.lens_amount) / 50) - 1, .power = 1 + s.lens_midpoint / 25 };
             const lens_slot = Plan.next(input);
             plan.sizes[lens_slot] = w * h * 12;
-            if (!reuse) plan.add("falloff", 0, w, h, .{ input, lens_slot, 0, 0 }, Falloff{ .width = @intCast(w), .height = @intCast(h), .mask = lens });
+            if (!reuse) plan.add("falloff", @intFromBool(s.lens_amount < 0), w, h, .{ input, lens_slot, 0, 0 }, lens);
             input = lens_slot;
         }
         if (moved) {
@@ -465,35 +482,54 @@ const Preview = struct {
             }
             input = 9;
         }
-        var data = Effects{
-            .width = @intCast(g.width),
-            .height = @intCast(g.height),
-            .mask = Mask.init(s.vignette, s.midpoint, s.feather, s.roundness, s.vignette_highlights),
-            .amplitude = .{ 0, 0 },
-        };
+        var data = Effects{ .width = @intCast(g.width), .height = @intCast(g.height) };
         var flags: u32 = @intFromBool(s.vignette != 0);
+        if (s.vignette != 0) {
+            const mask = try Mask.init(g.width, g.height, s);
+            self.tables.density = mask.density;
+            data.x = mask.x;
+            data.y = mask.y;
+            data.protect = mask.protect;
+            data.style = @backingInt(mask.style);
+            data.darken = @intFromBool(mask.darken);
+        }
         if (s.grain != 0) {
-            if (!(s.size >= 0 and s.size <= 100 and s.roughness >= 0 and s.roughness <= 100 and s.grain > 0 and s.grain <= 100)) return error.InvalidPicture;
             const edge: f64 = @floatFromInt(@max(g.width, g.height));
             const native = @max(edge, @round(@max(g.size[0], g.size[1]) * @as(f64, @floatFromInt(self.edge)) / @as(f64, @floatFromInt(@max(w, h)))));
-            const mix = s.roughness / 100;
-            const grain = @import("render.zig").sg_render_grain(native, edge, edge, s.size, mix);
-            const cells = [2]f64{ grain.smooth, grain.rough };
+            const scale = @as(f32, @floatCast(edge)) / @as(f32, @floatCast(native));
+            const grain = try @import("grain.zig").Plan.init(@intFromFloat(native), scale, s);
+            if (grain.radius > 0) {
+                if (grain.radius > 2048) return error.InvalidPicture;
+                if (s.vignette != 0) {
+                    plan.sizes[8] = @max(plan.sizes[8], area * 12);
+                    plan.add("shade", 0, g.width, g.height, .{ input, 8, 0, 0 }, data);
+                    input = 8;
+                    flags = 0;
+                }
+                plan.window(input, g.width, g.height, 3, grain.radius * scale, 0, 0, 0);
+                plan.window(7, g.width, g.height, 3, grain.radius * scale, 0, 0, 0);
+                input = 8;
+            }
+            const fine, const coarse = grain.layers;
+            const cells = [2]f64{ fine.cell, coarse.cell };
             plan.sizes[10] = area * 8;
             const dims = [2]usize{ g.width, g.height };
-            if (!std.meta.eql(self.cells, cells) or self.grain_size[0] != dims[0] or self.grain_size[1] != dims[1]) {
+            if (!std.meta.eql(self.cells, cells) or self.reject != coarse.reject or self.grain_size[0] != dims[0] or self.grain_size[1] != dims[1]) {
                 for (0..@max(g.width, g.height)) |i| {
-                    inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, 1 / cells[k], 0);
+                    inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, 1 / cells[k]);
                 }
                 plan.add("grainField", 0, g.width, g.height, .{ 10, 0, 0, 0 }, Grain{
                     .width = @intCast(g.width),
-                    .smooth = @floatCast(grain.smooth),
-                    .rough = @floatCast(grain.rough),
+                    .cells = .{ @floatCast(fine.cell), @floatCast(coarse.cell) },
+                    .reject = .{ fine.reject, coarse.reject },
+                    .seeds = .{ fine.seed, coarse.seed },
                 });
+                self.reject = coarse.reject;
                 self.cells = cells;
                 self.grain_size = dims;
             }
-            data.amplitude = .{ s.grain / 100 * (1 - mix), s.grain / 100 * mix };
+            data.amplitude = .{ fine.amplitude, coarse.amplitude };
+            data.taper = grain.taper;
             flags |= 2;
         }
         plan.add("deliver", flags, g.width, g.height, .{ input, 1, if (s.grain != 0) 10 else 0, 0 }, data);
@@ -585,15 +621,24 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
         .vibrance = 18,
         .texture = 65,
         .clarity = 27,
+        .dehaze = 40,
+        .chroma = 48,
+        .luminance = 30,
+        .sharpen = 55,
         .distortion = 14,
+        .lens_amount = 30,
         .turns = 1,
+        .grain = 24,
     };
     var scratch: [w * h * 3]f32 = undefined;
-    for (0..4) |step| {
+    for (0..7) |step| {
         switch (step) {
             0 => {},
-            1 => s.turns = 2,
-            2 => s.clarity = -35,
+            1 => s.grain = 43,
+            2 => s.vignette = 45,
+            3 => s.turns = 2,
+            4 => s.clarity = -35,
+            5 => s.dehaze = -25,
             else => s.calibration.shadow_tint = 15,
         }
         @memcpy(&scratch, pixels[0..scratch.len]);
@@ -607,33 +652,5 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
                 try std.testing.expectApproxEqAbs(@as(f64, std.math.clamp(v, 0, 1)), result, 0.00015);
             }
         }
-    }
-
-    // The sweep measures spatial parity with Zig. Check that a restart
-    // always gives the same pixels as a fresh Metal render, too.
-    s.dehaze = 40;
-    s.chroma = 48;
-    s.luminance = 30;
-    s.sharpen = 55;
-    s.lens_amount = 30;
-    s.grain = 24;
-    for (0..7) |step| {
-        switch (step) {
-            0 => {},
-            1 => s.grain = 43,
-            2 => s.vignette = 45,
-            3 => s.turns = 1,
-            4 => s.clarity = 27,
-            5 => s.dehaze = -25,
-            else => s.calibration.shadow_tint = 0,
-        }
-        var input: [*]f32 = undefined;
-        const fresh = sg_preview_prepare(w, h, 415, null, &input) orelse return error.Metal;
-        defer sg_preview_release(fresh);
-        @memcpy(input[0..scratch.len], pixels[0..scratch.len]);
-        var seconds: f64 = undefined;
-        const expected = sg_preview_render(fresh, &.{ .develop = &s }, &seconds) orelse return error.Metal;
-        const out = sg_preview_render(preview, &.{ .develop = &s }, &seconds) orelse return error.Metal;
-        try std.testing.expectEqualSlices(Pixel, expected[0 .. w * h], out[0 .. w * h]);
     }
 }

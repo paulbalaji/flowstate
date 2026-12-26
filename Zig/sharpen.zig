@@ -18,8 +18,7 @@ fn sample(rgb: local.RGB) Field {
     return .{ y, y, y * y };
 }
 
-const Filter = struct {
-    buffer: []Field,
+pub const Parameters = extern struct {
     spacing: f32,
     fine: f32,
     broad: f32,
@@ -28,6 +27,29 @@ const Filter = struct {
     suppress: f32,
     mask: f32,
 
+    pub fn init(s: develop.Settings, scale: f32) !Parameters {
+        if (!(s.radius >= 0.5 and s.radius <= 3 and s.detail >= 0 and s.detail <= 100 and s.sharpen > 0 and s.sharpen <= 150)) return error.InvalidPicture;
+        const a = s.sharpen / 50;
+        const t = s.detail / 25;
+        const m = s.masking / 100;
+        const threshold = m * (0.032 + 0.118 * m * m);
+        const r = s.radius * scale;
+        const strength = a * scale;
+        return .{
+            .spacing = @max(1, r),
+            .fine = strength * (0.31 + 1.09 * @min(1, t) + 0.55 * @max(0, t - 1)) / @max(1, r),
+            .broad = strength * (1.15 - 0.37 * t - 2.9 * @max(0, 1 - s.radius)),
+            .boost = 0.98 * std.math.pow(f32, strength, 2.79) * std.math.pow(f32, t, 0.61) / @max(1, r),
+            .balance = 0.067 + 0.32 * a,
+            .suppress = 41 * a * a,
+            .mask = threshold * threshold,
+        };
+    }
+};
+
+const Filter = struct {
+    buffer: []Field,
+    p: Parameters,
     // Three taps measure the finer band, five measure its surround.
     // Sample the same binomial kernels on rows and columns.
     fn field(data: anytype, i: usize) Field {
@@ -36,7 +58,7 @@ const Filter = struct {
     }
 
     fn tap(self: Filter, data: anytype, i: usize, stride: usize, distance: f32) Field {
-        const step = self.spacing * @abs(distance);
+        const step = self.p.spacing * @abs(distance);
         const n: usize = @intFromFloat(step);
         const last = (data.len - 1) / stride;
         const start = if (distance < 0) i -| n else @min(i + n, last);
@@ -73,13 +95,13 @@ const Filter = struct {
                 if (root <= 0.038 or root >= 1) continue;
                 const mean = self.blur(self.buffer[x..], y, pic.width);
                 const variance = @max(0, mean[2] - mean[1] * mean[1]);
-                const edge = if (self.mask > 0) variance / (variance + self.mask) else 1;
+                const edge = if (self.p.mask > 0) variance / (variance + self.p.mask) else 1;
                 const small = root - mean[0];
                 const large = mean[0] - mean[1];
-                const extra = self.boost * (small - self.balance * large);
+                const extra = self.p.boost * (small - self.p.balance * large);
                 // Limit high-frequency gain on strong edges and taper
                 // the result near black and white before restoring colour.
-                const change = self.fine * small + self.broad * large + extra / @sqrt(1 + self.suppress * variance + 300 * extra * extra);
+                const change = self.p.fine * small + self.p.broad * large + extra / @sqrt(1 + self.p.suppress * variance + 300 * extra * extra);
                 const fade = std.math.clamp(@min((root - 0.038) / 0.267, (1 - root) / 0.234), 0, 1);
                 const lift = fade * fade * (3 - 2 * fade) * edge * change / @sqrt(1 + 41 * change * change);
                 const gain = @max(0, 1 + lift / root);
@@ -91,25 +113,9 @@ const Filter = struct {
 
 pub fn apply(pic: *Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     if (s.sharpen == 0) return;
-    if (!(s.radius >= 0.5 and s.radius <= 3 and s.detail >= 0 and s.detail <= 100 and s.sharpen > 0 and s.sharpen <= 150)) return error.InvalidPicture;
-    const a = s.sharpen / 50;
-    const t = s.detail / 25;
-    const m = s.masking / 100;
-    const threshold = m * (0.032 + 0.118 * m * m);
-    const r = s.radius * pic.scale();
-    const strength = a * pic.scale();
     const buffer = try scratch.alloc(Field, pic.width * pic.height);
     defer scratch.free(buffer);
-    const filter = Filter{
-        .buffer = buffer,
-        .spacing = @max(1, r),
-        .fine = strength * (0.31 + 1.09 * @min(1, t) + 0.55 * @max(0, t - 1)) / @max(1, r),
-        .broad = strength * (1.15 - 0.37 * t - 2.9 * @max(0, 1 - s.radius)),
-        .boost = 0.98 * std.math.pow(f32, strength, 2.79) * std.math.pow(f32, t, 0.61) / @max(1, r),
-        .balance = 0.067 + 0.32 * a,
-        .suppress = 41 * a * a,
-        .mask = threshold * threshold,
-    };
+    const filter = Filter{ .buffer = buffer, .p = try Parameters.init(s, pic.scale()) };
     try develop.parallel(pic, filter, Filter.horizontal);
     try develop.parallel(pic, filter, Filter.vertical);
 }
