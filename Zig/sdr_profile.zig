@@ -273,7 +273,7 @@ pub const Render = struct {
     width: usize,
     transform: Transform,
     ramp: f64,
-    sensor: union(enum) { matrix_only: enum { direct, colour, compress }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, replay, detail }, canon5d4: ?headroom.PatchShoulder },
+    sensor: union(enum) { matrix_only: enum { direct, colour, compress, soften_white }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, replay, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
     response: *const profile.Response,
 
@@ -371,11 +371,14 @@ pub const Render = struct {
             return profile.applyLook(look, self.response, linear);
         }
         const toned = curves.applyTone(linear, self.response, profile.lookup);
-        if (self.sensor == .matrix_only and self.sensor.matrix_only != .direct) {
-            const colour = if (self.sensor.matrix_only == .compress) compressColour(toned) else toned;
-            return if (self.ramp > 1) softenWhite(linear, colour) else colour;
-        }
-        return toned;
+        if (self.sensor != .matrix_only or self.sensor.matrix_only == .direct) return toned;
+        const colour = balanceChroma(linear, toned);
+        return switch (self.sensor.matrix_only) {
+            .direct => unreachable,
+            .colour => colour,
+            .compress => compressColour(colour),
+            .soften_white => softenWhite(linear, colour),
+        };
     }
 
     const PlainStrip = struct { offset: usize, pixels: [][4]u16, guide: ?profile.SensorGuide };
@@ -2127,6 +2130,37 @@ const to_srgb = [3][3]f64{
 };
 
 const quantize = @import("warp_probe.zig").quantize;
+
+// When the curve increases saturation in the shadows, blend
+// equally with a luminance-only gain at the same output Y. Both colours
+// are in gamut there. Keep the shoulder's own roll-off as white approaches.
+fn balanceChroma(linear: RGB, toned: RGB) RGB {
+    const y = scene.luminance(linear);
+    if (y == 0) return toned;
+    const gain = scene.luminance(toned) / y;
+    const span = @max(linear[0], linear[1], linear[2]) - @min(linear[0], linear[1], linear[2]);
+    const rise = @max(toned[0], toned[1], toned[2]) - @min(toned[0], toned[1], toned[2]);
+    if (rise <= gain * span) return toned;
+    var result: RGB = undefined;
+    for (&result, linear, toned) |*v, src, dst| v.* = (gain * src + dst) / 2;
+    return result;
+}
+
+test "Colour holds luminance and limits excess shadow saturation without flattening highlights" {
+    for ([_]RGB{ .{ 0.02, 0.05, 0.15 }, .{ 0.05, 0.15, 0.02 } }) |src| {
+        var shadow: RGB = undefined;
+        for (&shadow, src) |*v, x| v.* = x * x;
+        const dst = balanceChroma(src, shadow);
+        try std.testing.expectApproxEqAbs(scene.luminance(shadow), scene.luminance(dst), 1e-12);
+        const low: usize = if (src[0] < src[2]) 0 else 2;
+        const high: usize = if (low == 0) 2 else 1;
+        const ratio = dst[low] / dst[high];
+        try std.testing.expect(ratio > shadow[low] / shadow[high]);
+        try std.testing.expect(ratio < src[low] / src[high]);
+    }
+    const shoulder = RGB{ 0.9, 0.98, 1 };
+    try std.testing.expectEqual(shoulder, balanceChroma(.{ 0.65, 0.9, 1 }, shoulder));
+}
 
 // Fade weak casts as all three channels approach white. Use the input
 // spread to protect saturated highlights and preserve the toned luminance.
