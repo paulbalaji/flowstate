@@ -151,11 +151,11 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
 // Keep only numbers. The caller may release the DNG immediately after prepare.
 fn profileTransform(p: Profile, neutral: [3]f64, edits: Settings) !Transform {
     if (p.forward1 != null) {
-        const white = if (edits.custom_white) try wb.custom(p, edits.temperature, edits.tint, @splat(1)) else neutral;
+        const white = if (edits.custom_white) try wb.custom(p, .{ edits.temperature, edits.tint }, @splat(1), neutral) else neutral;
         return Transform.init(p, p.model, if (edits.custom_white) edits.temperature else 0, white);
     }
     const kelvin, const forward, const white = if (edits.custom_white) blk: {
-        const custom = try wb.customForward(p, edits.temperature, edits.tint);
+        const custom = try wb.customForward(p, neutral, .{ edits.temperature, edits.tint });
         break :blk .{ edits.temperature, custom.forward, custom.white };
     } else blk: {
         const shot = try wb.adaptedForward(p, neutral);
@@ -834,18 +834,15 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
     else
         Transform.init(p, p.model, if (edits.custom_white) edits.temperature else shot[0], capture) catch return 4;
     if (edits.custom_white) {
-        const pair, const mix = wb.slider(asShot(frame, p) catch return 4, .{ edits.temperature, edits.tint });
-        const analog: [3]f64 = if (phone) frame.model.iphone.analog else @splat(1);
-        var target = wb.custom(p, pair[0], pair[1], analog) catch |err| switch (err) {
+        const analog: [3]f64 = switch (frame.model) {
+            .iphone => |meta| meta.analog,
+            .r6 => |meta| meta.cal.diagonal,
+            else => @splat(1),
+        };
+        transform.neutral = wb.custom(p, .{ edits.temperature, edits.tint }, analog, transform.neutral) catch |err| switch (err) {
             error.InvalidTemperature, error.InvalidNeutral => return 8,
             else => return 4,
         };
-        if (frame.model == .r6) {
-            for (&target, frame.model.r6.cal.diagonal) |*v, scale| v.* *= scale;
-            target = @import("dcp_matrix.zig").cameraWhite(target) catch return 4;
-        }
-        // The camera neutral divides the samples. Interpolate its reciprocal.
-        for (&transform.neutral, target) |*v, to| v.* = if (mix == 1) to else 1 / ((1 - mix) / v.* + mix / to);
     }
     if (treatment) |*l| {
         if (!edits.monochrome) switch (frame.model) {
@@ -1592,25 +1589,14 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
                 try std.testing.expectEqual(0, sg_raw_as_shot(&frame, data, len, &shot));
                 try std.testing.expectEqual(2000, shot.temperature);
                 try std.testing.expectEqual(0, sg_raw_render(&frame, data, len, &out, samples.len, 1, size, size, null, 0, null, 0, &shot));
-                const reset = out;
-                // The synthetic linear DNG is balanced even though its blue
-                // cone response falls below the limit for slider whites.
-                if (data == null) try std.testing.expect(reset[1][0] == reset[1][1] and reset[1][1] == reset[1][2]);
-                shot.custom_white = true;
-                try std.testing.expectEqual(0, sg_raw_render(&frame, data, len, &out, samples.len, 1, size, size, null, 0, null, 0, &shot));
-                for (reset[1], out[1]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 3);
-                var previous = reset[1];
-                var distances = [_]u64{ 0, 0 };
-                for (&distances) |*squared| {
-                    shot.tint += 1;
+                // The capture is below 2000 K. Reset keeps the embedded
+                // grey neutral, while a manual 2000 K white warms it.
+                if (data == null) {
+                    try std.testing.expect(out[1][0] == out[1][1] and out[1][1] == out[1][2]);
+                    shot.custom_white = true;
                     try std.testing.expectEqual(0, sg_raw_render(&frame, data, len, &out, samples.len, 1, size, size, null, 0, null, 0, &shot));
-                    for (previous, out[1]) |a, b| {
-                        const delta: u64 = @max(a, b) - @min(a, b);
-                        squared.* += delta * delta;
-                    }
-                    previous = out[1];
+                    try std.testing.expect(out[1][0] > out[1][2]);
                 }
-                try std.testing.expect(distances[0] > 0 and distances[0] <= 4 * distances[1]);
             }
             for ([_]f64{ 2000, 2025, 2500, 2856, 4000, 6504, 12000, 25000, 49975, 50000 }) |k| {
                 for ([_]f64{ -150, -149, 40, 149, 150 }) |tint| {
@@ -1769,7 +1755,7 @@ test "Colour and Monochrome keep balanced ramps neutral through exposure and bot
     const p = measured.cameras.get(.r6).matrices.?;
     frame.camera_profile = p;
     for ([_]f64{ 2856, 6504 }) |k| {
-        const white = try wb.custom(p, k, 0, @splat(1));
+        const white = try wb.custom(p, .{ k, 0 }, @splat(1), @splat(1));
         for (&ramp, 0..) |*pixel, i| {
             for (pixel, white) |*v, gain| v.* = @intFromFloat(@round(gain * 65535 * @as(f64, @floatFromInt(i)) / (ramp.len - 1)));
         }
