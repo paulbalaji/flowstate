@@ -104,7 +104,11 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
     inline for (.{
         // Contrast, whites, blacks, highlights, shadows.
         // Curves, mixer, B&W mix, vibrance, saturation, colour grading.
-        // Texture, clarity, dehaze, noise reduction, sharpening.
+        @import("texture.zig"),
+        @import("clarity.zig"),
+        @import("dehaze.zig"),
+        @import("noise.zig"),
+        @import("sharpen.zig"),
         @import("vignette.zig").Lens,
         @import("geometry.zig"),
         @import("vignette.zig"),
