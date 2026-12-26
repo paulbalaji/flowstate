@@ -25,7 +25,7 @@ extension Checks {
         adobe.edits.profile = .adobeColor
         _ = try await engine.preview(adobe, edge: 640)
         try expect(engine.cachedPreview(adobe, edge: 640) == nil &&
-                   !files.fileExists(atPath: engine.engineProxy(adobe).path),
+                   !engine.showsProfile(adobe),
                    "Apple RAW pixels are never cached as an Adobe profile")
         let unsupported = UnsupportedByEngine().localizedDescription
         try expect(try await engine.prepareEngine(adobe) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
@@ -33,7 +33,7 @@ extension Checks {
 
         var mono = adobe
         mono.edits.profile = .adobeMonochrome
-        try expect(engine.engineProxy(adobe) != engine.engineProxy(mono), "each Adobe profile has its own saved preview")
+        try expect(engine.engineKey(adobe) != engine.engineKey(mono), "each Adobe profile has its own saved preview")
 
         // The engine accepts this header, then fails. Apple RAW must not appear.
         let broken = folder.appending(path: "broken.dng")
@@ -67,7 +67,9 @@ extension Checks {
                    "an offline original is reported")
 
         let env = ProcessInfo.processInfo.environment
-        for (path, resources) in [("Q3_DNG", "Q3_PROFILE_RESOURCES"), ("GR3_DNG", "GR3_PROFILE_RESOURCES")] {
+        for (path, resources) in [("Q3_DNG", "Q3_PROFILE_RESOURCES"), ("GR3_DNG", "GR3_PROFILE_RESOURCES"),
+                                  ("A7IV_COMPRESSED_ARW", "A7IV_PROFILE_RESOURCES"), ("ZR_NEF", "ZR_PROFILE_RESOURCES"),
+                                  ("IPHONE_DNG", "IPHONE_PROFILE_RESOURCES")] {
             guard let file = env[path], let resources = env[resources] else {
                 print("SKIPPED Adobe profiles on a real file. Set \(path) and \(resources).")
                 continue
@@ -195,7 +197,8 @@ extension Checks {
             abs(Int(monochrome[$0]) - Int(monochrome[$0 + 1])) < 2 && abs(Int(monochrome[$0]) - Int(monochrome[$0 + 2])) < 2
         }, "\(name) Adobe Monochrome is grey")
         for photo in [photo, mono] { _ = try await engine.preview(photo, edge: 640) }
-        try expect(try Data(contentsOf: engine.engineProxy(photo)) != Data(contentsOf: engine.engineProxy(mono)),
+        guard let first = engine.engineProxy(photo), let second = engine.engineProxy(mono) else { throw Failure("FAIL \(name) preview names") }
+        try expect(try Data(contentsOf: first) != Data(contentsOf: second),
                    "\(name) saves each profile separately")
         other.edits = Edits()
         try expect(try await bytes(engine.preview(other, edge: 640)) == standard, "\(name) keeps its Apple RAW preview")
@@ -204,7 +207,7 @@ extension Checks {
         print("As Shot \(name): \(white.temperature.rounded()) K, tint \(white.tint.rounded())")
         var own = photo
         own.edits.white = white
-        try expect(try difference(await engine.preview(own, edge: 2048), colour) < 0.5, "\(name) As Shot numbers match As Shot")
+        try expect(try difference(await engine.preview(own, edge: 2048), colour).size < 0.5, "\(name) As Shot numbers match As Shot")
         for temperature in [2000.0, 2300, 3000, 10_000] {
             for tint in [-150.0, 150] {
                 own.edits.white = WhiteBalance(temperature, tint)
@@ -252,8 +255,10 @@ extension Checks {
                   let exported = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("FAIL \(name) export") }
             let mean = try difference(await engine.preview(photo, edge: 2048), exported)
             let label = "\(name) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot")"
-            print("Export against preview \(label): mean \(mean) of 255")
-            try expect(mean < 1, "\(label) export matches its Develop preview")
+            print("Export against preview \(label): mean \(mean.size), shift \(mean.shift) of 255")
+            // The preview is reduced before the tone curve and the export after it.
+            // Fine contrast differs a little. The brightness as a whole must not.
+            try expect(mean.size < 1.5 && abs(mean.shift) < 1, "\(label) export matches its Develop preview")
         }
         for (space, title) in [(ExportSpace.proPhoto, nil), (.displayP3, "Display P3"), (.sRGB, "sRGB IEC61966-2.1")] {
             photo.edits.exposure = 0.5
@@ -266,10 +271,10 @@ extension Checks {
             }
             let shown = try await engine.preview(photo, edge: 2048), mean = try difference(shown, tiff)
             let profile = info[kCGImagePropertyProfileName] as? String
-            print("TIFF against preview \(name), \(space.rawValue) (\(profile ?? "no profile")): mean \(mean) of 255, " +
+            print("TIFF against preview \(name), \(space.rawValue) (\(profile ?? "no profile")): mean \(mean.size), shift \(mean.shift) of 255, " +
                   "\(tiff.width) x \(tiff.height) against \(shown.width) x \(shown.height)")
             // Like JPEGs, the short edge can round one pixel up from the preview.
-            try expect(mean < 1, "\(name) \(space.rawValue) TIFF matches its Develop preview")
+            try expect(mean.size < 1, "\(name) \(space.rawValue) TIFF matches its Develop preview")
             try expect(tiff.bitsPerComponent == 16 && profile != nil && (title == nil || profile == title),
                        "\(name) TIFF is 16-bit with a \(space.rawValue) profile")
             // Eight-bit values repeated in a 16-bit file would all pass this.
@@ -326,10 +331,10 @@ extension Checks {
         return data as Data
     }
 
-    // Mean sRGB difference per channel over blocks of 16 pixels. Average light,
+    // Mean size and direction of the sRGB difference per channel over blocks of 16 pixels. Average light,
     // not codes, so the sharper filter of a resized export does not matter.
     // That export can have an extra row at the top. Align at the bottom left.
-    private static func difference(_ a: CGImage, _ b: CGImage) throws -> Double {
+    private static func difference(_ a: CGImage, _ b: CGImage) throws -> (size: Double, shift: Double) {
         guard abs(a.width - b.width) <= 1, abs(a.height - b.height) <= 1 else { throw Failure("Size mismatch") }
         let columns = a.width / 16 - 1, rows = a.height / 16 - 1, width = columns * 16, height = rows * 16
         func blocks(_ image: CGImage) throws -> [Double] {
@@ -354,6 +359,7 @@ extension Checks {
             return sums.map { 255 * pow($0 / 256, 1 / 2.2) }
         }
         let left = try blocks(a), right = try blocks(b)
-        return zip(left, right).reduce(0) { $0 + abs($1.0 - $1.1) } / Double(left.count)
+        let changes = zip(left, right).map { $1 - $0 }, count = Double(changes.count)
+        return (changes.reduce(0) { $0 + abs($1) } / count, changes.reduce(0, +) / count)
     }
 }

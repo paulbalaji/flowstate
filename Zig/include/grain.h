@@ -48,9 +48,11 @@ int32_t sg_q3_profile(const uint8_t *bytes, size_t len, const uint8_t *profile,
 bool sg_q3_profile_supported(const uint8_t *bytes, size_t len);
 bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 
-// A prepared Q3 or GR III owns one linear RGB16 plane, its black estimate
+// Prepare Q3, GR III, linear iPhone 18 Pro and supported Sony a7 IV or
+// lossless Nikon ZR originals. The frame owns RGB16, black calibration
 // and, when another interpolation is needed, a copy of the compressed RAW.
-// The caller may release the input bytes when preparation returns.
+// ProRAW may also retain its embedded profile. The caller may release
+// the input bytes when preparation returns.
 // On success (0) the caller owns *out. Release each handle once, after
 // outstanding reads finish. On failure *out is unchanged.
 typedef struct sg_raw_frame sg_raw_frame;
@@ -62,9 +64,9 @@ int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,
                       sg_raw_frame **out);
 void sg_raw_release(sg_raw_frame *frame);
 
-// Zero-initialize for As Shot at 0 EV. For a custom white supply both
-// temperature in K (2000..50000) and tint (-150..150). The selected white
-// must map to positive camera channels in the supplied profile.
+// Zero-initialise for As Shot at 0 EV. For a custom white supply both
+// temperature in K (2000..50000) and tint (-150..150). Slider gains
+// blend from the original camera white near the As Shot position.
 typedef struct {
     double exposure_ev;  // -5..5
     double temperature;
@@ -73,22 +75,24 @@ typedef struct {
     bool custom_white;
 } sg_raw_settings;
 
-// Initialise the sliders from the capture and profile at 0 EV. Set
+// Initialise the sliders within their ranges at 0 EV. As Shot always
+// uses the capture white, including outside these ranges. Set
 // custom_white when either slider moves, preserving the other value.
-// With custom_white false both slider values are ignored.
+// With custom_white false both slider values are ignored. For the embedded
+// ProRAW profile pass NULL and zero here and in sg_raw_look.
 int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
                        size_t profile_len, sg_raw_settings *out);
 
-// Supply Adobe Standard (v2 for Q3), decoded Adobe Color or Adobe Monochrome
-// table and native Float32 curve pairs. Lengths are bytes. For no Look,
+// Supply Adobe Standard (v2 for Q3). For Adobe Color or Adobe Monochrome,
+// also pass the decoded table and native Float32 curve pairs. Otherwise
 // pass NULL and zero for both blobs and leave monochrome false.
+// For ProRAW use the matching rear camera profile or pass NULL and zero
+// for all three blobs to edit the embedded Apple profile with monochrome false.
 // Supply disjoint output matching the frame dimensions. rgba_len and
 // row_bytes are bytes. Each row needs width * 8 bytes, with an even stride.
 // The last row needs no trailing padding. Padding is left untouched.
-// Full-size As Shot with the dual-map Adobe profiles preserves the original
-// 0 and +1 EV exports. Where a channel falls between those exports, it also
-// falls across the intervening stops. Other settings use monotone exposure.
-// Output is upright opaque ProPhoto RGBA16. Reduced frames share the Color
+// Exposure applies scene gain with a fixed capture shoulder at both sizes.
+// Output is upright opaque ProPhoto RGBA16. Reduced frames share the colour
 // interpolation and omit native-scale detail. Discard output on failure.
 int32_t sg_raw_look(const sg_raw_frame *frame, const uint8_t *profile,
                     size_t profile_len, uint16_t *rgba, size_t width, size_t height,

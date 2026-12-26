@@ -12,7 +12,7 @@ const RGB = probe.RGB;
 
 // Like LightCraft's profile tables (5b3b1fd, crates/raw/src/profile.rs),
 // allow over-range value and saturation to decrease but never amplify them.
-// Normalize just the lookup coordinates, keeping hue and the table's own
+// Normalise just the lookup coordinates, keeping hue and the table's own
 // encoding. Restoring the range after lookup also handles a negative minimum.
 fn mapped(a: dcp.Table, b: dcp.Table, share: f64, rgb: RGB) RGB {
     const high = @max(rgb[0], rgb[1], rgb[2]);
@@ -136,7 +136,7 @@ pub fn recoverAt(pixels: []const [3]u16, width: usize, i: usize, camera: RGB, ne
 
 /// A fully saturated camera patch can develop with a cast because green
 /// recovery and the profile treat its three channels differently. Project
-/// that cast onto the current pixel's colour direction, normalizing both
+/// that cast onto the current pixel's colour direction, normalising both
 /// by their peaks. Reduce only the aligned component, without changing
 /// channel order, hue or the peak passed to the tone curve.
 pub fn neutralizeWhite(sample: [3]u16, rgb: RGB, white: RGB) RGB {
@@ -269,7 +269,16 @@ pub fn beforeLook(transform: probe.Transform, camera: RGB, ramp: f64, patch: ?Pa
         // after compression so HueSatMap still sees pre-exposure values.
         const curve = patch orelse return error.MissingShoulder;
         for (&rgb) |*v| v.* *= ramp;
-        rgb = curves.applyTone(rgb, curve, PatchShoulder.eval);
+        // A negative minimum keeps falling as the peak compresses. Using
+        // it as the dark endpoint can pull a positive middle channel below
+        // black. Anchor at zero instead, retaining signed ratios for the DCP.
+        const peak = @max(rgb[0], rgb[1], rgb[2]);
+        if (peak > curve.knee and @min(rgb[0], rgb[1], rgb[2]) < 0) {
+            const scale = curve.eval(peak) / peak;
+            for (&rgb) |*v| v.* *= scale;
+        } else {
+            rgb = curves.applyTone(rgb, curve, PatchShoulder.eval);
+        }
         for (&rgb) |*v| v.* /= ramp;
     }
     if (transform.map1) |a| rgb = mapped(a, transform.map2 orelse a, transform.share, rgb);
@@ -507,7 +516,7 @@ test "iPhone moves the DCP LookTable after the shoulder across the last stop of 
     }
 }
 
-test "iPhone shoulder holds the toe and rolls equal channels toward white" {
+test "iPhone shoulder holds the toe and rolls equal channels towards white" {
     const curve = PhoneShoulder.init(.{ 0.75, 1, 0.875 }, 3);
     const shadow: RGB = .{ 0, 0.15, curve.knee };
     try std.testing.expectEqual(shadow, curve.apply(shadow));

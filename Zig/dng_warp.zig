@@ -294,7 +294,8 @@ pub export fn sg_q3_profile_supported(bytes: [*]const u8, len: usize) bool {
     const iso = q3ImportIso(data) catch return false;
     _ = q3Geometry(data) catch return false;
     _ = q3Calibration(data) catch return false;
-    _ = q3Strip(data) catch return false;
+    // A strip outside the file is damage, not another layout.
+    _ = q3Strip(data) catch |err| if (err != error.InvalidOffset) return false;
     return iso >= 100 and iso <= 500;
 }
 
@@ -335,7 +336,7 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
         !try raw.matches(50714, &.{ 512, 512, 512, 512 }) or
         word(try raw.read(50717, 4, 1), order) != 16383 or
         (raw.find(50733) != null and word(try raw.read(50733, 4, 1), order) != 0)) return error.UnsupportedDng;
-    // No linearization table or horizontal/vertical black deltas.
+    // No linearisation table or horizontal/vertical black deltas.
     for ([_]u16{ 50712, 50715, 50716 }) |tag| if (raw.find(tag) != null) return error.UnsupportedDng;
     const op = try raw.read(51008, 7, 28);
     if (word(op[20..], .big) != 0 or word(op[24..], .big) != 0) return error.UnsupportedDng;
@@ -517,7 +518,7 @@ pub fn zrPair(data: []u8, offset: usize, num: i32, den: u32) void {
     put(data, offset + 4, den, .little);
 }
 
-test "ZR geometry requires upright lossless capture and bounded per-channel map" {
+pub fn zrFixture() [248 + 976]u8 {
     var data: [248 + 976]u8 = @splat(0);
     @memcpy(data[0..4], "II*\x00");
     put(&data, 4, 8, .little);
@@ -567,6 +568,12 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     for ([_]i32{ -1, 6, -12, 0, 0 }, 0..) |n, i| zrPair(info, 100 + 8 * i, n, 64);
     zrPair(info, 144, -1, 32);
     for ([_]i32{ 1, 2, 0, 3, 4, 5, 0, 6 }, 0..) |n, i| zrPair(info, 184 + 8 * i + (i / 4) * 4, n, 65536);
+    return data;
+}
+
+test "ZR geometry requires upright lossless capture and bounded per-channel map" {
+    var data = zrFixture();
+    const info = data[258..];
     var result: [17]f64 = undefined;
     try std.testing.expect(sg_zr_rectilinear(&data, data.len, &result));
     try std.testing.expectEqual([2]f64{ 6048, 4032 }, result[0..2].*);
@@ -968,6 +975,7 @@ test "Q3 desktop profiles require ISO 100 to 500 without restricting calibration
         _ = try q3Calibration(&file);
     }
     field(&file, 1094, .little, 34855, 3, 1, 100);
+    try std.testing.expect(sg_q3_profile_supported(&file, 1373)); // Truncated strip.
     for (rows) |*row| switch (short(row, .little)) {
         // Another bit depth, compression, strip layout or white level.
         258, 259, 278, 50717 => {

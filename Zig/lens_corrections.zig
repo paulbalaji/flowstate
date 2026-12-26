@@ -242,6 +242,9 @@ fn applies(data: []const u8) Set {
     const name = std.mem.span(support.sg_raw_profile_name(data.ptr, data.len) orelse return .{});
     // Q3 warps each colour plane by the DNG's own polynomials.
     if (std.mem.startsWith(u8, name, "LEICA Q3")) return .{ .distortion = true, .chromatic = true };
+    if (std.mem.startsWith(u8, name, "Nikon ZR")) return .{ .distortion = true, .vignetting = true, .chromatic = true };
+    // The camera's own colour fringing table. Distortion and shading need a lens profile.
+    if (std.mem.startsWith(u8, name, "Sony ILCE-7M4")) return .{ .chromatic = true };
     return .{};
 }
 

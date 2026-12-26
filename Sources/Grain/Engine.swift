@@ -136,25 +136,15 @@ package final class EngineFrame: @unchecked Sendable {
         }
         let stride = width * 8
         var pixels = Data(count: stride * height)
-        func render() -> Int32 {
-            pixels.withUnsafeMutableBytes { output in
-                dcp.withUnsafeBytes { input in
-                    profile.points.withUnsafeBytes { curve in
-                        sg_raw_look(handle, input.bindMemory(to: UInt8.self).baseAddress, input.count,
-                                    output.bindMemory(to: UInt16.self).baseAddress, width, height, output.count, stride,
-                                    profile.table, profile.table.count,
-                                    curve.bindMemory(to: UInt8.self).baseAddress, curve.count, &settings)
-                    }
+        let status = pixels.withUnsafeMutableBytes { output in
+            dcp.withUnsafeBytes { input in
+                profile.points.withUnsafeBytes { curve in
+                    sg_raw_look(handle, input.bindMemory(to: UInt8.self).baseAddress, input.count,
+                                output.bindMemory(to: UInt16.self).baseAddress, width, height, output.count, stride,
+                                profile.table, profile.table.count,
+                                curve.bindMemory(to: UInt8.self).baseAddress, curve.count, &settings)
                 }
             }
-        }
-        var status = render()
-        // TEMPORARY: the engine rejects a magenta Tint the camera cannot record
-        // at a low Temp, before it draws. Use the nearest one it accepts. Remove
-        // this loop when the engine does so itself.
-        while status == 8, settings.custom_white, settings.tint > 0 {
-            settings.tint = max(0, settings.tint - 1)
-            status = render()
         }
         guard status == 0 else {
             throw Failure(status == 4 || status == 8 ? "Silvergrain can’t use the \(edits.profile.title) profile from Lightroom Classic."
@@ -218,11 +208,26 @@ package actor EngineQueue {
 }
 
 extension Imaging {
-    package nonisolated func engineProxy(_ photo: Photo) -> URL {
-        let white = photo.edits.white.map { String(format: "-%.1f-%.1f", $0.temperature, $0.tint) } ?? ""
-        return cache(photo.digest, lens: true, revision: "engine-" +
-                     (photo.edits.profile.isMonochrome ? "monochrome" : "colour") + white)
+    // Saved pictures of the two Adobe profiles belong to the files they came from.
+    // Lightroom's version stands for its camera profiles, since a photo names its
+    // own only once it has been read.
+    static func profiles(_ lightroom: URL?) -> @Sendable (Photo) -> ProfileIdentity? {
+        guard let lightroom else { return { _ in nil } }
+        let version = try? Data(contentsOf: lightroom.deletingLastPathComponent().appending(path: "Info.plist"))
+        let colour = ExportProfile.color.identity(in: lightroom, version: version)
+        let monochrome = ExportProfile.monochrome.identity(in: lightroom, version: version)
+        return { photo in
+            photo.edits.profile.usesEngine ? photo.edits.profile.isMonochrome ? monochrome : colour : nil
+        }
     }
+
+    // The neutral picture at this white balance, in tenths.
+    package nonisolated func engineKey(_ photo: Photo) -> PreviewKey {
+        key(photo, photo.edits.white.map { "white_\(Int(($0.temperature * 10).rounded()))_\(Int(($0.tint * 10).rounded()))" } ?? "asshot")
+    }
+
+    // Nil if the profile is missing.
+    package nonisolated func engineProxy(_ photo: Photo) -> URL? { file(engineKey(photo)) }
 
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
         try await engine.prepare(photo, lightroom: lightroom)
@@ -243,7 +248,7 @@ extension Imaging {
     // Whether previews of this photo carry the Adobe profile it asks for.
     package nonisolated func showsProfile(_ photo: Photo) -> Bool {
         !photo.edits.profile.usesEngine || engine.frame(photo.digest) != nil ||
-            FileManager.default.fileExists(atPath: engineProxy(photo).path)
+            engineProxy(photo).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }
 
     // The only route from the engine to a finished picture. Develop passes a
@@ -272,7 +277,8 @@ extension Imaging {
     // White balance cannot be added later, so it is part of that picture. Keep
     // only the latest one of this session for each photo.
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
-        let edits = photo.edits, file = engineProxy(photo)
+        guard let file = engineProxy(photo) else { return nil }
+        let edits = photo.edits
         func saved(_ source: CGImageSource?) -> CGImage? {
             source.flatMap { Self.thumbnail($0, edge: edits.needsDetail ? 2048 : edge) }
         }

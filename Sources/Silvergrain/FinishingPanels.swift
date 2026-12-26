@@ -31,7 +31,7 @@ struct DetailPanel: View {
             if zoom {
                 Color(white: 0.13).aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.originalRevision)
+                        FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo))
                             .frame(width: layout.detailMagnified, height: layout.detailMagnified)
                     }
                     .clipped().border(.black).padding(.horizontal, layout.detailInset).padding(.bottom, 10)
@@ -66,12 +66,12 @@ struct DetailPanel: View {
                 }.adjustmentGroup("Luminance Noise Reduction")
                 PanelRule(soft: true).padding(.vertical, 4)
                 VStack(spacing: 0) {
-                    amount("Color", \.chroma)
+                    amount("Colour", \.chroma)
                     DevelopSlider("Detail", value: $value.chromaDetail, range: 0...100, neutral: 50)
                         .available(when: value.chroma > 0)
                     DevelopSlider("Smoothness", value: $value.smoothness, range: 0...100, neutral: 50)
                         .available(when: value.chroma > 0)
-                }.adjustmentGroup("Color Noise Reduction")
+                }.adjustmentGroup("Colour Noise Reduction")
             }
         }
     }

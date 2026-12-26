@@ -16,58 +16,48 @@ pub fn knot(i: usize) u16 {
     return @intCast(i + (65535 - steps) * i * i * i / (steps * steps * steps));
 }
 
-pub const Stop = struct {
-    job: sdr.Render,
-    direction: enum { down, up, fixed },
-    weight: u32,
+// Borrow one cube per reduced frame. The unused alpha word identifies
+// this render, so only the first use and counter wrap need a clear.
+pub const Cube = struct {
+    busy: bool,
+    generation: u16,
+    words: [side * side * side]u64,
 
-    pub fn blend(self: *const Stop, previous: Pixel, next: Pixel) Pixel {
-        var out = previous;
-        inline for (0..3) |i| {
-            const a: u32 = previous[i];
-            const b: u32 = switch (self.direction) {
-                .down => @min(a, next[i]),
-                .up => @max(a, next[i]),
-                .fixed => next[i],
-            };
-            out[i] = @intCast((a * (65535 - self.weight) + b * self.weight + 32767) / 65535);
-        }
-        return out;
+    pub fn create() !*Cube {
+        const cube = try allocator.create(Cube);
+        cube.busy = false;
+        cube.generation = 0;
+        return cube;
     }
 };
 
 const Preview = struct {
-    stops: []const Stop,
-    cube: []u64,
+    job: *const sdr.Render,
+    cube: *Cube,
 
-    fn vertex(self: *const Preview, points: []const Stop, index: usize) !Vec {
-        // Workers may compute the same vertex. Publish the entire opaque
-        // pixel in one word, reserving zero for an unevaluated vertex.
-        const slot = &self.cube[index];
+    fn vertex(self: *const Preview, point: *const sdr.Render, index: usize) !Vec {
+        // Workers may compute the same vertex. Publish RGB and generation together.
+        const slot = &self.cube.words[index];
         var word = @atomicLoad(u64, slot, .monotonic);
-        if (word == 0) {
-            // Evaluate the stop sequence once per occupied vertex, then
-            // interpolate the result in a single pass over the preview.
-            points[0].job.camera[0] = .{ knot(index % side), knot(index / side % side), knot(index / (side * side)) };
-            var result: Pixel = undefined;
-            for (points, 0..) |*stop, i| {
-                const point = &stop.job;
-                const rgb: Camera = if (point.gr3_hue) |projection|
-                    @splat(try point.gr3HueCode(0, projection))
-                else if (point.treatment == .monochrome)
-                    @splat(point.monoCode(try point.develop(0)))
-                else
-                    @import("import_scene.zig").proPhotoCodes(try point.develop(0));
-                const code = Pixel{ rgb[0], rgb[1], rgb[2], 65535 };
-                result = if (i == 0) code else stop.blend(result, code);
-            }
-            word = @bitCast(result);
+        if (@as(Pixel, @bitCast(word))[3] != self.cube.generation) {
+            point.camera[0] = .{ knot(index % side), knot(index / side % side), knot(index / (side * side)) };
+            const rgb: Camera = if (point.gr3_hue) |projection|
+                @splat(try point.gr3HueCode(0, projection))
+            else if (point.hue_projection) blk: {
+                const mono = @import("mono_projection.zig");
+                const pair = mono.pack(point.look.?, point.response, try point.linearPixel(0));
+                break :blk @splat(mono.uniform(pair, if (point.sensor == .iphone) .iphone else .a7iv));
+            } else if (point.treatment == .monochrome)
+                @splat(point.monoCode(try point.develop(0)))
+            else
+                @import("import_scene.zig").proPhotoCodes(try point.develop(0));
+            word = @bitCast(Pixel{ rgb[0], rgb[1], rgb[2], self.cube.generation });
             @atomicStore(u64, slot, word, .monotonic);
         }
         return @floatFromInt(@as(@Vector(4, u16), @bitCast(word)));
     }
 
-    fn sample(self: *const Preview, points: []const Stop, rgb: Camera) !Pixel {
+    fn sample(self: *const Preview, point: *const sdr.Render, rgb: Camera) !Pixel {
         const r = axis[rgb[0]];
         const g = axis[rgb[1]];
         const b = axis[rgb[2]];
@@ -88,29 +78,27 @@ const Preview = struct {
         var previous: f32 = 1;
         var index = base;
         for (order) |step| {
-            value += try self.vertex(points, index) * @as(Vec, @splat(previous - step.t));
+            value += try self.vertex(point, index) * @as(Vec, @splat(previous - step.t));
             index += step.stride;
             previous = step.t;
         }
-        value += try self.vertex(points, index) * @as(Vec, @splat(previous));
-        return @as(@Vector(4, u16), @intFromFloat(@round(value)));
+        value += try self.vertex(point, index) * @as(Vec, @splat(previous));
+        var result: Pixel = @as(@Vector(4, u16), @intFromFloat(@round(value)));
+        result[3] = 65535;
+        return result;
     }
 
     fn run(self: *const Preview, index: usize, ok: *bool) void {
         var pixel: [1]Camera = undefined;
-        var storage: [6]Stop = undefined;
-        const points = storage[0..self.stops.len];
-        @memcpy(points, self.stops);
-        for (points) |*point| {
-            point.job.camera = &pixel;
-            point.job.width = 1;
-        }
-        const job = &self.stops[0].job;
+        const job = self.job;
+        var point = job.*;
+        point.camera = &pixel;
+        point.width = 1;
         const n = job.camera.len;
         const start = index * n / sdr.workers;
         const end = (index + 1) * n / sdr.workers;
         for (job.camera[start..end], job.rgba[start..end]) |rgb, *dst| {
-            dst.* = self.sample(points, rgb) catch return;
+            dst.* = self.sample(&point, rgb) catch return;
         }
         ok.* = true;
     }
@@ -129,10 +117,16 @@ const axis = blk: {
     break :blk entries;
 };
 
-pub fn render(stops: []const Stop) !void {
-    const cube = try allocator.alloc(u64, side * side * side);
-    defer allocator.free(cube);
-    @memset(cube, 0);
-    const preview = Preview{ .stops = stops, .cube = cube };
+pub fn render(job: *const sdr.Render, cache: ?*Cube) !void {
+    // Concurrent readers never wait on or invalidate another render.
+    const borrowed = cache != null and @cmpxchgStrong(bool, &cache.?.busy, false, true, .acquire, .monotonic) == null;
+    const cube = if (borrowed) cache.? else try Cube.create();
+    defer if (borrowed) @atomicStore(bool, &cube.busy, false, .release) else allocator.destroy(cube);
+    cube.generation +%= 1;
+    if (cube.generation <= 1) {
+        @memset(&cube.words, 0);
+        cube.generation = 1;
+    }
+    const preview = Preview{ .job = job, .cube = cube };
     try sdr.parallel(&preview, Preview.run);
 }

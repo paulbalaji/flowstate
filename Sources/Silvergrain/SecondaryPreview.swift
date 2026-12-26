@@ -14,7 +14,7 @@ final class SecondaryPreview: NSObject, NSWindowDelegate {
                              styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
                              backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.title = "Silvergrain · Secondary Preview"
+        window.title = "Silvergrain · Secondary Display"
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = .black
         window.minSize = NSSize(width: 240, height: 160)
@@ -39,7 +39,7 @@ final class SecondaryPreview: NSObject, NSWindowDelegate {
                 Color.black
                 if let photo = lib.active {
                     FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 2048,
-                              originalRevision: lib.originalRevision, before: lib.before)
+                              originalRevision: lib.revision(for: photo), before: lib.before)
                         .overlay(alignment: .bottom) { EngineNote(lib: lib) }
                 }
             }

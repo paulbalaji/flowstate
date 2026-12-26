@@ -57,9 +57,9 @@ struct Silvergrain: App {
                     .disabled(library?.job != nil || library?.presenting == true || library?.current == nil)
                 Button("Export Unedited ProRAW TIFF…") { library?.exportUneditedProRAW() }
                     .disabled(projects.busy || library?.proRAWSelection == nil)
-                Menu(library?.profileExportTitle ?? "Export Profile TIFF") {
+                Menu("Export Unedited TIFF") {
                     ForEach(library?.profileSelection?.exportProfiles ?? [], id: \.self) { profile in
-                        Button("\(profile.rawValue)…") { library?.exportProfileTIFF(profile) }
+                        Button("\(profile.title)…") { library?.exportProfileTIFF(profile) }
                     }
                 }
                 .disabled(projects.busy || library?.profileSelection == nil)
@@ -119,13 +119,13 @@ struct Workspace: View {
     }
 
     private var single: Bool { lib.develop || lib.loupe }
-    private static let shades = ["White", "Light Gray", "Medium Gray", "Dark Gray", "Darker Gray", "Black"]
+    private static let shades = ["White", "Light Grey", "Medium Grey", "Dark Grey", "Darker Grey", "Black"]
     private var shade: Int32 { sg_canvas_shade(Int32(clamping: canvasShade)) }
     private var backdrop: Color { Color(white: sg_canvas_white(state, shade)) }
 
     @ViewBuilder private var backgroundMenu: some View {
         if !state.full && state.lights == 0 {
-            Text("Background Color")
+            Text("Background Colour")
             ForEach(Self.shades.indices, id: \.self) { index in
                 Toggle(Self.shades[index], isOn: Binding(
                     get: { Int(shade) == index },
@@ -238,7 +238,7 @@ struct Workspace: View {
                     Button("2×") { lib.send(.magnify(1)) }.foregroundStyle(state.zoom ? .primary : .secondary)
                 }.font(.caption).buttonStyle(.plain).padding(.horizontal, 10).frame(height: 29)
                 FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
-                          originalRevision: lib.originalRevision, before: lib.before)
+                          originalRevision: lib.revision(for: photo), before: lib.before)
                     .padding(8).frame(maxWidth: .infinity).frame(height: layout.navigator)
                     .background(Color(white: 0.15)).border(.black.opacity(0.7)).padding(.horizontal, 6)
                     .onTapGesture { lib.send(.space) }
@@ -319,7 +319,7 @@ struct Workspace: View {
         HStack(spacing: 6) {
             displayButton(1, active: true, title: "Full view in main window (F)") { lib.send(.full) }
                 .disabled(lib.current == nil)
-            displayButton(2, active: secondary.panel != nil, title: "Toggle secondary preview") { secondary.toggle(lib) }
+            displayButton(2, active: secondary.panel != nil, title: "Toggle secondary display") { secondary.toggle(lib) }
                 .disabled(lib.current == nil && secondary.panel == nil)
             Divider().frame(height: 16).padding(.horizontal, 3)
             HStack(spacing: 0) {
@@ -388,7 +388,7 @@ struct Workspace: View {
                         interactiveTile(photo) {
                             FilmstripCell(engine: lib.viewer, photo: photo, issue: lib.issue(for: photo), number: index + 1,
                                           current: lib.current == photo.id, selected: lib.selected.contains(photo.id),
-                                          side: layout.stripCell.width, originalRevision: lib.originalRevision)
+                                          side: layout.stripCell.width, originalRevision: lib.revision(for: photo))
                         }
                     }
                 }
@@ -410,7 +410,7 @@ struct Workspace: View {
             VStack(spacing: 16) {
                 Image(systemName: "rectangle.stack").font(.system(size: 32, weight: .light)).foregroundStyle(.secondary)
                 Text("Empty catalogue").font(.system(size: 17, weight: .medium))
-                Text("Reference a folder or copy from a card.").foregroundStyle(.secondary)
+                Text("Add a folder or copy from a card.").foregroundStyle(.secondary)
                 Button("Import photos…") { lib.sheet = .ingest }.buttonStyle(StudioButtonStyle()).disabled(lib.job != nil)
             }
         } else if let photo = lib.active {
@@ -422,11 +422,11 @@ struct Workspace: View {
                                                : AnyLayout(HStackLayout(spacing: layout.gap))
                     split {
                         if lib.compare {
-                            FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.originalRevision, before: true)
+                            FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo), before: true)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity).overlay(alignment: .topLeading) { Text("Before").padding(4).background(.black.opacity(0.6)) }
                         }
                         let frame = FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
-                                              originalRevision: lib.originalRevision, before: lib.before && !lib.compare,
+                                              originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
                                               clipping: lib.clipping,
                                               cropEditor: lib.cropTool ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil)
@@ -531,7 +531,7 @@ struct Workspace: View {
 
     func tile(_ item: Photo, height: CGFloat) -> some View {
         VStack(spacing: 0) {
-            FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.originalRevision)
+            FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item))
                 .labelStyle(.iconOnly)
                 .frame(maxWidth: .infinity).frame(height: height)
                 .overlay(alignment: .top) { gridBadges(item) }
