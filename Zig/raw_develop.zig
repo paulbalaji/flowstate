@@ -47,7 +47,7 @@ const Plane = struct {
 const measured = @import("camera_profiles.zig");
 const Model = union(measured.Body) {
     r6: struct { cal: @import("r6_mosaic.zig").Calibration, geometry: @import("r6_geometry.zig").Geometry },
-    canon5d4: struct { high_pedestal: bool, orientation: u16, shadows: canon.Shadows },
+    canon5d4: struct { high_pedestal: bool, orientation: u16, shadows: canon.Shadows, highlight_curve: f64 = 0 },
     q3,
     gr3,
     iphone: @import("raw_iphone.zig").Calibration,
@@ -201,8 +201,14 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (input.uprightIso100()) &shadows else null) catch |err| {
             return if (err == error.ExpectedHighPedestal) 9 else 5;
         };
+        const curve = input.uprightIso100() and !@import("canon_mono.zig").needsShoulder(source.pixels, w, input.neutral);
         frame.* = .{
-            .model = .{ .canon5d4 = .{ .high_pedestal = source.high_pedestal, .orientation = input.orientation, .shadows = shadows } },
+            .model = .{ .canon5d4 = .{
+                .high_pedestal = source.high_pedestal,
+                .orientation = input.orientation,
+                .shadows = shadows,
+                .highlight_curve = if (curve) 1 - shadows.weight else 0,
+            } },
             .width = w,
             .height = h,
             .neutral = input.neutral,
@@ -1042,6 +1048,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
             .zr => .zr,
             else => null,
         },
+        .canon_plus = if (frame.model == .canon5d4 and frame.reduced and edits.monochrome and plus) frame.model.canon5d4.highlight_curve else 0,
         .canon_mono_pass = frame.model == .canon5d4 and frame.iso == 100 and frame.model.canon5d4.orientation == 1 and edits.monochrome,
         .scale = if (frame.reduced and frame.full_long_edge != 0) @as(f64, @floatFromInt(@max(frame.width, frame.height))) / @as(f64, @floatFromInt(frame.full_long_edge)) else 1,
         .import_iso = if (frame.input.lens) 100 else if (imported) frame.iso else 0,
@@ -1453,6 +1460,92 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
             };
         }
     }
+}
+
+test "Monochrome gives an even patch the same grey in the preview and at full size on all cameras" {
+    const identity = [9]f64{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    const sites: [16]Camera = @splat(@splat(0));
+    const embedded = try @import("iphone_profile.zig").testProfile(false);
+    defer embedded.deinit(std.testing.allocator);
+    const phone: Model = .{ .iphone = .{ .model = wb.iphone_models[0], .analog = @splat(1), .first = identity, .second = identity, .sites = &sites, .embedded = embedded } };
+    const canon_5d: Model = .{ .canon5d4 = .{ .high_pedestal = false, .orientation = 1, .shadows = .{}, .highlight_curve = 1 } };
+    var table: TestTable = undefined;
+    testTable(&table);
+    const points = std.mem.asBytes(&[_]f32{ 0, 0, 0.5, 0.625, 1, 1 });
+    const size = 64;
+    const cube = try preview.Cube.create();
+    defer allocator.destroy(cube);
+    const storage = try allocator.alloc(Camera, size * size);
+    defer allocator.free(storage);
+    const out = try allocator.alloc(Pixel, size * size);
+    defer allocator.free(out);
+    for ([_]Model{ canon_5d, .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
+        const p = testProfile(switch (model) {
+            .r6 => unreachable, // The next test, because its full size is fixed.
+            .canon5d4 => "Canon EOS 5D Mark IV",
+            .q3 => "LEICA Q3",
+            .gr3 => "RICOH GR III",
+            .a7iv => "Sony ILCE-7M4",
+            .zr => "Nikon ZR",
+            .iphone => |calibration| calibration.model,
+        }, if (model == .q3) "Adobe Standard v2" else "Adobe Standard");
+        // Grid points of the preview, so nothing is interpolated.
+        for ([_][3]usize{ .{ 60, 60, 60 }, .{ 90, 60, 40 }, .{ 40, 90, 60 }, .{ 40, 60, 100 }, .{ 100, 100, 40 } }) |grid| {
+            const code = Camera{ preview.knot(grid[0]), preview.knot(grid[1]), preview.knot(grid[2]) };
+            @memset(storage, code);
+            for ([_]f64{ 0, 1 }) |ev| {
+                var grey: [2]u16 = undefined;
+                for (&grey, [_]bool{ false, true }) |*value, reduced| {
+                    var frame = testFrame(model, storage, size);
+                    frame.iso = 100;
+                    frame.cube = cube;
+                    frame.reduced = reduced;
+                    try std.testing.expectEqual(0, sg_raw_render(&frame, &p, p.len, out.ptr, size, size, size * size * 8, size * 8, &table, table.len, points, points.len, &.{ .monochrome = true, .exposure_ev = ev }));
+                    value.* = out[size * size / 2 + size / 2][1];
+                }
+                const apart = @max(grey[0], grey[1]) - @min(grey[0], grey[1]);
+                if (apart > 64) {
+                    std.debug.print("{t} {any} at {d} EV: full {d}, preview {d}\n", .{ model, grid, ev, grey[0], grey[1] });
+                    return error.DifferentGrey;
+                }
+            }
+        }
+    }
+}
+
+test "R6 Mark III Monochrome keeps its hue and highlight steps in the preview" {
+    var table: TestTable = undefined;
+    testTable(&table);
+    const bytes = testProfile("Canon EOS R6 Mark III", "Adobe Standard");
+    const cube = try preview.Cube.create();
+    defer allocator.destroy(cube);
+    var worst: u16 = 0;
+    for ([_][3]usize{ .{ 60, 60, 60 }, .{ 90, 60, 40 }, .{ 40, 90, 60 }, .{ 40, 60, 100 }, .{ 100, 100, 40 }, .{ 126, 127, 127 } }) |grid| {
+        for ([_]u32{ 0, 4096 }) |weight| for ([_]f64{ 1, 2 }) |ramp| {
+            var camera = [1]Camera{.{ preview.knot(grid[0]), preview.knot(grid[1]), preview.knot(grid[2]) }};
+            var full: [1]Pixel = undefined;
+            var small: [1]Linear = undefined;
+            var job = sdr.Render{
+                .sensor = .{ .r6 = Shoulder.atExposure(1, @log2(ramp)) },
+                .treatment = .monochrome,
+                .r6_hue_weight = weight,
+                .camera = &camera,
+                .rgba = &full,
+                .width = 1,
+                .transform = try r6.cameraTransform(try @import("dcp.zig").parse(&bytes), @splat(1), @splat(1), ""),
+                .ramp = ramp,
+                .black = 0,
+                .look = try sdr.readLook(&table, table.len, std.mem.asBytes(&[_]f32{ 0, 0, 0.5, 0.625, 1, 1 }), 24, true),
+                .response = &sdr.tables().response,
+            };
+            try job.render();
+            job.pixels = &small;
+            try preview.render(&job, cube);
+            const code = sdr.proPhoto(small[0][1]);
+            worst = @max(worst, @max(code, full[0][1]) - @min(code, full[0][1]));
+        };
+    }
+    try std.testing.expectEqual(0, worst);
 }
 
 test "RAW boundary rejects nulls, mismatched Q3 calibration and short or overflowing rows before writing" {
