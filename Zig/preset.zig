@@ -75,6 +75,7 @@ fn curve(a: Allocator, node: *const Node, amount: f64) !d.Curve {
 fn slider(s: *d.Settings, node: *const Node) !bool {
     const key = node.key;
     const Field = struct { Str, *f32, f64, f64 };
+    const cal = &s.calibration;
     const fields = [_]Field{
         .{ "Contrast2012", &s.contrast, -100, 100 },                  .{ "Whites2012", &s.whites, -100, 100 },                          .{ "Blacks2012", &s.blacks, -100, 100 },
         .{ "ParametricShadows", &s.regions[0], -100, 100 },           .{ "ParametricDarks", &s.regions[1], -100, 100 },                 .{ "ParametricLights", &s.regions[2], -100, 100 },
@@ -91,6 +92,9 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
         .{ "PerspectiveY", &s.offset_y, -100, 100 },                  .{ "PostCropVignetteAmount", &s.vignette, -100, 100 },            .{ "PostCropVignetteMidpoint", &s.midpoint, 0, 100 },
         .{ "PostCropVignetteRoundness", &s.roundness, -100, 100 },    .{ "PostCropVignetteFeather", &s.feather, 0, 100 },               .{ "PostCropVignetteHighlightContrast", &s.vignette_highlights, 0, 100 },
         .{ "GrainAmount", &s.grain, 0, 100 },                         .{ "GrainSize", &s.size, 0, 100 },                                .{ "GrainFrequency", &s.roughness, 0, 100 },
+        .{ "ShadowTint", &cal.shadow_tint, -100, 100 },               .{ "RedHue", &cal.hue[0], -100, 100 },                            .{ "RedSaturation", &cal.saturation[0], -100, 100 },
+        .{ "GreenHue", &cal.hue[1], -100, 100 },                      .{ "GreenSaturation", &cal.saturation[1], -100, 100 },            .{ "BlueHue", &cal.hue[2], -100, 100 },
+        .{ "BlueSaturation", &cal.saturation[2], -100, 100 },
     };
     for (fields) |f| if (is(key, f[0])) {
         f[1].* = @floatCast(try scalar(node, f[2], f[3]));
@@ -199,6 +203,9 @@ const Preset = struct {
         } else if (is(key, "WhiteBalance") or is(key, "Temperature") or is(key, "Tint")) {
             const mode = parent.value("WhiteBalance");
             if (is(mode, "As Shot")) return is(key, "WhiteBalance");
+            // Resolve Auto per destination photo through the shared white balance
+            // service. Until then leave the current white intact and report Auto
+            // and any accompanying Temperature and Tint as unapplied.
             if (mode.len != 0 and !is(mode, "Custom")) return false;
             const temp = parent.child("Temperature") orelse return false;
             const tint = parent.child("Tint") orelse return false;
@@ -320,10 +327,14 @@ fn fixture(bytes: Str) !*Preset {
 }
 
 test "whole legacy and XMP presets produce the same pixels without applying a mask globally" {
-    const xmp = start ++ "c:Exposure2012=\"+1\" c:Vibrance=\"+22\" c:HueAdjustmentBlue=\"-18\" c:Sharpness=\"0\" c:CameraProfile=\"Unavailable\">" ++
+    const xmp = start ++ "c:ShadowTint=\"-8\" c:RedHue=\"-16\" c:GreenHue=\"12\" c:BlueHue=\"14\" " ++
+        "c:RedSaturation=\"7\" c:GreenSaturation=\"-5\" c:BlueSaturation=\"-21\" " ++
+        "c:Exposure2012=\"+1\" c:Vibrance=\"+22\" c:HueAdjustmentBlue=\"-18\" c:Sharpness=\"0\" c:CameraProfile=\"Unavailable\">" ++
         point_curve ++ "<c:Masks><r:Description c:Saturation=\"-100\"/></c:Masks>" ++ end;
     const template =
         \\s = { type = "Develop", value = { settings = {
+        \\  ShadowTint = -8, RedHue = -16, GreenHue = 12, BlueHue = 14,
+        \\  RedSaturation = 7, GreenSaturation = -5, BlueSaturation = -21,
         \\  Exposure2012 = 1, Vibrance = 22, ["HueAdjustmentBlue"] = -18,
         \\  ToneCurvePV2012 = {0, 0, 255, 128}, Sharpness = 0,
         \\  Masks = { {Saturation = -100} }, CameraProfile = "Unavailable",
@@ -331,6 +342,7 @@ test "whole legacy and XMP presets produce the same pixels without applying a ma
     ;
     const points = [_]Point{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 128.0 / 255.0 } };
     var expected = d.Settings{ .vibrance = 22 };
+    expected.calibration = .{ .shadow_tint = -8, .hue = .{ -16, 12, 14 }, .saturation = .{ 7, -5, -21 } };
     expected.mixer[5].hue = -18;
     expected.curves[0] = .{ .points = &points, .count = 2 };
     const input = [_]f32{ 0.1, 0.25, 0.7, 0.7, 0.3, 0.1 };
@@ -341,7 +353,7 @@ test "whole legacy and XMP presets produce the same pixels without applying a ma
         defer sg_preset_release(handle);
         const settings = sg_preset_settings(handle);
         try std.testing.expectEqual(1, settings.exposure_ev);
-        try std.testing.expectEqual(5, handle.keys[1].items.len);
+        try std.testing.expectEqual(12, handle.keys[1].items.len);
         try std.testing.expectEqual(2, handle.keys[0].items.len);
         try std.testing.expectEqualStrings("CameraProfile", std.mem.span(sg_preset_key(handle, false, @intFromBool(is(bytes, template))).?));
         var pixels = input;
