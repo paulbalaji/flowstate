@@ -89,3 +89,10 @@ picture plus maximum live scratch allocations. This excludes thread stacks,
 allocator padding, the harness and camera preparation. Compare times only
 at like dimensions. A single measurement identifies candidates for repeated
 timing. It does not establish slider-to-screen latency.
+
+With an original RAW, `--bench` measures the prepared camera render through
+delivery, including output allocation. RAW owns its scratch buffers, so this
+mode reports `peak_resident_bytes` for the whole process sampled every 2 ms,
+including both prepared frames. Brief peaks can be missed. Keep this figure
+separate from `peak_bytes` on RGB. Preparation, file I/O and scoring are
+outside the timing. Use edits without reference paths when timing.

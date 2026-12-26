@@ -132,3 +132,13 @@ export fn sweep_reduce(src: [*]const [3]f32, w: usize, h: usize, dst: [*][3]f32,
         }
     }
 }
+
+// RAW preparation owns its buffers and doesn't borrow our scratch allocator.
+// Sample current resident bytes during each render. Process high-water marks
+// would carry the most expensive previous edit into every later measurement.
+export fn sweep_resident_bytes() usize {
+    var count = std.c.TASK.VM.INFO_COUNT;
+    var info: std.c.task_vm_info_data_t = undefined;
+    if (std.c.task_info(std.c.mach_task_self(), std.c.TASK.VM.INFO, @ptrCast(&info), &count) != 0) return 0;
+    return info.resident_size;
+}
