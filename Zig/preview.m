@@ -38,7 +38,8 @@ static id<MTLComputePipelineState> pipeline(const Pass *pass) {
     return state;
 }
 
-void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void **pixels, void **output, void **data) {
+void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, size_t vertices,
+                       void **pixels, void **output, void **data, void **grid) {
     @autoreleasepool {
         static dispatch_once_t once;
         dispatch_once(&once, ^{
@@ -66,6 +67,11 @@ void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void **p
             if (!picture->buffers[i]) return NULL;
         }
         if (!picture->queue) return NULL;
+        if (vertices) {
+            picture->buffers[11] = [library.device newBufferWithLength:vertices options:MTLResourceStorageModeShared];
+            if (!picture->buffers[11]) return NULL;
+            *grid = picture->buffers[11].contents;
+        }
         *pixels = picture->buffers[0].contents;
         *output = picture->buffers[1].contents;
         *data = picture->buffers[2].contents;
@@ -76,7 +82,7 @@ void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void **p
 bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, double *seconds) {
     @autoreleasepool {
         SGPreview *picture = (__bridge SGPreview *)handle;
-        for (unsigned i = 3; i < 12; ++i) {
+        for (unsigned i = 3; i < 11; ++i) {
             if (sizes[i] <= picture->buffers[i].length) continue;
             picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModePrivate];
             if (!picture->buffers[i]) return false;

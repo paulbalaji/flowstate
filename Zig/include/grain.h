@@ -80,6 +80,10 @@ typedef struct {
 // A preview owns shared input, intermediates and packed ProPhoto RGBA16
 // output. Use one handle per picture and one render at a time. For RAW,
 // borrow the reduced frame and the immutable profile data until release.
+// Set only frame for built-in Colour or Monochrome (settings.monochrome).
+// The other fields are for reduced camera profile comparisons only.
+// Use sg_raw_render for reference treatments with native or import detail
+// and for embedded ProRAW. A failed render never selects another treatment.
 // For RGB pass NULL for source and fill *input once with linear ProPhoto
 // f32 triples before the first render. edge is the original long edge.
 // A NULL preparation result leaves the existing Zig path available.

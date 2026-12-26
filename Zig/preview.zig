@@ -3,6 +3,7 @@
 const std = @import("std");
 const d = @import("develop.zig");
 const raw = @import("raw_develop.zig");
+const lattice = @import("raw_preview.zig");
 const sdr = @import("sdr_profile.zig");
 const tone = @import("develop_tone.zig");
 const curves = @import("tone_curves.zig");
@@ -43,7 +44,7 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 }
 
 const Metal = opaque {};
-extern fn sg_metal_prepare([*:0]const u8, usize, usize, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
+extern fn sg_metal_prepare([*:0]const u8, usize, usize, usize, *[*]f32, *[*]Pixel, **Tables, *?[*]sdr.Linear) ?*Metal;
 extern fn sg_metal_render(*Metal, *const [12]usize, [*]const Pass, usize, *f64) bool;
 extern fn sg_metal_release(*Metal) void;
 
@@ -59,7 +60,8 @@ const Pass = extern struct {
 const Plan = struct {
     // 0 is the shared input, 1 delivery and 2 the shared lookup tables.
     // 3 and 5 alternate, 4 saves colour, 6 holds horizontal means, 7 and
-    // 8 the reduced guides, 9 the transformed frame and 10 the grain.
+    // 8 the reduced guides, 9 the transformed frame, 10 the grain and
+    // 11 the occupied camera vertices (shared, allocated at preparation).
     sizes: [12]usize = @splat(0),
     passes: [96]Pass = undefined,
     count: usize = 0,
@@ -239,7 +241,8 @@ const delivery_codes = blk: {
 
 const Tables = extern struct {
     delivery: tone.Table,
-    decode: [65536]f32,
+    axis: [65536]lattice.Axis,
+    offsets: [lattice.volume]u32,
     contrast: tone.Table,
     ends: tone.Table,
     point: [4]curves.Table,
@@ -267,6 +270,8 @@ const Colour = extern struct {
     sats_count: u32 = 0,
     vals_count: u32 = 0,
     grid: u32 = 0,
+    vertices: u32 = 0,
+    blend: f32 = 0,
 };
 
 const Source = extern struct {
@@ -277,11 +282,48 @@ const Source = extern struct {
     table_len: usize,
     points: ?[*]const u8,
     points_len: usize,
+
+    fn treatment(self: Source, monochrome: bool) !?@import("enhanced_profile.zig").Look {
+        if (self.profile == null) return null;
+        return sdr.readLook(self.table, self.table_len, self.points, self.points_len, monochrome);
+    }
+};
+
+// Record the four vertices each prepared pixel can read. Their order
+// and weights depend only on the camera samples, never the sliders.
+fn occupied(frame: *const raw.Prepared) ![]u32 {
+    const bits = try allocator.alloc(u64, (lattice.volume + 63) / 64);
+    defer allocator.free(bits);
+    @memset(bits, 0);
+    for (frame.colour.storage[0 .. frame.width * frame.height]) |rgb| {
+        for (lattice.tetrahedron(rgb).indices) |i| bits[i / 64] |= @as(u64, 1) << @truncate(i);
+    }
+    var count: usize = 0;
+    for (bits) |word| count += @popCount(word);
+    const indices = try allocator.alloc(u32, count);
+    var n: usize = 0;
+    for (bits, 0..) |word, i| {
+        var remaining = word;
+        while (remaining != 0) : (remaining &= remaining - 1) {
+            indices[n] = @intCast(i * 64 + @ctz(remaining));
+            n += 1;
+        }
+    }
+    return indices;
+}
+
+const CameraKey = struct {
+    settings: raw.Settings,
+    calibration: @import("develop_calibration.zig").Settings,
+    blend: bool,
+    guide: bool,
 };
 
 const Preview = struct {
     metal: *Metal,
-    pixels: [*]f32,
+    indices: []const u32,
+    vertices: ?[*]sdr.Linear,
+    key: ?CameraKey = null,
     output: [*]Pixel,
     tables: *Tables,
     width: usize,
@@ -294,16 +336,32 @@ const Preview = struct {
     spatial_slot: u32 = 4,
     edits: restart.Cache = .{},
 
-    fn camera(self: *Preview, source: Source, options: raw.Settings, calibration: d.Settings, guide: bool) !void {
+    fn camera(self: *Preview, src: Source, options: raw.Settings, selected: ?@import("enhanced_profile.zig").Look, guide: bool, blend: bool) !void {
+        const calibration = if (options.develop) |s| s.calibration else (d.Settings{}).calibration;
+        try calibration.validate();
+        var key = CameraKey{ .settings = options, .calibration = calibration, .blend = blend, .guide = guide };
+        key.settings.develop = null;
+        // Both exposure endpoints stay fixed throughout the blend. A
+        // monochrome mix still needs a colour guide at the requested EV.
+        if (blend and !guide) key.settings.exposure_ev = 0;
+        if (self.key) |last| if (std.meta.eql(key, last)) return;
+        self.key = null;
+        const profile = if (src.profile) |p| p[0..src.profile_len] else null;
+        const vertices = self.vertices.?;
+        const n = self.indices.len;
         var settings = options;
-        settings.develop = &calibration;
-        const w = self.width;
-        const h = self.height;
-        if (raw.sg_raw_render(source.frame, source.profile, source.profile_len, @ptrCast(self.pixels), w, h, w * h * 8, w * 8, source.table, source.table_len, source.points, source.points_len, &settings) != 0) return error.Camera;
-        if (guide) {
-            settings.monochrome = false;
-            if (raw.sg_raw_render(source.frame, source.profile, source.profile_len, self.output, w, h, w * h * 8, w * 8, null, 0, null, 0, &settings) != 0) return error.Camera;
+        if (blend) settings.exposure_ev = 0;
+        try raw.cameraGrid(src.frame, profile, selected, settings, self.indices, vertices[0..n]);
+        if (blend) {
+            settings.exposure_ev = 1;
+            try raw.cameraGrid(src.frame, profile, selected, settings, self.indices, vertices[n..][0..n]);
         }
+        if (guide) {
+            settings = options;
+            settings.monochrome = false;
+            try raw.cameraGrid(src.frame, profile, null, settings, self.indices, vertices[2 * n ..][0..n]);
+        }
+        self.key = key;
     }
 
     fn colour(self: *Preview, plan: *Plan, options: raw.Settings, s: d.Settings, dst: u32, encode: bool) !void {
@@ -312,12 +370,14 @@ const Preview = struct {
         const grey = !std.mem.allEqual(f32, &s.grey_mix, 0);
         const guide = grey and options.monochrome and self.source != null;
         var ev = tone.middle;
-        const selected = if (self.source) |src| try sdr.readLook(src.table, src.table_len, src.points, src.points_len, options.monochrome) else null;
+        const selected = if (self.source) |src| try src.treatment(options.monochrome) else null;
         defer if (selected) |p| p.deinit();
         if (self.source) |src| {
             flags |= 2;
             ev = src.frame.pivot_ev;
-            try self.camera(src, options, .{ .calibration = s.calibration }, guide);
+            const blend = raw.blend(src.frame, options, selected != null);
+            if (blend) flags |= 1 << 25;
+            try self.camera(src, options, selected, guide, blend);
         } else if (!std.meta.eql(s.calibration, @TypeOf(s.calibration){})) {
             try s.calibration.validate();
             flags |= 4;
@@ -364,6 +424,8 @@ const Preview = struct {
         var data = Colour{
             .width = @intCast(self.width),
             .exposure = @floatCast(@exp2(options.exposure_ev)),
+            .vertices = @intCast(self.indices.len),
+            .blend = @floatCast(@exp2(options.exposure_ev) - 1),
             .vibrance = s.vibrance / 100,
             .saturation = 1 + s.saturation / 100,
             .tint = s.calibration.shadow_tint,
@@ -401,15 +463,15 @@ const Preview = struct {
         var src: u32 = 0;
         if (s.highlights != 0 or s.shadows != 0) {
             // Camera, Calibration, Contrast, endpoints and creative profile.
-            const early = 2 | 4 | 8 | 16 | (0x3ff << 15);
+            const early = 2 | 4 | 8 | 16 | (0x7ff << 15);
             plan.sizes[3] = self.width * self.height * 12;
-            plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 1, 0 }, data);
+            plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 1, 11 }, data);
             try plan.local(self.width, self.height, s);
             flags &= ~@as(u32, early);
             data.exposure = 1;
             src = 3;
         }
-        plan.add("colour", flags, self.width, self.height, .{ src, dst, if (guide) 1 else 11, 0 }, data);
+        plan.add("colour", flags, self.width, self.height, .{ src, dst, if (guide and src != 0) 0 else 6, 11 }, data);
     }
 
     fn finish(self: *Preview, plan: *Plan, s: d.Settings, src: u32, first: restart.Stage) !void {
@@ -511,10 +573,9 @@ const Preview = struct {
             self.cells = .{ 0, 0 };
         }
         // With no later controls, specialise away the intermediate.
-        // A RAW B&W guide borrows the delivery buffer until colour finishes.
         if (s.texture == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and
             s.sharpen == 0 and s.lens_amount == 0 and s.vignette == 0 and s.grain == 0 and
-            geometry.unchanged(w, h, s) and !(options.monochrome and self.source != null))
+            geometry.unchanged(w, h, s))
         {
             self.previous = null;
             try self.colour(&plan, options, s, 1, true);
@@ -536,18 +597,32 @@ pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*cons
     if (w == 0 or h == 0 or edge > std.math.maxInt(u32) or @max(w, h) > @min(edge, 4096)) return null;
     if (source) |src| {
         if (!src.frame.reduced or src.frame.width != w or src.frame.height != h or
+            (src.profile == null and (src.profile_len != 0 or src.table_len != 0 or src.points_len != 0)) or
             (src.table == null and src.table_len != 0) or (src.points == null and src.points_len != 0)) return null;
     }
     const p = allocator.create(Preview) catch return null;
     var output: [*]Pixel = undefined;
     var tables: *Tables = undefined;
-    const metal = sg_metal_prepare(@embedFile("preview.metal"), w * h * 12, @sizeOf(Tables), input, &output, &tables) orelse {
+    const indices = if (source) |src| occupied(src.frame) catch {
+        allocator.destroy(p);
+        return null;
+    } else &.{};
+    var vertices: ?[*]sdr.Linear = null;
+    const metal = sg_metal_prepare(@embedFile("preview.metal"), w * h * 12, @sizeOf(Tables), indices.len * 3 * @sizeOf(sdr.Linear), input, &output, &tables, &vertices) orelse {
+        allocator.free(indices);
         allocator.destroy(p);
         return null;
     };
     tables.delivery = delivery_codes;
-    for (&tables.decode, sdr.tables().decode) |*v, x| v.* = @floatCast(x);
-    p.* = .{ .metal = metal, .pixels = input.*, .output = output, .tables = tables, .width = w, .height = h, .edge = edge, .source = if (source) |src| src.* else null };
+    if (source) |src| {
+        tables.axis = lattice.axis;
+        for (indices, 0..) |index, i| tables.offsets[index] = @intCast(i);
+        const pixels: [*]sdr.Linear = @ptrCast(input.*);
+        for (src.frame.colour.storage[0 .. w * h], 0..) |rgb, i| {
+            pixels[if (src.frame.reverse) w * h - i - 1 else i] = @as(@Vector(3, f32), @floatFromInt(@as(@Vector(3, u16), rgb)));
+        }
+    }
+    p.* = .{ .metal = metal, .indices = indices, .vertices = vertices, .output = output, .tables = tables, .width = w, .height = h, .edge = edge, .source = if (source) |src| src.* else null };
     return p;
 }
 
@@ -559,6 +634,7 @@ pub export fn sg_preview_render(p: *Preview, options: *const raw.Settings, secon
 pub export fn sg_preview_release(p: ?*Preview) void {
     const preview = p orelse return;
     preview.edits.deinit();
+    allocator.free(preview.indices);
     sg_metal_release(preview.metal);
     allocator.destroy(preview);
 }
@@ -611,6 +687,39 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
                 const result = sdr.tables().decode[out[i][c]];
                 try std.testing.expectApproxEqAbs(@as(f64, std.math.clamp(v, 0, 1)), result, 0.00015);
             }
+        }
+    }
+}
+
+test "reduced RAW keeps fractional camera colours and reverses the crop across profile and exposure changes" {
+    var pixels = [_][3]u16{
+        @splat(0),                .{ 335, 690, 432 },       .{ 5111, 12456, 16789 },
+        .{ 27391, 34012, 26098 }, .{ 65535, 33012, 21005 }, @splat(65535),
+    };
+    const w = pixels.len;
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .storage = &pixels },
+        .width = w,
+        .height = 1,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+        .reduced = true,
+        .reverse = true,
+    };
+    var input: [*]f32 = undefined;
+    const source = std.mem.zeroInit(Source, .{ .frame = &frame });
+    const preview = sg_preview_prepare(w, 1, w, &source, &input) orelse return error.SkipZigTest;
+    defer sg_preview_release(preview);
+    for ([_]f64{ 0, -1.25, -1.25, 1.5, 0 }, 0..) |ev, i| {
+        const options = raw.Settings{ .monochrome = i == 2, .exposure_ev = ev };
+        var expected: [w]Pixel = undefined;
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, if (options.monochrome) 2 else 1, &expected, w, 1, &options));
+        var seconds: f64 = undefined;
+        const actual = sg_preview_render(preview, &options, &seconds) orelse return error.Metal;
+        for (expected, actual[0..w]) |reference, result| {
+            for (reference, result) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
         }
     }
 }

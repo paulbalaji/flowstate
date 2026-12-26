@@ -8,8 +8,15 @@ struct Span {
     uint first, last;
     float start, finish;
 };
+struct Axis {
+    uint lo;
+    float fraction;
+};
 struct Tables {
-    float delivery[4097], decode[65536], contrast[4097], ends[4097], point[4][4097];
+    float delivery[4097];
+    Axis axis[65536];
+    uint offsets[129 * 129 * 129];
+    float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float profilePoint[4][4097], encodeRGB[4097], decodeRGB[4097];
     RGB matrices[2][3], grid[32768];
@@ -20,7 +27,8 @@ struct Colour {
     uint width;
     float exposure, vibrance, saturation, tint;
     RGB hues, sat;
-    uint huesCount, satsCount, valsCount, grid;
+    uint huesCount, satsCount, valsCount, grid, vertices;
+    float blend;
 };
 
 float low(float3 v) {
@@ -140,8 +148,29 @@ float3 vibrance(float3 v, float amount) {
     return v + ((v - peak) * boost + span * shift);
 }
 
-float3 decode(ushort4 code, device const Tables &t) {
-    return float3(t.decode[code.r], t.decode[code.g], t.decode[code.b]);
+// Use exactly the same strict ordering at ties as raw_preview.zig.
+// The camera picture holds integer codes represented exactly in f32.
+float3 camera(float3 rgb, device const RGB *vertices, device const Tables &t) {
+    Axis r = t.axis[uint(rgb.r)], g = t.axis[uint(rgb.g)], b = t.axis[uint(rgb.b)];
+    uint base = r.lo + 129 * g.lo + 129 * 129 * b.lo;
+    float3 f = float3(r.fraction, g.fraction, b.fraction);
+    uint3 step = uint3(1, 129, 129 * 129);
+    if (f.x < f.y) {
+        f.xy = f.yx;
+        step.xy = step.yx;
+    }
+    if (f.y < f.z) {
+        f.yz = f.zy;
+        step.yz = step.zy;
+    }
+    if (f.x < f.y) {
+        f.xy = f.yx;
+        step.xy = step.yx;
+    }
+    float3 v = float3(vertices[t.offsets[base]]) * (1 - f.x);
+    v += float3(vertices[t.offsets[base + step.x]]) * (f.x - f.y);
+    v += float3(vertices[t.offsets[base + step.x + step.y]]) * (f.y - f.z);
+    return v + float3(vertices[t.offsets[base + 1 + 129 + 129 * 129]]) * f.z;
 }
 ushort4 encode(float3 v, device const Tables &t) {
     float3 x = sqrt(saturate(v)) * 4096;
@@ -215,12 +244,21 @@ float3 profileRGB(float3 v, device const Tables &t, uint n) {
     return (features & (1 << 23)) ? transform(t.matrices[1], result) : result;
 }
 
-kernel void colour(device const void *src [[buffer(0)]], device void *dst [[buffer(1)]],
-                   device const ushort4 *guide [[buffer(2)]], device const Tables &t [[buffer(4)]],
+kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
+                   device const RGB *guide [[buffer(2)]], device const RGB *vertices [[buffer(3)]],
+                   device const Tables &t [[buffer(4)]],
                    constant Colour &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.width + pos.x;
-    float3 v = (features & 2) ? decode(((device const ushort4 *)src)[i], t)
-                              : float3(((device const RGB *)src)[i]) * p.exposure;
+    float3 v = src[i];
+    if (features & 2) {
+        v = camera(v, vertices, t);
+        if (features & (1 << 25)) {
+            float3 upper = camera(src[i], vertices + p.vertices, t);
+            v += (upper - v) * p.blend;
+        }
+    } else {
+        v *= p.exposure;
+    }
     if (features & 4) v = calibrate(v, p);
     if (features & (1 << 15)) v = profileHSV(v, t, p);
     if (features & (1 << 17)) v = composite(t.profilePoint[0], v, true);
@@ -236,8 +274,13 @@ kernel void colour(device const void *src [[buffer(0)]], device void *dst [[buff
     for (uint c = 0; c < 3; ++c)
         if (features & (128u << c)) v[c] = lookup(t.point[c + 1], v[c], true);
     if (features & 1024) {
-        float3 original = (features & 2048) ? decode(guide[i], t) : v;
-        if (!(features & 2048)) v = grey(v);
+        float3 original = v;
+        if (features & 2048) {
+            float3 codes = (features & 2) ? src[i] : guide[i];
+            original = camera(codes, vertices + 2 * p.vertices, t);
+        } else {
+            v = grey(v);
+        }
         v = monochrome(v, original, t.grey);
     }
     if (features & 4096) v = vibrance(v, p.vibrance);

@@ -543,33 +543,44 @@ fn profileTone(choice: Selection, exposure_ev: f64, samples: *profile.Response) 
     }
 }
 
-pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]Pixel, w: usize, h: usize, settings: ?*const Settings) c_int {
-    const edits = (settings orelse return 1).*;
-    if (!edits.valid()) return 8;
-    if (w != frame.width or h != frame.height) return 2;
-    const choice = std.enums.fromInt(Selection, selection) orelse return 8;
-    var response: profile.Response = undefined;
+pub fn profileJob(frame: *const Prepared, choice: Selection, edits: Settings, response: *profile.Response, output: []Linear) !sdr.Render {
     const calibration = if (frame.model == .iphone and std.mem.eql(u8, frame.model.iphone.model, wb.iphone_models[2]))
         measured.telephoto
     else
         measured.cameras.get(frame.model);
-    profileTone(choice, calibration.exposure_ev, &response);
+    profileTone(choice, calibration.exposure_ev, response);
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
-    const output = allocator.alloc(Linear, w * h) catch return 5;
-    defer allocator.free(output);
-    const job = sdr.Render{
+    var transform = try cameraTransform(frame, edits);
+    if (edits.develop) |settings| {
+        transform.forward = try settings.calibration.fold(transform.forward, .xyz);
+        transform.shadow_tint = settings.calibration.shadow_tint;
+    }
+    return .{
         .camera = frame.pixels(frame.colour),
         .rgba = &.{},
         .pixels = output,
         .width = frame.sensorWidth(),
         .sensor = .{ .matrix_only = if (choice == .monochrome) .mono else if (choice == .neutral) .direct else if (calibration.compress) .compress else if (baseline > 0) .{ .soften_white = calibration.warm_cast } else .colour },
-        .transform = cameraTransform(frame, edits) catch return 4,
+        .transform = transform,
         .ramp = @exp2(baseline + edits.exposure_ev),
         .treatment = .prophoto,
-        .response = &response,
+        .response = response,
     };
+}
+
+pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]Pixel, w: usize, h: usize, settings: ?*const Settings) c_int {
+    const edits = (settings orelse return 1).*;
+    if (!edits.valid()) return 8;
+    if (w != frame.width or h != frame.height) return 2;
+    const choice = std.enums.fromInt(Selection, selection) orelse return 8;
+    const output = allocator.alloc(Linear, w * h) catch return 5;
+    defer allocator.free(output);
+    var response: profile.Response = undefined;
+    var options = edits;
+    options.develop = null;
+    const job = profileJob(frame, choice, options, &response, output) catch return 4;
     const status = render(frame, job, false, job.ramp);
     if (status != 0) return status;
     const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h };
@@ -584,7 +595,7 @@ pub const Settings = extern struct {
     custom_white: bool = false,
     develop: ?*const stages.Settings = null,
 
-    fn valid(self: Settings) bool {
+    pub fn valid(self: Settings) bool {
         return @abs(self.exposure_ev) <= 5 and (!self.custom_white or
             (self.temperature >= 2000 and self.temperature <= 50000 and @abs(self.tint) <= 150));
     }
@@ -737,7 +748,7 @@ pub export fn sg_raw_render(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len
         const tight = row_bytes == packed_bytes;
         const codes = if (tight) rgba.?[0 .. w * h] else allocator.alloc(Pixel, w * h) catch return 5;
         defer if (!tight) allocator.free(codes);
-        const status = applyProfile(frame, &.{}, p.?, null, edits, codes);
+        const status = applyProfile(frame, &.{}, p.?, null, edits, codes, null);
         if (status != 0) return status;
         if (frame.reverse) std.mem.reverse(Pixel, codes);
         if (!tight) for (0..h) |y| {
@@ -875,21 +886,24 @@ fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@imp
     return profilePixels(frame, output, p, selected, edits);
 }
 
-fn profilePixels(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings) c_int {
+pub fn blend(frame: *const Prepared, edits: Settings, has_profile: bool) bool {
     // The measured monochrome projections and some colour profiles
     // change at +1 EV. Interpolate the two calibrated results in linear
     // light so a slider move never changes projection in a single step.
-    if (edits.exposure_ev > 0 and edits.exposure_ev < 1 and selected != null and
-        (edits.monochrome or frame.model == .iphone or frame.model == .zr or frame.model == .r6))
-    {
+    return edits.exposure_ev > 0 and edits.exposure_ev < 1 and has_profile and
+        (edits.monochrome or frame.model == .iphone or frame.model == .zr or frame.model == .r6);
+}
+
+fn profilePixels(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings) c_int {
+    if (blend(frame, edits, selected != null)) {
         var setting = edits;
         setting.exposure_ev = 0;
-        const status = applyProfile(frame, output, p, selected, setting, null);
+        const status = applyProfile(frame, output, p, selected, setting, null, null);
         if (status != 0) return status;
         const upper = allocator.alloc(Linear, output.len) catch return 5;
         defer allocator.free(upper);
         setting.exposure_ev = 1;
-        const other = applyProfile(frame, upper, p, selected, setting, null);
+        const other = applyProfile(frame, upper, p, selected, setting, null, null);
         if (other != 0) return other;
         const fraction: f32 = @floatCast(@exp2(edits.exposure_ev) - 1);
         for (output, upper) |*low, high| {
@@ -897,10 +911,25 @@ fn profilePixels(frame: *const Prepared, output: []Linear, p: Profile, selected:
         }
         return 0;
     }
-    return applyProfile(frame, output, p, selected, edits, null);
+    return applyProfile(frame, output, p, selected, edits, null, null);
 }
 
-fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings, display: ?[]Pixel) c_int {
+// A reduced preview can sample the same camera transform directly in
+// its colour pass. Only the occupied table entries change between edits.
+pub fn cameraGrid(frame: *const Prepared, dcp: ?[]const u8, selected: ?@import("enhanced_profile.zig").Look, edits: Settings, indices: []const u32, output: []Linear) !void {
+    if (!frame.reduced or !edits.valid() or frame.input.srgb) return error.InvalidSettings;
+    if (dcp) |bytes| {
+        const p = try readProfile(frame, bytes);
+        if (frame.native != null and selected != null and !edits.monochrome) return error.NativeDetail;
+        if (applyProfile(frame, output, p, selected, edits, null, indices) != 0) return error.Camera;
+    } else {
+        var response: profile.Response = undefined;
+        const job = try profileJob(frame, if (edits.monochrome) .monochrome else .colour, edits, &response, &.{});
+        try preview.fill(&job, indices, output);
+    }
+}
+
+fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings, display: ?[]Pixel, indices: ?[]const u32) c_int {
     var treatment = selected;
     const phone = frame.model == .iphone;
     const ricoh_mono = frame.model == .gr3 and edits.monochrome;
@@ -1006,6 +1035,11 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
         .look = treatment,
         .response = &sdr.tables().response,
     };
+    if (indices) |vertices| {
+        if (imported) return 8;
+        preview.fill(&job, vertices, output) catch return 7;
+        return 0;
+    }
     // Colour smoothing may modify the camera codes. Other profiles and
     // concurrent renders must still see the unfiltered preparation.
     const sony_shadows = frame.model == .a7iv and !frame.reduced and selected != null and !imported and !frame.input.signed_noise;
