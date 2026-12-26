@@ -16,17 +16,30 @@ pub fn knot(i: usize) u16 {
     return @intCast(i + (65535 - steps) * i * i * i / (steps * steps * steps));
 }
 
+// Borrow one cube per reduced frame. The unused alpha word identifies
+// this render, so only the first use and counter wrap need a clear.
+pub const Cube = struct {
+    busy: bool,
+    generation: u16,
+    words: [side * side * side]u64,
+
+    pub fn create() !*Cube {
+        const cube = try allocator.create(Cube);
+        cube.busy = false;
+        cube.generation = 0;
+        return cube;
+    }
+};
+
 const Preview = struct {
     job: *const sdr.Render,
-    axis: []const Axis,
-    cube: []u64,
+    cube: *Cube,
 
-    fn vertex(self: *const Preview, point: *sdr.Render, index: usize) !Vec {
-        // Workers may compute the same vertex. Publish the entire opaque
-        // pixel in one word, reserving zero for an unevaluated vertex.
-        const slot = &self.cube[index];
+    fn vertex(self: *const Preview, point: *const sdr.Render, index: usize) !Vec {
+        // Workers may compute the same vertex. Publish RGB and generation together.
+        const slot = &self.cube.words[index];
         var word = @atomicLoad(u64, slot, .monotonic);
-        if (word == 0) {
+        if (@as(Pixel, @bitCast(word))[3] != self.cube.generation) {
             point.camera[0] = .{ knot(index % side), knot(index / side % side), knot(index / (side * side)) };
             const rgb: Camera = if (point.gr3_hue) |projection|
                 @splat(try point.gr3HueCode(0, projection))
@@ -38,16 +51,16 @@ const Preview = struct {
                 @splat(point.monoCode(try point.develop(0)))
             else
                 @import("import_scene.zig").proPhotoCodes(try point.develop(0));
-            word = @bitCast(Pixel{ rgb[0], rgb[1], rgb[2], 65535 });
+            word = @bitCast(Pixel{ rgb[0], rgb[1], rgb[2], self.cube.generation });
             @atomicStore(u64, slot, word, .monotonic);
         }
         return @floatFromInt(@as(@Vector(4, u16), @bitCast(word)));
     }
 
-    fn sample(self: *const Preview, point: *sdr.Render, rgb: Camera) !Pixel {
-        const r = self.axis[rgb[0]];
-        const g = self.axis[rgb[1]];
-        const b = self.axis[rgb[2]];
+    fn sample(self: *const Preview, point: *const sdr.Render, rgb: Camera) !Pixel {
+        const r = axis[rgb[0]];
+        const g = axis[rgb[1]];
+        const b = axis[rgb[2]];
         const base = r.lo + g.lo * side + b.lo * side * side;
         // Descending fractions select the four corners of one tetrahedron.
         const Step = struct { stride: usize, t: f32 };
@@ -59,46 +72,61 @@ const Preview = struct {
         inline for (.{ 0, 1, 0 }) |k| {
             if (order[k].t < order[k + 1].t) std.mem.swap(Step, &order[k], &order[k + 1]);
         }
-        var value = try self.vertex(point, base);
-        var previous = value;
+        // Nonnegative barycentric weights preserve channel order even
+        // at rounding boundaries when only one vertex changes.
+        var value: Vec = @splat(0);
+        var previous: f32 = 1;
         var index = base;
         for (order) |step| {
+            value += try self.vertex(point, index) * @as(Vec, @splat(previous - step.t));
             index += step.stride;
-            const next = try self.vertex(point, index);
-            value += (next - previous) * @as(Vec, @splat(step.t));
-            previous = next;
+            previous = step.t;
         }
-        return @as(@Vector(4, u16), @intFromFloat(@round(value)));
+        value += try self.vertex(point, index) * @as(Vec, @splat(previous));
+        var result: Pixel = @as(@Vector(4, u16), @intFromFloat(@round(value)));
+        result[3] = 65535;
+        return result;
     }
 
     fn run(self: *const Preview, index: usize, ok: *bool) void {
         var pixel: [1]Camera = undefined;
-        var point = self.job.*;
+        const job = self.job;
+        var point = job.*;
         point.camera = &pixel;
         point.width = 1;
-        const n = self.job.camera.len;
+        const n = job.camera.len;
         const start = index * n / sdr.workers;
         const end = (index + 1) * n / sdr.workers;
-        for (self.job.camera[start..end], self.job.rgba[start..end]) |rgb, *dst| {
+        for (job.camera[start..end], job.rgba[start..end]) |rgb, *dst| {
             dst.* = self.sample(&point, rgb) catch return;
         }
         ok.* = true;
     }
 };
 
-pub fn render(job: *const sdr.Render) !void {
-    const axis = try allocator.alloc(Axis, 65536);
-    defer allocator.free(axis);
+const axis = blk: {
+    @setEvalBranchQuota(100000);
+    var entries: [65536]Axis = undefined;
     for (0..steps) |i| {
         const lo = knot(i);
         const hi = knot(i + 1);
         const span: f32 = @floatFromInt(hi - lo);
-        for (lo..hi) |code| axis[code] = .{ .lo = i, .fraction = @as(f32, @floatFromInt(code - lo)) / span };
+        for (lo..hi) |code| entries[code] = .{ .lo = i, .fraction = @as(f32, @floatFromInt(code - lo)) / span };
     }
-    axis[65535] = .{ .lo = steps - 1, .fraction = 1 };
-    const cube = try allocator.alloc(u64, side * side * side);
-    defer allocator.free(cube);
-    @memset(cube, 0);
-    const preview = Preview{ .job = job, .axis = axis, .cube = cube };
+    entries[65535] = .{ .lo = steps - 1, .fraction = 1 };
+    break :blk entries;
+};
+
+pub fn render(job: *const sdr.Render, cache: ?*Cube) !void {
+    // Concurrent readers never wait on or invalidate another render.
+    const borrowed = cache != null and @cmpxchgStrong(bool, &cache.?.busy, false, true, .acquire, .monotonic) == null;
+    const cube = if (borrowed) cache.? else try Cube.create();
+    defer if (borrowed) @atomicStore(bool, &cube.busy, false, .release) else allocator.destroy(cube);
+    cube.generation +%= 1;
+    if (cube.generation <= 1) {
+        @memset(&cube.words, 0);
+        cube.generation = 1;
+    }
+    const preview = Preview{ .job = job, .cube = cube };
     try sdr.parallel(&preview, Preview.run);
 }

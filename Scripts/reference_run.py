@@ -28,6 +28,16 @@ ZERO = ("Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Whites
         "LuminanceSmoothing", "ColorNoiseReduction", "LensProfileEnable", "AutoLateralCA")
 
 
+def write_settings(path, **changes):
+    """Write an XMP with every compared control at zero, apart from the named changes."""
+    ET.register_namespace("rdf", RDF[1:-1])
+    ET.register_namespace("crs", CRS[1:-1])
+    settings = dict(dict.fromkeys(ZERO, "0"), WhiteBalance="As Shot", **changes)
+    xml = ET.Element(RDF + "RDF")
+    ET.SubElement(xml, RDF + "Description", {CRS + k: v for k, v in settings.items()})
+    ET.ElementTree(xml).write(path, encoding="utf-8")
+
+
 def brightened(base, plus):
     # Evaluate unrailed pairs in strips. A reset export or a negative EV
     # step must not count as a successful +1 EV perturbation.
@@ -73,10 +83,10 @@ def validate(root, *, look_plus_one=False):
         raise ValueError("Invalid Adobe Color detail grid")
     detail = {}
     if noise:
-        detail["colour"] = ("Color noise", "0", "25")
+        detail["colour"] = ("Colour noise", "0", "25")
     if grid:
         detail["sharp"] = ("Sharpness", "40", "0")
-        detail["both"] = ("Sharpness and Color noise", "40", "25")
+        detail["both"] = ("Sharpness and colour noise", "40", "25")
     isolate = manifest.get("isolate_clarity", False)
     if type(isolate) is not bool or (isolate and not mono):
         raise ValueError("Invalid Monochrome Clarity control")
@@ -211,7 +221,7 @@ def validate(root, *, look_plus_one=False):
             if off.shape != gray.shape or not identical(off, images["off_repeat"]):
                 raise ValueError("Clarity control geometry or repeat pixels differ")
             if not identical(off[..., :2], off[..., 1:]) or identical(off, gray):
-                raise ValueError("Expected a distinct grayscale Clarity control")
+                raise ValueError("Expected a distinct greyscale Clarity control")
         if plus.shape != base.shape:
             raise ValueError("Exposure control geometry changed")
         if not brightened(base, plus):
@@ -221,8 +231,6 @@ def validate(root, *, look_plus_one=False):
 
 def run(root, *, look_plus_one=False):
     root = root.resolve()
-    ET.register_namespace("rdf", RDF[1:-1])
-    ET.register_namespace("crs", CRS[1:-1])
     manifest, build = validate(root, look_plus_one=look_plus_one)
     report = dict(lightroom=manifest["lightroom"], build=build, process=manifest["process"], frames=[],
                   lens_sweep=manifest.get("lens_sweep", False), reuse_catalogue=manifest.get("reuse_catalogue", False))
@@ -237,11 +245,7 @@ def run(root, *, look_plus_one=False):
         for frame in manifest["frames"]:
             raw = root / "inputs" / frame["file"]
             xmp = scratch / raw.with_suffix(".xmp").name
-            settings = dict.fromkeys(ZERO, "0")
-            settings.update(ProcessVersion=manifest["process"], CameraProfile=frame["profile"], WhiteBalance="As Shot")
-            xml = ET.Element(RDF + "RDF")
-            ET.SubElement(xml, RDF + "Description", {CRS + k: v for k, v in settings.items()})
-            ET.ElementTree(xml).write(xmp, encoding="utf-8")
+            write_settings(xmp, ProcessVersion=manifest["process"], CameraProfile=frame["profile"])
             for stage in ("imported", "neutral"):
                 reference = root / stage / raw.with_suffix(".tif").name
                 # RenderPairs.neutral means no preset is applied to the app import.

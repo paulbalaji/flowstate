@@ -79,7 +79,7 @@ fn correlated(xy: XY) !f64 {
     return error.InvalidTemperature;
 }
 
-// Match the DNG SDK's ColorMatrix normalization before interpolating.
+// Match the DNG SDK's ColorMatrix normalisation before interpolating.
 // Scaling each calibration separately can change the interpolated white.
 fn normalized(input: Matrix) !Matrix {
     var peak: f64 = 0;
@@ -109,7 +109,7 @@ pub fn solveLinear(m: Matrix, rhs: Vector) !Vector {
     return .{ determinant(rhs, y, z) / det, determinant(x, rhs, z) / det, determinant(x, y, rhs) / det };
 }
 
-// Solve ColorMatrix * XYZ = camera neutral, then normalize XYZ to xy.
+// Solve ColorMatrix * XYZ = camera neutral, then normalise XYZ to xy.
 fn solve(m: Matrix, neutral: Vector) !XY {
     const xyz = try solveLinear(m, neutral);
     for (xyz) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
@@ -157,7 +157,7 @@ fn multiply(m: Matrix, v: Vector) Vector {
 fn calibration(input: ?Matrix) !Matrix {
     const original = input orelse return error.InvalidMatrix;
     const m = try normalized(original);
-    // Quantizing a singular matrix can make the rounded result invertible.
+    // Quantising a singular matrix can make the rounded result invertible.
     for ([_]Matrix{ original, m }) |coefficients| {
         const det = determinant(coefficients[0..3].*, coefficients[3..6].*, coefficients[6..9].*);
         if (!std.math.isFinite(det) or @abs(det) < 1e-12) return error.InvalidMatrix;
@@ -204,6 +204,26 @@ fn isotherm(kelvin: f64) !Isotherm {
     return error.InvalidTemperature;
 }
 
+fn signedTint(kelvin: f64, xyz: Vector) !f64 {
+    const line = try isotherm(kelvin);
+    const denominator = xyz[0] + 15 * xyz[1] + 3 * xyz[2];
+    const du = 4 * xyz[0] / denominator - line.u;
+    const dv = 6 * xyz[1] / denominator - line.v;
+    return -3000 * (du * line.du + dv * line.dv);
+}
+
+pub fn asShot(p: dcp.Profile, neutral: Vector) ![2]f64 {
+    const kelvin = try infer(p, neutral);
+    const target = try calibrationAt(p, kelvin);
+    return .{ kelvin, try signedTint(kelvin, try solveLinear(target, neutral)) };
+}
+
+fn calibrationAt(p: dcp.Profile, kelvin: f64) !Matrix {
+    const first = try calibration(p.matrix1);
+    const second = if (p.matrix2) |m| try calibration(m) else first;
+    return interpolate(first, second, try weight(p, kelvin));
+}
+
 fn whiteXYZ(kelvin: f64, tint: f64) !Vector {
     const snapped = try isotherm(kelvin);
     const u = snapped.u - tint / 3000 * snapped.du;
@@ -216,11 +236,32 @@ fn whiteXYZ(kelvin: f64, tint: f64) !Vector {
 /// Project a user-selected illuminant through the same ColorMatrix pair
 /// and reciprocal-temperature weights used to interpret AsShotNeutral.
 pub fn custom(p: dcp.Profile, kelvin: f64, tint: f64) !Vector {
+    return matrix.cameraWhite(try sliderWhite(try calibrationAt(p, kelvin), kelvin, tint, false));
+}
+
+// Multiply XYZ by v so every component, including each camera and
+// Bradford response, is affine in tint. Intersect the positive intervals
+// on this isotherm before converting to a normalised camera white.
+fn sliderWhite(target: Matrix, kelvin: f64, tint: f64, comptime adapt: bool) !Vector {
     if (!(kelvin >= 2000 and kelvin <= 50000 and @abs(tint) <= 150)) return error.InvalidTemperature;
-    const first = try calibration(p.matrix1);
-    const second = if (p.matrix2) |m| try calibration(m) else first;
-    const target = interpolate(first, second, try weight(p, kelvin));
-    return matrix.cameraWhite(multiply(target, try whiteXYZ(kelvin, tint)));
+    const line = try isotherm(kelvin);
+    const origin = Vector{ 1.5 * line.u, line.v, 2 - 0.5 * line.u - 5 * line.v };
+    const slope = Vector{ -1.5 * line.du / 3000, -line.dv / 3000, (0.5 * line.du + 5 * line.dv) / 3000 };
+    const camera = multiply(target, origin);
+    const delta = multiply(target, slope);
+    const values = origin ++ camera ++ (if (adapt) multiply(bradford_matrix, origin) else [0]f64{});
+    const slopes = slope ++ delta ++ (if (adapt) multiply(bradford_matrix, slope) else [0]f64{});
+    var low: f64 = -150;
+    var high: f64 = 150;
+    for (values, slopes) |v, d| {
+        // Stay just inside the open interval despite round-off.
+        const floor = 1e-10;
+        if (d > 0) low = @max(low, (floor - v) / d);
+        if (d < 0) high = @min(high, (floor - v) / d);
+        if (d == 0 and v <= 0) return error.InvalidNeutral;
+    }
+    if (low > high) return error.InvalidNeutral;
+    return multiply(target, try whiteXYZ(kelvin, std.math.clamp(tint, low, high)));
 }
 
 test "custom RAW white round trips dual illuminants and signed tint" {
@@ -231,6 +272,12 @@ test "custom RAW white round trips dual illuminants and signed tint" {
         const magenta = try custom(dual_fixture, k, 20);
         try std.testing.expect(green[0] / green[1] > magenta[0] / magenta[1]);
     }
+    // At 2000 K this profile runs out of blue before XYZ runs out of Z.
+    // The projected white must reach the same boundary from either side.
+    const limit = try custom(dual_fixture, 2000, 40);
+    try std.testing.expectEqual(limit, try custom(dual_fixture, 2000, 150));
+    try std.testing.expectEqual(0.001, limit[2]);
+    try std.testing.expect((try custom(dual_fixture, 2000, 0))[2] > limit[2]);
     try std.testing.expectError(error.InvalidTemperature, custom(dual_fixture, 5000, std.math.nan(f64)));
     try std.testing.expectError(error.InvalidTemperature, custom(dual_fixture, 1900, 0));
 }
@@ -253,8 +300,7 @@ fn iphoneWhite(p: dcp.Profile, model: []const u8, a: Matrix, d65: Matrix, analog
     const first = try calibration(a);
     const second = try calibration(d65);
     var kelvin = try dualTemperature(p, white, first, second);
-    var share = try weight(p, kelvin);
-    var xyz = try solveLinear(interpolate(first, second, share), white);
+    var xyz = try solveLinear(interpolate(first, second, try weight(p, kelvin)), white);
     for (xyz) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
 
     // A valid embedded white just inside the last line can snap to 1650 K.
@@ -262,21 +308,15 @@ fn iphoneWhite(p: dcp.Profile, model: []const u8, a: Matrix, d65: Matrix, analog
     const snapped_kelvin = 50 * @round(kelvin / 50);
     if (rounded and 1e6 / snapped_kelvin <= lines[lines.len - 1][0]) {
         // Measure signed tint in CIE 1960 uv at the unrounded temperature.
-        const line = try isotherm(kelvin);
-        const denominator = xyz[0] + 15 * xyz[1] + 3 * xyz[2];
-        const du = 4 * xyz[0] / denominator - line.u;
-        const dv = 6 * xyz[1] / denominator - line.v;
-        const tint = @round(-3000 * (du * line.du + dv * line.dv));
+        const tint = @round(try signedTint(kelvin, xyz));
 
         // Rebuild XYZ at the rounded settings and update the DCP weight too.
         kelvin = snapped_kelvin;
-        share = try weight(p, kelvin);
         xyz = try whiteXYZ(kelvin, tint);
     }
 
     // Project that same white through the DCP before restoring AnalogBalance.
-    const target = interpolate(try calibration(p.matrix1), try calibration(p.matrix2), share);
-    var neutral = multiply(target, xyz);
+    var neutral = multiply(try calibrationAt(p, kelvin), xyz);
     for (&neutral, analog) |*v, gain| {
         v.* *= gain;
         if (!std.math.isFinite(v.*) or v.* <= 0) return error.InvalidNeutral;
@@ -349,6 +389,20 @@ pub fn adaptedForward(p: dcp.Profile, neutral: Vector) !struct { forward: Matrix
     const white = try matrix.cameraWhite(neutral);
     const kelvin = try dualTemperature(p, white, first, second);
     const m = interpolate(first, second, try weight(p, kelvin));
+    return .{ .forward = try adaptWhite(m, white), .kelvin = kelvin };
+}
+
+// Use the requested temperature directly. Re-inferring it from a bounded
+// camera white can move the illuminant or leave the Robertson table.
+pub fn customToProPhoto(p: dcp.Profile, kelvin: f64, tint: f64) !Matrix {
+    const m = try calibrationAt(p, kelvin);
+    var white = try sliderWhite(m, kelvin, tint, true);
+    const peak = @max(white[0], white[1], white[2]);
+    for (&white) |*v| v.* /= peak;
+    return toProPhoto(try adaptWhite(m, white), white);
+}
+
+fn adaptWhite(m: Matrix, white: Vector) !Matrix {
     const xyz = try solveLinear(m, white);
     for (xyz) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
     const source = multiply(bradford_matrix, xyz);
@@ -356,7 +410,7 @@ pub fn adaptedForward(p: dcp.Profile, neutral: Vector) !struct { forward: Matrix
     for (source) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
 
     // Adapt inverse ColorMatrix to D50 in Bradford cone space. Scaling each
-    // column by camera white cancels the white division in matrix.convert.
+    // column by camera white cancels the white division in applyForward.
     var forward: Matrix = undefined;
     for (0..3) |col| {
         var camera = Vector{ 0, 0, 0 };
@@ -366,7 +420,7 @@ pub fn adaptedForward(p: dcp.Profile, neutral: Vector) !struct { forward: Matrix
         const adapted = try solveLinear(bradford_matrix, cone);
         for (adapted, 0..) |v, row| forward[3 * row + col] = v;
     }
-    return .{ .forward = forward, .kelvin = kelvin };
+    return forward;
 }
 
 /// Dual ColorMatrix path for identity CameraCalibration and unity AnalogBalance.
@@ -374,12 +428,15 @@ pub fn adaptedForward(p: dcp.Profile, neutral: Vector) !struct { forward: Matrix
 /// The result is signed linear ProPhoto RGB, with no exposure or tone adjustment.
 pub fn cameraToProPhoto(p: dcp.Profile, neutral: Vector) !Matrix {
     const forward = (try adaptedForward(p, neutral)).forward;
-    const white = try matrix.cameraWhite(neutral);
+    return toProPhoto(forward, try matrix.cameraWhite(neutral));
+}
+
+fn toProPhoto(forward: Matrix, white: Vector) !Matrix {
     var result: Matrix = undefined;
     for (0..3) |col| {
         var unit = Vector{ 0, 0, 0 };
         unit[col] = 1;
-        const rgb = try matrix.convert(forward, forward, 1, white, unit);
+        const rgb = try matrix.applyForward(forward, white, unit);
         for (rgb, 0..) |v, row| result[3 * row + col] = v;
     }
     return result;
@@ -602,6 +659,6 @@ test "inverse ColorMatrix rejects invalid endpoints and camera white" {
     }
 }
 
-test "iPhone rejects singular calibration before normalization rounds the rows" {
+test "iPhone rejects singular calibration before normalisation rounds the rows" {
     try std.testing.expectError(error.InvalidMatrix, calibration(.{ 1, 0, 0, 0, 1, 0.2, 0.5, 0.5, 0.1 }));
 }

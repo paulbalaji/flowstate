@@ -25,7 +25,9 @@ fn encode(light: f64, original: u16) u16 {
     if (original == 0 or original == 65535) return original;
     const f = (light + 16) / 116;
     const code = scene.proPhoto(if (light > 8) f * f * f else light * (27.0 / 24389.0));
-    return if (code == 0 or code == 65535) original else code;
+    // A projection crossing black or white must stay next to the boundary.
+    // Reverting to the input there introduces a step as exposure changes.
+    return std.math.clamp(code, 1, 65534);
 }
 
 fn combine(table: []const f64, pixel: Pixel, mean: box.Pair, camera: Camera) u16 {
@@ -145,7 +147,14 @@ fn finishRows(pixels: []Pixel, width: usize, table: []const f64, buffers: []box.
     }
 }
 
-test "phone monochrome keeps flat midtones and eases bright grays" {
+test "Monochrome keeps the clipping mask without jumping back to the input" {
+    try std.testing.expectEqual(0, encode(1, 0));
+    try std.testing.expectEqual(1, encode(-0.01, 677));
+    try std.testing.expectEqual(65534, encode(100.01, 65000));
+    try std.testing.expectEqual(65535, encode(99, 65535));
+}
+
+test "phone monochrome keeps flat midtones and eases bright greys" {
     const width = 65;
     for ([_]u16{ 0, 1, 20000, 35000, 60000, 65534, 65535 }) |code| {
         var frame: [width * 67]Pixel = @splat(.{ code, code, 0, 513 });
@@ -187,7 +196,7 @@ test "lossless Sony separates broad tone, fine hue and local contrast" {
     try std.testing.expectEqual(33, sonyLight(30, 38, 38, 0));
 }
 
-test "phone monochrome does not reverse a one-code gray step" {
+test "phone monochrome does not reverse a one-code grey step" {
     const width = 65;
     var frame: [width * 65]Pixel = undefined;
     for (&frame, 0..) |*p, i| {

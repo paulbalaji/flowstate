@@ -14,10 +14,10 @@ const width = frame.width;
 const height = frame.height;
 
 fn transform(input: *const phone.Input) !Matrix {
-    return embeddedMatrix(input.first, input.second, input.analog, 0, 0);
+    return embeddedMatrix(input.first, input.second, input.analog, null);
 }
 
-pub fn embeddedMatrix(first: Matrix, second: Matrix, analog: Pixel, kelvin: f64, tint: f64) !Matrix {
+pub fn embeddedWhite(first: Matrix, second: Matrix, analog: Pixel) !struct { @import("dcp.zig").Profile, Pixel } {
     const calibration = @import("dcp.zig").Profile{
         .matrix1 = first,
         .matrix2 = second,
@@ -29,8 +29,15 @@ pub fn embeddedMatrix(first: Matrix, second: Matrix, analog: Pixel, kelvin: f64,
     var reciprocal: Pixel = undefined;
     for (&reciprocal, analog) |*v, gain| v.* = 1 / gain;
     const white = try matrix.cameraWhite(reciprocal);
-    const target = if (kelvin == 0) white else try neutral.custom(calibration, kelvin, tint);
-    var m = try neutral.cameraToProPhoto(calibration, target);
+    return .{ calibration, white };
+}
+
+pub fn embeddedMatrix(first: Matrix, second: Matrix, analog: Pixel, custom: ?[2]f64) !Matrix {
+    const calibration, const white = try embeddedWhite(first, second, analog);
+    var m = if (custom) |pair|
+        try neutral.customToProPhoto(calibration, pair[0], pair[1])
+    else
+        try neutral.cameraToProPhoto(calibration, white);
     for (&m, 0..) |*v, i| v.* *= white[i % 3];
     return m;
 }
@@ -196,19 +203,35 @@ fn level(value: f64) f64 {
     return std.math.clamp(v - shoulder, 0, 1);
 }
 
-const Render = struct {
+// Full and reduced frames both start from linear camera samples. Only
+// native resolution runs the spatial detail filters after the profile.
+pub const Tone = struct {
     profile: Profile,
     m: Matrix,
     exposure: f64,
+
+    pub fn apply(self: *const Tone, camera: Camera, x: usize, y: usize) Pixel {
+        var rgb = linear(self.m, camera, self.exposure);
+        const gain = self.profile.gain(x, y, rgb);
+        // Preserve over-range values until after gain and compression.
+        for (&rgb) |*v| v.* = level(v.* * gain);
+        return self.profile.curve.apply(rgb);
+    }
+
+    pub fn finish(self: Tone, rgba: [*][4]u16) !void {
+        const rows: *[height]Row = @ptrCast(rgba);
+        const job = Render{ .tone = self, .output = rows };
+        try job.run(std.heap.page_allocator);
+    }
+};
+
+const Render = struct {
+    tone: Tone,
     output: []Row,
 
     fn row(self: *const Render, y: usize, src: *const Row, dst: []Sample) void {
         for (dst, src, 0..) |*out, c, x| {
-            var rgb = linear(self.m, c[0..3].*, self.exposure);
-            const gain = self.profile.gain(x, y, rgb);
-            // Preserve over-range values until after gain and compression.
-            for (&rgb) |*v| v.* = level(v.* * gain);
-            const toned = self.profile.curve.apply(rgb);
+            const toned = self.tone.apply(c[0..3].*, x, y);
             out.* = .{ .rgb = toned, .lab = scene.toLab(toned) };
         }
     }
@@ -258,26 +281,6 @@ const Render = struct {
     }
 };
 
-// Reuse the native gain map, tone, sharpening and colour smoothing once.
-// The resulting ProPhoto base also supports area reduction before edits.
-pub fn prepared(bytes: []const u8, input: *const phone.Input, camera: []const Camera) ![][4]u16 {
-    const allocator = std.heap.page_allocator;
-    const profile = try Profile.init(allocator, bytes, input);
-    defer profile.deinit(allocator);
-    const m = try transform(input);
-    const output = try allocator.alloc([4]u16, width * height);
-    errdefer allocator.free(output);
-    for (camera, output) |rgb, *dst| dst[0..3].* = rgb;
-    try finish(output.ptr, profile, m, input.baseline);
-    return output;
-}
-
-fn finish(rgba: [*][4]u16, profile: Profile, m: Matrix, baseline: f64) !void {
-    const rows: *[height]Row = @ptrCast(rgba);
-    const job = Render{ .profile = profile, .m = m, .exposure = @exp2(baseline), .output = rows };
-    try job.run(std.heap.page_allocator);
-}
-
 // Validate the layout and colour processing without decoding tiles or
 // allocating either full-resolution frame. Tile decoding can still fail.
 pub export fn sg_iphone_import_check(raw: [*]const u8, len: usize) c_int {
@@ -292,7 +295,11 @@ pub export fn sg_iphone_import(raw: [*]const u8, len: usize, rgba: [*][4]u16, w:
 fn render(bytes: []const u8, output: ?[*][4]u16) c_int {
     const allocator = std.heap.page_allocator;
     const input = phone.parse(bytes) catch return 1;
-    const profile = Profile.init(allocator, bytes, &input) catch return 3;
+    const profile = Profile.init(allocator, bytes, &input) catch |err| return switch (err) {
+        // Another gain map or profile layout, not a damaged file.
+        error.UnsupportedDng, error.MissingTag, error.InvalidDirectory => 1,
+        else => 3,
+    };
     defer profile.deinit(allocator);
     const m = transform(&input) catch return 3;
     const rgba = output orelse return 0;
@@ -300,7 +307,8 @@ fn render(bytes: []const u8, output: ?[*][4]u16) c_int {
         error.OutOfMemory => 3,
         else => 1,
     };
-    finish(rgba, profile, m, input.baseline) catch return 3;
+    const tone = Tone{ .profile = profile, .m = m, .exposure = @exp2(input.baseline) };
+    tone.finish(rgba) catch return 3;
     return 0;
 }
 
