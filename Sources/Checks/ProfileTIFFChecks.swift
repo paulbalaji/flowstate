@@ -114,6 +114,14 @@ extension Checks {
             }
         }
         try FileManager.default.removeItem(at: cr2)
+        guard let source = CGImageSourceCreateWithURL(jpeg.url as CFURL, nil),
+              let rotated = CGImageDestinationCreateWithURL(cr2 as CFURL, "public.jpeg" as CFString, 1, nil) else {
+            throw Failure("Cannot create rotated menu fixture.")
+        }
+        CGImageDestinationAddImageFromSource(rotated, source, 0, [kCGImagePropertyOrientation: 8] as CFDictionary)
+        try expect(CGImageDestinationFinalize(rotated) && canon.exportProfiles == controlled,
+                   "5D Mark IV hides Import Detail for a left rotation with landscape sensor dimensions")
+        try FileManager.default.removeItem(at: cr2)
         try expect(!FileManager.default.fileExists(atPath: output.path), "failed 5D Mark IV export leaves no TIFF")
 
         let arw = root.appending(path: "sony.arw")

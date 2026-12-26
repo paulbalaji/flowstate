@@ -108,7 +108,7 @@ extension Photo {
         case .gr3: (1...65534).contains(cameraSettings.iso ?? 0)
         case .a7iv: SonyShading.supports(self)
         case .zr: cameraSettings.iso == 100
-        case .canon5d4: cameraSettings.iso == 100 && width >= height
+        case .canon5d4: cameraSettings.iso == 100 && originalOrientation == 1
         default: camera.supportsImportDetail
         }
         return offerImport ? [.color, .importColor, .monochrome] : [.color, .monochrome]

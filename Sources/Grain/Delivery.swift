@@ -86,11 +86,15 @@ extension Photo {
         // Ingest stores sensor dimensions. Only consult EXIF if orientation matters.
         let upright = trims(width, height), sideways = trims(height, width)
         guard upright != sideways else { return upright }
+        guard let orientation = originalOrientation else { return true }
+        return (5...8).contains(orientation) ? sideways : upright
+    }
+
+    var originalOrientation: Int? {
         guard let stamp = try? FileStamp(url), !stamp.placeholder,
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return true }
-        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
-        return (5...8).contains(orientation) ? sideways : upright
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+        return properties[kCGImagePropertyOrientation] as? Int ?? 1
     }
 
     fileprivate var isJPEG: Bool { ["JPG", "JPEG"].contains(format) }
