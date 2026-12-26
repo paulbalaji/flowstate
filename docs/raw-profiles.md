@@ -11446,3 +11446,11 @@ but missed the mean ΔE00 target. Across 949,297 reference colour
 transitions between 4×4 blocks, misses rose from 8,949 with native
 detail to 34,359 with the four-frame fit. Keep this comparison
 separate from the default import and from controlled Develop tests.
+
+## Decoder checks by file layout
+
+Camera samples are checked before the profile and any comparison with Lightroom. For iPhone, the file supplies the active area, tile grid, rotation, colour matrices, white balance, exposure and levels. An iPhone model name on its own is insufficient. Bayer tiles use two independent lossless JPEG predictors. GainMap in OpcodeList3 acts on RGB **after demosaicing**, before rotating the frame, as specified in [DNG 1.6, page 56](https://paulbourke.org/dataformats/dng/dng_spec_1_6_0_0.pdf#page=56). The linear ProRAW path reads either lossless JPEG or JPEG XL. For JPEG XL, ImageIO exposes a high-precision data provider. No drawing or display conversion occurs. Recover the ten-bit indices before applying the DNG linearisation table once.
+
+Two full-size R6 Mark III C-RAW mosaics matched LibRaw 0.22.1 on all 64,588,800 active sites. Compare the inclusive Canon crop, since the visible rectangle reported by the reference library omits its last row and column. The sample probes reject rotated originals. Profile rendering applies lens and detail corrections before rotating. CR3 lateral corrections use the recorded tables without a focal length allowlist. The separate shading and distortion calibration remains limited.
+
+The Q3 digital zoom crop and the GR III crop modes remain unverified for export. The existing Q3 correction in Develop and JPEG export still requires orientation 1 or 8. A synthetic half-turn test covers detail phase, and clockwise originals are available for the shared pipeline. Nikon ZR crops with distortion correction and 5D Mark IV composites remain unverified. The reduced 5D Mark IV baseline of +0.20 EV was chosen on two development frames and still needs independent validation.

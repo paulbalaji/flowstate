@@ -31,18 +31,18 @@ These are the limits for **Export Unedited TIFF**. [Match Lightroom](#match-ligh
 
 | Camera | ISO | File | Orientation |
 |---|---|---|---|
-| Leica Q3 | 100 to 50000 | Full-size 60 MP DNG. Not the Q3 43 | Landscape or portrait |
-| Canon EOS R6 Mark III | 100 to 6400 | Full-size RAW CR3, or a lossless DNG made from it in Lightroom Classic. No C-RAW | Landscape or portrait rotated 90° anticlockwise |
-| Canon EOS 5D Mark IV | 100 to 6400 | Full-size CR2, including Dual Pixel. No mRAW, sRAW or multiple exposures | Landscape or portrait rotated 90° anticlockwise |
-| Nikon ZR | 100 to 400 | Lossless 14-bit NEF with Nikon’s lens data. No High Efficiency | Landscape |
-| Sony α7 IV | 100 to 6400 | Full-size lossless ARW | Landscape |
-| Sony α7 IV | 100 to 250 | Full-size compressed ARW | Landscape |
-| Ricoh GR III | Any, tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
-| iPhone 18 Pro | Any | 48 MP ProRAW DNG from any rear camera | Upright portrait only (EXIF orientation 6) |
+| Leica Q3 | 100 to 50000 | Full-size 60 MP DNG without digital zoom. Excludes the Q3 43 | Landscape or portrait rotated 90° anticlockwise |
+| Canon EOS R6 Mark III | 100 to 6400 | Full-size RAW or C-RAW CR3, or a supported lossless DNG conversion | Landscape or portrait |
+| Canon EOS 5D Mark IV | 100 to 6400 | Full-size CR2, including Dual Pixel. No mRAW, sRAW or multiple exposures | Landscape or portrait |
+| Nikon ZR | 100 verified | Lossless 14-bit NEF with Nikon’s lens data. Crops with distortion correction and High Efficiency are excluded | Landscape |
+| Sony α7 IV | 100 to 6400 | Full-size lossless or uncompressed ARW | Landscape or portrait |
+| Sony α7 IV | 100 to 250 | Full-size compressed ARW | Landscape or portrait |
+| Ricoh GR III | Any, tested at 100 to 500 | Uncropped DNG from the GR III only | Landscape or portrait, excluding half turns |
+| iPhone | Any | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
-Two cameras also depend on the lens:
+On iPhone we have checked rear cameras, including 12 MP and 48 MP ProRAW. Front camera files and colour accuracy on the newer file types remain unverified. Adobe profiles need a matching camera profile for the lens used.
 
-- **R6 Mark III**: RF20mm F1.4 L VCM, RF45mm F1.2 STM, RF50mm F1.4 L VCM, RF85mm F1.4 L VCM, RF85mm F2 MACRO IS STM or RF24–70mm F2.8 L IS USM at 70mm.
+- **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present. Extra lens corrections in Match Lightroom still have the limits below.
 - **α7 IV**: The file must contain the camera’s chromatic aberration data. Sharpening, noise reduction and lens corrections need the FE 24-105mm F4 G OSS at ISO 100 or the FE 50mm F2.5 G at ISO 250, plus distortion data in the file and that lens’s profile in Lightroom Classic.
 
 **Above ISO 1600, results match Lightroom Classic less closely.** We have [few examples](docs/raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges) of standard 5D Mark IV RAW at ISO 200 to 5000, Nikon ZR with a NIKKOR lens above ISO 100 and lossless α7 IV at ISO 101 to 399. See the [results by camera](docs/reference-rendering.md#results-by-camera).
@@ -68,7 +68,7 @@ Turn on **Match Lightroom** under **File Settings** in **Export** to render a su
 | R6 Mark III, converted DNG | Standard export | Matched with colour fringing correction only |
 | α7 IV, the two lens and ISO combinations above | Matched | Standard export |
 | α7 IV, other combinations | Standard export | Matched with colour fringing correction only |
-| 5D Mark IV, GR III, iPhone 18 Pro | Matched | No switch for these files |
+| 5D Mark IV, GR III, iPhone ProRAW | Matched | No switch for these files |
 
 “Colour fringing correction only” means no distortion or shading correction, sharpening or noise reduction. A GR III file with no recorded ISO also has no sharpening or noise reduction.
 
