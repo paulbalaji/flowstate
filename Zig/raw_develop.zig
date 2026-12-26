@@ -15,6 +15,7 @@ const allocator = std.heap.page_allocator;
 
 const wb = @import("dcp_neutral.zig");
 const bayer = @import("bayer.zig");
+const tone = @import("develop_tone.zig");
 const stages = @import("develop.zig");
 const preview = @import("raw_preview.zig");
 const Shoulder = @import("profile_headroom.zig").PatchShoulder;
@@ -43,6 +44,7 @@ const Prepared = struct {
     white: u16 = 0,
     reverse: bool = false,
     reduced: bool = false,
+    pivot_ev: f64 = tone.middle,
     full_long_edge: usize = 0,
     cube: ?*preview.Cube = null,
 
@@ -175,6 +177,10 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, out: ?*?*Prepared,
             return 6;
         };
     }
+    frame.pivot_ev = tone.estimate(allocator, frame.pixels(frame.colour), frame.width) catch {
+        sg_raw_release(frame);
+        return 6;
+    };
     w.?.* = frame.width;
     h.?.* = frame.height;
     out.?.* = frame;
@@ -345,27 +351,35 @@ pub export fn sg_raw_look(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len: 
     else
         null;
     defer if (guide) |buf| allocator.free(buf);
-    const status = if (embedded) blk: {
-        if (edits.monochrome or table_len != 0 or points_len != 0) return 8;
-        break :blk frame.model.iphone.import(frame.pixels(frame.colour), output, w, frame.baseline, edits);
-    } else blk: {
-        const p = readProfile(frame, dcp.?[0..dcp_len]) catch return 4;
-        if (guide) |buf| {
-            var colour = edits;
-            colour.monochrome = false;
-            const result = develop(frame, buf, p, null, colour);
-            if (result != 0) return result;
-            if (frame.reverse) std.mem.reverse(Pixel, buf);
-        }
-        const selected = sdr.readLook(table, table_len, points, points_len, edits.monochrome) catch return 8;
-        break :blk develop(frame, output, p, selected, edits);
-    };
+    if (embedded and (edits.monochrome or table_len != 0 or points_len != 0)) return 8;
+    const p = if (embedded) null else readProfile(frame, dcp.?[0..dcp_len]) catch return 4;
+    const selected = if (embedded) null else sdr.readLook(table, table_len, points, points_len, edits.monochrome) catch return 8;
+    defer if (selected) |l| l.deinit();
+    if (guide) |buf| {
+        var colour = edits;
+        colour.monochrome = false;
+        const result = develop(frame, buf, p.?, null, colour);
+        if (result != 0) return result;
+        if (frame.reverse) std.mem.reverse(Pixel, buf);
+    }
+    const status = if (p) |camera_profile|
+        develop(frame, output, camera_profile, selected, edits)
+    else
+        frame.model.iphone.import(frame.pixels(frame.colour), output, w, frame.baseline, edits);
     if (status != 0) return status;
     if (frame.reverse) std.mem.reverse(Pixel, output);
     if (edits.develop) |settings| if (!std.meta.eql(settings.*, stages.Settings{})) {
         const rgb = allocator.alloc(f32, w * h * 3) catch return 5;
         defer allocator.free(rgb);
-        var picture = stages.Picture{ .colour_guide = guide, .pixels = rgb, .width = w, .height = h, .full_long_edge = @max(frame.full_long_edge, w, h) };
+        var picture = stages.Picture{
+            .colour_guide = guide,
+            .pixels = rgb,
+            .width = w,
+            .height = h,
+            .full_long_edge = @max(frame.full_long_edge, w, h),
+            .pivot_ev = frame.pivot_ev,
+            .profile_curve = if (selected) |l| l.curve else null,
+        };
         applyStages(&picture, output, settings.*) catch return 7;
     };
     if (temp) |buf| {
@@ -425,7 +439,6 @@ fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usiz
 
 fn develop(frame: *const Prepared, output: []Pixel, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings) c_int {
     var treatment = selected;
-    defer if (selected) |l| l.deinit();
     const phone = frame.model == .iphone;
     const ricoh_mono = frame.model == .gr3 and edits.monochrome;
     const base = (if (phone and !edits.monochrome) wb.iphoneBaseline(frame.baseline) else frame.baseline) + p.exposure_offset;
@@ -543,6 +556,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     src.reverse = true;
     src.neutral = .{ 0.5, 1, 0.75 };
     src.colour.floor = 0.001;
+    src.pivot_ev = 2.1;
     var out: ?*Prepared = null;
     defer sg_raw_release(out);
     try std.testing.expectEqual(2, sg_raw_reduce(&src, 0, 1, &out));
@@ -554,6 +568,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     try std.testing.expectEqualSlices(Camera, &.{ .{ 1, 2, 3 }, .{ 5, 2, 7 }, .{ 1, 10, 11 }, .{ 5, 10, 15 }, .{ 1, 18, 19 }, .{ 5, 18, 23 } }, out.?.pixels(out.?.colour));
     try std.testing.expectEqual(src.colour.floor, out.?.colour.floor);
     try std.testing.expectEqual(src.neutral, out.?.neutral);
+    try std.testing.expectEqual(src.pivot_ev, out.?.pivot_ev);
     try std.testing.expect(out.?.reduced and out.?.reverse);
 }
 

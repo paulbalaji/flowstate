@@ -11,6 +11,9 @@ pub const Picture = struct {
     // A monochrome camera profile has already discarded the source hues.
     colour_guide: ?[]const [4]u16 = null,
 
+    profile_curve: ?@import("dcp_curve.zig").Curve = null,
+    pivot_ev: f64 = @import("develop_tone.zig").middle,
+
     pub fn rows(self: Picture, first: usize, end: usize) [][3]f32 {
         return std.mem.bytesAsSlice([3]f32, std.mem.sliceAsBytes(self.pixels[3 * first * self.width .. 3 * end * self.width]));
     }
@@ -108,7 +111,7 @@ pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
         picture.pixels.len % 3 != 0 or picture.pixels.len / 3 != area) return error.InvalidPicture;
 
     inline for (.{
-        // Contrast, whites, blacks, highlights, shadows.
+        @import("develop_tone.zig"),
         @import("tone_curves.zig"),
         @import("mixer.zig"),
         @import("grey_mix.zig"),

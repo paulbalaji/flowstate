@@ -431,6 +431,172 @@ Each treatment used 24,385,536 pixels per frame. On the initial frame both versi
 
 All 12 Lightroom pairs and repeated app outputs matched exactly within each renderer. All 108 coarse and 924 dense tiles aligned in the new app. None of the 12 comparisons met both colour targets. The High Efficiency★ sample has a different correction mode and still requires conversion.
 
+### Develop response at reset
+
+We compared the desktop Develop path at `61e2bdb` with Lightroom Classic
+16.1 build 202612111216, process 15.4. We used public α7 IV and 5D Mark IV
+photos (raw.pixls.us 6932 and 983) and a synthetic GR III DNG with ten
+rows of neutral steps and 22 rows of colour patches. Both photographs
+aligned on all nine registration tiles. The chart aligned on six. The three
+tiles across the repeating neutral steps had ambiguous peaks. We retained
+the full chart as a diagnostic.
+
+For Lightroom, use Adobe Color over Adobe Standard at zero exposure with
+lens, detail and other Basic adjustments off. Set temperature and tint to
+the numeric As Shot readings. Move one control at a time to −50 and +50,
+or −1000 and +1000 K for Temperature. Repeat the numeric reset last.
+Silvergrain uses Apple RAW and Standard. Move Temperature by the same
+amount from its 6500 K neutral, leaving tint at zero. This compares slider
+travel. Absolute Kelvin calibration remains untested. Each engine
+repeated its own reset pixel for pixel. The five numeric Lightroom resets matched their
+separate As Shot exports. One earlier Sony run was discarded because
+setting As Shot by name left the warmer pixels in the final export.
+
+For each native ProPhoto RGB16 pixel, add the Silvergrain edit minus its
+reset in D50 Lab to the Lightroom reset. Measure ΔE00 from that prediction
+to the Lightroom edit. Average the six individual means and six individual
+95th percentiles with equal weight. Count opposite directions where the
+two Lab change vectors have a negative dot product and the Lightroom
+change exceeds one Lab unit in length. The last column counts opposite
+directions without a threshold. Each control covers 132,349,952 pixels
+across both settings.
+
+| Control | Mean ΔE00 | Mean p95 ΔE00 | Opposite | Above one Lab unit | Opposite at any magnitude |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Contrast | 11.975 | 25.023 | 14,527,777 | 129,239,164 | 14,863,273 |
+| Dehaze | 8.216 | 16.696 | 10,881,943 | 128,259,650 | 12,372,178 |
+| Temperature | 3.132 | 5.502 | 18,979 | 128,379,192 | 122,614 |
+| Clarity | 3.107 | 9.458 | 18,541,536 | 88,545,361 | 33,702,100 |
+| Blacks | 2.768 | 5.227 | 45,718,783 | 121,769,783 | 48,455,673 |
+| Vibrance | 2.122 | 5.146 | 609,192 | 103,590,722 | 2,778,519 |
+| Whites | 2.115 | 4.774 | 44,192,899 | 102,601,853 | 53,199,539 |
+| Highlights | 2.024 | 6.202 | 10,304,520 | 63,019,745 | 49,592,129 |
+| Shadows | 2.000 | 4.741 | 19,649,249 | 82,433,620 | 52,267,645 |
+| Saturation | 1.606 | 4.554 | 730,817 | 109,355,028 | 2,908,281 |
+| Texture | 1.347 | 4.442 | 4,840,710 | 73,713,903 | 9,558,680 |
+
+Contrast had the largest error. A previous global curve increased
+wrong-direction changes on the R6 Mark III. Dehaze needs spatial tests.
+We selected Temperature as the largest remaining mean error. We estimated
+the missing sRGB change from both photos and checked the tone dependence
+on the chart. We reserved dkamera ZR 01 and Photography Blog R6 Mark III
+05 for validation. Both had appeared in earlier experiments.
+
+Neither Temperature trial passed. A correction based on tone increased
+visible reversals on the ZR from 4,560 to 5,372. The second trial reduced
+the correction near black and clipping and gave blue more weight in its
+own curve. It followed inspection of reversal counts by clipping group
+on the validation frames. All five resets remained identical to the
+original Silvergrain pixels. Mean change error fell by more than half
+on all four photos, but the 5D Mark IV gained 3,742 visible reversals
+at +1000 K. Develop keeps its existing Temperature response.
+
+| Frame | Mean ΔE00 before | Mean ΔE00 trial 2 | Opposite before | Opposite trial 2 |
+| --- | ---: | ---: | ---: | ---: |
+| α7 IV | 4.438 | 1.441 | 123 | 112 |
+| 5D Mark IV | 2.712 | 0.900 | 11,653 | 15,395 |
+| Synthetic GR III | 2.248 | 1.310 | 7,203 | 7,020 |
+| ZR | 3.270 | 1.455 | 4,560 | 4,546 |
+| R6 Mark III | 3.158 | 1.234 | 0 | 0 |
+
+### Temperature and Tint at larger offsets
+
+We retested the second Temperature trial on the same α7 IV and 5D Mark IV.
+We allowed an increase of up to 0.05% of all pixels per frame in visible
+opposite changes. The worst increase at ±1000 K was 0.0124% on the 5D
+Mark IV. We also required lower mean change error separately for each
+new edit. Both Lightroom resets matched their earlier captures exactly.
+Each row reports mean change ΔE00 over all native pixels.
+
+| Edit from reset | α7 IV before | α7 IV trial | 5D Mark IV before | 5D Mark IV trial |
+| --- | ---: | ---: | ---: | ---: |
+| −3000 K | 23.166 | 20.408 | 10.349 | 9.415 |
+| +3000 K | 6.822 | 4.790 | 4.940 | 2.903 |
+| Tint −30 | 2.171 | 2.171 | 2.030 | 2.030 |
+| Tint +30 | 2.788 | 2.788 | 2.101 | 2.101 |
+
+All four Tint edits were pixel-identical to the existing app because
+the correction skipped zero Temperature offsets. At −3000 K the trial
+also rotated hue by more than 90° from the existing app in seven Sony
+and two Canon pixels where both Lab chromas exceeded five. We rejected
+the trial.
+
+### Shared Develop tone adjustments
+
+Classic 16.1, process 15.4, Adobe Color. The table shows the mean change
+in L* by each application's own starting L*. Sample every 13th row and
+column starting at (row 6, column 4), then average the four photo means
+equally. The app comparison uses Apple RAW at `61e2bdb`. The new Zig
+stages have no effect on that path.
+
+| Starting L* | Whites −50 app | Classic | Whites +50 app | Classic | Blacks −50 app | Classic | Blacks +50 app | Classic |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0–10 | 0.00 | −0.13 | 0.00 | 0.25 | −2.99 | −4.55 | 4.22 | 4.84 |
+| 10–20 | 0.00 | −0.47 | 0.00 | 0.85 | −4.49 | −9.05 | 3.79 | 6.03 |
+| 20–30 | 0.00 | −0.82 | 0.00 | 1.46 | −1.71 | −7.76 | 1.43 | 5.39 |
+| 30–40 | −0.01 | −1.31 | −0.01 | 2.32 | −0.03 | −5.79 | −0.02 | 4.82 |
+| 40–50 | −0.01 | −2.02 | 0.01 | 3.51 | 0.10 | −4.49 | −0.14 | 4.22 |
+| 50–60 | 0.02 | −2.94 | 0.00 | 4.92 | 0.01 | −3.51 | −0.02 | 3.49 |
+| 60–70 | 0.18 | −3.79 | −0.13 | 6.09 | −0.01 | −2.51 | −0.02 | 2.58 |
+| 70–80 | −0.62 | −4.69 | 0.74 | 7.05 | −0.01 | −1.55 | −0.01 | 1.60 |
+| 80–90 | −2.63 | −5.29 | 3.09 | 7.45 | 0.01 | −0.83 | 0.01 | 0.82 |
+| 90–100 | −3.16 | −4.68 | 2.44 | 4.89 | 0.00 | −0.30 | 0.00 | 0.26 |
+
+The app's fixed middle anchors leave small, sometimes opposite changes
+across tones that Classic moves substantially. The signs agree near the
+intended ends. Classic also varies by photo. Both the α7 IV and 5D Mark IV
+reach L* 0 and 100 on the sample grid. Yet at L* 45 ±1 and chroma below
+10, median Whites +50 raises L* by 2.97 and 3.95 respectively. At L* 15
+±1, Blacks +50 raises it by 7.06 and 5.55. The extrema alone cannot
+predict the response. These data do not isolate a particular percentile.
+
+For the shared stages, compose each adjustment before the profile point
+curve by inverting and reapplying that curve in a lookup table. Contrast
+uses the full crop's green estimate below, kept across preview sizes.
+Whites and Blacks use one broad curve with a soft limit near the ends.
+Mapping RGB extrema and retaining the middle channel's relative position
+preserves linear RGB hue.
+
+Use the [change metric above](#develop-response-at-reset) on every pixel,
+with each edit's own batch reset. Fit Whites and Blacks on the α7 IV,
+5D Mark IV and synthetic GR III. Reserve ZR 01 and R6 Mark III 05 for
+validation. Both had been inspected previously. All 16 edits at ±50
+at least halved mean change error. The worst opposite rate among pixels
+Classic moved by more than one Lab unit was 0.011%. Five edits also
+passed all three absolute image thresholds. The two Canons used matched
+ProPhoto exports as inputs because RAW preparation did not cover them.
+
+| Control | Edits | App mean change ΔE00 | Shared mean change ΔE00 | Opposite pixels | Pixels moved over one Lab unit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Whites | 8 | 2.109 | 0.581 | 2,550 | 183,271,972 |
+| Blacks | 8 | 3.267 | 0.642 | 19 | 215,767,260 |
+
+On the α7 IV, Contrast +25 gave mean change error 0.493 ΔE00. Adding
+Whites +50 and Blacks −50 gave 0.830, with 1,215 opposite changes among
+32,409,554 visibly moved pixels. The combined image missed absolute
+parity with mean 1.234, p95 2.603 and linear Y SSIM 0.99571.
+
+At ±100 on the α7 IV and 5D Mark IV, none of the eight single edits
+passed absolute parity. One tile on 5D Whites +100 was ambiguous and
+retained. All 65,536 neutral codes stayed ordered. Where adjacent input
+pixels differed by at most one code in every channel, no output step
+exceeded four codes. No adjacent pair differing by more than 64 codes
+became identical. Among colours spanning at least 0.01 in linear RGB
+before and after, the middle channel's relative position changed by
+less than 0.003. These checks do not establish perceptual equivalence.
+
+On a separate set of 13 photos spanning all seven required cameras,
+Contrast ±50 reduced mean change error from 12.549 to 0.403 ΔE00.
+All 26 edits improved by at least 92%. Of 938,972,493 pixels Classic
+moved by over one Lab unit, opposite changes fell from 169,029,581 to
+144,897. Absolute scores passed for 23 edits. Both Sony edits and
+R6 Mark III 05 at −50 missed the mean threshold. All 234 matched edit
+tiles aligned. Only 184 of 234 app edit tiles gave reliable zero offsets.
+We kept every edit. The four Canon photos used the earlier offline RAW
+pivot estimates. The other nine used the prepared camera data. The
+original seven photos and synthetic charts informed the model. The six
+additional photos had been inspected in earlier comparisons.
+
 ### Contrast in Develop
 
 We predicted how Adobe Monochrome responded to Contrast on two EOS R6 Mark III frames held out for this test, Photography Blog ISO 100 CR3s 04 and 16. The test needed three Adobe Color exports of **each frame** and its Monochrome reset. The app still lacks an independent pivot estimate.
