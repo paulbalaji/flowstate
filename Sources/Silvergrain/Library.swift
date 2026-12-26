@@ -755,14 +755,20 @@ final class Library {
         let panel = NSSavePanel()
         panel.title = title
         let detail = switch (profile, photo.profileCamera) {
-        case (.importColor, .a7iv): "This applies lens corrections and approximates default sharpening and color noise reduction. "
-        case (.importColor, _): "This approximates Lightroom Classic’s default sharpening and color noise reduction. "
+        case (.importColor, .a7iv): "This applies lens corrections and approximates default sharpening and colour noise reduction. "
+        case (.importColor, _): "This approximates Lightroom Classic’s default sharpening and colour noise reduction. "
         case (.monochrome, .gr3): "Monochrome approximates +8 Clarity at ISO 320–500 and omits it otherwise. "
+        case (.monochrome, .canon5d4) where !photo.exportProfiles.contains(.importColor): ""
         case (.monochrome, _): "Monochrome approximates +8 Clarity. "
         case (.color, _): ""
         }
+        let accuracy = switch photo.profileCamera {
+        case .canon5d4, .r6, .a7iv:
+            (photo.cameraSettings.iso ?? 0) > 1600 ? "Above ISO 1600, results match Lightroom Classic less closely. " : ""
+        default: ""
+        }
         panel.message = "Use Lightroom Classic’s local \(profile.lookName) profile at 0 EV with As Shot white balance. " +
-            "The full-size 16-bit ProPhoto RGB TIFF skips edits and crops. " + detail + "Choose a new filename."
+            "The full-size 16-bit ProPhoto RGB TIFF skips edits and crops. " + detail + accuracy + "Choose a new filename."
         panel.allowedContentTypes = [.tiff]
         panel.nameFieldStringValue = photo.url.deletingPathExtension().lastPathComponent + "-\(profile.rawValue).tif"
         guard panel.runModal() == .OK, let url = panel.url else { return }

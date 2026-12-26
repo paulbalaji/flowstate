@@ -101,13 +101,13 @@ The full-size 16-bit ProPhoto RGB TIFF uses As Shot white balance at 0 EV and sk
 
 ### Export a 5D Mark IV profile TIFF
 
-Select a full-size Canon EOS 5D Mark IV CR2 at ISO 100–6400, upright or rotated 90° counterclockwise. Standard RAW and Dual Pixel RAW both work. Choose **File → Export 5D Mark IV TIFF → Adobe Color…** or **Adobe Monochrome…**, then choose a new filename. Silvergrain reads the matching profiles from the local Lightroom Classic installation.
+Select a full-size Canon EOS 5D Mark IV CR2 at ISO 100–6400, upright or rotated 90° counterclockwise. Standard RAW and Dual Pixel RAW both work. Silvergrain recovers highlights at every supported ISO and orientation. Choose **File → Export 5D Mark IV TIFF → Adobe Color…** or **Adobe Monochrome…**, then choose a new filename. Silvergrain reads the matching profiles from the local Lightroom Classic installation. Above ISO 1600, results match Lightroom Classic less closely.
 
 The [16-bit ProPhoto RGB TIFF](docs/raw-profiles.md#export-a-controlled-5d-mark-iv-tiff) uses As Shot white balance at 0 EV and skips edits and crops. Dual Pixel RAW uses the primary image. On upright ISO 100 files, when the frame contains enough [fine shadow detail](docs/raw-profiles.md#recover-shadow-detail-on-the-5d-mark-iv), Silvergrain combines two estimates of the missing colours. At that ISO, Monochrome [approximates +8 Clarity](docs/raw-profiles.md#check-5d-mark-iv-monochrome-contrast). This command excludes mRAW, sRAW and multiple exposures.
 
 ### Export an R6 Mark III profile TIFF
 
-Select a full-size Canon EOS R6 Mark III **RAW CR3** or its lossless Lightroom Classic DNG conversion at ISO 100–6400, upright or rotated 90° counterclockwise. Supported lenses are the RF20mm F1.4 L VCM, RF45mm F1.2 STM, RF50mm F1.4 L VCM, RF85mm F1.4 L VCM, RF85mm F2 MACRO IS STM and RF24–70mm F2.8 L IS USM at 70mm. C-RAW is unsupported. Choose **File → Export R6 Mark III TIFF → Adobe Color…** or **Adobe Monochrome…**, then choose a new filename.
+Select a full-size Canon EOS R6 Mark III **RAW CR3** or its lossless Lightroom Classic DNG conversion at ISO 100–6400, upright or rotated 90° counterclockwise. Supported lenses are the RF20mm F1.4 L VCM, RF45mm F1.2 STM, RF50mm F1.4 L VCM, RF85mm F1.4 L VCM, RF85mm F2 MACRO IS STM and RF24–70mm F2.8 L IS USM at 70mm. C-RAW is unsupported. Choose **File → Export R6 Mark III TIFF → Adobe Color…** or **Adobe Monochrome…**, then choose a new filename. Above ISO 1600, results match Lightroom Classic less closely.
 
 Silvergrain reads either file directly and uses the matching profiles from Lightroom Classic on this Mac. The [full-size ProPhoto RGB16 export](docs/raw-profiles.md#export-a-controlled-r6-mark-iii-tiff) uses As Shot white balance at 0 EV and skips edits and crops. Monochrome [approximates +8 Clarity](docs/raw-profiles.md#check-r6-mark-iii-monochrome-contrast). On upright ISO 100 files, RenderPairs also applies it when comparing [both formats at +1 EV](docs/raw-profiles.md#compare-an-original-r6-mark-iii-cr3).
 
@@ -127,13 +127,13 @@ This export uses As Shot white balance at 0 EV and skips Develop edits and crops
 
 Select one upright, lossless 14-bit Nikon ZR NEF at ISO 100–400. Choose **File → Export Nikon ZR TIFF → Adobe Color…** or **Adobe Monochrome…**, then choose a new filename. Silvergrain reads the installed Lightroom Classic profiles locally. Lightroom can stay closed.
 
-The 6048 × 4032 ProPhoto RGB16 TIFF uses As Shot white balance at 0 EV and corrects lateral colour. It skips optional distortion correction, disabled shading, edits and crops. At ISO 100, Monochrome approximates the profile’s local contrast. The [tested layout](docs/raw-profiles.md#render-a-nikon-zr-sdr-comparison) excludes HE, HE★ and rotated NEFs. Develop and JPEG export still use Apple RAW.
+The 6048 × 4032 ProPhoto RGB16 TIFF uses As Shot white balance at 0 EV and corrects lateral colour. It skips optional distortion correction, disabled shading, edits and crops. Monochrome approximates the profile’s local contrast. The [tested layout](docs/raw-profiles.md#render-a-nikon-zr-sdr-comparison) excludes HE, HE★ and rotated NEFs. Develop and JPEG export still use Apple RAW.
 
 ### Export a Sony α7 IV profile TIFF
 
-Select one upright, full-size Sony α7 IV ARW with embedded lateral correction data. Use compressed at ISO 100–250 or lossless at ISO 100–6400. Choose **File → Export Sony α7 IV TIFF → Adobe Color…** or **Adobe Monochrome…** and a new filename. Silvergrain reads Adobe Standard and the selected profile from the local Lightroom Classic installation.
+Select one upright, full-size Sony α7 IV ARW with embedded lateral correction data. Use compressed at ISO 100–250 or lossless at ISO 100–6400. Choose **File → Export Sony α7 IV TIFF → Adobe Color…** or **Adobe Monochrome…** and a new filename. Silvergrain reads Adobe Standard and the selected profile from the local Lightroom Classic installation. Above ISO 1600, results match Lightroom Classic less closely.
 
-The [7008 × 4672 ProPhoto RGB16 TIFF](docs/raw-profiles.md#render-a-sony-sdr-comparison) uses As Shot white balance at 0 EV and the original’s lateral chromatic aberration correction. Both choices skip edits, crops, distortion correction and lens shading. Monochrome approximates +8 Clarity on compressed ISO 250 and lossless ISO 100. Develop and JPEG export still use Apple RAW.
+The [7008 × 4672 ProPhoto RGB16 TIFF](docs/raw-profiles.md#render-a-sony-sdr-comparison) uses As Shot white balance at 0 EV and the original’s lateral chromatic aberration correction. Both choices skip edits, crops, distortion correction and lens shading. Monochrome approximates +8 Clarity on both types of ARW. Develop and JPEG export still use Apple RAW.
 
 For [Adobe Color with Import Detail](#export-adobe-color-with-import-detail), use a compressed ISO 250 ARW with the FE 50mm F2.5 G or a lossless ISO 100 ARW with the FE 24–105mm F4 G OSS. Silvergrain checks the lens and ISO in the catalogue, then verifies the original before export. It uses the ARW’s distortion data and the matching local Lightroom Classic RAW lens profile for shading. If the lens calibration is missing, the export stops. You can still choose Adobe Color or Adobe Monochrome.
 
