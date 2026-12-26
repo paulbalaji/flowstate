@@ -40,7 +40,29 @@ pub fn gains(settings: d.Settings) !Table {
         }
         for (out, delta) |*v, shift| v.* = @floatCast(@exp(shift) - 1);
     }
+    // For gain g = 1 + k, output x*g/(1+x*k) rises when
+    // g + x*(1-x)*g' > 0. With falling linear gain the minimum is
+    // at the right knot. Bound the drop there in both directions,
+    // then average the envelopes to share the correction between
+    // opposing wheels. Retain 5% of the constant-gain slope.
+    var upper = table;
+    for (1..steps) |i| {
+        const f = 0.95 / (0.95 + slopeFactor(i));
+        for (&upper[i], upper[i - 1]) |*k, prev| k.* = @max(k.*, prev - f * (1 + prev));
+    }
+    var lower = table[steps - 1];
+    for (1..steps) |offset| {
+        const i = steps - offset;
+        for (&table[i], lower, upper[i]) |*k, lo, hi| k.* = 0.5 * (lo + hi);
+        const f = 0.95 / slopeFactor(i);
+        for (&lower, table[i - 1]) |*next, k| next.* = @min(k, next.* + f * (1 + next.*));
+    }
+    for (&table[0], lower, upper[0]) |*k, lo, hi| k.* = 0.5 * (lo + hi);
     return table;
+}
+
+fn slopeFactor(i: usize) f32 {
+    return @as(f32, @floatFromInt(i * (steps - i))) / steps;
 }
 
 pub fn apply(picture: *d.Picture, settings: d.Settings, _: std.mem.Allocator) !void {
@@ -63,6 +85,25 @@ fn rows(table: *const Table, picture: *d.Picture, first: usize, end: usize) void
                 const k = table[i][c] + f * (table[i + 1][c] - table[i][c]);
                 rgb[c] = value * (1 + k) / (1 + value * k);
             }
+        }
+    }
+}
+
+test "opposing grading wheels preserve order on neutral ramps even at maximum balance" {
+    var ramp: [4097][3]f32 = undefined;
+    var picture = d.Picture{ .pixels = @ptrCast(&ramp), .width = ramp.len, .height = 1, .full_long_edge = ramp.len };
+    for ([_]f32{ -100, 0, 100 }) |balance| {
+        for ([_]f32{ 0, 50, 100 }) |blend| {
+            var settings = d.Settings{ .balance = balance, .blending = blend };
+            for (&settings.grading, 0..) |*zone, i| {
+                zone.* = .{ .hue = if (i % 2 == 0) 0 else 180, .saturation = 100, .luminance = if (i % 2 == 0) -100 else 100 };
+            }
+            for (&ramp, 0..) |*v, i| v.* = @splat(@as(f32, @floatFromInt(i)) / (ramp.len - 1));
+            try apply(&picture, settings, std.testing.allocator);
+            for (ramp[1..], ramp[0 .. ramp.len - 1]) |after, before| {
+                for (after, before) |y, x| try std.testing.expect(y >= x);
+            }
+            try std.testing.expect(ramp[ramp.len / 2][0] != ramp[ramp.len / 2][1]);
         }
     }
 }
