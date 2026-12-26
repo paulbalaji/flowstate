@@ -513,7 +513,7 @@ def sweep(stages, name, args, stack, log):
         if total % 100 == 0:
             log.flush()
     if name == "ramp" and not (args.bench or args.start or args.count or args.recipes):
-        # More than 4 * 32768 sites to engage all five strips. Keep the
+        # More than 4 * 32768 sites to engage at least five strips. Keep the
         # surrounding rows identical so a boundary has no natural edge.
         chart = np.tile(picture("ramp", 1024), (20, 1, 1))
         for sign in (-100, 100):

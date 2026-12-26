@@ -12,7 +12,7 @@ py=.build/metrics-env/bin/python
 Each JSON line identifies a picture, a case and its settings in slider units.
 The summary goes to stderr. Exit 1 means at least one flag. Inspect the JSON
 even when the command exits 1. The two default inputs are a grey ramp and
-a hue chart. The last two ramp cases use five worker strips. A reported
+a hue chart. The last two ramp cases exercise multiple worker strips. A reported
 jump names the interval between settings and the three step sizes in root
 RGB. The sweep flags a step above 0.002 and three times both neighbours.
 Clipping, black borders and a crop rounding to a new pixel can all cause
@@ -31,8 +31,9 @@ and Adobe Monochrome XMPs. Only cameras accepted by `sg_raw_prepare` can
 exercise exposure, temperature, tint and profile selection. The RGB tests
 start at `develop.apply`. Neither path uses Apple RAW.
 
-The quick run covers every scalar, including each mixer channel, grading
-wheel and middle knot on the composite and three channel curves. It tries
+The quick run covers each scalar, including Calibration, black and white
+treatment, each mixer channel, grading wheel and the middle knot on the
+composite and three channel curves. The optional preset profile stays null. It tries
 endpoints, ±50 when in range and small steps around neutral. It activates
 parents such as sharpening for radius. Crop edges stay on their side of
 centre, split points stay ordered and quarter turns are discrete. Sensor
@@ -40,7 +41,9 @@ orientation comes from the input. The quick run selects one pair per
 control on average. `--full` covers every pair at all four corners. Both
 run 200 dense edits from seed 74, alternating colour and monochrome. Use
 `--start` and `--count` to partition a run. Include all adjacent settings
-in one batch to test jumps.
+in one batch to test jumps. Reduced RAW frames can reuse intermediate
+results across edits. To reproduce a cache-dependent difference, keep the
+case order and rerun from the start of the sequence.
 
 The sweep compares every preview pixel to the clipped export reduced by
 area in linear light. It reports mean and p95 D50 ΔE00. The limits are
