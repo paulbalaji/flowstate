@@ -482,6 +482,23 @@ the missing sRGB change from both photos and checked the tone dependence
 on the chart. We reserved dkamera ZR 01 and Photography Blog R6 Mark III
 05 for validation. Both had appeared in earlier experiments.
 
+Neither Temperature trial passed. A correction based on tone increased
+visible reversals on the ZR from 4,560 to 5,372. The second trial reduced
+the correction near black and clipping and gave blue more weight in its
+own curve. It followed inspection of reversal counts by clipping group
+on the validation frames. All five resets remained identical to the
+original Silvergrain pixels. Mean change error fell by more than half
+on all four photos, but the 5D Mark IV gained 3,742 visible reversals
+at +1000 K. Develop keeps its existing Temperature response.
+
+| Frame | Mean ΔE00 before | Mean ΔE00 trial 2 | Opposite before | Opposite trial 2 |
+| --- | ---: | ---: | ---: | ---: |
+| α7 IV | 4.438 | 1.441 | 123 | 112 |
+| 5D Mark IV | 2.712 | 0.900 | 11,653 | 15,395 |
+| Synthetic GR III | 2.248 | 1.310 | 7,203 | 7,020 |
+| ZR | 3.270 | 1.455 | 4,560 | 4,546 |
+| R6 Mark III | 3.158 | 1.234 | 0 | 0 |
+
 ### Contrast in Develop
 
 We predicted how Adobe Monochrome responded to Contrast on two EOS R6 Mark III frames held out for this test, Photography Blog ISO 100 CR3s 04 and 16. The test needed three Adobe Color exports of **each frame** and its Monochrome reset. The app still lacks an independent pivot estimate.
