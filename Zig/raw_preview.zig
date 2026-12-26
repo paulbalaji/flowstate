@@ -34,6 +34,7 @@ pub const Cube = struct {
 const Preview = struct {
     job: *const sdr.Render,
     cube: *Cube,
+    failed: bool = false,
 
     fn vertex(self: *const Preview, point: *const sdr.Render, index: usize) !Vec {
         // Workers may compute the same vertex. Publish RGB and generation together.
@@ -88,19 +89,18 @@ const Preview = struct {
         return result;
     }
 
-    fn run(self: *const Preview, index: usize, ok: *bool) void {
+    fn run(self: *Preview, start: usize, end: usize) void {
         var pixel: [1]Camera = undefined;
         const job = self.job;
         var point = job.*;
         point.camera = &pixel;
         point.width = 1;
-        const n = job.camera.len;
-        const start = index * n / sdr.workers;
-        const end = (index + 1) * n / sdr.workers;
         for (job.camera[start..end], job.rgba[start..end]) |rgb, *dst| {
-            dst.* = self.sample(&point, rgb) catch return;
+            dst.* = self.sample(&point, rgb) catch {
+                @atomicStore(bool, &self.failed, true, .monotonic);
+                return;
+            };
         }
-        ok.* = true;
     }
 };
 
@@ -127,6 +127,8 @@ pub fn render(job: *const sdr.Render, cache: ?*Cube) !void {
         @memset(&cube.words, 0);
         cube.generation = 1;
     }
-    const preview = Preview{ .job = job, .cube = cube };
-    try sdr.parallel(&preview, Preview.run);
+    var preview = Preview{ .job = job, .cube = cube };
+    const n = job.camera.len;
+    @import("develop.zig").strips(&preview, n, @min(96, 1 + n / 16384), Preview.run);
+    if (preview.failed) return error.InvalidSample;
 }

@@ -92,17 +92,37 @@ pub const Settings = extern struct {
     roughness: f32 = 50,
 };
 
-// The calling thread owns the last strip. Workers write disjoint rows.
+// libdispatch lends the calling thread its current queue's workers. Split
+// into more strips than cores so busy or slower cores do not hold up a pass.
+extern fn dispatch_apply_f(usize, ?*anyopaque, *const anyopaque, *const fn (*const anyopaque, usize) callconv(.c) void) void;
+
+pub fn strips(context: anytype, length: usize, count: usize, comptime run: anytype) void {
+    if (count == 1) return run(context, 0, length);
+    const Job = struct {
+        ctx: @TypeOf(context),
+        len: usize,
+        n: usize,
+
+        fn invoke(ptr: *const anyopaque, i: usize) callconv(.c) void {
+            const job: *const @This() = @ptrCast(@alignCast(ptr));
+            run(job.ctx, i * job.len / job.n, (i + 1) * job.len / job.n);
+        }
+    };
+    const job = Job{ .ctx = context, .len = length, .n = count };
+    dispatch_apply_f(count, null, &job, Job.invoke);
+}
+
 pub fn parallel(picture: *Picture, context: anytype, comptime rows: anytype) !void {
-    const limit = 5;
-    const n = @min(limit, picture.height, 1 + picture.pixels.len / (3 * 32768));
-    var threads: [limit - 1]std.Thread = undefined;
-    var started: usize = 0;
-    defer for (threads[0..started]) |thread| thread.join();
-    while (started + 1 < n) : (started += 1) {
-        threads[started] = try std.Thread.spawn(.{}, rows, .{ context, picture, started * picture.height / n, (started + 1) * picture.height / n });
-    }
-    rows(context, picture, started * picture.height / n, picture.height);
+    const Pass = struct {
+        picture: *Picture,
+        ctx: @TypeOf(context),
+
+        fn run(self: @This(), first: usize, end: usize) void {
+            rows(self.ctx, self.picture, first, end);
+        }
+    };
+    const count = @min(48, picture.height, 1 + picture.pixels.len / (3 * 32768));
+    strips(Pass{ .ctx = context, .picture = picture }, picture.height, count, Pass.run);
 }
 
 pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
