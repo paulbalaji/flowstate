@@ -10,7 +10,10 @@ import unittest
 
 def run(name):
     start, stream = time.monotonic(), io.StringIO()
-    result = unittest.TextTestRunner(stream, verbosity=2).run(unittest.defaultTestLoader.loadTestsFromName(name))
+    try:
+        result = unittest.TextTestRunner(stream, verbosity=2).run(unittest.defaultTestLoader.loadTestsFromName(name))
+    except SystemExit as error:  # Left alone, a file that exits on import would end the whole run, even with success.
+        return False, 0, 0, time.monotonic() - start, f"{stream.getvalue()}SystemExit: {error.code}\n"
     # A file that runs and skips nothing has lost its tests.
     passed = result.wasSuccessful() and bool(result.testsRun or result.skipped)
     return passed, result.testsRun, len(result.skipped), time.monotonic() - start, stream.getvalue()
