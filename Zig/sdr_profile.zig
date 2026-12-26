@@ -106,43 +106,27 @@ fn r6Hue(late: u16, early: u16, weight: u32) u16 {
     return if (late < early) late + offset else late - offset;
 }
 
-// In saturated colours the early projection can be much brighter.
-// Recover only the excess that still leaves a darkening relative to
-// the tone-mapped neutral. The smooth minimum keeps both bounds.
-const r6_excess = 1536;
-fn r6Recover(base: u16, early: u16, neutral: u16, weight: u32) u16 {
-    const excess = (early -| base) -| r6_excess;
-    const room = @min(base, r6_start -| base, (neutral -| base) -| 1024);
-    if (room == 0 or excess == 0) return base;
-    const lift = 0.75 * @as(f64, @floatFromInt(excess));
-    const limit: f64 = @floatFromInt(room);
-    // When both estimates are large and similar, the smooth minimum
-    // loses almost 30% of the available lift. Limit that loss before
-    // fading by white balance and edge strength.
-    const soft = lift * limit / @sqrt(lift * lift + limit * limit);
-    const bounded = @max(soft, @min(lift, limit) - 192);
-    const fade = @as(f64, @floatFromInt(@min(weight, 128))) / 128;
-    return base + @as(u16, @intFromFloat(@round(bounded * fade)));
+// D50 underweights saturated lights, especially blue, when applied
+// after both tone curves. Preserve small differences and fade in the
+// earlier hue estimate above the shadows. Never create a white clip.
+fn monoLights(late: u16, early: u16) u16 {
+    const lift: u32 = (early -| late) -| 256;
+    const weight: u32 = @min(8192, late -| 8192);
+    return late + @as(u16, @intCast((lift * weight + 4096) / 8192));
 }
 
-test "R6 hue recovery is monotone, stays below neutral and protects endpoints" {
-    try std.testing.expectEqual(20000, r6Recover(20000, 21536, 30000, 4096));
-    try std.testing.expectEqual(20000, r6Recover(20000, 25536, 21024, 4096));
-    try std.testing.expectEqual(20000, r6Recover(20000, 25536, 25024, 0));
-    try std.testing.expectEqual(21404, r6Recover(20000, 25536, 25024, 64));
-    try std.testing.expectEqual(22808, r6Recover(20000, 25536, 25024, 4096));
-    // A weak or unbalanced signal still follows the original curve.
-    try std.testing.expectEqual(20240, r6Recover(20000, 21936, 21424, 4096));
-    try std.testing.expectEqual(20999, r6Recover(20000, 61536, 22024, 4096));
+test "Monochrome lights preserve endpoints, shadows, small changes and code order" {
+    try std.testing.expectEqual(8192, monoLights(8192, 65535));
+    try std.testing.expectEqual(32768, monoLights(32768, 33024));
+    try std.testing.expectEqual(40000, monoLights(32768, 40256));
     var previous: u16 = 0;
     for (0..65536) |i| {
         const base: u16 = @intCast(i);
-        const code = r6Recover(base, 65535, 60000, 4096);
+        const code = monoLights(base, 65535);
         try std.testing.expect(code >= previous and code >= base);
-        if (code != base) try std.testing.expect(base != 0 and code <= 60000 - 1024);
+        if (base < 65535) try std.testing.expect(code < 65535);
         previous = code;
     }
-    try std.testing.expectEqual(r6_start, r6Recover(r6_start, 65535, 65535, 4096));
 }
 
 test "R6 hue blend is bounded, symmetric and preserves clipped sites" {
@@ -244,7 +228,7 @@ pub const Render = struct {
     canon_mono_pass: bool = false,
     canon_projection: ?bool = null,
     hue_projection: bool = false,
-    r6_hue_weight: u32 = 0,
+    r6_hue_weight: ?u32 = null,
     camera_chroma: f64 = 0,
     mono_noise: f64 = 0,
     gr3_import_profile: bool = false,
@@ -602,20 +586,14 @@ pub const Render = struct {
                 self.colorDetail(input, output, (start - first) / self.width, mode, self.rgba[start..end]) catch return;
             } else {
                 for (self.rgba[start..end], start..) |*out, i| {
-                    if (self.r6_hue_weight != 0) {
+                    if (self.r6_hue_weight) |weight| {
                         const source = plain.linearPixel(i) catch return;
                         const pair = mono_projection.pack(self.look.?, self.response, source);
                         const code = if (r6_mono and pair[0] > r6_start)
                             r6MonoHighlight(pair[0], proPhoto(scene.luminance(self.develop(i) catch return)))
                         else
-                            r6Hue(pair[0], pair[1], self.r6_hue_weight);
-                        // Keep the contrast guide in red and pass the recovered
-                        // projection in green until mono_contrast.finish.
-                        const recovered = if (pair[1] -| code > r6_excess and code < r6_start) blk: {
-                            const neutral = curves.applyTone(source, self.response, profile.lookup);
-                            break :blk r6Recover(code, pair[1], proPhoto(scene.luminance(neutral)), self.r6_hue_weight);
-                        } else code;
-                        out.* = .{ code, recovered, code, 65535 };
+                            monoLights(r6Hue(pair[0], pair[1], weight), pair[1]);
+                        out.* = .{ code, code, code, 65535 };
                         continue;
                     }
                     if (self.gr3_hue) |projection| {
@@ -632,6 +610,7 @@ pub const Render = struct {
                     }
                     if (self.hue_projection) {
                         out.* = mono_projection.pack(self.look.?, self.response, plain.linearPixel(i) catch return);
+                        if (self.sensor == .a7iv) out[0] = monoLights(out[0], out[1]);
                         continue;
                     }
                     if (self.canon_projection) |plus| {

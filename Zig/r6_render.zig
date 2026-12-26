@@ -341,7 +341,7 @@ fn renderProfile(
     develop(allocator, pixels, drops, .{
         .sensor = .{ .r6 = patch },
         .treatment = if (mono) .monochrome else .prophoto,
-        .r6_hue_weight = if (mode == .monochrome and look != null) hueWeight(neutral.*) else 0,
+        .r6_hue_weight = if (mode == .monochrome and look != null) hueWeight(neutral.*) else null,
         .look = look,
         .camera = &.{},
         .rgba = &.{},
