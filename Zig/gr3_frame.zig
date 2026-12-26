@@ -11,7 +11,7 @@ fn reconstruct(active: []u16, width: usize, height: usize, out: []Camera, neutra
         if (code.* > 16383) return error.InvalidSample;
         code.* = @min(code.*, white);
     }
-    // Specialize the Bayer kernel for the same pairs accepted by the parser.
+    // Specialise the Bayer kernel for the same pairs accepted by the parser.
     demosaic: {
         inline for (dng.levels) |pair| {
             if (black == pair[0] and white == pair[1]) {
@@ -65,10 +65,12 @@ fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, heig
 
 pub fn cameraFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation) ![]Camera {
     const camera = try activeFrame(allocator, input, interpolation);
-    if (input.orientation == 8) {
+    // Both portrait tags share the orientation 8 sampling grid and Bayer
+    // phase. The caller reverses orientation 6 after all strip filters.
+    if (input.orientation == 8 or input.orientation == 6) {
         defer allocator.free(camera);
         const upright = try allocator.alloc(Camera, dng.width * dng.height);
-        crop(camera, dng.active_width, upright, dng.width, dng.height, input.orientation);
+        crop(camera, dng.active_width, upright, dng.width, dng.height, 8);
         return upright;
     }
     // Preserve the in-place crop. The caller frees the whole allocation.
@@ -109,7 +111,7 @@ test "GR III measured sites use the declared levels and truncate after scaling" 
     try std.testing.expectError(error.UnsupportedDng, reconstruct(&raw, 2, 2, &rgb, neutral, 64, 15355, .directional));
 }
 
-test "GR III crops in active coordinates before turning orientation 8 counterclockwise" {
+test "GR III crops in active coordinates before turning orientation 8 anticlockwise" {
     var active: [16 * 14]Camera = undefined;
     for (&active, 0..) |*pixel, i| pixel.* = .{ @intCast(i), 1, 2 };
     var upright: [6]Camera = undefined;
