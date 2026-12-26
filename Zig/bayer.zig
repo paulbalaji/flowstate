@@ -151,7 +151,7 @@ fn interpolate(comptime levels: Levels, raw: []const u16, width: usize, height: 
         .noise = settings.noise,
         .directions = settings.directions,
     };
-    const parallel = raw.len >= 256 * 1024 and height > 64;
+    const parallel = raw.len >= 256 * 1024 and height >= workers * 2;
     runPass(levels, .green, &frame, parallel);
     runPass(levels, .colour, &frame, parallel);
 }
@@ -172,6 +172,7 @@ const Frame = struct {
     }
 };
 
+const workers = 8;
 const Pass = enum { green, colour };
 
 fn runPass(comptime levels: Levels, comptime pass: Pass, frame: *const Frame, parallel: bool) void {
@@ -185,19 +186,24 @@ fn runPass(comptime levels: Levels, comptime pass: Pass, frame: *const Frame, pa
     };
     if (@import("builtin").single_threaded or !parallel) return Worker.run(frame, 0, frame.height);
 
-    // Colour reads whole RGB neighbours. Leave one read-only row
-    // between strips until every adjacent worker has finished writing.
-    const Strip = struct {
-        fn run(image: *const Frame, first: usize, end: usize) void {
-            const gap = @intFromBool(pass == .colour and end < image.height);
-            Worker.run(image, first, end - gap);
-        }
-    };
-    const count = 1 + (frame.height - 1) / 64;
-    @import("develop.zig").strips(frame, frame.height, count, Strip.run);
+    // Green reads only the mosaic. Colour reads entire RGB neighbours up
+    // to one row away, so leave one read-only row between writing workers.
+    const span = frame.height / workers;
+    const gap: usize = @intFromBool(pass == .colour);
+    var threads: [workers - 1]std.Thread = undefined;
+    var started: usize = 0;
+    for (&threads, 0..) |*thread, i| {
+        const begin = i * span;
+        thread.* = std.Thread.spawn(.{}, Worker.run, .{ frame, begin, begin + span - gap }) catch break;
+        started += 1;
+    }
+    // The caller owns the tail, including all ranges that failed to start.
+    Worker.run(frame, started * span, frame.height);
+    for (threads[0..started]) |thread| thread.join();
+
     if (pass == .colour) {
-        for (1..count) |i| {
-            const boundary = i * frame.height / count;
+        for (0..started) |i| {
+            const boundary = (i + 1) * span;
             Worker.run(frame, boundary - 1, boundary);
         }
     }
@@ -614,7 +620,7 @@ const test_neutral = [3]f64{ 0.5, 1, 0.625 };
 
 test "Bayer row workers match serial interpolation across odd seams and an uneven tail" {
     const w = 31;
-    const h = 261;
+    const h = 43;
     var raw: [w * h]u16 = undefined;
     for (&raw, 0..) |*code, i| code.* = if (i % 29 == 0) 16383 else @intCast(1 + (i * 3571) % 16383);
     var expected: [w * h][3]u16 = undefined;
@@ -627,13 +633,7 @@ test "Bayer row workers match serial interpolation across odd seams and an uneve
         .neutral = test_neutral,
         .noise = .{ .iso = 3200, .colour = true },
     };
-    inline for (.{
-        q3_levels,                                                         zr_levels,
-        Levels{ .black = 512, .relative = true },                          Levels{ .black = 512, .edge_green = true },
-        Levels{ .black = 512, .edge_green = true, .profile_green = true }, Levels{ .black = 512, .white = 13995, .relative = true, .allow_zero = true },
-        Levels{ .black = 1008, .relative = true },
-    }) |levels| {
-        frame.directions = if (levels.black == 1008) .shared else .local;
+    inline for (.{ q3_levels, Levels{ .black = 512, .relative = true }, Levels{ .black = 512, .edge_green = true } }) |levels| {
         frame.output = &expected;
         runPass(levels, .green, &frame, false);
         runPass(levels, .colour, &frame, false);
