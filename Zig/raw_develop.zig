@@ -50,15 +50,33 @@ const Model = union(measured.Body) {
     a7iv: enum { compressed, lossless },
     zr,
 };
+// A reduced frame can outlive its source. Keep the reference count
+// outside the immutable metadata copied during concurrent reductions.
+const Handle = struct {
+    users: std.atomic.Value(usize),
+    frame: Prepared,
+
+    fn create() !*Prepared {
+        const handle = try allocator.create(Handle);
+        handle.users = .init(1);
+        return &handle.frame;
+    }
+
+    fn of(frame: *const Prepared) *Handle {
+        return @alignCast(@fieldParentPtr("frame", @constCast(frame)));
+    }
+};
+
 const Prepared = struct {
+    native: ?*const Prepared = null,
     model: Model,
+    camera_profile: ?Profile = null,
     input: Input = .{},
     colour: Plane = .{},
     raw: []const u8 = &.{},
     mosaic: []u16 = &.{},
     width: usize,
     height: usize,
-    camera_profile: ?Profile = null,
     neutral: [3]f64,
     baseline: f64,
     iso: u16 = 0,
@@ -72,6 +90,17 @@ const Prepared = struct {
     sony_mono: bool = true,
     full_long_edge: usize = 0,
     cube: ?*preview.Cube = null,
+
+    // High-ISO colour and import kernels measure noise on individual
+    // sites. Averaging before that step changes the noise distribution.
+    fn nativeColour(self: *const Prepared) bool {
+        return switch (self.model) {
+            .canon5d4 => self.iso >= 2500,
+            .a7iv => self.iso == 12800,
+            .q3 => self.input.imported and self.iso >= 3200,
+            else => false,
+        };
+    }
 
     fn rotate(self: *const Prepared) bool {
         return self.model == .r6 and self.model.r6.cal.rotated and !self.reduced;
@@ -117,6 +146,7 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
     return .{ .storage = camera, .floor = try sdr.estimateBlack(allocator, camera[0 .. frame.width * frame.height], frame.width, frame.neutral) };
 }
 
+// Keep only numbers. The caller may release the DNG immediately after prepare.
 fn profileTransform(p: Profile, neutral: [3]f64, edits: Settings) !Transform {
     if (p.forward1 != null) {
         const white = if (edits.custom_white) try wb.custom(p, try wb.asShot(p, neutral), .{ edits.temperature, edits.tint }, @splat(1), neutral) else neutral;
@@ -298,7 +328,8 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
 
 pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const Input, out: ?*?*Prepared, w: ?*usize, h: ?*usize) c_int {
     if (bytes == null or out == null or w == null or h == null) return 1;
-    const frame = allocator.create(Prepared) catch return 5;
+    const frame = Handle.create() catch return 5;
+    frame.native = null;
     frame.model = .q3;
     frame.colour = .{};
     frame.raw = &.{};
@@ -306,7 +337,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     frame.mosaic = &.{};
     const input = if (options) |value| value.* else Input{};
     if ((input.shading_rows != null or input.row_count != 0 or input.zoom) and !input.imported) {
-        allocator.destroy(frame);
+        allocator.destroy(Handle.of(frame));
         return 10;
     }
     const status = decode(bytes.?[0..len], frame, input);
@@ -372,6 +403,9 @@ pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {
 
 pub export fn sg_raw_release(frame: ?*Prepared) void {
     const f = frame orelse return;
+    const handle = Handle.of(f);
+    if (handle.users.fetchSub(1, .acq_rel) != 1) return;
+    if (f.native) |parent| sg_raw_release(@constCast(parent));
     if (f.model == .canon5d4) {
         if (f.model.canon5d4.shadows.storage) |storage| allocator.free(storage);
     }
@@ -380,43 +414,53 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
     allocator.free(f.raw);
     allocator.free(f.mosaic);
     allocator.free(f.colour.storage);
-    allocator.destroy(f);
+    allocator.destroy(handle);
 }
 
 // Measure footprint overlap in integer units. Each source pixel spans
 // dst.width by dst.height units, each output spans src.width by src.height.
-const Reduction = struct {
-    src: *const Prepared,
-    dst: *Prepared,
+fn Reduction(comptime Sample: type) type {
+    return struct {
+        const Self = @This();
+        const Sum = if (Sample == Camera) u64 else f64;
+        input: []const Sample,
+        output: []Sample,
+        src: *const Prepared,
+        dst: *const Prepared,
 
-    fn run(self: *const Reduction, index: usize, ok: *bool) void {
-        const src = self.src;
-        const dst = self.dst;
-        const area = src.width * src.height;
-        var y = index;
-        while (y < dst.height) : (y += sdr.workers) {
-            const top = y * src.height;
-            const bottom = top + src.height;
-            for (0..dst.width) |x| {
-                const left = x * src.width;
-                const right = left + src.width;
-                var sum = [3]u64{ 0, 0, 0 };
-                for (top / dst.height..(bottom - 1) / dst.height + 1) |sy| {
-                    const dy = @min(bottom, (sy + 1) * dst.height) - @max(top, sy * dst.height);
-                    for (left / dst.width..(right - 1) / dst.width + 1) |sx| {
-                        const dx = @min(right, (sx + 1) * dst.width) - @max(left, sx * dst.width);
-                        const pos = if (src.rotate()) sx * src.height + (src.height - 1 - sy) else sy * src.width + sx;
-                        const pixel = src.colour.storage[pos];
-                        inline for (0..3) |c| sum[c] += pixel[c] * dx * dy;
+        fn run(self: *const Self, index: usize, ok: *bool) void {
+            const src = self.src;
+            const dst = self.dst;
+            const area = src.width * src.height;
+            var y = index;
+            while (y < dst.height) : (y += sdr.workers) {
+                const top = y * src.height;
+                const bottom = top + src.height;
+                for (0..dst.width) |x| {
+                    const left = x * src.width;
+                    const right = left + src.width;
+                    var sum: [3]Sum = @splat(0);
+                    for (top / dst.height..(bottom - 1) / dst.height + 1) |sy| {
+                        const dy = @min(bottom, (sy + 1) * dst.height) - @max(top, sy * dst.height);
+                        for (left / dst.width..(right - 1) / dst.width + 1) |sx| {
+                            const dx = @min(right, (sx + 1) * dst.width) - @max(left, sx * dst.width);
+                            const pos = if (src.rotate()) sx * src.height + (src.height - 1 - sy) else sy * src.width + sx;
+                            const pixel = self.input[pos];
+                            const weight: Sum = if (Sample == Camera) dx * dy else @floatFromInt(dx * dy);
+                            inline for (0..3) |c| sum[c] += pixel[c] * weight;
+                        }
                     }
+                    const out = &self.output[y * dst.width + x];
+                    inline for (0..3) |c| out[c] = if (Sample == Camera)
+                        @intCast((sum[c] + area / 2) / area)
+                    else
+                        @floatCast(sum[c] / @as(f64, @floatFromInt(area)));
                 }
-                const out = &dst.colour.storage[y * dst.width + x];
-                inline for (0..3) |c| out[c] = @intCast((sum[c] + area / 2) / area);
             }
+            ok.* = true;
         }
-        ok.* = true;
-    }
-};
+    };
+}
 
 pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared) c_int {
     const src = source orelse return 1;
@@ -426,8 +470,9 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     const x = w * src.height;
     const y = h * src.width;
     if (@max(x, y) - @min(x, y) > @max(src.width, src.height) / 2) return 2;
-    const dst = allocator.create(Prepared) catch return 5;
+    const dst = Handle.create() catch return 5;
     dst.* = src.*;
+    dst.native = null;
     dst.width = w;
     dst.height = h;
     dst.reduced = true;
@@ -437,12 +482,12 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     dst.mosaic = &.{};
     if (dst.model == .canon5d4) dst.model.canon5d4.shadows.storage = null;
     dst.colour.storage = allocator.alloc(Camera, w * h) catch {
-        allocator.destroy(dst);
+        allocator.destroy(Handle.of(dst));
         return 5;
     };
     if (src.model == .iphone) dst.model.iphone = src.model.iphone.reduced() catch {
         allocator.free(dst.colour.storage);
-        allocator.destroy(dst);
+        allocator.destroy(Handle.of(dst));
         return 5;
     };
     dst.cube = preview.Cube.create() catch {
@@ -450,11 +495,16 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
         sg_raw_release(dst);
         return 5;
     };
-    const reduction = Reduction{ .src = src, .dst = dst };
-    sdr.parallel(&reduction, Reduction.run) catch {
+    const reduction = Reduction(Camera){ .src = src, .dst = dst, .input = src.pixels(src.colour), .output = dst.colour.storage };
+    sdr.parallel(&reduction, Reduction(Camera).run) catch {
         sg_raw_release(dst);
         return 5;
     };
+    if (src.nativeColour()) {
+        const native = src.native orelse src;
+        _ = Handle.of(native).users.fetchAdd(1, .monotonic);
+        dst.native = native;
+    }
     out.?.* = dst;
     return 0;
 }
@@ -638,11 +688,10 @@ pub export fn sg_raw_render(source: ?*const Prepared, dcp: ?[*]const u8, dcp_len
     const packed_bytes = width * @sizeOf(Pixel);
     if (row_bytes < packed_bytes or row_bytes % @alignOf(Pixel) != 0 or
         rgba_len < packed_bytes or height - 1 > (rgba_len - packed_bytes) / row_bytes) return 2;
-    if (!(@abs(edits.exposure_ev) <= 5)) return 8;
+    if (!edits.valid()) return 8;
     if (frame.input.srgb and (edits.develop != null or edits.custom_white or edits.exposure_ev != 0 or edits.monochrome or table_len != 0 or points_len != 0 or frame.reduced)) return 8;
     if (embedded and (edits.monochrome or table_len != 0 or points_len != 0)) return 8;
     const p = if (embedded) null else readProfile(frame, dcp.?[0..dcp_len]) catch return 4;
-    if (edits.custom_white and !(edits.temperature >= 2000 and edits.temperature <= 50000 and @abs(edits.tint) <= 150)) return 8;
     // The unedited sRGB calibration probe already writes final display codes.
     if (frame.input.srgb) {
         const tight = row_bytes == packed_bytes;
@@ -732,6 +781,21 @@ const Destination = struct {
 };
 
 fn develop(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings) c_int {
+    if (frame.native) |native| {
+        if (!edits.monochrome and selected != null) {
+            const full = allocator.alloc(Linear, native.width * native.height) catch return 5;
+            defer allocator.free(full);
+            const status = profilePixels(native, full, p, selected, edits);
+            if (status != 0) return status;
+            const reduction = Reduction(Linear){ .src = native, .dst = frame, .input = full, .output = output };
+            sdr.parallel(&reduction, Reduction(Linear).run) catch return 7;
+            return 0;
+        }
+    }
+    return profilePixels(frame, output, p, selected, edits);
+}
+
+fn profilePixels(frame: *const Prepared, output: []Linear, p: Profile, selected: ?@import("enhanced_profile.zig").Look, edits: Settings) c_int {
     // The measured monochrome projections and some colour profiles
     // change at +1 EV. Interpolate the two calibrated results in linear
     // light so a slider move never changes projection in a single step.
@@ -885,9 +949,9 @@ const ZrLens = @import("zr_lens.zig").Lens;
 pub export fn sg_raw_prepare_zr_he(raw: [*]const u16, count: usize, neutral: *const RGB, lens: *const ZrLens, vignette: *const [5]f64, iso: u16, imported: bool, out: *?*Prepared, w: *usize, h: *usize) c_int {
     if (count != nef.width * nef.height) return 2;
     if (iso < 100 or (iso > 2800 and iso != 5600) or (imported and iso > 160 and iso < 400)) return 9;
-    const frame = allocator.create(Prepared) catch return 5;
+    const frame = Handle.create() catch return 5;
     const pixels = zr.heCameraFrame(allocator, raw[0..count], neutral.*, lens.*, vignette.*) catch |err| {
-        allocator.destroy(frame);
+        allocator.destroy(Handle.of(frame));
         return if (err == error.OutOfMemory) 5 else 1;
     };
     // HE★ uses the ISO 100 profile calibration. Capture ISO still drives noise reduction.
@@ -987,6 +1051,28 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     try std.testing.expectEqual(src.neutral, out.?.neutral);
     try std.testing.expectEqual(src.pivot_ev, out.?.pivot_ev);
     try std.testing.expect(out.?.reduced and out.?.reverse);
+}
+
+test "high ISO preview keeps native samples after release and integrates signed light" {
+    const src = try Handle.create();
+    const pixels = try allocator.alloc(Camera, 15);
+    @memset(pixels, @splat(1234));
+    src.* = testFrame(.{ .a7iv = .lossless }, pixels, 3);
+    src.iso = 12800;
+    var small: ?*Prepared = null;
+    const status = sg_raw_reduce(src, 2, 3, &small);
+    sg_raw_release(src);
+    try std.testing.expectEqual(0, status);
+    defer sg_raw_release(small);
+    const full = small.?.native orelse return error.LostSensorData;
+    try std.testing.expectEqual(1234, full.colour.storage[14][1]);
+    var input: [15]Linear = undefined;
+    for (&input, 0..) |*sample, i| sample.* = .{ @floatFromInt(i % 3), @floatFromInt(i / 3), -0.5 };
+    var output: [6]Linear = undefined;
+    const pass = Reduction(Linear){ .src = full, .dst = small.?, .input = &input, .output = &output };
+    try sdr.parallel(&pass, Reduction(Linear).run);
+    try std.testing.expectEqual(Linear{ 1.0 / 3.0, 0.4, -0.5 }, output[0]);
+    try std.testing.expectEqual(Linear{ 5.0 / 3.0, 3.6, -0.5 }, output[5]);
 }
 
 fn testFrame(model: Model, storage: []Camera, width: usize) Prepared {

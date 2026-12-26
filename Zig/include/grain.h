@@ -103,8 +103,9 @@ int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
 // of at least output width * 8 bytes. rgba_len is the capacity in bytes.
 // The last row needs no trailing padding. Padding is left untouched.
 // Exposure interpolates the calibrated responses at both sizes.
-// Output is upright opaque ProPhoto RGBA16. Reduced frames share the colour
-// interpolation and omit native-scale detail. Discard output on failure.
+// Output is upright opaque ProPhoto RGBA16. High-ISO colour treatments
+// can retain the original until sensor-scale filtering finishes. A reduced
+// frame may outlive its source. Discard output on failure.
 int32_t sg_raw_render(const sg_raw_frame *frame, const uint8_t *profile,
                     size_t profile_len, uint16_t *rgba, size_t width, size_t height,
                     size_t rgba_len, size_t row_bytes,
