@@ -1866,7 +1866,7 @@ fn recoverShadows(pixels: []const Camera, width: usize, i: usize, src: RGB, floo
 test "noisy shadows use bounded neighbours and preserve flat black" {
     var pixels: [9]Camera = @splat(@splat(0));
     const black: RGB = @splat(0);
-    const floor = 32.0 / 65535.0;
+    const floor: f64 = 32.0 / 65535.0;
     try std.testing.expectEqual(black, recoverShadows(&pixels, 3, 4, black, floor));
     pixels[1] = @splat(65535);
     try std.testing.expectEqual(@as(RGB, @splat(floor / 16)), recoverShadows(&pixels, 3, 4, black, floor));
