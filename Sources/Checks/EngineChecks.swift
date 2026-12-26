@@ -87,6 +87,9 @@ extension Checks {
         let report = try await deliver(photo, engine: engine, folder: folder)
         try expect(report.failed.count == 1 && report.failed[0].hasSuffix(reason) && report.written.isEmpty,
                    "\(photo.name) exports its error and no JPEG")
+        let tiff = try await deliver(photo, engine: engine, folder: folder, format: .tiff)
+        try expect(tiff.failed.count == 1 && tiff.failed[0].hasSuffix(reason) && tiff.written.isEmpty,
+                   "\(photo.name) exports its error and no TIFF")
     }
 
     private static func profileChecks(_ ricoh: Photo, jpeg: Photo, folder: URL) throws {
@@ -252,6 +255,28 @@ extension Checks {
             print("Export against preview \(label): mean \(mean) of 255")
             try expect(mean < 1, "\(label) export matches its Develop preview")
         }
+        for (space, title) in [(ExportSpace.proPhoto, nil), (.displayP3, "Display P3"), (.sRGB, "sRGB IEC61966-2.1")] {
+            photo.edits.exposure = 0.5
+            photo.edits.turns = 1
+            let report = try await deliver(photo, engine: engine, folder: folder, edge: 2048, format: .tiff, space: space)
+            guard let file = report.written.first, let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                  let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let tiff = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw Failure("FAIL \(name) TIFF: \(report.failed)")
+            }
+            let shown = try await engine.preview(photo, edge: 2048), mean = try difference(shown, tiff)
+            let profile = info[kCGImagePropertyProfileName] as? String
+            print("TIFF against preview \(name), \(space.rawValue) (\(profile ?? "no profile")): mean \(mean) of 255, " +
+                  "\(tiff.width) x \(tiff.height) against \(shown.width) x \(shown.height)")
+            // Like JPEGs, the short edge can round one pixel up from the preview.
+            try expect(mean < 1, "\(name) \(space.rawValue) TIFF matches its Develop preview")
+            try expect(tiff.bitsPerComponent == 16 && profile != nil && (title == nil || profile == title),
+                       "\(name) TIFF is 16-bit with a \(space.rawValue) profile")
+            // Eight-bit values repeated in a 16-bit file would all pass this.
+            let data = try bytes(tiff)
+            try expect(stride(from: 0, to: data.count - 1, by: 2 * 997).contains { data[$0] != data[$0 + 1] },
+                       "\(name) \(space.rawValue) TIFF has 16 bits of detail")
+        }
 
         return engine.engine.frame(photo.digest)
     }
@@ -269,8 +294,11 @@ extension Checks {
         return try (data as NSData).decompressed(using: .zlib) as Data
     }
 
-    private static func deliver(_ photo: Photo, engine: Imaging, folder: URL, edge: Int = 0) async throws -> DeliveryReport {
+    private static func deliver(_ photo: Photo, engine: Imaging, folder: URL, edge: Int = 0,
+                                format: ExportFormat = .jpeg, space: ExportSpace = .proPhoto) async throws -> DeliveryReport {
         var options = ExportOptions()
+        options.format = format
+        options.space = space
         options.prefix = UUID().uuidString
         options.longEdge = edge
         options.quality = 1

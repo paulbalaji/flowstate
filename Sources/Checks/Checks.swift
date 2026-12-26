@@ -225,6 +225,14 @@ import UniformTypeIdentifiers
         let raw = try await engine.deliver(rawPlan[2], folder: folder, options: options)
         try expect(try raw.written.count == 1 && Data(contentsOf: raw.written[0]) == Data(contentsOf: cr3.url),
                    "unchanged CR3 stand-in")
+        options.format = .tiff
+        let tiffs = try options.plan([dng, jpeg, plain])
+        try expect(tiffs.map(\.filenames) == [["sample.tif"], ["sample-2.tif"]], "a RAW and its JPEG make one TIFF")
+        for (item, reason) in zip(tiffs, ["TIFF export isn’t available for this photo yet.", "TIFF export needs a RAW photo."]) {
+            let report = try await engine.deliver(item, folder: folder, options: options)
+            try expect(report.failed.count == 1 && report.failed[0].hasSuffix(reason) && report.written.isEmpty,
+                       "a TIFF that cannot be drawn fails with its reason")
+        }
         options.format = .both
         options.prefix = "pair"
         options.longEdge = 360

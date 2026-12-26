@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 package struct ExportOptions: Sendable {
     package var format = ExportFormat.jpeg
     package var longEdge = 0
+    // TIFF only. JPEGs are always sRGB.
+    package var space = ExportSpace.proPhoto
     package var quality = 0.92
     package var maxJPEGBytes: Int?
     // Lightroom Classic's resources folder. Set only to match its default look.
