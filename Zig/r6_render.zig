@@ -82,17 +82,11 @@ pub fn cameraTransform(p: @import("dcp.zig").Profile, neutral: RGB, diagonal: RG
     const temperature = try @import("dcp_neutral.zig").infer(p, reference);
     return Transform.init(p, "Canon EOS R6 Mark III", temperature, neutral);
 }
-pub fn rotateLeft(src: anytype, dst: anytype, width: usize, height: usize) void {
-    for (0..height) |y| {
-        for (0..width) |x| dst[(width - 1 - x) * height + y] = src[y * width + x];
-    }
-}
-
 test "R6 orientation 8 rotates the finished RGBA frame left" {
     var pixels: [6][4]u16 = undefined;
     for (&pixels, 1..) |*p, i| p.* = @splat(@intCast(i));
     var result: [6][4]u16 = undefined;
-    rotateLeft(&pixels, &result, 3, 2);
+    @import("raw_blocks.zig").rotateLeft(&pixels, &result, 3, 3, 2);
     for (result, [_]u16{ 3, 6, 2, 5, 1, 4 }) |pixel, code|
         try std.testing.expectEqual(@as([4]u16, @splat(code)), pixel);
 }

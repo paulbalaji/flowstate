@@ -578,7 +578,7 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     const status = render(frame, job, false, job.ramp);
     if (status != 0) return status;
     if (!frame.reduced) {
-        if (frame.rotate()) r6.rotateLeft(codes, rgba, h, w);
+        if (frame.rotate()) @import("raw_blocks.zig").rotateLeft(codes, rgba, h, h, w);
         if (frame.reverse) std.mem.reverse(Pixel, rgba[0 .. w * h]);
         return 0;
     }
@@ -815,7 +815,7 @@ fn orient(frame: *const Prepared, output: []Linear) !void {
     if (frame.rotate()) {
         const copy = allocator.dupe(Linear, output) catch return error.OutOfMemory;
         defer allocator.free(copy);
-        r6.rotateLeft(copy, output, frame.height, frame.width);
+        @import("raw_blocks.zig").rotateLeft(copy, output, frame.height, frame.height, frame.width);
     }
     if (frame.reverse) std.mem.reverse(Linear, output);
 }

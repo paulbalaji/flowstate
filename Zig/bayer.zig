@@ -109,30 +109,49 @@ pub fn canon5d4(comptime black: comptime_int, comptime relative: bool, raw: []co
 pub fn r6(comptime black: u16, comptime white: u16, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
     const levels = Levels{ .black = black, .white = white, .relative = true, .allow_zero = true };
     try interpolate(levels, raw, width, height, output, neutral, .{});
-    restore(raw, output, width, black, white);
+    restore(raw, output, width, @splat(black), white, null);
 }
 
 // The measured RGGB sites use the probe's single-precision scale and
 // truncation. Only missing colours keep their interpolated values.
-pub fn restore(raw: []const u16, output: [][3]u16, width: usize, black: u16, white: u16) void {
+// Compaction aligns each phase to the lowest black except at white,
+// where the original RGGB pedestal still applies to the measured site.
+pub fn restore(raw: []const u16, output: [][3]u16, width: usize, black: [4]u16, white: u16, alternate: ?[]const [3]u16) void {
     const Sites = struct {
         samples: []const u16,
         pixels: [][3]u16,
         pitch: usize,
         pedestal: u16,
+        clipped: [4]u16,
+        limit: u16,
+        second: ?[]const [3]u16,
         scale: f32,
 
         fn rows(self: *const @This(), first: usize, end: usize) void {
             for (first..end) |y| {
                 const i = y * self.pitch;
                 for (self.samples[i..][0..self.pitch], self.pixels[i..][0..self.pitch], 0..) |sample, *pixel, x| {
-                    const value = @as(f32, @floatFromInt(sample -| self.pedestal)) * self.scale;
+                    if (self.second) |other| {
+                        inline for (0..3) |c| pixel[c] = @intCast((@as(u32, pixel[c]) + other[i + x][c] + 1) / 2);
+                    }
+                    const base = if (sample == self.limit) self.clipped[2 * (y & 1) + (x & 1)] else self.pedestal;
+                    const value = @as(f32, @floatFromInt(sample -| base)) * self.scale;
                     pixel[(x & 1) + (y & 1)] = @intFromFloat(@min(value, 65535));
                 }
             }
         }
     };
-    const sites = Sites{ .samples = raw, .pixels = output, .pitch = width, .pedestal = black, .scale = 65535.0 / @as(f32, @floatFromInt(white - black)) };
+    const common = std.mem.min(u16, &black);
+    const sites = Sites{
+        .samples = raw,
+        .pixels = output,
+        .pitch = width,
+        .pedestal = common,
+        .clipped = black,
+        .limit = white,
+        .second = alternate,
+        .scale = 65535.0 / @as(f32, @floatFromInt(white - common)),
+    };
     const height = raw.len / width;
     @import("develop.zig").strips(&sites, height, 1 + (height - 1) / 64, Sites.rows);
 }

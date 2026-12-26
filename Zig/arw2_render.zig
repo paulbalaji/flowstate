@@ -32,7 +32,7 @@ fn reconstruct(raw: []u16, pitch: usize, w: usize, pixels: []Camera, neutral: [3
         try bayer.q3(active, w, h, pixels, neutral)
     else
         try bayer.demosaic(active, w, h, pixels, neutral);
-    bayer.restore(active, pixels, w, arw.black[0], arw.white);
+    bayer.restore(active, pixels, w, arw.black, arw.white, null);
 }
 
 pub const Mode = enum { directional, relative, signed, colour };

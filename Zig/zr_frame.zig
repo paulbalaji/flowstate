@@ -49,18 +49,7 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []const u16, w: usize, pixels:
     const relative = try allocator.alloc(Camera, raw.len);
     defer allocator.free(relative);
     try bayer.zrRelativeWithDirections(raw, w, raw.len / w, relative, neutral, directions);
-    // Only missing channels use the two estimates.
-    // Preserve LibRaw's single-precision truncation at measured sites.
-    const scale: f32 = 65535.0 / (16383.0 - 1008.0);
-    for (raw, pixels, relative, 0..) |sample, *pixel, other, i| {
-        const measured = (i & 1) + ((i / w) & 1);
-        inline for (0..3) |c| {
-            pixel[c] = if (c == measured)
-                @intFromFloat(@as(f32, @floatFromInt(sample -| 1008)) * scale)
-            else
-                @intCast((@as(u32, pixel[c]) + other[c] + 1) / 2);
-        }
-    }
+    bayer.restore(raw, pixels, w, @splat(1008), 16383, relative);
 }
 
 pub fn cameraFrame(allocator: std.mem.Allocator, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode) ![]Camera {

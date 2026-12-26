@@ -24,7 +24,7 @@ fn reconstruct(active: []u16, width: usize, height: usize, out: []Camera, neutra
         }
         return error.UnsupportedDng;
     }
-    bayer.restore(active, out, width, black, white);
+    bayer.restore(active, out, width, @splat(black), white, null);
 }
 
 fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation) ![]Camera {
@@ -46,14 +46,10 @@ fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: In
 }
 
 fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, height: usize, orientation: u16) void {
+    const source = active[dng.crop_y * stride + dng.crop_x ..];
+    if (orientation == 8) return @import("raw_blocks.zig").rotateLeft(source, out, stride, width, height);
     for (0..height) |y| {
-        const src = (y + dng.crop_y) * stride + dng.crop_x;
-        const row = active[src..][0..width];
-        if (orientation == 8) {
-            for (row, 0..) |pixel, x| out[(width - 1 - x) * height + y] = pixel;
-        } else {
-            std.mem.copyForwards(Camera, out[y * width ..][0..width], row);
-        }
+        std.mem.copyForwards(Camera, out[y * width ..][0..width], source[y * stride ..][0..width]);
     }
 }
 
