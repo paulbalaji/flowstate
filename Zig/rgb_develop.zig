@@ -70,23 +70,94 @@ fn render(picture: *stages.Picture, input: []const Pixel, output: []Pixel, profi
     defer allocator.free(values);
     var alpha = picture.*;
     alpha.pixels = values;
+    associate(picture, &alpha, input);
+    const geometry = @import("geometry.zig");
+    try geometry.apply(picture, develop, allocator);
+    try geometry.apply(&alpha, develop, allocator);
+    unassociate(picture, &alpha);
+    try stages.applyFrom(picture, develop, allocator, null, .vignette, .calibration);
+    try stages.parallel(picture, output, encodeRows);
+    applyAlpha(output, alpha);
+}
+
+fn associate(picture: *stages.Picture, alpha: *stages.Picture, input: []const Pixel) void {
     for (alpha.rows(0, alpha.height), picture.rows(0, picture.height), input) |*a, *rgb, pixel| {
         a.* = @splat(@as(f32, @floatFromInt(pixel[3])) / 65535);
         for (rgb) |*v| v.* *= a[0];
     }
-    const geometry = @import("geometry.zig");
-    try geometry.apply(picture, develop, allocator);
-    try geometry.apply(&alpha, develop, allocator);
+}
+
+fn unassociate(picture: *stages.Picture, alpha: *stages.Picture) void {
     for (alpha.rows(0, alpha.height), picture.rows(0, picture.height)) |*a, *rgb| {
         a.* = @splat(std.math.clamp(a[0], 0, 1));
         for (rgb) |*v| v.* = if (a[0] > 0) v.* / a[0] else 0;
     }
-    try stages.applyFrom(picture, develop, allocator, null, .vignette, .calibration);
-    try stages.parallel(picture, output, encodeRows);
+}
+
+fn applyAlpha(output: []Pixel, alpha: stages.Picture) void {
     for (output, alpha.rows(0, alpha.height)) |*pixel, a| {
         for (pixel[0..3]) |*c| c.* = @intFromFloat(@round(@as(f32, @floatFromInt(c.*)) * a[0]));
         pixel[3] = @intFromFloat(@round(65535 * a[0]));
     }
+}
+
+// The native colour conversion supplies consecutive ProPhoto rows from
+// the decoded original. Keep only a band and the neighbouring bilinear taps.
+const Reader = *const fn (*const anyopaque, usize, usize, [*]Pixel) callconv(.c) bool;
+
+pub export fn sg_rgb_reduce(context: ?*const anyopaque, read: ?Reader, w: usize, h: usize, out: ?[*]Pixel, out_w: usize, out_h: usize) c_int {
+    if (context == null or read == null or out == null) return 1;
+    const geometry = @import("geometry.zig");
+    const edge = @max(out_w, out_h);
+    if (edge == 0 or edge >= @max(w, h) or w > std.math.maxInt(u32) or h > std.math.maxInt(u32)) return 2;
+    const plan = geometry.Plan.init(w, h, .{ .edge = edge }) catch return 2;
+    if (plan.width != out_w or plan.height != out_h or w * h > std.math.maxInt(usize) / 16) return 2;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
+    const rows = @max(1, (768 * 1024 / w) * out_h / h);
+    var y: usize = 0;
+    while (y < out_h) : (y += rows) {
+        defer _ = arena.reset(.retain_capacity);
+        const end = @min(y + rows, out_h);
+        const first = (y * h / out_h) -| 1;
+        const last = @min(h, end * h / out_h + 2);
+        const pixels = scratch.alloc(Pixel, (last - first) * w) catch return 5;
+        if (!read.?(context.?, first, last - first, pixels.ptr)) return 9;
+        var source = stages.Picture{
+            .width = w,
+            .height = last - first,
+            .origin = .{ 0, first },
+            .full_long_edge = @max(w, h),
+            .pixels = scratch.alloc(f32, pixels.len * 3) catch return 5,
+        };
+        const job = Source{ .pixels = pixels, .light = null, .response = null };
+        stages.parallel(&source, &job, Source.rows) catch return 7;
+        const output = out.?[y * out_w .. end * out_w];
+        var dest = stages.Picture{
+            .width = out_w,
+            .height = end - y,
+            .origin = .{ 0, y },
+            .full_long_edge = edge,
+            .pixels = scratch.alloc(f32, output.len * 3) catch return 5,
+        };
+        var alpha = dest;
+        const transparent = for (pixels) |p| {
+            if (p[3] != 65535) break true;
+        } else false;
+        if (transparent) {
+            var mask = source;
+            mask.pixels = scratch.alloc(f32, source.pixels.len) catch return 5;
+            alpha.pixels = scratch.alloc(f32, dest.pixels.len) catch return 5;
+            associate(&source, &mask, pixels);
+            geometry.project(mask, &alpha, plan) catch return 7;
+        }
+        geometry.project(source, &dest, plan) catch return 7;
+        if (transparent) unassociate(&dest, &alpha);
+        stages.parallel(&dest, output, encodeRows) catch return 7;
+        if (transparent) applyAlpha(output, alpha);
+    }
+    return 0;
 }
 
 const geometry_fields = .{

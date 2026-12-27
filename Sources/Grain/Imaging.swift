@@ -257,8 +257,33 @@ package actor Imaging {
             return CIImage(cgImage: preview)
         }
         guard let space = Self.proPhotoSpace() else { throw failed }
-        return CIImage(cgImage: try develop(image, edits: Edits(), edge: edge, nativeEdge: 0,
-                                            geometryOnly: true, format: .RGBA16, outputSpace: space))
+        let w = Int(image.extent.width), h = Int(image.extent.height)
+        try Self.checkMemory(w, h, memory: memory)
+        // Convert just the rows that contribute to each band. Core Image
+        // measures from the bottom, the picture and its samples from the top.
+        struct Input {
+            let context: CIContext
+            let image: CIImage
+            let space: CGColorSpace
+        }
+        let input = Input(context: context, image: image, space: space)
+        let reduced = try Edits().withEngineSettings(edge: edge, geometryOnly: true) { settings in
+            try Self.engineImage(w, h, settings, alpha: true) { output, width, height in
+                withUnsafePointer(to: input) { pointer in
+                    sg_rgb_reduce(pointer, { opaque, first, rows, pixels in
+                        guard !Task.isCancelled, let opaque, let pixels else { return false }
+                        let source = opaque.assumingMemoryBound(to: Input.self).pointee
+                        var box = source.image.extent
+                        box.origin.y = box.maxY - CGFloat(first + rows)
+                        box.size.height = CGFloat(rows)
+                        source.context.render(source.image, toBitmap: pixels, rowBytes: Int(box.width) * 8,
+                                              bounds: box, format: .RGBA16, colorSpace: source.space)
+                        return true
+                    }, w, h, output.baseAddress, width, height)
+                }
+            }
+        }
+        return CIImage(cgImage: reduced)
     }
 
     func savedPicture(_ url: URL) throws -> CGImage {
