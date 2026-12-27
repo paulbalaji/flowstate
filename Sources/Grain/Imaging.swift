@@ -30,7 +30,7 @@ package struct ExportOptions: Sendable, Codable, Equatable {
 extension Photo {
     package func retryPreviewOnReconnect(edge: Int, original: Bool = false) -> Bool { isRaw }
 
-    var mayHaveAlpha: Bool { ["PNG", "TIF", "TIFF"].contains(format) }
+    var mayHaveAlpha: Bool { ["HEIC", "PNG", "TIF", "TIFF"].contains(format) }
 
     var needsCropFit: Bool {
         max(width, height) > 2048 && (edits.framing != nil || edits.crop != .original)
