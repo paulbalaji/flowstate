@@ -149,7 +149,6 @@ extension Checks {
             let shown = try await Imaging(previews: previews).load(away, edge: edge)
             try expect(shown.outdated, "an edited offline RAW shows its unedited picture, marked, at \(edge)")
         }
-
         // Rename a saved picture as 0.5.0 did.
         let earlier = URL(fileURLWithPath: shared.path.replacingOccurrences(of: ".raw2.", with: ".raw."))
         try files.moveItem(at: shared, to: earlier)
@@ -166,6 +165,7 @@ extension Checks {
 
         try await noisyPreviewChecks(fields, folder: folder)
         try await replacedPreviewChecks(fields, folder: folder)
+        try await stoppedAddChecks(folder: folder)
         let env = ProcessInfo.processInfo.environment
         try await maskRAWChecks(env["MASK_RAWS"], folder: folder)
         for path in ["Q3_DNG", "GR3_DNG", "A7IV_COMPRESSED_ARW", "ZR_NEF", "IPHONE_DNG", "CANON_CR2",
@@ -238,16 +238,18 @@ extension Checks {
         }
         let earlier = try await grid(Imaging(previews: previews, alone: { true }), 0.25)
         let viewer = Imaging(previews: previews, alone: { true })
+        try await viewer.saveLoupe(photo)
+        guard let unedited = viewer.engineProxy(photo)?.lastPathComponent else { throw Failure("Missing preview name") }
+        let grids = try names().filter { $0.hasSuffix(".grid.jpg") } + [unedited]
         _ = try await viewer.prepareEngine(photo)
         _ = try await grid(viewer, 0.25)
         let first = try await grid(viewer, 0.5)
         try expect(try await grid(viewer, 0.5, copy: "copy") == first, "a virtual copy shares a picture")
         let second = try await grid(viewer, 1)
-        try expect(try names() == [earlier, first, second].sorted(), "an edit keeps pictures from other sessions and other copies")
+        try expect(try names() == ([earlier, first, second] + grids).sorted(), "an edit keeps pictures from other sessions and other copies")
         _ = try await viewer.preview(photo, edge: 640, original: true)
         _ = try await grid(viewer, 1, copy: "copy")
-        let grids = try names().filter { $0.hasSuffix(".grid.jpg") }
-        try expect(try grids.count == 1 && names() == ([earlier, second] + grids).sorted(), "an edit removes the picture it replaces")
+        try expect(try grids.count == 2 && names() == ([earlier, second] + grids).sorted(), "an edit removes the picture it replaces")
 
         // Loupe's exact picture replaces the grid's quicker one and the one from 0.5.0.
         let exact = second.replacingOccurrences(of: ".quick_", with: "."), old = exact.replacingOccurrences(of: ".raw2.", with: ".raw.")
@@ -259,8 +261,6 @@ extension Checks {
                    "an exact preview replaces the grid's and the one from 0.5.0, and no other file")
 
         // Undo can ask for a picture that is gone after the drive is lost too.
-        photo.edits = photo.initialEdits
-        try await viewer.saveLoupe(photo)
         photo.edits.exposure = 0.5
         let away = folder.appending(path: "away.dng")
         try files.moveItem(at: original, to: away)
@@ -282,6 +282,51 @@ extension Checks {
             try saved.write(Data("new".utf8), to: saved.folder.appending(path: exact))
             try expect(try names().contains(old) && files.fileExists(atPath: target.path), "a new preview never removes \(reason)")
             try files.removeItem(at: place)
+        }
+    }
+
+    // Add in place shows the camera's picture first and saves the unedited one
+    // later. Stop, a lost drive or quitting can come in between.
+    private static func stoppedAddChecks(folder: URL) async throws {
+        let files = FileManager.default, drive = folder.appending(path: "Drive"), away = folder.appending(path: "Unplugged")
+        try files.createDirectory(at: drive, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: drive) }
+        let original = drive.appending(path: "added.dng")
+        try noisyDNG.write(to: original)
+        for add in ["stopped", "finished", "reviewed"] {
+            let previews = folder.appending(path: UUID().uuidString)
+            try files.createDirectory(at: previews, withIntermediateDirectories: false)
+            let viewer = Imaging(previews: previews, alone: { true })
+            let batch = try await ImportBatch(engine: Imaging(previews: previews, alone: { true }), destination: nil, photographer: "", library: [])
+            var photo: Photo
+            if add == "reviewed" {
+                // New photos in a tracked folder are opened before they are added.
+                guard let item = try await batch.transfer(original), let opened = try await batch.open(item, publish: { _ in true }) else {
+                    throw Failure("Review opens no photo")
+                }
+                photo = opened
+            } else {
+                guard let listed = try await batch.list([original]).first else { throw Failure("Add lists no photo") }
+                photo = try await viewer.reference(listed)
+                await viewer.finishAdding()
+                if add == "finished" { try await Imaging(previews: previews, alone: { true }).saveLoupe(photo) }
+            }
+            photo.edits = photo.initialEdits
+            var pictures = [URL]()
+            for exposure in [0.5, 1] {
+                photo.edits.exposure = exposure
+                _ = try await viewer.thumbnail(photo)
+                pictures += [viewer.engineProxy(photo)].compactMap { $0 }
+            }
+            try expect(pictures.count == 2 && files.fileExists(atPath: pictures[0].path) == (add == "stopped") && files.fileExists(atPath: pictures[1].path),
+                       "after a \(add) Add, an edit \(add == "stopped" ? "keeps" : "replaces") the picture before it")
+            try files.moveItem(at: drive, to: away)
+            for exposure in [1, 0.5] {
+                photo.edits.exposure = exposure
+                for edge in [640, 2048] { _ = try await Imaging(previews: previews, alone: { true }).load(photo, edge: edge) }
+            }
+            print("PASS a photo on a lost drive keeps a picture through Undo after a \(add) Add")
+            try files.moveItem(at: away, to: drive)
         }
     }
 

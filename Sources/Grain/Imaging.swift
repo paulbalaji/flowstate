@@ -274,7 +274,7 @@ package actor Imaging {
 
     static func exists(_ url: URL?) -> Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
 
-    private nonisolated func beforeLamps(_ key: PreviewKey) -> URL? {
+    nonisolated func beforeLamps(_ key: PreviewKey) -> URL? {
         guard key.decoder == "raw2" else { return nil }
         return file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw", picture: key.picture))
     }

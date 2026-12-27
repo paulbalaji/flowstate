@@ -34,11 +34,11 @@ package final class SavedPreviews: Sendable {
     func drew(_ digest: String) -> Bool { drawn.withLock { $0[digest] != nil } }
 
     // Call once the file is there. The one this photo showed before can go.
-    func show(_ url: URL, for photo: Photo, new: Bool = false) {
+    func show(_ url: URL, for photo: Photo, new: Bool = false, replacing: Bool = true) {
         let name = url.lastPathComponent
         remove(drawn.withLock { drawn in
             var names = drawn[photo.digest] ?? [:], unused = [String]()
-            for other in names.keys where other != name && names[other]?.remove(photo.id) != nil && names[other]?.isEmpty == true {
+            for other in names.keys where replacing && other != name && names[other]?.remove(photo.id) != nil && names[other]?.isEmpty == true {
                 names[other] = nil
                 unused.append(other)
             }

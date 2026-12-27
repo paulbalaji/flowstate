@@ -659,7 +659,10 @@ extension Imaging {
         var before = photo
         before.edits = photo.initialEdits
         guard let key = try? Self.engineKey(photo), let unedited = try? Self.engineKey(before), key != unedited else { return }
-        saved.show(file, for: photo, new: new)
+        // Add shows a photo before it saves the unedited picture, and Stop can prevent
+        // that. Undo on a lost drive needs it, so until then nothing goes.
+        let safe = Self.exists(engineProxy(before)) || Self.exists(beforeLamps(unedited))
+        saved.show(file, for: photo, new: new, replacing: safe)
     }
 
     // A batch edit may reach the grid before a photo has opened in Develop.
