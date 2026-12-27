@@ -655,12 +655,29 @@ fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) E
         \\WHERE owner=(SELECT rowid FROM photos WHERE path=json_extract(?2,'$[0][0]'))
     );
     try self.put(&.{ saved, targets });
-    try write(self,
+    // Both arrays follow removal order. A join on json_each.key rescans all
+    // targets per photo, so advance the two cursors together instead.
+    const rows = try self.prepare("SELECT value FROM json_each(?)");
+    defer _ = c.sqlite3_finalize(rows);
+    const paths = try self.prepare("SELECT value FROM json_each(?)");
+    defer _ = c.sqlite3_finalize(paths);
+    if (c.sqlite3_bind_text(rows, 1, saved, -1, null) != c.SQLITE_OK or
+        c.sqlite3_bind_text(paths, 1, targets, -1, null) != c.SQLITE_OK) return self.sqliteFail();
+    self.finishWriter();
+    self.writer = try self.prepare(
         \\INSERT INTO photos(rowid,path,record,rendering)
-        \\SELECT r.value->>'id', t.value->>0, json_replace(r.value->>'record','$.url',t.value->>1), r.value->>'rendering'
-        \\FROM json_each(?1) r JOIN json_each(?2) t ON t.key=r.key WHERE true
+        \\VALUES(?1->>'id', ?2->>0, json_replace(?1->>'record','$.url',?2->>1), ?1->>'rendering')
         \\ON CONFLICT(path) DO UPDATE SET rowid=excluded.rowid,record=excluded.record,rendering=excluded.rendering
-    , &.{ saved, targets });
+    );
+    while (true) {
+        var row: [*c]const u8 = null;
+        var path: [*c]const u8 = null;
+        var length: usize = 0;
+        const more = try self.next(rows, &row, &length);
+        if (more != try self.next(paths, &path, &length)) return self.fail("The selection changed. Try again.");
+        if (!more) break;
+        try self.put(&.{ row, path });
+    }
     const deliveries = " FROM json_each(?) r, json_each(r.value,'$.exports') x ";
     try write(self,
         \\INSERT OR IGNORE INTO export_values(value)
@@ -868,6 +885,31 @@ fn expectRecords(rows: ?*Rows, self: *Catalogue, expected: []const []const u8) !
 
 fn expectMessage(expected: []const u8, self: ?*Catalogue) !void {
     try testing.expectEqualStrings(expected, std.mem.span(sg_catalogue_error(self)));
+}
+
+test "Undo pairs each saved photo with its new path without scanning all targets per row" {
+    const self = try testOpen(":memory:", false, true);
+    defer sg_catalogue_close(self);
+    const inputs = try self.prepare(
+        \\WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<512)
+        \\SELECT json_group_array(json_object('id',i,'record',printf('{"url":"old","future":%d}',i),'exports',json_array())),
+        \\       json_group_array(json_array('path'||i,'url'||i)) FROM ids
+    );
+    defer _ = c.sqlite3_finalize(inputs);
+    try testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(inputs));
+    // Give a linear plan nearly 1,000 VM instructions per photo, independent of machine speed.
+    const budget = struct {
+        fn stop(_: ?*anyopaque) callconv(.c) c_int {
+            return 1;
+        }
+    };
+    c.sqlite3_progress_handler(self.db, 500_000, budget.stop, null);
+    try restoreRows(self, c.sqlite3_column_text(inputs, 0), c.sqlite3_column_text(inputs, 1));
+    c.sqlite3_progress_handler(self.db, 0, null, null);
+    try testing.expect(scalarEquals(self.db,
+        \\SELECT count(*) FROM photos WHERE path='path'||rowid
+        \\AND record->>'url'='url'||rowid AND record->>'future'=rowid
+    , "512"));
 }
 
 test "records round trip in insertion order and updates keep their place" {
