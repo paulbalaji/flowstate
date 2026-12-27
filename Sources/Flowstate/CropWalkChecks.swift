@@ -167,7 +167,8 @@ import SQLite3
         _ = lib.savePreset(name: "Square", folder: "Studio", groups: [.crop], replacing: nil)
         guard let preset = lib.personal.presets.first else { throw Failure(lib.error ?? "Preset not saved") }
         lib.selected = [photos[0].id, photos[2].id]
-        lib.syncImmediately()
+        lib.beginSettings(.syncSettings)
+        lib.confirmSettings([.crop])
         try settled("Sync")
         lib.select(photos[2])
         turn()
