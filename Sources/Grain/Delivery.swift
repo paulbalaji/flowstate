@@ -364,6 +364,7 @@ extension Imaging {
     }
 
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions) throws -> DeliveryReport {
+        try Task.checkCancellation()
         var item = item
         item.resolvePair()
         var report = DeliveryReport()
@@ -432,7 +433,12 @@ extension Imaging {
                 let i = next
                 next += 1
                 group.addTask {
-                    (i, worker, try await worker.deliver(batch.plans[i], folder: batch.folder, options: options))
+                    do {
+                        return (i, worker, try await worker.deliver(batch.plans[i], folder: batch.folder, options: options))
+                    } catch is CancellationError {
+                        // Cancelled before this worker started. Drain its siblings.
+                        return (i, worker, DeliveryReport())
+                    }
                 }
             }
             for i in 0..<min(workers, batch.count) {
