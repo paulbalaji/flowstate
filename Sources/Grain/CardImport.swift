@@ -11,8 +11,35 @@ package enum CardImport {
         Set(folders.compactMap { Task.isCancelled ? nil : removable(containing: $0) })
     }
 
-    @concurrent package static func prepareCopies(_ first: URL, second: URL?, photographer: String?,
-                                                   cards: Set<URL>, files: [URL]) async throws -> (URL, URL?, Set<URL>) {
+    package struct Destination: Codable, Sendable, Equatable {
+        package let folder: URL
+        package let subfolder: Bool
+        private let volume: String?
+
+        init(_ url: URL, subfolder: Bool) {
+            folder = url.standardizedFileURL.resolvingSymlinksInPath()
+            self.subfolder = subfolder
+            volume = WriteLocation(folder).uuid
+        }
+
+        // A folder with the same path can be on a different drive after a remount.
+        @concurrent package func available() async -> Bool {
+            guard folder.isFileURL, let volume else { return false }
+            let fresh = URL(fileURLWithPath: folder.path, isDirectory: true)
+            let values = try? fresh.resourceValues(forKeys: [.isDirectoryKey, .volumeUUIDStringKey])
+            return values?.isDirectory == true && values?.volumeUUIDString == volume &&
+                fresh.resolvingSymlinksInPath().path == folder.path
+        }
+    }
+
+    @concurrent package static func prepareCopies(_ first: URL, second: URL?, photographer: String?, saved: Destination?,
+                                                   cards: Set<URL>, files: [URL]) async throws -> (URL, URL?, Set<URL>, Destination) {
+        if let saved {
+            guard saved.folder == first, await saved.available() else {
+                throw Failure("The saved destination is unavailable. Choose the folder again.")
+            }
+        }
+        let parent = Destination(first, subfolder: photographer != nil)
         try Task.checkCancellation()
         var sources = Set<URL>()
         if second != nil {
@@ -24,7 +51,7 @@ package enum CardImport {
         _ = try checkDrives(first, second, cards: cards, sources: sources)
         let backup = try second.map { try prepare(in: $0, photographer: photographer, cards: cards) }
         let destination = try prepare(in: first, photographer: photographer, cards: cards)
-        return (destination, backup, sources)
+        return (destination, backup, sources, parent)
     }
 
     // Mounted camera media gets a prompt. Other volumes remain available via the manual picker.

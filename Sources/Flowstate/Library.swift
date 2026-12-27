@@ -450,7 +450,6 @@ final class Library {
     var reviewingMoves = false
     var offeredCard: URL?
     var importCards = Set<URL>()
-    var lastCardDestination: URL?
     /// The photos of the last export that have no file yet.
     private(set) var exporting = [Photo.ID: ExportMark]()
     var status = "Ready" { didSet { exportedFolder = nil } }
@@ -1610,7 +1609,7 @@ final class Library {
     }
 
     func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, omitted: Int = 0,
-                photographer: String, reviewing: Bool = false) {
+                photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil) {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
         // A photographer can keep culling while the card copies or Add lists files.
@@ -1624,13 +1623,12 @@ final class Library {
             status = "Preparing import…"
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
             let generation = jobGeneration
-            var folder: URL?, other: URL?, sources = Set<URL>()
+            var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?
             let cards = importCards
             if let destination {
-                (folder, other, sources) = try await CardImport.prepareCopies(destination, second: second,
-                    photographer: subfolder, cards: cards, files: files)
+                (folder, other, sources, parent) = try await CardImport.prepareCopies(destination, second: second,
+                    photographer: subfolder, saved: saved, cards: cards, files: files)
                 try Task.checkCancellation()
-                if !importCards.isEmpty { lastCardDestination = destination }
             }
             let batch = try await ImportBatch(engine: worker, destination: folder, photographer: photographer, library: photos)
             try Task.checkCancellation()
@@ -1743,6 +1741,9 @@ final class Library {
                 if notAdded > 0 { details.append("\(notAdded) could not be added") }
                 let note = details.isEmpty ? "" : ", \(details.joined(separator: ", "))"
                 status = "\(subject) copied and checked\(drives)\(note)."
+                if failures.isEmpty, total > 0, let parent {
+                    try catalogue.remember(parent, for: photographer)
+                }
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
             if !failures.isEmpty || error != nil {

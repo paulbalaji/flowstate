@@ -398,6 +398,24 @@ pub export fn sg_catalogue_query_filters(self: *Catalogue) ?*Rows {
     return self.prepare("SELECT record FROM saved_filters WHERE id = 1") catch null;
 }
 
+// An empty suffix is the shoot parent for a new photographer. Once chosen,
+// changing one photographer's destination must never redirect the others.
+pub export fn sg_catalogue_import_destinations(self: *Catalogue) ?*Rows {
+    return self.prepare(
+        \\SELECT json_group_object(substr(key,8),json(record)) FROM catalogue_metadata WHERE key GLOB 'import/*'
+    ) catch null;
+}
+
+pub export fn sg_catalogue_save_destination(self: *Catalogue, credit: [*:0]const u8, record: [*:0]const u8) i32 {
+    self.begin(
+        \\INSERT INTO catalogue_metadata(key,record) VALUES('import/',?2),('import/'||?1,?2)
+        \\ON CONFLICT(key) DO UPDATE SET record=excluded.record WHERE key<>'import/'
+    ) catch return -1;
+    defer self.rollback();
+    self.put(&.{ credit, record }) catch return -1;
+    return status(self.commit());
+}
+
 pub export fn sg_catalogue_query_tracked_folders(self: *Catalogue) ?*Rows {
     return self.prepare("SELECT record FROM catalogue_metadata WHERE key='tracked_folders'") catch null;
 }

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Import remembers each photographer’s destination and subfolder choice in the project. Type a credit or choose one in the same field.
 - Reopen a project on this Mac at the same photo in Library or Develop, with your folder or collection, filters, sort order and place in the grid. If the photo is gone or hidden, the grid opens at a nearby photo.
 - Choose **Second copy** in Import to check two destinations independently against the card. The report tells you which copy failed.
 - Drop an exported photo on the window or choose File → Find Exported Edit to open the original and save the exported edit as a snapshot or virtual copy. If several exports match, flowstate selects the one with the same filename first. Use the arrow keys to compare possible matches. The catalogue stores export details privately.

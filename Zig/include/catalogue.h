@@ -68,6 +68,9 @@ int32_t sg_catalogue_save(sg_catalogue *catalogue, const uint8_t *data, size_t l
                           const uint8_t *defaults, size_t size, const char *pending, const int64_t *reserved);
 void sg_catalogue_rows_close(sg_catalogue_rows *rows);
 
+sg_catalogue_rows *sg_catalogue_import_destinations(sg_catalogue *catalogue);
+int32_t sg_catalogue_save_destination(sg_catalogue *catalogue, const char *credit, const char *record);
+
 // Atomically replace only the tracked folders JSON array.
 int32_t sg_catalogue_save_tracked_folders(sg_catalogue *catalogue, const char *record);
 

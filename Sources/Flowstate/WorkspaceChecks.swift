@@ -97,6 +97,8 @@ import os
         }
         try checkImportCulling(root)
         print("PASS Add and Copy keep the next rating on the chosen photo")
+        try checkImportDestinations(root)
+        print("PASS a new photographer uses the shoot folder and a returning one keeps their own destination")
         try checkCopyRetry(root)
         print("PASS interrupted Copy opens a shared destination once")
         try checkCopyFamilies(root)
@@ -926,6 +928,33 @@ private enum Interruption { case cancel, abandon, move }
         let saved = try db.load()
         guard lib.job == nil, lib.error == nil, saved.first?.flag == .pick,
               saved.map(\.rating) == [0, 5, 0] else { throw Failure("Import redirected a rating to another photo") }
+    }
+}
+
+@MainActor private func checkImportDestinations(_ root: URL) throws {
+    let project = root.appending(path: "Destinations")
+    let shoot = root.resolvingSymlinksInPath().appending(path: "Card shoot", directoryHint: .isDirectory)
+    let other = root.resolvingSymlinksInPath().appending(path: "Elsewhere", directoryHint: .isDirectory)
+    for folder in [shoot, other] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false) }
+    let lib = try Library(catalogue: Catalogue(at: project))
+    defer { lib.stopMonitoring() }
+    for (i, credit) in ["A", "B", "A"].enumerated() {
+        let file = root.appending(path: "References/frame-\(i+1).jpg")
+        let choices = try Catalogue(at: project).importDestinations()
+        let saved = i == 1 ? nil : choices[credit] ?? choices[""]
+        lib.ingest([file], destination: saved?.folder ?? (i == 1 ? other : shoot),
+                   subfolder: i == 1 ? nil : credit, photographer: credit, saved: saved)
+        try waitFor("Copy did not finish switching photographers") { lib.job == nil }
+        guard lib.error == nil, lib.photos.last?.photographer == credit,
+              lib.photos.last?.url.deletingLastPathComponent().path == (i == 1 ? other : shoot.appending(path: credit)).path else {
+            throw Failure(lib.error ?? "Copy used another photographer’s folder")
+        }
+    }
+    let saved = try Catalogue(at: project).importDestinations()
+    guard saved[""]?.folder.path == shoot.path, saved["B"]?.folder.path == other.path,
+          saved["B"]?.subfolder == false, saved["A"]?.subfolder == true,
+          try Catalogue(at: root.appending(path: "Separate")).importDestinations().isEmpty else {
+        throw Failure("Copy destinations crossed projects or lost the shoot folder")
     }
 }
 

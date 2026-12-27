@@ -28,11 +28,15 @@ struct ImportWorkspace: View {
     let lib: Library
     @ViewState private var selection = ImportSelection()
     @ViewState private var source = URL.picturesDirectory
-    @ViewState private var destination: URL?
+    @ViewState private var choices = [String: URL]()
+    @ViewState private var unavailable: CardImport.Destination?
+    @ViewState private var destinations = [String: CardImport.Destination]()
+    @ViewState private var checked: CardImport.Destination?
+    @FocusState private var enteringCredit: Bool
     @ViewState private var second: URL?
     @ViewState private var importing = ImportMode()
     @ViewState private var name = ""
-    @ViewState private var byPhotographer = false
+    @ViewState private var subfolderChoice: Bool?
     @ViewState private var message: String?
     @ViewState private var dropping = false
     @ViewState private var reviewing = false
@@ -41,9 +45,41 @@ struct ImportWorkspace: View {
 
     private var copy: Bool { importing.copy }
 
+    private var credit: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var chosen: URL? {
+        choices[credit] ?? (destinations[credit] == nil ? choices[""] : nil)
+    }
+    private var saved: CardImport.Destination? {
+        guard copy, chosen == nil else { return nil }
+        return destinations[credit] ?? destinations[""]
+    }
+    private var destination: URL? { chosen ?? (saved == checked ? checked?.folder : nil) }
+    private var byPhotographer: Bool {
+        subfolderChoice ?? (credit.isEmpty ? false : destinations[credit]?.subfolder ?? true)
+    }
+
+    private var photographer: some View {
+        let names = Set(lib.credits).union(destinations.keys).subtracting([""]).sorted()
+        return HStack(spacing: 4) {
+            Text("Photographer")
+            TextField("Use embedded artist", text: $name)
+                .textFieldStyle(.plain).focused($enteringCredit).accessibilityLabel("Photographer")
+            if !names.isEmpty {
+                Menu {
+                    Button("Use embedded artist") { name = "" }
+                    ForEach(names, id: \.self) { value in Button(value) { name = value } }
+                } label: { Image(systemName: "chevron.down") }
+                .menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel("Choose photographer")
+            }
+        }
+        .padding(.horizontal, 7).frame(width: 270, height: 24).chip(.well)
+        .focusRing(enteringCredit)
+    }
+
     /// Without a name the photos go straight into the chosen folder.
     private var subfolder: String? {
-        byPhotographer && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? name : nil
+        byPhotographer && !credit.isEmpty ? credit : nil
     }
 
     private var target: URL? {
@@ -61,6 +97,7 @@ struct ImportWorkspace: View {
     /// What is still in the way of the import.
     private var obstacle: String? {
         if let message { return message }
+        if let saved, saved == unavailable { return "Saved folder unavailable. Choose a destination." }
         return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
     }
 
@@ -97,7 +134,7 @@ struct ImportWorkspace: View {
                     if copy {
                         VStack(spacing: 0) {
                             ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory },
-                                                          set: { destination = $0 }), title: "Destination")
+                                                          set: { choices[credit] = $0 }), title: "Destination")
                             HStack {
                                 Button("Second copy…", action: { chooseDestination($second) })
                                     .help("Make another checked copy on a different drive")
@@ -113,15 +150,12 @@ struct ImportWorkspace: View {
                     }
                 }
                 HStack(spacing: 10) {
-                    Text("Photographer")
-                    StudioField("Use embedded artist", text: $name).frame(maxWidth: 195).accessibilityLabel("Photographer")
-                    if !lib.credits.isEmpty {
-                        let credit = Binding<String?>(get: { nil }, set: { if let value = $0 { name = value } })
-                        StudioPicker("Existing photographer", selection: credit, options: lib.credits.map(Optional.some)) {
-                            $0 ?? "Existing"
-                        }.frame(width: 95)
+                    photographer
+                    if copy {
+                        Toggle("Create photographer subfolder", isOn: Binding(
+                            get: { byPhotographer }, set: { subfolderChoice = $0 }
+                        )).disabled(credit.isEmpty)
                     }
-                    if copy { Toggle("Create photographer subfolder", isOn: $byPhotographer).disabled(name.isEmpty) }
                     Spacer(minLength: 0)
                     if let obstacle {
                         Text(obstacle).lineLimit(1).truncationMode(.middle).help(obstacle)
@@ -130,7 +164,7 @@ struct ImportWorkspace: View {
                     Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
                     // Copying is the way on from a card, so the missing folder is asked for here.
                     if copy, destination == nil {
-                        Button("Choose destination…", action: { chooseDestination($destination) })
+                        Button("Choose destination…", action: { chooseDestination(Binding(get: { chosen }, set: { choices[credit] = $0 })) })
                             .buttonStyle(StudioButtonStyle(primary: true)).disabled(lib.job != nil)
                     } else {
                         Button(selection.selectedCount == 0 ? "Import" : photoCountLabel(selection.selectedCount, verb: "Import"), action: submit)
@@ -145,6 +179,8 @@ struct ImportWorkspace: View {
         .buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {
+            do { destinations = try lib.catalogue.importDestinations() }
+            catch { lib.error = error.localizedDescription; lib.sheet = nil; return }
             if !lib.reviewAdditions.isEmpty {
                 select(lib.reviewAdditions, review: true)
                 return
@@ -160,9 +196,16 @@ struct ImportWorkspace: View {
             message = "Drive disconnected. Choose another source."
         }
         .onDisappear { probing?.cancel(); selection.cancel() }
-        .onChange(of: name) { message = nil }
-        .onChange(of: destination) { message = nil }
-        .onChange(of: byPhotographer) { message = nil }
+        .onChange(of: credit) { subfolderChoice = nil }
+        .task(id: saved) {
+            checked = nil
+            unavailable = nil
+            guard let saved else { return }
+            let available = await saved.available()
+            guard !Task.isCancelled else { return }
+            if available { checked = saved }
+            else { unavailable = saved }
+        }
     }
 
     private func mode(_ title: String, enabled: Bool) -> some View {
@@ -189,17 +232,13 @@ struct ImportWorkspace: View {
 
     private func show(_ roots: [URL], cards: Set<URL>, folderCount: Int, review: Bool) {
         guard let first = roots.first else { return }
-        if cards != lib.importCards { name = "" }
+        let changed = cards != lib.importCards
+        if changed { name = ""; choices = [:]; subfolderChoice = nil }
         lib.offeredCard = nil
         lib.importCards = cards
         message = nil
-        let wasCopying = copy
         importing.open(removable: !cards.isEmpty, review: review)
-        if review || wasCopying && !copy { byPhotographer = false }
-        if !cards.isEmpty {
-            byPhotographer = true
-            if destination == nil { destination = lib.lastCardDestination }
-        }
+        if changed && !cards.isEmpty { enteringCredit = true }
         if review {
             selection.review(roots, folderCount: folderCount)
             return
@@ -236,7 +275,7 @@ struct ImportWorkspace: View {
         lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? second : nil,
                    subfolder: subfolder,
                    omitted: selection.files.count - selection.selectedCount,
-                   photographer: name.trimmingCharacters(in: .whitespacesAndNewlines), reviewing: reviewing)
+                   photographer: credit, reviewing: reviewing, saved: saved)
         lib.sheet = nil
     }
 }

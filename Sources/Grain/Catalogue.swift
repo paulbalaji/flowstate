@@ -788,6 +788,18 @@ package final class Catalogue {
         try check(sg_catalogue_commit(db))
     }
 
+    package func importDestinations() throws -> [String: CardImport.Destination] {
+        guard let rows = sg_catalogue_import_destinations(db) else { throw failure() }
+        defer { sg_catalogue_rows_close(rows) }
+        guard let data = try next(rows) else { return [:] }
+        return try JSONDecoder().decode([String: CardImport.Destination].self, from: data)
+    }
+
+    package func remember(_ destination: CardImport.Destination, for credit: String) throws {
+        let record = String(decoding: try JSONEncoder().encode(destination), as: UTF8.self)
+        try check(sg_catalogue_save_destination(db, credit.catalogueText, record))
+    }
+
     package func trackedFolders() throws -> [URL] {
         guard let rows = sg_catalogue_query_tracked_folders(db) else { throw failure() }
         defer { sg_catalogue_rows_close(rows) }
