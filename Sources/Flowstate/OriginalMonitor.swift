@@ -12,11 +12,13 @@ extension Library {
         guard !photos.isEmpty || !trackedFolders.isEmpty else { return }
         monitor = OriginalMonitor(self, receipts: receipts)
         monitor?.request()
+        readOrientations()
     }
 
     func stopMonitoring() {
         monitor?.stop()
         monitor = nil
+        orientations.stop()
     }
 }
 
