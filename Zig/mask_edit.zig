@@ -142,7 +142,10 @@ fn code(err: Failure) c_int {
 
 fn newID(a: Allocator) ![]const u8 {
     var bytes: [16]u8 = undefined;
-    std.c.arc4random_buf(&bytes, bytes.len);
+    // Only the portable tests run on Linux.
+    if (@import("builtin").os.tag == .linux) {
+        if (std.os.linux.getrandom(&bytes, bytes.len, 0) != bytes.len) return error.OutOfMemory;
+    } else std.c.arc4random_buf(&bytes, bytes.len);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     const hex = std.fmt.bytesToHex(bytes, .upper);

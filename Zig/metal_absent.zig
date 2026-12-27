@@ -10,3 +10,13 @@ export fn sg_metal_render(_: *anyopaque, _: *const anyopaque, _: *const anyopaqu
     return false;
 }
 export fn sg_metal_release(_: *anyopaque) void {}
+export fn sg_brush_buffer(_: u32, _: u32, _: ?*const anyopaque, _: *anyopaque, _: *anyopaque, _: *anyopaque) ?*anyopaque {
+    return null;
+}
+export fn sg_brush_free(_: *anyopaque) void {}
+export fn sg_brush_encode(_: *anyopaque, _: *const anyopaque, _: usize, _: u32, _: bool) bool {
+    return false;
+}
+export fn sg_brush_submit(_: *anyopaque) bool {
+    return false;
+}
