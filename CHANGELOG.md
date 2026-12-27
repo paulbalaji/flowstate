@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
 - The area around the photo starts in Darker Grey. A background you have already chosen stays.
 
+### Fixed
+
+- After dragging a slider or switching photos, Left and Right move between photos again. Space zooms even when a slider has focus.
+- During export, filmstrip numbers and ratings stay bright. For a RAW and JPEG pair, the photo used for export dims.
+- Profile notices and badges respect Reduce Transparency.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

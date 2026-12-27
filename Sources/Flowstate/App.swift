@@ -178,6 +178,7 @@ struct Workspace: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .background(Color.well)
+        .environment(\.focusPhoto, focusPhoto)
         .background(WorkspaceKeys(presenting: lib.presenting, handle: handle))
         .onAppear { lib.undo = undo }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
@@ -208,6 +209,13 @@ struct Workspace: View {
             }
         }
         .onChange(of: lib.presenting) { browsing = !lib.presenting }
+        .onChange(of: lib.current) { focusPhoto() }
+    }
+
+    private func focusPhoto() {
+        guard !lib.presenting else { return }
+        tabbing = false
+        browsing = true
     }
 
     private func workspace(_ layout: WorkspaceLayout, size: CGSize) -> some View {
@@ -231,7 +239,7 @@ struct Workspace: View {
                                 Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
                             }
                         }
-                        .simultaneousGesture(TapGesture().onEnded { tabbing = false; browsing = true })
+                        .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
                         .onAppear { browsing = true }
                         .onChange(of: lib.develop) { browsing = true }
                         .onChange(of: lib.scope) { browsing = true }
@@ -613,7 +621,7 @@ struct Workspace: View {
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
         if case .navigate = key, sliderFocused == true { return false }
-        if key == .space && !browsing { return false }
+        if key == .space && !browsing && sliderFocused != true { return false }
         tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }
         if key == .ingest {
