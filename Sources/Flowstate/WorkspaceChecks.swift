@@ -1358,11 +1358,11 @@ func checkMixedDeliveries(_ root: URL) throws {
             lib.send(.develop)
             lib.select(first)
             try key("r")
-            if changed { drag(.resize([.right]), -40, 0) }
+            if changed { step { lib.crop.shape = .portrait } }
             try step(leave)
             lib.sheet = nil
             let saved = try catalogue.load().map(\.edits)
-            guard (saved[0] != original[0]) == changed, Array(saved[1...]) == Array(original[1...]), lib.photos.map(\.edits) == saved,
+            guard (saved[0] != original[0]) == changed, saved[0].crop == (changed ? .portrait : .classic), Array(saved[1...]) == Array(original[1...]), lib.photos.map(\.edits) == saved,
                   undo.canUndo == changed, !lib.cropTool || !["G", "E", "D", "W"].contains(name) else { throw Failure("Leaving Crop with \(name)") }
             if changed { undo.undo() }
             guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Undo after leaving Crop with \(name)") }
