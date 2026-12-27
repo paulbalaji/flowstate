@@ -164,7 +164,7 @@ def score_row(row, path):
         return dict(excluded=problem)
     if path == "matched" and row["treatment"] not in MATCHED:
         return dict(excluded="no matched export for this treatment")
-    with tempfile.TemporaryDirectory(prefix="silvergrain-score-") as folder:
+    with tempfile.TemporaryDirectory(prefix="flowstate-score-") as folder:
         scratch = Path(folder)
         mono = dict(ConvertToGrayscale="True") if row["treatment"] == "mono" else {}
         write_settings(scratch / f"{row['treatment']}.xmp", ProcessVersion="15.4", **mono)

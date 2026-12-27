@@ -143,7 +143,7 @@ class CanonColorTests(unittest.TestCase):
             canon_color.render(Path("."), Path("in.dcp"), None, Path("ref.tif"), Path("new.tif"))
 
     def test_rejects_other_controls_and_existing_files(self):
-        meta = dict(model="Canon EOS 5D Mark IV", decoder="silvergrain-cr2", demosaic="5d4-directional",
+        meta = dict(model="Canon EOS 5D Mark IV", decoder="flowstate-cr2", demosaic="5d4-directional",
                     iso=100, black=[512, 511, 511, 512], white=16383, crop=[12, 12, 6720, 4480], orientation=1)
         with tempfile.TemporaryDirectory() as tmp, patch.object(canon_color.profile_render, "render") as profile:
             root = Path(tmp)

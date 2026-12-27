@@ -1,6 +1,6 @@
 import AppKit
 import Grain
-import Silvergrain
+import Flowstate
 import SwiftUI
 
 // Render the real SwiftUI workspace in an isolated window. Never capture the
@@ -23,7 +23,7 @@ enum Screenshots {
         let scratch = files.temporaryDirectory.appending(path: UUID().uuidString)
         try files.createDirectory(at: scratch, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: scratch) }
-        let catalogue = try Catalogue.project(scratch.appending(path: "Glacier.silvergrain"), cache: scratch, create: true)
+        let catalogue = try Catalogue.project(scratch.appending(path: "Glacier.flowstate"), cache: scratch, create: true)
         let engine = Imaging(previews: catalogue.previews)
         for (index, path) in CommandLine.arguments.dropFirst(2).enumerated() {
             let url = URL(fileURLWithPath: path)

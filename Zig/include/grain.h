@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_KERNELS_H
-#define SILVERGRAIN_KERNELS_H
+#ifndef FLOWSTATE_KERNELS_H
+#define FLOWSTATE_KERNELS_H
 
 #include <stdint.h>
 #include <stddef.h>

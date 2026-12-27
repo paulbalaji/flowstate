@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_WORKSPACE_H
-#define SILVERGRAIN_WORKSPACE_H
+#ifndef FLOWSTATE_WORKSPACE_H
+#define FLOWSTATE_WORKSPACE_H
 #include "shortcut.h"
 
 #ifdef __cplusplus

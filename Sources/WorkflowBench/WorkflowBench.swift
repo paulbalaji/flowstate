@@ -111,10 +111,10 @@ private func run(_ directory: URL, verify: Bool) async throws {
     try manager.createDirectory(at: scratch, withIntermediateDirectories: false)
     defer { try? manager.removeItem(at: scratch) }
     let source = directory.appending(path: "chart.jpg")
-    let project = directory.appending(path: "Bench.silvergrain")
+    let project = directory.appending(path: "Bench.flowstate")
     let evidence = directory.appending(path: "evidence.json")
     let chart = try fixture()
-    let copy = scratch.appending(path: "Bench.silvergrain")
+    let copy = scratch.appending(path: "Bench.flowstate")
     if verify {
         guard try Data(contentsOf: source) == chart else { throw Failure("Synthetic source mismatch.") }
         try manager.copyItem(at: project, to: copy)

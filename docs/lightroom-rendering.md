@@ -20,11 +20,11 @@ python3 -m venv .build/metrics-env
 .build/metrics-env/bin/python Scripts/compare.py RAW StagedJPEGs --sidecars StagedXMP --stages
 ```
 
-For individual edits, mirror the JPEG folder tree in a separate XMP folder. Pair `Frame.jpg` with `Frame.xmp` and a unique RAW stem or an explicit `RawFileName`. For [six matched stages](#matched-stage-exports), supply both trees with `--stages`. The report distinguishes requested and applied profile fields from the built-in Silvergrain profile. Adobe camera and creative profiles remain unsupported.
+For individual edits, mirror the JPEG folder tree in a separate XMP folder. Pair `Frame.jpg` with `Frame.xmp` and a unique RAW stem or an explicit `RawFileName`. For [six matched stages](#matched-stage-exports), supply both trees with `--stages`. The report distinguishes requested and applied profile fields from the built-in flowstate profile. Adobe camera and creative profiles remain unsupported.
 
 Omit both `--preset` and `--sidecars` for existing Lightroom JPEGs containing the original RAW filename and Develop XMP. The script applies mapped settings to each RAW through the app’s export path at JPEG quality 92. A temporary catalogue, extracted packets and renders are deleted on normal exit. Keep the report local. It includes camera models and unmapped field names.
 
-For the same embedded references, add `--neutral` to measure the default RAW rendering or `--project Projects/Shoot.silvergrain` to render saved edits directly. The project run uses the reference metadata for pairing. It checks the stored RAW digest at delivery, disambiguates colour and monochrome versions when possible, and skips ambiguous versions. One version per original enters the colour score. The report counts cropped dimensions separately, including one-pixel discrepancies. This tests output size only.
+For the same embedded references, add `--neutral` to measure the default RAW rendering or `--project Projects/Shoot.flowstate` to render saved edits directly. The project run uses the reference metadata for pairing. It checks the stored RAW digest at delivery, disambiguates colour and monochrome versions when possible, and skips ambiguous versions. One version per original enters the colour score. The report counts cropped dimensions separately, including one-pixel discrepancies. This tests output size only.
 
 Full-size RGB agreement and mean absolute error use decoded pixels. At a 512 px long edge the script also measures D65 CIEDE2000 and block luminance SSIM. Each frame has equal weight. Check exclusions and alignment before interpreting results. Matching dimensions alone cannot rule out different lens corrections, and JPEG encoding can affect every score.
 
@@ -34,7 +34,7 @@ The [camera renderers](raw-profiles.md), [reference capture](reference-rendering
 
 ### Lens correction in the app
 
-When an imported preset disables lens correction, Silvergrain keeps correction on where supported for mandatory DNG warps and Nikon ZR NEFs that explicitly require distortion correction. You can still override this manually. The saved switch stays unchanged. On [tested 60 MP Leica Q3 DNG and lossless Nikon ZR NEF layouts](reference-rendering.md#embedded-lens-correction-in-the-app), the app now reads the file’s distortion and colour-channel corrections and applies them once to the uncorrected Apple decode. Other layouts keep the system correction. An older preview stays available offline and refreshes from the original on reconnection. Manual lens distortion and falloff use the original image centre before an imported crop.
+When an imported preset disables lens correction, flowstate keeps correction on where supported for mandatory DNG warps and Nikon ZR NEFs that explicitly require distortion correction. You can still override this manually. The saved switch stays unchanged. On [tested 60 MP Leica Q3 DNG and lossless Nikon ZR NEF layouts](reference-rendering.md#embedded-lens-correction-in-the-app), the app now reads the file’s distortion and colour-channel corrections and applies them once to the uncorrected Apple decode. Other layouts keep the system correction. An older preview stays available offline and refreshes from the original on reconnection. Manual lens distortion and falloff use the original image centre before an imported crop.
 
 ## Matched stage exports
 
@@ -51,7 +51,7 @@ Export the same uncropped RAW once per row. Keep orientation, lens settings, dim
 
 Use one version per RAW per stage. The tool compares earlier controls as text, so keep numeric formatting consistent. It reports exclusions and scores only the sources that pass all six stages. The alignment screen detects gross shifts and cannot rule out local warping. Check profiles first. An unsupported profile can leave the rendering unchanged even if a separate monochrome hint takes effect.
 
-The `profile_vs_decode` count compares Silvergrain’s JPEG bytes directly for profile requests that pass the first two stages, even if a later stage fails. A change can come from treatment alone. Check the applied fields before attributing it to a profile.
+The `profile_vs_decode` count compares flowstate’s JPEG bytes directly for profile requests that pass the first two stages, even if a later stage fails. A change can come from treatment alone. Check the applied fields before attributing it to a profile.
 
 Read per-camera full-size channel error and preview ΔE00 together. A negative change means the mismatch shrank relative to the preceding stage. Comparing every step to the same finished photograph cannot isolate which operation caused an error. Do not fit a global colour correction to these results. Reserve a separate session and a new light for independent validation.
 
@@ -72,7 +72,7 @@ For each group and camera, `native_mae_rgb_8bit` gives mean absolute error in re
 ## Implementation references
 
 - [LightCraft](https://github.com/storytold/lightcraft) describes a scene-referred Rust pipeline and separate treatment of RAW and rendered input. Test the same neutral correction on both input classes.
-- [Redlamp](https://github.com/pdcgomes/redlamp) describes an Apple GPU pipeline with LibRaw for unpacking. Before changing Silvergrain’s decoder, compare matched inputs for colour, detail, cold decode time and peak memory.
+- [Redlamp](https://github.com/pdcgomes/redlamp) describes an Apple GPU pipeline with LibRaw for unpacking. Before changing flowstate’s decoder, compare matched inputs for colour, detail, cold decode time and peak memory.
 - [Bastian Bechtold’s GPU editor diary](https://discuss.pixls.us/t/a-port-of-darktable-to-the-gpu-a-dev-diary/48074) describes texture precision and readback. Compare the sampler, preview and export at the same source coordinates after accounting for crop and the display transform.
 - [Michael Ahlén’s FocusRAW build diary](https://www.michaelahlen.com/writing/i-sold-my-adobe-shares-now-i-m-building-my-own-lightroom) covers verified offload. His [denoise follow-up](https://www.michaelahlen.com/writing/i-may-actually-replace-lightroom-so-now-i-m-building-my-own-ai-denoise) separates preparing a correction from adjusting its strength. Benchmark first use, warm changes and cancellation independently.
 
@@ -127,9 +127,9 @@ The `exposure_order` trial compares the production RAW decoder (`decoder`) to th
 | +1 EV | 0.300 | 0.075 | 286,733 |
 | −1 EV | 0.422 | 0.100 | 650,989 |
 
-Clipping still differed. At −1 EV both Silvergrain variants had zero channels at the white rail while Lightroom retained clipped whites. The real-camera checks below determined which path to use in the editor and exporter.
+Clipping still differed. At −1 EV both flowstate variants had zero channels at the white rail while Lightroom retained clipped whites. The real-camera checks below determined which path to use in the editor and exporter.
 
-Left and Right have identical RAW histograms. At the 5% patch, both Lightroom reset renders had linear luminance 0.0722. Shadows +50 gave 0.3747 on black and 0.2256 on white. Silvergrain went from 0.0644 to 0.0926 in both cases. A global curve alone cannot reproduce this difference. See [processing evidence](processing-evidence.md) and [the validation issue](https://github.com/paulbalaji/silvergrain/issues/40).
+Left and Right have identical RAW histograms. At the 5% patch, both Lightroom reset renders had linear luminance 0.0722. Shadows +50 gave 0.3747 on black and 0.2256 on white. flowstate went from 0.0644 to 0.0926 in both cases. A global curve alone cannot reproduce this difference. See [processing evidence](processing-evidence.md) and [the validation issue](https://github.com/paulbalaji/flowstate/issues/40).
 
 ## Real-camera exposure
 
@@ -158,19 +158,19 @@ This tests exposure placement on individual scenes. Other cameras, lighting, mix
 
 The first luminance prototype and its script are gone. Highlights and Shadows now use `Zig/local_tone_pyramid.zig`. These are the prototype’s results.
 
-On the same ZR scene, Shadows +50 reduced native mean absolute linear Y error from 0.03954 to 0.03314. Highlights −50 improved the change from reset but increased native error from 0.02825 to 0.03312. [Edge behaviour and colour validation](https://github.com/paulbalaji/silvergrain/issues/110) remain open.
+On the same ZR scene, Shadows +50 reduced native mean absolute linear Y error from 0.03954 to 0.03314. Highlights −50 improved the change from reset but increased native error from 0.02825 to 0.03312. [Edge behaviour and colour validation](https://github.com/paulbalaji/flowstate/issues/110) remain open.
 
 The [spread experiment](reference-rendering.md#checking-the-transitions-on-14-more-photos) improved all 16 Canon Highlights and Shadows edits at ±50. Mean change error fell from 1.695 to 1.179 ΔE00 on the 5D Mark IV and from 1.560 to 1.035 on the R6 Mark III. These two cameras accounted for 93% of the net gain across seven cameras. The Q3, α7 IV and ZR lost ground. We dropped the spread estimate. Check exposure and camera profile placement on the Canons before changing the shared transitions again.
 
 ## Develop effect strength
 
-Each pair below is **Silvergrain / Lightroom Classic 16.1**. The three columns follow the settings in order, increasing in magnitude on each side of zero. All 24 manual controls listed here are in the shared Develop settings and preset reader. This measures the processing, not availability in the app's panels. It excludes automatic lens profiles, AI Denoise and masking tools. Style 1 is Highlight Priority, 2 Colour Priority and 3 Paint Overlay. Lightroom's RAW defaults for sharpening and colour noise reduction differ from the zero settings used to isolate changes. No import defaults changed.
+Each pair below is **flowstate / Lightroom Classic 16.1**. The three columns follow the settings in order, increasing in magnitude on each side of zero. All 24 manual controls listed here are in the shared Develop settings and preset reader. This measures the processing, not availability in the app's panels. It excludes automatic lens profiles, AI Denoise and masking tools. Style 1 is Highlight Priority, 2 Colour Priority and 3 Paint Overlay. Lightroom's RAW defaults for sharpening and colour noise reduction differ from the zero settings used to isolate changes. No import defaults changed.
 
 A strength pass counts each photo and setting separately. At least two thirds must fall within 15% of Classic and none may differ by more than 50%. The measured property must follow Classic’s direction between settings. These are tuning results on previously inspected inputs. They do not establish a pixel match or performance on independent photos.
 
 The Dehaze figures below describe `08648c5`. On six other photos, eight of 16 positive settings differed from Classic by more than half. On the GR III façade and Q3 trees, the adjustment darkened the photo even where Classic found little haze. Positive Dehaze now uses the earlier response to the local dark channel and fades the correction near white. It also reduces the correction on the dark side of a bright surround when the gap to the dark channel exceeds the local spread. Negative settings discount the contribution of colour to that gap.
 
-The table gives the number of settings within 15% on each photo. A dash means the option was not measured on that photo. The last two columns give the lowest and highest ratio of Silvergrain to Classic. The 5D IV and α7 IV night frames also supply the noise Detail and Smoothness references. The second α7 IV frame and GR III supply the sharpening options and luminance Contrast.
+The table gives the number of settings within 15% on each photo. A dash means the option was not measured on that photo. The last two columns give the lowest and highest ratio of flowstate to Classic. The 5D IV and α7 IV night frames also supply the noise Detail and Smoothness references. The second α7 IV frame and GR III supply the sharpening options and luminance Contrast.
 
 | Control | 5D IV | Q3 | ZR | α7 IV night | R6 III | GR III | α7 IV second | Total | Min | Max |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -195,7 +195,7 @@ Positive Clarity used to raise uniform linear grey from 0.5 to 0.661 at +100. Th
 
 The pairs below give the mean measurements for context. Only the per-photo counts above decide the strength result for the revised effects. Texture, grain and vignette measurements come from the earlier comparison.
 
-| Effect | Option | Classic range (default) | Silvergrain range (default) | Settings | Property | Low | Middle | High |
+| Effect | Option | Classic range (default) | flowstate range (default) | Settings | Property | Low | Middle | High |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: |
 | Texture | Amount | −100…100 (0) | −100…100 (0) | −25, −50, −100 | RMS | 6.15 / 6.16 | 11.1 / 11.1 | 18.4 / 18.3 |
 | Texture | Amount | −100…100 (0) | −100…100 (0) | 25, 50, 100 | RMS | 7.58 / 7.64 | 13.6 / 13.4 | 22.6 / 21.1 |

@@ -1,5 +1,5 @@
 // Render the six-blade mark from website/aperture.svg directly at each macOS icon size.
-// xcrun swift Scripts/icon.swift .build/Silvergrain.iconset
+// xcrun swift Scripts/icon.swift .build/flowstate.iconset
 import CoreGraphics
 import Foundation
 import ImageIO
