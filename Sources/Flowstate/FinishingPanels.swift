@@ -103,7 +103,7 @@ struct LensPanel: View {
                     PanelRule(soft: true)
                     PanelTitle("Lens Profile")
                     let lensName = photo.lens.isEmpty ? "Built-in" : photo.lens
-                    Text(lensName).lineLimit(2).truncationMode(.middle).help(lensName)
+                    Text(lensName).font(.fileName(Style.body)).lineLimit(2).truncationMode(.middle).help(lensName)
                         .padding(.leading, 67).padding(.bottom, 7)
                 } else {
                     Text("No profile for this photo").foregroundStyle(Color.quietInk).padding(.leading, Style.axis).padding(.vertical, 9)

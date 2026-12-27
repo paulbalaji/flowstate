@@ -167,7 +167,7 @@ struct DevelopSlider: View {
                         }
                         .pointer(.iBeam)
                     } else {
-                        Text(readout).monospacedDigit()
+                        Text(readout).font(.figures(Style.body))
                             .fixedSize()
                             .foregroundStyle(!enabled ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)

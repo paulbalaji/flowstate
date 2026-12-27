@@ -288,7 +288,7 @@ struct Inspector: View {
                         field("Taken")
                         Button { lib.sheet = .time } label: {
                             Text(photo.displayCapture.isEmpty ? "Set time…" : CaptureLabel.text(photo.displayCapture))
-                                .monospacedDigit().lineLimit(1).allowsTightening(true)
+                                .font(.figures(Style.body)).lineLimit(1).allowsTightening(true)
                         }.buttonStyle(ValueButtonStyle(edited: photo.displayCapture != photo.capture))
                         .help(photo.capture.isEmpty ? "Adjust time for selection" : "Adjust time for selection. Original \(photo.capture)")
                     }
@@ -371,7 +371,7 @@ struct Inspector: View {
             Button { histogramOpen.toggle() } label: {
                 HStack(spacing: 0) {
                     ForEach(shot, id: \.self) { part in
-                        Text(part).lineLimit(1).allowsTightening(true).monospacedDigit()
+                        Text(part).lineLimit(1).allowsTightening(true).font(.figures(Style.body))
                         Spacer(minLength: 4)
                     }
                     DisclosureMark(open: histogramOpen)
@@ -572,7 +572,7 @@ struct Inspector: View {
                 HStack(spacing: 5) {
                     Text("Imported crop")
                     if framing.angle != 0 {
-                        Text(String(format: "%+.2f°", framing.angle)).monospacedDigit()
+                        Text(String(format: "%+.2f°", framing.angle)).font(.figures(Style.body))
                     }
                     Spacer(minLength: 0)
                     Button("Reset crop") { lib.cropEdits.nativeCrop = .original }
@@ -653,7 +653,7 @@ struct Inspector: View {
         if !value.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 field(title)
-                Text(value).monospacedDigit().textSelection(.enabled)
+                Text(value).font(["Camera", "Serial", "Lens"].contains(title) ? .fileName(Style.body) : .figures(Style.body)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -36,6 +36,7 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
 }
 
 struct Flowstate: App {
+    @Environment(\.openWindow) private var openWindow
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     private var library: Library? { projects.library }
@@ -74,6 +75,9 @@ struct Flowstate: App {
         }
         .defaultSize(width: size.width, height: size.height)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About flowstate") { openWindow(id: "about") }
+            }
             CommandGroup(replacing: .newItem) {
                 ProjectActions(projects: projects).disabled(projects.busy)
                 Divider()
@@ -106,6 +110,12 @@ struct Flowstate: App {
                     .disabled(projects.busy || library?.hasRecipients != true)
             }
         }
+
+        Window("About flowstate", id: "about") {
+            About().preferredColorScheme(.dark)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
     }
 }
 
@@ -137,7 +147,7 @@ struct Workspace: View {
     func module(_ title: String, develop: Bool, height: CGFloat) -> some View {
         let active = lib.develop == develop
         return Button { lib.send(develop ? .develop : .grid); browsing = true } label: {
-            Text(title).font(.system(size: Style.heading))
+            Text(title).font(.system(size: Style.heading, weight: .medium))
         }.buttonStyle(ModuleButtonStyle(active: active, height: height)).disabled(develop && lib.current == nil)
     }
 
@@ -231,7 +241,7 @@ struct Workspace: View {
 
     func moduleBar(height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Text("flowstate").font(.system(size: Style.heading)).foregroundStyle(Color.quietInk).padding(.trailing, 14)
+            Wordmark().foregroundStyle(Color.quietInk).padding(.trailing, 16)
             let project = Menu {
                 ProjectActions(projects: projects)
             } label: {
@@ -332,9 +342,9 @@ struct Workspace: View {
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
             Text(photoCountLabel(lib.visible.count) + (lib.selected.count > 1 ? ", \(lib.selected.count) selected" : ""))
-                .monospacedDigit().layoutPriority(1).padding(.trailing, 9)
+                .font(.figures(Style.body)).layoutPriority(1).padding(.trailing, 9)
             if let photo = lib.active {
-                Text(photo.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
+                Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)
                 if photo.virtualCopy != nil {
                     Text("Virtual copy").font(.system(size: Style.small)).layoutPriority(1)
@@ -451,8 +461,8 @@ struct Workspace: View {
                     .overlay(alignment: .topLeading) {
                         if state.info != 0 && !lib.compare {
                             VStack(alignment: .leading) {
-                                Text(photo.name).fontWeight(.semibold)
-                                Text(state.info == 1 ? photo.displayCapture : photo.camera + "  " + photo.lens)
+                                Text(photo.name).font(.fileName(Style.heading, weight: .medium))
+                                Text(state.info == 1 ? photo.displayCapture : photo.camera + "  " + photo.lens).font(.fileName(Style.heading))
                                 Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : photo.settings)
                             }
                             .lineLimit(1).truncationMode(.middle)
@@ -537,7 +547,7 @@ struct Workspace: View {
                 }
             if state.grid_style != 0 {
                 HStack(spacing: 5) {
-                    Text(item.name).truncationMode(.middle).lineLimit(1).help(item.name)
+                    Text(item.name).font(.fileName(Style.small)).truncationMode(.middle).lineLimit(1).help(item.name)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if item.developed { Glyph(.adjust, size: 11, label: "Developed") }
                     Text(String(repeating: "★", count: item.rating)).font(.system(size: Style.caption))
@@ -547,7 +557,7 @@ struct Workspace: View {
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
                     Text(item.settings.isEmpty ? item.camera : item.settings)
-                        .lineLimit(1).font(.system(size: Style.caption)).foregroundStyle(current || selected ? text : .quietInk)
+                        .lineLimit(1).font(.figures(Style.caption)).foregroundStyle(current || selected ? text : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 19, alignment: .top)
                 }

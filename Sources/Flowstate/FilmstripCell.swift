@@ -117,14 +117,14 @@ struct FilmstripCell: View {
     private func caption(_ size: CGFloat, number shown: Bool, rating: Int, cropped: Bool, adjusted: Bool, gap: CGFloat = 4) -> some View {
         HStack(spacing: gap) {
             // The number only finds the frame. The rating is a judgement, so it reads first.
-            if shown { Text(verbatim: String(number)).monospacedDigit().foregroundStyle(current ? Color.active : selected ? .ink : .quietInk) }
+            if shown { Text(verbatim: String(number)).font(.figures(size)).foregroundStyle(current ? Color.active : selected ? .ink : .quietInk) }
             if photo.flag != .none { FlagMark(flag: photo.flag, size: size - 1) }
             Spacer(minLength: gap - 1)
             if cropped { Glyph(.crop, size: size) }
             if adjusted { Glyph(.adjust, size: size) }
             if rating > 0 {
                 HStack(spacing: 1) {
-                    Text(verbatim: String(rating)).monospacedDigit()
+                    Text(verbatim: String(rating)).font(.figures(size))
                     Text("★").font(.system(size: size - 2))
                 }
             }
