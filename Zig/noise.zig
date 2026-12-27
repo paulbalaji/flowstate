@@ -82,7 +82,7 @@ pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Alloca
     if (s.chroma == 0 and s.luminance == 0 and !prepare) return;
     const floor = pic.noise_floor orelse noiseFloor(pic);
     const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
-    if (s.chroma != 0 or prepare) {
+    if (s.chroma != 0) {
         const sigma = (0.027 + 0.00032 * s.chroma + 7 * floor + 0.16 * high) * (1.64 - 0.0128 * s.chroma_detail);
         const radius = (3.9 + 0.046 * s.smoothness) * (1 + 100 * floor);
         try local.window(pic, scratch, radius, Colour{

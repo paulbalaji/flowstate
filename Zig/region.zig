@@ -332,7 +332,7 @@ const Native = struct {
         const light = s.luminance != old.luminance or (s.luminance != 0 and (s.luma_detail != old.luma_detail or s.luma_contrast != old.luma_contrast));
         n.guides.reuse = .{
             .texture = !tone,
-            .colour = s.smoothness == old.smoothness,
+            .colour = old.chroma != 0 and s.smoothness == old.smoothness,
             .light = !colour,
             .sharpen = !haze and !colour and !light and @max(1, s.radius) == @max(1, old.radius),
         };
@@ -360,13 +360,14 @@ pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Se
     if (!edits.valid() or frame.reduced or frame.width * frame.height > 65_000_000 or
         frame.colour.storage.len < frame.width * frame.height) return null;
     const view = Section.init(.{ frame.width, frame.height }, settings.*, rect, true) catch return null;
-    // Per padded pixel, 12 bytes RGB plus 32, 32, 8 and 16 for
-    // Texture, Colour, Luminance and Sharpening. Reserve 8 MiB for the
-    // three small surround maps and alignment, and count the work RGB.
+    // RGB, Texture, Luminance and Sharpening. RAW colour noise is
+    // normally filtered before the profile, so only reserve a second
+    // colour field when the settings actually request one.
+    const stride: usize = 12 + 32 + 8 + 16 + @as(usize, if (settings.chroma != 0) 32 else 0);
     const area = view.source.width * view.source.height;
     const pyramid = ((frame.width + 1) / 2) * ((frame.height + 1) / 2);
     const taps = if (view.moved and settings.grain == 0) rect.width * rect.height * @sizeOf(geometry.Tap) else 0;
-    const bytes = area * 100 + pyramid * 4 + taps + 8 * 1024 * 1024;
+    const bytes = area * stride + pyramid * 4 + taps + 8 * 1024 * 1024;
     const retained = bytes + area * 12;
     if (retained > 384 * 1024 * 1024) return null;
     // Both eager and deferred preparation need the whole linear scene.

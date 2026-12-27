@@ -106,14 +106,18 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
         return develop.parallel(pic, Pass{ .coarse = g.tone, .filter_op = op }, Pass.finish);
     var levels: [@bitSizeOf(usize)]Level = undefined;
     var count: usize = 0;
-    defer for (levels[0..count]) |level| scratch.free(level.values);
+    defer for (levels[0..count], 0..) |level, index| {
+        if (index != 0 or pic.guides == null) scratch.free(level.values);
+    };
     var w = pic.width;
     var h = pic.height;
     while (true) {
         w = (w + 1) / 2;
         h = (h + 1) / 2;
         if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
-        const level = Level{ .values = try scratch.alloc(f32, w * h), .width = w, .height = h };
+        // The first level survives in the viewport. Build it in place.
+        const storage = if (count == 0 and pic.guides != null) pic.guides.?.storage.allocator() else scratch;
+        const level = Level{ .values = try storage.alloc(f32, w * h), .width = w, .height = h };
         levels[count] = level;
         count += 1;
         if (count == 1) try develop.parallel(pic, level, Level.first) else level.reduce(levels[count - 2]);
@@ -133,7 +137,6 @@ pub fn filter(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
     }
     if (pic.guides) |g| {
         g.tone = levels[0];
-        g.tone.values = try g.storage.allocator().dupe(f32, levels[0].values);
         if (op.highlights == 0 and op.shadows == 0) return;
     }
     try develop.parallel(pic, Pass{ .coarse = levels[0], .filter_op = op }, Pass.finish);
