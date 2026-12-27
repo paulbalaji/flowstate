@@ -178,7 +178,7 @@ struct Flowstate: App {
                     .disabled(library?.photos.isEmpty != false || library?.presenting == true)
             }
             CommandMenu("Photo") {
-                Button("Stack Bursts…") { library?.stackBursts() }
+                Button("Stack Bursts") { library?.stackBursts() }
                     .disabled(projects.busy || library?.canStack != true)
                 Divider()
                 Button("Group into Stack") { library?.send(.stack) }.keyboardShortcut("g")
