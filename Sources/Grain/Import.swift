@@ -160,7 +160,8 @@ extension Imaging {
             aperture: positive(exif[kCGImagePropertyExifFNumber]),
             iso: sensitivity((exif[kCGImagePropertyExifISOSpeedRatings] as? [NSNumber])?.first)
                 ?? sensitivity(exif[kCGImagePropertyExifISOSpeed])
-                ?? sensitivity(exif[kCGImagePropertyExifRecommendedExposureIndex]),
+                ?? sensitivity(exif[kCGImagePropertyExifRecommendedExposureIndex])
+                ?? sensitivity(exif[kCGImagePropertyExifStandardOutputSensitivity]),
             shutter: positive(exif[kCGImagePropertyExifExposureTime]))
         var settings = [String]()
         if let mm = metadata.focalLength { settings.append(MetadataField.focalLength.label(.number(mm))) }

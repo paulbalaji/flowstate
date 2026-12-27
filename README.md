@@ -31,19 +31,18 @@ The same RAW files work in Develop, JPEG export and [TIFF export](#export-tiffs)
 
 | Camera | ISO | File | Orientation |
 |---|---|---|---|
-| Leica Q3 | 100 to 50000 | 60 MP DNG, including centred digital zoom crops. Excludes the Q3 43 | Landscape or portrait |
-| Canon EOS R6 Mark III | 100 to 6400 | Full-size RAW or C-RAW CR3, or a supported lossless DNG conversion | Landscape or portrait |
-| Canon EOS 5D Mark IV | 100 to 6400 | Full-size CR2, including Dual Pixel. No mRAW, sRAW or multiple exposures | Landscape or portrait |
-| Nikon ZR | 100 to 400 | Lossless 14-bit NEF with Nikon’s lens data. Cropped files need distortion correction off. No High Efficiency | Landscape |
-| Sony α7 IV | 100 to 6400 | Full-size lossless or uncompressed ARW | Landscape or portrait |
-| Sony α7 IV | 100 to 250 | Full-size compressed ARW | Landscape or portrait |
-| Ricoh GR III | Any that the file records. Tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
+| Leica Q3 | Tested from 100 to 100000 | 60 MP DNG, including centred digital zoom crops. Excludes the Q3 43 | Landscape or portrait |
+| Canon EOS R6 Mark III | Tested from 100 to 12800 in RAW, 100 in C-RAW | Full-size RAW or C-RAW CR3, or a supported lossless DNG conversion | Landscape or portrait |
+| Canon EOS 5D Mark IV | Tested from 100 to 8000 in CR2, 1600 to 102400 in converted DNG | Full-size CR2, including Dual Pixel, or a supported lossless DNG conversion. No mRAW, sRAW or multiple exposures | Landscape or portrait |
+| Nikon ZR | Tested from 100 to 4000 | Lossless 14-bit NEF. Unknown lens corrections are skipped. No High Efficiency | Landscape |
+| Sony α7 IV | Tested from 100 to 6400, also 25600 uncompressed | Full-size lossless or uncompressed ARW | Landscape or portrait |
+| Sony α7 IV | Tested from 100 to 2500 | Full-size compressed ARW | Landscape or portrait |
+| Ricoh GR III | Any that the file records. Tested from 100 to 51200 | Original DNG. Not the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | Any | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. Front camera files and colour accuracy on the newer file types remain unverified.
 
-- **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
-- **α7 IV**: The file must contain the camera’s chromatic aberration data.
+The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 
 We have [few examples](docs/raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges) of standard 5D Mark IV RAW at ISO 200 to 5000, Nikon ZR with a NIKKOR lens above ISO 100 and lossless α7 IV at ISO 101 to 399.
 
@@ -158,9 +157,9 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 **[0.2.0](CHANGELOG.md#020---2026-12-27) is out.** Choose Adobe Color or Adobe Monochrome in Develop on [supported RAW files](#required-raw-cameras) with Lightroom Classic installed. Previews and JPEGs keep the profile and your edits. Temp and Tint use Lightroom’s values with either profile. Offline photos show a warning when the saved preview is out of date.
 
-- **0.3.0 planned** · Bring JPEGs closer to what you see in Develop at high ISO, especially in noisy shadows. Use [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic.
-- **0.4.0 planned** · Support [every ISO on all seven cameras](https://github.com/paulbalaji/flowstate/issues/126). Use the GPU to update the photo faster as you drag a slider.
-- **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). Other plans include [masks](https://github.com/paulbalaji/flowstate/issues/52), [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124).
+- **0.3.0 planned** · A [new interface](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys. Bring JPEGs closer to what you see in Develop at high ISO, especially in noisy shadows. Use [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic.
+- **0.4.0 planned** · Support [every ISO on all seven cameras](https://github.com/paulbalaji/flowstate/issues/126) and use the GPU to update the photo faster as you drag a slider. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [types of film grain](https://github.com/paulbalaji/flowstate/issues/128).
+- **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). Other plans include [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
 

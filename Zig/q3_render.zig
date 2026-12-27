@@ -86,14 +86,15 @@ fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void 
             }
         } else if (count == 0) {
             // At high ISO a cluster can cover all four neighbours.
-            // Use the first complete ring with original same-phase samples.
+            // Use the nearest ring with original same-phase samples.
             for ([_]usize{ 2, 4 }) |radius| {
-                if (x < radius or y < radius or x + radius >= stride or y + radius >= rows) break;
-                var row = y - radius;
-                while (row <= y + radius) : (row += 2) {
-                    var col = x - radius;
-                    while (col <= x + radius) : (col += 2) {
-                        if (row != y - radius and row != y + radius and col != x - radius and col != x + radius) continue;
+                // Near a sensor edge the ring is only partly in the frame.
+                if (rows < 3) break;
+                var row = @max(y, radius + y % 2) - radius;
+                while (row <= y + radius and row < rows) : (row += 2) {
+                    var col = @max(x, radius + x % 2) - radius;
+                    while (col <= x + radius and col < stride) : (col += 2) {
+                        if (@max(row, y) - @min(row, y) != radius and @max(col, x) - @min(col, x) != radius) continue;
                         const value = raw[row * stride + col];
                         if (value == 0) continue;
                         sum += value;
@@ -136,9 +137,10 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
 
 pub fn warpRows(frame: []const Camera, output: [*]RGB, w: usize, h: usize, geometry: [17]f64, y: usize, rows: usize, bicubic: bool) !void {
     const rotated = h > w;
-    // The 4 px left crop becomes a 12 px top margin after rotation.
-    const left: usize = 4 + ((if (rotated) @as(usize, 6336) else 9520) - w) / 2;
-    const top: usize = if (rotated) 12 + (9520 - h) / 2 else 4 + (6336 - h) / 2;
+    // The warp centre stays fixed in full sensor coordinates, even
+    // when an odd crop leaves unequal margins after the quarter turn.
+    const left: usize = @intFromFloat((if (rotated) @as(f64, 3172) else 4768) - geometry[2]);
+    const top: usize = @intFromFloat((if (rotated) @as(f64, 4767) else 3172) - geometry[3]);
     const k = [3][4]f64{ geometry[5..9].*, geometry[9..13].*, geometry[13..17].* };
     if (warp.sg_warp_camera(frame.ptr, if (rotated) height else width, if (rotated) width else height, output, left, top + y, w, rows, geometry[2] + @as(f64, @floatFromInt(left)), geometry[3] + @as(f64, @floatFromInt(top)), geometry[4], &k, bicubic, rotated) != 0) return error.InvalidWarp;
 }
@@ -203,7 +205,7 @@ pub fn main(init: std.process.Init) !void {
         .rawHeight = height,
         .left = 0,
         .top = 0,
-        .crop = [4]usize{ 4 + geometry.margins[0], 4 + geometry.margins[1], 9520 - 2 * geometry.margins[0], 6336 - 2 * geometry.margins[1] },
+        .crop = [4]usize{ 4 + geometry.crop[0], 4 + geometry.crop[1], geometry.crop[2], geometry.crop[3] },
         .black = @as([4]u16, @splat(512)),
         .white = 16383,
         .neutral = calibration.neutral,
@@ -246,6 +248,14 @@ test "Q3 repairs clustered markers from the nearest usable original Bayer ring" 
     try std.testing.expectEqual(151, inner[40]);
     try repairDefects(std.testing.allocator, &raw, 9);
     try std.testing.expectEqual(901, raw[40]);
+
+    raw = @splat(900);
+    raw[0] = 0;
+    raw[2] = 0;
+    raw[18] = 0;
+    raw[20] = 916;
+    try repairDefects(std.testing.allocator, &raw, 9);
+    try std.testing.expectEqual(916, raw[0]);
 }
 
 test "Q3 right strip prefers neighbours then original same-phase row samples" {

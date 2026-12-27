@@ -217,7 +217,7 @@ fn lockedLook(look: enhanced.Look, response: *const Response, original: RGB, fil
 
 // Render the requested whole rows in place. Reuse the scene filter's
 // allocation for the plain Look before noise reduction. Caller frees it.
-pub fn applyImportLook(allocator: std.mem.Allocator, strip: []RGB, width: usize, first: usize, last: usize, iso: u16, look: enhanced.Look, response: *const Response, guide: ?SensorGuide, scale: f64) ![]RGB {
+pub fn applyImportLook(allocator: std.mem.Allocator, strip: []RGB, width: usize, first: usize, last: usize, iso: u32, look: enhanced.Look, response: *const Response, guide: ?SensorGuide, scale: f64) ![]RGB {
     const plain = try scene.filter(allocator, strip, width, first, last, iso, scale);
     errdefer allocator.free(plain);
     const g = guide orelse {
@@ -372,7 +372,7 @@ export fn sg_profile_render(
     blob_len: usize,
     points: ?[*]const u8,
     size: usize,
-    import_iso: u16,
+    import_iso: u32,
     fitted_neutral: bool,
 ) c_int {
     if (width == 0 or count == 0 or count % width != 0 or count > std.math.maxInt(usize) / @sizeOf(RGB) or stage_id > @backingInt(Stage.colour_tone)) return 4;

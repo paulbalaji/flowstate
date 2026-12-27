@@ -128,13 +128,13 @@ pub fn filter(allocator: std.mem.Allocator, input: []const Pixel, output: []Pixe
 /// The derivative of the cube root scales as Y^(-2/3), so variance proportional
 /// to Y becomes proportional to Y^(-1/3). Stop at the linear Lab toe.
 /// The scale is an offline estimate for the ISO 100–500 controls.
-fn noiseVariance(iso: ?u16, lightness: f64) f64 {
+fn noiseVariance(iso: ?u32, lightness: f64) f64 {
     const sensitivity = iso orelse return 2.25;
     const gain = @as(f64, @floatFromInt(std.math.clamp(sensitivity, 100, 500))) / 100;
     return gain * (48 / @max(24, lightness + 16));
 }
 
-pub fn filterStrip(allocator: std.mem.Allocator, input: []const Pixel, output: []Pixel, width: usize, top: usize, iso: ?u16, scale: f64) !void {
+pub fn filterStrip(allocator: std.mem.Allocator, input: []const Pixel, output: []Pixel, width: usize, top: usize, iso: ?u32, scale: f64) !void {
     if (width == 0 or input.len == 0 or input.len % width != 0 or output.len % width != 0)
         return error.InvalidDimensions;
     const height = input.len / width;

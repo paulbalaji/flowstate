@@ -21,7 +21,7 @@ pub const white = 16383;
 pub const Input = struct {
     payload: []const u8,
     neutral: [3]f64,
-    iso: u16,
+    iso: u32,
     orientation: u16,
     dual: bool,
     multiple: bool = false,
@@ -188,7 +188,7 @@ pub fn parse(data: []const u8) !Input {
     var input = Input{
         .payload = primary.bytes,
         .neutral = undefined,
-        .iso = try tiff.importIso(root),
+        .iso = try tiff.sensitivity(root),
         .orientation = orientation,
         .dual = dual,
     };

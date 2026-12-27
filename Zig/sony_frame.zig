@@ -41,7 +41,8 @@ pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: re
 fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, border: usize, retained: ?[]u16) ![][3]u16 {
     const w = width + 2 * border;
     const h = height + 2 * border;
-    const tables = try input.lateralCA();
+    // A disabled or unknown correction leaves the sensor crop intact.
+    const tables = input.lateralCA() catch @as([2][16]i16, @splat(@splat(0)));
     const planes = [3]radial.Polynomial{ lateral(tables[0]), .{ 1, 0, 0, 0 }, lateral(tables[1]) };
     const frame = try render.cameraFrame(allocator, input, mode, retained);
     defer allocator.free(frame);
