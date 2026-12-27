@@ -202,6 +202,10 @@ int32_t sg_native_region(const sg_raw_frame *camera, const sg_raw_settings *raw,
 // prepared region's dimensions. False means the guides no longer apply.
 typedef struct sg_guides sg_guides;
 sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *raw, sg_region region);
+// The preparing task can complete the deferred scene while the serial
+// owner draws local edits. Keep the handle alive until both finish.
+bool sg_guides_complete(sg_guides *guides, const sg_raw_settings *raw);
+bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, void *target);
 bool sg_guides_render(sg_guides *guides, const sg_raw_settings *raw, uint16_t *output);
 void sg_guides_release(sg_guides *guides);
 // A live section borrows the original for the lifetime of the preview.

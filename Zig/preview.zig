@@ -32,6 +32,10 @@ const Effects = extern struct {
     taper: f32 = 0,
     slope: f32 = 0,
     dye: [2]f32 = @splat(0),
+    stride: u32,
+    start: u32 = 0,
+    left: u32 = 0,
+    top: u32 = 0,
 };
 const Grain = extern struct { width: u32, whole: [2]f32, seeds: [2]u32 };
 const Geometry = extern struct {
@@ -59,8 +63,8 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 }
 
 const Metal = opaque {};
-extern fn sg_metal_available() bool;
-extern fn sg_metal_prepare(usize, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
+pub extern fn sg_metal_available() bool;
+extern fn sg_metal_prepare(usize, usize, ?[*]sdr.Linear, usize, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
 extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_release(*Metal) void;
 
@@ -70,10 +74,21 @@ const Pass = extern struct {
     width: u32,
     height: u32,
     slots: [4]u32,
+    guide_offset: u32 = 0,
     parameters: [64]u32 = @splat(0),
 };
 
+const region = @import("region.zig");
+const Section = struct {
+    guides: *const @import("guides.zig").Guides,
+    source: region.Rect,
+    size: [2]usize,
+    floor: f32,
+};
+
 const Plan = struct {
+    section: ?Section = null,
+
     // 0 is the shared input, 1 delivery and 2 the shared lookup tables.
     // 3 and 5 alternate, 4 saves colour, 6 holds horizontal means, 7 and
     // 8 the reduced guides, 9 the transformed frame and 10 the grain.
@@ -81,14 +96,36 @@ const Plan = struct {
     passes: [96]Pass = undefined,
     count: usize = 0,
 
+    // Slot 0 wraps the fixed page allocation. All guide fields are
+    // immutable for the duration of the command buffer.
+    fn bind(self: *Plan, field: anytype) void {
+        const pass = &self.passes[self.count - 1];
+        pass.guide_offset = @intCast(@intFromPtr(field.ptr) - @intFromPtr(self.section.?.guides.storage.buffer.ptr));
+    }
+
     // Keep the pyramid packed into one temporary allocation. Offset zero
     // belongs to the first half-resolution plane.
     fn local(self: *Plan, w: usize, h: usize, s: d.Settings) !void {
         const gain = try local_tone.strengths(s);
         const Level = extern struct { width: u32, height: u32, offset: u32 };
-        const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32 };
+        const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32, x: u32 = 0, y: u32 = 0, mean: f32 = 0, shadow: f32 = 0 };
         var levels: [10]Level = undefined;
         levels[0] = .{ .width = @intCast(w), .height = @intCast(h), .offset = 0 };
+        if (self.section) |tile| {
+            const g = tile.guides;
+            self.add("expandGuide", 2, w, h, .{ 3, 0, 0, 0 }, Pair{
+                .fine = levels[0],
+                .coarse = .{ .width = @intCast(g.tone.width), .height = @intCast(g.tone.height), .offset = 0 },
+                .highlights = gain.highlights,
+                .shadows = gain.shadows,
+                .x = @intCast(tile.source.x),
+                .y = @intCast(tile.source.y),
+                .mean = g.scene.mean,
+                .shadow = g.scene.shadow,
+            });
+            self.bind(g.tone.values);
+            return;
+        }
         const step = @max(@max(w, h) / 256, 1);
         const rows = (h - 1 - @min(step / 2, h - 1)) / step + 1;
         const scene = [4]u32{ @intCast(w), @intCast(h), @intCast(step), @intCast(rows) };
@@ -156,12 +193,31 @@ const Plan = struct {
             3 => 12,
             else => 8,
         };
-        self.sizes[6] = @max(self.sizes[6], w * h * stride);
+
         const noise: u32 = if (kind == 1 or kind == 4) 7 else 0;
         // Coarse grain follows framing. Reuse the local maps without
         // overwriting the cached spatial result or geometry.
         const dst: u32 = if (kind == 3) (if (src == 7) 8 else 7) else next(src);
         self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
+        if (self.section) |tile| {
+            const g = tile.guides;
+            const reuse = switch (kind) {
+                0 => g.reuse.texture,
+                1 => g.reuse.colour,
+                4 => g.reuse.light,
+                else => false,
+            };
+            if (reuse) {
+                self.add("applyWindow", kind, w, h, .{ src, 0, dst, noise }, data);
+                switch (kind) {
+                    0 => self.bind(g.texture),
+                    1 => self.bind(g.colour),
+                    else => self.bind(g.light),
+                }
+                return;
+            }
+        }
+        self.sizes[6] = @max(self.sizes[6], w * h * stride);
         if (kind == 3) {
             self.add("soften", 0, w, h, .{ src, 6, 0, 0 }, data);
             self.add("soften", 1, w, h, .{ 6, dst, 0, 0 }, data);
@@ -174,15 +230,16 @@ const Plan = struct {
     const Surround = enum(u32) { soften, dehaze, enhance };
 
     fn surround(self: *Plan, src: u32, w: usize, h: usize, amount: f32, effect: Surround) void {
-        const step = @max(1, (@max(w, h) + 128) / 256);
-        const cols = (w + step - 1) / step;
-        const rows = (h + step - 1) / step;
+        const size = if (self.section) |tile| tile.size else [2]usize{ w, h };
+        const step = @max(1, (@max(size[0], size[1]) + 128) / 256);
+        const cols = (size[0] + step - 1) / step;
+        const rows = (size[1] + step - 1) / step;
         const sigma: f32 = switch (effect) {
             .soften => 0.014,
             .dehaze => 0.08,
             .enhance => 0.16,
         };
-        const Map = extern struct { width: u32, height: u32, step: u32, cols: u32, rows: u32, radius: u32, amount: f32 };
+        const Map = extern struct { width: u32, height: u32, step: u32, cols: u32, rows: u32, radius: u32, amount: f32, x: u32 = 0, y: u32 = 0 };
         var map = Map{
             .width = @intCast(w),
             .height = @intCast(h),
@@ -193,6 +250,17 @@ const Plan = struct {
             .amount = amount,
         };
         const flag: u32 = @backingInt(effect);
+        if (self.section) |tile| {
+            map.x = @intCast(tile.source.x);
+            map.y = @intCast(tile.source.y);
+            self.add("adjustMap", flag | 4, w, h, .{ src, 0, next(src), 0 }, map);
+            switch (effect) {
+                .enhance => self.bind(tile.guides.enhance),
+                .soften => self.bind(tile.guides.soften),
+                .dehaze => self.bind(tile.guides.haze),
+            }
+            return;
+        }
         self.sizes[7] = @max(self.sizes[7], rows * cols * 16);
         self.sizes[8] = @max(self.sizes[8], rows * cols * 16);
         self.add("measureMap", flag, cols, rows, .{ src, 7, 0, 0 }, map);
@@ -215,7 +283,7 @@ const Plan = struct {
 
     fn spatial(self: *Plan, w: usize, h: usize, edge: usize, s: d.Settings) !u32 {
         const full: f32 = @floatFromInt(edge);
-        const scale = @as(f32, @floatFromInt(@max(w, h))) / full;
+        const scale = if (self.section != null) 1 else @as(f32, @floatFromInt(@max(w, h))) / full;
         var src: u32 = 4;
         if (s.texture != 0) {
             self.window(src, w, h, 0, 21 * scale, @import("texture.zig").strength(s.texture), 0, 0);
@@ -235,9 +303,9 @@ const Plan = struct {
         }
         if (s.chroma != 0 or s.luminance != 0) {
             if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
-            const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32 };
+            const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
             self.sizes[7] = @max(self.sizes[7], 2 * 9 * 4);
-            self.add("noiseFloor", 0, 32, 4, .{ src, 7, 0, 0 }, Noise{
+            self.add("noiseFloor", @intFromBool(self.section != null), 32, 4, .{ src, 7, 0, 0 }, Noise{
                 .width = @intCast(w),
                 .height = @intCast(h),
                 .scale = scale,
@@ -247,6 +315,7 @@ const Plan = struct {
                 .luma = s.luminance,
                 .luma_detail = s.luma_detail,
                 .contrast = s.luma_contrast,
+                .floor = if (self.section) |tile| tile.floor else 0,
             });
             if (s.chroma != 0) {
                 self.window(src, w, h, 1, 0, 0, 0, 0);
@@ -261,8 +330,13 @@ const Plan = struct {
             const Parameters = @import("sharpen.zig").Parameters;
             const Sharpen = extern struct { width: u32, height: u32, parameters: Parameters };
             const data = Sharpen{ .width = @intCast(w), .height = @intCast(h), .parameters = try Parameters.init(s, scale) };
-            self.sizes[6] = @max(self.sizes[6], w * h * 12);
             self.sizes[next(src)] = w * h * 12;
+            if (self.section) |tile| if (tile.guides.reuse.sharpen) {
+                self.add("sharpenColumns", 1, w, h, .{ src, 0, next(src), 0 }, data);
+                self.bind(tile.guides.sharpen);
+                return next(src);
+            };
+            self.sizes[6] = @max(self.sizes[6], w * h * 12);
             self.add("sharpenRows", 0, w, h, .{ src, 6, 0, 0 }, data);
             self.add("sharpenColumns", 0, w, h, .{ src, 6, next(src), 0 }, data);
             src = next(src);
@@ -328,7 +402,7 @@ const Source = extern struct {
     matrix: ?*const gamut.Matrix = null,
 };
 
-const Preview = struct {
+pub const Preview = struct {
     metal: *Metal,
     output: [*]Pixel,
     tables: *Tables,
@@ -373,11 +447,15 @@ const Preview = struct {
         const grey = !std.mem.allEqual(f32, &s.grey_mix, 0);
         if (encode and self.linear) flags |= 1 << 27;
         var sensor: ?tone.Camera = null;
+        const cached = plan.section != null;
         if (self.frame) |frame| {
-            flags |= 2;
-            sensor = .{ .pivot_ev = frame.pivot_ev };
-            if (frame.reduced and frame.rotation == .half) flags |= 1 << 26;
-            try self.camera(frame, options, &s);
+            // A cached section starts after Contrast, Whites and Blacks.
+            if (!cached) {
+                flags |= 2;
+                sensor = .{ .pivot_ev = frame.pivot_ev };
+                if (frame.reduced and frame.rotation == .half) flags |= 1 << 26;
+                try self.camera(frame, options, &s);
+            }
         } else if (options.custom_white) {
             const light = try rgb_source.lighting(.{ .exposure_ev = options.exposure_ev, .temperature = options.temperature, .tint = options.tint });
             if (light) |columns| {
@@ -390,7 +468,7 @@ const Preview = struct {
         if (self.frame == null and options.exposure_ev > 0) {
             rgb_source.buildExposure(&t.source_tone, options.exposure_ev);
         }
-        if (!std.meta.eql(s.calibration, @TypeOf(s.calibration){})) {
+        if (!cached and !std.meta.eql(s.calibration, @TypeOf(s.calibration){})) {
             try s.calibration.validate();
             flags |= 4;
         }
@@ -398,8 +476,8 @@ const Preview = struct {
         if (!(@abs(s.contrast) <= 100 and @abs(s.whites) <= 100 and @abs(s.blacks) <= 100 and
             @abs(s.vibrance) <= 100 and @abs(s.saturation) <= 100)) return error.InvalidAmount;
         // Exposure and Contrast share the pipeline already on screen.
-        if (s.contrast != 0) tone.build(&t.contrast, sensor, s, true);
-        if (s.whites != 0 or s.blacks != 0) {
+        if (!cached and s.contrast != 0) tone.build(&t.contrast, sensor, s, true);
+        if (!cached and (s.whites != 0 or s.blacks != 0)) {
             tone.build(&t.ends, sensor, s, false);
             flags |= 16;
         }
@@ -423,7 +501,7 @@ const Preview = struct {
             // Hue and gamut adjustments in the camera step preserve Y.
             // Keep RGB only when another control still needs the channels.
             const needs_colour = s.contrast != 0 or flags & (4 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
-            flags |= if (self.frame != null and !needs_colour) @as(u32, 1 << 15) else 2048;
+            flags |= if (!cached and self.frame != null and !needs_colour) @as(u32, 1 << 15) else 2048;
         }
         if (s.vibrance != 0 and !grey and !options.monochrome and !s.black_and_white) flags |= 4096;
         if (s.saturation != 0) flags |= 8192;
@@ -453,11 +531,15 @@ const Preview = struct {
             flags |= 1 << 30;
         }
         var src: u32 = 0;
+        if (cached) {
+            data.exposure = 1;
+            data.contrast = 0;
+        }
         if (s.highlights != 0 or s.shadows != 0) {
             // Camera, RGB lighting and profiles, Calibration, Contrast and endpoints.
             const early = 2 | 4 | 16 | (1 << 26) | (3 << 29);
             plan.sizes[3] = self.width * self.height * 12;
-            plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
+            plan.add("colour", flags & early, self.width, self.height, .{ src, 3, 0, 0 }, data);
             try plan.local(self.width, self.height, s);
             flags &= ~@as(u32, early);
             data.exposure = 1;
@@ -516,7 +598,21 @@ const Preview = struct {
             }
             input = 9;
         }
-        var data = Effects{ .width = @intCast(g.width), .height = @intCast(g.height) };
+        try self.deliver(plan, s, input, g, null, 0);
+    }
+
+    fn deliver(self: *Preview, plan: *Plan, s: d.Settings, src: u32, g: geometry.Plan, rect: ?region.Rect, start: usize) !void {
+        const area = g.width * g.height;
+        var input = src;
+        const r = rect orelse region.Rect{ .width = g.width, .height = g.height };
+        var data = Effects{
+            .width = @intCast(r.width),
+            .height = @intCast(r.height),
+            .stride = @intCast(if (rect == null) g.width else self.width),
+            .start = @intCast(start),
+            .left = @intCast(r.x),
+            .top = @intCast(r.y),
+        };
         var flags: u32 = @intFromBool(s.vignette != 0);
         if (s.vignette != 0) {
             const mask = try Mask.init(g.width, g.height, s);
@@ -562,7 +658,7 @@ const Preview = struct {
             flags |= 2;
         }
         if (self.linear) flags |= 1 << 27;
-        plan.add("deliver", flags, g.width, g.height, .{ input, 1, if (s.grain != 0) 10 else 0, 0 }, data);
+        plan.add("deliver", flags, r.width, r.height, .{ input, 1, if (s.grain != 0) 10 else 0, 0 }, data);
     }
 
     fn submit(self: *Preview, plan: *Plan, seconds: *f64, target: ?*anyopaque) !void {
@@ -639,9 +735,31 @@ pub export fn sg_preview_region(frame: *const raw.Prepared, rect: @import("regio
     return preview;
 }
 
+pub fn guided(frame: *const raw.Prepared, source: region.Rect, memory: []u8) ?*Preview {
+    var pixels: [*]f32 = undefined;
+    const p = prepare(source.width, source.height, @max(source.width, source.height), .{}, &pixels, memory) orelse return null;
+    p.frame = frame;
+    return p;
+}
+
+pub fn renderGuides(p: *Preview, guides: *const @import("guides.zig").Guides, view: region.Section, floor: f32, options: raw.Settings, start: usize, target: ?*anyopaque) ![*]const Pixel {
+    const s = options.develop.?.*;
+    var plan = Plan{ .section = .{ .guides = guides, .source = view.source, .size = view.size, .floor = floor } };
+    plan.sizes[4] = p.width * p.height * 12;
+    try p.colour(&plan, options, s, 4, false);
+    const src = try plan.spatial(p.width, p.height, p.edge, s);
+    try p.deliver(&plan, s, src, view.plan, view.rect, start);
+    var seconds: f64 = 0;
+    try p.submit(&plan, &seconds, target);
+    return p.output;
+}
+
 pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*const Source, input: *[*]f32) ?*Preview {
+    return prepare(w, h, edge, if (source) |value| value.* else .{}, input, null);
+}
+
+fn prepare(w: usize, h: usize, edge: usize, src: Source, input: *[*]f32, memory: ?[]u8) ?*Preview {
     if (w == 0 or h == 0 or edge > std.math.maxInt(u32) or @max(w, h) > @min(edge, 4096)) return null;
-    const src = if (source) |value| value.* else Source{};
     if (src.frame) |frame| {
         if (!frame.reduced or frame.width != w or frame.height != h or frame.colour.averages.len != w * h) return null;
     }
@@ -651,8 +769,9 @@ pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*cons
     const p = allocator.create(Preview) catch return null;
     var output: [*]Pixel = undefined;
     var tables: *Tables = undefined;
-    const samples = if (src.frame) |frame| frame.colour.averages.ptr else null;
-    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), samples, input, &output, &tables) orelse {
+    const samples: ?[*]sdr.Linear = if (memory) |bytes| @ptrCast(@alignCast(bytes.ptr)) else if (src.frame) |frame| frame.colour.averages.ptr else null;
+    const shared = if (memory) |bytes| bytes.len else w * h * 12;
+    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), samples, shared, input, &output, &tables) orelse {
         allocator.destroy(p);
         return null;
     };

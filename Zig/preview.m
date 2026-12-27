@@ -5,7 +5,7 @@
 // dimensions and byte counts are for tightly packed buffers.
 typedef struct {
     const char *name;
-    uint32_t features, width, height, slots[4];
+    uint32_t features, width, height, slots[4], guideOffset;
     uint32_t parameters[64];
 } Pass;
 
@@ -80,19 +80,19 @@ int main(void) {
 }
 #endif
 
-void *sg_metal_prepare(size_t bytes, size_t tables, void *samples,
+void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t sharedBytes,
                        void **pixels, void **output, void **data) {
     @autoreleasepool {
         if (!sg_metal_library()) return NULL;
         SGPreview *picture = [SGPreview new];
         picture->queue = [library.device newCommandQueue];
         const size_t sizes[] = {bytes, bytes / 3 * 2, tables};
-        // The reduced frame owns a page-allocator allocation. Never free
+        // The frame or native guides own a page allocation. Never free
         // it from Metal or write it while the frame is lent to a preview.
         if (samples) {
             if ((uintptr_t)samples % NSPageSize()) return NULL;
             picture->buffers[0] = [library.device newBufferWithBytesNoCopy:samples
-                                                                   length:NSRoundUpToMultipleOfPageSize(bytes)
+                                                                   length:NSRoundUpToMultipleOfPageSize(sharedBytes)
                                                                   options:MTLResourceStorageModeShared
                                                               deallocator:nil];
             if (!picture->buffers[0]) return NULL;
@@ -136,7 +136,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             if (texture && i == count - 1) [encoder setTexture:texture atIndex:0];
             [encoder setComputePipelineState:state];
             for (unsigned j = 0; j < 4; ++j)
-                [encoder setBuffer:picture->buffers[pass->slots[j]] offset:0 atIndex:j];
+                [encoder setBuffer:picture->buffers[pass->slots[j]] offset:(j == 1 ? pass->guideOffset : 0) atIndex:j];
             [encoder setBytes:pass->parameters length:sizeof(pass->parameters) atIndex:5];
             [encoder dispatchThreads:MTLSizeMake(pass->width, pass->height, 1)
                 threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];

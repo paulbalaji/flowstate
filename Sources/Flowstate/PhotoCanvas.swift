@@ -44,7 +44,7 @@ package final class PhotoSurface: NSView {
         return texture
     }
     private var view: PhotoCanvas?
-    private var detail: (frame: CanvasFrame, rect: CGRect, edits: Edits)?
+    private var detail: (frame: CanvasFrame, rect: CGRect, edits: Edits, exact: Bool)?
     private var requested: (rect: CGRect, edits: Edits)?
     private var warming: Task<Void, Never>?
     private var refining: Task<Void, Never>?
@@ -53,7 +53,8 @@ package final class PhotoSurface: NSView {
     private var presented = 0
     private var clipping = false
     private var edits: Edits?
-    private var pending: PhotoCanvas?
+    private var pending: (request: PhotoCanvas, fade: Bool)?
+    private var detailOpacity: Float = 1
     private var rendering: Task<Void, Never>?
     #if TIMING
     private var answer: WindowTiming.Update?
@@ -77,7 +78,7 @@ package final class PhotoSurface: NSView {
         ready = nil
         warming?.cancel()
         rendering?.cancel()
-        refining?.cancel()
+        cancelRefinement()
         view = nil
         detail = nil
         pending = nil
@@ -114,8 +115,7 @@ package final class PhotoSurface: NSView {
         }
         // An Undo, paste or reset supersedes even work already on the GPU.
         // During a drag keep feeding the display between pointer samples.
-        refining?.cancel()
-        requested = nil
+        cancelRefinement()
         if !request.scrubbing {
             // Keep the last matching tile until the padded section arrives.
             if detail?.edits != request.picture.edits { detail = nil }
@@ -123,11 +123,11 @@ package final class PhotoSurface: NSView {
             ready = nil
         }
         edits = request.picture.edits
-        pending = request
+        pending = (request, settle && detail == nil)
         guard rendering == nil else { return }
         rendering = Task(priority: .userInitiated) {
             defer { rendering = nil }
-            while let next = pending, !Task.isCancelled {
+            while let (next, fade) = pending, !Task.isCancelled {
                 pending = nil
                 let batch = generation.withLock { $0 }
                 #if TIMING
@@ -141,7 +141,7 @@ package final class PhotoSurface: NSView {
                        let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base) {
                         guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
                         ready = (base, next)
-                        detail = (live, next.viewport, next.picture.edits)
+                        detail = (live, next.viewport, next.picture.edits, false)
                         #if TIMING
                         if next.main {
                             answer = WindowTiming.Update(area: .canvas, photo: next.picture.id.value, input: next.input,
@@ -164,7 +164,7 @@ package final class PhotoSurface: NSView {
                     guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
                     ready = (frame, next)
                     next.prepared(CGSize(width: frame.width, height: frame.height), dimensions)
-                    refine()
+                    refine(fade: fade)
                     if surface.device == nil { surface.device = frame.texture.device }
                     redraw()
                 } catch {
@@ -174,11 +174,16 @@ package final class PhotoSurface: NSView {
         }
     }
 
-    private func refine() {
+    private func cancelRefinement() {
+        refining?.cancel()
+        detailOpacity = 1
+        requested = nil
+    }
+
+    private func refine(fade: Bool = false) {
         guard let view, view.zoom > 0, !view.scrubbing, view.canvas.width > 1, let ready,
               ready.request.picture.edits == view.picture.edits else {
-            refining?.cancel()
-            requested = nil
+            cancelRefinement()
             detail = nil
             return
         }
@@ -187,12 +192,11 @@ package final class PhotoSurface: NSView {
         let pixels = view.viewport
         if let requested, requested.edits == photo.edits, requested.rect.contains(pixels) { return }
         // A reversal can return to the current section before the next one arrives.
-        refining?.cancel()
-        requested = nil
+        cancelRefinement()
         // Start the next section while the current margin still covers
         // the viewport. Keep drawing it over Fit until the replacement lands.
         let ahead = pixels.insetBy(dx: -64, dy: -64).intersection(bounds)
-        if let detail, detail.edits == photo.edits, detail.rect.contains(ahead) { return }
+        if let detail, detail.exact, detail.edits == photo.edits, detail.rect.contains(ahead) { return }
         let rect = pixels.insetBy(dx: -160, dy: -160).intersection(bounds)
         requested = (rect, photo.edits)
         refining = Task(priority: .userInitiated) { [weak self] in
@@ -201,7 +205,19 @@ package final class PhotoSurface: NSView {
                 guard let self, !Task.isCancelled else { return }
                 requested = nil
                 guard let frame else { return }
-                detail = (frame, rect, photo.edits)
+                detail = (frame, rect, photo.edits, true)
+                // Only blend a Fit drag into native detail. Pans and
+                // replacement of a live native frame stay immediate.
+                if fade && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    let start = CACurrentMediaTime()
+                    repeat {
+                        detailOpacity = min(1, Float((CACurrentMediaTime() - start) / 0.120))
+                        redraw()
+                        if detailOpacity == 1 { return }
+                        try await Task.sleep(for: .milliseconds(8))
+                        guard !Task.isCancelled else { return }
+                    } while true
+                }
                 redraw()
             } catch {
                 guard let self, !Task.isCancelled else { return }
@@ -215,7 +231,7 @@ package final class PhotoSurface: NSView {
         guard let view, view.zoom > 0 else { return frame.draw(to: target, clipping: clipping) }
         let tile = detail?.edits == ready?.request.picture.edits ? detail : nil
         return frame.draw(to: target, clipping: clipping, viewport: view.viewport, canvas: view.canvas,
-                          detail: tile?.frame, region: tile?.rect ?? .zero)
+                          detail: tile?.frame, region: tile?.rect ?? .zero, detailOpacity: detailOpacity)
     }
 
     package override func viewDidMoveToWindow() {
