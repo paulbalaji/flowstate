@@ -502,7 +502,7 @@ const Preview = struct {
             data.darken = @intFromBool(mask.darken);
         }
         if (s.grain != 0) {
-            const grain = try @import("grain.zig").Plan.init(g.grain_edge, s);
+            const grain = try @import("grain.zig").Plan.init(g.grain_edge, self.edge, s);
             if (grain.radius > 0) {
                 if (grain.radius > 2048) return error.InvalidPicture;
                 if (s.vignette != 0) {
@@ -516,7 +516,7 @@ const Preview = struct {
                 input = 8;
             }
             const fine, const coarse = grain.layers;
-            const key = FieldKey.init(g.width, g.height, g.grain_edge, s);
+            const key = FieldKey.init(g.width, g.height, g.grain_edge, self.edge, s);
             plan.sizes[10] = area * 8;
             if (self.grain_key == null or !std.meta.eql(self.grain_key.?, key)) {
                 for (0..@max(g.width, g.height)) |i| {
@@ -677,6 +677,67 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
             }
         }
     }
+}
+
+// A flat patch isolates the field integral from image resampling. A
+// moderate Amount keeps all channels below the sample limiter.
+fn checkGrainReduction(metal: ?*Preview) !void {
+    const w = 4096;
+    const h = 32;
+    const full = try std.testing.allocator.alloc(f32, w * h * 3);
+    defer std.testing.allocator.free(full);
+    const small = try std.testing.allocator.alloc(f32, full.len);
+    defer std.testing.allocator.free(small);
+    for (0..5) |kind| {
+        var s = d.Settings{ .grain = 25, .grain_type = @intCast(kind) };
+        @memset(full, 0.4);
+        var pic = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = full };
+        try d.apply(&pic, s, std.testing.allocator);
+        for ([_]usize{ 2, 16 }) |factor| {
+            s.edge = w / factor;
+            for ([_]f64{ 0, 0.375 }) |margin| {
+                s.crop = .{ margin, margin, 1 - margin, 1 - margin };
+                var seconds: f64 = undefined;
+                const out = if (metal) |preview| sg_preview_render(preview, &.{ .develop = &s }, &seconds) orelse return error.Metal else null;
+                if (out == null) {
+                    @memset(small, 0.4);
+                    var export_pic = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = small };
+                    try d.apply(&export_pic, s, std.testing.allocator);
+                    try std.testing.expectEqual(s.edge, export_pic.width);
+                    try std.testing.expectEqual(h / factor, export_pic.height);
+                }
+                for (0..h / factor) |y| {
+                    const rows = pic.rows(y * factor, (y + 1) * factor);
+                    for (0..s.edge) |x| {
+                        var mean: [3]f64 = @splat(0);
+                        for (0..factor) |j| {
+                            for (rows[j * w + x * factor ..][0..factor]) |pixel| {
+                                for (&mean, pixel) |*sum, v| sum.* += v;
+                            }
+                        }
+                        const i = y * s.edge + x;
+                        for (mean, 0..) |sum, c| {
+                            const expected = sum / @as(f64, @floatFromInt(factor * factor));
+                            const actual: f64 = if (out) |data| @as(f64, @floatFromInt(data[i][c])) / 65535 else small[i * 3 + c];
+                            try std.testing.expectApproxEqAbs(expected, actual, @as(f64, if (out == null) 1e-6 else 0.00002));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "small exports integrate the same grain for the whole photo and a quarter crop" {
+    try checkGrainReduction(null);
+}
+
+test "Metal previews and thumbnails integrate the same grain for the whole photo and a quarter crop" {
+    var pixels: [*]f32 = undefined;
+    const preview = sg_preview_prepare(2048, 16, 4096, &.{ .matrix = &gamut.prophoto }, &pixels) orelse return unavailable();
+    defer sg_preview_release(preview);
+    @memset(pixels[0 .. 2048 * 16 * 3], 0.4);
+    try checkGrainReduction(preview);
 }
 
 test "reduced RAW keeps fractional camera colours and reverses the crop across profile and exposure changes" {

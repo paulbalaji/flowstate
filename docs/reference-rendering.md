@@ -1359,14 +1359,21 @@ This fills the rounded edge with adjacent pixels. The α7 IV shows the remaining
 Grain follows the finished picture. After rotation and straightening,
 divide both crop fractions by the larger fraction. This keeps the scale
 of a full-height or full-width trim. Equally sized outputs of the same
-aspect use the same grain field across camera resolutions. The reference
-is a 6000 × 4000 frame. Strength follows the output resolution down to
-2048 px, then smaller previews average the same field. At 100% request
-the native crop dimensions. With a specific long edge, a small crop with
-grain can fill the original canvas before the grain is drawn.
+aspect use the same cell positions across camera resolutions. The reference
+is a 6000 × 4000 frame. The uncropped photo sets the strength, with a
+minimum reference edge of 2048 px for smaller originals. Each output
+pixel averages the field over its footprint, including in thumbnails.
+At 100% request the native crop dimensions. A crop keeping a quarter of
+each side of a 5616 px photo gets the same grain as the whole photo
+exported at 1404 px. A small crop with grain can fill the original canvas
+when you request a specific long edge.
 
-Standard keeps the original two fields and is the default for Lightroom
-presets. The other textures are available to the renderer only. Smooth
+Standard is the default for Lightroom presets. On larger originals,
+opposing weights on neighbouring cells reduce broad fluctuations before
+resizing. This changes native grain too, while keeping its strength and
+correlation length within 15% of Classic on the 12, 24 and 60 MP grey
+charts at Amount 25, 50 and 100, Size 25 and Roughness 50.
+The other textures are available to the renderer only. Speckled
 uses small, softly joined clusters. Coarse spreads the two sizes further
 apart. Soft Colour and Night Colour add progressively more variation in
 the shadows and between channels. Monochrome removes the colour component.

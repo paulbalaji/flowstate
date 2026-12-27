@@ -10,6 +10,7 @@ pub const Picture = struct {
     cancelled: ?*const fn () callconv(.c) bool = null,
     width: usize,
     height: usize,
+    // Native dimensions before cropping. Grain uses the same strength at every zoom.
     full_long_edge: usize,
     grain_edge: usize = 0,
     // A monochrome camera profile has already discarded the source hues.

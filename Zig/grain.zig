@@ -86,9 +86,9 @@ const Layer = struct {
         return sum / 64;
     }
 
-    fn init(cell: f32, reject: f32, softness: f32, strength: f32, dye: f32, edge: f32, seed: u32) Layer {
+    fn init(cell: f32, reject: f32, softness: f32, strength: f32, dye: f32, edge: f32, native: f32, seed: u32) Layer {
         var layer = Layer{ .cell = @as(f64, cell) * edge / reference, .reject = reject, .softness = softness, .amplitude = strength, .dye = dye, .seed = seed };
-        const coverage = layer.power(reference / (@max(2048, edge) * cell));
+        const coverage = layer.power(reference / (native * cell));
         layer.amplitude /= coverage;
         layer.dye /= coverage;
         return layer;
@@ -107,17 +107,18 @@ const Layer = struct {
     }
 };
 
-// Only these settings move the cells. Amount, Roughness and changes
+// Only these settings change the fields. Amount, Roughness and changes
 // earlier in the edit can reuse both fields.
 pub const FieldKey = struct {
     width: usize,
     height: usize,
     edge: usize,
+    native_edge: usize,
     size: f32,
     grain_type: u32,
 
-    pub fn init(width: usize, height: usize, edge: usize, s: Settings) FieldKey {
-        return .{ .width = width, .height = height, .edge = edge, .size = s.size, .grain_type = s.grain_type };
+    pub fn init(width: usize, height: usize, edge: usize, native_edge: usize, s: Settings) FieldKey {
+        return .{ .width = width, .height = height, .edge = edge, .native_edge = native_edge, .size = s.size, .grain_type = s.grain_type };
     }
 };
 
@@ -207,10 +208,12 @@ const Texture = struct {
     softness: f32,
     slope: f32,
     colour: f32,
+    strength: f32 = 1,
+    separation: f32 = 0,
 };
 const textures = [_]Texture{
-    .{ .fine = 1, .coarse = 1, .sharpness = 0.21, .clump = 0, .softness = 0, .slope = 0, .colour = 0 }, // Standard
-    .{ .fine = 0.65, .coarse = 0.56, .sharpness = -0.04, .clump = 0.13, .softness = 0.86, .slope = 0.4, .colour = 0 }, // Smooth
+    .{ .fine = 1, .coarse = 1, .sharpness = 0.21, .clump = 0, .softness = 0, .slope = 0, .colour = 0, .strength = 0.9, .separation = 0.19 }, // Standard
+    .{ .fine = 0.65, .coarse = 0.56, .sharpness = -0.04, .clump = 0.13, .softness = 0.86, .slope = 0.4, .colour = 0 }, // Speckled
     .{ .fine = 1.48, .coarse = 1.95, .sharpness = 0.12, .clump = 0.12, .softness = 0.58, .slope = 0.25, .colour = 0 }, // Coarse
     .{ .fine = 0.95, .coarse = 0.92, .sharpness = -0.08, .clump = 0.17, .softness = 1, .slope = -0.55, .colour = 0.16 }, // Soft Colour
     .{ .fine = 1.17, .coarse = 1.58, .sharpness = 0.03, .clump = 0.12, .softness = 0.94, .slope = -0.86, .colour = 0.32 }, // Night Colour
@@ -227,7 +230,7 @@ pub const Plan = struct {
         return value / (1 + 0.15 * @max(0, value - 1));
     }
 
-    pub fn init(output_edge: usize, s: Settings) !Plan {
+    pub fn init(output_edge: usize, native_edge: usize, s: Settings) !Plan {
         if (!(s.size >= 0 and s.size <= 100 and s.roughness >= 0 and s.roughness <= 100 and s.grain > 0 and s.grain <= 100) or output_edge == 0 or output_edge > std.math.maxInt(i32)) return error.InvalidPicture;
         if (s.grain_type >= textures.len) return error.InvalidPicture;
         const texture = textures[s.grain_type];
@@ -237,12 +240,17 @@ pub const Plan = struct {
         const sigma = edge * 0.0006;
         const variance = sigma * sigma * coarse_size * @min(1, s.grain / 50);
         const radius = 3 * variance / (1 + @sqrt(1 + 6 * variance));
-        // Sample the same cells at every zoom. Match strength at delivery
-        // resolution and let smaller thumbnails average the texture away.
+        // Calibrate once on the uncropped photo. Only the pixel footprint
+        // changes with output size. Keep the gain bounded for small originals.
+        const native: f32 = @floatFromInt(@max(2048, native_edge));
         const field = sizeAt(reference, s.size);
-        const t = sizeAt(@max(2048, edge), s.size);
-        // The roll-off already limits large samples at high Amount.
-        const amount = s.grain / 50 * (1 + 0.1 * coarse_size * @max(0, t - 1));
+        const t = sizeAt(native, s.size);
+        // Closely spaced grains cancel more on large originals. Reject a
+        // little of each neighbour before integration, most of all in the
+        // coarse layer. This also reduces the low frequencies at full size.
+        const separation = texture.separation * std.math.clamp((native - 4000) / 2400, 0, 1);
+        const strength = std.math.lerp(@as(f32, 1), texture.strength, @min(1, native / 2048 - 1));
+        const amount = strength * s.grain / 50 * (1 + 0.1 * coarse_size * @max(0, t - 1));
         const fine = amount * (1 - mix) * 0.044 / std.math.cbrt(0.04 + 0.96 * t * t * t);
         const coarse = amount * mix * 0.044 / std.math.pow(f32, 0.08 + 0.92 * t, 0.42);
         // Rotate the two independent fields a quarter turn for dye clouds.
@@ -250,8 +258,8 @@ pub const Plan = struct {
         const dye = if (s.black_and_white or !std.mem.allEqual(f32, &s.grey_mix, 0)) 0 else texture.colour;
         const softness = @max(texture.softness, @min(0.85, 2 * coarse_size));
         const layers = [2]Layer{
-            Layer.init(@sqrt(0.83 + 4.2 * field * field * texture.fine * texture.fine), texture.sharpness, softness, fine, dye * coarse, edge, 0x73696c76),
-            Layer.init(@sqrt(0.83 + 9.2 * field * field * texture.coarse * texture.coarse), 0.20 * @exp(-6 * field) - texture.clump, softness, coarse, -dye * fine, edge, 0x67726169),
+            Layer.init(@sqrt(0.83 + 4.2 * field * field * texture.fine * texture.fine), texture.sharpness + 0.5 * separation, softness, fine, dye * coarse, edge, native, 0x73696c76),
+            Layer.init(@sqrt(0.83 + 9.2 * field * field * texture.coarse * texture.coarse), 0.20 * @exp(-6 * field) - texture.clump + separation, softness, coarse, -dye * fine, edge, native, 0x67726169),
         };
         return .{ .layers = layers, .radius = radius, .slope = texture.slope, .taper = 0.54 / @sqrt(fine * fine + coarse * coarse) };
     }
@@ -260,14 +268,14 @@ pub const Plan = struct {
 pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
     if (s.grain == 0) return;
     const edge = if (pic.grain_edge == 0) @max(pic.width, pic.height) else pic.grain_edge;
-    const plan = try Plan.init(edge, s);
+    const plan = try Plan.init(edge, pic.full_long_edge, s);
     if (plan.radius > 0) {
         try local.window(pic, scratch, plan.radius / pic.scale(), Soften{});
         try local.window(pic, scratch, plan.radius / pic.scale(), Soften{});
     }
     const layers = plan.layers;
     const field = if (pic.cache) |cache| &cache.grain else null;
-    const reuse = if (field) |f| try f.prepare(.init(pic.width, pic.height, edge, s)) else false;
+    const reuse = if (field) |f| try f.prepare(.init(pic.width, pic.height, edge, pic.full_long_edge, s)) else false;
     errdefer if (field) |f| {
         f.key = null;
     };

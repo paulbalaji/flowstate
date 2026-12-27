@@ -4,7 +4,7 @@ import Foundation
 import GrainZig
 
 package enum GrainType: UInt32, Codable, CaseIterable, Sendable {
-    case standard, smooth, coarse, softColour, nightColour
+    case standard, speckled, coarse, softColour, nightColour
 }
 
 package struct FinishingEdits: Codable, Hashable, Sendable {

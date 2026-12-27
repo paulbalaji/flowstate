@@ -276,14 +276,12 @@ pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
     const plan = try Plan.init(pic.width, pic.height, s);
     const data = try scratch.alloc(f32, plan.width * plan.height * 3);
     defer scratch.free(data);
-    const edge = @max(plan.size[0], plan.size[1]);
-    const full_edge = edge * @as(f64, @floatFromInt(pic.full_long_edge)) / @as(f64, @floatFromInt(@max(pic.width, pic.height)));
     var dst = Picture{
         .pixels = data,
         .width = plan.width,
         .grain_edge = plan.grain_edge,
         .height = plan.height,
-        .full_long_edge = @max(plan.width, plan.height, @as(usize, @intFromFloat(@round(full_edge)))),
+        .full_long_edge = pic.full_long_edge,
     };
     const job = Job{ .source = pic.*, .plan = plan };
     try develop.parallel(&dst, &job, Job.rows);
@@ -328,7 +326,7 @@ test "ratio crop follows clockwise turns and samples extended linear pixels" {
         for (0..8) |i| @memset(pixels[3 * i ..][0..3], @as(f32, @floatFromInt(i)) - 1);
         var pic = Picture{ .pixels = &pixels, .width = 4, .height = 2, .full_long_edge = 8 };
         try apply(&pic, .{ .turns = turns, .crop_ratio = 1, .centre_x = 1, .centre_y = 1 }, std.testing.allocator);
-        try std.testing.expectEqual(4, pic.full_long_edge);
+        try std.testing.expectEqual(8, pic.full_long_edge);
         for (expected, 0..) |v, i| try std.testing.expectEqual(v, pic.pixels[3 * i]);
     }
 }
