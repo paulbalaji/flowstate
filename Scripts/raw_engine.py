@@ -13,7 +13,8 @@ def scaled(shape, edge):
 
 class RawSettings(ct.Structure):
     _fields_ = [("exposure_ev", ct.c_double), ("temperature", ct.c_double), ("tint", ct.c_double),
-                ("monochrome", ct.c_bool), ("custom_white", ct.c_bool), ("develop", Ptr)]
+                ("monochrome", ct.c_bool), ("custom_white", ct.c_bool), ("develop", Ptr),
+                ("cancelled", Ptr)]
 
 
 def check(code, operation):
