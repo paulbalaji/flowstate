@@ -1,3 +1,4 @@
+import DiskArbitration
 import Foundation
 
 package enum CardImport {
@@ -16,6 +17,19 @@ package enum CardImport {
         guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
               values.isDirectory == true, values.isSymbolicLink != true else { return nil }
         return folder
+    }
+
+    package static func checkDrives(_ first: URL, _ second: URL) throws {
+        func drive(_ folder: URL) throws -> String {
+            guard let volume = try folder.resourceValues(forKeys: [.volumeURLKey]).volume,
+                  let session = DASessionCreate(nil),
+                  let disk = DADiskCreateFromVolumePath(nil, session, volume as CFURL),
+                  let whole = DADiskCopyWholeDisk(disk), let name = DADiskGetBSDName(whole) else {
+                throw Failure("Cannot check which drive holds \(folder.lastPathComponent).")
+            }
+            return String(cString: name)
+        }
+        guard try drive(first) != drive(second) else { throw Failure("Choose another drive for the second copy.") }
     }
 
     // Previewing an import never creates a folder.

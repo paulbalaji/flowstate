@@ -264,6 +264,7 @@ package actor ImportBatch {
     let engine: Imaging
     let destination: URL?
     let photographer: String
+    private var unavailable: String?
     var known = [String: String]()
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
@@ -276,10 +277,13 @@ package actor ImportBatch {
             known[photo.id] = photo.digest
         }
         if let destination {
-            for url in try await engine.files(in: [destination]) {
-                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                candidates[size, default: []].append(url)
-            }
+            do {
+                for url in try await engine.files(in: [destination]) {
+                    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                    candidates[size, default: []].append(url)
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch { unavailable = error.localizedDescription }
         }
     }
 
@@ -351,9 +355,36 @@ package actor ImportBatch {
         let stamp: FileStamp
     }
 
-    package func transfer(_ url: URL, planned: File? = nil, flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
-        guard let source = try FileStamp(url) else { throw Failure("The original is unavailable.") }
-        let digest = try source.verifiedDigest(url)
+    // Hash the card once for both destinations. A bad drive must not stop
+    // the other one, and a second copy never gets its own catalogue entry.
+    package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String]) {
+        guard let stamp = try FileStamp(file.url) else { throw Failure("The original is unavailable.") }
+        let digest = try stamp.verifiedDigest(file.url)
+        var primary: Original?
+        var failures = [String]()
+        for drive in [self, second].compactMap({ $0 }) {
+            try Task.checkCancellation()
+            do {
+                let item = try await drive.transfer(file.url, source: stamp, digest: digest, planned: file)
+                if drive === self { primary = item }
+            } catch is CancellationError { throw CancellationError() }
+            catch {
+                let path = drive.destination?.path ?? ""
+                let label = drive === self ? "Destination" : "Second copy"
+                failures.append("\(file.url.path) · \(label) \(path) · \(error.localizedDescription)")
+            }
+        }
+        return (primary, failures)
+    }
+
+    package func transfer(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
+        guard let stamp = try FileStamp(url) else { throw Failure("The original is unavailable.") }
+        return try transfer(url, source: stamp, digest: stamp.verifiedDigest(url), planned: nil, flush: flush)
+    }
+
+    private func transfer(_ url: URL, source: FileStamp, digest: String, planned: File?,
+                          flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
+        if let unavailable { throw Failure(unavailable) }
         if let expected = known[url.path] {
             guard digest == expected else {
                 throw Failure("The original at this path has changed. Existing edits were preserved.")

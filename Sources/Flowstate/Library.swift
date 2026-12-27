@@ -910,7 +910,7 @@ final class Library {
         }
     }
 
-    func ingest(_ files: [URL], destination: URL?, photographer: String, reviewing: Bool = false) {
+    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, photographer: String, reviewing: Bool = false) {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
         run { [self] in
@@ -923,11 +923,16 @@ final class Library {
                 status = "Cancelled  ·  0 imported  ·  0 skipped  ·  0 failed"
                 return
             }
-            if destination == nil {
+            guard let destination else {
                 let queue = try JobQueue(files.map(\.absoluteString))
                 try await addReferences(files, batch: batch, queue: queue, discovery: discovery)
                 return
             }
+            let backup: ImportBatch?
+            if let second {
+                try CardImport.checkDrives(destination, second)
+                backup = try await ImportBatch(engine: worker, destination: second, photographer: photographer, library: photos)
+            } else { backup = nil }
             let plan = try await batch.plan(files)
             let queue = try JobQueue(plan.items.map { $0.url.absoluteString })
             var added = 0
@@ -950,9 +955,12 @@ final class Library {
                 do {
                     try await discovery?.validateAddition(file)
                     let planned = plan.items[queue.progress.completed]
-                    let item = try await batch.transfer(file, planned: planned)
-                    if let item, !planned.sidecar { ready.append(item) }
-                    queue.finish(written: item == nil ? 0 : 1, skipped: item == nil ? 1 : 0)
+                    let result = try await batch.copy(planned, second: backup)
+                    if let item = result.item, !planned.sidecar { ready.append(item) }
+                    failures.append(contentsOf: result.failures)
+                    if !result.failures.isEmpty { queue.finish(failed: 1) }
+                    else if result.item == nil { queue.finish(skipped: 1) }
+                    else { queue.finish(written: 1) }
                 } catch is CancellationError { break }
                 catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
             }

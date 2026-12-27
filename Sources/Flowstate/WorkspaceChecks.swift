@@ -47,6 +47,8 @@ import SQLite3
         print("PASS pending edits survive Add, Undo and Redo")
         try checkCopyFamilies(root)
         print("PASS repeated names and sidecars stay together on retry")
+        try checkSecondCopy(root)
+        print("PASS second copy requires a separate drive and preserves the working destination")
         try checkCopyFirst(root)
         print("PASS unreadable card originals copied and reported")
         try checkImportConflicts(root)
@@ -267,6 +269,50 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
 }
 
+@MainActor private func checkSecondCopy(_ root: URL) throws {
+    let out = root.appending(path: "Primary")
+    let lib = try Library(catalogue: Catalogue(at: out))
+    do {
+        try CardImport.checkDrives(out, root)
+        throw Failure("Two folders on one volume counted as separate drives")
+    } catch let error as Failure where error.errorDescription == "Choose another drive for the second copy." {}
+    guard let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_SECOND_DRIVE"] else { return }
+    let second = URL(fileURLWithPath: path)
+    try CardImport.checkDrives(out, second)
+    let folder = second.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    if let source = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CARD"] {
+        let card = URL(fileURLWithPath: source)
+        guard let dcim = CardImport.cameraFolder(on: card) else { throw Failure("Missing test DCIM") }
+        let file = dcim.appending(path: UUID().uuidString + ".NEF")
+        try Data([99, 10, 11]).write(to: file, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: file) }
+        lib.ingest([file], destination: out, second: folder, photographer: "")
+        let end = Date(timeIntervalSinceNow: 10)
+        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        for target in [file, out.appending(path: file.lastPathComponent), folder.appending(path: file.lastPathComponent)] {
+            guard try Data(contentsOf: target) == Data([99, 10, 11]) else { throw Failure("A card copy changed") }
+        }
+        lib.cancelPresentation()
+    }
+    for failPrimary in [false, true] {
+        let file = root.appending(path: failPrimary ? "one.CR3" : "two.CR3")
+        let other = (failPrimary ? folder : out).appending(path: file.lastPathComponent)
+        let conflict = (failPrimary ? out : folder).appending(path: file.lastPathComponent)
+        try Data([1, 2]).write(to: file)
+        try Data([3, 4]).write(to: conflict)
+        lib.ingest([file], destination: out, second: folder, photographer: "")
+        let end = Date(timeIntervalSinceNow: 10)
+        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        guard lib.job == nil, lib.error?.contains(conflict.deletingLastPathComponent().path) == true,
+              try Data(contentsOf: other) == Data([1, 2]), try Data(contentsOf: conflict) == Data([3, 4]) else {
+            throw Failure("One drive failed without warning or prevented the other copy")
+        }
+        lib.cancelPresentation()
+    }
+}
+
 @MainActor private func checkCopyFirst(_ root: URL) throws {
     let folder = root.appending(path: "First")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -302,7 +348,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         let end = Date(timeIntervalSinceNow: 10)
         while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
     }
-    let failures = files.map { "\($0.path) · Another catalogue entry already uses this destination." }
+    let failures = files.map { "\($0.path) · Destination \(folder.path) · Another catalogue entry already uses this destination." }
     runImport()
     guard lib.job == nil, lib.status.contains("7 failed"),
           lib.error?.components(separatedBy: "\n") == [lib.status] + failures,

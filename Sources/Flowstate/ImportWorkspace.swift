@@ -7,6 +7,7 @@ struct ImportWorkspace: View {
     @ViewState private var selection = ImportSelection()
     @ViewState private var source = URL.picturesDirectory
     @ViewState private var destination: URL?
+    @ViewState private var second: URL?
     @ViewState private var copy = false
     @ViewState private var name = ""
     @ViewState private var byPhotographer = false
@@ -54,9 +55,21 @@ struct ImportWorkspace: View {
                             return true
                         } isTargeted: { dropping = $0 }
                     if copy {
-                        ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory },
-                                                      set: { destination = $0 }), title: "Destination")
-                            .frame(width: max(210, layout.right))
+                        VStack(spacing: 0) {
+                            ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory },
+                                                          set: { destination = $0 }), title: "Destination")
+                            HStack {
+                                Button("Second copy…", action: chooseSecond)
+                                    .help("Make another checked copy on a different drive")
+                                if let second {
+                                    Text(second.path).font(.system(size: 11)).lineLimit(1)
+                                        .truncationMode(.head).help(second.path)
+                                    Button { self.second = nil; message = nil } label: {
+                                        Image(systemName: "xmark")
+                                    }.help("Remove second copy")
+                                }
+                            }.padding(.horizontal, 10).frame(height: 22)
+                        }.frame(width: max(210, layout.right))
                     }
                 }
                 HStack(spacing: 10) {
@@ -148,12 +161,24 @@ struct ImportWorkspace: View {
         if panel.runModal() == .OK { select(panel.urls) }
     }
 
+    private func chooseSecond() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK { second = panel.url; message = nil }
+    }
+
     private func submit() {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
-        var folder: URL?
+        var folder: URL?, backup: URL?
         if copy {
             guard let destination else { return }
             do {
+                if let second {
+                    try CardImport.checkDrives(destination, second)
+                    backup = try CardImport.prepare(in: second, photographer: byPhotographer ? name : nil, cards: lib.importCards)
+                }
                 folder = try CardImport.prepare(in: destination, photographer: byPhotographer ? name : nil,
                                                 cards: lib.importCards)
                 if !lib.importCards.isEmpty { lib.lastCardDestination = destination }
@@ -162,7 +187,7 @@ struct ImportWorkspace: View {
                 return
             }
         }
-        lib.ingest(selection.selectedFiles, destination: folder,
+        lib.ingest(selection.selectedFiles, destination: folder, second: backup,
                    photographer: name.trimmingCharacters(in: .whitespacesAndNewlines), reviewing: reviewing)
         lib.sheet = nil
     }

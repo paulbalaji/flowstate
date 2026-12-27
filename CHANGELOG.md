@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Second copy** in Import checks a second drive independently and tells you which destination failed.
+
 ### Changed
 
 - **Add** lists photos straight away. You can rate and edit while the details load, without copying originals.
