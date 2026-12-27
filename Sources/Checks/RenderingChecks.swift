@@ -137,7 +137,7 @@ extension Checks {
         try FileManager.default.copyItem(at: file, to: copy)
         let library = try Catalogue.project(file, cache: cache)
         let written = try library.load()
-        try expect(written.map(\.id) == [source.path, copyID] && written.allSatisfy { $0.renderingVersion == 1 && $0.rendering == nil },
+        try expect(written.map(\.id.value) == [source.path, copyID] && written.allSatisfy { $0.renderingVersion == 1 && $0.rendering == nil },
                    "photos and virtual copies in an existing catalogue have the first version")
         let photos = try library.loadUpdated()
         try expect(photos.map(\.renderingVersion) == [Rendering.current, Rendering.current] && photos.map(\.edits) == written.map(\.edits) &&

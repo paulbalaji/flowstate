@@ -220,7 +220,7 @@ package actor ImportBatch {
     let engine: Imaging
     let destination: URL?
     let photographer: String
-    var known = [String: String]()
+    var known = [Photo.ID: String]()
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
 
@@ -240,11 +240,11 @@ package actor ImportBatch {
     }
 
     package func add(_ url: URL,
-                     publish: @MainActor @Sendable (Photo) async throws -> Void = { _ in },
-                     flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
+                     flush: @Sendable (Int32) throws -> Void = Imaging.flush,
+                     publish: @MainActor @Sendable (Photo) async throws -> Void = { _ in }) async throws -> Photo? {
         guard let source = try FileStamp(url) else { throw Failure("The original is unavailable.") }
         let digest = try source.verifiedDigest(url)
-        if let expected = known[url.path] {
+        if let expected = known[PathKey(url.path)] {
             guard digest == expected else {
                 throw Failure("The original at this path has changed. Existing edits were preserved.")
             }
@@ -270,8 +270,8 @@ package actor ImportBatch {
                 try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
                 return relation == .contains
             } ?? []
-            if let match = matches.first(where: { known[$0.url.path] == digest })
-                ?? matches.first(where: { $0.url.path == target.path }) ?? matches.first {
+            if let match = matches.first(where: { known[PathKey($0.url.path)] == digest })
+                ?? matches.first(where: { $0.url.path.utf8.elementsEqual(target.path.utf8) }) ?? matches.first {
                 // A failed directory flush can leave a complete file behind.
                 let file = try FolderDiscovery.openLocal(match.url)
                 defer { try? file.close() }
@@ -282,10 +282,10 @@ package actor ImportBatch {
                 guard try FileStamp(match.url) == match.stamp else { throw Failure("The destination changed during import.") }
                 guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
                 // Recover only an uncatalogued copy at the exact destination.
-                if known[match.url.path] == digest || match.url.path != target.path { return nil }
+                if known[PathKey(match.url.path)] == digest || !match.url.path.utf8.elementsEqual(target.path.utf8) { return nil }
                 recovery = match
             }
-            if known[target.path] != nil {
+            if known[PathKey(target.path)] != nil {
                 throw Failure("Another catalogue entry already uses this destination.")
             }
         }

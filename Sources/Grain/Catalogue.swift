@@ -1,5 +1,6 @@
 import Foundation
 import GrainZig
+import os
 
 package struct Failure: LocalizedError {
     package let errorDescription: String?
@@ -129,11 +130,28 @@ package enum Flag: String, Codable, Sendable {
     case none, pick, reject
 }
 
+// Swift String equality treats different Unicode spellings as the same text.
+// A catalogue key must compare exactly like SQLite and the Zig path index.
+package struct PathKey: Hashable, Codable, Sendable {
+    package let value: String
+    package init(_ value: String) { self.value = value }
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.value.utf8.elementsEqual(rhs.value.utf8)
+    }
+
+    package func hash(into hasher: inout Hasher) {
+        var text = value
+        text.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
+    }
+}
+
 package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
     package var virtualCopy: String?
-    package var id: String {
+    package var id: PathKey { PathKey(catalogueKey) }
+    var catalogueKey: String {
         guard let virtualCopy else { return url.path }
         return "version:\(virtualCopy.utf8.count):\(virtualCopy):\(url.path)"
     }
@@ -292,29 +310,46 @@ package final class Catalogue {
     private func readPhotos(_ visit: (Photo) throws -> Void) throws {
         guard let rows = sg_catalogue_query_photos(db) else { throw failure() }
         defer { sg_catalogue_rows_close(rows) }
-        let decoder = JSONDecoder()
         var done = false
         while !done {
-            var count = 0
-            guard let page = sg_catalogue_page(db, rows, &count, &done) else { throw failure() }
-            defer { sg_bytes_free(page, count) }
-            if count == 0 { return }
-            let bytes = UnsafeBufferPointer(start: page, count: count)
-            var offset = 0
-            while offset < count {
-                let end = bytes[offset...].firstIndex(of: 0)!
-                let key = bytes[offset..<end]
-                offset = end + 1
-                let stop = bytes[offset...].firstIndex(of: 0)!
-                let data = Data(bytesNoCopy: page + offset, count: stop - offset, deallocator: .none)
-                let photo = try decoder.decode(Photo.self, from: data)
-                guard photo.url.isFileURL, key.elementsEqual(photo.id.utf8) else {
-                    throw Failure("A photo does not match its catalogue entry.")
-                }
-                try visit(photo)
-                offset = stop + 1
+            // Only this thread steps SQLite. Decode a bounded batch of independent
+            // pages in parallel, then visit in row order, including any failure.
+            var batch = [Data]()
+            while !done && batch.count < 4 {
+                var count = 0
+                guard let page = sg_catalogue_page(db, rows, &count, &done) else { throw failure() }
+                batch.append(Data(bytesNoCopy: page, count: count, deallocator: .custom { sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1) }))
+            }
+            let pages = batch
+            let results = pages.map { _ in OSAllocatedUnfairLock<Result<[Photo], Error>?>(initialState: nil) }
+            DispatchQueue.concurrentPerform(iterations: pages.count) { i in
+                let result = Result { try Self.decodePage(pages[i]) }
+                results[i].withLock { $0 = result }
+            }
+            for result in results {
+                for photo in try result.withLock({ $0! }).get() { try visit(photo) }
             }
         }
+    }
+
+    private static func decodePage(_ page: Data) throws -> [Photo] {
+        let decoder = JSONDecoder()
+        var photos = [Photo]()
+        photos.reserveCapacity(256)
+        var offset = 0
+        while offset < page.count {
+            let end = page[offset...].firstIndex(of: 0)!
+            let key = page[offset..<end]
+            offset = end + 1
+            let stop = page[offset...].firstIndex(of: 0)!
+            let photo = try decoder.decode(Photo.self, from: page[offset..<stop])
+            guard photo.url.isFileURL, key.elementsEqual(photo.catalogueKey.utf8) else {
+                throw Failure("A photo does not match its catalogue entry.")
+            }
+            photos.append(photo)
+            offset = stop + 1
+        }
+        return photos
     }
 
     func verifyBackupRecords() throws {
@@ -346,7 +381,7 @@ package final class Catalogue {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         for photo in photos {
-            let key = photo.id
+            let key = photo.catalogueKey
             guard photo.url.isFileURL, !key.utf8.contains(0) else { throw Failure("Invalid photo key.") }
             data.append(contentsOf: key.utf8)
             data.append(0)
@@ -433,9 +468,9 @@ package final class Catalogue {
             }
             for i in family.indices {
                 try Task.checkCancellation()
-                let oldID = family[i].id
+                let oldID = family[i].catalogueKey
                 family[i].url = move.destination
-                try check(sg_catalogue_relink_photo(db, oldID, family[i].id, move.destination.absoluteString))
+                try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString))
             }
             families[original.url] = family
         }

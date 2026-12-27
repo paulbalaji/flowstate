@@ -85,8 +85,9 @@ const Input = extern struct {
     raw: bool,
     jpeg: bool,
 
-    fn read(input: Input, bytes: [*]const u8) Source {
+    fn read(input: Input, bytes: [*]const u8, slot: usize) Source {
         return .{
+            .slot = slot,
             .id = input.id.read(bytes),
             .family = input.family.read(bytes),
             .camera = input.camera.read(bytes),
@@ -100,6 +101,7 @@ const Input = extern struct {
 };
 
 const Source = struct {
+    slot: usize,
     id: Text,
     family: Text,
     camera: Text,
@@ -118,9 +120,9 @@ const Batch = extern struct {
 };
 
 const Delivery = struct {
-    id: Text,
-    jpeg: ?Text = null,
-    raw: ?Text = null,
+    source: usize,
+    jpeg: ?usize = null,
+    raw: ?usize = null,
     name: Text = "",
 };
 
@@ -135,8 +137,8 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch) ![]u8 {
     const prefix = batch.prefix.read(bytes);
     const Family = struct { count: usize = 0, raw: ?Source = null, jpeg: ?Source = null };
     var families: std.StringHashMapUnmanaged(Family) = .empty;
-    for (photos) |input| {
-        const p = input.read(bytes);
+    for (photos, 0..) |input, slot| {
+        const p = input.read(bytes, slot);
         const entry = try families.getOrPut(a, p.family);
         if (!entry.found_existing) entry.value_ptr.* = .{};
         const group = entry.value_ptr;
@@ -145,20 +147,21 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch) ![]u8 {
         if (p.jpeg) group.jpeg = p;
     }
     var seen: std.StringHashMapUnmanaged(void) = .empty;
-    var used: std.StringHashMapUnmanaged(void) = .empty;
+    var names: std.StringHashMapUnmanaged(usize) = .empty;
+    var candidate: std.ArrayList(u8) = .empty;
     var result: std.ArrayList(Delivery) = .empty;
     var index: usize = 0;
-    for (photos) |input| {
-        const p = input.read(bytes);
+    for (photos, 0..) |input, slot| {
+        const p = input.read(bytes, slot);
         if ((try seen.getOrPut(a, p.id)).found_existing) continue;
-        var item = Delivery{ .id = p.id, .jpeg = if (batch.jpeg) p.id else null, .raw = if (p.raw) p.id else null };
+        var item = Delivery{ .source = slot, .jpeg = if (batch.jpeg) slot else null, .raw = if (p.raw) slot else null };
         const group = families.get(p.family).?;
         if (group.count == 2 and group.raw != null and group.jpeg != null) {
             const raw = group.raw.?;
             const jpeg = group.jpeg.?;
             if (compatible(raw.camera, jpeg.camera) and compatible(raw.capture, jpeg.capture)) {
-                item.raw = raw.id;
-                if (batch.jpeg) item.jpeg = jpeg.id;
+                item.raw = raw.slot;
+                if (batch.jpeg) item.jpeg = jpeg.slot;
                 try seen.put(a, raw.id, {});
                 try seen.put(a, jpeg.id, {});
             }
@@ -170,12 +173,22 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch) ![]u8 {
                 if (n == 0) return error.Sequence;
                 item.name = try std.mem.concat(a, u8, &.{ prefix, "-", digits[0..n] });
             } else {
-                item.name = p.stem;
-                var key = p.folded;
-                var suffix: usize = 2;
-                while ((try used.getOrPut(a, key)).found_existing) : (suffix += 1) {
-                    key = try std.fmt.allocPrint(a, "{s}-{d}", .{ p.folded, suffix });
-                    item.name = try std.fmt.allocPrint(a, "{s}-{d}", .{ p.stem, suffix });
+                // Every reserved name can also be a later source stem.
+                const entry = try names.getOrPut(a, p.folded);
+                if (!entry.found_existing) {
+                    entry.value_ptr.* = 2;
+                    item.name = p.stem;
+                } else {
+                    while (true) {
+                        const suffix = entry.value_ptr.*;
+                        entry.value_ptr.* += 1;
+                        candidate.clearRetainingCapacity();
+                        try candidate.print(a, "{s}-{d}", .{ p.folded, suffix });
+                        if (names.contains(candidate.items)) continue;
+                        try names.put(a, try a.dupe(u8, candidate.items), 2);
+                        item.name = try std.fmt.allocPrint(a, "{s}-{d}", .{ p.stem, suffix });
+                        break;
+                    }
                 }
             }
             index += 1;

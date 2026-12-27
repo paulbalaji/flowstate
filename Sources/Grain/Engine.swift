@@ -259,8 +259,8 @@ extension Imaging {
 
     // Whether each original can use one, by photo. Offline ones have no answer.
     // An actor method would wait behind the previews.
-    package nonisolated func askOriginals(_ photos: [Photo]) async -> [String: Bool] {
-        var answers = [String: Bool]()
+    package nonisolated func askOriginals(_ photos: [Photo]) async -> [Photo.ID: Bool] {
+        var answers = [Photo.ID: Bool]()
         for photo in photos {
             guard let stamp = try? FileStamp(photo.url), !stamp.placeholder,
                   let data = try? Data(contentsOf: photo.url, options: .alwaysMapped) else { continue }

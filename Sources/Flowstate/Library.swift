@@ -6,13 +6,13 @@ import UniformTypeIdentifiers
 // A URL alone would drop a virtual copy into a collection as its master.
 // Keep the catalogue identity local and retain file URL support for Finder.
 struct CollectionItem: Codable, Transferable {
-    let id: String
+    let id: Photo.ID
     let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(for: Self.self, contentType: UTType(exportedAs: "com.paulbalaji.flowstate.item", conformingTo: .data))
             .visibility(.ownProcess)
-        ProxyRepresentation(exporting: { (item: Self) in item.url }, importing: { (url: URL) in Self(id: url.path, url: url) })
+        ProxyRepresentation(exporting: { (item: Self) in item.url }, importing: { (url: URL) in Self(id: PathKey(url.path), url: url) })
     }
 }
 
@@ -50,15 +50,15 @@ final class Library {
     private let model = PhotoModel()
     private(set) var photos: [Photo]
     private(set) var visible = VisiblePhotos()
-    var selected = Set<String>()
-    var current: String? {
+    var selected = Set<Photo.ID>()
+    var current: Photo.ID? {
         didSet {
             if oldValue != current { pendingCrop = nil }
             if develop { recordDevelopPhoto() }
         }
     }
-    private var lastDevelopID: String?
-    private var previousDevelopID: String?
+    private var lastDevelopID: Photo.ID?
+    private var previousDevelopID: Photo.ID?
     var previousPhoto: Photo? {
         guard let previousDevelopID else { return nil }
         return model.find(previousDevelopID).map { photos[$0] }
@@ -166,8 +166,8 @@ final class Library {
     var subsetAction: SettingsSubsets.Action?
     private(set) var copyGroups = EditGroup.standard
     private(set) var copied: (edits: Edits, groups: Set<EditGroup>)?
-    private var pendingSettings: (source: String, edits: Edits, selection: Set<String>)?
-    func history(_ key: String) -> [Edits]? {
+    private var pendingSettings: (source: Photo.ID, edits: Edits, selection: Set<Photo.ID>)?
+    func history(_ key: Photo.ID) -> [Edits]? {
         _ = photos
         return model.history(key)
     }
@@ -242,7 +242,7 @@ final class Library {
 
     // Photos keep their own profile if a change asks for an Adobe one that they
     // cannot use. Its white balance goes with it. Undo restores photos as saved.
-    private func skipProfile(_ item: inout Photo, was old: Photo, _ answers: [String: Bool]) -> Skipped? {
+    private func skipProfile(_ item: inout Photo, was old: Photo, _ answers: [Photo.ID: Bool]) -> Skipped? {
         guard changesEngine(item, was: old) else { return nil }
         let supported = viewer.offersEngine(old) ? answers[old.id] : false
         guard supported != true else { return nil }
@@ -262,7 +262,7 @@ final class Library {
     // The catalogue only knows the camera and ISO. Before a change to an Adobe
     // profile the originals say whether they can use it, away from the main
     // thread. True means that `change` runs once they have.
-    private func asksOriginals(_ indices: [Int], _ changed: [Photo], then change: @escaping @MainActor ([String: Bool]) -> Void) -> Bool {
+    private func asksOriginals(_ indices: [Int], _ changed: [Photo], then change: @escaping @MainActor ([Photo.ID: Bool]) -> Void) -> Bool {
         let targets = indices.map { photos[$0] }
         let unknown = zip(targets, changed).filter { changesEngine($1, was: $0) && viewer.offersEngine($0) }.map(\.0)
         guard !unknown.isEmpty else { return false }
@@ -303,7 +303,8 @@ final class Library {
     // The photo on the stage, if its profile needs the engine. A new original
     // status starts another attempt, such as after a drive returns.
     struct EngineRequest: Equatable {
-        let photo, digest: String
+        let photo: Photo.ID
+        let digest: String
         let issue: OriginalIssue?
     }
     var engineRequest: EngineRequest? {
@@ -364,7 +365,21 @@ final class Library {
     }
 
     private(set) var savedFilters: [SavedFilter]
-    var filter = SavedFilter(name: "") { didSet { refresh() } }
+    @ObservationIgnored private var searchStarted = false
+    var filter = SavedFilter(name: "") {
+        didSet {
+            guard !filter.search.isEmpty, model.search == nil else { refresh(); return }
+            guard !searchStarted else { return }
+            searchStarted = true
+            let snapshot = photos
+            Task { [weak self] in
+                let search = await Task.detached(priority: .userInitiated) { PhotoSearch(snapshot) }.value
+                guard let self else { return }
+                model.search = search
+                if !filter.search.isEmpty { refresh() }
+            }
+        }
+    }
     var metadata: MetadataFilter {
         get { filter.metadata }
         set { filter.metadata = newValue }
@@ -410,17 +425,18 @@ final class Library {
     }
 
     func index(moved: Bool = false, changed: [Int] = []) {
-        model.update(photos, at: changed)
-        model.update(photos, at: Array(model.count..<photos.count))
-        if moved || folders.indexedCount != photos.count {
-            folders.update(photos, moved: moved)
+        let rebuild = moved || folders.indexedCount != photos.count
+        if rebuild { folders.update(photos, moved: moved) }
+        model.update(photos, at: changed, searchable: searchStarted, folder: folders.folder)
+        model.update(photos, at: Array(model.count..<photos.count), searchable: searchStarted, folder: folders.folder)
+        if rebuild {
             if let path = selectedFolder { folders.reveal(path) }
             folderRows = folders.rows(recursive: includeSubfolders)
             if moved, let path = selectedFolder {
                 let range = folders.range(path, recursive: includeSubfolders)
                 if let slot = model.find(current),
                    !folders.contains(slot: slot, in: range) {
-                    scope = .folder((photos[slot].url.path as NSString).deletingLastPathComponent)
+                    scope = .folder(folders.folder(at: slot))
                 } else if range.isEmpty {
                     scope = .all
                 }
@@ -477,7 +493,9 @@ final class Library {
         case .time: SG_TIME
         case .rating: SG_RATING
         }
-        return model.query(filter, scope: kind, term: term, recursive: includeSubfolders, ordering: order, facet: facet)
+        var applied = filter
+        if model.search == nil { applied.search = "" }
+        return model.query(applied, scope: kind, term: term, recursive: includeSubfolders, ordering: order, facet: facet)
     }
 
     func counts(for field: MetadataField) -> [MetadataValue: Int] {
@@ -547,7 +565,7 @@ final class Library {
         }
     }
 
-    private func apply(_ edits: Edits, to targets: Set<String>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
+    private func apply(_ edits: Edits, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
         let slots = model.positions(targets)
         guard !slots.isEmpty else { return }
         do {
@@ -569,7 +587,7 @@ final class Library {
         updateEdits(sync ? selected : [photo.id]) { $0.edits.reset(group) }
     }
 
-    private func updateEdits(_ targets: Set<String>, _ update: @escaping (inout Photo) -> Void) {
+    private func updateEdits(_ targets: Set<Photo.ID>, _ update: @escaping (inout Photo) -> Void) {
         change(targets, editsOnly: true, update)
     }
 
@@ -722,7 +740,7 @@ final class Library {
         select(next, extending: extend)
     }
 
-    func change(_ targets: Set<String>? = nil, editsOnly: Bool = false, answers: [String: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
+    func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, answers: [Photo.ID: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
         let ids = targets ?? selected
         let indices = model.positions(ids)
         var changed = updated(indices, update), skipped = [Skipped]()
@@ -842,11 +860,10 @@ final class Library {
             moved.append(i)
             photos[i] = updated
         }
-        model.update(photos, at: moved)
+        index(moved: true, changed: moved)
         let remaining = originalIssues.filter { families[$0.key] == nil }
         if remaining.isEmpty && scope == .unavailable { scope = .all }
         showOriginalIssues(remaining)
-        index(moved: true)
         if monitor != nil { startMonitoring() }
     }
 
@@ -913,23 +930,21 @@ final class Library {
         let items = selection
         run { [self] in
             let plans = try options.plan(items)
-            let keys = try model.identities(plans.map(\.id))
-            let frozen = Dictionary(uniqueKeysWithValues: zip(keys, plans))
-            let queue = try JobQueue(keys)
+            var written = 0, skippedCount = 0, failed = 0
             var skipped = [String](), failures = [String]()
             var rendered = [RenderedJPEG]()
-            while let key = queue.next() {
+            for (index, plan) in plans.enumerated() {
                 try Task.checkCancellation()
-                guard let plan = frozen[key] else { throw Failure("Missing export source.") }
-                status = "Exporting \(queue.progress.completed + 1) of \(queue.progress.total)"
+                status = "Exporting \(index + 1) of \(plans.count)"
                 let report = try await worker.deliver(plan, folder: folder, options: options)
                 if openInJPEGmini, let jpeg = report.renderedJPEG { rendered.append(jpeg) }
-                queue.finish(written: report.written.count, skipped: report.skipped.count, failed: report.failed.count)
+                written += report.written.count
+                skippedCount += report.skipped.count
+                failed += report.failed.count
                 skipped += report.skipped.prefix(8 - skipped.count)
                 failures += report.failed.prefix(8 - failures.count)
             }
-            let totals = queue.progress
-            status = "\(totals.written) exported  ·  \(totals.skipped) skipped  ·  \(totals.failed) failed"
+            status = "\(written) exported  ·  \(skippedCount) skipped  ·  \(failed) failed"
             if !rendered.isEmpty {
                 try Task.checkCancellation()
                 do {

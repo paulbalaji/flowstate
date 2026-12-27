@@ -93,7 +93,7 @@ package actor Imaging {
     package static let bytesPerPixel = 64.0
     // Pictures saved in this session with a custom white balance or B&W Mix, by
     // the photos that show them.
-    var customProxies = [String: URL]()
+    var customProxies = [Photo.ID: URL]()
     // Tests stand in for a macOS update here.
     private nonisolated let rawDecoder: String
     // The external profile a photo is drawn with. Views ask while they draw, so
