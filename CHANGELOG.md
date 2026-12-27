@@ -52,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A number you typed into a slider is kept when you quit before pressing Return.
 - Undo after Paste, Sync, a preset, Auto or Reset keeps the edit you were making. Undo again to remove that edit.
 - If a drive disconnects while you are editing, the catalogue keeps the adjustment you started.
+- Leica Q3 photos taken at high ISO no longer fail to open as damaged when a few dead pixels sit at the edge of the sensor.
 - Healed and cloned spots stay repaired while you paint a mask.
 - Undo while you drag a slider, a crop, a mask or a repair cancels just that drag. Releasing the pointer keeps other edits that arrived while you were drawing.
 - Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.
