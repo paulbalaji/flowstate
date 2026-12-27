@@ -198,6 +198,12 @@ def problems(pages):
                 yield f"{page.path} links to {link}, but there is no such place on that page"
             if path != page.path and (link in own or path in dict(MENU)):
                 linked.add(path)
+        # After 0.7.0 comes 0.8.0 or 1.0.0.
+        if page.path == "/roadmap/":
+            planned = [(int(major), int(minor)) for major, minor in re.findall(r"<h2>(\d+)\.(\d+)\.0\b", page.main)]
+            for (major, minor), following in zip(planned, planned[1:]):
+                if following not in ((major, minor + 1), (major + 1, 0)):
+                    yield f"{page.path} goes from {major}.{minor}.0 to {following[0]}.{following[1]}.0"
     leads = [next(iter(re.findall(r'<img [^>]*?src="([^"]+)"', page.main)), None) for page in pages if page.path.count("/") == 3]
     for picture in {lead for lead in leads if lead and leads.count(lead) > 2}:
         yield f"{picture} comes first on more than two pages"
