@@ -832,7 +832,9 @@ final class Library {
         let panel = NSOpenPanel()
         panel.title = "Locate Original"
         panel.prompt = "Reconnect"
-        panel.message = "Choose the original file for “\(photo.name)”. Reconnecting verifies the file and updates all virtual copies."
+        panel.message = photo.needsDetails
+            ? "Confirm the file for “\(photo.name)”. Import stopped early, so check the name, size and capture time."
+            : "Choose the original file for “\(photo.name)”. Reconnecting verifies the file and updates all virtual copies."
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if let type = UTType(filenameExtension: photo.url.pathExtension) { panel.allowedContentTypes = [type] }

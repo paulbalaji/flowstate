@@ -205,6 +205,34 @@ extension Imaging {
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
             throw Failure("Invalid or unsupported image.")
         }
+        let image: CGImage
+        if bytes != nil {
+            guard let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 640,
+                kCGImageSourceShouldCacheImmediately: true
+            ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
+            image = embedded
+        } else {
+            image = try render(decode(input, edge: 2048, lens: true), edits: Edits(), edge: 2048)
+        }
+        let corrections = bytes.flatMap { Self.raw.contains(input.pathExtension.lowercased()) ? LensCorrections.read($0) : nil }
+        let correctable = bytes == nil ? Self.supportsLensCorrection(input) : corrections?.adjustable == true
+        var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: correctable,
+                                 width: image.width, height: image.height)
+        let preview = bytes == nil ? neutralKey(photo, lens: true) : key(photo, "embedded")
+        if let file = file(preview) {
+            try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
+        }
+        // Ingest has already verified the original and any destination copy.
+        photo.requiresLensWarp = bytes == nil ? Self.requiredLensWarp(input, expected: nil) : corrections?.required ?? false
+        if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
+        return photo
+    }
+
+    static func details(_ input: URL, properties: [CFString: Any], digest: String,
+                        photographer: String, correctable: Bool, width: Int, height: Int) -> Photo {
         let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
         let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
         let aux = properties[kCGImagePropertyExifAuxDictionary] as? [CFString: Any] ?? [:]
@@ -245,24 +273,10 @@ extension Imaging {
         if let s = metadata.shutter { settings.append(MetadataField.shutter.label(.number(s))) }
         if let iso = metadata.iso { settings.append("ISO " + MetadataField.iso.label(.number(iso))) }
 
-        let image: CGImage
-        if bytes != nil {
-            guard let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 640,
-                kCGImageSourceShouldCacheImmediately: true
-            ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
-            image = embedded
-        } else {
-            image = try render(decode(input, edge: 2048, lens: true), edits: Edits(), edge: 2048)
-        }
         let camera = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
-        let width = properties[kCGImagePropertyPixelWidth] as? Int ?? image.width
-        let height = properties[kCGImagePropertyPixelHeight] as? Int ?? image.height
+        let width = properties[kCGImagePropertyPixelWidth] as? Int ?? width
+        let height = properties[kCGImagePropertyPixelHeight] as? Int ?? height
 
-        let corrections = bytes.flatMap { Self.raw.contains(input.pathExtension.lowercased()) ? LensCorrections.read($0) : nil }
-        let correctable = bytes == nil ? Self.supportsLensCorrection(input) : corrections?.adjustable == true
         var photo = Photo(url: input, digest: digest,
                      width: width, height: height,
                      camera: camera,
@@ -272,13 +286,6 @@ extension Imaging {
                      correctable: correctable)
         photo.exif = metadata
         photo.rendering = Rendering()
-        let preview = bytes == nil ? neutralKey(photo, lens: true) : key(photo, "embedded")
-        if let file = file(preview) {
-            try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
-        }
-        // Ingest has already verified the original and any destination copy.
-        photo.requiresLensWarp = bytes == nil ? Self.requiredLensWarp(input, expected: nil) : corrections?.required ?? false
-        if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
         let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = (tiff[kCGImagePropertyTIFFArtist] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         photo.photographer = credit.isEmpty ? artist ?? "" : credit

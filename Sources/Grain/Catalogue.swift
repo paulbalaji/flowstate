@@ -161,6 +161,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     struct Pending: Codable, Sendable {
         let stamp: FileStamp
         let credit: String
+        var capture: String?
     }
     var pending: Pending?
     package var pendingStamp: FileStamp? { pending?.stamp }
@@ -411,7 +412,13 @@ package final class Catalogue {
             // An unedited provisional row lives only in the grid. Undo
             // withdraws its earlier edit without losing the in-flight read.
             if !photo.needsDetails || (!discardingPending && photo.hasPendingEdits) {
-                data.append(contentsOf: try encoder.encode(photo))
+                var record = photo
+                // Read the capture time only for an edit saved before Add has
+                // finished. Listing a shoot must not open every original.
+                if let pending = photo.pending, pending.capture == nil, try FileStamp(photo.url) == pending.stamp {
+                    record.pending?.capture = Photo.captureTime(at: photo.url)
+                }
+                data.append(contentsOf: try encoder.encode(record))
             }
             data.append(0)
         }
@@ -497,7 +504,14 @@ package final class Catalogue {
                 try Task.checkCancellation()
                 let oldID = family[i].catalogueKey
                 family[i].url = move.destination
-                try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString))
+                var completed = ""
+                if let details = move.details {
+                    let version = family[i].virtualCopy
+                    family[i] = details.restoringChanges(from: family[i])
+                    family[i].virtualCopy = version
+                    completed = String(decoding: try JSONEncoder().encode(family[i]), as: UTF8.self)
+                }
+                try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString, completed))
             }
             families[original.url] = family
         }

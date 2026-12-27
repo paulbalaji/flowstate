@@ -15,6 +15,41 @@ extension Checks {
         let db = try Catalogue.project(project, cache: folder, create: true)
         let viewer = Imaging(previews: db.previews)
 
+        // Save an edit mid-Add, move the file before reopening, and require
+        // all three metadata fields before accepting a new fingerprint.
+        let interrupted = try Catalogue(at: folder.appending(path: "Interrupted"))
+        let batch = try await ImportBatch(engine: viewer, destination: nil, photographer: "", library: [])
+        let original = folder.appending(path: "pending.jpg")
+        try fixture(at: original, stripes: true)
+        var pending = try await batch.list([original])[0]
+        pending.rating = 4
+        try interrupted.save([pending])
+        let destination = nested.appending(path: pending.name)
+        try files.moveItem(at: original, to: destination)
+        let bytes = try Data(contentsOf: destination)
+        let other = folder.appending(path: "other.jpg")
+        try bytes.write(to: other)
+        let reopened = try interrupted.load()
+        for test in ["date", "size", "name"] {
+            var data = bytes
+            guard let date = data.range(of: Data("2026:04:20 05:12:09".utf8)) else { throw Failure("Missing EXIF date") }
+            if test == "date" { data[date.lowerBound] = 49 }
+            if test == "size" { data.append(0) }
+            let bad = test == "name" ? other : search.appending(path: pending.name)
+            try data.write(to: bad)
+            let scan = try await FolderRecovery.scan(reopened, candidates: [bad, destination], catalogue: reopened)
+            try expect(scan.first?.candidates == [destination], "pending recovery excludes wrong " + test)
+            do {
+                _ = try interrupted.relink(reopened[0], to: bad)
+                throw Failure("Accepted a different original")
+            } catch let error as Failure where error.errorDescription == "The chosen file does not match the original." {}
+        }
+        let restored = try interrupted.relink(reopened[0], to: destination)
+        let recovered = try interrupted.load()[0]
+        try expect(recovered.digest == SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() &&
+                   recovered.rating == 4 && recovered.url == destination && !recovered.needsDetails && restored.first?.digest == recovered.digest,
+                   "confirmed interrupted Add stores the new fingerprint and retains the edit")
+
         // The scan verifies bytes, never decodes the stand-ins or requires a RAW codec.
         guard let fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sample)) as? [String: Any]
         else { throw Failure("Invalid recovery fixture") }

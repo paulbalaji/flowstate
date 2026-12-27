@@ -60,10 +60,10 @@ struct FindOriginals: View {
                         if !results.isEmpty {
                             HStack {
                                 if locating || lib.reviewingMoves {
-                                    Text("Verified  \(eligible.count)  ·  Checked  \(checked.count)  ·  Keeping old paths  \(results.count - checked.count)")
+                                    Text("Matches  \(eligible.count)  ·  Checked  \(checked.count)  ·  Keeping old paths  \(results.count - checked.count)")
                                         .lineLimit(1)
                                 } else {
-                                    Text("Verified  \(eligible.count)  ·  Originals  \(results.count)")
+                                    Text("Matches  \(eligible.count)  ·  Originals  \(results.count)")
                                 }
                                 Spacer()
                                 Button("All") { checked = eligible }.disabled(checked.count == eligible.count)
@@ -175,7 +175,7 @@ struct FindOriginals: View {
         let source = item.photo.url
         let info: (status: String, detail: String) = switch item.status {
         case .online: ("Online", "Original already connected")
-        case .matched: ("Verified", "→ " + (item.candidates.first?.path ?? ""))
+        case .matched: (item.photo.needsDetails ? "Check match" : "Verified", "→ " + (item.candidates.first?.path ?? ""))
         case .ambiguous: ("Ambiguous", item.candidates.count == 1
                           ? "Several originals match one file. Use Locate Original…"
                           : "Several files match. Use Locate Original… to choose one.")
@@ -247,6 +247,7 @@ struct FindOriginals: View {
                 results = matches
                 eligible = Set(matches.filter(\.canReconnect).map(\.photo.url))
                 checked = moves ? choices.update(matches, checked: checked) : eligible
+                checked.subtract(matches.filter { $0.photo.needsDetails }.map(\.photo.url))
                 if matches.isEmpty && root == nil {
                     problem = moves ? "No moves found in tracked folders." : "No selected originals to check."
                 }
