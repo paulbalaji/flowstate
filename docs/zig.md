@@ -84,7 +84,7 @@ Remove the temporary directory after the check. The packaged check opens a tempo
 
 On an idle Mac, run `Scripts/check-response.sh` after packaging. It runs the workspace check and enforces the 50 ms response limit for Replace, Paste on 200 RAWs and Stop with a stalled drive. The ordinary workspace check verifies the same actions and their saved results under load without judging speed.
 
-On Linux, run `zig test Zig/portable.zig -Osafe` to exercise the portable modules alone. On macOS add `-lc -framework ImageIO -framework CoreGraphics -framework CoreFoundation` for JPEG XL tiles. The desktop app requires macOS.
+On Linux, run `zig test Zig/portable.zig -Osafe -lc -lz` to exercise the portable modules alone. The desktop app requires macOS. Before pushing, run `Scripts/check-linux.sh` on the Mac to compile and link everything CI builds on Linux.
 
 The test suite creates temporary fixtures, checks the catalogue, image processing, copy and export paths, and exits nonzero on failure. Pass local image paths after `Scripts/zig.sh test --` for additional decode and classification smoke tests. Keep camera files and personal catalogues out of git.
 
