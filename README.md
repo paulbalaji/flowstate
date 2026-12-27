@@ -206,7 +206,7 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 
 Before updating an older catalogue, flowstate saves a dated backup beside it. An interrupted update leaves the previous catalogue intact. To go back, open a copy of the backup in your previous version of flowstate. It won’t include later edits.
 
-**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. For 0.3.0 and 0.3.1, check RAW photos with grain or changes to Highlights, Shadows, Whites or Blacks here.
+**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. For 0.3.0 and 0.3.1, check RAW photos with grain, changes to Highlights, Shadows, Whites or Blacks, or a crop together with Transform here.
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the catalogue or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 

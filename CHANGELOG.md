@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.4.0] - 2026-12-27
 
+### Before you update
+
+- In 0.3.1, choose **File → Back Up Catalogue…** and back up your originals separately. Export any versions you want to keep.
+- RAW photos can look different if they have grain, changes to Highlights, Shadows, Whites or Blacks, or a crop together with Transform. Choose **After update** to see which ones. Edited JPEGs, HEICs, PNGs and TIFFs with a crop and Transform can change too.
+- When 0.4.0 updates your catalogue, it saves a dated backup beside it. To go back, open a copy of that backup in [flowstate 0.3.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1). It won’t include edits made since the update.
+
 ### Added
 
 - Press **C** in Library to compare two to six photos side by side and pan them together at 100%.
@@ -25,7 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Supported RAW files from all seven cameras open at any ISO, even when the camera didn’t record it.
 - RAW photos open and export faster, and tight crops show more detail at Fit when you finish dragging.
 - New RAW photos start with **Noise Reduction → Colour** at 25 while existing photos keep their settings.
-- **After update** lists RAW photos from 0.3.0 and 0.3.1 that may look different because of grain or changes to Highlights, Shadows, Whites or Blacks.
+- A crop now stays in place when you use Transform, as in Lightroom.
 - VoiceOver can adjust Develop sliders, colour wheels and tone curves, and the controls are easier to see.
 - Press ⌘N for a collection in Library or a snapshot in Develop, and ⌥⌘N for a new project.
 
