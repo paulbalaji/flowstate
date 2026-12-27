@@ -66,7 +66,7 @@ For JPEG, HEIC, PNG and TIFF, Core Image supplies colour conversion. [Zig](../Zi
 
 `Catalogue.loadUpdated` runs each time a catalogue opens. It first saves a verified backup beside an older catalogue. One transaction updates the records, keeping the earlier edit values and original profile name. If the save fails, the catalogue does not open. The backup can remain on disk. A build refuses to open a catalogue that holds a photo with a newer version. It checks before it writes anything, because saving a photo would drop edits it does not know.
 
-`PreviewKey` combines the original’s hash, rendering version (currently 4), source type and the picture to show. A saved RAW picture includes the profile, exposure, Whites, white balance, noise reduction and any B&W Mix. A finished picture uses a hash of the edits. Edits at their defaults do not count. If you add a group of settings, add it to `PreviewKey.defaults`. An offline photo can show an older preview, marked **Preview out of date**, until the original is back.
+`PreviewKey` combines the original’s hash, rendering version (currently 4), source type and the picture to show. A saved RAW picture includes the profile, exposure, Whites, white balance, noise reduction and any B&W Mix. A finished picture uses a hash of the edits. Edits at their defaults do not count. If you add a group of settings, add it to `PreviewKey.defaults`. For a noisy RAW the grid saves its own quicker picture under a `quick_` name, because the exact one takes up to ten times as long. Loupe uses that picture only until it can read the original. An offline photo can show an older preview, marked **Preview out of date**, until the original is back.
 
 ## Verify
 

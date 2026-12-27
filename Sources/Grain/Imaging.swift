@@ -263,7 +263,7 @@ package actor Imaging {
 
     nonisolated func file(_ key: PreviewKey) -> URL? { key.file.map { previews.appending(path: $0) } }
 
-    private static func exists(_ url: URL?) -> Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
+    static func exists(_ url: URL?) -> Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
 
     private nonisolated func beforeLamps(_ key: PreviewKey) -> URL? {
         guard key.decoder == "raw2" else { return nil }
@@ -848,6 +848,12 @@ package actor Imaging {
                 if !geometryOnly, let saved = try finishedPreview(photo, edge: edge) {
                     outdated = saved.outdated
                     return saved.image
+                }
+                // Loupe doesn't keep the grid's picture of a noisy RAW, but it is
+                // the closest stand-in with these RAW settings.
+                if let proxy = engineProxy(photo).flatMap({ Self.read($0, edge: 2048) }) {
+                    outdated = true
+                    return try developProxy(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
                 }
                 if ((try? FileStamp(photo.url))?.placeholder ?? true), let image = previousRAW(photo, edge: edge, original: original) {
                     outdated = true

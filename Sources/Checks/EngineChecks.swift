@@ -155,8 +155,8 @@ extension Checks {
         }
     }
 
-    // Add, Grid and Develop can each write a photo's preview file first. At high
-    // ISO Grid once saved a noisier one than Add.
+    // At high ISO the grid draws a quicker, slightly noisier picture. Loupe once
+    // kept it if the grid came first.
     private static func noisyPreviewChecks(_ record: [String: Any], folder: URL) async throws {
         let original = folder.appending(path: "noisy.dng"), data = try noisyDNG
         try data.write(to: original)
@@ -173,11 +173,25 @@ extension Checks {
             if add { try await viewer.saveLoupe(photo) } else {
                 try expect(try await viewer.prepareEngine(photo) == .ready && viewer.needsFit(photo), "a made-up GR III photo opens at ISO 25600")
                 _ = try await viewer.preview(photo, edge: 640)
+                var edited = photo
+                edited.edits.contrast = 1.2
+                _ = try await viewer.preview(edited, edge: 640)
+                let names = try FileManager.default.contentsOfDirectory(atPath: previews.path)
+                try expect(names.count == 2 && names.contains { $0.hasSuffix(".grid.jpg") } && names.contains { $0.contains(".quick_") },
+                           "the grid leaves no Loupe preview of a noisy RAW")
+                edited.edits.exposure = 0.5
+                _ = try await viewer.preview(edited, edge: 640)
+                let away = folder.appending(path: "away.dng")
+                try FileManager.default.moveItem(at: original, to: away)
+                let offline = try await Imaging(previews: previews).load(edited, edge: 2048)
+                try FileManager.default.moveItem(at: away, to: original)
+                try expect(offline.outdated && offline.image.width == 2048, "Loupe borrows the grid's picture while a noisy RAW is offline")
+                try await viewer.saveLoupe(photo)
             }
             guard let file = viewer.engineProxy(photo) else { throw Failure("Missing preview name") }
             try files.append(Data(contentsOf: file))
         }
-        try expect(files[0] == files[1], "Add and Grid save the same preview of a noisy RAW")
+        try expect(files[0] == files[1], "Loupe shows the same preview of a noisy RAW after Add and after the grid")
         try FileManager.default.removeItem(at: original)
     }
 
@@ -264,7 +278,7 @@ extension Checks {
         try expect(added.digest == photo.digest && added.camera == photo.camera &&
                    added.width == photo.width && added.height == photo.height,
                    "\(photo.name) adds by reference with the same camera and dimensions")
-        try expect(try prepared.source == .rendered && bytes(prepared.image) == initial,
+        try expect(try prepared.source == .rendered && (engine.needsFit(photo) || bytes(prepared.image) == initial),
                    "Add replaces the camera thumbnail with the prepared RAW rendering")
         photo.edits.profile = .colour
         var mono = photo, other = photo
