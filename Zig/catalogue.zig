@@ -82,8 +82,8 @@ const Catalogue = struct {
         _ = c.sqlite3_finalize(try self.prepare("SELECT path, record FROM photos LIMIT 0"));
     }
 
-    fn hasRendering(self: *Catalogue) Error!bool {
-        const query = try self.prepare("SELECT 1 FROM pragma_table_info('photos') WHERE name='rendering'");
+    fn hasColumn(self: *Catalogue, comptime name: []const u8) Error!bool {
+        const query = try self.prepare("SELECT 1 FROM pragma_table_info('photos') WHERE name='" ++ name ++ "'");
         defer _ = c.sqlite3_finalize(query);
         return switch (c.sqlite3_step(query)) {
             c.SQLITE_ROW => true,
@@ -94,7 +94,7 @@ const Catalogue = struct {
 
     // A newer build can save edits that this one would drop. Leave its catalogue alone.
     fn refuseNewer(self: *Catalogue) Error!void {
-        if (!try self.hasRendering()) return;
+        if (!try self.hasColumn("rendering")) return;
         const query = try self.prepare("SELECT 1 FROM photos WHERE json_extract(rendering,'$.version') > ? LIMIT 1");
         defer _ = c.sqlite3_finalize(query);
         if (c.sqlite3_bind_int64(query, 1, self.newest) != c.SQLITE_OK) return self.sqliteFail();
@@ -106,7 +106,7 @@ const Catalogue = struct {
     }
 
     fn hasSchema(self: *Catalogue) Error!bool {
-        return try self.hasRendering() and scalarEquals(self.db,
+        return try self.hasColumn("rendering") and try self.hasColumn("dng") and scalarEquals(self.db,
             \\SELECT count(*) FROM sqlite_schema WHERE type='table'
             \\AND name IN ('saved_filters','catalogue_metadata','exports','export_values')
         , "4");
@@ -145,7 +145,8 @@ const Catalogue = struct {
                 if (create) try self.exec(if (project) project_schema else photos_schema);
                 try self.exec(settings_schema);
                 try addExports(self);
-                if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
+                if (!try self.hasColumn("rendering")) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
+                if (!try self.hasColumn("dng")) try self.exec("ALTER TABLE photos ADD COLUMN dng BLOB");
                 if (!existing) try self.commit();
             }
         }
@@ -364,7 +365,8 @@ pub export fn sg_catalogue_query_photos(self: *Catalogue) ?*Rows {
     // A newer build can update the catalogue after it opens here. One statement
     // sees one snapshot, so check the version again with the photos.
     const rows = self.prepare(
-        \\SELECT CASE WHEN rendering IS NULL THEN record
+        \\SELECT CASE WHEN dng IS NOT NULL THEN json_set(record,'$.dngDigest',lower(hex(dng)),'$.rendering',json(rendering))
+        \\ WHEN rendering IS NULL THEN record
         \\  ELSE json_set(record,'$.rendering',json(rendering)) END, path,
         \\  (SELECT max(json_extract(rendering,'$.version')) FROM photos) > ?
         \\FROM photos ORDER BY rowid
@@ -399,9 +401,24 @@ pub export fn sg_catalogue_rows_close(rows: ?*Rows) void {
 
 fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
     return status(self.begin(
-        \\INSERT INTO photos(path,record,rendering,rowid) VALUES(?1,?2,json_extract(?2,'$.rendering'),?3)
-        \\ON CONFLICT(path) DO UPDATE SET record=excluded.record, rendering=excluded.rendering
+        \\INSERT INTO photos(path,record,rendering,rowid,dng)
+        \\VALUES(?1,CASE WHEN json_type(?2,'$.dngDigest') IS NULL THEN ?2 ELSE json_remove(?2,'$.dngDigest') END,
+        \\ json_extract(?2,'$.rendering'),?3,unhex(json_extract(?2,'$.dngDigest')))
+        \\ON CONFLICT(path) DO UPDATE SET record=excluded.record, rendering=excluded.rendering, dng=excluded.dng
     ));
+}
+
+pub export fn sg_catalogue_begin_dng(self: *Catalogue) i32 {
+    return status(self.begin(
+        \\UPDATE photos SET record=json_replace(record,'$.digest',?3),dng=unhex(?4)
+        \\WHERE path=?1 AND record->>'digest'=?2 AND (dng=unhex(?4) OR (dng IS NULL AND ?2=?3))
+    ));
+}
+
+pub export fn sg_catalogue_update_dng(self: *Catalogue, key: [*:0]const u8, old: [*:0]const u8, new: [*:0]const u8, picture_hash: [*:0]const u8) i32 {
+    self.put(&.{ key, old, new, picture_hash }) catch return -1;
+    if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The original changed during verification."));
+    return 0;
 }
 
 // Never upsert a move. A collision or a missing source invalidates the entire
@@ -633,10 +650,11 @@ fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) E
     );
     try self.put(&.{ saved, targets });
     try write(self,
-        \\INSERT INTO photos(rowid,path,record,rendering)
-        \\SELECT r.value->>'id', t.value->>0, json_replace(r.value->>'record','$.url',t.value->>1), r.value->>'rendering'
+        \\INSERT INTO photos(rowid,path,record,rendering,dng)
+        \\SELECT r.value->>'id', t.value->>0, json_replace(r.value->>'record','$.url',t.value->>1,'$.digest',t.value->>2),
+        \\ r.value->>'rendering',unhex(t.value->>3)
         \\FROM json_each(?1) r JOIN json_each(?2) t ON t.key=r.key WHERE true
-        \\ON CONFLICT(path) DO UPDATE SET rowid=excluded.rowid,record=excluded.record,rendering=excluded.rendering
+        \\ON CONFLICT(path) DO UPDATE SET rowid=excluded.rowid,record=excluded.record,rendering=excluded.rendering,dng=excluded.dng
     , &.{ saved, targets });
     const deliveries = " FROM json_each(?) r, json_each(r.value,'$.exports') x ";
     try write(self,
@@ -793,7 +811,8 @@ pub export fn sg_catalogue_exports(self: *Catalogue, hex: ?[*:0]const u8, query:
     var digest: [32]u8 = undefined;
     const needle: []const u8 = if (hex) |key| std.fmt.hexToBytes(&digest, std.mem.span(key)) catch return null else query orelse return null;
     const select =
-        \\SELECT json_object('owner',original.path,'photo',json(p.value),'edits',json(e.value),'settings',json(s.value),
+        \\SELECT json_object('owner',original.path,'ownerDigest',CASE WHEN original.dng IS NOT NULL THEN original.record->>'digest' END,
+        \\                   'photo',json(p.value),'edits',json(e.value),'settings',json(s.value),
         \\                   'rendering',x.rendering,'finished',x.finished)
         \\FROM exports x JOIN export_values p ON x.photo=p.id JOIN export_values e ON x.edits=e.id
         \\JOIN export_values s ON x.settings=s.id JOIN photos original ON original.rowid=x.owner
@@ -1134,7 +1153,7 @@ test "an older build saves a photo without losing its rendering version or earli
     defer sg_catalogue_close(self);
     try expectRecords(sg_catalogue_query_photos(self), self, &.{ untouched, "{\"rating\":5," ++ rendering ++ "}" });
     // A newer build updates another photo while this one has the catalogue open.
-    try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, "INSERT INTO photos VALUES('/c','{}','{\"version\":3}')", null, null, null));
+    try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, "INSERT INTO photos(path,record,rendering) VALUES('/c','{}','{\"version\":3}')", null, null, null));
     const rows = sg_catalogue_query_photos(self).?;
     var record: [*c]const u8 = null;
     var length: usize = 0;
@@ -1198,4 +1217,24 @@ test "a read-only catalogue without the version column says so" {
     try testing.expectEqual(-1, sg_catalogue_open(path, false, true, 2, &handle));
     defer sg_catalogue_close(handle);
     try expectMessage("This catalogue is read-only. Make it writable to open it.", handle);
+}
+
+test "a changed original cannot set its own DNG baseline or update only part of a family" {
+    const db = try testOpen(":memory:", false, true);
+    defer sg_catalogue_close(db);
+    try db.exec(
+        \\INSERT INTO photos(path,record) VALUES('original','{"digest":"old"}'),('copy','{"digest":"old"}');
+    );
+    const hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    for ([_]bool{ false, true }) |baseline| {
+        try testing.expectEqual(0, sg_catalogue_begin_dng(db));
+        if (baseline) {
+            try testing.expectEqual(0, sg_catalogue_update_dng(db, "original", "old", "old", hash));
+            try testing.expectEqual(0, sg_catalogue_update_dng(db, "original", "old", "new", hash));
+        }
+        try testing.expectEqual(-1, sg_catalogue_update_dng(db, "copy", "old", "new", hash));
+        try expectMessage("The original changed during verification.", db);
+        sg_catalogue_rollback(db);
+        try testing.expect(scalarEquals(db.db, "SELECT count(*) FROM photos WHERE dng IS NULL AND record->>'digest'='old'", "2"));
+    }
 }

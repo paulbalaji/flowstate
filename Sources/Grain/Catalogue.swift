@@ -172,9 +172,11 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
 
     package func rejoining(_ original: Photo) -> Photo {
-        precondition(original.virtualCopy == nil && original.digest == digest)
+        precondition(original.virtualCopy == nil)
         var copy = self
         copy.url = original.url
+        copy.digest = original.digest
+        copy.dngDigest = original.dngDigest
         return copy
     }
 
@@ -199,7 +201,8 @@ package struct Photo: Identifiable, Codable, Sendable {
         return edits != Edits() || flag != .none || rating != 0 || !albums.isEmpty
             || correctedCapture != nil || photographer != pending.credit || copyright != nil || !keywords.isEmpty
     }
-    package let digest: String
+    package internal(set) var digest: String
+    package internal(set) var dngDigest: String?
     package let width, height: Int
     package let camera, lens, capture, settings: String
     package var exif: CameraSettings?
@@ -245,9 +248,11 @@ package struct Photo: Identifiable, Codable, Sendable {
             if needsDetails || snapshot.photographer != pending.credit { photo.photographer = snapshot.photographer }
             return photo
         }
-        precondition(digest == snapshot.digest && virtualCopy == snapshot.virtualCopy)
+        precondition(virtualCopy == snapshot.virtualCopy)
         var restored = snapshot
         restored.url = url
+        restored.digest = digest
+        restored.dngDigest = dngDigest
         return restored
     }
 
@@ -514,7 +519,7 @@ package final class Catalogue {
     }
 
     package func restore(_ removal: Removal, as photos: [Photo]) throws {
-        let targets = try JSONEncoder().encode(photos.map { [$0.catalogueKey, $0.url.absoluteString] })
+        let targets = try JSONEncoder().encode(photos.map { [$0.catalogueKey, $0.url.absoluteString, $0.digest, $0.dngDigest] })
         try check(sg_catalogue_restore(db, removal.rows, String(decoding: targets, as: UTF8.self)))
     }
 
@@ -716,6 +721,7 @@ package struct ExportRecord: Decodable, Sendable {
         let picture: Data?
     }
     let owner: String
+    let ownerDigest: String?
     package let photo: Source
     package let edits: Edits
     package let settings: ExportOptions
@@ -774,5 +780,29 @@ extension Catalogue {
             results.append(try JSONDecoder().decode(ExportRecord.self, from: bytes))
         }
         return results
+    }
+}
+
+extension Catalogue {
+    package func acceptDNGUpdates(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
+        try check(sg_catalogue_begin_dng(db))
+        defer { sg_catalogue_rollback(db) }
+        var changes = family
+        for i in changes.indices {
+            let photo = changes[i]
+            guard let update = updates[photo.url], photo.digest == update.old, !photo.needsDetails,
+                  update.new == update.old || photo.dngDigest == update.picture else { throw Failure.changedOriginal }
+            try check(sg_catalogue_update_dng(db, photo.catalogueKey, update.old, update.new, update.picture))
+            changes[i].digest = update.new
+            changes[i].dngDigest = update.picture
+        }
+        for update in updates.values {
+            if let stamp = update.stamp, try FileStamp(update.url) != stamp { throw Failure.changedOriginal }
+        }
+        try check(sg_catalogue_commit(db))
+        for update in updates.values where update.old != update.new {
+            NSLog("DNG metadata %@ %@ -> %@", Date().description, update.old, update.new)
+        }
+        return changes
     }
 }

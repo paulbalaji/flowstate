@@ -139,6 +139,13 @@ const Model = struct {
     copies: usize = 0,
     recent: std.AutoHashMapUnmanaged(u64, Recent) = .empty,
 
+    fn removeDigest(m: *Model, photo: Photo) void {
+        const digest = photo.text(photo.row.digest);
+        const n = m.digests.getPtr(digest).?;
+        n.* -= 1;
+        if (n.* == 0) alloc.free(m.digests.fetchRemove(digest).?.key);
+    }
+
     fn addDigest(m: *Model, p: Photo) !void {
         const digest = p.text(p.row.digest);
         if (p.row.master_length != 0 or digest.len == 0) return;
@@ -168,7 +175,10 @@ const Model = struct {
                 try m.photos.insert(alloc, slot, p);
             } else {
                 const old = m.photos.items[slot];
-                if (old.row.digest.length == 0) try m.addDigest(p);
+                if (old.row.master_length == 0 and !std.mem.eql(u8, old.text(old.row.digest), p.text(r.digest))) {
+                    if (old.row.digest.length != 0) m.removeDigest(old);
+                    try m.addDigest(p);
+                }
                 p.id = old.id;
                 p.offline = old.offline;
                 _ = m.keys.remove(old.text(old.row.key));
@@ -232,10 +242,7 @@ export fn sg_model_remove(m: *Model, slots: [*]const usize, count: usize) void {
             if (photo.row.master_length != 0) {
                 m.copies -= 1;
             } else if (photo.row.digest.length != 0) {
-                const digest = photo.text(photo.row.digest);
-                const n = m.digests.getPtr(digest).?;
-                n.* -= 1;
-                if (n.* == 0) alloc.free(m.digests.fetchRemove(digest).?.key);
+                m.removeDigest(photo);
             }
             if (m.recent.getPtr(photo.id)) |entry| {
                 entry.deinit();

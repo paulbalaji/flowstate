@@ -1,16 +1,32 @@
 import CoreGraphics
 import CryptoKit
 import Foundation
+import GrainZig
 
 extension Imaging {
     static let originalLimit = 256 << 20
+
+    static func dngDigest(_ url: URL, _ data: Data) -> String? {
+        guard url.pathExtension.lowercased() == "dng", data.count <= originalLimit else { return nil }
+        var result = [UInt8](repeating: 0, count: 32)
+        guard data.withUnsafeBytes({ sg_dng_digest($0.baseAddress?.assumingMemoryBound(to: UInt8.self), data.count, &result) })
+        else { return nil }
+        return result.map { String(format: "%02x", $0) }.joined()
+    }
 
     static func verifiedOriginal(_ photo: Photo) throws -> Data {
         let raw = try readCameraFile(photo.url, limit: originalLimit)
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
         guard digest == photo.digest else { throw Failure.changedOriginal }
         try Task.checkCancellation()
+        recordBaseline(photo, raw)
         return raw
+    }
+
+    static func recordBaseline(_ photo: Photo, _ raw: Data) {
+        if photo.dngDigest == nil, let baseline = dngDigest(photo.url, raw) {
+            NotificationCenter.default.post(name: OriginalAudit.baseline, object: OriginalAudit.Update(photo, photo.digest, baseline, nil))
+        }
     }
 
     package static func readCameraFile(_ url: URL, limit: Int) throws -> Data {
