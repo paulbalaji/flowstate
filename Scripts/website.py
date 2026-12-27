@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Write the parts that all pages in website/ share, then check every page.
 
-A page has its own <title>, description and <main>. It can also name a preview picture and, for a post, the time it
-was published. Run this after changing a page. It fills in the rest of the head, the header, the footer, the sitemap
+A page has its own <title>, description and <main>. It can also name a preview picture (a JPEG) and, for a post, the
+time it was published. Run this after changing a page. It fills in the rest of the head, the header, the footer, the sitemap
 and the feed. With --check it changes nothing and fails if a page is out of date."""
 import re
 import sys
@@ -89,7 +89,7 @@ class Page:
   {self.main}
 
   <footer>
-    <p>Photographs of Glacier National Park by the <a href="{HUB}/blob/main/docs/screenshots.md">National Park Service</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="{HUB}/blob/main/docs/screenshots.md">Credits</a></p>
     <p><a href="{HUB}/issues/new">Report a problem or suggest something</a> <a href="{HUB}">GitHub</a> <a href="{HUB}/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>

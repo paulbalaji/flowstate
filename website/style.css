@@ -217,10 +217,9 @@ figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
 .beside p + p { margin-top: 1rem }
 .beside div { max-width: 32rem }
 /* The same part of one photo in several versions. */
-.strip ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 1.5rem .5rem }
+.strip ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 1.5rem .5rem }
 .strip p { max-width: 40rem; margin: 1.25rem 0 1.75rem }
 .strip span { display: block; margin-top: .5rem; font-size: .9375rem }
-.sketch { max-width: 61rem }
 .shortcuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .75rem calc(var(--gutter) * 1.5) }
 .shortcuts div { display: grid; grid-template-columns: 5.5rem 1fr; align-items: baseline }
 .shortcuts kbd { display: inline-block; min-width: 1.75rem; padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); text-align: center }
@@ -290,7 +289,7 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .posts .when { margin-top: .25rem }
 }
 /* Five words fill the menu of a phone, so the mark stands for the name. */
-@media (max-width: 30rem) {
+@media (max-width: 36rem) {
   header { gap: .5rem }
   .brand { font-size: 0; gap: 0 }
   header nav { gap: clamp(.5rem, 5.5vw - .7rem, 1.25rem); font-size: clamp(.8125rem, 3.9vw, .9375rem) }
