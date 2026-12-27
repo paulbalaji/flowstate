@@ -158,9 +158,8 @@ extension Checks {
         }
     }
 
-    // A small uncompressed Bayer gradient. Core Image can decode it, but the
-    // camera readers reject its layout.
-    static func syntheticDNG(model: String, at url: URL) throws {
+    // A small uncompressed Bayer gradient with one matrix.
+    static func syntheticDNG(model: String, at url: URL, calibrated: Bool = true) throws {
         let width = 768, height = 512
         func le<T: FixedWidthInteger>(_ values: [T]) -> Data { values.reduce(into: Data()) { data, value in
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
@@ -177,6 +176,7 @@ extension Checks {
             (50717, 4, 1, le([UInt32(16383)])), (50721, 10, 9, le(matrix)), (50728, 5, 3, le([UInt32](repeating: 1, count: 6))),
             (50778, 3, 1, le([UInt16(21)]))
         ]
+        if !calibrated { fields.removeAll { $0.tag == 50721 } }
         let start = 8 + 2 + 12 * fields.count + 4
         let pixels = start + fields.reduce(0) { $0 + ($1.data.count > 4 ? ($1.data.count + 1) & ~1 : 0) }
         fields[8].data = le([UInt32(pixels)])

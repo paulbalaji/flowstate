@@ -10,26 +10,26 @@ const scan = "\xff\xda\x00\x0c\x03\x00\x00\x01\x10\x02\x20\x07\x00\x00";
 
 const jpeg = @import("lossless_jpeg.zig");
 const Code = jpeg.Code;
-const Table = [1 << 10]Code;
+const Table = [1 << 13]Code;
 
 // Each channel only encodes the categories present in this tile.
-fn readTable(bytes: []const u8, channel: usize, table: *Table) ![]const u8 {
+fn readTable(bytes: []const u8, channel: usize, table: *Table, precision: usize) ![]const u8 {
     if (bytes.len < 22 or !std.mem.startsWith(u8, bytes, "\xff\xc4") or
         bytes[4] != channel) return error.InvalidTable;
     const end = 2 + @as(usize, std.mem.readInt(u16, bytes[2..4], .big));
     if (end < 22 or end > bytes.len) return error.InvalidTable;
-    var seen: [11]bool = @splat(false);
+    var seen: [16]bool = @splat(false);
     var cursor: usize = 0;
     var symbol: usize = 21;
     for (bytes[5..21], 1..) |count, bits| {
         if (count == 0) continue;
-        if (bits > 10) return error.UnsupportedTable;
+        if (bits > 13) return error.UnsupportedTable;
         const size = @as(usize, table.len) >> @intCast(bits);
         for (0..count) |_| {
             // JPEG reserves the all-ones prefix for padding.
             if (symbol == end or cursor + size >= table.len) return error.InvalidTable;
             const k = bytes[symbol];
-            if (k >= seen.len or seen[k]) return error.InvalidTable;
+            if (k > precision or k >= seen.len or seen[k]) return error.InvalidTable;
             seen[k] = true;
             @memset(table[cursor..][0..size], Code.init(bits, k));
             cursor += size;
@@ -42,30 +42,41 @@ fn readTable(bytes: []const u8, channel: usize, table: *Table) ![]const u8 {
 }
 
 pub fn unpack(bytes: []const u8, side: usize, output: [][3]u16) !void {
-    const offset = start.len + 4;
-    if (bytes.len < offset + frame.len + 2 or !std.mem.startsWith(u8, bytes, start) or
-        !std.mem.eql(u8, bytes[offset..][0..frame.len], frame) or
+    if (!std.mem.startsWith(u8, bytes, start)) return error.UnsupportedJpeg;
+    return unpackRgb(bytes, side, side, 10, output);
+}
+
+// Linear DNG tiles can be rectangular and omit the JFIF marker.
+pub fn unpackRgb(bytes: []const u8, width: usize, height: usize, bits: usize, output: [][3]u16) !void {
+    if (bits < 8 or bits > 16 or !std.mem.startsWith(u8, bytes, "\xff\xd8") or
         !std.mem.endsWith(u8, bytes, "\xff\xd9")) return error.UnsupportedJpeg;
-    if (output.len != side * side or
-        std.mem.readInt(u16, bytes[start.len..][0..2], .big) != side or
-        std.mem.readInt(u16, bytes[start.len + 2 ..][0..2], .big) != side) return error.InvalidDimensions;
-    var rest = bytes[offset + frame.len .. bytes.len - 2];
+    const pos: usize = if (std.mem.startsWith(u8, bytes, start[0..20])) 20 else 2;
+    if (bytes.len < pos + 21 or !std.mem.eql(u8, bytes[pos..][0..4], "\xff\xc3\x00\x11") or
+        bytes[pos + 4] != bits or !std.mem.eql(u8, bytes[pos + 9 ..][0..frame.len], frame)) return error.UnsupportedJpeg;
+    if (output.len != width * height or
+        std.mem.readInt(u16, bytes[pos + 5 ..][0..2], .big) != height or
+        std.mem.readInt(u16, bytes[pos + 7 ..][0..2], .big) != width) return error.InvalidDimensions;
+    var rest = bytes[pos + 19 .. bytes.len - 2];
     var tables: [3]Table = undefined;
-    for (&tables, 0..) |*table, c| rest = try readTable(rest, c, table);
-    if (!std.mem.startsWith(u8, rest, scan)) return error.UnsupportedJpeg;
+    for (&tables, 0..) |*table, c| rest = try readTable(rest, c, table, bits);
+    if (rest.len < scan.len or !std.mem.startsWith(u8, rest, scan[0..11]) or
+        rest[12] != 0 or rest[13] != 0 or (rest[11] != 7 and (rest[11] != 1 or bits == 10))) return error.UnsupportedJpeg;
     var reader = jpeg.Scan{ .rest = rest[scan.len..] };
+    const limit = @as(i32, 1) << @intCast(bits);
     for (output, 0..) |*pixel, i| {
         for (pixel, 0..) |*value, c| {
-            const prediction: u16 = if (i == 0)
-                512
-            else if (i < side)
+            const prediction: i32 = if (i == 0)
+                limit >> 1
+            else if (i < width)
                 output[i - 1][c]
-            else if (i % side == 0)
-                output[i - side][c]
+            else if (i % width == 0)
+                output[i - width][c]
+            else if (rest[11] == 1)
+                output[i - 1][c]
             else
-                (output[i - 1][c] + output[i - side][c]) >> 1;
-            const sample = prediction + try reader.difference(true, 10, 10, &tables[c]);
-            if (sample < 0 or sample >= 1024) return error.InvalidSample;
+                (@as(i32, output[i - 1][c]) + output[i - width][c]) >> 1;
+            const sample = prediction + try reader.difference(true, 13, 15, &tables[c]);
+            if (sample < 0 or sample >= limit) return error.InvalidSample;
             value.* = @intCast(sample);
         }
     }
@@ -119,5 +130,5 @@ test "iPhone table that promises more codes than it holds stops at its end" {
     var bytes: [22]u8 = @splat(0);
     @memcpy(bytes[0..7], "\xff\xc4\x00\x14\x00\x00\x02");
     var table: Table = undefined;
-    try std.testing.expectError(error.InvalidTable, readTable(&bytes, 0, &table));
+    try std.testing.expectError(error.InvalidTable, readTable(&bytes, 0, &table, 10));
 }

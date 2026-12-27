@@ -1,0 +1,857 @@
+//! File-driven Bayer and linear RGB DNG preparation (DNG 1.7.1, chapters 3–6). No model routing.
+//! Pass the result to the same Colour, reduction and delivery stages as
+//! checked cameras. Required corrections precede orientation and crop.
+const std = @import("std");
+const dng = @import("dng_warp.zig");
+const Ifd = dng.Ifd;
+const develop = @import("raw_develop.zig");
+const noise = @import("raw_noise.zig");
+const optics = @import("iphone_mosaic.zig");
+const warp = @import("warp_probe.zig");
+const Map = @import("dng_gain_map.zig").Map;
+const Camera = [3]u16;
+const allocator = std.heap.page_allocator;
+
+fn integers(ifd: Ifd, tag: u16, comptime n: usize) ![n]usize {
+    const row = ifd.find(tag) orelse return error.MissingTag;
+    const kind = dng.short(row[2..], ifd.order);
+    const bytes = switch (kind) {
+        3 => try ifd.read(tag, 3, n),
+        4 => try ifd.read(tag, 4, n),
+        5 => try ifd.read(tag, 5, n),
+        else => return error.InvalidDirectory,
+    };
+    var out: [n]usize = undefined;
+    for (&out, 0..) |*v, i| v.* = switch (kind) {
+        3 => dng.short(bytes[i * 2 ..], ifd.order),
+        4 => dng.word(bytes[i * 4 ..], ifd.order),
+        else => blk: {
+            const num = dng.word(bytes[i * 8 ..], ifd.order);
+            const den = dng.word(bytes[i * 8 + 4 ..], ifd.order);
+            if (den == 0 or num % den != 0) return error.NonIntegralValue;
+            break :blk num / den;
+        },
+    };
+    return out;
+}
+
+fn value(ifd: Ifd, tag: u16, default: ?usize) !usize {
+    if (ifd.find(tag) == null) return default orelse error.MissingTag;
+    return (try integers(ifd, tag, 1))[0];
+}
+
+fn ratios(ifd: Ifd, tag: u16, comptime n: usize) ![n]f64 {
+    const bytes = try ifd.read(tag, 5, n);
+    var out: [n]f64 = undefined;
+    for (&out, 0..) |*v, i| {
+        const num: f64 = @floatFromInt(dng.word(bytes[i * 8 ..], ifd.order));
+        const den = dng.word(bytes[i * 8 + 4 ..], ifd.order);
+        if (den == 0) return error.InvalidRatio;
+        v.* = num / @as(f64, @floatFromInt(den));
+    }
+    return out;
+}
+
+fn text(ifd: Ifd, tag: u16) ![]const u8 {
+    const row = ifd.find(tag) orelse return "";
+    return ifd.read(tag, 2, dng.word(row[4..], ifd.order));
+}
+
+fn rawDirectory(root: Ifd) !Ifd {
+    if ((try root.read(50706, 1, 4))[0] != 1 or (root.find(50707) != null and
+        dng.word(try root.read(50707, 1, 4), .big) > 0x01070100)) return error.UnsupportedDngVersion;
+    var raw: ?Ifd = if (try value(root, 254, 0) == 0) root else null;
+    if (root.find(330) != null) {
+        if (dng.word(root.find(330).?[4..], root.order) > 64) return error.TooManyImages;
+        const children = try root.subIfds();
+        for (0..children.len / 4) |i| {
+            const child = try Ifd.init(root.data, root.order, dng.word(children[4 * i ..], root.order));
+            if (try value(child, 254, 0) != 0) continue;
+            if (raw != null) return error.MultipleRawImages;
+            raw = child;
+        }
+    }
+    return raw orelse error.MissingRawImage;
+}
+
+fn phase(pattern: []const u8) !usize {
+    const patterns = [_][]const u8{ "\x00\x01\x01\x02", "\x01\x00\x02\x01", "\x01\x02\x00\x01", "\x02\x01\x01\x00" };
+    for (patterns, 0..) |expected, i| if (std.mem.eql(u8, pattern, expected)) return i;
+    return error.ExpectedBayer2x2;
+}
+
+fn bayerPhase(raw: Ifd) !usize {
+    const kind = try value(raw, 262, 0);
+    const planes = try value(raw, 277, 1);
+    if (kind == 34892 and planes == 1) return error.MonochromeCamera;
+    if (kind == 32803 and raw.find(33421) == null) return error.MissingCfaDimensions;
+    if (kind != 32803 or planes != 1 or
+        try value(raw, 50711, 1) != 1 or !try raw.matches(33421, &.{ 2, 2 }) or
+        (raw.find(50710) != null and !std.mem.eql(u8, try raw.read(50710, 1, 3), "\x00\x01\x02")))
+        return error.ExpectedBayer2x2;
+    if (raw.find(33422) == null) return error.MissingCfaPattern;
+    return phase(try raw.read(33422, 1, 4));
+}
+
+const Geometry = struct {
+    width: usize,
+    height: usize,
+    left: usize,
+    top: usize,
+    w: usize,
+    h: usize,
+    x: usize,
+    y: usize,
+    cols: usize,
+    rows: usize,
+
+    fn read(raw: Ifd) !Geometry {
+        const width = try value(raw, 256, null);
+        const height = try value(raw, 257, null);
+        if (width < 2 or height < 2 or width > 65535 or height > 65535 or width * height > 100_000_000) return error.InvalidDimensions;
+        const top, const left, const bottom, const right = if (raw.find(50829) != null)
+            try integers(raw, 50829, 4)
+        else
+            [4]usize{ 0, 0, height, width };
+        if (bottom > height or right > width or bottom <= top + 1 or right <= left + 1) return error.InvalidActiveArea;
+        const w = right - left;
+        const h = bottom - top;
+        const x, const y = if (raw.find(50719) != null) try integers(raw, 50719, 2) else [2]usize{ 0, 0 };
+        const cols, const rows = if (raw.find(50720) != null) try integers(raw, 50720, 2) else [2]usize{ w, h };
+        if (cols == 0 or rows == 0 or x + cols > w or y + rows > h or
+            (raw.find(50718) != null and !try raw.unit(50718, &.{ 1, 1 })) or
+            (raw.find(51125) != null and !std.mem.eql(usize, &try integers(raw, 51125, 4), &.{ 0, 0, 1, 1 }))) return error.UnsupportedCrop;
+        return .{ .width = width, .height = height, .top = top, .left = left, .w = w, .h = h, .x = x, .y = y, .cols = cols, .rows = rows };
+    }
+};
+
+fn profile(root: Ifd) !@import("dcp.zig").Profile {
+    if (root.find(52531) != null) return error.UnsupportedThirdIlluminant;
+    if (root.find(50729) != null) return error.UnsupportedWhiteXY;
+    const dual = root.find(50722) != null;
+    if (!dual and (root.find(50779) != null or root.find(50724) != null)) return error.MissingSecondColourMatrix;
+    const light1 = if (dual) dng.short(try root.read(50778, 3, 1), root.order) else null;
+    const light2 = if (dual) dng.short(try root.read(50779, 3, 1), root.order) else null;
+    var result = @import("dcp.zig").Profile{
+        .model = "DNG",
+        .illuminant1 = light1,
+        .illuminant2 = light2,
+        .matrix1 = try dng.colourMatrix(root, 50721),
+        .matrix2 = if (dual) try dng.colourMatrix(root, 50722) else null,
+    };
+    if (root.find(50964) != null or root.find(50965) != null) {
+        if (root.find(50964) == null or dual != (root.find(50965) != null)) return error.IncompleteForwardMatrix;
+        result.forward1 = try dng.colourMatrix(root, 50964);
+        if (dual) result.forward2 = try dng.colourMatrix(root, 50965);
+    }
+    const analog: [3]f64 = if (root.find(50727) != null) try ratios(root, 50727, 3) else @splat(1);
+    var gains = [2][3]f64{ analog, analog };
+    if (std.mem.eql(u8, try text(root, 50931), try text(root, 50932))) {
+        for (&gains, [_]u16{ 50723, 50724 }) |*scale, tag| {
+            if (root.find(tag) == null) continue;
+            const matrix = try dng.colourMatrix(root, tag);
+            for (matrix, 0..) |v, i| {
+                if (i % 4 == 0) scale[i / 4] *= v else if (v != 0) return error.UnsupportedCalibration;
+            }
+        }
+    }
+    for (gains) |scale| for (scale) |v| {
+        if (!(v > 0)) return error.UnsupportedCalibration;
+    };
+    if (dual) {
+        result.camera_gains = gains;
+    } else {
+        for (&result.matrix1.?, 0..) |*v, i| v.* *= gains[0][i / 3];
+    }
+    _ = try @import("dcp_neutral.zig").weight(result, 5000);
+    return result;
+}
+
+fn exposure(root: Ifd, tag: u16) !f64 {
+    if (root.find(tag) == null) return 0;
+    const bytes = try root.read(tag, 10, 1);
+    const n: i32 = @bitCast(dng.word(bytes, root.order));
+    const den: i32 = @bitCast(dng.word(bytes[4..], root.order));
+    if (den <= 0) return error.InvalidExposure;
+    const ev = @as(f64, @floatFromInt(n)) / @as(f64, @floatFromInt(den));
+    if (@abs(ev) > 16) return error.InvalidExposure;
+    return ev;
+}
+
+fn strip(bytes: []const u8, pitch: usize, bits: usize, compression: usize, order: std.lang.Endian, out: []u16) !void {
+    if (compression == 7) {
+        if (bits >= 14 and std.mem.startsWith(u8, bytes, "\xff\xd8\xff\xc4")) {
+            if (bytes.len < 7 or bytes[6] != 0) return error.InvalidTable;
+            const len: usize = dng.short(bytes[4..], .big);
+            if (len < 20 or len > 35 or bytes.len < 4 + len + 25) return error.InvalidTable;
+            const frame = bytes[4 + len ..];
+            if (!std.mem.startsWith(u8, frame, "\xff\xc3\x00\x0b\x0e") or
+                !std.mem.eql(u8, frame[9..23], "\x01\x00\x11\x00\xff\xda\x00\x08\x01\x00\x00\x06\x00\x00") or
+                !std.mem.endsWith(u8, frame, "\xff\xd9")) return error.UnsupportedJpeg;
+            const width: usize = dng.short(frame[7..], .big);
+            if (width * dng.short(frame[5..], .big) != out.len) return error.InvalidDimensions;
+            return @import("lossless_jpeg.zig").predict6(bytes[7 .. 4 + len], frame[23 .. frame.len - 2], width, out);
+        }
+        if (bytes.len < 66) return error.Truncated;
+        const h = out.len / pitch;
+        if (bytes[6] == 14 and bits >= 14) {
+            if (bytes[55] == 0xe0) return @import("q3_mosaic.zig").unpackHorizontal14(12, "\xff\xe0\x00\x04\x00\x00", bytes, pitch, h, out);
+            return @import("q3_mosaic.zig").unpackHorizontal14(12, "", bytes, pitch, h, out);
+        }
+        // Two components, horizontal prediction and a single DC table.
+        if (bits != 12 or !std.mem.startsWith(u8, bytes, "\xff\xd8\xff\xc3\x00\x0e\x0c") or
+            dng.short(bytes[7..], .big) != h or @as(usize, dng.short(bytes[9..], .big)) * 2 != pitch or
+            !std.mem.eql(u8, bytes[11..23], "\x02\x00\x11\x00\x01\x11\x00\xff\xc4\x00\x20\x00") or
+            !std.mem.eql(u8, bytes[52..64], "\xff\xda\x00\x0a\x02\x00\x00\x01\x00\x01\x00\x00") or
+            !std.mem.endsWith(u8, bytes, "\xff\xd9")) return error.UnsupportedJpeg;
+        return @import("lossless_jpeg.zig").decodeScan(13, 12, 2, 1, .{bytes[23..52]}, bytes[64 .. bytes.len - 2], pitch, h, out);
+    }
+    if (compression != 1) return error.UnsupportedCompression;
+    // A final uncompressed strip may include sector padding.
+    const size = (pitch * bits + 7) / 8 * (out.len / pitch);
+    if (bytes.len != size and bytes.len != std.mem.alignForward(usize, size, 512)) return error.InvalidStrip;
+    if (bits == 16) {
+        for (out, 0..) |*v, i| v.* = dng.short(bytes[i * 2 ..], order);
+    } else {
+        // Non-byte-aligned samples are packed most significant bit first.
+        var buffer: u32 = 0;
+        var used: u5 = 0;
+        var pos: usize = 0;
+        for (out, 0..) |*v, i| {
+            if (i % pitch == 0) used = 0; // Each TIFF row starts on a byte boundary.
+            while (used < bits) {
+                buffer = (buffer << 8) | bytes[pos];
+                used += 8;
+                pos += 1;
+            }
+            used -= @intCast(bits);
+            v.* = @intCast((buffer >> used) & ((@as(u32, 1) << @intCast(bits)) - 1));
+        }
+    }
+}
+
+fn block(bytes: []const u8, w: usize, h: usize, channels: usize, bits: usize, compression: usize, order: std.lang.Endian, samples: []u16) !void {
+    if (channels == 1 and compression == 7 and bits == 16 and w == 256 and h == 256)
+        return @import("r6_tile.zig").decode(bytes, samples);
+    if (compression == 1 or channels == 1) return strip(bytes, w * channels, bits, compression, order, samples);
+    const rgb: []Camera = @ptrCast(samples);
+    switch (compression) {
+        7 => try @import("iphone_jpeg.zig").unpackRgb(bytes, w, h, bits, rgb),
+        34892, 52546 => try @import("iphone_jxl.zig").rgb(bytes, w, h, bits, compression == 52546, rgb),
+        else => return error.UnsupportedCompression,
+    }
+}
+
+// TIFF allows SHORT as well as LONG strip locations and byte counts.
+const Locations = struct {
+    data: []const u8,
+    order: std.lang.Endian,
+    short: bool,
+
+    fn read(raw: Ifd, tag: u16, count: u32) !Locations {
+        const row = raw.find(tag) orelse return error.MissingTag;
+        const small = dng.short(row[2..], raw.order) == 3;
+        return .{ .data = if (small) try raw.read(tag, 3, count) else try raw.read(tag, 4, count), .short = small, .order = raw.order };
+    }
+
+    fn at(self: Locations, i: usize) usize {
+        return if (self.short) dng.short(self.data[i * 2 ..], self.order) else dng.word(self.data[i * 4 ..], self.order);
+    }
+};
+
+fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !void {
+    const compression = try value(raw, 259, 1);
+    const tiled = raw.find(324) != null;
+    if (tiled and (raw.find(273) != null or raw.find(279) != null)) return error.ConflictingStorage;
+    if (channels == 1 and compression == 7 and tiled and raw.order == .big and bits == 16)
+        return optics.unpack(try @import("iphone_dng.zig").Tiles.init(raw), allocator, samples);
+    const w = if (tiled) try value(raw, 322, null) else g.width;
+    const h = if (tiled) try value(raw, 323, null) else @min(g.height, try value(raw, 278, g.height));
+    if (w == 0 or h == 0 or w > 65535 or h > 65535 or w * h > 100_000_000) return error.InvalidBlockSize;
+    const cols = (g.width + w - 1) / w;
+    const count: u32 = @intCast(cols * ((g.height + h - 1) / h));
+    if (count > 1_000_000) return error.TooManyBlocks;
+    const offsets = try Locations.read(raw, if (tiled) 324 else 273, count);
+    const sizes = try Locations.read(raw, if (tiled) 325 else 279, count);
+    const partial = tiled and (w != g.width or g.height % h != 0);
+    const scratch = try allocator.alloc(u16, if (partial) w * h * channels else 0);
+    defer allocator.free(scratch);
+    for (0..count) |i| {
+        const bytes = dng.region(raw.data, offsets.at(i), sizes.at(i)) catch return error.TruncatedBlock;
+        const x = i % cols * w;
+        const y = i / cols * h;
+        const rows = @min(h, g.height - y);
+        const pitch = g.width * channels;
+        if (!partial) {
+            try block(bytes, w, rows, channels, bits, compression, raw.order, samples[y * pitch ..][0 .. rows * pitch]);
+        } else {
+            try block(bytes, w, h, channels, bits, compression, raw.order, scratch);
+            const n = @min(w, g.width - x) * channels;
+            for (0..rows) |r| @memcpy(samples[(y + r) * pitch + x * channels ..][0..n], scratch[r * w * channels ..][0..n]);
+        }
+    }
+}
+
+// DNG 1.7.1, MapPolynomial. Coordinates refer to the active image.
+// The lossy JPEG samples are nonlinear until these maps have run.
+fn polynomial(data: []const u8, pixels: []Camera, g: Geometry) !void {
+    if (data.len < 44) return error.InvalidPolynomial;
+    var area: [9]usize = undefined;
+    for (&area, 0..) |*v, i| v.* = dng.word(data[i * 4 ..], .big);
+    const top, const left, const bottom, const right, const first, const count, const dy, const dx, const degree = area;
+    if (top >= bottom or left >= right or bottom > g.h or right > g.w or count == 0 or first + count > 3 or
+        dx == 0 or dy == 0 or degree > 8 or data.len != 44 + degree * 8) return error.InvalidPolynomial;
+    var coeff: [9]f64 = undefined;
+    for (0..degree + 1) |i| coeff[i] = try real(data[36 + 8 * i ..]);
+    var y = top;
+    while (y < bottom) : (y += dy) {
+        var x = left;
+        while (x < right) : (x += dx) {
+            for (pixels[y * g.w + x][first .. first + count]) |*v| {
+                const t = @as(f64, @floatFromInt(v.*)) / 65535;
+                var result = coeff[degree];
+                var k = degree;
+                while (k > 0) {
+                    k -= 1;
+                    result = result * t + coeff[k];
+                }
+                if (!std.math.isFinite(result)) return error.InvalidPolynomial;
+                v.* = warp.quantize(result * 65535);
+            }
+        }
+    }
+}
+
+fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
+    const depths = try integers(raw, 258, 3);
+    const bits = depths[0];
+    if (bits < 8 or bits > 16 or bits != depths[1] or bits != depths[2]) return error.UnsupportedBitDepth;
+    if (raw.find(339) != null and !try raw.matches(339, &.{ 1, 1, 1 })) return error.UnsupportedSampleFormat;
+    if (raw.find(50713) != null and !try raw.matches(50713, &.{ 1, 1 })) return error.UnsupportedBlackPattern;
+    try raw.optionalOpcodes(51008);
+    const limit = @as(usize, 1) << @intCast(bits);
+    const table = if (raw.find(50712) != null) try raw.read(50712, 3, @intCast(limit)) else null;
+    const white: [3]usize = if (raw.find(50717) != null) try integers(raw, 50717, 3) else @splat(limit - 1);
+    var black: [3]f64 = @splat(0);
+    if (raw.find(50714)) |row| {
+        if (dng.short(row[2..], raw.order) == 5) black = try ratios(raw, 50714, 3) else {
+            for (&black, try integers(raw, 50714, 3)) |*v, b| v.* = @floatFromInt(b);
+        }
+    }
+    var span: [3]f64 = undefined;
+    for (&span, white, black) |*v, w, b| {
+        if (w > 65535 or (table == null and w >= limit)) return error.InvalidWhiteLevel;
+        v.* = @as(f64, @floatFromInt(w)) - b;
+        if (v.* < 1) return error.InvalidBlackLevel;
+    }
+    const camera = try allocator.alloc(Camera, g.width * g.height);
+    defer allocator.free(camera);
+    try unpack(raw, g, bits, 3, @ptrCast(camera));
+    const active = camera[0 .. g.w * g.h];
+    for (0..g.h) |y| {
+        const src = camera[(y + g.top) * g.width + g.left ..][0..g.w];
+        for (src, 0..) |p, x| for (p, 0..) |code, c| {
+            if (code >= limit) return error.InvalidSample;
+            const v = if (table) |lut| dng.short(lut[2 * @as(usize, code) ..], raw.order) else code;
+            active[y * g.w + x][c] = warp.quantize((@as(f64, @floatFromInt(v)) - black[c]) * 65535 / span[c]);
+        };
+    }
+    var second = try Opcodes.init(raw, 51009);
+    while (try second.next()) |op| switch (op.id) {
+        8 => try polynomial(op.data, active, g),
+        9 => (try Map.read(op.data, g.w, g.h, 3)).apply(@ptrCast(active.ptr), g.w, g.h, 3),
+        else => return error.UnsupportedOpcodeList2,
+    };
+    return crop(raw, g, active);
+}
+
+fn blackLevels(raw: Ifd) ![4]f64 {
+    const dims = if (raw.find(50713) != null) try integers(raw, 50713, 2) else [2]usize{ 1, 1 };
+    if (dims[0] != dims[1] or (dims[0] != 1 and dims[0] != 2)) return error.UnsupportedBlackPattern;
+    const tag = raw.find(50714) orelse return @splat(0);
+    inline for (.{ 1, 4 }) |n| if (n == dims[0] * dims[1]) {
+        const rational = dng.short(tag[2..], raw.order) == 5;
+        const levels = if (rational) try ratios(raw, 50714, n) else blk: {
+            var result: [n]f64 = undefined;
+            for (&result, try integers(raw, 50714, n)) |*v, code| v.* = @floatFromInt(code);
+            break :blk result;
+        };
+        return if (n == 1) @splat(levels[0]) else levels;
+    };
+    unreachable;
+}
+
+fn real(bytes: []const u8) !f64 {
+    const n: f64 = @bitCast(std.mem.readInt(u64, bytes[0..8], .big));
+    if (!std.math.isFinite(n)) return error.InvalidOpcode;
+    return n;
+}
+
+const Rectilinear = struct {
+    src: []Camera,
+    g: Geometry,
+    cx: f64,
+    cy: f64,
+    radius: f64,
+    k: [3][4]f64,
+
+    fn init(src: []Camera, g: Geometry, data: []const u8) !Rectilinear {
+        if (data.len < 4) return error.InvalidOpcode;
+        const n: usize = dng.word(data, .big);
+        if ((n != 1 and n != 3) or data.len != 20 + 48 * n) return error.InvalidOpcode;
+        var k: [3][4]f64 = undefined;
+        for (&k, 0..) |*plane, i| {
+            const p = data[4 + 48 * (i % n) ..];
+            for (plane, 0..) |*v, j| v.* = try real(p[8 * j ..]);
+            if (try real(p[32..]) != 0 or try real(p[40..]) != 0) return error.UnsupportedTangentialWarp;
+        }
+        const w: f64 = @floatFromInt(g.w);
+        const h: f64 = @floatFromInt(g.h);
+        const cx = w * try real(data[data.len - 16 ..]);
+        const cy = h * try real(data[data.len - 8 ..]);
+        if (!(cx >= 0 and cx <= w and cy >= 0 and cy <= h)) return error.InvalidOpcode;
+        return .{ .src = src, .g = g, .cx = cx, .cy = cy, .radius = std.math.hypot(@max(cx, w - cx), @max(cy, h - cy)), .k = k };
+    }
+
+    fn project(self: *const Rectilinear, out: [*][3]f32, y: usize, rows: usize) !void {
+        const g = self.g;
+        if (warp.warpCameraStrided(self.src.ptr, g.w, g.h, g.w, out, g.x, g.y + y, g.cols, rows, self.cx, self.cy, self.radius, &self.k) != 0)
+            return error.InvalidWarp;
+    }
+};
+
+const Opcodes = struct {
+    remaining: usize,
+    bytes: []const u8,
+
+    fn init(raw: Ifd, tag: u16) !Opcodes {
+        const row = raw.find(tag) orelse return .{ .remaining = 0, .bytes = &.{} };
+        const bytes = try raw.read(tag, 7, dng.word(row[4..], raw.order));
+
+        if (bytes.len < 4 or dng.word(bytes, .big) > 256) return error.InvalidOpcode;
+        return .{ .remaining = dng.word(bytes, .big), .bytes = bytes[4..] };
+    }
+
+    const Op = struct { id: u32, data: []const u8 };
+    fn next(self: *Opcodes) !?Op {
+        while (self.remaining > 0) {
+            const b = self.bytes;
+            if (b.len < 16) return error.InvalidOpcode;
+            const data = try dng.region(b, 16, dng.word(b[12..], .big));
+            self.bytes = b[16 + data.len ..];
+            self.remaining -= 1;
+            const flags = dng.word(b[8..], .big);
+            if (flags & 1 != 0) continue;
+            if (flags & ~@as(u32, 3) != 0 or dng.word(b[4..], .big) > 0x01070100) return error.UnsupportedOpcode;
+            return .{ .id = dng.word(b, .big), .data = data };
+        }
+        if (self.bytes.len != 0) return error.InvalidOpcode;
+        return null;
+    }
+};
+
+// Mark the whole list before interpolation. A code of zero can be a valid
+// neighbour. Stay on the same CFA site to preserve per-site black levels.
+fn badPixels(data: []const u8, g: Geometry, red: usize, samples: []u16) !void {
+    if (data.len < 12) return error.InvalidOpcode;
+    const stored = red ^ ((g.top & 1) * 2 + (g.left & 1));
+    if (dng.word(data, .big) != stored) return error.UnsupportedDefectPattern;
+    const points: usize = dng.word(data[4..], .big);
+    const rectangles: usize = dng.word(data[8..], .big);
+    if (data.len != 12 + 8 * points + 16 * rectangles) return error.InvalidOpcode;
+    if (points + rectangles == 0) return;
+    const bad = try allocator.alloc(bool, samples.len);
+    defer allocator.free(bad);
+    @memset(bad, false);
+    var rest = data[12..];
+    for (0..points + rectangles) |i| {
+        const y: usize = dng.word(rest, .big);
+        const x: usize = dng.word(rest[4..], .big);
+        const bottom: usize = if (i < points) y + 1 else dng.word(rest[8..], .big);
+        const right: usize = if (i < points) x + 1 else dng.word(rest[12..], .big);
+        rest = rest[if (i < points) @as(usize, 8) else 16..];
+        if (y >= bottom or x >= right or bottom > g.height or right > g.width) return error.InvalidOpcode;
+        for (y..bottom) |row| @memset(bad[row * g.width + x .. row * g.width + right], true);
+    }
+
+    // Fill rows between good samples of the same phase. If a whole row
+    // or column is missing, use the other axis. Never borrow masked pixels.
+    for ([_]bool{ false, true }) |vertical| {
+        const outer = if (vertical) g.w else g.h;
+        const inner = if (vertical) g.h else g.w;
+        const stride = if (vertical) g.width else 1;
+        for (0..outer) |line| {
+            const base = g.top * g.width + g.left + line * (if (vertical) @as(usize, 1) else g.width);
+            for (0..2) |parity| {
+                var start = parity;
+                while (start < inner) {
+                    if (!bad[base + start * stride]) {
+                        start += 2;
+                        continue;
+                    }
+                    var end = start + 2;
+                    while (end < inner and bad[base + end * stride]) end += 2;
+                    if (start < 2 and end >= inner) break;
+                    const a = samples[base + (if (start >= 2) start - 2 else end) * stride];
+                    const b = if (end < inner) samples[base + end * stride] else a;
+                    const span = end - start + 2;
+                    var pos = start;
+                    while (pos < end) : (pos += 2) {
+                        const j = base + pos * stride;
+                        samples[j] = @intCast((a * (end - pos) + b * (pos - start + 2) + span / 2) / span);
+                        bad[j] = false;
+                    }
+                    start = end + 2;
+                }
+            }
+        }
+    }
+    for (g.top..g.top + g.h) |y| {
+        if (std.mem.findScalar(bool, bad[y * g.width + g.left ..][0..g.w], true) != null) return error.InvalidSample;
+    }
+}
+
+fn beforeLinear(raw: Ifd, g: Geometry, red: usize, samples: []u16) !void {
+    var list = try Opcodes.init(raw, 51008);
+    while (try list.next()) |op| switch (op.id) {
+        5 => try badPixels(op.data, g, red, samples),
+        9 => (try Map.read(op.data, g.width, g.height, 1)).apply(samples.ptr, g.width, g.height, 1),
+        4 => {
+            const stored = red ^ ((g.top & 1) * 2 + (g.left & 1));
+            if (op.data.len != 8 or dng.word(op.data, .big) != 0 or dng.word(op.data[4..], .big) != stored or stored == 1 or stored == 2)
+                return error.UnsupportedDefectPattern;
+            // Masked columns may contain long runs of zeros unrelated to
+            // defective sites. They cannot provide interpolation neighbours.
+            if ((g.top ^ g.left) & 1 != 0) return error.UnsupportedDefectPattern;
+            const active = try allocator.alloc(u16, g.w * g.h);
+            defer allocator.free(active);
+            for (0..g.h) |y| @memcpy(active[y * g.w ..][0..g.w], samples[(y + g.top) * g.width + g.left ..][0..g.w]);
+            try @import("q3_render.zig").repairDefects(allocator, active, g.w);
+            for (0..g.h) |y| @memcpy(samples[(y + g.top) * g.width + g.left ..][0..g.w], active[y * g.w ..][0..g.w]);
+        },
+        3 => {
+            if (op.data.len != 56) return error.InvalidOpcode;
+            var k: [5]f64 = undefined;
+            for (&k, 0..) |*v, i| v.* = try real(op.data[8 * i ..]);
+            const w: f64 = @floatFromInt(g.width);
+            const h: f64 = @floatFromInt(g.height);
+            const cx = w * try real(op.data[40..]);
+            const cy = h * try real(op.data[48..]);
+            if (!(cx >= 0 and cx <= w and cy >= 0 and cy <= h)) return error.InvalidOpcode;
+            const dx = @max(cx, w - cx);
+            const dy = @max(cy, h - cy);
+            for (samples, 0..) |*v, i| {
+                const x = @as(f64, @floatFromInt(i % g.width)) - cx;
+                const y = @as(f64, @floatFromInt(i / g.width)) - cy;
+                const t = (x * x + y * y) / (dx * dx + dy * dy);
+                const gain = 1 + t * (k[0] + t * (k[1] + t * (k[2] + t * (k[3] + t * k[4]))));
+                if (!(gain > 0 and gain <= 32)) return error.InvalidOpcode;
+                v.* = warp.quantize(gain * @as(f64, @floatFromInt(v.*)));
+            }
+        },
+        else => return error.UnsupportedOpcodeList1,
+    };
+}
+
+fn crop(raw: Ifd, g: Geometry, camera: []Camera) ![]Camera {
+    var list = try Opcodes.init(raw, 51022);
+    const job = optics.Job{ .pixels = camera, .allocator = allocator };
+    var projection: ?Rectilinear = null;
+    while (try list.next()) |op| {
+        if (projection != null) return error.UnsupportedOpcodeOrder;
+        switch (op.id) {
+            1 => projection = try Rectilinear.init(camera, g, op.data),
+            3, 14 => try optics.radial(op.id, op.data, g.w, g.h, job),
+            9 => (try Map.read(op.data, g.w, g.h, 3)).apply(@ptrCast(camera.ptr), g.w, g.h, 3),
+            else => return error.UnsupportedOpcodeList3,
+        }
+    }
+    const out = try allocator.alloc(Camera, g.cols * g.rows);
+    errdefer allocator.free(out);
+    if (projection) |*p| {
+        try warp.correct(allocator, out, g.cols, p, Rectilinear.project, warp.clipped);
+    } else {
+        for (0..g.rows) |y| @memcpy(out[y * g.cols ..][0..g.cols], camera[(y + g.y) * g.w + g.x ..][0..g.cols]);
+    }
+    return out;
+}
+
+// Reflect even dimensions to put red at the origin for the shared RGGB
+// interpolator. Undo the reflection before lens corrections and cropping.
+fn reflect(comptime T: type, pixels: []T, w: usize, red: usize) void {
+    const h = pixels.len / w;
+    if (red & 2 != 0) for (0..h / 2) |y| {
+        for (0..w) |x| std.mem.swap(T, &pixels[y * w + x], &pixels[(h - 1 - y) * w + x]);
+    };
+    if (red & 1 != 0) for (0..h) |y| std.mem.reverse(T, pixels[y * w ..][0..w]);
+}
+
+fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
+    const bits = try value(raw, 258, null);
+    if (bits < 8 or bits > 16) return error.UnsupportedBitDepth;
+    if (try value(raw, 339, 1) != 1) return error.UnsupportedSampleFormat;
+    if ((red & 1 != 0 and g.w % 2 != 0) or (red & 2 != 0 and g.h % 2 != 0)) return error.UnsupportedOddPhase;
+    const max = (@as(usize, 1) << @intCast(bits)) - 1;
+    const table = if (raw.find(50712) != null) try raw.read(50712, 3, @intCast(max + 1)) else null;
+    const white = try value(raw, 50717, max);
+    if (white > 65535 or (table == null and white > max)) return error.InvalidWhiteLevel;
+    const black = try blackLevels(raw);
+    var spans: [4]f64 = undefined;
+    for (&spans, black) |*s, b| {
+        const range = @as(f64, @floatFromInt(white)) - b;
+        if (range < 1) return error.InvalidBlackLevel;
+        s.* = range;
+    }
+    var second = try Opcodes.init(raw, 51009);
+    const camera = try allocator.alloc(Camera, g.w * g.h);
+    defer allocator.free(camera);
+    {
+        const samples = try allocator.alloc(u16, g.width * g.height);
+        defer allocator.free(samples);
+        try unpack(raw, g, bits, 1, samples);
+        try beforeLinear(raw, g, red, samples);
+        const active = samples[0..camera.len];
+        for (0..g.h) |y| {
+            const row = samples[(g.top + y) * g.width + g.left ..][0..g.w];
+            for (row, 0..) |sample, x| {
+                // A vignette correction in List 1 can raise a valid highlight
+                // beyond the encoded range. The last table entry saturates.
+                const v = if (table) |lut| dng.short(lut[2 * @min(max, @as(usize, sample)) ..], raw.order) else sample;
+                const i = 2 * (y & 1) + (x & 1);
+                // Divide last so equal half-white sites round identically
+                // even when their black pedestals differ.
+                active[y * g.w + x] = warp.quantize((@as(f64, @floatFromInt(v)) - black[i]) * 65535 / spans[i]);
+            }
+        }
+        while (try second.next()) |op| switch (op.id) {
+            5 => {
+                var area = g;
+                area.top = 0;
+                area.left = 0;
+                area.width = g.w;
+                area.height = g.h;
+                try badPixels(op.data, area, red, active);
+            },
+            9 => (try Map.read(op.data, g.w, g.h, 1)).apply(active.ptr, g.w, g.h, 1),
+            else => return error.UnsupportedOpcodeList2,
+        };
+        reflect(u16, active, g.w, red);
+        try @import("bayer.zig").rggb(active, g.w, g.h, camera, neutral, 0, 65535);
+    }
+    reflect(Camera, camera, g.w, red);
+    return crop(raw, g, camera);
+}
+
+/// Parse the complete frame before handing ownership to the shared pipeline.
+pub fn prepare(root: Ifd) !develop.Prepared {
+    if (root.find(50706) == null) return error.MissingDngVersion;
+    const raw = try rawDirectory(root);
+    if (root.find(274) == null) return error.MissingOrientation;
+    if (raw.find(256) == null) return error.MissingWidth;
+    if (raw.find(257) == null) return error.MissingHeight;
+    if (raw.find(258) == null) return error.MissingBitsPerSample;
+    if (raw.find(262) == null) return error.MissingPhotometricInterpretation;
+    if (raw.find(324) != null) {
+        if (raw.find(322) == null) return error.MissingTileWidth;
+        if (raw.find(323) == null) return error.MissingTileLength;
+        if (raw.find(325) == null) return error.MissingTileByteCounts;
+    } else {
+        if (raw.find(273) == null) return error.MissingImageOffsets;
+        if (raw.find(279) == null) return error.MissingStripByteCounts;
+    }
+    const linear = try value(raw, 262, null) == 34892 and try value(raw, 277, 1) == 3;
+    const red = if (linear) 0 else try bayerPhase(raw);
+    if (try value(raw, 266, 1) != 1) return error.UnsupportedFillOrder;
+    if (try value(raw, 284, 1) != 1) return error.UnsupportedPlanarLayout;
+    if (try value(raw, 317, 1) != 1) return error.UnsupportedPredictor;
+    if (try value(raw, 50975, 1) != 1 or raw.find(50974) != null) return error.UnsupportedInterleave;
+
+    if (raw.find(50715) != null or raw.find(50716) != null) return error.UnsupportedBlackDelta;
+    const g = try Geometry.read(raw);
+    if (raw.find(274) != null and try value(raw, 274, null) != try value(root, 274, null)) return error.ConflictingOrientation;
+    const rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root);
+    const width, const height = rotation.size(g.cols, g.rows);
+    if (root.find(50721) == null) return error.MissingColourMatrix;
+    if (root.find(50722) != null and root.find(50778) == null) return error.MissingFirstIlluminant;
+    if (root.find(50722) != null and root.find(50779) == null) return error.MissingSecondIlluminant;
+    if (root.find(50728) == null and root.find(50729) == null) return error.MissingAsShotNeutral;
+    const p = try profile(root);
+    var neutral = try ratios(root, 50728, 3);
+    const peak = @max(neutral[0], neutral[1], neutral[2]);
+    if (peak <= 0) return error.InvalidNeutral;
+    for (&neutral) |*v| {
+        v.* /= peak;
+        if (!(v.* >= 0.001 and v.* <= 1)) return error.InvalidNeutral;
+    }
+    // We use the camera profile in IFD 0. Its offset is relative to
+    // the file baseline, including when the latter defaults to zero.
+    const baseline = try exposure(root, 50730) + try exposure(root, 51109);
+    if (@abs(baseline) > 16) return error.InvalidExposure;
+    const model = noise.fromDng(raw) catch return error.InvalidNoiseProfile;
+    _ = try @import("dcp_neutral.zig").asShot(p, neutral);
+    _ = try develop.profileTransform(p, neutral, .{});
+    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral);
+    errdefer allocator.free(pixels);
+    return .{
+        .model = .dng,
+        .camera_profile = p,
+        .neutral = neutral,
+        .baseline = baseline,
+        .rotation = rotation,
+        .width = width,
+        .height = height,
+        .colour = .{ .storage = pixels },
+        .iso = dng.sensitivity(root) catch 0,
+        .noise = model orelse noise.estimateCamera(pixels, g.cols),
+    };
+}
+
+test "Bayer phase preserves each measured colour through reflection" {
+    const expect = std.testing.expectEqual;
+    const rgb = Camera{ 12345, 24567, 30001 };
+    for ([_][4]u8{ .{ 0, 1, 1, 2 }, .{ 1, 0, 2, 1 }, .{ 1, 2, 0, 1 }, .{ 2, 1, 1, 0 } }) |pattern| {
+        const red = try phase(&pattern);
+        var samples: [8 * 6]u16 = undefined;
+        for (&samples, 0..) |*v, i| v.* = rgb[pattern[(i / 8 % 2) * 2 + i % 2]];
+        var pixels: [48]Camera = undefined;
+        reflect(u16, &samples, 8, red);
+        try @import("bayer.zig").rggb(&samples, 8, 6, &pixels, .{ 0.5, 1, 0.7 }, 0, 65535);
+        reflect(Camera, &pixels, 8, red);
+        for (pixels, 0..) |pixel, i| {
+            const c = pattern[(i / 8 % 2) * 2 + i % 2];
+            try expect(rgb[c], pixel[c]);
+        }
+    }
+    try std.testing.expectError(error.ExpectedBayer2x2, phase(&.{ 0, 1, 2, 1 }));
+    try std.testing.expectError(error.ExpectedBayer2x2, phase(&@as([36]u8, @splat(1))));
+}
+
+test "Bayer DNG normalises per-site pedestals at the active origin before an odd crop" {
+    // A 6x6 active rectangle begins one row and column inside a dark
+    // border. All four site types should land on the same half-white.
+    var bytes: [768]u8 = @splat(0);
+    @memcpy(bytes[0..8], "II*\x00\x08\x00\x00\x00");
+    const fields = [_][4]u32{
+        .{ 256, 4, 1, 8 },            .{ 257, 4, 1, 8 },            .{ 258, 3, 1, 16 },           .{ 262, 3, 1, 32803 },
+        .{ 273, 4, 1, 640 },          .{ 274, 3, 1, 6 },            .{ 279, 4, 1, 128 },          .{ 33421, 3, 2, 0x00020002 },
+        .{ 33422, 1, 4, 0x02010100 }, .{ 50706, 1, 4, 0x00000401 }, .{ 50713, 3, 2, 0x00020002 }, .{ 50714, 3, 4, 320 },
+        .{ 50717, 3, 1, 4000 },       .{ 50719, 3, 2, 0x00010001 }, .{ 50720, 3, 2, 0x00030004 }, .{ 50721, 10, 9, 352 },
+        .{ 50722, 10, 9, 352 },       .{ 50728, 5, 3, 432 },        .{ 50730, 10, 1, 456 },       .{ 50778, 3, 1, 17 },
+        .{ 50779, 3, 1, 21 },         .{ 50829, 3, 4, 328 },        .{ 51109, 10, 1, 464 },
+    };
+    bytes[8] = fields.len;
+    for (fields, 0..) |f, i| dng.field(&bytes, 10 + 12 * i, .little, @intCast(f[0]), @intCast(f[1]), f[2], f[3]);
+    const black = [_]u16{ 0, 64, 128, 256 };
+    for (black, 0..) |v, i| std.mem.writeInt(u16, bytes[320 + 2 * i ..][0..2], v, .little);
+    @memcpy(bytes[328..336], "\x01\x00\x01\x00\x07\x00\x07\x00");
+    for (0..9) |i| {
+        bytes[352 + 8 * i] = @intFromBool(i % 4 == 0);
+        bytes[356 + 8 * i] = 1;
+    }
+    for (0..3) |i| {
+        bytes[432 + 8 * i] = 1;
+        bytes[436 + 8 * i] = 1;
+    }
+    bytes[456] = 1;
+    bytes[460] = 2;
+    std.mem.writeInt(i32, bytes[464..468], -3, .little);
+    bytes[468] = 2;
+    for (0..6) |y| for (0..6) |x| {
+        const code = 2000 + black[2 * (y % 2) + (x % 2)] / 2;
+        std.mem.writeInt(u16, bytes[640 + 2 * ((y + 1) * 8 + x + 1) ..][0..2], code, .little);
+    };
+    var slot: ?*develop.Prepared = null;
+    var w: usize = 0;
+    var h: usize = 0;
+    try std.testing.expectEqual(0, develop.sg_raw_prepare(&bytes, bytes.len, null, &slot, &w, &h));
+    const frame = slot.?;
+    defer develop.sg_raw_release(frame);
+    try std.testing.expectEqual([2]usize{ 3, 4 }, [2]usize{ frame.width, frame.height });
+    for (frame.colour.storage) |pixel| try std.testing.expectEqual(Camera{ 32768, 32768, 32768 }, pixel);
+    // +0.5 EV file and -1.5 EV profile should match a one-stop edit.
+    var actual: [12][4]u16 = undefined;
+    var expected: [12][4]u16 = undefined;
+    try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &actual, 3, 4, &.{}));
+    frame.baseline = 0;
+    try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &expected, 3, 4, &.{ .exposure_ev = -1 }));
+    try std.testing.expectEqualSlices([4]u16, &expected, &actual);
+    bytes[468] = 0;
+    try std.testing.expectError(error.InvalidExposure, prepare(try Ifd.root(&bytes)));
+    bytes[468] = 2;
+    std.mem.writeInt(u16, bytes[54..56], 34892, .little);
+    try std.testing.expectError(error.MonochromeCamera, prepare(try Ifd.root(&bytes)));
+    std.mem.writeInt(u16, bytes[54..56], 32803, .little);
+    bytes[10 + 7 * 12 + 8] = 6;
+    try std.testing.expectError(error.ExpectedBayer2x2, prepare(try Ifd.root(&bytes)));
+}
+
+test "bad points and rectangles exclude masked borders and each other without discarding real zeros" {
+    const g = Geometry{ .width = 12, .height = 10, .left = 1, .top = 1, .w = 10, .h = 8, .x = 0, .y = 0, .cols = 10, .rows = 8 };
+    var raw: [120]u16 = @splat(65535);
+    for (1..9) |y| for (1..11) |x| {
+        raw[y * 12 + x] = @intCast(100 * (y % 2) + 50 * ((x + 1) % 2) + x - 1);
+    };
+    // A real zero at (2,1), then two adjacent bad sites of one phase. Also
+    // include a whole bad row, requiring interpolation along columns.
+    const original = raw;
+    var list: [52]u8 = undefined;
+    for ([_]u32{ 2, 1, 2, 2, 3, 2, 4, 3, 7, 5, 1, 6, 11 }, 0..) |v, i| std.mem.writeInt(u32, list[i * 4 ..][0..4], v, .big);
+    raw[2 * 12 + 3] = 65000;
+    @memset(raw[2 * 12 + 4 .. 2 * 12 + 7], 65000);
+    @memset(raw[5 * 12 + 1 .. 5 * 12 + 11], 65000);
+    try badPixels(&list, g, 1, &raw);
+    try std.testing.expectEqualSlices(u16, &original, &raw);
+    try std.testing.expectError(error.UnsupportedDefectPattern, badPixels(&list, g, 0, &raw));
+    list[51] = 13;
+    try std.testing.expectError(error.InvalidOpcode, badPixels(&list, g, 1, &raw));
+}
+
+test "predictor 6 follows JPEG rows and floors negative odd gradients" {
+    // A 3 by 2 scan in a 2 by 3 strip. The DC codes 0 and 11 both
+    // represent zero. Code 10 is followed by the sign of a unit step.
+    const jpeg = "\xff\xd8\xff\xc4\x00\x16\x00\x01\x02" ++ @as([14]u8, @splat(0)) ++
+        "\x00\x01\x00\xff\xc3\x00\x0b\x0e\x00\x02\x00\x03\x01\x00\x11\x00" ++
+        "\xff\xda\x00\x08\x01\x00\x00\x06\x00\x00\x5e\x74\xff\xd9";
+    var pixels: [6]u16 = undefined;
+    try strip(jpeg, 2, 14, 7, .little, &pixels);
+    try std.testing.expectEqualSlices(u16, &.{ 8192, 8193, 8193, 8191, 8192, 8193 }, &pixels);
+    try std.testing.expectError(error.InvalidDimensions, strip(jpeg, 2, 14, 7, .little, pixels[0..4]));
+}
+
+test "linear tiles honour edge padding and per-plane corrections and reject damaged input" {
+    var bytes: [640]u8 = @splat(0);
+    @memcpy(bytes[0..8], "II*\x00\x08\x00\x00\x00");
+    // Two 2 by 2 tiles, with the last column entirely outside the image.
+    const fields = [_][4]u32{
+        .{ 256, 4, 1, 3 },     .{ 257, 4, 1, 2 },      .{ 258, 3, 3, 300 }, .{ 262, 3, 1, 34892 },      .{ 274, 3, 1, 1 },       .{ 277, 3, 1, 3 },
+        .{ 322, 4, 1, 2 },     .{ 323, 4, 1, 2 },      .{ 324, 4, 2, 308 }, .{ 325, 3, 2, 0x000c000c }, .{ 50706, 1, 4, 0x401 }, .{ 50721, 10, 9, 320 },
+        .{ 50728, 5, 3, 400 }, .{ 51009, 7, 72, 440 },
+    };
+    bytes[8] = fields.len;
+    for (fields, 0..) |f, i| dng.field(&bytes, 10 + i * 12, .little, @intCast(f[0]), @intCast(f[1]), f[2], f[3]);
+    @memcpy(bytes[300..306], "\x08\x00\x08\x00\x08\x00");
+    @memcpy(bytes[308..316], "\x68\x02\x00\x00\x74\x02\x00\x00");
+    for (0..9) |i| {
+        bytes[320 + i * 8] = @intFromBool(i % 4 == 0);
+        bytes[324 + i * 8] = 1;
+    }
+    for (0..3) |i| {
+        bytes[400 + i * 8] = 1;
+        bytes[404 + i * 8] = 1;
+    }
+    // List 2 maps only green through y = x/2.
+    for ([_]u32{ 1, 8, 0x01030000, 0, 52, 0, 0, 2, 3, 1, 1, 1, 1, 1 }, 0..) |word, i| std.mem.writeInt(u32, bytes[440 + 4 * i ..][0..4], word, .big);
+    std.mem.writeInt(u64, bytes[504..512], @bitCast(@as(f64, 0.5)), .big);
+    @memset(bytes[616..], 100);
+    @memset(bytes[631..634], 255);
+    @memset(bytes[637..640], 255);
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    for (frame.colour.storage) |pixel| try std.testing.expectEqual(Camera{ 25700, 12850, 25700 }, pixel);
+    try std.testing.expectError(error.TruncatedBlock, prepare(try Ifd.root(bytes[0..639])));
+    std.mem.writeInt(u32, bytes[18..22], 0xffffffff, .little);
+    try std.testing.expectError(error.InvalidDimensions, prepare(try Ifd.root(&bytes)));
+    std.mem.writeInt(u32, bytes[18..22], 3, .little);
+    bytes[404] = 0;
+    try std.testing.expectError(error.InvalidRatio, prepare(try Ifd.root(&bytes)));
+}

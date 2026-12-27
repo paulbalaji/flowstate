@@ -1,4 +1,4 @@
-// Horizontal lossless JPEG predictor for 14- and 16-bit camera mosaics (T.81 Annex H).
+// Lossless JPEG prediction for 14- and 16-bit camera mosaics (T.81 Annex H).
 const std = @import("std");
 const pages = @import("pages.zig");
 
@@ -14,6 +14,10 @@ pub const Code = struct {
 // The 14-bit cameras use every category. Converted 16-bit DNGs have
 // sparse tables and no category 16 escape. Bound code lengths per layout.
 pub fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *[1 << max_bits]Code) !void {
+    try buildTable(max_bits, precision, data, lut, false);
+}
+
+fn buildTable(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *[1 << max_bits]Code, comptime predictor6: bool) !void {
     if (data.len < 17) return error.InvalidTable;
     @memset(lut, .{});
     var cursor: usize = 0;
@@ -26,7 +30,10 @@ pub fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lu
         for (0..count) |_| {
             if (symbol == data.len or cursor + size > lut.len) return error.InvalidTable;
             const k = data[symbol];
-            if (k >= seen.len or seen[k]) return error.InvalidTable;
+            // Some single-component scans assign the final all-ones
+            // code to zero as well as the ordinary zero category.
+            const terminal_zero = predictor6 and k == 0 and cursor + size == lut.len;
+            if (k >= seen.len or (seen[k] and !terminal_zero)) return error.InvalidTable;
             seen[k] = true;
             @memset(lut[cursor..][0..size], Code.init(bits, k));
             cursor += size;
@@ -85,6 +92,24 @@ pub const Scan = struct {
         if (self.rest.len != 0 or self.available > 7 or @clz(~self.buffer) < self.available) return error.InvalidPadding;
     }
 };
+
+// Single-component, 14-bit predictor 6 (T.81 H.1). JPEG row boundaries
+// govern prediction even when the DNG strip has a different aspect ratio.
+pub fn predict6(dc: []const u8, entropy: []const u8, width: usize, pixels: []u16) !void {
+    if (width == 0 or pixels.len == 0 or pixels.len % width != 0) return error.InvalidDimensions;
+    var lut: [1 << 15]Code = undefined;
+    try buildTable(15, 14, dc, &lut, true);
+    var reader = Scan{ .rest = entropy };
+    for (pixels, 0..) |*v, i| {
+        const prediction: i32 = if (i == 0) 8192 else if (i < width) pixels[i - 1] else if (i % width == 0) pixels[i - width] else @as(i32, pixels[i - width]) + @divFloor(@as(i32, pixels[i - 1]) - pixels[i - width - 1], 2);
+        const value = prediction + try reader.difference(true, 15, 14, &lut);
+        if (value < 0 or value >= 16384) return error.InvalidSample;
+        v.* = @intCast(value);
+    }
+    // With an all-ones zero code the encoder pads the last byte with zeros.
+    if (lut[lut.len - 1].total != 0 and reader.rest.len == 0 and reader.available <= 7 and reader.buffer == 0) return;
+    try reader.finish();
+}
 
 // One shared DC table and predictor 1. The caller checks the frame and scan
 // headers. Width counts interleaved samples in one JPEG row, before reordering.

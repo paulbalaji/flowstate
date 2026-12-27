@@ -23,27 +23,42 @@ pub fn decode(bytes: []const u8, side: usize, out: [][3]u16) !void {
     if (!macos) return error.UnsupportedJxl;
     if (side == 0 or side > 65535 or !std.mem.startsWith(u8, bytes, "\x00\x00\x00\x0cJXL \x0d\x0a\x87\x0a") or out.len != side * side)
         return error.UnsupportedJxl;
+    try rgb(bytes, side, side, 10, true, out);
+    for (out) |*sample| {
+        for (sample) |*v| v.* = @min(v.*, 1023);
+    }
+}
+
+extern fn CGImageSourceGetStatusAtIndex(source: Ref, index: usize) i32;
+
+// Read the provider directly. A drawing context would colour-manage
+// unbalanced sensor samples before the DNG camera matrix is applied.
+pub fn rgb(bytes: []const u8, width: usize, height: usize, bits: usize, jxl: bool, out: [][3]u16) !void {
+    if (!macos or bits < 8 or bits > 16 or width == 0 or height == 0 or out.len != width * height) return error.InvalidDimensions;
+    if (jxl) {
+        if (!std.mem.startsWith(u8, bytes, "\xff\x0a") and !std.mem.startsWith(u8, bytes, "\x00\x00\x00\x0cJXL \x0d\x0a\x87\x0a")) return error.InvalidJxl;
+    } else if (bits != 8 or !std.mem.startsWith(u8, bytes, "\xff\xd8") or !std.mem.endsWith(u8, bytes, "\xff\xd9")) return error.InvalidJpeg;
     const data = CFDataCreate(null, bytes.ptr, @intCast(bytes.len)) orelse return error.OutOfMemory;
     defer CFRelease(data);
-    const source = CGImageSourceCreateWithData(data, null) orelse return error.InvalidJxl;
+    const source = CGImageSourceCreateWithData(data, null) orelse return error.InvalidTile;
     defer CFRelease(source);
-    if (CGImageSourceGetCount(source) != 1) return error.UnsupportedJxl;
-    const image = CGImageSourceCreateImageAtIndex(source, 0, null) orelse return error.InvalidJxl;
+    if (CGImageSourceGetCount(source) != 1) return error.InvalidTile;
+    const image = CGImageSourceCreateImageAtIndex(source, 0, null) orelse return error.InvalidTile;
     defer CFRelease(image);
-    // kCGBitmapByteOrder16Little | kCGImageAlphaNoneSkipLast
-    if (CGImageGetWidth(image) != side or CGImageGetHeight(image) != side or
-        CGImageGetBitsPerComponent(image) != 16 or CGImageGetBitsPerPixel(image) != 64 or
-        CGImageGetBitmapInfo(image) != 0x1005) return error.UnsupportedJxl;
+    if (CGImageGetWidth(image) != width or CGImageGetHeight(image) != height) return error.InvalidDimensions;
+    const component = CGImageGetBitsPerComponent(image);
+    const info = CGImageGetBitmapInfo(image);
+    const pixel = CGImageGetBitsPerPixel(image);
+    const wide = component == 16 and pixel == 64 and info == 0x1005;
+    if (!wide and !(bits == 8 and component == 8 and ((pixel == 24 and info == 0) or (pixel == 32 and (info == 5 or info == 6 or info == 0x2006))))) return error.UnsupportedTileLayout;
     const stride = CGImageGetBytesPerRow(image);
-    const pixels = CGDataProviderCopyData(CGImageGetDataProvider(image) orelse return error.InvalidJxl) orelse return error.InvalidJxl;
+    const pixels = CGDataProviderCopyData(CGImageGetDataProvider(image) orelse return error.InvalidTile) orelse return error.InvalidTile;
     defer CFRelease(pixels);
-    if (stride < side * 8 or stride > @as(usize, @intCast(CFDataGetLength(pixels))) / side) return error.InvalidJxl;
-    const raw = CFDataGetBytePtr(pixels) orelse return error.InvalidJxl;
-    // The 16-bit tile stores the DNG's ten-bit indices as integers.
-    // DNG 1.7.1 p. 99 maps an overshoot to the last table entry.
-    for (out, 0..) |*pixel, i| {
-        const p = raw + (i / side) * stride + (i % side) * 8;
-        for (pixel, 0..) |*v, c| v.* = @min(std.mem.readInt(u16, p[2 * c ..][0..2], .little), 1023);
+    if (CGImageSourceGetStatusAtIndex(source, 0) != 0 or stride < width * (pixel / 8) or stride > @as(usize, @intCast(CFDataGetLength(pixels))) / height) return error.InvalidTile;
+    const raw = CFDataGetBytePtr(pixels) orelse return error.InvalidTile;
+    for (out, 0..) |*sample, i| {
+        const p = raw + (i / width) * stride + (i % width) * (pixel / 8);
+        for (sample, 0..) |*v, c| v.* = if (wide) std.mem.readInt(u16, p[2 * c ..][0..2], .little) else p[if (info == 0x2006) 2 - c else c + @as(usize, @intFromBool(info == 6))];
     }
 }
 

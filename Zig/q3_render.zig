@@ -50,7 +50,7 @@ pub fn relativeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bo
 // Compute all replacements from the original sites before applying any.
 // The closest same-colour sites lie diagonally for green and two steps
 // along each axis for red and blue. Skip missing or marked neighbours.
-fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void {
+pub fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void {
     const Patch = struct { index: usize, value: u16 };
     var patches: std.ArrayList(Patch) = .empty;
     defer patches.deinit(allocator);

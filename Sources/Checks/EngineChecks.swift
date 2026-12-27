@@ -15,8 +15,14 @@ extension Checks {
         let engine = Imaging(previews: previews)
 
         let input = folder.appending(path: "ricoh.dng")
-        try syntheticDNG(model: "RICOH GR III", at: input)
-        let unsupported = UnsupportedByEngine().localizedDescription
+        let calibrated = folder.appending(path: "calibrated.dng")
+        try syntheticDNG(model: "Synthetic", at: calibrated)
+        let opened = try await engine.ingest(calibrated)
+        let output = try await deliver(opened, engine: engine, folder: folder, format: .tiff)
+        try expect(opened.width == 768 && opened.height == 512 && output.written.count == 1,
+                   "a DNG with its own matrix imports and exports without a camera table")
+        try syntheticDNG(model: "RICOH GR III", at: input, calibrated: false)
+        let unsupported = "This DNG has no camera colour matrix."
         do {
             _ = try await engine.ingest(input)
             throw Failure("Accepted an unsupported RAW layout")

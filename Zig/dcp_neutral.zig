@@ -1,4 +1,4 @@
-// DNG 1.7.1 ch. 6, pp. 101–102. Three-channel cameras with identity
+// DNG 1.7.1 ch. 6, pp. 101–102. Three-channel cameras with diagonal
 // CameraCalibration. The iPhone linear DNG path accounts for AnalogBalance.
 const std = @import("std");
 const dcp = @import("dcp.zig");
@@ -141,9 +141,17 @@ fn solve(m: Matrix, neutral: Vector) !XY {
     return .{ .x = xyz[0] / sum, .y = xyz[1] / sum };
 }
 
-fn interpolate(first: Matrix, second: Matrix, share: f64) Matrix {
+fn interpolate(p: dcp.Profile, first: Matrix, second: Matrix, share: f64) Matrix {
     var m: Matrix = undefined;
     for (&m, first, second) |*v, a, b| v.* = share * a + (1 - share) * b;
+    // Interpolate the two calibrations separately before multiplying.
+    // A diagonal gain cancels in the white-balanced forward transform.
+    if (p.camera_gains) |gains| {
+        for (gains[0], gains[1], 0..) |a, b, row| {
+            const gain = share * a + (1 - share) * b;
+            for (m[3 * row ..][0..3]) |*v| v.* *= gain;
+        }
+    }
     return m;
 }
 
@@ -161,7 +169,7 @@ fn dualTemperature(p: dcp.Profile, neutral: Vector, first: Matrix, second: Matri
     for (0..1000) |_| {
         before = share;
         share = try weight(p, try correlated(white));
-        const next = try solve(interpolate(first, second, share), neutral);
+        const next = try solve(interpolate(p, first, second, share), neutral);
         if (@abs(next.x - white.x) + @abs(next.y - white.y) < 1e-7) return correlated(next);
         white = next;
     }
@@ -174,7 +182,7 @@ fn dualTemperature(p: dcp.Profile, neutral: Vector, first: Matrix, second: Matri
     var kelvin: f64 = undefined;
     for (0..60) |_| {
         share = (low + high) / 2;
-        kelvin = try correlated(try solve(interpolate(first, second, share), neutral));
+        kelvin = try correlated(try solve(interpolate(p, first, second, share), neutral));
         if (try weight(p, kelvin) > share) low = share else high = share;
     }
     return kelvin;
@@ -261,7 +269,7 @@ pub fn asShot(p: dcp.Profile, neutral: Vector) ![2]f64 {
 fn calibrationAt(p: dcp.Profile, kelvin: f64) !Matrix {
     const first = try calibration(p.matrix1);
     const second = if (p.matrix2) |m| try calibration(m) else first;
-    return interpolate(first, second, try weight(p, kelvin));
+    return interpolate(p, first, second, try weight(p, kelvin));
 }
 
 fn whiteXYZ(kelvin: f64, tint: f64) !Vector {
@@ -355,7 +363,7 @@ fn iphoneWhite(p: dcp.Profile, model: []const u8, a: Matrix, d65: Matrix, analog
     const first = try calibration(a);
     const second = try calibration(d65);
     var kelvin = try dualTemperature(p, white, first, second);
-    var xyz = try solveLinear(interpolate(first, second, try weight(p, kelvin)), white);
+    var xyz = try solveLinear(interpolate(p, first, second, try weight(p, kelvin)), white);
     for (xyz) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
 
     // A valid embedded white just inside the last line can snap to 1650 K.
@@ -440,11 +448,12 @@ pub fn sg_iphone_controlled(
 /// The resulting forward matrix takes white-balanced camera samples.
 pub fn adaptedForward(p: dcp.Profile, neutral: Vector) !struct { forward: Matrix, kelvin: f64 } {
     if (p.forward1 != null or p.forward2 != null) return error.UnsupportedProfile;
+    if (p.matrix2 == null and p.illuminant2 != null) return error.InvalidMatrix;
     const first = try calibration(p.matrix1);
-    const second = try calibration(p.matrix2);
+    const second = if (p.matrix2) |m| try calibration(m) else first;
     const white = try matrix.cameraWhite(neutral);
     const kelvin = try dualTemperature(p, white, first, second);
-    const m = interpolate(first, second, try weight(p, kelvin));
+    const m = interpolate(p, first, second, try weight(p, kelvin));
     const source = lightCones(try lightXYZ(m, white));
     return .{ .forward = try adaptWhite(m, white, source), .kelvin = kelvin };
 }
@@ -869,6 +878,24 @@ fn sweep(p: dcp.Profile, refused: *usize, wrong: *usize, real: *usize) void {
             const grey = multiply(forward, neutral);
             const level = @max(grey[0], grey[1], grey[2]);
             if (!(level > 0) or level - @min(grey[0], grey[1], grey[2]) > 1e-6 * level) wrong.* += 1;
+        }
+    }
+}
+
+test "different diagonal calibrations preserve the inferred light and balanced colours" {
+    var p = dual_fixture;
+    // Exercise both slopes, including near cancellation between colour
+    // and calibration at the warm end of the range.
+    for ([_]f64{ -0.125, 0.125 }) |offset| {
+        p.camera_gains = .{ .{ 1 + offset, 1, 1 - offset }, .{ 1 - offset, 1, 1 + offset } };
+        for ([_]f64{ 2856, 4200, 6504 }) |kelvin| {
+            const white = try custom(dual_fixture, .{ kelvin, 0 }, @splat(1), @splat(1));
+            const plain = try adaptedForward(dual_fixture, white);
+            const adjustment = offset * (2 * try weight(p, plain.kelvin) - 1);
+            const capture = Vector{ white[0] * (1 + adjustment), white[1], white[2] * (1 - adjustment) };
+            const calibrated = try adaptedForward(p, capture);
+            try std.testing.expectApproxEqAbs(plain.kelvin, calibrated.kelvin, 2);
+            for (plain.forward, calibrated.forward) |a, b| try std.testing.expectApproxEqAbs(a, b, 0.001);
         }
     }
 }

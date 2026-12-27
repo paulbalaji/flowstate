@@ -54,7 +54,7 @@ pub const Input = struct {
     }
 };
 
-fn unpack(t: phone.Tiles, allocator: Allocator, raw: []u16) !void {
+pub fn unpack(t: phone.Tiles, allocator: Allocator, raw: []u16) !void {
     if (raw.len != t.width * t.height) return error.InvalidDimensions;
     const tile = try allocator.alloc(u16, t.tw * t.th);
     defer allocator.free(tile);
@@ -126,7 +126,7 @@ fn opticalCorrections(raw: dng.Ifd, width: usize, height: usize, applied: *Set) 
     return list;
 }
 
-const Job = struct { pixels: []Camera, allocator: Allocator };
+pub const Job = struct { pixels: []Camera, allocator: Allocator };
 fn real(data: []const u8) !f64 {
     const v: f64 = @bitCast(std.mem.readInt(u64, data[0..8], .big));
     if (!std.math.isFinite(v)) return error.InvalidOpcode;
@@ -164,39 +164,14 @@ fn opcodes(bytes: []const u8, w: usize, h: usize, job: ?Job) !Set {
 }
 
 fn gainMap(data: []const u8, w: usize, h: usize, job: ?Job) !void {
-    if (data.len < 76) return error.InvalidOpcode;
-    var area: [8]usize = undefined;
-    for (&area, 0..) |*v, i| v.* = dng.word(data[i * 4 ..], .big);
-    const top, const left, const bottom, const right, const plane, const planes, const dy, const dx = area;
-    if (top >= bottom or bottom > h or left >= right or right > w or
-        planes == 0 or plane + planes > 3 or dx == 0 or dy == 0) return error.InvalidOpcode;
-    const rows: usize = dng.word(data[32..], .big);
-    const cols: usize = dng.word(data[36..], .big);
-    const channels: usize = dng.word(data[72..], .big);
-    const size = data.len - 76;
-    if (rows == 0 or cols == 0 or channels == 0 or rows * cols > size / 4 / channels or
-        rows * cols * channels * 4 != size) return error.InvalidOpcode;
-    const sy = try real(data[40..]);
-    const sx = try real(data[48..]);
-    const oy = try real(data[56..]);
-    const ox = try real(data[64..]);
-    if (sx <= 0 or sy <= 0) return error.InvalidOpcode;
-    for (0..size / 4) |i| {
-        const gain: f32 = @bitCast(dng.word(data[76 + 4 * i ..], .big));
-        if (!std.math.isFinite(gain) or gain <= 0) return error.InvalidOpcode;
-    }
-    if (top != 0 or left != 0 or bottom != h or right != w or planes != 3 or
-        dx != 1 or dy != 1 or channels != 3) return error.UnsupportedOpcode;
-    const j = job orelse return;
-    const map = try j.allocator.alloc([3]f32, rows * cols);
-    defer j.allocator.free(map);
-    for (map, 0..) |*pixel, i| for (pixel, 0..) |*v, c| {
-        v.* = @bitCast(dng.word(data[76 + i * 12 + c * 4 ..], .big));
-    };
-    if (@import("dng_gain_map.zig").sg_dng_gain_map(j.pixels.ptr, w, h, map.ptr, cols, rows, sx, sy, ox, oy) != 0) return error.InvalidGain;
+    const map = try @import("dng_gain_map.zig").Map.read(data, w, h, 3);
+    // Retain the checked iPhone layout, including optional opcode skips.
+    if (map.top != 0 or map.left != 0 or map.bottom != h or map.right != w or map.planes != 3 or
+        map.dx != 1 or map.dy != 1 or map.channels != 3) return error.UnsupportedOpcode;
+    if (job) |j| map.apply(@ptrCast(j.pixels.ptr), w, h, 3);
 }
 
-fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
+pub fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
     const warp = @import("warp_probe.zig");
     const geometry = id == 14;
     // WarpRectilinear2 with one shared even polynomial, no tangential

@@ -9,6 +9,8 @@ pub const Profile = struct {
     calibration_signature: []const u8 = "",
     matrix1: ?[9]f64 = null,
     matrix2: ?[9]f64 = null,
+    // AnalogBalance times each matching diagonal CameraCalibration.
+    camera_gains: ?[2][3]f64 = null,
     forward1: ?[9]f64 = null,
     forward2: ?[9]f64 = null,
     illuminant1: ?u16 = null,

@@ -58,6 +58,7 @@ const Model = union(measured.Body) {
     iphone: @import("raw_iphone.zig").Calibration,
     a7iv: enum { compressed, lossless },
     zr,
+    dng,
 };
 pub const Prepared = struct {
     model: Model,
@@ -164,7 +165,7 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
 }
 
 // Keep only numbers. The caller may release the DNG immediately after prepare.
-fn profileTransform(p: Profile, neutral: [3]f64, edits: Settings) !Transform {
+pub fn profileTransform(p: Profile, neutral: [3]f64, edits: Settings) !Transform {
     if (p.forward1 != null) {
         const white = if (edits.custom_white) try wb.custom(p, .{ edits.temperature, edits.tint }, @splat(1), neutral) else neutral;
         return Transform.init(p, p.model, if (edits.custom_white) edits.temperature else 0, white);
@@ -374,7 +375,14 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         }
     } else |zr_err| {
         if (zr_err == error.HighEfficiency) return 12;
-        const grid = dng.q3SensorGeometry(data) catch return 1;
+        const grid = dng.q3SensorGeometry(data) catch {
+            const root = dng.Ifd.root(data) catch return 1;
+            if (root.find(50706) == null) return 1;
+            if (options.imported or options.detail or options.srgb or options.lens) return 8;
+            if (@import("raw_support.zig").sg_raw_damaged(data.ptr, data.len)) return 5;
+            frame.* = @import("dng_reader.zig").prepare(root) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+            return 0;
+        };
         const rotation = @import("raw_rotation.zig").Rotation.fromTag(grid.orientation) catch return 1;
         const w, const h = rotation.size(grid.crop[2], grid.crop[3]);
         const cal = dng.q3Calibration(data) catch return 3;
@@ -447,7 +455,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     if (measured.cameras.get(frame.model).matrices) |p|
         frame.camera_profile = p;
     // Lossless ZR uses sensor black. Linear DNG black needs its module profile.
-    if (frame.model != .iphone and frame.model != .zr and frame.model != .canon5d4 and frame.model != .r6) {
+    if (frame.model == .gr3 or frame.model == .q3 or frame.model == .a7iv) {
         const paired = frame.model == .gr3 and input.imported and @import("gr3_detail.zig").supported(frame.iso, frame.black, frame.white);
         frame.colour.floor = sdr.estimateFloor(allocator, frame.pixels(frame.colour), frame.sensorWidth(), frame.neutral, if (paired) .gr3_import else .standard) catch {
             sg_raw_release(frame);
@@ -848,6 +856,7 @@ fn profileTone(exposure_ev: f64, samples: *profile.Response) void {
 pub export fn sg_raw_needs_fit(frame: ?*const Prepared, iso: f64) bool {
     const f = frame orelse return iso >= 800;
     return switch (f.model) {
+        .dng => true, // No measured ISO threshold for this camera.
         .iphone => f.iso >= 800,
         .q3 => f.iso >= 3200,
         .zr => f.iso >= 4000,
@@ -1021,6 +1030,7 @@ const PreviewCache = struct {
 fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const p = try @import("dcp.zig").parse(data);
     const supported = switch (frame.model) {
+        .dng => false,
         .r6 => |meta| std.ascii.eqlIgnoreCase(p.model, "Canon EOS R6 Mark III") and sdr.supportsLook(p.name) and std.mem.eql(u8, p.calibration_signature, meta.cal.signature),
         .canon5d4 => std.ascii.eqlIgnoreCase(p.model, "Canon EOS 5D Mark IV") and sdr.supportsLook(p.name),
         .q3 => sdr.q3ProfileV2(p),
@@ -1142,7 +1152,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         return sdr.finishHe(job.rgba, job.width, frame.he_iso, frame.input.imported);
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
-        .r6, .canon5d4 => unreachable,
+        .r6, .canon5d4, .dng => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
         .a7iv => |layout| if (frame.sony_mono) return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, plus),
@@ -1431,6 +1441,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
         .q3_detail_pass = q3_import or (frame.model == .q3 and frame.input.detail),
         .q3_weights = if (q3_import) @import("q3_detail.zig").sensorWeights(transform.forward, transform.neutral) catch null else null,
         .sensor = switch (frame.model) {
+            .dng => return 4,
             .r6 => .{ .r6 = patch },
             .canon5d4 => .{ .canon5d4 = if (!imported and selected != null) patch else null },
             .q3 => .{ .q3 = patch },
@@ -1817,6 +1828,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
     const profiles = [_]Treatment{ .standard, .colour, .monochrome, .embedded };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const name: []const u8 = switch (model) {
+            .dng => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -1899,6 +1911,7 @@ test "Monochrome gives an even patch the same grey in the preview and at full si
     defer allocator.free(out);
     for ([_]Model{ canon_5d, .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const p = testProfile(switch (model) {
+            .dng => unreachable,
             .r6 => unreachable, // The next test, because its full size is fixed.
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2266,6 +2279,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
     const size = @sizeOf(@TypeOf(out));
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, phone }, 0..) |model, i| {
         const name: []const u8 = switch (model) {
+            .dng => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2650,6 +2664,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
     const settings = Settings{ .exposure_ev = 1, .develop = &.{ .contrast = 20 } };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, five, six }) |model| {
         const p = testProfile(switch (model) {
+            .dng => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",

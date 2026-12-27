@@ -87,6 +87,7 @@ package final class EngineFrame: @unchecked Sendable {
         if status != 0, raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
             throw Failure("This RAW file is damaged or incomplete.")
         }
+        if let reason = sg_raw_problem(status) { throw Failure(String(cString: reason)) }
         if status == 1 { throw UnsupportedByEngine() }
         if status == 11 { throw Failure("Multiple exposures aren’t supported yet.") }
         if status == 12 { throw Failure("High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.") }
