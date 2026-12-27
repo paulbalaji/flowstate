@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Write the parts that all pages in website/ share, then check every page.
 
-A page has its own <title>, description and <main>. It can also name a preview picture (a JPEG) and, for a post, the
-time it was published. Run this after changing a page. It fills in the rest of the head, the header, the footer, the sitemap
-and the feed. With --check it changes nothing and fails if a page is out of date."""
+A page has its own <title>, description and <main>, and a post has the time it was published. Run this after changing a
+page. It fills in the rest of the head, the header, the footer, the sitemap and the feed. Scripts/link_previews.py draws
+the preview.jpg beside each page. With --check this changes nothing and fails if a page or its preview is out of date."""
+import hashlib
 import re
 import sys
+from functools import cached_property
 from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import NamedTuple, Optional
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent / "website"
@@ -16,7 +19,8 @@ SITE, HUB = "https://flowstate.rocks", "https://github.com/paulbalaji/flowstate"
 MENU = [("/features/", "Features"), ("/blog/", "Blog"), ("/releases/", "Releases"), ("/roadmap/", "Roadmap"), ("/install/", "Install")]
 README = (ROOT.parent / "README.md").read_text()
 MENU_ITEMS = tuple(name for file in (ROOT.parent / "Sources" / "Flowstate").glob("*.swift") for name in re.findall(r'"([^"\\]+…)"', file.read_text()))
-PREVIEW = ("/preview.jpg", "Sunrise in Glacier National Park above the flowstate name and logo")
+TEMPLATE, MARK = ROOT.parent / "docs" / "link-preview.html", ROOT / "mark.svg"
+HEAVIEST = 200_000
 # Words that praise without saying anything.
 FILLER = re.compile(r"\b(leverag\w+|seamless\w*|robust\w*|holistic\w*|comprehensive\w*|effortless\w*|powerful\w*|best practices?|tl;dr)\b", re.I)
 # Give the reason itself, not who asked for it.
@@ -27,16 +31,57 @@ STATE = re.compile(r"\b(planned|testing|idea|later|on hold)\b", re.I)
 ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md)|/issues/new)?")
 
 
-def jpeg_size(file):
-    """Width and height from the frame header of a JPEG."""
+def jpeg(file):
+    """The size of a JPEG and its first comment, from the headers."""
     data = file.read_bytes() if file.is_file() else b""
-    at = 2
+    at, comment = 2, ""
     while data[at:at + 1] == b"\xff":
         marker, length = data[at + 1], int.from_bytes(data[at + 2:at + 4], "big")
+        if marker == 0xFE:
+            comment = comment or data[at + 4:at + 2 + length].decode(errors="replace")
         if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
-            return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")
+            return (int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")), comment
         at += 2 + length
-    return None
+    return None, comment
+
+
+class Card(NamedTuple):
+    """What the link preview of a page shows."""
+    title: str
+    note: str
+    picture: Optional[Path]
+    place: str
+    about: str
+
+    @property
+    def digest(self):
+        parts = [self.title, self.note, self.place, TEMPLATE.read_bytes(), MARK.read_bytes(), self.picture.read_bytes() if self.picture else ""]
+        return hashlib.sha256(b"\0".join(part if isinstance(part, bytes) else part.encode() for part in parts)).hexdigest()
+
+    @property
+    def alt(self):
+        return escape(". ".join(part for part in (f"{self.title}, {self.note}", self.about) if part))
+
+
+class Pictures(HTMLParser):
+    """The pictures that a page shows when it opens. Those in a list stand for other pages."""
+    def __init__(self, text):
+        super().__init__()
+        self.found, self.section, self.input, self.version, self.skip = [], "", 0, "", False
+        self.feed(text)
+
+    def handle_starttag(self, tag, attributes):
+        values = dict(attributes)
+        if tag == "section":
+            self.section, self.input, self.version = values.get("class") or "", 0, ""
+        elif tag == "input":
+            self.input += 1
+            if "checked" in values:
+                self.version = ("one", "two", "three")[self.input - 1]
+        elif tag == "picture":
+            self.skip = values.get("class", self.version) != self.version
+        elif tag == "img" and not self.skip and self.section != "list":
+            self.found.append(values)
 
 
 class Page:
@@ -48,17 +93,35 @@ class Page:
         self.description = self.find(r'<meta name="description" content="(.*?)">')
         self.main = self.find(r"(<main>.*</main>)")
         self.published = self.find(r'<meta property="article:published_time" content="(.*?)">')
-        image = self.find(r'<meta property="og:image" content="(.*?)">').removeprefix(SITE)
-        self.image = (image, self.find(r'<meta property="og:image:alt" content="(.*?)">')) if image else PREVIEW
+        self.preview = file.with_name("preview.jpg")
 
     def find(self, pattern):
         found = re.search(pattern, self.text, re.S)
         return found[1] if found else ""
 
+    @cached_property
+    def card(self):
+        """The title of the page, the state of a plan or the version of a post, and a picture.
+
+        That is the first one the page shows, or the one with data-card="X Y ZOOM", which also says which part. With
+        data-card="none", or without a picture, the title fills the card. A drawing named preview.svg beside the page
+        comes before all of them."""
+        title = unescape(re.sub("<[^>]+>", "", self.find(r"<h1[^>]*>(.*?)</h1>")))
+        note = unescape(re.sub("<[^>]+>", "", self.find(r'<p class="when">(.*?)</p>'))).split(",")[0] or "flowstate"
+        drawing = self.file.with_name("preview.svg")
+        if drawing.is_file():
+            return Card(title, note, drawing, "50% 50%", re.search(r"<title>(.*?)</title>", drawing.read_text())[1])
+        shown = Pictures(self.main).found
+        chosen = next((values for values in shown if "data-card" in values), shown[0] if shown else {})
+        place = chosen.get("data-card", "50% 50%")
+        if not chosen or place == "none":
+            return Card(title, note, None, "", "")
+        picture = ROOT / chosen["src"].lstrip("/")
+        return Card(title, note, picture, place, chosen["alt"] if picture.suffix == ".svg" else f"Part of a picture: {chosen['alt']}")
+
     def shared(self):
         menu = "\n".join(f'      <a href="{path}"{self.current(path)}>{name}</a>' for path, name in MENU)
         published = f'\n  <meta property="article:published_time" content="{self.published}">' if self.published else ""
-        size = jpeg_size(ROOT / self.image[0].lstrip("/")) or (0, 0)
         return f"""<!doctype html>
 <html lang="en-GB">
 <head>
@@ -70,11 +133,11 @@ class Page:
   <meta property="og:title" content="{self.title}">
   <meta property="og:description" content="{self.description}">
   <meta property="og:site_name" content="flowstate">
-  <meta property="og:image" content="{SITE}{self.image[0]}">
+  <meta property="og:image" content="{SITE}{self.path}preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
-  <meta property="og:image:width" content="{size[0]}">
-  <meta property="og:image:height" content="{size[1]}">
-  <meta property="og:image:alt" content="{self.image[1]}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{self.card.alt}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>{self.title}</title>
@@ -200,8 +263,13 @@ def problems(pages):
         for heading in re.findall(r'<section[^>]* id="next".*?<h2[^>]*>(.*?)</h2>', page.main, re.S):
             if not STATE.search(heading):
                 yield f"{page.path} plans “{heading}” without saying how far it is"
-        if not jpeg_size(ROOT / page.image[0].lstrip("/")):
-            yield f"{page.path} needs a JPEG as its preview picture"
+        size, drawn = jpeg(page.preview)
+        if drawn != page.card.digest:
+            yield f"The link preview of {page.path} is missing or out of date. Run Scripts/link_previews.py"
+        elif size != (1200, 630) or page.preview.stat().st_size > HEAVIEST:
+            yield f"The link preview of {page.path} should be 1200 by 630 and under {HEAVIEST // 1000} KB"
+        if any(page.card.digest == other.card.digest for other in pages if other is not page):
+            yield f"{page.path} has the same link preview as another page"
         # A page about a feature or a plan shows something no other one does.
         if page.path.startswith("/features/") and page.path != "/features/":
             others = {picture for other in pages if other.path.startswith("/features/") and other.path not in ("/features/", page.path) for picture in pictures(other)}
@@ -244,11 +312,15 @@ def problems(pages):
             yield f"No page links to {page.path}"
 
 
+def read():
+    return sorted(map(Page, ROOT.rglob("index.html")), key=lambda page: page.path)
+
+
 def main():
     check = sys.argv[1:] == ["--check"]
     if sys.argv[1:] and not check:
         sys.exit(__doc__)
-    pages = sorted(map(Page, ROOT.rglob("index.html")), key=lambda page: page.path)
+    pages = read()
     wrong = []
     wanted = {page.file: page.shared() for page in pages if page.main}
     wanted |= {ROOT / "sitemap.xml": sitemap(pages), ROOT / "feed.xml": feed(pages)}

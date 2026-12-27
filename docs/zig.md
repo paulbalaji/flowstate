@@ -92,6 +92,12 @@ On an idle Mac, run `Scripts/check-response.sh` after packaging. It runs the wor
 
 On Linux, run `zig test Zig/portable.zig -Osafe -lc -lz` to exercise the portable modules alone. The desktop app requires macOS. Before pushing, run `Scripts/check-linux.sh` on the Mac to compile and link everything CI builds on Linux.
 
+CI runs the jobs that a push can break. [`Scripts/ci_jobs.py`](../Scripts/ci_jobs.py) holds the table and compares the commit with earlier ones that passed. The run’s summary gives a reason for each job. A file without a rule runs everything, and `Scripts/test_ci_jobs.py` asks for the rule. A tag needs one run with every job in it, for the same app code. A release has one before its tag, since the new version in `Scripts/host.sh` runs everything.
+
+CI compiles Swift file by file to save time. `Scripts/release.sh` builds the released app as one module, then runs both packaged checks on it.
+
+`FLOWSTATE_PART=0/3` limits `--check-controls` to the first of three parts. CI runs the parts side by side.
+
 The test suite creates temporary fixtures, checks the catalogue, image processing, copy and export paths, and exits nonzero on failure. Pass local image paths after `Scripts/zig.sh test --` for additional decode and classification smoke tests. Keep camera files and personal catalogues out of git.
 
 ## Data and processing
