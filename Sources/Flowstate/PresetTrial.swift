@@ -198,7 +198,6 @@ import SwiftUI
                 waiting.remove(at: next).turn.resume()
             } else { turns += 1 }
         }
-        try Task.checkCancellation()
         return try await work()
     }
 
