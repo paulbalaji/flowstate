@@ -1136,6 +1136,19 @@ private enum Interruption { case cancel, abandon, move }
     guard try db.load().map(\.url) == Array(files.prefix(3)), lib.photos.map(\.photographer) == ["", "A", "A"] else {
         throw Failure(lib.error ?? "Redo lost the reviewed originals or credit")
     }
+    // One file that cannot be read does not stop the folder from being tracked.
+    let mixed = root.resolvingSymlinksInPath().appending(path: "Mixed shoot", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: mixed, withIntermediateDirectories: false)
+    let whole = mixed.appending(path: "whole.jpg"), half = mixed.appending(path: "half.jpg")
+    try bytes[0].write(to: whole)
+    try bytes[1].prefix(20).write(to: half)
+    let other = try Library(catalogue: Catalogue(at: root.appending(path: "Mixed project")))
+    defer { other.stopMonitoring() }
+    other.ingest([whole, half], destination: nil, photographer: "", tracking: mixed)
+    try waitFor("Add of a folder with a damaged file") { other.job == nil }
+    guard other.error?.contains("half.jpg") == true, other.photos.map(\.url) == [whole], other.trackedFolders == [mixed] else {
+        throw Failure("A damaged file stops the folder from being tracked")
+    }
     // A retry can recover one checked destination for two matching sources.
     let destination = root.resolvingSymlinksInPath().appending(path: "Recovered", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
@@ -1293,6 +1306,12 @@ private enum Interruption { case cancel, abandon, move }
           try Catalogue(at: root.appending(path: "Separate")).importDestinations().isEmpty else {
         throw Failure("Copy destinations crossed projects or lost the shoot folder")
     }
+    // The saved folder went away with its drive. Never make a new one in its place.
+    try FileManager.default.moveItem(at: other, to: root.appending(path: "Away"))
+    lib.ingest([root.appending(path: "References/frame-4.jpg")], destination: other, photographer: "B", saved: saved["B"])
+    try waitFor("Copy to a folder that is gone") { lib.job == nil }
+    guard lib.error == "The saved destination is unavailable. Choose the folder again.", lib.photos.count == 3,
+          !FileManager.default.fileExists(atPath: other.path) else { throw Failure("Copy to a folder that is gone: \(lib.error ?? lib.status)") }
 }
 
 @MainActor private func checkCopyRetry(_ root: URL) throws {

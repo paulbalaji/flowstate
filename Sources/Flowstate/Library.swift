@@ -2029,7 +2029,8 @@ final class Library {
             defer { if generation == jobGeneration { incoming = nil } }
             if folder == nil && !reviewing {
                 try await addReferences(files, batch: batch, follow: follow)
-                if let tracking, generation == jobGeneration, !Task.isCancelled, error == nil, !trackingIncludes(tracking) {
+                // A file that could not be read comes back in the review.
+                if let tracking, generation == jobGeneration, !Task.isCancelled, !trackingIncludes(tracking) {
                     includeTrackedFolder(tracking)
                 }
                 return
