@@ -577,10 +577,12 @@ final class Library {
 
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
         endTools()
-        run { [self] in
+        run { [self, autoSync, selected] in
             let reading = try await viewer.meter(photo, point: point, whiteBalance: whiteBalance)
             try Task.checkCancellation()
-            guard let active, photo.id == active.id, active.edits == photo.edits else { return }
+            // Metering may finish after another selection or slider drag.
+            guard let active, photo.id == active.id, active.edits == photo.edits, draft == nil,
+                  self.autoSync == autoSync, !autoSync || self.selected == selected else { return }
             switch reading {
             case .white(let white): setBalance(photo, white: white)
             case .shift(let warmth, let tint): setBalance(photo, warmth: warmth, tint: tint)
