@@ -41,14 +41,26 @@ pub fn build(b: *std.Build) void {
     const link = b.addSystemCommand(&.{ "xcrun", "clang", "-target", "arm64-apple-macos14", "-isysroot", sdk });
     link.addFileArg(tests.getEmittedBin());
     link.addFileArg(preview);
-    link.addArgs(&.{ "-framework", "Metal", "-framework", "Foundation", "-lsqlite3", "-lxml2", "-lz", "-o" });
+    link.addArgs(&.{ "-framework", "Metal", "-framework", "Foundation", "-framework", "ImageIO", "-framework", "CoreGraphics", "-framework", "CoreFoundation", "-lsqlite3", "-lxml2", "-lz", "-o" });
     const binary = link.addOutputFileArg("tests");
     const run = b.addSystemCommand(&.{"/usr/bin/env"});
     run.addFileArg(binary);
     run.has_side_effects = true;
     b.step("test-core", "Run Zig unit tests").dependOn(&run.step);
 
+    // Build the Swift side while Zig compiles. Captured output lets the steps overlap.
+    const library = b.addSystemCommand(&.{ "Scripts/host.sh", "library" });
+    library.expectExitCode(0);
+    library.has_side_effects = true;
+    const checks = b.addSystemCommand(&.{ "Scripts/host.sh", "checks" });
+    checks.addFileArg(engine.getEmittedBin());
+    checks.addFileArg(preview);
+    checks.expectExitCode(0);
+    checks.has_side_effects = true;
+    checks.step.dependOn(&library.step);
+
     const app = b.addSystemCommand(&.{ "Scripts/host.sh", "app" });
+    app.step.dependOn(&library.step);
     app.addFileArg(engine.getEmittedBin());
     app.addFileArg(preview);
     app.addFileArg(main.getEmittedBin());
@@ -66,7 +78,10 @@ pub fn build(b: *std.Build) void {
         cmd.addFileArg(preview);
         cmd.addPassthruArgs();
         cmd.has_side_effects = true;
-        if (comptime std.mem.eql(u8, step[0], "test")) cmd.step.dependOn(&run.step);
+        if (comptime std.mem.eql(u8, step[0], "test")) {
+            cmd.step.dependOn(&run.step);
+            cmd.step.dependOn(&checks.step);
+        }
         b.step(step[0], step[1]).dependOn(&cmd.step);
     }
 }

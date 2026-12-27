@@ -719,7 +719,9 @@ void vertical(device RGB *dst, device packed_float3 *rgb, device Field *rows, th
 kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[buffer(1)]],
                    device const Window *noise [[buffer(3)]], constant Window &fixed [[buffer(5)]],
                    uint2 pos [[thread_position_in_grid]]) {
-    Window p = features == 1 ? noise[0] : features == 4 ? noise[1] : fixed;
+    Window p = fixed;
+    if (features == 1) p = noise[0];
+    else if (features == 4) p = noise[1];
     if (features == 0)
         horizontal<Texture, TextureSum>(rgb, (device Texture *)rows, p, pos);
     else if (features == 1)
@@ -732,7 +734,9 @@ kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[
 kernel void down(device RGB *dst [[buffer(2)]], device packed_float3 *rgb [[buffer(0)]],
                  device void *rows [[buffer(1)]], device const Window *noise [[buffer(3)]],
                  constant Window &fixed [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
-    Window p = features == 1 ? noise[0] : features == 4 ? noise[1] : fixed;
+    Window p = fixed;
+    if (features == 1) p = noise[0];
+    else if (features == 4) p = noise[1];
     if (features == 0)
         vertical<Texture, TextureSum>(dst, rgb, (device Texture *)rows, p, pos);
     else if (features == 1)

@@ -3,10 +3,6 @@ const std = @import("std");
 const dng = @import("iphone_dng.zig");
 const jpeg = @import("iphone_jpeg.zig");
 const Camera = [3]u16;
-const tile_side = 1008;
-pub const width = 6 * tile_side;
-pub const height = 8 * tile_side;
-
 fn place(comptime channels: usize, dst: [][channels]u16, stride: usize, tile: []const Camera, side: usize, lut: *const [1024]u16) void {
     // Contiguous writes in the upright image. Read each sensor column
     // backwards and expand the 10-bit samples only after prediction.
@@ -21,7 +17,7 @@ fn place(comptime channels: usize, dst: [][channels]u16, stride: usize, tile: []
 }
 
 pub fn cameraFrame(allocator: std.mem.Allocator, input: *const dng.Input) ![]Camera {
-    const dst = try allocator.alloc(Camera, width * height);
+    const dst = try allocator.alloc(Camera, input.tiles.width * input.tiles.height);
     errdefer allocator.free(dst);
     try decode(3, allocator, input, dst);
     return dst;
@@ -29,13 +25,17 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const dng.Input) ![]Cam
 
 pub fn decode(comptime channels: usize, allocator: std.mem.Allocator, input: *const dng.Input, dst: [][channels]u16) !void {
     comptime std.debug.assert(channels == 3 or channels == 4);
-    std.debug.assert(dst.len == width * height);
+    const width = input.tiles.height;
+    const tile_side = input.tiles.tw;
+    const columns = input.tiles.width / tile_side;
+    if (dst.len != width * input.tiles.width) return error.InvalidDimensions;
     const tile = try allocator.alloc(Camera, tile_side * tile_side);
     defer allocator.free(tile);
-    for (input.tiles, 0..) |payload, index| {
-        try jpeg.decode(payload, tile);
-        const col = width - tile_side * (1 + index / 8);
-        const row = tile_side * (index % 8);
+    for (0..input.tiles.count) |index| {
+        const payload = input.tiles.get(index);
+        if (input.jxl) try @import("iphone_jxl.zig").decode(payload, tile_side, tile) else try jpeg.unpack(payload, tile_side, tile);
+        const col = width - tile_side * (1 + index / columns);
+        const row = tile_side * (index % columns);
         place(channels, dst[row * width + col ..], width, tile, tile_side, &input.lut);
     }
 }

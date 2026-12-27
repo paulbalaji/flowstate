@@ -11,10 +11,30 @@ extension Checks {
             guard let data = frame.dataProvider?.data else { throw Failure("Empty image.") }
             return data as Data
         }
-        let reading = try await engine.meter(photo)
-        try expect(reading.exposure.isFinite && reading.warmth.isFinite && reading.tint.isFinite, "scene metering")
-        let sample = try await engine.meter(photo, point: CGPoint(x: 0.5, y: 0.5))
-        try expect(sample.warmth.isFinite && abs(sample.tint) <= 150, "neutral sampler produces bounded controls")
+        for whiteBalance in [false, true] {
+            switch try await engine.meter(photo, whiteBalance: whiteBalance) {
+            case .exposure(let exposure): try expect(!whiteBalance && abs(exposure) <= 3, "Auto sets Exposure to \(exposure)")
+            case .shift(let warmth, let tint):
+                try expect(whiteBalance && (-4500...3500).contains(warmth) && abs(tint) <= 150, "Auto sets Temp and Tint to \(warmth), \(tint)")
+            case .white: throw Failure("FAIL absolute white balance for a JPEG")
+            }
+        }
+        var picked = 0
+        for x in [0.1, 0.5, 0.9] {
+            for y in [0.1, 0.5, 0.9] {
+                let point = CGPoint(x: x, y: y)
+                do {
+                    guard case .shift(let warmth, let tint) = try await engine.meter(photo, point: point) else { throw Failure("FAIL eyedropper") }
+                    var neutral = photo
+                    (neutral.edits.warmth, neutral.edits.tint) = (warmth, tint)
+                    // The size the eyedropper reads. Another one would mix the stripes differently.
+                    let grey = try patch(await engine.preview(neutral, edge: 480), at: point)
+                    guard (grey.max() ?? 255) - (grey.min() ?? 0) <= 2 else { throw Failure("FAIL JPEG eyedropper leaves \(grey) at \(point)") }
+                    picked += 1
+                } catch where error.localizedDescription.hasPrefix("That area") {}
+            }
+        }
+        try expect(picked > 0, "eyedropper leaves \(picked) areas neutral in a JPEG")
 
         var edit = photo
         let original = try await pixels(edit)

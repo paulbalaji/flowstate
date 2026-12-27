@@ -360,7 +360,7 @@ const Preview = struct {
         if (self.frame) |frame| {
             flags |= 2;
             ev = frame.pivot_ev;
-            if (frame.reverse) flags |= 1 << 26;
+            if (frame.rotation == .half) flags |= 1 << 26;
             try self.camera(frame, options);
         }
         if (!std.meta.eql(s.calibration, @TypeOf(s.calibration){})) {
@@ -611,11 +611,17 @@ pub export fn sg_preview_release(p: ?*Preview) void {
     allocator.destroy(preview);
 }
 
+// Only a machine without Metal may skip. Anywhere else a shader or pipeline
+// that does not build is a failure, and the log has the compiler's message.
+fn unavailable() anyerror {
+    return if (sg_metal_available()) error.Metal else error.SkipZigTest;
+}
+
 test "preview restarts keep signed shadows, local tone, transformed edges and grain registered" {
     const w = 93;
     const h = 65;
     var pixels: [*]f32 = undefined;
-    const preview = sg_preview_prepare(w, h, 415, null, &pixels) orelse return if (sg_metal_available()) error.Metal else error.SkipZigTest;
+    const preview = sg_preview_prepare(w, h, 415, null, &pixels) orelse return unavailable();
     defer sg_preview_release(preview);
     for (0..w * h) |i| {
         const x = @as(f32, @floatFromInt(i % w)) / w;
@@ -680,11 +686,11 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
         .neutral = .{ 0.5, 1, 0.625 },
         .baseline = 0,
         .reduced = true,
-        .reverse = true,
+        .rotation = .half,
     };
     var input: [*]f32 = undefined;
     const source = Source{ .frame = &frame };
-    const preview = sg_preview_prepare(w, 1, w, &source, &input) orelse return if (sg_metal_available()) error.Metal else error.SkipZigTest;
+    const preview = sg_preview_prepare(w, 1, w, &source, &input) orelse return unavailable();
     defer sg_preview_release(preview);
     try std.testing.expectEqual(@intFromPtr(samples.ptr), @intFromPtr(input));
     for ([_]f64{ 0, -1.25, -1.25, 1.5, 0, 0 }, 0..) |ev, i| {
@@ -709,7 +715,7 @@ test "preview maps signed and above-white primaries once into the selected linea
     for ([_]gamut.Matrix{ gamut.srgb, gamut.display_p3, gamut.adobe_rgb, gamut.prophoto }) |matrix| {
         var pixels: [*]f32 = undefined;
         const source = Source{ .matrix = &matrix };
-        const preview = sg_preview_prepare(samples.len, 1, samples.len, &source, &pixels) orelse return if (sg_metal_available()) error.Metal else error.SkipZigTest;
+        const preview = sg_preview_prepare(samples.len, 1, samples.len, &source, &pixels) orelse return unavailable();
         defer sg_preview_release(preview);
         @memcpy(@as([*]sdr.Linear, @ptrCast(pixels))[0..samples.len], &samples);
         var seconds: f64 = undefined;

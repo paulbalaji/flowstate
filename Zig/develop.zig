@@ -115,6 +115,11 @@ pub fn strips(context: anytype, length: usize, count: usize, comptime run: anyty
         }
     };
     const job = Job{ .ctx = context, .len = length, .n = count };
+    // The portable tests and comparison kernels also run on Linux, without libdispatch.
+    if (comptime !@import("builtin").os.tag.isDarwin()) {
+        for (0..count) |i| Job.invoke(&job, i);
+        return;
+    }
     dispatch_apply_f(count, null, &job, Job.invoke);
 }
 

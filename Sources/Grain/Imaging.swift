@@ -9,6 +9,8 @@ import UniformTypeIdentifiers
 package struct ExportOptions: Sendable {
     package var format = ExportFormat.jpeg
     package var longEdge = 0
+    // TIFF only. JPEGs are always sRGB.
+    package var space = ExportSpace.proPhoto
     package var quality = 0.92
     package var maxJPEGBytes: Int?
     package var prefix = ""
@@ -101,7 +103,8 @@ package actor Imaging {
     nonisolated let memory: UInt64
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
-    // Saved pictures with a custom white balance or B&W Mix, by photo.
+    // Pictures saved in this session with a custom white balance or B&W Mix, by
+    // the photos that show them.
     var customProxies = [String: URL]()
     // Tests stand in for a macOS update here.
     private nonisolated let rawDecoder: String
@@ -243,10 +246,8 @@ package actor Imaging {
         }
         if detail.disableColorNoiseReduction, filter.isColorNoiseReductionSupported { filter.colorNoiseReductionAmount = 0 }
         if edge > 0 { filter.scaleFactor = Float(min(1, CGFloat(edge) / longest)) }
-        if filter.isLensCorrectionSupported {
-            if let frame = embeddedWarp.apply(filter, url: url, lens: lens, edge: edge) { return frame }
-            filter.isLensCorrectionEnabled = lens
-        }
+        if let frame = embeddedWarp.apply(filter, url: url, lens: lens, edge: edge) { return frame }
+        filter.isLensCorrectionEnabled = lens
         guard let frame = filter.outputImage, !frame.extent.isEmpty else { return nil }
         // Extend only the incomplete edge. Rescaling the entire preview
         // changes fine detail, and some decoders already report opaque alpha.
@@ -506,6 +507,7 @@ package actor Imaging {
         try Task.checkCancellation()
         var photo = photo
         if original { photo.edits = Edits() }
+        shareProxy(photo)
         // Reserve space for the filmstrip and two recent Navigator and Develop
         // frames each. Metering and arbitrary sizes never enter the display cache.
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)
@@ -663,7 +665,7 @@ package actor Imaging {
         return try render(CIImage(cgImage: source), edits: edits, edge: edge, geometryOnly: geometryOnly, nativeEdge: Double(native))
     }
 
-    private func exportFrame(_ photo: Photo, edge: Int, format: CIFormat,
+    func exportFrame(_ photo: Photo, edge: Int, format: CIFormat,
                              decoderExposure: Bool, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         if photo.edits.profile.usesEngine {

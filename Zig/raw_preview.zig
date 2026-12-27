@@ -50,8 +50,7 @@ const Preview = struct {
                     var plain = point.*;
                     plain.sensor.r6.extended = false;
                     break :val try point.r6HueCode(&plain, 0, weight);
-                }
-                else if (point.hue_projection) val: {
+                } else if (point.hue_projection) val: {
                     const mono = @import("mono_projection.zig");
                     var pair = mono.pack(point.look.?, point.response, try point.linearPixel(0));
                     if (point.sensor == .iphone) break :val mono.uniform(pair, .iphone);

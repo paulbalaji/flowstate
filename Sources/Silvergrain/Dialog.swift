@@ -195,7 +195,8 @@ private struct ExportPanel: View {
     @ViewState private var openInJPEGmini = false
 
     private var renaming: Bool { !options.prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var includesJPEG: Bool { options.format != .raw }
+    private var includesJPEG: Bool { options.format.includesJPEG }
+    private var resizes: Bool { includesJPEG || options.format == .tiff }
     private var sendJPEGs: Bool { includesJPEG && jpegminiAvailable && openInJPEGmini }
 
     private var preview: (text: String, options: ExportOptions?) {
@@ -211,6 +212,8 @@ private struct ExportPanel: View {
                 }
                 export.maxJPEGBytes = bytes
             }
+        }
+        if resizes {
             if let edgePreset {
                 export.longEdge = edgePreset
             } else {
@@ -300,6 +303,16 @@ private struct ExportPanel: View {
             row("Format") {
                 StudioPicker("Format", selection: $options.format, options: ExportFormat.allCases) { $0.rawValue }
             }
+            if options.format == .tiff {
+                row("Colour space") {
+                    StudioPicker("Colour space", selection: $options.space, options: ExportSpace.allCases) { $0.rawValue }
+                    Text("16-bit").foregroundStyle(.secondary)
+                }
+                row("") {
+                    Text("Needs a RAW photo with an Adobe profile. Others are listed with the reason.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if includesJPEG {
                 row(limitSize ? "Max quality" : "JPEG quality") {
                     DevelopRail(limitSize ? "Maximum quality" : "Quality", value: $options.quality,
@@ -322,7 +335,7 @@ private struct ExportPanel: View {
                 }
             }
         }
-        if includesJPEG {
+        if resizes {
             section("Image Sizing") {
                 row("Long edge") {
                     StudioPicker("Long edge", selection: $edgePreset, options: [0, 1280, 2048, 3000, 4096, 6000, nil]) { edge in
@@ -341,10 +354,10 @@ private struct ExportPanel: View {
             }
         }
         section("Metadata") {
-            if includesJPEG {
-                row("JPEG") { Text("Omit source EXIF and Develop settings.") }
+            if resizes {
+                row(options.format == .tiff ? "TIFF" : "JPEG") { Text("Omit source EXIF and Develop settings.") }
             }
-            if options.format != .jpeg {
+            if options.format.includesOriginal {
                 row("Original RAW") {
                     Text("Exact copies retain location data and embedded edits.").foregroundStyle(Color.selectionInk)
                 }

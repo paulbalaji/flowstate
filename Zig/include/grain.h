@@ -17,20 +17,19 @@
 #include "render.h"
 #include "develop.h"
 #include "catalogue.h"
+#include "lens.h"
+#include "meter.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-// True when a DNG declares a mandatory full-resolution rectilinear warp.
-bool sg_dng_requires_warp(const uint8_t *bytes, size_t len);
 
 // Upright width, height, optical centre x/y, active radius and four radial
 // coefficients per RGB channel. Unsupported files leave the result untouched.
 bool sg_q3_geometry(const uint8_t *bytes, size_t len, double values[17]);
 bool sg_zr_rectilinear(const uint8_t *bytes, size_t len, double values[17]);
 
-// iPhone 18 Pro linear DNG, orientation 6. Preflight checks the layout and
+// iPhone 18 Pro linear DNG. Preflight checks the layout and
 // embedded Apple profile without decoding tiles. 1 means unsupported layout,
 // 3 means a recognised file has an invalid embedded profile.
 int32_t sg_iphone_import_check(const uint8_t *raw, size_t len);
@@ -64,9 +63,14 @@ int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *opt
 // owns its camera averages and never retains the full frame. Use a distinct output slot.
 int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,
                       sg_raw_frame **out);
-// For sg_raw_render only. Reference noise treatments can retain the source.
+// For sg_raw_render only. Cache the reference colour transform and Develop results.
 int32_t sg_raw_reference_reduce(const sg_raw_frame *source, size_t width, size_t height,
                                 sg_raw_frame **out);
+// From a reduced preview, draw the area under the eyedropper using fractions
+// (left, top, right, bottom) of the shown picture. Only the crop, rotation,
+// Transform and distortion of settings count. 3 if the area is not in the photo.
+int32_t sg_raw_meter_area(const sg_raw_frame *source, const sg_develop_settings *settings,
+                          const double sides[4], sg_raw_frame **out, size_t size[2]);
 const char *sg_raw_camera(const sg_raw_frame *frame);
 void sg_raw_release(sg_raw_frame *frame);
 
@@ -162,9 +166,8 @@ int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
 // of at least output width * 8 bytes. rgba_len is the capacity in bytes.
 // The last row needs no trailing padding. Padding is left untouched.
 // Exposure interpolates the calibrated responses at both sizes.
-// Output is upright opaque ProPhoto RGBA16. High-ISO colour treatments
-// can retain the original until sensor-scale filtering finishes. A reduced
-// frame may outlive its source. Discard output on failure.
+// Output is upright opaque ProPhoto RGBA16. Reduced frames share the colour
+// interpolation and omit native-scale detail. Discard output on failure.
 int32_t sg_raw_render(const sg_raw_frame *frame, const uint8_t *profile,
                     size_t profile_len, uint16_t *rgba, size_t width, size_t height,
                     size_t rgba_len, size_t row_bytes,

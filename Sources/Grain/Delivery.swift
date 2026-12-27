@@ -3,15 +3,31 @@ import GrainZig
 import ImageIO
 
 package enum ExportFormat: String, CaseIterable, Sendable {
-    case jpeg = "JPEG", raw = "Original RAW", both = "JPEG + RAW"
+    case jpeg = "JPEG", tiff = "TIFF", raw = "Original RAW", both = "JPEG + RAW"
+
+    package var includesJPEG: Bool { self == .jpeg || self == .both }
+    package var includesOriginal: Bool { self == .raw || self == .both }
+}
+
+package enum ExportSpace: String, CaseIterable, Sendable {
+    case proPhoto = "ProPhoto RGB", displayP3 = "Display P3", sRGB = "sRGB"
+
+    var space: CGColorSpace? {
+        switch self {
+        case .proPhoto: Imaging.proPhotoSpace()
+        case .displayP3: CGColorSpace(name: CGColorSpace.displayP3)
+        case .sRGB: CGColorSpace(name: CGColorSpace.sRGB)
+        }
+    }
 }
 
 package struct Delivery: Sendable {
     fileprivate struct Output: Sendable {
         let source: Photo
         let name: String
-        let original: Bool
+        let kind: Kind
     }
+    fileprivate enum Kind { case jpeg, tiff, original }
 
     fileprivate var outputs = [Output]()
     fileprivate var pairedRaw: Photo?
@@ -117,13 +133,14 @@ extension ExportOptions {
                negative.camera.isEmpty || jpeg.camera.isEmpty || negative.camera == jpeg.camera,
                negative.capture.isEmpty || jpeg.capture.isEmpty || negative.capture == jpeg.capture {
                 raw = negative
-                render = jpeg
-                if format != .raw { item.pairedRaw = negative }
+                // A TIFF is always developed from the RAW, never from its camera JPEG.
+                render = format == .tiff ? negative : jpeg
+                if format.includesJPEG { item.pairedRaw = negative }
                 seen.insert(negative.id)
                 seen.insert(jpeg.id)
             }
 
-            if format != .jpeg, raw == nil { item.missingRaw = photo.name }
+            if format.includesOriginal, raw == nil { item.missingRaw = photo.name }
             if format == .raw, raw == nil {
                 deliveries.append(item)
                 continue
@@ -136,11 +153,10 @@ extension ExportOptions {
                 name = "\(base)-\(suffix)"
                 suffix += 1
             }
-            if format != .raw {
-                item.outputs.append(.init(source: render, name: name + ".jpg", original: false))
-            }
-            if format != .jpeg, let raw {
-                item.outputs.append(.init(source: raw, name: name + "." + raw.url.pathExtension, original: true))
+            if format.includesJPEG { item.outputs.append(.init(source: render, name: name + ".jpg", kind: .jpeg)) }
+            if format == .tiff { item.outputs.append(.init(source: render, name: name + ".tif", kind: .tiff)) }
+            if format.includesOriginal, let raw {
+                item.outputs.append(.init(source: raw, name: name + "." + raw.url.pathExtension, kind: .original))
             }
             deliveries.append(item)
         }
@@ -161,9 +177,10 @@ extension Imaging {
                 continue
             }
             do {
-                if output.original {
-                    try Self.copyVerified(output.source.url, to: destination, expected: output.source.digest)
-                } else {
+                switch output.kind {
+                case .original: try Self.copyVerified(output.source.url, to: destination, expected: output.source.digest)
+                case .tiff: try writeTIFF(output.source, to: destination, options: options)
+                case .jpeg:
                     // Resolving an exact-fit crop may read EXIF. Keep it off the export panel.
                     var source = output.source
                     if let raw = item.pairedRaw, raw.hasDeliveryEdits, !source.hasDeliveryEdits {
@@ -177,5 +194,30 @@ extension Imaging {
             catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
         }
         return report
+    }
+
+    // The same picture as Develop, at 16 bits. There is no second way to draw it.
+    private func writeTIFF(_ photo: Photo, to destination: URL, options: ExportOptions) throws {
+        guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
+        guard photo.isRaw else {
+            return try autoreleasepool {
+                let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, decoderExposure: false, outputSpace: space)
+                try Task.checkCancellation()
+                try writeRenderedTIFF(image, to: destination)
+            }
+        }
+        guard photo.edits.profile.usesEngine else {
+            guard photo.offersEngine, !engine.unsupported(photo.digest) else {
+                throw Failure("TIFF export isn’t available for this photo yet.")
+            }
+            throw Failure(lightroom == nil ? "TIFF export needs Lightroom Classic on this Mac."
+                                           : "Choose Adobe Color or Adobe Monochrome in Develop, then export again.")
+        }
+        try autoreleasepool {
+            let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
+            let image = try develop(frame, edits: photo.edits, edge: options.longEdge, format: .RGBA16, outputSpace: space)
+            try Task.checkCancellation()
+            try writeRenderedTIFF(image, to: destination)
+        }
     }
 }

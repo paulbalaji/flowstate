@@ -33,7 +33,7 @@ package enum ProfileCamera: String, Sendable {
         switch self {
         case .canon5d4:
             guard check({ sg_5d4_profile_supported($0, $1, imported) }) else {
-                let scope = imported ? "upright at ISO 100" : "upright or rotated left at ISO 100–6400"
+                let scope = imported ? "upright at ISO 100" : "at ISO 100–6400"
                 throw Failure("Expected a full-size 5D Mark IV CR2, \(scope).")
             }
             return "Canon EOS 5D Mark IV Adobe Standard"
@@ -54,7 +54,7 @@ package enum ProfileCamera: String, Sendable {
             return "LEICA Q3 Adobe Standard v2"
         case .a7iv:
             guard check({ sg_a7iv_profile_supported($0, $1, imported) }) else {
-                throw Failure("Expected an upright Sony α7 IV ARW, compressed at ISO 100–250 or lossless at ISO 100–6400.")
+                throw Failure("Expected a full-size Sony α7 IV ARW, compressed at ISO 100–250 or lossless or uncompressed at ISO 100–6400.")
             }
             guard !imported || check({ sg_a7iv_import_lens($0, $1) != 0 }) else {
                 throw Failure("Sharpening and noise reduction are not available for this Sony α7 IV lens or capture setting.")
@@ -69,7 +69,7 @@ package enum ProfileCamera: String, Sendable {
             return try raw.withUnsafeBytes { bytes in
                 guard let source = bytes.bindMemory(to: UInt8.self).baseAddress,
                       let model = sg_iphone_profile_model(source, bytes.count) else {
-                    throw Failure("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
+                    throw Failure("Expected a supported DNG from an iPhone 18 Pro.")
                 }
                 return "Apple " + String(cString: model) + " Adobe Standard"
             }
@@ -77,7 +77,7 @@ package enum ProfileCamera: String, Sendable {
     }
 
     fileprivate static let invalidR6 =
-        "Expected a lossless R6 Mark III CR3 or converted DNG, upright or rotated left at ISO 100–6400 with a supported RF lens."
+        "Expected a full-size RAW or C-RAW R6 Mark III CR3 or converted DNG at ISO 100–6400."
     fileprivate static let invalidR6Lens = "Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table."
 }
 
@@ -89,7 +89,6 @@ package enum ExportProfile: String, Sendable {
 
     package var profileName: String { self == .monochrome ? "Adobe Monochrome" : "Adobe Color" }
     package var title: String { profileName + (self == .importColor ? " with Sharpening and Noise Reduction" : "") }
-    package var fileSuffix: String { profileName + (self == .importColor ? " sharpened" : "") }
 
     func read(for camera: ProfileCamera, raw: Data, from resources: URL) throws -> (Data, ProfileFile) {
         let name = try camera.profileName(for: raw, imported: self == .importColor)
@@ -215,8 +214,8 @@ extension Imaging {
             case 0: return
             case 1 where r6Lens: throw Failure(ProfileCamera.invalidR6Lens)
             case 1 where camera == .r6: throw Failure(ProfileCamera.invalidR6)
-            case 1 where camera == .iphone: throw Failure("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
-            case 1 where camera == .a7iv: throw Failure("Expected a supported upright full-size α7 IV ARW.")
+            case 1 where camera == .iphone: throw Failure("Expected a supported DNG from an iPhone 18 Pro.")
+            case 1 where camera == .a7iv: throw Failure("Expected a supported full-size α7 IV ARW.")
             case 1 where camera == .zr: throw Failure("Expected a supported upright lossless Nikon ZR NEF.")
             case 1 where camera == .canon5d4: throw Failure("Expected a supported full-size 5D Mark IV CR2.")
             case 1 where camera == .q3: throw Failure("Expected a supported full-size Q3 DNG.")

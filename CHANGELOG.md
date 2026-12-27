@@ -8,8 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Adobe profiles for more RAW files, including full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
 - Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/silvergrain/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
 - Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
+- **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch. RAW files need an Adobe profile in Develop. JPEG, HEIC, PNG and TIFF originals work with any profile.
 
 ### Changed
 
@@ -17,7 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - All previews are drawn again after the update. While an original is offline, its photo shows the old preview, marked as out of date.
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
 - A photo that needs more memory than your Mac has shows an error instead of opening.
-- Unedited TIFF exports now support more ISO settings on the seven cameras, including Leica Q3 files up to ISO 50,000. iPhone ProRAW colour exports use the full precision of the camera’s white balance.
+- The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
+- **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
+- **Lens Corrections** says which corrections a file carries and which are applied, or why there are none.
 - Highlights and Shadows keep flat areas even beside strong edges. Large Shadows lifts preserve more contrast in dark areas.
 - Texture, sharpening and noise reduction have revised strengths. Dehaze preserves detail near white without darkening clear scenes as much.
 - Positive Clarity brings out detail without shifting the brightness of a plain grey image.
@@ -25,10 +29,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
 - **Match Lightroom** in Export. Choose **Adobe Color** under Profile in Develop instead. You see the result before you export, and your edits are kept. Three things no longer come with it:
   - Lightroom's default sharpening and colour noise reduction. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25 in Develop.
   - Distortion and vignetting correction with an Adobe profile, for the R6 Mark III and α7 IV.
-  - The profile inside iPhone ProRAW files in JPEGs. **File → Export Unedited ProRAW TIFF** still uses it.
+  - The profile inside iPhone ProRAW files in JPEGs.
 
 ### Fixed
 
@@ -36,6 +41,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.
+
+### Known limitations
+
+- On very noisy Leica Q3 photos, above ISO 5000, the exported JPEG is a little brighter than what you see in Develop, mostly in the shadows. It shows most with Sharpening or strong edits. We measured up to 3.4 of 255 brightness levels with ordinary edits, 4.2 with Sharpening and 8.5 with every control near its maximum.
 
 ## [0.1.0] - 2026-12-26
 

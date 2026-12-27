@@ -3,15 +3,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 action=$1
+build=(swift build -c release)
+# The library needs no engine, so it can compile at the same time.
+if [[ $action == library ]]; then exec "${build[@]}" --target Grain >&2; fi
 engine=$2
 preview=$3
 shift 3
-build=(swift build -c release)
 bin=$("${build[@]}" --show-bin-path)
+compile() {
+    "${build[@]}" --product "$1" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz >&2
+}
 tool() {
     local name=$1
     shift
-    "${build[@]}" --product "$name" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz >&2
+    compile "$name"
     "$bin/$name" "$@"
 }
 
@@ -20,6 +25,7 @@ case "$action" in
         tool KernelBench --check-only
         tool Checks "$@"
         exit ;;
+    checks) compile KernelBench; compile Checks; exit ;;
     screenshots) tool Screenshots "$@"; exit ;;
     render) tool RenderPairs "$@"; exit ;;
     bench) tool KernelBench "$@"; exit ;;
@@ -64,7 +70,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>LSItemContentTypes</key><array><string>com.paulbalaji.silvergrain.project</string></array>
   </dict></array>
   <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>0.2.0</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSRemovableVolumesUsageDescription</key><string>Import photographs from a memory card you choose.</string>

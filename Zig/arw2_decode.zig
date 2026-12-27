@@ -54,9 +54,18 @@ fn unpack(data: *const [32]u8, lut: *const Levels, out: *[32]u16) !void {
     }
 }
 
-/// Decode one complete strip, including all twelve right padding columns.
+pub fn uncompressed(payload: []const u8, out: []u16) !void {
+    if (payload.len % 2 != 0 or payload.len / 2 != out.len) return error.InvalidDimensions;
+    for (out, 0..) |*v, i| {
+        v.* = std.mem.readInt(u16, payload[i * 2 ..][0..2], .little);
+        if (v.* > 16383) return error.InvalidSample;
+    }
+}
+
+/// Decode one complete strip including right padding.
 pub fn decode(payload: []const u8, curve: [4]u16, out: []u16) !void {
-    if (payload.len != @import("arw2_input.zig").strip_size or out.len != payload.len) return error.InvalidDimensions;
+    const arw = @import("arw2_input.zig");
+    if ((payload.len != arw.strip_size and payload.len != arw.aps_strip_size) or out.len != payload.len) return error.InvalidDimensions;
     const lut = try levels(curve);
     var start: usize = 0;
     while (start < payload.len) : (start += 32) {
@@ -117,4 +126,12 @@ test "ARW2 rejects incomplete frames, invalid knees and impossible extrema" {
     try std.testing.expectError(error.InvalidPacket, unpack(&bytes, &lut, &out));
     std.mem.writeInt(u32, bytes[0..4], (15 << 22) | (1 << 11), .little);
     try std.testing.expectError(error.InvalidPacket, unpack(&bytes, &lut, &out));
+}
+
+test "Sony uncompressed reads 14-bit words and rejects excess bits or a short strip" {
+    var out: [2]u16 = undefined;
+    try uncompressed("\x34\x12\xff\x3f", &out);
+    try std.testing.expectEqual([2]u16{ 0x1234, 16383 }, out);
+    try std.testing.expectError(error.InvalidSample, uncompressed("\x00\x00\x00\x40", &out));
+    try std.testing.expectError(error.InvalidDimensions, uncompressed("\x00\x00\x00", &out));
 }

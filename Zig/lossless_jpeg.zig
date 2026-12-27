@@ -1,16 +1,16 @@
 // Horizontal lossless JPEG predictor for 14- and 16-bit camera mosaics (T.81 Annex H).
 const std = @import("std");
 
-const Code = struct { bits: u4 = 0, category: u4 = 0 };
+pub const Code = struct { bits: u4 = 0, category: u4 = 0 };
 
 // The 14-bit cameras use every category. Converted 16-bit DNGs have
 // sparse tables and no category 16 escape. Bound code lengths per layout.
-fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *[1 << max_bits]Code) !void {
+pub fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *[1 << max_bits]Code) !void {
     if (data.len < 17) return error.InvalidTable;
     @memset(lut, .{});
     var cursor: usize = 0;
     var symbol: usize = 16;
-    var seen: [if (precision == 14) 15 else 16]bool = @splat(false);
+    var seen: [@min(precision + 1, 16)]bool = @splat(false);
     for (data[0..16], 1..) |count, bits| {
         if (count == 0) continue;
         if (bits > max_bits) return error.UnsupportedTable;
@@ -26,13 +26,18 @@ fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *
         }
     }
     if (symbol != data.len) return error.InvalidTable;
-    if (precision == 16 and (!seen[15] or cursor == lut.len)) return error.InvalidTable;
+    if (precision >= 15 and (!seen[15] or cursor == lut.len)) return error.InvalidTable;
 }
 
-const Scan = struct {
+pub const Scan = struct {
     rest: []const u8,
     buffer: u32 = 0,
     available: u5 = 0,
+
+    pub fn finish(self: Scan) !void {
+        const mask = (@as(u32, 1) << self.available) - 1;
+        if (self.rest.len != 0 or self.available > 7 or self.buffer & mask != mask) return error.InvalidPadding;
+    }
 
     fn fill(self: *Scan, n: u5) !void {
         while (self.available < n and self.rest.len != 0) {
@@ -47,7 +52,7 @@ const Scan = struct {
         }
     }
 
-    fn sample(self: *Scan, comptime max_bits: u4, comptime precision: u5, lut: *const [1 << max_bits]Code, prediction: u16) !u16 {
+    pub fn sample(self: *Scan, comptime max_bits: u4, comptime precision: u5, lut: *const [1 << max_bits]Code, prediction: u16) !u16 {
         try self.fill(max_bits);
         // A short final code may have fewer than max_bits left to peek.
         const prefix = if (self.available >= max_bits)
@@ -97,7 +102,7 @@ pub fn decodeScan16(
     return decodeScan(15, 16, 2, 2, dc, entropy, width, height, pixels);
 }
 
-fn decodeScan(
+pub fn decodeScan(
     comptime max_bits: u4,
     comptime precision: u5,
     comptime components: usize,
@@ -123,6 +128,5 @@ fn decodeScan(
             pixels[i] = try reader.sample(max_bits, precision, &lut[x % tables], prior);
         }
     }
-    const mask = (@as(u32, 1) << reader.available) - 1;
-    if (reader.rest.len != 0 or reader.available > 7 or reader.buffer & mask != mask) return error.InvalidPadding;
+    try reader.finish();
 }

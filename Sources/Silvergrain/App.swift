@@ -61,14 +61,6 @@ struct Silvergrain: App {
                     .disabled(library?.job != nil || library?.presenting == true)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
                     .disabled(library?.job != nil || library?.presenting == true || library?.current == nil)
-                Button("Export Unedited ProRAW TIFF…") { library?.exportUneditedProRAW() }
-                    .disabled(projects.busy || library?.proRAWSelection == nil)
-                Menu("Export Unedited TIFF") {
-                    ForEach(library?.profileSelection?.exportProfiles ?? [], id: \.self) { profile in
-                        Button("\(profile.title)…") { library?.exportProfileTIFF(profile) }
-                    }
-                }
-                .disabled(projects.busy || library?.profileSelection == nil)
             }
             CommandMenu("Settings") {
                 Button("Copy Settings…") { library?.beginSettings(.copySettings) }
@@ -631,7 +623,7 @@ struct Workspace: View {
         return true
     }
 
-    private func mark(_ advance: Bool, _ change: (inout Photo) -> Void) {
+    private func mark(_ advance: Bool, _ change: @escaping (inout Photo) -> Void) {
         // Remember the neighbour before a rating filter or sort changes the list.
         let next = advance ? lib.neighbor(1)?.id : nil
         lib.mark(change)

@@ -8,11 +8,6 @@ const detail = @import("canon_sensor_detail.zig");
 const shadow = @import("canon_shadow.zig");
 const Camera = [3]u16;
 
-// cr2.parse accepts only the original orientation and a quarter turn left.
-pub fn dimensions(orientation: u16) [2]usize {
-    return if (orientation == 8) .{ cr2.height, cr2.width } else .{ cr2.width, cr2.height };
-}
-
 fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, height: usize, orientation: u16) void {
     for (0..height) |y| {
         const start = (cr2.crop_y + y) * stride + cr2.crop_x;
@@ -41,6 +36,17 @@ pub const Shadows = struct {
 };
 
 fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruction, mosaic: ?*detail.Sensor, shadows: ?*Shadows) !Frame {
+    if (input.reduced) |r| {
+        if (mode == .mono_detail or mode == .color_detail) return error.ExpectedHighPedestal;
+        const pixels = try r.cameraFrame(allocator, input.payload);
+        if (input.grid() == 1) return .{ .pixels = pixels, .high_pedestal = false };
+        defer allocator.free(pixels);
+        const out = try allocator.alloc(Camera, pixels.len);
+        const w: usize = r.size.width();
+        const h: usize = r.size.height();
+        for (pixels, 0..) |pixel, i| out[(w - 1 - i % w) * h + i / w] = pixel;
+        return .{ .pixels = out, .high_pedestal = false };
+    }
     const active = try allocator.alloc(Camera, cr2.active_width * cr2.active_height);
     var retain = false;
     var high_pedestal = false;
@@ -68,7 +74,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         if (shadows) |pair| {
             const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
             errdefer allocator.free(upright);
-            crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.orientation);
+            crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
             pair.weight = shadow.strength(upright, cr2.width, input.neutral);
             if (pair.weight > 0) {
                 try frame.interpolate(rows[0..active.len], cr2.active_width, cr2.active_height, active, input.neutral, black, true);
@@ -91,7 +97,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         }
     }
     const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
-    crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.orientation);
+    crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
     return .{ .pixels = upright, .high_pedestal = high_pedestal };
 }
 
@@ -115,7 +121,7 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: cr2.Input, imported: boo
     // parsed As Shot neutral already has a maximum of one at green.
     const filtered = try allocator.alloc(Camera, upright.pixels.len);
     errdefer allocator.free(filtered);
-    try chroma.cross(upright.pixels, filtered, dimensions(input.orientation)[0], 0, input.neutral, true);
+    try chroma.cross(upright.pixels, filtered, input.dimensions()[0], 0, input.neutral, true);
     return .{ .pixels = filtered, .high_pedestal = upright.high_pedestal };
 }
 
@@ -129,13 +135,11 @@ fn checkCrop(orientation: u16, expected: [6]u16) !void {
 }
 
 test "5D Mark IV crop starts at sensor (148, 54) and excludes the active margins" {
-    try std.testing.expectEqual([2]usize{ 6720, 4480 }, dimensions(1));
     try std.testing.expectEqual(148, cr2.left + cr2.crop_x);
     try std.testing.expectEqual(54, cr2.top + cr2.crop_y);
     try checkCrop(1, .{ 204, 205, 206, 220, 221, 222 });
 }
 
 test "5D Mark IV orientation 8 turns the cropped image anticlockwise" {
-    try std.testing.expectEqual([2]usize{ 4480, 6720 }, dimensions(8));
     try checkCrop(8, .{ 206, 222, 205, 221, 204, 220 });
 }
