@@ -4,6 +4,7 @@ const std = @import("std");
 const Json = std.json.Value;
 const Text = []const u8;
 const Allocator = std.mem.Allocator;
+const max_glows = 5; // SG_MAX_GLOWS
 
 const Group = struct {
     name: Text,
@@ -114,6 +115,79 @@ fn channels(a: Allocator, previous: Json, source: Json, target: Json, grey: bool
     return if (grey and result.object.count() == 0) .null else result;
 }
 
+fn entries(list: Json) []const Json {
+    const items = get(list, "entries");
+    return if (items == .array) items.array.items else &.{};
+}
+
+fn glowAt(list: []const Json, style: Json, place: usize) ?usize {
+    var left = place;
+    for (list, 0..) |glow, i| {
+        if (!same(get(glow, "style"), style)) continue;
+        if (left == 0) return i;
+        left -= 1;
+    }
+    return null;
+}
+
+// A glow matches the one of its style at the same place among them. An edit
+// keeps the order and adds at the end, so a shorter list has lost the first
+// glow that no longer lines up.
+fn glows(a: Allocator, previous: Json, source: Json, target: Json) !Json {
+    var list: std.ArrayList(Json) = .empty;
+    try list.appendSlice(a, entries(target));
+    for (0..5) |number| {
+        const style = Json{ .integer = @intCast(number) };
+        var before: std.ArrayList(Json) = .empty;
+        var after: std.ArrayList(Json) = .empty;
+        for (entries(previous)) |glow| if (same(get(glow, "style"), style)) try before.append(a, glow);
+        for (entries(source)) |glow| if (same(get(glow, "style"), style)) try after.append(a, glow);
+        var removed = before.items.len -| after.items.len;
+        var next: usize = 0;
+        var place: usize = 0;
+        for (before.items) |old| {
+            // A photo with fewer glows of this style may hold the copy an earlier edit sent.
+            const slot = glowAt(list.items, style, place) orelse for (before.items[0..place], 0..) |other, i| {
+                const copy = glowAt(list.items, style, i) orelse break null;
+                if (same(list.items[copy], old) and !same(other, old)) break copy;
+            } else null;
+            if (removed > 0 and (next == after.items.len or !same(old, after.items[next]))) {
+                removed -= 1;
+                if (slot) |i| _ = list.orderedRemove(i);
+                continue;
+            }
+            const new = after.items[next];
+            next += 1;
+            place += 1;
+            if (same(old, new)) continue;
+            if (slot) |i| {
+                var glow = try mutable(a, list.items[i]);
+                for (new.object.keys(), new.object.values()) |key, value| {
+                    if (!same(get(old, key), value)) try set(a, &glow, key, value);
+                }
+                list.items[i] = glow;
+                continue;
+            }
+            // Hiding a glow that is not there adds nothing.
+            for (new.object.keys(), new.object.values()) |key, value| {
+                if (eq(key, "enabled") or same(get(old, key), value)) continue;
+                if (list.items.len < max_glows) try list.append(a, new);
+                break;
+            }
+        }
+        // At its own place, so the next edit finds the copy and not a glow that was there before.
+        for (after.items[next..]) |new| {
+            if (list.items.len == max_glows) break;
+            try list.insert(a, glowAt(list.items, style, place) orelse list.items.len, new);
+            place += 1;
+        }
+    }
+    if (list.items.len == 0) return .null;
+    var result = try mutable(a, if (target == .null) source else target);
+    try result.object.put(a, "entries", .{ .array = .fromOwnedSlice(a, list.items) });
+    return result;
+}
+
 const Request = struct {
     defaults: Json,
     channel: Json,
@@ -165,6 +239,10 @@ const Request = struct {
                     if (!paired and same(get(old, key), next)) continue;
                     if (eq(key, "mixer") or eq(key, "grading") or eq(key, "primaries") or eq(key, "grayMixer")) {
                         try set(a, &result, key, try channels(a, get(old, key), next, get(result, key), eq(key, "grayMixer"), r.channel));
+                        continue;
+                    }
+                    if (eq(key, "glow")) {
+                        try set(a, &result, key, try glows(a, get(old, key), next, get(result, key)));
                         continue;
                     }
                 }
@@ -312,4 +390,60 @@ export fn sg_edit_preset(request: [*]const u8, len: usize, file: [*]const u8, co
     const output = preset(arena.allocator(), request[0..len], file[0..count]) catch return null;
     size.* = output.len;
     return output.ptr;
+}
+
+const Light = [4]u8; // style, amount, range, shown
+
+fn testGlows(a: Allocator, list: []const Light) !Json {
+    if (list.len == 0) return .null;
+    var text: std.ArrayList(u8) = .empty;
+    for (list, 0..) |g, i| try text.print(a, "{s}{{\"style\":{d},\"amount\":{d},\"range\":{d},\"enabled\":{}}}", .{ if (i == 0) "" else ",", g[0], g[1], g[2], g[3] != 0 });
+    return std.json.parseFromSliceLeaky(Json, a, try std.fmt.allocPrint(a, "{{\"version\":1,\"entries\":[{s}]}}", .{text.items}), .{});
+}
+
+test "Auto Sync sends only the glow that changed" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const Case = struct { before: []const Light, after: []const Light, target: []const Light, expected: []const Light };
+    const cases = [_]Case{
+        // One control reaches the matching glow, whatever else that photo has.
+        .{ .before = &.{.{ 1, 40, 50, 1 }}, .after = &.{.{ 1, 41, 50, 1 }}, .target = &.{ .{ 3, 22, 50, 1 }, .{ 1, 70, 20, 0 } }, .expected = &.{ .{ 3, 22, 50, 1 }, .{ 1, 41, 20, 0 } } },
+        // With several of a style, the place among them counts, not the slot.
+        .{ .before = &.{ .{ 1, 40, 50, 1 }, .{ 1, 60, 50, 1 } }, .after = &.{ .{ 1, 40, 50, 1 }, .{ 1, 65, 50, 1 } }, .target = &.{ .{ 1, 10, 50, 1 }, .{ 3, 22, 50, 1 }, .{ 1, 20, 80, 1 } }, .expected = &.{ .{ 1, 10, 50, 1 }, .{ 3, 22, 50, 1 }, .{ 1, 65, 80, 1 } } },
+        // Without a match the photo gets a copy, at the end.
+        .{ .before = &.{.{ 1, 40, 30, 1 }}, .after = &.{.{ 1, 41, 30, 1 }}, .target = &.{.{ 3, 22, 50, 1 }}, .expected = &.{ .{ 3, 22, 50, 1 }, .{ 1, 41, 30, 1 } } },
+        .{ .before = &.{.{ 1, 40, 50, 1 }}, .after = &.{.{ 1, 41, 50, 1 }}, .target = &.{}, .expected = &.{.{ 1, 41, 50, 1 }} },
+        .{ .before = &.{ .{ 1, 40, 50, 1 }, .{ 1, 40, 50, 1 } }, .after = &.{ .{ 1, 40, 50, 1 }, .{ 1, 41, 50, 1 } }, .target = &.{.{ 1, 40, 50, 1 }}, .expected = &.{ .{ 1, 40, 50, 1 }, .{ 1, 41, 50, 1 } } },
+        // The next change finds that copy, even where earlier ones of the style are missing.
+        .{ .before = &.{ .{ 1, 40, 50, 1 }, .{ 1, 61, 50, 1 } }, .after = &.{ .{ 1, 40, 50, 1 }, .{ 1, 62, 50, 1 } }, .target = &.{.{ 1, 61, 50, 1 }}, .expected = &.{.{ 1, 62, 50, 1 }} },
+        // Adding adds, next to a glow of the same style too, and leaves that one alone from then on.
+        .{ .before = &.{}, .after = &.{.{ 1, 40, 50, 1 }}, .target = &.{.{ 3, 22, 50, 1 }}, .expected = &.{ .{ 3, 22, 50, 1 }, .{ 1, 40, 50, 1 } } },
+        .{ .before = &.{}, .after = &.{.{ 1, 40, 50, 1 }}, .target = &.{ .{ 3, 22, 50, 1 }, .{ 1, 70, 50, 1 } }, .expected = &.{ .{ 3, 22, 50, 1 }, .{ 1, 40, 50, 1 }, .{ 1, 70, 50, 1 } } },
+        .{ .before = &.{.{ 1, 40, 50, 1 }}, .after = &.{}, .target = &.{ .{ 3, 22, 50, 1 }, .{ 1, 40, 50, 1 }, .{ 1, 70, 50, 1 } }, .expected = &.{ .{ 3, 22, 50, 1 }, .{ 1, 70, 50, 1 } } },
+        .{ .before = &.{}, .after = &.{.{ 1, 40, 50, 1 }}, .target = &.{ .{ 0, 1, 50, 1 }, .{ 2, 1, 50, 1 }, .{ 3, 1, 50, 1 }, .{ 4, 1, 50, 1 }, .{ 4, 2, 50, 1 } }, .expected = &.{ .{ 0, 1, 50, 1 }, .{ 2, 1, 50, 1 }, .{ 3, 1, 50, 1 }, .{ 4, 1, 50, 1 }, .{ 4, 2, 50, 1 } } },
+        // Removing the first of two takes the first there, and nothing where there is no match.
+        .{ .before = &.{ .{ 1, 40, 50, 1 }, .{ 1, 60, 50, 1 } }, .after = &.{.{ 1, 60, 50, 1 }}, .target = &.{ .{ 1, 10, 50, 1 }, .{ 3, 22, 50, 1 }, .{ 1, 20, 50, 1 } }, .expected = &.{ .{ 3, 22, 50, 1 }, .{ 1, 20, 50, 1 } } },
+        .{ .before = &.{ .{ 1, 40, 50, 1 }, .{ 3, 22, 50, 1 } }, .after = &.{.{ 1, 40, 50, 1 }}, .target = &.{.{ 1, 70, 50, 1 }}, .expected = &.{.{ 1, 70, 50, 1 }} },
+        .{ .before = &.{.{ 1, 40, 50, 1 }}, .after = &.{}, .target = &.{.{ 1, 70, 50, 1 }}, .expected = &.{} },
+        // Hiding keeps the settings there, and adds nothing where there is no match.
+        .{ .before = &.{.{ 1, 40, 50, 1 }}, .after = &.{.{ 1, 40, 50, 0 }}, .target = &.{ .{ 1, 70, 20, 1 }, .{ 1, 30, 50, 1 } }, .expected = &.{ .{ 1, 70, 20, 0 }, .{ 1, 30, 50, 1 } } },
+        .{ .before = &.{.{ 1, 40, 50, 1 }}, .after = &.{.{ 1, 40, 50, 0 }}, .target = &.{.{ 3, 22, 50, 1 }}, .expected = &.{.{ 3, 22, 50, 1 }} },
+    };
+    const none = Json{ .object = .empty };
+    for (cases, 0..) |case, i| {
+        errdefer std.debug.print("glow case {d}\n", .{i});
+        var edits: [4]Json = undefined;
+        for ([_][]const Light{ case.before, case.after, case.target, case.expected }, &edits) |list, *value| {
+            value.* = try mutable(a, .null);
+            try set(a, value, "glow", try testGlows(a, list));
+        }
+        // Paste, Sync and presets still replace the list.
+        for ([_]?Json{ edits[0], null }, [_]Json{ edits[3], edits[1] }) |previous, expected| {
+            const r = Request{ .defaults = none, .channel = none, .targets = &.{}, .source = edits[1], .previous = previous, .selected = &.{.{ .string = "glow" }}, .modified = false };
+            var target = try mutable(a, edits[2]);
+            try r.apply(a, &target);
+            try std.testing.expect(same(get(target, "glow"), get(expected, "glow")));
+        }
+    }
 }

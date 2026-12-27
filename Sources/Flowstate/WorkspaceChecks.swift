@@ -144,6 +144,10 @@ import os
                 return true
             }
         }
+        check("A glow slider with Auto Sync leaves the other glows alone") {
+            try checkSyncedGlow(root)
+            return true
+        }
         check("A cancelled slider leaves nothing behind in any tool") {
             try checkCancelledSliders(root)
             return true

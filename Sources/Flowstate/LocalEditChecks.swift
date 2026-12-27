@@ -50,7 +50,7 @@ import SwiftUI
 
 private let drawingSize = CGSize(width: 480, height: 320)
 
-@MainActor private func localLibrary(_ root: URL) throws -> Library {
+@MainActor private func localLibrary(_ root: URL, count: Int = 2) throws -> Library {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let catalogue = try Catalogue(at: root.appending(path: "Project"))
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 320, bitsPerSample: 8,
@@ -59,7 +59,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     for y in 0..<320 { memset(pixels + y * bitmap.bytesPerRow, Int32(60 + y / 4), bitmap.bytesPerRow) }
     for y in 156..<164 { memset(pixels + y * bitmap.bytesPerRow + 260 * 3, 240, 8 * 3) }
     guard let bytes = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }
-    let photos = try (0...1).map { i in
+    let photos = try (0..<count).map { i in
         let url = root.appending(path: "frame-\(i).jpg")
         try bytes.write(to: url)
         return try workspacePhoto(url, bytes: bytes, width: 480, height: 320)
@@ -457,4 +457,55 @@ private let drawingSize = CGSize(width: 480, height: 320)
             }
         }
     }
+}
+
+@MainActor func checkSyncedGlow(_ root: URL) throws {
+    func glows(_ items: [(style: UInt32, amount: Float, spread: Float)]) throws -> GlowList {
+        var list = sg_glow_list()
+        for item in items { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), item.style) }
+        withUnsafeMutableBytes(of: &list.entries) {
+            let entries = $0.bindMemory(to: sg_glow.self)
+            for (i, item) in items.enumerated() { (entries[i].amount, entries[i].spread) = (item.amount, item.spread) }
+        }
+        return try GlowList(list)
+    }
+    let bloom: UInt32 = 1, motion: UInt32 = 3, streak: UInt32 = 4
+    let before = try [glows([(bloom, 40, 50)]), glows([(motion, 60, 70), (bloom, 80, 20)]), glows([(streak, 50, 50)])]
+    let after = try [glows([(bloom, 90, 50)]), glows([(motion, 60, 70), (bloom, 90, 20)]), glows([(streak, 50, 50), (bloom, 90, 50)])]
+    func library(_ name: String, _ lists: [GlowList]) throws -> Library {
+        let lib = try localLibrary(root.appending(path: name), count: 3)
+        for (photo, list) in zip(lib.photos, lists) {
+            lib.select(photo)
+            lib.change { $0.edits.glow = list }
+        }
+        lib.select(lib.photos[0])
+        return lib
+    }
+    func exports(_ lib: Library, _ name: String) throws -> [Data] {
+        try lib.photos.enumerated().map { i, photo in
+            lib.select(photo)
+            let file = try deliver(lib, to: root.appending(path: "\(name) \(i)"))
+            guard let image = NSBitmapImageRep(data: try Data(contentsOf: file)), let bytes = image.bitmapData else { throw Failure("No image in export") }
+            return Data(bytes: bytes, count: image.pixelsHigh * image.bytesPerRow)
+        }
+    }
+    let lib = try library("Synced glow", before), wanted = try library("Wanted glow", after)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    lib.selected = Set(lib.photos.map(\.id))
+    lib.autoSync = true
+    _ = lib.beginSlider()
+    lib.draft = lib.active
+    lib.draft?.edits.glow = after[0]
+    lib.keyboard.drag = nil
+    undo.beginUndoGrouping()
+    lib.finishAdjustment(on: lib.photos[0].id)
+    undo.endUndoGrouping()
+    guard try lib.catalogue.load().map(\.edits.glow) == after else { throw Failure("Auto Sync replaced the glows of another photo") }
+    lib.autoSync = false
+    let pictures = try exports(lib, "Synced export")
+    guard try pictures == exports(wanted, "Wanted export"), Set(pictures).count == 3 else { throw Failure("Exported another glow") }
+    undo.undo()
+    guard try lib.catalogue.load().map(\.edits.glow) == before, !undo.canUndo else { throw Failure("One Undo did not restore all three") }
 }
