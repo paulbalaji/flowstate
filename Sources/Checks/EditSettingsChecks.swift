@@ -332,10 +332,9 @@ extension Checks {
         try engine.develop(CIImage(cgImage: chart), edits: edits, edge: 0, nativeEdge: Shot.width, format: .RGBA16, outputSpace: Shot.space)
     }
 
-    // The whole file through the engine, or through Core Image as before.
-    private static func draw(_ url: URL, on engine: isolated Imaging, edits: Edits, edge: Int, coreImage: Bool = false) throws -> CGImage {
+    // The whole file through Develop.
+    private static func draw(_ url: URL, on engine: isolated Imaging, edits: Edits, edge: Int) throws -> CGImage {
         guard let picture = CIImage(contentsOf: url) else { throw Failure("Cannot read \(url.lastPathComponent)") }
-        if coreImage { return try engine.render(picture, edits: edits, edge: edge) }
         return try engine.develop(picture, edits: edits, edge: edge, nativeEdge: Int(picture.extent.width))
     }
 
@@ -410,12 +409,20 @@ extension Checks {
             for (label, change) in [("no edits", { _ in }), ("a turn and a crop", { $0.turns = 1; $0.crop = .square })] as [(String, (inout Edits) -> Void)] {
                 photo.edits = Edits()
                 change(&photo.edits)
-                func before(_ image: CGImage) async throws -> CGImage {
-                    try await draw(url, on: engine, edits: photo.edits, edge: max(image.width, image.height), coreImage: true)
+                // Independent reference for this chart's clockwise turn and centre square.
+                func before(_ image: CGImage) throws -> CGImage {
+                    var reference = CIImage(cgImage: source)
+                    if photo.edits.turns == 1 {
+                        reference = reference.oriented(.right).cropped(to: CGRect(x: 0, y: 300, width: 1800, height: 1800))
+                    }
+                    let scale = CGFloat(image.width) / reference.extent.width
+                    let scaled = reference.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                    guard let frame = CIContext().createCGImage(scaled, from: scaled.extent) else { throw Failure("Clear reference") }
+                    return frame
                 }
                 for (place, image) in [("Develop", try await engine.preview(photo, edge: 2048)),
                                        ("the full picture", try await draw(url, on: engine, edits: photo.edits, edge: 2048))] {
-                    let gap = try gap(image, await before(image))
+                    let gap = try gap(image, before(image))
                     print("Transparent \(url.lastPathComponent), \(label), \(place): mean \(gap.mean), worst \(gap.worst)")
                     try expect(gap.mean < 0.2, "\(url.lastPathComponent) keeps its transparency in \(place) with \(label)")
                 }

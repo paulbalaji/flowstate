@@ -2,7 +2,7 @@ import CoreImage
 import Grain
 
 extension Checks {
-    static func curveChecks() throws {
+    static func curveChecks(engine: isolated Imaging) throws {
         let bytes = (0...255).flatMap { i -> [UInt8] in [UInt8(i), UInt8(i), UInt8(i), 255] }
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         let image = CIImage(bitmapData: Data(bytes), bytesPerRow: bytes.count, size: CGSize(width: 256, height: 1),
@@ -10,10 +10,11 @@ extension Checks {
         let context = CIContext()
         func rendered(_ edits: CurveEdits) throws -> [UInt8] {
             var pixels = Array(repeating: UInt8(0), count: bytes.count)
-            try pixels.withUnsafeMutableBytes { buffer in
-                context.render(try edits.apply(image), toBitmap: buffer.baseAddress!, rowBytes: buffer.count,
-                               bounds: image.extent, format: .RGBA8, colorSpace: space)
-            }
+var settings = Edits()
+            settings.curves = edits
+            let outputImage = try engine.develop(image, edits: settings, edge: 0, nativeEdge: 0)
+            context.render(CIImage(cgImage: outputImage), toBitmap: &pixels, rowBytes: bytes.count,
+                           bounds: image.extent, format: .RGBA8, colorSpace: space)
             return pixels
         }
         var curves = CurveEdits()
@@ -35,8 +36,10 @@ extension Checks {
                    "composite point curve maps all sRGB channels through a knot")
         let knot = curves.red.place(CurvePoint(0.65, 0.25))
         let red = try rendered(curves)
-        try expect((62...67).contains(red[512]) && red[513] == rgb[513] && red[514] == rgb[514],
-                   "red point curve follows composite and leaves other channels unchanged")
+        // Channel curves act in ProPhoto. Converting this cyan to sRGB clips
+        // red and raises green slightly while blue stays close to neutral.
+        try expect(red[512] == 0 && red[513] > rgb[513] && abs(Int(red[514]) - Int(rgb[514])) <= 2,
+                   "the red point curve follows the composite curve in the working colour space")
         curves.red.remove(knot)
         try expect(rendered(curves) == rgb, "removing a knot restores channel response")
         curves.green.place(CurvePoint(0, 0.18), at: 0)

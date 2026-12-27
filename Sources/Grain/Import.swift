@@ -177,9 +177,9 @@ extension Imaging {
             let frame = try EngineFrame(data).reduced(edge: 2048)
             image = try develop(frame, edits: Edits(), edge: 2048)
         } else {
-            image = try render(decodePicture(input, edge: 2048), edits: Edits(), edge: 2048)
+            image = try thumbnail(decodePicture(input, edge: 2048), edge: 2048)
         }
-        let sample = try render(CIImage(cgImage: image), edits: Edits(), edge: 512)
+        let sample = try thumbnail(CIImage(cgImage: image), edge: 512)
         let tags = Self.classify(sample)
         let camera = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? image.width

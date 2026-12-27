@@ -2,6 +2,8 @@ import Foundation
 import GrainZig
 
 extension ColourEdits {
+    static let dimension = 33
+
     package func zigCube() throws -> Data {
         var controls = [sg_control]()
         controls.reserveCapacity(15)

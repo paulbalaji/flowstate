@@ -9,31 +9,17 @@ Zig is the default for new application logic. Keep platform services behind a na
 - The [project model](../Zig/model.zig) owns photo identities, searchable fields, metadata ranges, facet counts, ordering, recent edits and Undo batches. The Mac supplies Unicode normalisation, ImageIO metadata and UndoManager grouping. SwiftUI observes the published records and visible order after each save. Relinking changes the path key while keeping the same identity for each original and virtual copy until the project closes.
 - [Edit batches](../Zig/edits.zig) apply settings groups for Paste and Sync, or individual changed controls for Auto Sync. [Jobs](../Zig/jobs.zig) queue source URLs for import and stable IDs for export, plan RAW and JPEG pairs and allocate names. Native tasks perform file operations and acknowledge results. A cancelled batch leaves committed work intact.
 - [Develop sliders](../Sources/Flowstate/DevelopSlider.swift) use Zig geometry and a [Metal shader](../Zig/slider.metal). Objective-C returns the rendered pixels asynchronously. SwiftUI shows the same geometry while waiting and on machines without Metal. This path still copies a small texture for each changed control.
-- SwiftUI and AppKit own the event loop, views, text, accessibility and native dialogs. Swift still hosts project selection, file monitoring, presets and parts of the processing pipeline. Apple frameworks provide RAW decoding, colour management, Vision, Core Image and GPU execution. See the [remaining migration](https://github.com/paulbalaji/flowstate/issues/64). Keep imaging research and experiments separate in Neuro.
+- SwiftUI and AppKit own the event loop, views, text, accessibility and native dialogs. Swift still hosts project selection, file monitoring, presets and parts of the processing pipeline. Apple frameworks provide image containers, colour management, Vision, Core Image and GPU execution. See the [remaining migration](https://github.com/paulbalaji/flowstate/issues/64). Keep imaging research and experiments separate in Neuro.
 
 ## Rendering versions
 
 [Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. A build draws only `Rendering.current`, so there is no choice of renderer per photo.
 
-| Version | JPEG, HEIC, PNG and TIFF | RAW with an Adobe profile | Other RAW |
-| --- | --- | --- | --- |
-| 1, or none saved | Core Image | Not available | Apple RAW with Core Image |
-| 2, current | Zig | Zig | Apple RAW with Core Image, unchanged |
-| 3, planned | Zig | Zig | No Apple RAW |
+Zig develops every supported RAW, JPEG, HEIC, PNG and TIFF. Colour and Monochrome use built-in camera data. A RAW decode failure reports the reason. Core Image handles colour conversion, unedited thumbnail resizing and output, with no Develop adjustments.
 
-`Catalogue.loadUpdated` runs each time a catalogue opens. It moves every older photo to the current version in one save and keeps the earlier edit values. If the save fails, the catalogue does not open and nothing changes. A build refuses to open a catalogue that holds a photo with a newer version. It checks before it writes anything, because saving a photo would drop edits it does not know.
+`Catalogue.loadUpdated` runs each time a catalogue opens. It first saves a verified backup beside an older catalogue. One transaction updates the records, keeping the earlier edit values and original profile name. If the save fails, the catalogue does not open and nothing changes. A build refuses to open a catalogue that holds a photo with a newer version. It checks before it writes anything, because saving a photo would drop edits it does not know.
 
-Version 2 changes how edits look on JPEG, HEIC, PNG and TIFF originals. Every photo gets new preview names, so flowstate draws all previews again. An offline photo shows its version 1 preview, marked **Preview out of date**, until its original is back.
-
-To replace Apple RAW ([#74](https://github.com/paulbalaji/flowstate/issues/74)):
-
-1. Run `Imaging.keepPreview` on every edited RAW that still uses Apple RAW and whose original is online, before that renderer goes. This saves the finished picture at up to 2048 px. Nothing calls it yet.
-2. Set `Rendering.current` to 3 and delete the Apple RAW path. Keep the edit values the same in this step, because kept pictures are found by their edits.
-3. Pass the renderer’s profiles to `Imaging(profile:)`. Adobe Color and Adobe Monochrome already pass theirs. Other previews say `none`.
-
-After that, flowstate shows an offline photo with the picture kept in step 1 if the edits have not changed since. Otherwise it applies the edits to an older neutral preview. Both are marked **Preview out of date**.
-
-`PreviewKey` names saved previews and frames in memory. It combines the original’s hash, version, decoder, profile and either the lens correction or a hash of the edits. The decoder is the macOS build for RAW files. The profile is a hash of its files. Edits at their defaults do not count, so a new setting keeps existing names. If you add a new group of settings, add it to `PreviewKey.defaults`. JPEG, HEIC, PNG and TIFF originals had shorter preview names on version 1. A RAW preview from before this scheme has no macOS build, so it counts as out of date. A new preview drawn from the original replaces the same picture from other macOS builds. Previews from other versions and profiles stay, since another project may need them while its original is offline. Delete the previews of earlier versions in a separate step after the switch.
+`PreviewKey` combines the original’s hash, rendering version (currently 3), source type and the picture to show. A saved RAW picture includes the profile, exposure, white balance and any B&W Mix. A finished picture uses a hash of the edits. Edits at their defaults do not count. If you add a group of settings, add it to `PreviewKey.defaults`. An offline photo can show an older preview, marked **Preview out of date**, until the original is back.
 
 A build from before versions existed cannot make that check. It ignores the version and drops it from the JSON when it saves a photo. It does not touch the `rendering` column, so the version and earlier edits return when a newer build opens the catalogue. That build draws updated photos with its own renderer. A virtual copy made there starts at version 1 and moves when a newer build opens the catalogue. A read-only catalogue without the column does not open, and the message says why.
 
@@ -51,7 +37,7 @@ Scripts/zig.sh bench
 
 The packaged check opens a temporary catalogue and checks the macOS command bridge. It also samples the Metal output if a device is available. Check the actual Develop window after changing the compositor. A successful shader readback alone cannot verify that controls are visible.
 
-On Linux or macOS, run `zig test Zig/portable.zig -Osafe` to exercise the portable modules alone. The desktop app requires macOS.
+On Linux, run `zig test Zig/portable.zig -Osafe` to exercise the portable modules alone. On macOS add `-lc -framework ImageIO -framework CoreGraphics -framework CoreFoundation` for JPEG XL tiles. The desktop app requires macOS.
 
 The test suite creates temporary fixtures, checks the catalogue, image processing, copy and export paths, and exits nonzero on failure. Pass local image paths after `Scripts/zig.sh test --` for additional decode and classification smoke tests. Keep camera files and personal catalogues out of git.
 
