@@ -145,6 +145,8 @@ final class PicturePreview {
     // owner even if the frame is evicted while this preview is current.
     let camera: EngineFrame?
     let source: CIImage?
+    // Only a finished picture is repaired on the way in.
+    let repairs: RepairRecord?
     private let handle: OpaquePointer
     let width, height: Int
     private var brushTarget: MTLTexture?
@@ -153,6 +155,7 @@ final class PicturePreview {
     init(_ camera: EngineFrame, region: CGRect) throws {
         self.camera = camera
         source = nil
+        repairs = nil
         (width, height) = (Int(region.width), Int(region.height))
         let rect = sg_region(x: Int(region.minX), y: Int(region.minY), width: width, height: height)
         guard let prepared = sg_preview_region(camera.handle, rect) else {
@@ -165,6 +168,7 @@ final class PicturePreview {
     init(_ camera: EngineFrame) throws {
         self.camera = camera
         source = nil
+        repairs = nil
         (width, height) = (camera.width, camera.height)
         var input: UnsafeMutablePointer<Float>?
         var info = sg_preview_source(frame: camera.handle, matrix: nil)
@@ -175,8 +179,9 @@ final class PicturePreview {
         opaque = true
     }
 
-    init(_ source: CIImage, samples: [UInt16], nativeEdge: Int) throws {
+    init(_ source: CIImage, samples: [UInt16], nativeEdge: Int, repairs: RepairRecord? = nil) throws {
         camera = nil
+        self.repairs = repairs
         self.source = source
         width = Int(source.extent.width)
         height = Int(source.extent.height)
@@ -189,6 +194,18 @@ final class PicturePreview {
     }
 
     deinit { sg_preview_release(handle) }
+
+    // The part on screen at 100%, wherever crop and Transform have moved it.
+    // Nil when the edits need the whole photo.
+    func section(_ edits: Edits, device: MTLDevice) throws -> CIImage? {
+        guard let camera else { return nil }
+        var settings = camera.settings(edits)
+        return try edits.withEngineSettings(edge: 0, raw: true) { develop in
+            guard sg_preview_local(develop) else { return nil }
+            settings.develop = develop
+            return try Self.image(device, width: width, height: height) { sg_preview_texture(handle, &settings, $0) }
+        }
+    }
 
     func render(_ edits: Edits, edge: Int, device: MTLDevice, prepared: MaskSet? = nil,
                 reuse: UnsafeMutablePointer<sg_brush_region>? = nil) throws -> CIImage {

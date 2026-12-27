@@ -418,15 +418,29 @@ extension Photo {
         // Ingest stores sensor dimensions. Only consult EXIF if orientation matters.
         let upright = trims(width, height), sideways = trims(height, width)
         guard upright != sideways else { return upright }
-        guard let orientation = originalOrientation else { return true }
+        guard let orientation = exifOrientation ?? orientationRead ?? originalOrientation else { return true }
         return (5...8).contains(orientation) ? sideways : upright
     }
 
+    /// Reading an original can wait for its drive. Checks count the reads that would hold up the window.
+    package nonisolated(unsafe) private(set) static var headerReadsOnMain = 0
+
     var originalOrientation: Int? {
+        if Thread.isMainThread { Self.headerReadsOnMain += 1 }
         guard let stamp = try? FileStamp(url), !stamp.placeholder,
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return Self.orientation(source)
+    }
+
+    static func orientation(_ source: CGImageSource) -> Int? {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              properties[kCGImagePropertyPixelWidth] != nil else { return nil }
         return properties[kCGImagePropertyOrientation] as? Int ?? 1
+    }
+
+    func verifiedOrientation(_ value: Int?) -> OriginalAudit.Orientation? {
+        guard exifOrientation == nil, !needsDetails, let value, (1...8).contains(value) else { return nil }
+        return OriginalAudit.Orientation(url: url, digest: digest, value: value)
     }
 
     var isJPEG: Bool { ["JPG", "JPEG"].contains(format) }
@@ -714,17 +728,17 @@ extension Imaging {
 
     private func render(_ output: Delivery.Output, options: ExportOptions) throws -> (Data, Data?) {
         let photo = output.source
-        let credit = options.includeCredit ? photo : nil
         if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
         return try autoreleasepool {
             if output.kind == .jpeg {
-                let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA8)
-                return (try exportJPEG(image, options: options, credit: credit), Picture(image)?.signature)
+                let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, includeCredit: options.includeCredit)
+                return (try exportJPEG(image, options: options, metadata: metadata), Picture(image)?.signature)
             }
             guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
-            let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space)
+            let (image, metadata) = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space,
+                                                    includeCredit: options.includeCredit)
             try Task.checkCancellation()
-            return (try exportTIFF(image, credit: credit), Picture(image)?.signature)
+            return (try exportTIFF(image, metadata: metadata), Picture(image)?.signature)
         }
     }
 }

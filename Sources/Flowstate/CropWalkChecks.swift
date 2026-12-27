@@ -1,0 +1,533 @@
+import AppKit
+import Grain
+import SQLite3
+
+/// What becomes of a crop when something else happens to it or its photos.
+@MainActor struct CropWalks {
+    let root: URL
+
+    private func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
+
+    /// Level, upright and level again. Each walk has its own catalogue.
+    private func open(_ name: String, unread: Set<Int> = [], files: Bool = false) throws -> (lib: Library, undo: UndoManager, photos: [Photo]) {
+        let folder = root.appending(path: "Walk " + name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let sizes = [(480, 320), (320, 480), (480, 320)]
+        var photos = [Photo]()
+        for (i, size) in sizes.enumerated() {
+            let url = folder.appending(path: "frame-\(i).jpg"), bytes = Data(name.utf8 + [UInt8(i)])
+            if files { try bytes.write(to: url) }
+            photos.append(try workspacePhoto(url, bytes: bytes, width: size.0, height: size.1, orientation: unread.contains(i) ? nil : 1))
+        }
+        let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
+        try catalogue.save(photos)
+        let lib = try Library(catalogue: catalogue), undo = UndoManager()
+        lib.personal = PersonalPresets(root: folder.appending(path: "Presets"))
+        lib.undo = undo
+        lib.select(photos[0])
+        lib.send(.develop)
+        turn()
+        return (lib, undo, photos)
+    }
+
+    private func crop(_ lib: Library, angle: Double = 0) throws {
+        if !lib.cropTool { lib.send(.crop) }
+        lib.crop.shape = .square
+        if angle != 0 {
+            lib.crop.angle = angle
+            lib.crop.finish()
+        }
+        turn()
+        guard lib.cropTool, lib.cropEdits.framing != nil else { throw Failure("No crop to test with") }
+    }
+
+    private func shape(_ lib: Library, _ slot: Int) -> CGSize {
+        let photo = lib.photos[slot], size = photo.uprightSize
+        let shown = photo.edits.turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)
+        return photo.edits.cropFrame(photo: shown).size
+    }
+
+    private func square(_ lib: Library, _ slot: Int) -> Bool {
+        let size = shape(lib, slot)
+        return lib.photos[slot].edits.framing != nil && abs(size.width - size.height) < 0.5
+    }
+
+    func turnWithAutoSync() throws -> Bool {
+        let (lib, undo, photos) = try open("turn")
+        lib.select(photos[1])
+        try crop(lib)
+        lib.send(.finishTool)
+        turn()
+        let prior = lib.photos.map(\.edits)
+        lib.select(photos[0])
+        lib.selected = [photos[0].id, photos[1].id]
+        lib.autoSync = true
+        lib.send(.crop)
+        lib.rotateCrop(1)
+        lib.send(.finishTool)
+        turn()
+        var expected = prior
+        expected[0].turns = 1
+        expected[1].turns = 1
+        guard lib.photos.map(\.edits) == expected, square(lib, 1) else { throw Failure("A turn changed the other photo's crop to \(shape(lib, 1))") }
+        undo.undo()
+        guard lib.photos.map(\.edits) == prior else { throw Failure("Undo a turn with Auto Sync") }
+        turn()
+        // A new crop still fits each photo, also with a turn.
+        try crop(lib)
+        lib.rotateCrop(1)
+        lib.send(.finishTool)
+        guard square(lib, 0), square(lib, 1), lib.photos[1].edits.turns == 1 else { throw Failure("A turned crop does not fit the other photo") }
+        return true
+    }
+
+    func escapeInAngle() throws -> Bool {
+        let (lib, undo, photos) = try open("escape")
+        lib.selected = [photos[0].id, photos[2].id]
+        lib.autoSync = true
+        for escape in [true, false] {
+            lib.send(.crop)
+            _ = lib.beginSlider()
+            lib.crop.angle = 12
+            guard lib.crop.angle == 12 else { throw Failure("The angle does not follow its slider") }
+            lib.cancelSlider(holdingKeys: escape)
+            lib.cancelSlider()
+            guard lib.crop.angle == 0 else { throw Failure("A cancelled drag leaves the angle at \(lib.crop.angle)") }
+            lib.send(.finishTool)
+            turn()
+            guard !lib.cropTool, !undo.canUndo, lib.photos.map(\.edits) == photos.map(\.edits) else { throw Failure("Return saved a cancelled angle") }
+        }
+        try crop(lib, angle: 5)
+        let before = lib.cropEdits
+        _ = lib.beginSlider()
+        lib.crop.angle = -20
+        lib.cancelSlider(holdingKeys: true)
+        guard abs(lib.crop.angle - 5) < 1e-9, lib.cropEdits == before else { throw Failure("A cancelled drag lost the angle before it") }
+        return true
+    }
+
+    func refusedCrop() throws -> Bool {
+        let (lib, _, photos) = try open("refused")
+        try crop(lib, angle: 7)
+        let expected = lib.cropEdits
+        for name in ["Export", "Export Again", "Copy", "Save Preset"] {
+            var writer: OpaquePointer?
+            defer { sqlite3_close(writer) }
+            guard sqlite3_open(root.appending(path: "Walk refused/Catalogue/Catalogue.sqlite").path, &writer) == SQLITE_OK,
+                  sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
+            switch name {
+            case "Export": lib.sheet = .export
+            case "Copy": lib.beginSettings(.copySettings)
+            case "Save Preset": lib.beginPreset()
+            default: lib.exportAgain()
+            }
+            guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
+            guard lib.error != nil else { throw Failure("\(name) hides a crop that was not saved") }
+            guard lib.sheet == nil, lib.job == nil else { throw Failure("\(name) goes on without the crop on screen") }
+            lib.cancelPresentation()
+            guard lib.error == nil, lib.sheet == nil, lib.cropTool, lib.cropEdits == expected, lib.photos[0].edits == photos[0].edits else {
+                throw Failure("\(name) lost a crop that was not saved")
+            }
+        }
+        lib.sheet = .export
+        guard lib.sheet == .export, lib.sheetSelection.map(\.edits) == [expected] else { throw Failure("Export opens without the crop") }
+        return true
+    }
+
+    /// Photos from older catalogues only know from their original which way up they are.
+    func unknownOrientation() throws -> Bool {
+        let (lib, undo, photos) = try open("orientation", unread: [0, 1, 2])
+        let source = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
+        // The last one lies on its side, so only the file says that it is upright.
+        for (photo, tag) in zip(photos, [1, 6, 6]) {
+            guard let source, let file = CGImageDestinationCreateWithURL(photo.url as CFURL, "public.jpeg" as CFString, 1, nil) else { throw Failure("No JPEG") }
+            CGImageDestinationAddImage(file, source, [kCGImagePropertyOrientation: tag] as CFDictionary)
+            guard CGImageDestinationFinalize(file) else { throw Failure("No JPEG") }
+        }
+        let started = Photo.headerReadsOnMain, stored = try lib.catalogue.load()
+        lib.readOrientations()
+        try waitFor("The originals are never read") { !lib.photos.contains(where: \.needsOrientation) }
+        guard !undo.canUndo, try lib.catalogue.load().filter(\.needsOrientation).count == stored.count else { throw Failure("Reading an orientation changed the catalogue") }
+        func fits(_ what: String) throws {
+            turn()
+            let size = lib.photos[2].edits.cropFrame(photo: CGSize(width: 320, height: 480)).size
+            guard lib.photos[2].edits.framing != nil, abs(size.width - size.height) < 0.5 else { throw Failure("\(what) stretched a square to \(size)") }
+            undo.undo()
+            turn()
+            guard lib.photos[2].edits == photos[2].edits else { throw Failure("Undo \(what)") }
+        }
+        try crop(lib)
+        lib.send(.finishTool)
+        turn()
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.crop])
+        lib.beginPreset()
+        _ = lib.savePreset(name: "Square", folder: "Studio", groups: [.crop], replacing: nil)
+        guard let preset = lib.personal.presets.first else { throw Failure(lib.error ?? "Preset not saved") }
+        lib.selected = [photos[0].id, photos[2].id]
+        lib.beginSettings(.syncSettings)
+        lib.confirmSettings([.crop])
+        try fits("Sync")
+        lib.select(photos[2])
+        turn()
+        lib.paste()
+        try fits("Paste")
+        lib.apply(preset)
+        try fits("a preset")
+        lib.select(photos[0])
+        lib.select(photos[2])
+        lib.applyPrevious()
+        try fits("Previous")
+        let reads = Photo.headerReadsOnMain - started
+        guard reads == 0 else { throw Failure("Read \(reads) originals on the main thread") }
+        return true
+    }
+
+    /// Opening a pipe waits for its other end, like a drive that no longer answers.
+    func silentDrive() throws -> Bool {
+        let (lib, undo, photos) = try open("silent", unread: [1]), slow = photos[1]
+        guard lib.photos[1].needsOrientation, mkfifo(slow.url.path, 0o600) == 0 else { throw Failure("No silent drive") }
+        // Whoever still waits is let go after a while, so this check can fail but never hang.
+        func letGo() {
+            let end = Darwin.open(slow.url.path, O_RDWR | O_NONBLOCK)
+            usleep(50_000)
+            close(end)
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 20) { letGo() }
+        try crop(lib)
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.crop, .exposure])
+        turn()
+        let copied = lib.photos.map(\.edits)
+        lib.selected = Set(photos.map(\.id))
+        lib.autoSync = true
+        lib.crop.angle = 6
+        lib.send(.finishTool)
+        turn()
+        let skipped = "Skipped 1 photo. Its original hasn’t been read yet."
+        guard lib.photos[0].edits.framing?.angle == -6, lib.photos[2].edits.framing?.angle == -6, lib.photos[1].edits == slow.edits,
+              lib.status == skipped else { throw Failure("Auto Sync with a silent drive: \(lib.status)") }
+        let synced = lib.photos.map(\.edits)
+        lib.autoSync = false
+        lib.beginPreset()
+        _ = lib.savePreset(name: "Bright", folder: "Studio", groups: [.crop, .contrast], replacing: nil)
+        lib.select(slow)
+        if let preset = lib.personal.presets.first { lib.preview(.preset(preset)) }
+        guard let shown = lib.previewEdits(for: lib.photos[1]), shown.framing == nil else { throw Failure("A preset shows its crop on a photo it would skip") }
+        lib.endPreview()
+        lib.status = "Ready"
+        lib.paste()
+        turn()
+        guard lib.photos.map(\.edits) == synced, lib.status == skipped else { throw Failure("Paste with a silent drive: \(lib.status)") }
+        // Without a crop nothing has to wait.
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.exposure])
+        lib.paste()
+        guard lib.status.hasPrefix("Pasted") else { throw Failure("Paste without a crop: \(lib.status)") }
+        letGo()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
+        guard lib.photos.map(\.edits) == synced else { throw Failure("An edit arrived late") }
+        undo.undo()
+        guard lib.photos.map(\.edits) == copied, try lib.catalogue.load().map(\.edits) == copied else { throw Failure("Undo Auto Sync with a silent drive") }
+        return true
+    }
+
+    func redoAfterCrop() throws -> Bool {
+        let (lib, undo, photos) = try open("redo")
+        try crop(lib, angle: 3)
+        lib.send(.finishTool)
+        turn()
+        let cropped = lib.photos[0].edits
+        lib.send(.crop)
+        lib.crop.angle = 7
+        lib.crop.finish()
+        turn()
+        var brighter = cropped
+        brighter.exposure = 2
+        lib.commit(photos[0], brighter)
+        turn()
+        undo.undo()
+        turn()
+        undo.undo()
+        turn()
+        guard lib.cropEdits == cropped, undo.canRedo else { throw Failure("Undo exposure and a crop drag") }
+        lib.send(.finishTool)
+        turn()
+        guard undo.canRedo else { throw Failure("Leaving an unchanged crop takes Redo away") }
+        undo.redo()
+        guard lib.photos[0].edits == brighter else { throw Failure("Redo the exposure after leaving Crop") }
+        return true
+    }
+
+    func driveGone() throws -> Bool {
+        for noticed in [true, false] {
+            let (lib, undo, photos) = try open(noticed ? "gone" : "unnoticed", files: true)
+            lib.startMonitoring()
+            defer { lib.stopMonitoring() }
+            try crop(lib, angle: 7)
+            let expected = lib.cropEdits, url = photos[0].url, away = url.appendingPathExtension("away")
+            try FileManager.default.moveItem(at: url, to: away)
+            if noticed { lib.showOriginalIssues([url: .offline]) } else { lib.send(.finishTool) }
+            turn()
+            guard !lib.cropTool, lib.photos[0].edits == expected, try lib.catalogue.load()[0].edits == expected else {
+                throw Failure("A crop is lost when its original goes away")
+            }
+            try FileManager.default.moveItem(at: away, to: url)
+            lib.showOriginalIssues([:])
+            turn()
+            lib.send(.finishTool)
+            guard lib.photos[0].edits == expected else { throw Failure("A crop is lost when its original comes back") }
+            undo.undo()
+            guard !undo.canUndo, lib.photos.map(\.edits) == photos.map(\.edits) else { throw Failure("Undo a crop kept without its original") }
+        }
+        return true
+    }
+
+    func replacedCrop() throws -> Bool {
+        let ways: [(String, (Library) -> Void)] = [
+            ("Paste", { $0.paste() }), ("Reset", { lib in if let photo = lib.active { lib.commit(photo, Edits(), reset: true) } }),
+            ("Previous", { $0.applyPrevious() }), ("a preset", { lib in if let preset = lib.personal.presets.first { lib.apply(preset) } })
+        ]
+        for (name, act) in ways {
+            let (lib, undo, photos) = try open("replaced " + name)
+            try crop(lib)
+            lib.beginSettings(.copySettings)
+            lib.confirmSettings([.crop])
+            lib.beginPreset()
+            _ = lib.savePreset(name: "Square", folder: "Studio", groups: [.crop], replacing: nil)
+            lib.send(.finishTool)
+            lib.select(photos[2])
+            turn()
+            undo.removeAllActions()
+            try crop(lib, angle: 8)
+            let unfinished = lib.cropEdits
+            act(lib)
+            turn()
+            let after = name == "Reset" ? photos[2].edits : lib.photos[0].edits
+            guard lib.error == nil, lib.cropEdits == after, lib.photos[2].edits == after else { throw Failure("\(name) over an unfinished crop") }
+            undo.undo()
+            turn()
+            guard lib.cropEdits == unfinished, lib.photos[2].edits == unfinished else { throw Failure("Undo \(name) does not go back to the unfinished crop") }
+            undo.undo()
+            guard !undo.canUndo, lib.photos[2].edits == photos[2].edits else { throw Failure("Undo the crop before \(name)") }
+        }
+        return true
+    }
+
+    func presetShape() throws -> Bool {
+        let (lib, undo, photos) = try open("preset")
+        try crop(lib, angle: 3)
+        lib.beginPreset()
+        _ = lib.savePreset(name: "Square", folder: "Studio", groups: [.crop], replacing: nil)
+        guard let preset = lib.personal.presets.first else { throw Failure(lib.error ?? "Preset not saved") }
+        lib.send(.finishTool)
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.crop])
+        lib.select(photos[1])
+        turn()
+        lib.paste()
+        turn()
+        let pasted = lib.photos[1].edits
+        undo.undo()
+        turn()
+        lib.preview(.preset(preset))
+        let shown = lib.previewEdits(for: photos[1])
+        lib.apply(preset)
+        turn()
+        guard square(lib, 1), lib.photos[1].edits == pasted, shown == pasted else { throw Failure("A preset crops to \(shape(lib, 1)), unlike Paste") }
+        undo.undo()
+        guard lib.photos[1].edits == photos[1].edits else { throw Failure("Undo a preset with a crop") }
+        return true
+    }
+
+    func failedCropKeepsRedo() throws -> Bool {
+        let (lib, undo, photos) = try open("failed")
+        try crop(lib, angle: 4)
+        var brighter = photos[0].edits
+        brighter.exposure = 2
+        lib.commit(photos[0], brighter)
+        turn()
+        undo.undo()
+        turn()
+        let expected = lib.cropEdits
+        var writer: OpaquePointer?
+        defer { sqlite3_close(writer) }
+        guard undo.canRedo, sqlite3_open(root.appending(path: "Walk failed/Catalogue/Catalogue.sqlite").path, &writer) == SQLITE_OK,
+              sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
+        let saved = lib.keepTool()
+        guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
+        guard !saved, undo.canRedo, lib.cropEdits == expected else { throw Failure("A crop that could not be saved takes Redo away") }
+        lib.cancelPresentation()
+        guard lib.keepTool(), lib.photos[0].edits == expected else { throw Failure("Save the crop again") }
+        turn()
+        undo.undo()
+        guard lib.photos[0].edits == photos[0].edits else { throw Failure("Undo the crop after saving it again") }
+        return true
+    }
+
+    private func jpeg(_ orientation: Int) throws -> Data {
+        let data = NSMutableData()
+        guard let bitmap = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let image = bitmap.makeImage(), let file = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil)
+        else { throw Failure("No picture to test with") }
+        CGImageDestinationAddImage(file, image, [kCGImagePropertyOrientation: orientation] as CFDictionary)
+        guard CGImageDestinationFinalize(file) else { throw Failure("No picture to test with") }
+        return data as Data
+    }
+
+    private func legacy(_ name: String, replaced: Bool = false) throws -> (Library, Photo) {
+        let folder = root.appending(path: name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let bytes = try jpeg(6), url = folder.appending(path: "frame.jpg")
+        try bytes.write(to: url)
+        let photo = try workspacePhoto(url, bytes: bytes, width: 480, height: 320, orientation: nil)
+        let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
+        var copy = photo
+        copy.virtualCopy = "Proof"
+        try catalogue.save([photo, copy])
+        if replaced { try jpeg(1).write(to: url) }
+        let lib = try Library(catalogue: catalogue)
+        lib.readOrientations()
+        try waitFor("No orientation") { !lib.photos.contains(where: \.needsOrientation) }
+        if replaced { try bytes.write(to: url) }
+        return (lib, lib.photos[0])
+    }
+
+    private func run(_ operation: @escaping @MainActor () async throws -> Void) throws {
+        var result: Result<Void, Error>?
+        Task {
+            do { try await operation(); result = .success(()) }
+            catch { result = .failure(error) }
+        }
+        try waitFor("No result") { result != nil }
+        try result?.get()
+    }
+
+    func movedCrop() throws -> Bool {
+        let (lib, photo) = try legacy("Moved crop")
+        lib.select(photo)
+        lib.send(.develop)
+        try crop(lib)
+        lib.send(.finishTool)
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.crop])
+        let destination = root.appending(path: "Moved.jpg")
+        try FileManager.default.moveItem(at: photo.url, to: destination)
+        try run {
+            let family = try await lib.catalogue.relinkInWorkspace(photo, to: destination)
+            guard family.count == 2, family.allSatisfy({ $0.uprightSize.width == 320 }) else {
+                throw Failure("The reconnected family lost its orientation")
+            }
+            lib.applyRelinks([photo.url: family])
+            lib.select(lib.photos[1])
+            lib.paste()
+        }
+        guard lib.photos.allSatisfy({ $0.url == destination && $0.uprightSize.width == 320 }),
+              square(lib, 1) else { throw Failure("Paste lost the orientation of a reconnected copy") }
+        return true
+    }
+
+    func pairedCrop() throws -> Bool {
+        let (_, photo) = try legacy("Paired crop")
+        var jpeg = photo
+        jpeg.edits.crop = .classicPortrait
+        var raw = try workspacePhoto(photo.url.deletingPathExtension().appendingPathExtension("dng"), bytes: Data([1]))
+        raw.edits.exposure = 1
+        try FileManager.default.removeItem(at: photo.url)
+        let reads = Photo.headerReadsOnMain
+        let plans = try ExportOptions().plan([raw, jpeg])
+        guard plans.first?.photoIDs == [raw.id], Photo.headerReadsOnMain == reads else {
+            throw Failure("A crop that trims nothing displaced the edited RAW")
+        }
+        return true
+    }
+
+    func verifiedCrop(export: Bool) throws -> Bool {
+        if !export && MTLCreateSystemDefaultDevice() == nil { return false }
+        let (lib, photo) = try legacy(export ? "Export orientation" : "Develop orientation", replaced: true)
+        guard photo.uprightSize.width == 480 else { throw Failure("Expected a temporary replacement") }
+        lib.startMonitoring()
+        defer { lib.stopMonitoring() }
+        guard try lib.catalogue.load().allSatisfy(\.needsOrientation) else { throw Failure("A header alone was saved") }
+        try run {
+            if export {
+                let batch = try await lib.viewer.prepareExport([photo], catalogue: lib.photos, folder: root, options: ExportOptions())
+                let reports = try await lib.viewer.export(batch, journal: Catalogue.Journal(lib.catalogue))
+                guard reports.first?.written.count == 1 else { throw Failure("No export") }
+            } else {
+                _ = try await lib.viewer.canvas(photo, revision: 0)
+            }
+        }
+        turn()
+        guard try lib.catalogue.load().allSatisfy({ !$0.needsOrientation && $0.uprightSize.width == 320 }) else {
+            throw Failure("Reopening lost the verified orientation")
+        }
+        return true
+    }
+
+    func lostExportFolder() throws -> Bool {
+        let (lib, photo) = try legacy("Lost folder")
+        let folder = root.appending(path: "Destination")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try run {
+            let batch = try await lib.viewer.prepareExport([photo], catalogue: lib.photos, folder: folder, options: ExportOptions())
+            try FileManager.default.removeItem(at: folder)
+            let report = try await lib.viewer.export(batch)[0]
+            guard report.written.isEmpty, report.failed.count == 1, report.failed[0].contains("Start the export again.") else {
+                throw Failure("Lost destination: \(report.failed)")
+            }
+        }
+        return true
+    }
+
+    /// An original can be half copied or replaced for a while. What it says then doesn't count.
+    func brokenOriginal() throws -> Bool {
+        let folder = root.appending(path: "Walk broken")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let original = try jpeg(6)
+        for (name, broken) in [("unreadable", Data([1, 2])), ("replaced", try jpeg(1))] {
+            let url = folder.appending(path: name + ".jpg"), slow = folder.appending(path: name + "-slow.jpg")
+            try broken.write(to: url)
+            let photos = [try workspacePhoto(folder.appending(path: "source.jpg"), bytes: Data([0]), width: 480, height: 320),
+                          try workspacePhoto(url, bytes: original, width: 480, height: 320, orientation: nil),
+                          try workspacePhoto(slow, bytes: Data([1]), width: 480, height: 320, orientation: nil)]
+            let catalogue = try Catalogue(at: folder.appending(path: name))
+            try catalogue.save(photos)
+            let lib = try Library(catalogue: catalogue)
+            lib.select(photos[0])
+            lib.send(.develop)
+            try crop(lib)
+            lib.beginSettings(.copySettings)
+            lib.confirmSettings([.crop])
+            lib.send(.finishTool)
+            lib.readOrientation(of: [photos[1]])
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+            guard lib.photos[1].needsOrientation == (name == "unreadable") else { throw Failure("The \(name) original was not read") }
+            lib.change([photos[1].id]) { $0.rating = 4 }
+            guard try catalogue.load()[1].needsOrientation else { throw Failure("The catalogue keeps what the \(name) original says") }
+            lib.showOriginalIssues([url: .changed])
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+            guard lib.photos[1].needsOrientation else { throw Failure("An original that is \(name) says which way up its photo is") }
+            // The next read never ends. The answer before it must still arrive.
+            guard mkfifo(slow.path, 0o600) == 0 else { throw Failure("No silent drive") }
+            defer {
+                let end = Darwin.open(slow.path, O_RDWR | O_NONBLOCK)
+                usleep(50_000)
+                close(end)
+            }
+            try original.write(to: url, options: .atomic)
+            lib.showOriginalIssues([:])
+            lib.readOrientation(of: [photos[2], photos[1]])
+            try waitFor("The original says nothing after it is back") { !lib.photos[1].needsOrientation }
+            lib.select(lib.photos[1])
+            turn()
+            lib.paste()
+            guard lib.photos[1].uprightSize == CGSize(width: 320, height: 480), square(lib, 1) else {
+                throw Failure("After an original was \(name), Paste crops to \(shape(lib, 1))")
+            }
+        }
+        return true
+    }
+}

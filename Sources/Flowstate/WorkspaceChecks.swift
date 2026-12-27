@@ -128,9 +128,30 @@ import os
         try checkSettings(root)
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
+        try checkTools(root)
+        print("PASS Crop and Heal open, close, keep and undo alike")
+        try checkHeal(root)
+        print("PASS Heal drag cancellation, current edits, rotation, Undo, Redo and reopening")
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
         try checkMasks(root)
         print("PASS Masking drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
+        let walks = CropWalks(root: root)
+        check("a turn with Auto Sync leaves the other crops alone") { try walks.turnWithAutoSync() }
+        check("Esc puts a dragged angle back") { try walks.escapeInAngle() }
+        check("Export waits for a crop that could not be saved") { try walks.refusedCrop() }
+        check("crops for photos of unknown orientation never hold up the window") { try walks.unknownOrientation() }
+        check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
+        check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
+        check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
+        check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
+        check("a known upright crop keeps the edited RAW in a pair") { try walks.pairedCrop() }
+        check("export keeps the verified orientation on reopening") { try walks.verifiedCrop(export: true) }
+        check("Develop keeps the verified orientation on reopening") { try walks.verifiedCrop(export: false) }
+        check("a lost destination requires a fresh export") { try walks.lostExportFolder() }
+        check("a broken original never decides which way up a photo is") { try walks.brokenOriginal() }
+        check("a crop outlives its original going away") { try walks.driveGone() }
+        check("Paste, Reset, Previous and presets keep an unfinished crop in Undo") { try walks.replacedCrop() }
+        check("a preset crops like Paste") { try walks.presetShape() }
         try checkExposureMatch(root)
         print("PASS Match Total Exposures in Library and Develop, mixed cameras, skips and one-step Undo")
         try checkRelink(library.catalogue, root: root)
@@ -441,6 +462,21 @@ private func checkImportMode() throws {
         try ends("stepping to another photo") { lib.step(-1) }
         guard lib.current == first.id, lib.photos.map(\.edits) == original else { throw Failure("Edits after an eye was held") }
 
+        guard let guides = Perspective.guided([
+            .init(x: 0.2, y: 0, endX: 0.1, endY: 1),
+            .init(x: 0.8, y: 0, endX: 0.9, endY: 1)
+        ], aspect: 1.5) else { throw Failure("Missing guide correction") }
+        try edit("Guides") {
+            guard let active = lib.active else { return }
+            lib.applyPerspective(guides, to: active)
+        }
+        guard let saved = lib.active?.edits, saved.finishing?.perspective == guides,
+              withoutPanel("Transform", saved) == first.edits else { throw Failure("Guides changed another panel") }
+        undo.undo()
+        guard lib.photos.map(\.edits) == original else { throw Failure("Undo Guides changed the open photos") }
+        guard try catalogue.load().map(\.edits) == original else { throw Failure("Undo Guides changed saved edits") }
+        try ends("Undo Guides and release", release)
+
         try edit("rotate") { lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = 1 } }
         guard lib.heldPanel == panel, lib.active?.edits.turns == 1 else { throw Failure("Rotation while an eye is held") }
         try ends("rotate and release", release)
@@ -602,7 +638,7 @@ private var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
 }
 
 func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1, height: Int = 1,
-                    iso: Double? = nil, version: Int = Rendering.current, keywords: [String]? = nil) throws -> Photo {
+                    iso: Double? = nil, version: Int = Rendering.current, orientation: Int? = 1, keywords: [String]? = nil) throws -> Photo {
     var record: [String: Any] = [
         "url": url.absoluteString, "digest": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
         "width": width, "height": height, "camera": camera, "lens": "", "capture": "2026:04:20 05:12:09", "settings": "",
@@ -610,6 +646,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         "albums": ["Set"], "rendering": ["version": version], "edits": try JSONSerialization.jsonObject(with: JSONEncoder().encode(Edits()))
     ]
     record["creditKeywords"] = keywords
+    record["exifOrientation"] = orientation
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
 }
@@ -1044,17 +1081,19 @@ private enum Interruption { case cancel, abandon, move }
     let catalogue = try Catalogue(at: root.appending(path: "Pending"))
     let wanted = try workspacePhoto(root.appending(path: "wanted.jpg"), bytes: Data([1]))
     let hidden = try workspacePhoto(root.appending(path: "other.jpg"), bytes: Data([2]))
-    try catalogue.save([wanted, hidden])
+    // Exercise the background index with one original and many hidden copies.
+    let photos = [wanted, hidden] + (0..<1024).map { _ in hidden.copyVersion() }
+    try catalogue.save(photos)
     let lib = try Library(catalogue: catalogue)
     lib.filter.search = "wanted"
     lib.index()
     lib.selected = Set(lib.visible.map(\.id))
     lib.mark { $0.rating = 4 }
-    guard try catalogue.load().last?.rating == 0 else { throw Failure("Pending search rated a hidden photo") }
+    guard try catalogue.load().dropFirst().allSatisfy({ $0.rating == 0 }) else { throw Failure("Pending search rated a hidden photo") }
     try waitFor("Search did not finish") { !lib.visible.isEmpty }
     guard lib.visible.map(\.id) == [wanted.id] else { throw Failure("Refresh lost the search") }
     lib.mark { $0.rating = 5 }
-    guard try catalogue.load().map(\.rating) == [5, 0] else { throw Failure("Search targeted the wrong photo") }
+    guard try catalogue.load().filter({ $0.rating != 0 }).map(\.id) == [wanted.id], lib.active?.rating == 5 else { throw Failure("Search targeted the wrong photo") }
 }
 
 func checkMixedDeliveries(_ root: URL) throws {
@@ -1281,6 +1320,186 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.active?.edits.finishing?.grain == 25, try frame(width: 320) != crop
     else { throw Failure("Resetting Type did not change Coarse grain at the same Amount") }
     return true
+}
+
+/// Crop and Heal open, close and undo the same way.
+@MainActor private func checkTools(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Tools"))
+    var photo = try workspacePhoto(root.appending(path: "tools.jpg"), bytes: Data([1]), width: 900, height: 600)
+    var spots: OpaquePointer?
+    defer { sg_spots_release(spots) }
+    let dust = Array(#"{"version":1,"orientation":1,"original":[900,600],"spots":[{"id":"dust","mode":"heal","target":[0.5,0.5],"source":[0.2,0.5],"size":0.05}]}"#.utf8)
+    guard sg_spots_read(dust, dust.count, nil, 0, &spots) == 0, let spots else { throw Failure("Missing repair") }
+    photo.edits.repairs = try RepairRecord(copying: spots).fitted(width: 900, height: 600)
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue), undo = UndoManager()
+    lib.undo = undo
+    lib.select(photo)
+    lib.send(.develop)
+    func key(_ input: String) throws {
+        guard let action = WorkspaceShortcut.resolve(input, develop: lib.develop, single: true, cropping: lib.cropTool, healing: lib.healing),
+              lib.send(action) else { throw Failure("Unhandled tool key \(input)") }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    let tools: [(key: String, open: () -> Bool)] = [("r", { lib.cropTool }), ("q", { lib.healing })]
+    for tool in tools {
+        for end in ["\r", "\u{3}", "\u{1b}", tool.key, "g"] {
+            lib.send(.develop)
+            if lib.workspace.zoom == 0 { try key("z") }
+            try key(tool.key)
+            guard tool.open(), lib.toolOpen, lib.workspace.inspector else { throw Failure("\(tool.key) did not open its tool") }
+            try key(end)
+            guard !lib.toolOpen, lib.develop == (end != "g"), lib.workspace.zoom == 1 else { throw Failure("\(end.debugDescription) after \(tool.key)") }
+        }
+        lib.send(.develop)
+        for other in tools where other.key != tool.key {
+            try key(tool.key)
+            try key(other.key)
+            guard other.open(), !tool.open() else { throw Failure("\(other.key) after \(tool.key)") }
+            lib.send(.finishTool)
+        }
+    }
+    guard !undo.canUndo, lib.photos.map(\.edits) == [photo.edits] else { throw Failure("Opening tools changed the photo") }
+
+    // Two crop drags and a moved repair are two steps, whichever way the tools were left.
+    try key("r")
+    for x in [-60.0, -30] {
+        lib.crop.press(.resize([.right, .bottom]))
+        lib.crop.pull(by: CGSize(width: x, height: x), swept: 0, shift: false, minimum: 20)
+        lib.crop.release()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    try key("q")
+    guard let cropped = lib.active, cropped.edits.framing != nil, cropped.edits.repairs == photo.edits.repairs else { throw Failure("Heal lost the crop") }
+    lib.heal.selected = 0
+    var item = lib.heal.item(cropped)
+    for step in 1...3 {
+        item.pin.target.x = 0.5 + Double(step) * 0.02
+        try lib.heal.stage(lib, cropped, command: SG_REPAIR_UPDATE, index: 0, item: item)
+    }
+    // Leaving during a drag keeps it, as Crop does.
+    try key("r")
+    guard lib.cropTool, lib.draft == nil, let moved = lib.active, moved.edits.framing == cropped.edits.framing,
+          moved.edits.repairs != photo.edits.repairs, try catalogue.load().map(\.edits) == [moved.edits] else { throw Failure("Crop lost the repair") }
+    try key("\r")
+    undo.undo()
+    guard lib.active?.edits == cropped.edits else { throw Failure("Undo the repair") }
+    undo.undo()
+    guard !undo.canUndo, lib.active?.edits == photo.edits else { throw Failure("Undo the crop") }
+    undo.redo()
+    undo.redo()
+    guard lib.active?.edits == moved.edits else { throw Failure("Redo crop and repair") }
+}
+
+// Send native events to an offscreen canvas. A late mouse-up must never
+// replace a different edit, even after switching away and back.
+@MainActor private func checkHeal(_ root: URL) throws {
+    guard CGSessionCopyCurrentDictionary() != nil else { print("SKIP Heal · no macOS GUI session"); return }
+    _ = NSApplication.shared
+    let catalogue = try Catalogue(at: root.appending(path: "Heal"))
+    let photo = try workspacePhoto(root.appending(path: "dust.jpg"), bytes: Data([1]), width: 768, height: 512)
+    var other = photo
+    other.virtualCopy = "copy"
+    try catalogue.save([photo, other])
+    let lib = try Library(catalogue: catalogue)
+    lib.select(photo)
+    lib.send(.develop)
+    lib.send(.heal)
+    let rect = CGRect(x: 0, y: 0, width: 768, height: 512)
+    guard let context = CGContext(data: nil, width: 768, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+          let image = context.makeImage() else { throw Failure("Heal fixture") }
+    let guide = try HealGuide(image, width: 768, height: 512)
+    let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+    let view = HealInput.SpotView(frame: rect)
+    window.contentView = view
+    func event(_ kind: NSEvent.EventType, _ x: Int) throws {
+        guard let input = lib.active, let event = NSEvent.mouseEvent(with: kind,
+            location: view.convert(CGPoint(x: x, y: 256), to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+        else { throw Failure("Heal event") }
+        view.input = HealInput(lib: lib, photo: lib.previewPhoto(input), region: CGRect(x: 0, y: 0, width: 1, height: 1), pan: { _ in }, guide: guide, selected: nil, hidden: false, diameter: 0.025)
+        switch kind {
+        case .leftMouseDown: view.mouseDown(with: event)
+        case .leftMouseDragged: view.mouseDragged(with: event)
+        default: view.mouseUp(with: event)
+        }
+    }
+    func start(_ x: Int) throws {
+        try event(.leftMouseDown, x)
+        try event(.leftMouseDragged, x + 6)
+    }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    undo.beginUndoGrouping()
+    try start(384)
+    guard var later = lib.active?.edits else { throw Failure("Heal photo") }
+    later.exposure = 0.5
+    lib.commit(photo, later)
+    try event(.leftMouseUp, 390)
+    undo.endUndoGrouping()
+    guard let painted = lib.active?.edits, painted.exposure == 0.5, painted.repairs != nil else {
+        throw Failure("Painting overwrote a later adjustment")
+    }
+    try start(384)
+    guard lib.draft?.edits.repairs != painted.repairs else { throw Failure("Pin did not move") }
+    lib.send(.escape)
+    guard lib.draft == nil, lib.healing else { throw Failure("Escape did not stop the drag") }
+    try event(.leftMouseDragged, 395)
+    try event(.leftMouseUp, 395)
+    guard lib.active?.edits == painted, lib.draft == nil else { throw Failure("Cancelled pin was saved") }
+    // Every other way out keeps the pin where it is, and a stroke as far as it was painted.
+    let exits: [(String, () -> Void)] = [
+        ("Crop", { lib.send(.crop) }), ("Heal", { lib.send(.heal) }), ("Return", { lib.send(.finishTool) }),
+        ("G", { lib.send(.grid) }), ("E", { lib.send(.loupe) }), ("D", { lib.send(.develop) }),
+        ("arrow keys", { lib.step(1) }), ("a click in the filmstrip", { lib.select(other) }),
+        ("a filter", { lib.filter.stars = 1; lib.filter.stars = 0 }),
+        ("quitting", { NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil) })
+    ]
+    let projects = Projects(library: lib)
+    defer { withExtendedLifetime(projects) {} }
+    for (name, leave) in exits {
+        for x in [384, 200] {
+            lib.select(photo)
+            lib.send(.develop)
+            if !lib.healing { lib.send(.heal) }
+            undo.beginUndoGrouping()
+            try start(x)
+            leave()
+            undo.endUndoGrouping()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            guard lib.draft == nil, lib.heal.drag == nil else { throw Failure("Heal is still dragging after \(name)") }
+            let kept = try catalogue.load().first?.edits
+            guard kept != painted, kept?.repairs?.count == (x == 384 ? 1 : 2), lib.photos[0].edits == kept else { throw Failure("Leaving Heal with \(name) lost the repair") }
+            undo.undo()
+            guard try catalogue.load().first?.edits == painted else { throw Failure("Undo after leaving Heal with \(name)") }
+        }
+    }
+    lib.select(photo)
+    lib.send(.develop)
+    if !lib.healing { lib.send(.heal) }
+    undo.beginUndoGrouping()
+    try start(290)
+    guard var turned = lib.active?.edits else { throw Failure("Heal photo") }
+    turned.turns = 1
+    lib.commit(photo, turned)
+    try event(.leftMouseUp, 296)
+    undo.endUndoGrouping()
+    guard lib.active?.edits.turns == 1, lib.active?.edits.repairs == painted.repairs else { throw Failure("Heal undid rotation") }
+    try start(290)
+    undo.undo()
+    try event(.leftMouseUp, 296)
+    guard lib.active?.edits == painted, lib.draft == nil else { throw Failure("Heal reversed Undo") }
+    undo.beginUndoGrouping()
+    try start(384)
+    try event(.leftMouseUp, 390)
+    undo.endUndoGrouping()
+    let moved = lib.active?.edits
+    undo.undo()
+    guard lib.active?.edits == painted, moved != painted else { throw Failure("Heal Undo lost a stroke") }
+    undo.redo()
+    guard lib.active?.edits == moved, try catalogue.load().first?.edits == moved else { throw Failure("Heal Redo lost a stroke") }
 }
 
 @MainActor private func checkCrop(_ root: URL) throws {

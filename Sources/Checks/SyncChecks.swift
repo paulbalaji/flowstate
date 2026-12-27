@@ -6,6 +6,7 @@ extension Checks {
         let all = Set(EditGroup.allCases)
 
         let sky = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.8]}}}]}]}"#)
+        let repair = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#)
         // Every control differs from neutral. Build expectations independently of the copy engine.
         func fixture(_ groups: Set<EditGroup>) -> Edits {
             var value = Edits(), basic = BasicEdits(), colour = ColourEdits(), finish = FinishingEdits()
@@ -34,6 +35,7 @@ extension Checks {
                 curves.composite.place(CurvePoint(0.2, 0.1))
             }
             if curves != CurveEdits() { value.curves = curves }
+            if groups.contains(.heal) { value.repairs = repair }
             if groups.contains(.mixer) { colour.mixer["Red", default: .init()].hue = 13 }
             if groups.contains(.grayMixer) { colour.grayMixer = ["Red": -17, "Aqua": 42] }
             if groups.contains(.grading) {
@@ -59,6 +61,10 @@ extension Checks {
             }
             if groups.contains(.rotation) { finish.rotation = 2 }
             if groups.contains(.transform) {
+                finish.perspective = Perspective.guided([
+                    .init(x: 0.2, y: 0.1, endX: 0.1, endY: 0.9),
+                    .init(x: 0.8, y: 0.1, endX: 0.9, endY: 0.9)
+                ], aspect: 1.5)
                 finish.vertical = 8; finish.horizontal = 5; finish.aspect = 1
                 finish.scale = 105; finish.offsetX = -8; finish.offsetY = 10
             }
@@ -83,7 +89,7 @@ extension Checks {
         let source = fixture(all)
         var edited = photo
         edited.edits = source
-        try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation, .masks]), "preset defaults protect photo-specific settings")
+        try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation, .heal, .masks]), "preset defaults protect photo-specific settings")
         try savedPresetChecks(source)
         for groups in EditGroup.allCases.map({ Set([$0]) }) + [edited.copyGroups, [], all] {
             var target = Edits()
@@ -132,9 +138,11 @@ extension Checks {
         guard let reopened = initial.presets.first else { throw Failure("Saved preset missing in second catalogue") }
         var target = Edits()
         reopened.apply(to: &target)
-        try expect(target == source && reopened.effect(on: nil).adapted.isEmpty, "all saved settings reopen exactly across catalogues")
+        var shared = source
+        shared.repairs = nil
+        try expect(target == shared && reopened.effect(on: nil).adapted.isEmpty, "all saved settings except repairs reopen exactly across catalogues")
         let partial = try second.save(name: "Evening", folder: "Other", edits: Edits(), raw: false, groups: [.grain, .contrast])
-        var expected = source
+        var expected = shared
         expected.contrast = 1
         expected.finishing?.grainType = .standard
         expected.finishing?.grain = 0
@@ -179,6 +187,14 @@ extension Checks {
         try files.moveItem(at: replacement.id, to: root.appending(path: "Removed"))
         try second.restore(replacement)
         guard let restored = first.scan().presets.first(where: { $0.id == replacement.id }) else { throw Failure("Missing restored preset") }
+        // The photo a crop was made for stays with it, and only with it.
+        let made = CGSize(width: 6000, height: 4000)
+        let cropped = try first.save(name: "Square", folder: "Studio", edits: source, groups: [.crop], cropSize: made)
+        let retitled = try second.save(name: "Quadrat", folder: "Studio", original: cropped)
+        let toned = try first.save(name: "Tone", folder: "Studio", edits: source, groups: [.contrast], cropSize: made, original: retitled)
+        try expect(cropped.saved?.cropSize == made && retitled.saved?.cropSize == made && toned.saved?.cropSize == nil,
+                   "a preset with a crop remembers the size it was made for")
+        try files.removeItem(at: toned.id)
         try expect(restored.name == "First light" && restored.group == "Studio" && restored.saved?.groups == [.grain] &&
                    restored.unsupported == ["future"], "rename, confirmed replacement and restore retain future settings")
         try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root.path)

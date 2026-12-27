@@ -66,6 +66,9 @@ extension Edits {
         settings.distortion = Float(finishing.distortion)
         settings.lens_amount = Float(finishing.lensAmount)
         settings.lens_midpoint = Float(finishing.lensMidpoint)
+        if let perspective = finishing.perspective {
+            Self.fill(&settings.upright, perspective.matrix)
+        }
         settings.vertical = Float(finishing.vertical)
         settings.horizontal = Float(finishing.horizontal)
         settings.rotation = Float(finishing.rotation)

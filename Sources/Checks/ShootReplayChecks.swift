@@ -110,15 +110,17 @@ extension Checks {
                    outputs["IMG_0001.dng"] == Data(contentsOf: selected[0].url) &&
                    outputs["IMG_0001-2.cr3"] == Data(contentsOf: selected[3].url),
                    "two unchanged RAW stand-ins, two absent RAWs and one reserved JPEG")
-        for (name, width) in [("IMG_0001.jpg", 34), ("IMG_0001-2.jpg", 48), ("Exit.jpg", 40)] {
+        for (name, width, time) in [("IMG_0001.jpg", 34, "2027:12:31 23:40:00"),
+                                    ("IMG_0001-2.jpg", 48, "2028:01:01 00:10:00"),
+                                    ("Exit.jpg", 40, "2027:12:31 23:55:02")] {
             guard let data = outputs[name], let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width == width, image.height == 32
             else { throw Failure("Wrong shoot raster for \(name).") }
             let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
             let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
-            try expect(exif[kCGImagePropertyExifBodySerialNumber] == nil && exif[kCGImagePropertyExifDateTimeOriginal] == nil &&
+            try expect(exif[kCGImagePropertyExifBodySerialNumber] == nil && exif[kCGImagePropertyExifDateTimeOriginal] as? String == time &&
                        properties[kCGImagePropertyGPSDictionary] == nil && data.range(of: Data("camera-raw-settings".utf8)) == nil,
-                       "\(name) leaves the camera serial, capture time, location and edits out")
+                       "\(name) keeps the catalogue time and leaves out the camera serial, location and edits")
         }
         return outputs
     }
@@ -272,6 +274,13 @@ extension Checks {
         let first = try await shootDelivery(restored, companion: companion, engine: engine, folder: folder.appending(path: "First"))
         let rawOnly = try await engine.deliver(raw.plan([restored[6]])[0], folder: folder, options: raw)
         let jpegOnly = ExportOptions()
+        let scan = try await engine.deliver(jpegOnly.plan([restored[13]])[0], folder: folder, options: jpegOnly)
+        guard let file = scan.written.first, let image = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let tags = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any]
+        else { throw Failure("Missing untimed export.") }
+        let exif = tags[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        try expect(exif?[kCGImagePropertyExifDateTimeOriginal] == nil && exif?[kCGImagePropertyExifDateTimeDigitized] == nil,
+                   "untimed scans never inherit the file date")
         let pair = try jpegOnly.plan(Array(restored.prefix(2)))
         let rendered = try await engine.deliver(pair[0], folder: folder, options: jpegOnly)
         try expect(try rawOnly.written.count == 1 && rendered.written.count == 1 &&

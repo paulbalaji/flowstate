@@ -54,25 +54,29 @@ struct Inspector: View {
             if lib.develop {
                 Hairline()
                 HStack(spacing: 14) {
-                    tool(.adjust, !lib.cropTool && !lib.masking, "Edit", "Edit") { lib.send(.finishTool) }
+                    tool(.adjust, !lib.toolOpen && !lib.masking, "Edit", "Edit") { lib.send(.finishTool) }
                     tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
+                    tool(.heal, lib.healing, "Heal", "Remove spots (Q)") { lib.send(.heal) }
                     tool(.mask, lib.masking, "Masking", "Masking (⇧W)") { lib.send(.mask) }
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
                 .disabled(lib.originalOffline)
-                if lib.cropTool { CropPanel(lib: lib).disabled(lib.originalOffline) }
+                Group {
+                    if lib.cropTool { CropPanel(lib: lib) } else if lib.healing { HealPanel(lib: lib) }
+                }
+                .disabled(lib.originalOffline)
             }
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                // Crop is one task with its own Done. The other panels come back with it.
+                // A tool is one task with its own Done. The other panels come back with it.
                 if lib.masking {
                     MaskPanel(session: lib.masks, inset: layout.panelInset).disabled(lib.originalOffline)
-                } else if lib.develop && !lib.cropTool {
+                } else if lib.develop && !lib.toolOpen {
                     DraftContent { adjustments(layout) }.disabled(lib.originalOffline)
                 }
-                if !lib.cropTool { facts(layout) }
+                if !lib.toolOpen { facts(layout) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
             }
@@ -231,7 +235,9 @@ struct Inspector: View {
                 LensPanel(value: staged(\.finishing, FinishingEdits()), photo: displayed,
                           originalRevision: lib.originalRevision)
             }
-            section("Transform") { TransformPanel(value: staged(\.finishing, FinishingEdits())) }
+            section("Transform") {
+                TransformPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: photo).id(photo.id)
+            }
             section("Effects") { EffectsPanel(value: staged(\.finishing, FinishingEdits())) }
             section("Calibration") { CalibrationPanel(value: colourEdits) }
         }
@@ -635,6 +641,7 @@ func withoutPanel(_ title: String, _ current: Edits) -> Edits {
         edits.finishing?.distortion = 0
         edits.finishing?.lensAmount = 0
     case "Transform":
+        edits.finishing?.perspective = nil
         edits.finishing?.vertical = 0
         edits.finishing?.horizontal = 0
         edits.finishing?.rotation = 0

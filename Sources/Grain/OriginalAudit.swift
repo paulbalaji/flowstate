@@ -28,6 +28,15 @@ package actor OriginalAudit {
         file = cache.appending(path: "Originals-\(key).json")
     }
 
+    package struct Orientation: Sendable {
+        package static let verified = Notification.Name("flowstate.verifiedOrientation")
+        package let url: URL
+        package let digest: String
+        package let value: Int
+
+        func publish() { NotificationCenter.default.post(name: Self.verified, object: self) }
+    }
+
     package static let baseline = Notification.Name("flowstate.verifiedDNG")
 
     package struct Update: Sendable {

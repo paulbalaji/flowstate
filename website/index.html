@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Import a shoot, flag your picks and export JPEGs, 16-bit TIFFs or the original RAWs. Edits stay in your catalogue on your Mac. The originals never change.">
+  <meta name="description" content="Compare photos at 100%, crop freely and straighten the horizon. Drop a JPEG back into flowstate to find the edit you exported. Your originals stay untouched.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/">
   <meta property="og:title" content="flowstate · Sort and edit RAW photos on your Mac">
-  <meta property="og:description" content="Import a shoot, flag your picks and export JPEGs, 16-bit TIFFs or the original RAWs. Edits stay in your catalogue on your Mac. The originals never change.">
+  <meta property="og:description" content="Compare photos at 100%, crop freely and straighten the horizon. Drop a JPEG back into flowstate to find the edit you exported. Your originals stay untouched.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -42,15 +42,15 @@
     <section class="intro" aria-labelledby="title">
       <h1 id="title">Sort and edit RAW photos on your Mac</h1>
       <div>
-        <p>Import a shoot, flag your picks and export JPEGs, 16-bit TIFFs or the original RAWs. Edits stay in your catalogue on your Mac. The originals never change.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.3.1/flowstate-0.3.1.zip">Download 0.3.1</a> <span>Early preview, free and open source. <br>Apple Silicon, macOS 14 or later.</span></p>
+        <p>Compare photos at 100%, crop freely and straighten the horizon. Drop a JPEG back into flowstate to find the edit you exported. Your originals stay untouched.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.4.0/flowstate-0.4.0.zip">Download 0.4.0</a> <span>Early preview, free and open source. <br>Apple Silicon, macOS 14 or later.</span></p>
       </div>
     </section>
 
     <fieldset class="pick app">
       <legend>Workspace</legend>
-      <h2>A new look for Library and Develop</h2>
-      <p>Both workspaces use darker, neutral greys. In Develop, changed sliders stand out. A mark under each slider shows its default. Hold the eye on a panel to see the photo without those adjustments.</p>
+      <h2>Library and Develop</h2>
+      <p>In Library, press P to pick a photo or 1 to 5 to rate it. In Develop, preview a preset on your photo, try a different grain or keep a second version as a virtual copy.</p>
       <input id="develop" name="workspace" type="radio" checked>
       <input id="library" name="workspace" type="radio">
       <p class="bar">
@@ -77,13 +77,14 @@
 
     <section class="keys" aria-labelledby="keys-title">
       <div class="head">
-        <h2 id="keys-title">Lightroom shortcuts</h2>
+        <h2 id="keys-title">Lightroom Classic shortcuts</h2>
         <p><a href="https://github.com/paulbalaji/flowstate/blob/main/docs/lightroom-coverage.md#mac-shortcuts">All shortcuts</a></p>
       </div>
       <div class="cards">
         <dl>
           <div style="--x:23;--y:3"><dt><kbd>G</kbd></dt><dd>Grid</dd></div>
           <div style="--x:14;--y:2"><dt><kbd>E</kbd></dt><dd>Loupe</dd></div>
+          <div style="--x:17;--y:4"><dt><kbd>C</kbd></dt><dd>Compare</dd></div>
           <div class="stars" style="--x:4;--y:1"><dt><kbd>1</kbd> to <kbd>5</kbd></dt><dd>Stars</dd></div>
           <div style="--x:42;--y:2"><dt><kbd>P</kbd></dt><dd>Pick</dd></div>
           <div style="--x:13;--y:4"><dt><kbd>X</kbd></dt><dd>Reject</dd></div>
@@ -100,7 +101,7 @@
         </dl>
         <dl>
           <div class="chord" style="--x:34;--y:2"><dt><kbd class="mod">⇧⌘</kbd><kbd>I</kbd></dt><dd>Import</dd></div>
-          <div class="chord" style="--x:17;--y:4"><dt><kbd class="mod">⇧⌘</kbd><kbd>C</kbd></dt><dd>Copy settings</dd></div>
+          <div class="chord both" style="--x:17;--y:4"><dt><kbd class="mod">⇧⌘</kbd><kbd>C</kbd></dt><dd>Copy settings</dd></div>
           <div class="chord both" style="--x:21;--y:4"><dt><kbd class="mod">⇧⌘</kbd><kbd>V</kbd></dt><dd>Paste settings</dd></div>
           <div class="chord" style="--x:11;--y:3"><dt><kbd class="mod">⇧⌘</kbd><kbd>S</kbd></dt><dd>Sync</dd></div>
           <div class="chord long" style="--x:33;--y:4"><dt><kbd class="mod">⌥⇧⌘</kbd><kbd>M</kbd></dt><dd>Match total exposures</dd></div>
@@ -152,7 +153,19 @@
       </div>
       <ol class="releases">
         <li class="released">
-          <h3><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1">0.3.1</a> <span class="when">Latest, 27 December 2026</span></h3>
+          <h3><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0">0.4.0</a> <span class="when">Latest, 27 December 2026</span></h3>
+          <picture><source type="image/avif" srcset="photos/crop.avif"><img src="photos/crop.jpg" loading="lazy" width="1320" height="550" alt="The shoreline of Lake McDonald runs level across the crop grid at sunrise, with the tilted photo dimmed around it"></picture>
+          <ul>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/46">Compare</a></strong> Check focus on two to six photos at 100%.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/51">Free crop and straighten</a></strong> Drag any edge or corner, or draw along the horizon.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/124">Find Exported Edit…</a></strong> Drop in a JPEG or TIFF from this catalogue to recover the edit.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/25">Your own presets</a></strong> Save just the settings you want to reuse.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/128">Four types of film grain</a></strong> Preview each one on your photo.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/126">Any ISO</a></strong> Open supported RAWs even when the ISO is missing.</li>
+          </ul>
+        </li>
+        <li>
+          <h3><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1">0.3.1</a> <span class="when">27 December 2026</span></h3>
           <picture><source type="image/avif" srcset="photos/orientation.avif"><img src="photos/orientation.jpg" loading="lazy" width="1008" height="420" alt="A portrait JPEG of Saint Mary Lake stands upright between two landscapes in Library"></picture>
           <ul>
             <li><strong>RAWs changed by other apps</strong> GR III, iPhone 18 Pro and 5D Mark IV files open even if another app saved ratings or keywords in them first.</li>
@@ -187,32 +200,37 @@
           </ul>
         </li>
         <li id="next">
-          <h3>0.4.0 <span class="when">In progress</span></h3>
-          <picture><source type="image/avif" srcset="photos/crop.avif"><img src="photos/crop.jpg" loading="lazy" width="1200" height="500" alt="Crop handles and a level grid over a tilted view of Many Glacier"></picture>
+          <h3>0.5.0 <span class="when">In progress</span></h3>
+          <picture><source type="image/avif" srcset="photos/gradient.avif"><img src="photos/gradient.jpg" loading="lazy" width="660" height="275" alt="A red linear gradient mask fades from the sky towards the shore of Oldman Lake"></picture>
           <ul>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/51">Free crop and straighten</a></strong> Any shape, with the angle in the same tool.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/25">Your own presets</a></strong> Save the settings you choose and preview presets before you click.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/128">Four types of film grain</a></strong> They stay the same size when you crop.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/46">Compare</a></strong> Two to six photos side by side.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/124">Find an exported edit</a></strong> Drop in an exported photo to get its settings back.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/126">Any ISO</a></strong> Supported RAWs from all seven cameras open, whatever the ISO.</li>
-            <li><strong>Faster edits</strong> The GPU updates the photo as you drag a slider.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/34">Transform</a></strong> Straighten buildings with Auto or draw guides along walls and windows. The crop trims empty corners.</li>
+            <li><strong>Loupe</strong> As you browse, flowstate prepares the next two photos and one behind.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/133">Capture time</a></strong> JPEGs and TIFFs keep the time shown in Library, including corrections.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/52">Masks</a></strong> Gradients, a brush and one click for the subject.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/22">Heal</a></strong> Press Q in Develop to heal or clone small spots. Drag the source to refine the repair.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/53">Lightroom Classic catalogues</a></strong> Review photos, virtual copies and edits before importing. Undo the import in one step.</li>
+            <li><strong>Glow</strong> Soften bright light in Develop.</li>
           </ul>
         </li>
         <li>
-          <h3>0.5.0 <span class="when">Planned</span></h3>
-          <picture><source type="image/avif" srcset="photos/gradient.avif"><img src="photos/gradient.jpg" loading="lazy" width="660" height="275" alt="A red linear gradient mask fades from the sky towards the shore of Oldman Lake"></picture>
+          <h3>0.6.0 <span class="when">Planned</span></h3>
           <ul>
-            <li><strong>Loupe</strong> As you browse, flowstate prepares the next two photos and one behind.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/52">Masks</a></strong> Gradients, a brush and one click for the subject.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/22">Healing</a></strong> Remove small spots and distractions.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/53">Lightroom Classic catalogues</a></strong> Review photos, virtual copies and edits before importing. Undo the import in one step.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/132">Simpler import</a></strong> Remember where each photographer’s files go.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/134">Remove objects</a></strong> Use Heal for larger distractions.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/48">Stacks for bursts</a></strong> Group a sequence under one thumbnail.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/136">Try presets on a shoot</a></strong> Preview a preset across the selection.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/137">Take edits to Lightroom</a></strong> Save XMP files beside copies of your RAWs.</li>
+          </ul>
+        </li>
+        <li>
+          <h3>0.7.0 <span class="when">Planned</span></h3>
+          <ul>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/135">Even out a shoot</a></strong> Match brightness and white balance across photos.</li>
           </ul>
         </li>
         <li class="later">
           <h3>Later <span class="when">Planned</span></h3>
           <ul>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/136">Try a preset</a></strong> Preview the whole selection in Grid, leave out individual photos and apply the rest in one step.</li>
             <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/36">Lens Blur</a></strong> Blur the background after the shot.</li>
             <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/127">RAW by format</a></strong> Try reading RAW files by format instead of by camera model.</li>
           </ul>
@@ -223,27 +241,26 @@
     <section id="limits" class="limits" aria-labelledby="limits-title">
       <h2 id="limits-title">Before you rely on it</h2>
       <ul>
-        <li><strong>Back up before you update.</strong> Keep a separate copy of your originals. Older edits can look different. To go back, open the <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#projects-and-backups">dated catalogue backup</a> in 0.2.0.</li>
-        <li><strong>RAWs from other cameras no longer open.</strong> flowstate supports <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">specific file types from seven cameras</a>. Nikon ZR High Efficiency and 5D Mark IV multiple exposures still won’t open.</li>
-        <li><strong>High ISO photos can look different from Lightroom.</strong> Of 13 photos we set aside to check, none matched it closely in both profiles, in Develop and in the export. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">See what we found on each camera</a>.</li>
+        <li><strong>Back up before you update.</strong> Keep a separate copy of your originals. Grain and RAW tones can look different. To go back, open a copy of the <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#projects-and-backups">dated catalogue backup</a> in your previous version.</li>
+        <li><strong>Check your camera and file type.</strong> flowstate opens <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">specific file types from seven cameras</a>. Nikon ZR High Efficiency and 5D Mark IV multiple exposures still won’t open.</li>
+        <li><strong>Check high ISO photos.</strong> Shadow detail and colour can differ from Lightroom. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">See which files we checked</a>.</li>
         <li><strong>Previews can differ from exports.</strong> Both use the same profile. Exports start from the original, so colour and highlights can change.</li>
-        <li><strong>Presets are approximate.</strong> Each preset shows what it adapts or skips. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#try-a-classic-catalogue-locally">Importing a Lightroom catalogue</a> is experimental.</li>
+        <li><strong>Lightroom presets are approximate.</strong> Each preset shows what it adapts or skips. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#try-a-classic-catalogue-locally">Importing a Lightroom catalogue</a> is experimental.</li>
       </ul>
     </section>
-
 
     <section id="install" aria-labelledby="install-title">
       <h2 id="install-title">Install</h2>
       <div>
         <ol>
-          <li><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1">Download flowstate-0.3.1.zip</a>, open the zip and move flowstate to Applications.</li>
+          <li><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0">Download flowstate-0.4.0.zip</a>, open the zip and move flowstate to Applications.</li>
           <li>Open it. macOS blocks it the first time, because it isn’t notarised by Apple yet.</li>
           <li>In System Settings, go to Privacy &amp; Security, scroll down to Security and click Open Anyway. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#install">More on this</a></li>
         </ol>
       </div>
       <div>
         <p>Or <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#build">build it</a> with Swift 6.2 or later, the macOS SDK, Git and Python 3. <span class="mac">These commands install Zig 0.17.1 in the project folder.</span></p>
-        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.3.1 \
+        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.4.0 \
   https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain

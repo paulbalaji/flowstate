@@ -56,17 +56,25 @@ private struct CropView: Equatable {
         guard let start else { return scale }
         func room(_ frame: CropFrame) -> Double {
             let photo = frame.photo
-            return [CGPoint.zero, CGPoint(x: photo.width, y: 0), CGPoint(x: 0, y: photo.height), CGPoint(x: photo.width, y: photo.height)]
-                .map { point($0, anchor: frame.centre, degrees: frame.degrees) }
-                .reduce(1) { min($0, (middle.x - 4) / max(1, abs($1.x - middle.x)), (middle.y - 4) / max(1, abs($1.y - middle.y))) }
+            let corners: [CGPoint] = [.zero, CGPoint(x: photo.width, y: 0), CGPoint(x: 0, y: photo.height), CGPoint(x: photo.width, y: photo.height)]
+            var room = 1.0
+            for corner in corners {
+                let p = point(corner, anchor: frame.centre, degrees: frame.degrees)
+                let across: Double = (middle.x - 4) / max(1, abs(p.x - middle.x))
+                let down: Double = (middle.y - 4) / max(1, abs(p.y - middle.y))
+                room = min(room, across, down)
+            }
+            return room
         }
         return scale * min(1, room(frame) / room(start))
     }
 
     /// Where a photo pixel lands while `anchor` is in the middle.
     func point(_ p: CGPoint, anchor: CGPoint, degrees: Double) -> CGPoint {
-        let a = degrees * .pi / 180, x = p.x - anchor.x, y = p.y - anchor.y
-        return CGPoint(x: middle.x + scale * (cos(a) * x + sin(a) * y), y: middle.y + scale * (cos(a) * y - sin(a) * x))
+        let a: Double = degrees * .pi / 180, x: Double = p.x - anchor.x, y: Double = p.y - anchor.y
+        let across: Double = cos(a) * x + sin(a) * y
+        let down: Double = cos(a) * y - sin(a) * x
+        return CGPoint(x: middle.x + scale * across, y: middle.y + scale * down)
     }
 
     func rect(_ frame: CropFrame, anchor: CGPoint) -> CGRect {

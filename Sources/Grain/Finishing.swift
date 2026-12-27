@@ -41,6 +41,7 @@ package struct FinishingEdits: Codable, Hashable, Sendable {
     package var lensAmount = 0.0
     package var lensMidpoint = 50.0
 
+    package var perspective: Perspective?
     package var vertical = 0.0
     package var horizontal = 0.0
     package var rotation = 0.0
@@ -97,5 +98,15 @@ package struct FinishingEdits: Codable, Hashable, Sendable {
         // An imported Lightroom grain recipe always uses Standard.
         if key.hasPrefix("Grain") { grainType = .standard }
         return true
+    }
+}
+
+extension Edits {
+    /// Up to 0.3.1, Transform moved the photo inside the crop.
+    var cropsAfterTransform: Bool {
+        guard framing != nil || crop.ratio != nil, let finishing else { return false }
+        let neutral = FinishingEdits()
+        let moves: [KeyPath<FinishingEdits, Double>] = [\.vertical, \.horizontal, \.rotation, \.aspect, \.scale, \.offsetX, \.offsetY]
+        return moves.contains { finishing[keyPath: $0] != neutral[keyPath: $0] }
     }
 }

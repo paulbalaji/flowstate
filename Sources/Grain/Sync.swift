@@ -6,7 +6,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
     case profile, whiteBalance, exposure, contrast, highlights, shadows, whites, blacks
     case texture, clarity, dehaze, vibrance, saturation, parametricCurve, pointCurve
     case mixer, grayMixer, grading, calibration, sharpening, luminanceNoise, colorNoise
-    case distortion, lensVignette, transform, rotation, vignette, grain, crop, masks
+    case distortion, lensVignette, transform, rotation, vignette, grain, crop, heal, masks
 
     package var title: String {
         switch self {
@@ -39,6 +39,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .vignette: "Post-Crop Vignette"
         case .grain: "Grain"
         case .crop: "Crop & Rotation"
+        case .heal: "Heal"
         case .masks: "Masking"
         }
     }
@@ -57,9 +58,9 @@ extension Photo {
     }
 
     // Photo-specific groups such as gradients belong here only by explicit
-    // selection. Heal belongs to the original and stays out of the picker.
+    // selection. Heal belongs to the original, so no preset can hold it.
     package var presetGroups: Set<EditGroup> {
-        modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation, .masks])
+        modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation, .heal, .masks])
     }
 }
 
@@ -103,7 +104,7 @@ extension Edits {
     // RAW temperature and tint are absolute. A finished picture has only
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
-                          preservingBalance: Set<Photo.ID> = [], cropOf origin: Photo? = nil) throws -> (edits: [Edits], skipped: Int) {
+                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil) throws -> (edits: [Edits], skipped: Int) {
         var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
         var skipped = 0
@@ -119,8 +120,9 @@ extension Edits {
                 skipped += 1
             }
         }
-        if let origin {
-            for i in photos.indices where values[i].framing != photos[i].edits.framing || values[i].turns != photos[i].edits.turns {
+        // A turn alone leaves each photo its own crop.
+        if let origin, previous.map({ $0.framing != framing }) ?? groups.contains(.crop) {
+            for i in photos.indices {
                 var item = photos[i]
                 item.edits = values[i]
                 item.adoptCrop(from: origin)

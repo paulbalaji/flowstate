@@ -54,6 +54,8 @@ struct FrameView: View {
     var preview: Edits?
     var crop: CropSession?
     var masks: MaskSession?
+    /// Set while the Heal tool is open.
+    var heal: Library?
     var sampling: ((CGPoint) -> Void)?
     var zoom = 0
     var centre: Binding<CGPoint> = .constant(CGPoint(x: 0.5, y: 0.5))
@@ -86,7 +88,7 @@ struct FrameView: View {
                 return copy
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
-                         crop: before ? nil : crop, masks: before ? nil : masks, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
+                         crop: before ? nil : crop, masks: before ? nil : masks, heal: before ? nil : heal, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
                          zoom: zoom, centre: centre, toggleZoom: toggleZoom, stepping: stepping, openingIn: openingIn, plate: plate)
                 .id(source)
         }
@@ -100,6 +102,7 @@ private struct DevelopPhoto: View {
     let clipping: Bool
     let crop: CropSession?
     let masks: MaskSession?
+    let heal: Library?
     let sampling: ((CGPoint) -> Void)?
     let main: Bool
     let scrubbing: Bool
@@ -301,6 +304,11 @@ private struct DevelopPhoto: View {
                             .offset(x: -pixels.minX * factor, y: -pixels.minY * factor)
                     }
                     .clipped().contentShape(Rectangle())
+                } else if let heal {
+                    HealCanvas(lib: heal, photo: photo, region: CGRect(
+                        x: pixels.minX / dimensions.width, y: pixels.minY / dimensions.height,
+                        width: pixels.width / dimensions.width, height: pixels.height / dimensions.height)) { centre.wrappedValue = $0 }
+                        .id(photo.id)
                 } else if let sampling, display.edits == photo.edits {
                     GeometryReader { geo in
                         Color.clear.contentShape(Rectangle()).onTapGesture { pt in
@@ -340,7 +348,8 @@ private struct DevelopPhoto: View {
 
     private func surface(_ pixels: CGRect, _ dimensions: CGSize) -> some View {
         PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
-                    developing: developing, scrubbing: scrubbing, previewing: previewing, covered: opening != nil, viewport: pixels, canvas: dimensions,
+                    developing: developing, scrubbing: scrubbing, previewing: previewing, covered: opening != nil,
+                    hidden: crop != nil && whole != nil, viewport: pixels, canvas: dimensions,
                     zoom: native == nil && opening == nil ? 0 : zoom,
                     live: masks?.brush.frame, prepared: { frame, full in
             let preview = CGSize(width: frame.width, height: frame.height)

@@ -350,6 +350,8 @@ struct Workspace: View {
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
                         SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.sheetSource?.copyGroups ?? [])
+                    case .perspective:
+                        if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, photo: photo) }
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
@@ -725,6 +727,7 @@ struct Workspace: View {
                                               preview: lib.previewEdits(for: photo),
                                               crop: lib.cropTool ? lib.crop : nil,
                                               masks: lib.masking ? lib.masks : nil,
+                                              heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
                                               toggleZoom: { lib.send(.zoom) })
@@ -783,7 +786,9 @@ struct Workspace: View {
                         ForEach(0..<rows, id: \.self) { row in
                             let start = row * grid.columns
                             HStack(spacing: grid.gap) {
-                                ForEach(items[start..<min(start + grid.columns, items.count)]) { item in
+                                // Reuse the cells when filtering. Each thumbnail keys its work by photo.
+                                ForEach(start..<min(start + grid.columns, items.count), id: \.self) { index in
+                                    let item = items[index]
                                     if let session, let index = session.index[item.id] {
                                         trialTile(session, index: index, grid: grid)
                                             .frame(width: grid.cell)
@@ -927,8 +932,11 @@ struct Workspace: View {
 
     private func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View) -> some View {
         content().contentShape(Rectangle())
-        .onTapGesture(count: 2) { lib.select(item); if !lib.develop { lib.send(.loupe) } }
+        // Select immediately, without waiting for the double-click interval.
         .onTapGesture { lib.select(item, modifiers: NSEvent.modifierFlags) }
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            if !lib.develop && lib.current == item.id { lib.send(.loupe) }
+        })
         .draggable(CollectionItem(id: item.id, url: item.url))
         .contextMenu {
             Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)
@@ -1010,7 +1018,7 @@ struct Workspace: View {
                                                         repeating: event.isARepeat, in: lib) { return true }
         guard let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags, develop: lib.develop,
                                                   single: single || lib.comparison != nil, cropping: lib.cropTool, masking: lib.masking,
-                                                  brushing: lib.masking && lib.masks.brush.armed)
+                                                  brushing: lib.masking && lib.masks.brush.armed, healing: lib.healing)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
         if case .navigate = key, owner == .slider { return false }
@@ -1047,7 +1055,7 @@ struct Workspace: View {
         case .rate, .flag, .star, .comparePhotos: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
-        case .swapCropAspect, .finishTool, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
+        case .heal, .hideSpots, .deleteSpot, .swapCropAspect, .finishTool, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
              .compare, .zoom, .before, .space, .panels, .escape, .header, .strip, .sidebar, .inspector,
              .toolbar, .resize, .magnify, .ingest: return false
         }

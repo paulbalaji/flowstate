@@ -241,7 +241,7 @@ struct AppliedPreset {
 extension Library {
     /// Without targets it reaches the same photos as a slider, so this one, or the selection while Auto Sync is on.
     func apply(_ preset: Preset, to targets: Set<Photo.ID>? = nil) {
-        guard let photo = active else { return }
+        guard keepTool(), let photo = active else { return }
         endPreview()
         draft = nil
         before = false
@@ -249,7 +249,7 @@ extension Library {
         if !inUse(preset) { appliedPreset = AppliedPreset(preset: preset.id, photo: photo.id, before: photo.edits) }
         let ids = targets ?? (sync ? selected : [photo.id])
         if let saved = preset.saved {
-            apply(saved.edits, raw: saved.raw, to: ids, groups: saved.groups)
+            apply(saved.edits, raw: saved.raw, to: ids, groups: saved.groups, cropSize: saved.cropSize)
         } else {
             change(ids, editsOnly: true) { preset.apply(to: &$0) }
         }

@@ -9,6 +9,7 @@ pub fn build(b: *std.Build) void {
         .optimize = .safe,
         .link_libc = true,
     });
+    module.linkSystemLibrary("z", .{});
     // JPEG XL tiles in ProRAW use the same ImageIO decoder as the app.
     if (b.graph.host.result.os.tag == .macos) {
         module.linkFramework("ImageIO", .{});

@@ -98,6 +98,7 @@ package struct Edits: Codable, Hashable, Sendable {
     package var colour: ColourEdits?
     package var finishing: FinishingEdits?
     package var masks: MaskRecord?
+    package var repairs: RepairRecord?
     package var exposure = 0.0
     package var contrast = 1.0
     package var saturation = 1.0
@@ -147,6 +148,20 @@ package struct PathKey: Hashable, Codable, Sendable {
     }
 }
 
+/// Leaves a value out of the saved record.
+@propertyWrapper package struct Unsaved: Codable, Sendable {
+    package var wrappedValue: Int?
+    package init(wrappedValue: Int?) { self.wrappedValue = wrappedValue }
+}
+
+extension KeyedEncodingContainer {
+    mutating func encode(_: Unsaved, forKey _: Key) throws {}
+}
+
+extension KeyedDecodingContainer {
+    func decode(_: Unsaved.Type, forKey _: Key) throws -> Unsaved { Unsaved(wrappedValue: nil) }
+}
+
 package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
@@ -184,6 +199,8 @@ package struct Photo: Identifiable, Codable, Sendable {
         copy.url = original.url
         copy.digest = original.digest
         copy.dngDigest = original.dngDigest
+        copy.exifOrientation = original.exifOrientation
+        copy.orientationRead = original.orientationRead
         return copy
     }
 
@@ -221,6 +238,8 @@ package struct Photo: Identifiable, Codable, Sendable {
     package internal(set) var dngDigest: String?
     package fileprivate(set) var width, height: Int
     var exifOrientation: Int?
+    /// Asked from the original after opening. The file could be another one by now, so this is never saved.
+    @Unsaved package internal(set) var orientationRead: Int?
     package fileprivate(set) var camera, lens, capture, settings: String
     package var exif: CameraSettings?
     package var cameraSettings: CameraSettings { exif ?? CameraSettings(legacy: settings) }
@@ -266,7 +285,6 @@ package struct Photo: Identifiable, Codable, Sendable {
             restored.pending = pending
             restored.width = width
             restored.height = height
-            restored.exifOrientation = exifOrientation
             restored.camera = camera
             restored.lens = lens
             restored.capture = capture
@@ -283,6 +301,8 @@ package struct Photo: Identifiable, Codable, Sendable {
         } else {
             precondition(virtualCopy == snapshot.virtualCopy)
         }
+        restored.exifOrientation = exifOrientation
+        restored.orientationRead = orientationRead
         restored.url = url
         restored.digest = digest
         restored.dngDigest = dngDigest
@@ -475,7 +495,7 @@ package final class Catalogue {
                 if photo.isRaw, photo.renderingVersion == 3 {
                     let tone = photo.edits.basic ?? BasicEdits()
                     if tone.highlights != 0 || tone.shadows != 0 || tone.whites != 0 || tone.blacks != 0 ||
-                        (photo.edits.finishing?.grain ?? 0) > 0 {
+                        (photo.edits.finishing?.grain ?? 0) > 0 || photo.edits.cropsAfterTransform {
                         affected.insert(photos.count)
                         changedRAW[photo.displayCamera, default: 0] += 1
                     }
@@ -810,6 +830,7 @@ package final class Catalogue {
                 try Task.checkCancellation()
                 let oldID = family[i].catalogueKey
                 family[i].url = move.destination
+                if family[i].needsOrientation { family[i].takeOrientation(from: original) }
                 var completed = ""
                 if let details = move.details {
                     family[i] = details.restoringChanges(from: family[i])
@@ -985,6 +1006,17 @@ extension Catalogue {
 }
 
 extension Catalogue {
+    package func acceptOrientation(_ update: OriginalAudit.Orientation, for family: [Photo]) throws -> [Photo] {
+        let keys = try JSONEncoder().encode(family.map(\.catalogueKey))
+        try check(sg_catalogue_orientation(db, String(decoding: keys, as: UTF8.self), update.digest, String(update.value)))
+        return family.map { photo in
+            var result = photo
+            result.exifOrientation = update.value
+            result.orientationRead = nil
+            return result
+        }
+    }
+
     package func acceptDNGUpdates(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
         try check(sg_catalogue_begin_dng(db))
         defer { sg_catalogue_rollback(db) }

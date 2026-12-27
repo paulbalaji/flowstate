@@ -226,7 +226,7 @@ pub export fn sg_masks_overlay(ptr: ?*m.Set, index: usize, view: ?*const View, p
 
 test "mask drag and overlay agree on the same pixel after framing and orientation" {
     for ([_]u32{ 1, 3, 6, 8 }) |orientation| for ([_]u32{ 0, 1 }) |kind| {
-        const settings = d.Settings{ .crop = .{ 0.13, 0.18, 0.83, 0.89 }, .straighten = 7, .rotation = -2, .turns = 1, .edge = 320, .distortion = -18, .vertical = 8 };
+        const settings = d.Settings{ .crop = .{ 0.13, 0.18, 0.83, 0.89 }, .straighten = 7, .rotation = -2, .turns = 1, .edge = 320, .distortion = -18, .vertical = 8, .upright = .{ 1, 0.03, 0, -0.02, 1, 0, 0.09, 0.14, 1 } };
         const view = View{ .width = 720, .height = 480, .settings = &settings, .orientation = orientation };
         var g = std.mem.zeroes(Gradient);
         g.kind = kind;

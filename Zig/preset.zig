@@ -195,7 +195,6 @@ fn metadata(key: Str) bool {
 // cached legacy controls and metadata. Only report actual omissions.
 fn inactive(node: *const Node) bool {
     const k = node.key;
-    if (node.table and node.first == null) return true;
     if (oneOf(k, &.{
         "ProcessVersion",       "CompatibleVersion",          "ToneCurveName2012",
         "Brightness",           "Contrast",                   "Exposure",
@@ -205,11 +204,29 @@ fn inactive(node: *const Node) bool {
         "GlowDirection",        "GlowSpread",                 "GlowStyle",
     })) return true;
     if (std.mem.startsWith(u8, k, "LensProfile") and !is(k, "LensProfileEnable")) return true;
-    if (std.mem.startsWith(u8, k, "Upright") and !oneOf(k, &.{ "UprightTransform_5", "UprightMode" })) return true;
     if (std.mem.startsWith(u8, k, "Defringe") and !std.mem.endsWith(u8, k, "Amount")) return true;
     if (is(k, "CurveRefineSaturation")) return is(node.text, "100");
     if (is(k, "LensBlur")) return is(node.value("Active"), "false");
     return node.first == null and (is(node.text, "0") or is(node.text, "false") or node.text.len == 0);
+}
+
+// Classic can retain all six candidate matrices even on untouched photos.
+// Only the selected mode is an edit. Never infer it from guides or a digest.
+fn upright(root: *const Node, seen: std.StringHashMapUnmanaged(bool)) !?@import("perspective.zig").Matrix {
+    const mode = root.child("PerspectiveUpright") orelse root.child("UprightMode") orelse return null;
+    if (seen.get(mode.key).? or (root.child("PerspectiveUpright") != null and root.child("UprightMode") != null)) return invalid;
+    const value = try scalar(mode, 0, 5);
+    if (@floor(value) != value) return invalid;
+    if (value == 0) return @import("perspective.zig").identity;
+    var key = "UprightTransform_0".*;
+    key[key.len - 1] += @intFromFloat(value);
+    const matrix = root.child(&key) orelse return invalid;
+    if (seen.get(&key).? or matrix.table or matrix.first != null) return invalid;
+    var entries = std.mem.splitScalar(u8, matrix.text, ',');
+    var result: [9]f64 = undefined;
+    for (&result) |*v| v.* = try file.number(std.mem.trim(u8, entries.next() orelse return invalid, " \t\r\n"));
+    if (entries.next() != null or !@import("perspective.zig").valid(result)) return invalid;
+    return result;
 }
 
 const Control = extern struct {
@@ -327,6 +344,17 @@ const Preset = struct {
             self.raw.custom_white = true;
         }
 
+        const transform = upright(root, seen) catch |err| blk: {
+            if (strict) return err;
+            try self.record("PerspectiveUpright", false);
+            break :blk null;
+        };
+        if (transform) |matrix| {
+            self.edits.upright = matrix;
+            if (!catalogue or !std.mem.eql(f64, &matrix, &@import("perspective.zig").identity))
+                try self.record("PerspectiveUpright", true);
+        }
+
         var crop_fields: usize = 0;
         var bad_crop = false;
         item = root.first;
@@ -334,6 +362,7 @@ const Preset = struct {
             const key = node.key;
             if (metadata(key)) continue;
             if (oneOf(key, &profile_keys)) continue;
+            if (is(key, "PerspectiveUpright") or std.mem.startsWith(u8, key, "Upright")) continue;
             if (seen.get(key).?) {
                 if (root.child(key) == node) try self.record(key, false);
                 continue;
@@ -364,6 +393,11 @@ const Preset = struct {
             }
             if (!root.table and (is(key, "tiff:Orientation") or is(key, "EnableMaskGroupBasedCorrections"))) continue;
             if (!root.table and is(key, "MaskGroupBasedCorrections")) {
+                // A bare description is not a list of named corrections.
+                if (!strict and node.child("rdf:Seq") == null) {
+                    if (node.first != null) try self.record(key, false);
+                    continue;
+                }
                 const corrections = try @import("mask_xmp.zig").read(a, root, node);
                 self.edits.masks = corrections;
                 if (strict) {
@@ -425,7 +459,9 @@ const Preset = struct {
                     }
                 }
                 try self.set(key, v, false);
-            } else if (!catalogue or !inactive(node)) try self.record(key, false);
+            } else if ((!node.table or node.first != null) and (!catalogue or !inactive(node))) {
+                try self.record(key, false);
+            }
         }
         if (catalogue) {
             if (!bad_crop and crop_fields == 4) {
@@ -625,6 +661,25 @@ fn fixture(bytes: Str) !*Preset {
     try std.testing.expectEqual(0, sg_preset_read(input.ptr, input.len, &handle));
     @memset(input, 0);
     return handle.?;
+}
+
+test "only the selected Upright solution moves pixels and malformed matrices cannot blank the photo" {
+    const cached = "c:Exposure2012=\"1\" c:UprightTransform_5=\"1,0.1,-0.05,0,1,0,0,0,1\" ";
+    const cases = [_]Str{ start ++ cached ++ ">" ++ end, start ++ cached ++ "c:PerspectiveUpright=\"0\">" ++ end, start ++ cached ++ "c:PerspectiveUpright=\"5\">" ++ end };
+    for (cases, 0..) |bytes, i| {
+        const p = try fixture(bytes);
+        defer sg_preset_release(p);
+        const plan = try @import("geometry.zig").Plan.init(1000, 1000, p.edits);
+        const top = plan.sourcePoint(500, 100, true).?;
+        const bottom = plan.sourcePoint(500, 900, true).?;
+        try std.testing.expectApproxEqAbs(@as(f64, if (i == 2) 80.0 / 1.1 else 0), top[0] - bottom[0], 0.0001);
+    }
+    const broken = start ++ "c:PerspectiveUpright=\"5\" c:UprightTransform_5=\"1,0,0,0,0,0,0,0,1\">" ++ end;
+    var handle: ?*Preset = null;
+    try std.testing.expectEqual(2, sg_preset_read(broken.ptr, broken.len, &handle));
+    try std.testing.expectEqual(0, sg_preset_translate(.xmp, broken.ptr, broken.len, &handle));
+    defer sg_preset_release(handle);
+    try std.testing.expectEqualStrings("PerspectiveUpright", std.mem.span(sg_preset_key(handle.?, false, 0).?));
 }
 
 test "whole legacy and XMP presets produce the same pixels without applying a mask globally" {

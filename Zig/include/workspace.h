@@ -10,7 +10,7 @@ extern "C" {
 typedef struct {
     double thumbnail;
     uint8_t lights, grid_style, info;
-    bool develop, loupe, crop, sampling, clipping, compare, before, auto_sync;
+    bool develop, loupe, crop, healing, sampling, clipping, compare, before, auto_sync;
     bool header, sidebar, inspector, toolbar, strip, full;
     uint8_t zoom, previous_zoom;
     bool masking;

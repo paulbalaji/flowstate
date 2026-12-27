@@ -53,6 +53,7 @@ typedef struct {
     float sharpen, radius, detail, masking;
     float distortion, lens_amount, lens_midpoint;
     float vertical, horizontal, rotation, aspect, scale, offset_x, offset_y;
+    double upright[9]; // forward map of the lens-corrected unit square
     // Upright framing from sg_render_framing. Preserve fractional edges.
     double crop[4]; // normalised left, top, right, bottom
     double straighten; // degrees
@@ -99,6 +100,10 @@ int32_t sg_mask_drag(const sg_mask_view *view, sg_gradient *gradient, uint32_t h
 // width * height. A value of one means fully selected, zero unselected.
 int32_t sg_masks_overlay(struct sg_masks *set, size_t index, const sg_mask_view *view,
                          float *weights, size_t count);
+typedef struct { double x, y, end_x, end_y; } sg_guide;
+bool sg_perspective_guides(const sg_guide *lines, size_t count, double aspect, double result[9]);
+// Packed greyscale pixels, each side 64..512. No change on failure.
+bool sg_perspective_auto(const uint8_t *grey, size_t w, size_t h, double result[9]);
 
 void sg_develop_defaults(sg_develop_settings *out);
 // Query the packed output dimensions before applying crop, rotation or resize.
@@ -111,6 +116,58 @@ int32_t sg_develop_size(size_t width, size_t height, const sg_develop_settings *
 // 0 success, 1 null argument, 2 invalid layout, 7 processing error.
 int32_t sg_develop(float *pixels, size_t count, size_t width, size_t height,
                    size_t full_long_edge, const sg_develop_settings *settings);
+
+// Repairs on the original, before every control. See sg_raw_repair and
+// sg_rgb_repair in grain.h.
+// Set original to [upright width, height] before editing a reduced image.
+// Records without dimensions can only be used on the native image.
+// Status 1 null, 2 invalid, 3 locked version (preserve original bytes),
+// 4 allocation failed, 5 no suitable source, 6 missing stroke blob.
+// sg_spots_choose and both repairs return SG_SPOT_TOO_LARGE
+// if a repair's bounding rectangle exceeds 1% of the uncropped frame.
+// Include the target dab and all stroke points at full brush diameter
+// (including scale), before clipping, pressure, erasing or pixel rounding.
+enum { SG_SPOT_TOO_LARGE = 8 };
+typedef struct { const uint8_t *data; size_t len; } sg_spot_blob;
+int32_t sg_spots_read(const uint8_t *json, size_t len, const sg_spot_blob *blobs,
+                      size_t count, struct sg_spots **out);
+const uint8_t *sg_spots_entry(struct sg_spots *, size_t index, size_t *len);
+const uint8_t *sg_spots_blob(const struct sg_spots *, size_t index, size_t stroke, size_t *len);
+void sg_spots_release(struct sg_spots *);
+// Explicit edit. Use SIZE_MAX for all. Supply a 1024 px long edge guide
+// (native size if smaller). On failure no source changes. Save the new JSON
+// before releasing. No concurrent readers during choose.
+int32_t sg_spots_choose(struct sg_spots *, size_t index, const float *guide,
+                        size_t count, size_t w, size_t h, size_t full_edge, size_t *failed);
+// One float per pixel, threshold 0..1. count always counts RGB floats.
+int32_t sg_visualise_spots(const float *rgb, size_t count, size_t w, size_t h,
+                           float threshold, float *plane);
+
+typedef struct { double x, y; } sg_spot_point;
+typedef struct { size_t width, height; const sg_develop_settings *settings; uint32_t orientation; } sg_spot_view;
+typedef struct { sg_spot_point target, source; double size; } sg_spot_pin;
+typedef struct { sg_spot_point target, source, resize; } sg_spot_points;
+enum { SG_SPOT_CREATE, SG_SPOT_TARGET, SG_SPOT_SOURCE, SG_SPOT_RESIZE };
+// View dimensions before crop. Display points and tolerance in output pixels.
+// Pin positions in original fractions, size is diameter / original long edge.
+int32_t sg_spot_handles(const sg_spot_view *, const sg_spot_pin *, sg_spot_points *);
+bool sg_spot_outline(const sg_spot_view *, sg_spot_point from, sg_spot_point to, double diameter,
+                     sg_spot_point *out, size_t count);
+int32_t sg_spot_hit(const sg_spot_view *, const sg_spot_pin *, sg_spot_point at, double tolerance);
+int32_t sg_spot_drag(const sg_spot_view *, sg_spot_pin *, uint32_t action,
+                     sg_spot_point from, sg_spot_point to);
+
+// One private draft per gesture update. Discard it on failure. Add accepts
+// output pixels, anchors the stroke at the first point and leaves its source
+// for sg_spots_choose. Read back the JSON and blobs only after success.
+typedef struct { sg_spot_pin pin; float feather, opacity; bool clone; } sg_repair;
+size_t sg_spots_count(const struct sg_spots *);
+bool sg_spots_item(const struct sg_spots *, size_t index, sg_repair *);
+int32_t sg_spots_pick(const struct sg_spots *, const sg_spot_view *, sg_spot_point at,
+                      double tolerance, size_t selected, size_t *index);
+enum { SG_REPAIR_ADD, SG_REPAIR_UPDATE, SG_REPAIR_DELETE, SG_REPAIR_FIT };
+int32_t sg_spots_edit(struct sg_spots *, const sg_spot_view *, uint32_t action,
+                      size_t index, sg_repair, const sg_spot_point *path, size_t count);
 
 // Row-major linear ProPhoto to output RGB, with white mapped to (1,1,1).
 // For display, supply the screen's own matrix in the same convention.
