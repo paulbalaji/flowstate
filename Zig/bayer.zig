@@ -1084,3 +1084,66 @@ test "full-scale Bayer neighbours preserve a white patch including the mirrored 
     try rggb(&white, 8, 8, &out, @splat(1), 0, 65535);
     for (out) |rgb| try std.testing.expectEqual([3]u16{ 65535, 65535, 65535 }, rgb);
 }
+
+test "Bayer reconstruction preserves RGB16 across camera modes, phases and strip boundaries" {
+    const Case = struct {
+        levels: Levels,
+        directions: DirectionMode = .local,
+        noise: Q3Noise = .{},
+        hash: u64,
+    };
+    const cases = [_]Case{
+        // Q3, ZR (both passes), R6 III, α7 IV, 5D IV, GR III and iPhone mosaic.
+        .{ .hash = 0x15ec416a114a3dc1, .levels = .{ .black = 512, .relative = true }, .directions = .shared, .noise = .{ .iso = 1600, .colour = true, .low_iso_colour = true } },
+        .{ .hash = 0xd7d783af3e044117, .levels = zr_levels },
+        .{ .hash = 0x5d0c987c1b47ca79, .levels = .{ .black = 1008, .relative = true }, .directions = .shared },
+        .{ .hash = 0x6af14ee107fa2251, .levels = .{ .black = 512, .white = 13995, .relative = true, .allow_zero = true } },
+        .{ .hash = 0xbe9c35a120519aff, .levels = .{ .black = 512, .white = 16380, .allow_zero = true } },
+        .{ .hash = 0xf31b6f0c01642022, .levels = .{ .black = 2048, .relative = true } },
+        .{ .hash = 0xd035530e5b370fb, .levels = .{ .black = 64, .white = 16314, .allow_zero = true, .edge_green = true, .profile_green = true } },
+        .{ .hash = 0x667949692a52ec63, .levels = .{ .black = 0, .white = 65535, .allow_zero = true } },
+    };
+    const w = 523;
+    const h = 257;
+    const raw = try testing.allocator.alloc(u16, w * (h + 1) + 1);
+    defer testing.allocator.free(raw);
+    const rgb = try testing.allocator.alloc([3]u16, raw.len);
+    defer testing.allocator.free(rgb);
+    for (cases) |case| {
+        const levels = case.levels;
+        const white: u16 = @intCast(levels.white);
+        const black: u16 = @intCast(levels.black);
+        for (raw, 0..) |*sample, i| sample.* = switch (i % 23) {
+            0 => if (levels.allow_zero) 0 else 1,
+            1 => black,
+            2 => white,
+            3 => white - 1,
+            else => @intCast(1 + (i * 3571) % white),
+        };
+        for ([_]bool{ false, true }) |parallel| {
+            var digest = std.hash.Wyhash.init(0);
+            // The two heights request three and five jobs, or one in serial.
+            for ([_]usize{ 129, h }) |height| {
+                for (0..4) |phase| {
+                    // Move the scene by one row and/or column under the fixed RGGB grid.
+                    const start = (phase / 2) * w + phase % 2;
+                    const size = w * height;
+                    const frame = Frame{
+                        .levels = levels,
+                        .raw = raw[start..][0..size],
+                        .width = w,
+                        .height = height,
+                        .output = rgb[0..size],
+                        .neutral = .{ 0.431, 1, 0.617 },
+                        .noise = case.noise,
+                        .directions = case.directions,
+                    };
+                    runPass(.green, &frame, parallel);
+                    runPass(.colour, &frame, parallel);
+                    digest.update(std.mem.sliceAsBytes(frame.output));
+                }
+            }
+            try testing.expectEqual(case.hash, digest.final());
+        }
+    }
+}
