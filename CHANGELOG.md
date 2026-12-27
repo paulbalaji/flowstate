@@ -55,7 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import, Export, Find Originals and the other dialogues share one layout. Paths show where they end, and empty views say what to do in one line.
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
-- Opening an older catalogue saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
+- Opening an older catalogue saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Show the backup in Finder, continue where you were or review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
 - At 100%, Highlights, Shadows, Texture, Clarity, Dehaze, sharpening and noise reduction respond faster on RAW photos and can stay sharp as you drag. If you see a softer preview, fine detail fades in when you release the slider, unless Reduce Motion is on.
 - At 100% and 200%, panning brings the next area into focus sooner. Loading filmstrip thumbnails no longer holds up the first slider drag.
 - Sliders respond faster in Develop. The photo, Navigator, histogram and clipping warnings share the same preview.
@@ -113,12 +113,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Auto no longer applies to photos selected while it is working or discards a slider adjustment you started in the meantime.
 - Import and export now flag incomplete JPEGs that could appear to open with part of the photo missing.
 - Keyboard adjustments to Temp and Tint keep working when you switch between RAW and JPEG, HEIC, PNG or TIFF photos.
-- Canon EOS R6 Mark III CR3 photos open a little brighter while keeping detail in highlights.
+- Canon EOS R6 Mark III photos open a little brighter while keeping detail in highlights. Lossless DNG conversions now match the brightness of the original CR3.
 - Develop keeps the thumbnail visible while a photo opens, shows the last edit after a drag or Undo, and waits for the right photo before you can crop or sample white balance.
 - Leica Q3 photos with odd-sized digital zoom crops and more high ISO photos from the Leica Q3 and Canon EOS R6 Mark III now open. This includes ISO 100000 on the Q3.
 - Full-size Canon EOS 5D Mark IV photos converted to lossless DNG can now open.
 - More Nikon ZR, Sony α7 IV and Ricoh GR III photos open, including those with missing lens corrections. Lens Corrections shows which corrections were applied.
-- iPhone Bayer photos keep their shading corrections when an optional lens correction is unavailable.
+- iPhone Bayer photos keep their other corrections when an optional lens correction is unavailable. If a required correction is unavailable, flowstate explains why the photo cannot open.
 - High Efficiency Nikon files and Canon multiple exposures now say why they cannot open.
 - You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives. You can also replace existing exports on those drives and on Mac OS Extended drives.
 - Sync and Paste skip white balance if an older RAW adjustment still needs its offline original.

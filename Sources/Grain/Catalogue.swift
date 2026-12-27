@@ -219,6 +219,16 @@ package struct Photo: Identifiable, Codable, Sendable {
     var creditKeywords: [String]?
     package var albums = Set<String>()
     package var name: String { url.lastPathComponent }
+    package var displayCamera: String {
+        let model = camera.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch model.uppercased() {
+        case "RICOH GR III": return "Ricoh GR III"
+        case "ILCE-7M4": return "Sony α7 IV"
+        case "LEICA Q3": return "Leica Q3"
+        case "NIKON ZR": return "Nikon ZR"
+        default: return model
+        }
+    }
     package var format: String { url.pathExtension.uppercased() }
 
     // Relinking can change the source URL between an edit and its undo or redo.
@@ -369,10 +379,10 @@ package final class Catalogue {
                         affected.insert(photos.count)
                         let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
                         if sg_known_raw(model.uppercased(), photo.format) {
-                            changedRAW[model, default: 0] += 1
+                            changedRAW[photo.displayCamera, default: 0] += 1
                         } else {
                             rawReview.insert(photos.count)
-                            uncertainRAW[model.isEmpty ? "Unknown camera" : model, default: 0] += 1
+                            uncertainRAW[model.isEmpty ? "Unknown camera" : photo.displayCamera, default: 0] += 1
                         }
                     }
                     let fields = try JSONSerialization.jsonObject(with: record) as? [String: Any]

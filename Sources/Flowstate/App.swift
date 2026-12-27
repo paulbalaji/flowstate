@@ -251,7 +251,7 @@ struct Workspace: View {
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
         .onDisappear { secondary.panel?.close() }
         .onChange(of: undo) { lib.undo = undo }
-        .studioOverlay(presented: lib.upgrade != nil, cancel: lib.showUpdated) {
+        .studioOverlay(presented: lib.upgrade != nil, cancel: lib.cancelPresentation) {
             if let change = lib.upgrade {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Catalogue updated").font(.system(size: Style.title, weight: .medium))
@@ -268,12 +268,20 @@ struct Workspace: View {
                             if change.count > 0 {
                                 Text("Review affected photos in **After update** until you close this catalogue or quit flowstate.")
                             }
-                            Text("Backup saved at \(change.backup.path)").textSelection(.enabled)
+                            Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
                             Text("To go back, open the backup with your previous version of flowstate.")
                         }
                     }
-                    Button(change.count == 0 ? "Done" : "Show photos", action: lib.showUpdated).keyboardShortcut(.defaultAction)
-                        .buttonStyle(StudioButtonStyle(primary: true)).frame(maxWidth: .infinity, alignment: .trailing)
+                    HStack {
+                        Button("Show backup in Finder") { NSWorkspace.shared.activateFileViewerSelecting([change.backup]) }
+                        Spacer()
+                        Button("Done", action: lib.cancelPresentation)
+                            .keyboardShortcut(change.count == 0 ? .defaultAction : .cancelAction)
+                        if change.count > 0 {
+                            Button("Show photos", action: lib.showUpdated).keyboardShortcut(.defaultAction)
+                                .buttonStyle(StudioButtonStyle(primary: true))
+                        }
+                    }.buttonStyle(StudioButtonStyle())
                 }
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
             }
@@ -608,7 +616,7 @@ struct Workspace: View {
                         if state.info != 0 && !lib.compare {
                             VStack(alignment: .leading) {
                                 Text(photo.name).font(.fileName(Style.heading, weight: .medium))
-                                Text(state.info == 1 ? photo.displayCapture : photo.camera + "  " + photo.lens).font(.fileName(Style.heading))
+                                Text(state.info == 1 ? photo.displayCapture : photo.displayCamera + "  " + photo.lens).font(.fileName(Style.heading))
                                 Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : photo.settings)
                             }
                             .lineLimit(1).truncationMode(.middle)
@@ -705,7 +713,7 @@ struct Workspace: View {
                     ZStack { FlagMark(flag: item.flag, size: 11, mounted: current || selected) }.frame(width: 11)
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
-                    Text(item.settings.isEmpty ? item.camera : item.settings)
+                    Text(item.settings.isEmpty ? item.displayCamera : item.settings)
                         .lineLimit(1).font(.figures(Style.caption)).foregroundStyle(current || selected ? text : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 19, alignment: .top)

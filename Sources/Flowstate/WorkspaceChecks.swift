@@ -557,7 +557,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     let untouched = try workspacePhoto(root.appending(path: "untouched.dng"), bytes: Data([3]), camera: "LEICA Q3", version: 2)
     try db.save([negative, original, copy, lens, untouched])
     let lib = try Library(catalogue: db)
-    guard let upgrade = lib.upgrade, upgrade.count == 4, upgrade.changedRAW == ["LEICA Q3": 1],
+    guard let upgrade = lib.upgrade, upgrade.count == 4, upgrade.changedRAW == ["Leica Q3": 1],
           upgrade.rawReview.count == 2, FileManager.default.fileExists(atPath: upgrade.backup.path)
     else { throw Failure("Missing backup or affected photos") }
     lib.showUpdated()

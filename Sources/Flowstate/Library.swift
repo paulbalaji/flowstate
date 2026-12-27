@@ -304,7 +304,7 @@ final class Library {
         } else if exportSummary != nil { exportSummary = nil }
         else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
-        else if upgrade != nil { showUpdated() }
+        else if upgrade != nil { upgrade = nil }
         else { sheet = nil }
     }
 

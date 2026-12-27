@@ -46,7 +46,7 @@ bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 // ProRAW may also retain its embedded profile. The caller may release
 // the input bytes when preparation returns.
 // 1 means another camera or layout, 5 a damaged file, 9 a missing or unusable ISO,
-// 11 a multiple exposure and 12 a High Efficiency NEF.
+// 11 a multiple exposure, 12 a High Efficiency NEF and 13 an unsupported required correction.
 // On success (0) the caller owns *out. Release each handle once, after
 // outstanding reads finish. On failure *out is unchanged.
 typedef struct sg_raw_frame sg_raw_frame;
