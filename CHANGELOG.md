@@ -56,6 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
 - Opening an older catalogue shows progress while flowstate saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Show the backup in Finder, continue where you were or review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
+- Large RAW photos are ready to edit sooner at 100% zoom.
 - At 100%, Highlights, Shadows, Texture, Clarity, Dehaze, sharpening and noise reduction respond faster on RAW photos and can stay sharp as you drag. If you see a softer preview, fine detail fades in when you release the slider, unless Reduce Motion is on.
 - At 100% and 200%, panning brings the next area into focus sooner. Loading filmstrip thumbnails no longer holds up the first slider drag.
 - Sliders respond faster in Develop. The photo, Navigator, histogram and clipping warnings share the same preview.

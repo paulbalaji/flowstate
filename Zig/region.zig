@@ -235,19 +235,11 @@ const Native = struct {
         const size = n.view.size;
         var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
         defer allocator.free(whole.pixels);
-        // The camera transform is pointwise. Poll on the calling task
-        // between short strips, including when reading a rotated sensor.
-        var y: usize = 0;
-        while (y < whole.height) : (y += 128) {
-            if (original.camera.settings.cancelled) |ask| if (ask()) return error.Cancelled;
-            var strip = whole;
-            strip.height = @min(128, whole.height - y);
-            strip.origin[1] = y;
-            strip.pixels = whole.pixels[y * whole.width * 3 ..][0 .. strip.height * whole.width * 3];
-            try original.read(&strip, false);
-            try d.applyRange(&strip, s, allocator, null, .calibration, .calibration, .contrast);
-            whole.cancelled = strip.cancelled;
-        }
+        const camera = original.camera;
+        whole.cancelled = camera.settings.cancelled;
+        whole.camera = .{ .pivot_ev = camera.frame.pivot_ev };
+        try preview.profileNative(camera.frame, camera.settings, whole.rows(0, whole.height));
+        try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .contrast);
         if (visible) |src| extract(whole, src);
         // Build in the unused tail. The published section can still use
         // the immutable prefix while the whole-photo fields are measured.
@@ -314,8 +306,8 @@ const Native = struct {
 
     fn drawLive(n: *Native, edits: raw.Settings, target: ?*anyopaque) ![*]const Pixel {
         const s = (edits.develop orelse return error.Invalidated).*;
-        // Noisy shadows can differ by three display codes after gamut
-        // mapping. Keep the exact CPU finish in the measured high ISO range.
+        // The release goes through a ProPhoto16 Core Image conversion.
+        // Skipping its rounding can move noisy shadows by three sRGB codes.
         if (n.original.camera.frame.iso >= @import("raw_noise.zig").minimum_measured_iso) return error.Invalidated;
         const offset = n.start(s) orelse return error.Invalidated;
         if (!n.matches(edits, s)) return error.Invalidated;
@@ -453,8 +445,8 @@ test "native sections match export across seams, the noise grid and the corners 
     const w = 351;
     const h = 223;
     // An in-place sensor crop can leave a longer backing allocation.
-    const codes = try std.testing.allocator.alloc([3]u16, w * h + 1);
-    defer std.testing.allocator.free(codes);
+    const codes = try allocator.alloc([3]u16, w * h + 1);
+    defer allocator.free(codes);
     for (codes, 0..) |*pixel, i| {
         const l = 2000 + (i * 37 % 30500);
         pixel.* = .{ @intCast(l / 2), @intCast(l), @intCast(l / 2 + i % 271) };
@@ -490,6 +482,7 @@ test "native sections match export across seams, the noise grid and the corners 
             }
         }
     }
+    if (!preview.sg_metal_available()) return;
     // Sweep a single idle snapshot, including a change of sign and
     // changes to both finite window radii. Never reuse an invalid scene.
     const rect = Rect{ .x = 113, .y = 84, .width = 47, .height = 53 };
@@ -517,12 +510,15 @@ test "native sections match export across seams, the noise grid and the corners 
     }) |change| {
         edits = change;
         try std.testing.expect(sg_guides_render(guides, &options, patch.ptr));
-        if (preview.sg_metal_available()) {
-            const live = try guides.drawLive(options, null);
-            for (patch, 0..) |pixel, i| for (pixel, live[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
-        }
+        const live = try guides.drawLive(options, null);
+        for (patch, 0..) |pixel, i| for (pixel, live[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
-        for (patch, 0..) |pixel, i| try std.testing.expectEqual(full[(rect.y + i / rect.width) * w + rect.x + i % rect.width], pixel);
+        // The scene fields now start from a float32 camera transform.
+        // The unassisted release comparison above stays independent.
+        for (patch, 0..) |pixel, i| {
+            const expected = full[(rect.y + i / rect.width) * w + rect.x + i % rect.width];
+            for (expected, pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+        }
     }
     edits = .{ .clarity = 21, .highlights = 12 };
     try std.testing.expectError(error.Invalidated, guides.render(options, patch.ptr));

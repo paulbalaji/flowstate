@@ -537,11 +537,14 @@ final class Library {
         return model.positions(selected, visible: true).map { items[$0] }
     }
 
+    private static let warmPreview = Task.detached(priority: .utility) { sg_metal_warm() }
+
     convenience init(catalogue: Catalogue) throws {
         try self.init(catalogue: catalogue, loaded: catalogue.loadUpdated())
     }
 
     init(catalogue: Catalogue, loaded: [Photo]) throws {
+        _ = Self.warmPreview
         self.catalogue = catalogue
         viewer = Imaging(previews: catalogue.previews)
         if let change = catalogue.upgrade {
