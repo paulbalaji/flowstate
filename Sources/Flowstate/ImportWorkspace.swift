@@ -40,6 +40,8 @@ struct ImportWorkspace: View {
     @ViewState private var message: String?
     @ViewState private var dropping = false
     @ViewState private var reviewing = false
+    @ViewState private var trackable: URL?
+    @ViewState private var track = false
     @ViewState private var probing: Task<Void, Never>?
     @ViewState private var roots = [URL]()
 
@@ -155,6 +157,14 @@ struct ImportWorkspace: View {
                         Toggle("Create photographer subfolder", isOn: Binding(
                             get: { byPhotographer }, set: { subfolderChoice = $0 }
                         )).disabled(credit.isEmpty)
+                    } else if let trackable {
+                        if lib.trackingIncludes(trackable) {
+                            Label("Tracked", systemImage: "checkmark").foregroundStyle(Color.quietInk)
+                        } else {
+                            Toggle("Track Folder", isOn: $track)
+                            Text("Review new photos in this folder and subfolders").foregroundStyle(Color.quietInk)
+                                .lineLimit(1).minimumScaleFactor(0.85)
+                        }
                     }
                     Spacer(minLength: 0)
                     if let obstacle {
@@ -209,7 +219,7 @@ struct ImportWorkspace: View {
     }
 
     private func mode(_ title: String, enabled: Bool) -> some View {
-        Button(title) { importing.choose(copy: enabled); message = nil }
+        Button(title) { importing.choose(copy: enabled); track = false; message = nil }
             .buttonStyle(ToolButtonStyle(active: copy == enabled, word: true, width: 48)).font(.system(size: Style.heading, weight: .medium))
             .help(enabled ? "Copy the photos into a folder and check each copy" : "Use the files where they are, without a second file")
     }
@@ -217,6 +227,8 @@ struct ImportWorkspace: View {
     private func select(_ roots: [URL], review: Bool = false) {
         guard let first = roots.first else { return }
         reviewing = review
+        track = false
+        trackable = nil
         source = first.hasDirectoryPath ? first : first.deletingLastPathComponent()
         let folders = Set(roots.map { $0.hasDirectoryPath ? $0 : $0.deletingLastPathComponent() })
         probing?.cancel()
@@ -227,6 +239,10 @@ struct ImportWorkspace: View {
             let cards = await CardImport.sources(folders)
             guard !Task.isCancelled, lib.sheet == .ingest else { return }
             show(roots, cards: cards, folderCount: folders.count, review: review)
+            if !review, cards.isEmpty, roots.count == 1, first.hasDirectoryPath,
+               let folder = try? await Library.checkedFolder(first), !Task.isCancelled {
+                trackable = folder
+            }
         }
     }
 
@@ -275,7 +291,7 @@ struct ImportWorkspace: View {
         lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? second : nil,
                    subfolder: subfolder,
                    omitted: selection.files.count - selection.selectedCount,
-                   photographer: credit, reviewing: reviewing, saved: saved)
+                   photographer: credit, reviewing: reviewing, saved: saved, tracking: track && !copy ? trackable : nil)
         lib.sheet = nil
     }
 }

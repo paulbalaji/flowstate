@@ -1609,7 +1609,8 @@ final class Library {
     }
 
     func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, omitted: Int = 0,
-                photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil) {
+                photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil,
+                tracking: URL? = nil) {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
         // A photographer can keep culling while the card copies or Add lists files.
@@ -1636,6 +1637,9 @@ final class Library {
             defer { if generation == jobGeneration { incoming = nil } }
             guard folder != nil else {
                 try await addReferences(files, batch: batch, discovery: discovery, follow: follow)
+                if let tracking, generation == jobGeneration, !Task.isCancelled, error == nil, !trackingIncludes(tracking) {
+                    includeTrackedFolder(tracking)
+                }
                 return
             }
             let backup: ImportBatch?
