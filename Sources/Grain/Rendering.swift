@@ -22,6 +22,8 @@ package struct Rendering: Codable, Hashable, Sendable {
     package var version = current
     // The edits as they were before the last update.
     package var earlier: Earlier?
+    // Older updates can still identify the only saved preview of an offline RAW.
+    package var history: [Earlier]?
 }
 
 extension Photo {
@@ -41,7 +43,9 @@ extension Photo {
     package mutating func updateRendering(to version: Int, previousProfile: String? = nil) {
         guard version > renderingVersion else { return }
         let earlier = Rendering.Earlier(version: renderingVersion, edits: edits, profile: previousProfile)
-        rendering = Rendering(version: version, earlier: earlier)
+        var history = rendering?.history
+        if let last = rendering?.earlier { history = (history ?? []) + [last] }
+        rendering = Rendering(version: version, earlier: earlier, history: history)
         guard previousProfile != nil else { return }
         if isRaw {
             // A relative adjustment stays pending until this original is available.

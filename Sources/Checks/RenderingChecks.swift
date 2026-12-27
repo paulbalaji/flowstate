@@ -72,7 +72,7 @@ extension Checks {
         }
         try Catalogue.project(file, cache: folder, create: true).save(copies)
         try run(file, #"UPDATE photos SET rendering='{"version":2}', record=json_set(record,'$.edits.basic.profile',json_extract(record,'$.virtualCopy'))"#)
-        let project = try Catalogue.project(file, cache: folder)
+        let project = try Catalogue.project(file, cache: folder, rendering: 3)
         let moved = try project.loadUpdated()
         try expect(project.upgrade?.slots == Set(moved.indices), "the update identifies the affected copies")
         let reopened = try project.loadUpdated()
@@ -92,7 +92,13 @@ extension Checks {
         try expect(tintOnly.edits.white == WhiteBalance(3200, 31), "tint alone keeps the capture temperature")
         let preview = project.previews.appending(path: "\(raw.digest)-v2.old.none.edge-1.jpg")
         try FileManager.default.copyItem(at: source, to: preview)
-        let offline = try await Imaging(previews: project.previews).load(reopened[0], edge: 640)
+        _ = try Catalogue.project(file, cache: folder).loadUpdated()
+        let current = try Catalogue.project(file, cache: folder).load()
+        try expect(zip(reopened, current).allSatisfy { before, after in
+            after.rendering?.history?.last == before.rendering?.earlier &&
+            after.rendering?.earlier?.edits == before.edits && after.rendering?.earlier?.profile == nil
+        }, "the second update keeps both treatments without reusing the first profile")
+        let offline = try await Imaging(previews: project.previews).load(current[0], edge: 640)
         try expect(offline.outdated && offline.image.width > 0, "an offline RAW can still show its earlier import")
         let key = PreviewKey(digest: raw.digest, version: 3, decoder: "raw", picture: "asshot")
         let colour = "\(raw.digest)-v2.zig.adobecolor_abc.asshot.jpg"
@@ -101,7 +107,7 @@ extension Checks {
                    key.version(ofOlder: mono, profile: names[5]) == 2 && key.version(ofOlder: colour, profile: names[5]) == nil,
                    "offline copies with the same white balance keep their own profile")
         let copiesOnDisk = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v\(Rendering.current) ") }) else {
+        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v3 ") }) else {
             throw Failure("Missing backup before the treatment update")
         }
         let saved = try Catalogue.project(backup, cache: folder, rendering: 2).load()

@@ -379,7 +379,8 @@ package actor Imaging {
     // Earlier RAW imports were saved by lens correction, or by their
     // white balance and B&W mix. Never borrow another copy’s finished edits.
     private func previousRAW(_ photo: Photo, edge: Int) -> CGImage? {
-        guard let previous = photo.rendering?.earlier, previous.version < 3 else { return nil }
+        guard let rendering = photo.rendering, let latest = rendering.earlier,
+              let previous = latest.version < 3 ? latest : rendering.history?.last(where: { $0.version < 3 }) else { return nil }
         let pictures = previous.edits.lens ? ["1", "edge-1", "optics", "zr-2"] : ["0", "edge-0", "q3-0", "1", "edge-1", "optics", "zr-2"]
         if !previous.relativeBalance, let profile = previous.profile,
            let image = older(Self.key(photo, Self.balanceKey(Self.baked(previous.edits))), edge: edge, profile: profile) {
