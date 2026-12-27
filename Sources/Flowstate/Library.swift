@@ -283,7 +283,7 @@ final class Library {
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
             while undo?.undoActionName == "Retry Redo" { undo?.undo() }
         } else if subsetAction != nil { subsetAction = nil }
-        else if upgrade != nil { showUpdated() }
+        else if upgrade != nil { upgrade = nil }
         else { sheet = nil }
     }
 

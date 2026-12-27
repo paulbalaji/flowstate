@@ -113,7 +113,7 @@ struct Inspector: View {
         } content: {
             if open.wrappedValue {
                 VStack(alignment: .leading, spacing: 6) {
-                    detail("Camera", photo.camera)
+                    detail("Camera", photo.displayCamera)
                     detail("Serial", photo.exif?.serial ?? "")
                     detail("Lens", photo.lens)
                     HStack(spacing: 7) {
