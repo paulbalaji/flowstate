@@ -85,6 +85,14 @@ extension Checks {
                 throw Failure("Missing crop detail at Fit")
             }
             try await compareCanvas([(fit, expected)], clipping: false)
+            try await viewer.keepPreview(striped)
+            let reopened = Imaging(previews: root)
+            guard let saved = try await reopened.openingPreview(striped), saved.size == area.size,
+                  saved.image.width == expected.width, saved.image.height == expected.height else {
+                throw Failure("The saved crop was resized or cropped twice")
+            }
+            try expect(try difference(saved.image, expected).size < 1,
+                       "opening a saved crop keeps the original stripes")
         }
         // Read the first frame last to catch reuse of a published destination.
         try await compareCanvas(frames.reversed(), clipping: true)

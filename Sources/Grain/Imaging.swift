@@ -83,7 +83,7 @@ package actor Imaging {
         await engine.trimCaches(keeping: photo)
     }
 
-    package func canvas(_ photo: Photo, revision: Int, quick: Bool = false) async throws -> CanvasFrame {
+    package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
         // Coalesce cold requests with preparation for the inspector. The
@@ -95,8 +95,7 @@ package actor Imaging {
         }
         try Task.checkCancellation()
         if let lastCanvas, lastCanvas.id == photo.id, lastCanvas.digest == photo.digest,
-           lastCanvas.revision == revision, lastCanvas.edits == photo.edits,
-           quick || lastCanvas.frame.provisionalRevision == nil { return lastCanvas.frame }
+           lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
         let frame = try autoreleasepool {
@@ -109,7 +108,7 @@ package actor Imaging {
                 } else {
                     livePicture = nil
                 }
-            } else if let source = try picturePreview(photo, quick: quick) {
+            } else if let source = try picturePreview(photo) {
                 if livePicture?.source !== source {
                     livePicture = nil
                     let samples = try proPhoto(source, Int(source.extent.width), Int(source.extent.height))
@@ -121,8 +120,7 @@ package actor Imaging {
             if let livePicture, livePicture.opaque {
                 let image = try livePicture.render(photo.edits, edge: 2048, device: renderer.queue.device)
                 unreadable.withLock { _ = $0.remove(photo.id) }
-                return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo),
-                                       provisionalRevision: !photo.isRaw && activePicture?.quick == true ? revision : nil)
+                return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo))
             }
             // Saved proxies and transparent pixels need their
             // export stages. Never retry a failed live edit with different pixels.
@@ -142,7 +140,7 @@ package actor Imaging {
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
-    private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage, quick: Bool)?
+    private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage, original: CIImage)?
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
     private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
@@ -214,7 +212,7 @@ package actor Imaging {
 
     nonisolated func file(_ key: PreviewKey) -> URL? { key.file.map { previews.appending(path: $0) } }
 
-    private func finishedKey(_ photo: Photo) throws -> PreviewKey {
+    private nonisolated func finishedKey(_ photo: Photo) throws -> PreviewKey {
         Self.key(photo, try PreviewKey.picture(photo.edits))
     }
 
@@ -253,31 +251,37 @@ package actor Imaging {
         ] as CFDictionary)
     }
 
-    static func checkJPEG(_ source: CGImageSource) throws {
-        if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
-            // Thumbnail creation can report success even when the scan ends early.
-            // A subsampled decode checks the whole stream without a full-size buffer.
-            let options = [kCGImageSourceShouldCacheImmediately: true, kCGImageSourceSubsampleFactor: 8] as CFDictionary
-            guard CGImageSourceCreateImageAtIndex(source, 0, options) != nil,
-                  CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
-                throw Failure("The JPEG is damaged or incomplete.")
-            }
+    // Thumbnail creation can succeed even if the scan ends early. Add
+    // validates at one eighth size. Develop keeps the validated pixels.
+    static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -> CGImage? {
+        guard CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString else { return nil }
+        let options = [kCGImageSourceShouldCacheImmediately: true, kCGImageSourceSubsampleFactor: subsample] as CFDictionary
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
+            throw Failure("The JPEG is damaged or incomplete.")
         }
+        return image
     }
 
-    nonisolated func decodePicture(_ url: URL, edge: Int, quick: Bool = false) throws -> CIImage {
+    nonisolated func decodePicture(_ url: URL) throws -> CIImage {
         let failed = Failure("Cannot decode \(url.lastPathComponent) on this Mac.")
         guard !Self.raw.contains(url.pathExtension.lowercased()),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw failed }
-        try Self.checkJPEG(source)
         try Task.checkCancellation()
-        guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw failed }
-        guard edge > 0, max(image.extent.width, image.extent.height) > CGFloat(edge) else { return image }
-        if quick {
-            guard let preview = Self.thumbnail(source, edge: edge) else { throw failed }
-            return CIImage(cgImage: preview)
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        if let width = properties?[kCGImagePropertyPixelWidth] as? Int, let height = properties?[kCGImagePropertyPixelHeight] as? Int {
+            try Self.checkMemory(width, height, memory: memory)
         }
-        guard let space = Self.proPhotoSpace() else { throw failed }
+        if let image = try Self.checkedJPEG(source, subsample: 1) {
+            return CIImage(cgImage: image).oriented(forExifOrientation: properties?[kCGImagePropertyOrientation] as? Int32 ?? 1)
+        }
+        guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw failed }
+        return image
+    }
+
+    private func reducedPicture(_ image: CIImage, edge: Int) throws -> CIImage {
+        guard max(image.extent.width, image.extent.height) > CGFloat(edge) else { return image }
+        guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
         let w = Int(image.extent.width), h = Int(image.extent.height)
         try Self.checkMemory(w, h, memory: memory)
         // Convert just the rows that contribute to each band. Core Image
@@ -308,7 +312,7 @@ package actor Imaging {
     }
 
     func savedPicture(_ url: URL) throws -> CGImage {
-        try savedPicture(decodePicture(url, edge: 2048))
+        try savedPicture(reducedPicture(decodePicture(url), edge: 2048))
     }
 
     private func savedPicture(_ decoded: CIImage) throws -> CGImage {
@@ -320,10 +324,9 @@ package actor Imaging {
     }
 
     // Nil if the original is offline.
-    private func picturePreview(_ photo: Photo, quick: Bool = false) throws -> CIImage? {
+    private func picturePreview(_ photo: Photo) throws -> CIImage? {
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
-        if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url,
-           quick || !activePicture.quick {
+        if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
             return activePicture.frame
         }
         activePicture = nil
@@ -332,28 +335,29 @@ package actor Imaging {
             return nil
         }
         guard digest == photo.digest else { throw Failure.changedOriginal }
-        // A saved linear preview, including one prepared ahead in Loupe,
-        // means we must never go back to the ImageIO reduction.
-        let saved = max(photo.width, photo.height) > 2048 ? file(neutralKey(photo, lens: true)) : nil
-        let missing = saved.map { !FileManager.default.fileExists(atPath: $0.path) } ?? false
-        // The extra decode cost crosses 60 ms between 12 and 24 MP
-        // for JPEG and HEIC. Keep smaller photos and TIFF exact from the start.
-        let slow = (photo.isJPEG || photo.format == "HEIC" || photo.format == "HEIF") &&
-            Double(photo.width) * Double(photo.height) > 16_000_000
-        let provisional = quick && missing && slow
-        let frame = try decodePicture(photo.url, edge: 2048, quick: provisional)
+        // Keep the source behind the banded reduction for the crop and
+        // native section. Both can arrive while the reduced frame is on screen.
+        let original = try decodePicture(photo.url)
+        let frame = try reducedPicture(original, edge: 2048)
         // The file can be swapped after it was hashed.
         guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
         try Task.checkCancellation()
-        if missing, !provisional, let saved {
+        if original !== frame, let saved = file(neutralKey(photo, lens: true)),
+           !FileManager.default.fileExists(atPath: saved.path) {
             try? jpeg(savedPicture(frame), quality: 0.94).write(to: saved, options: .atomic)
         }
-        activePicture = (digest, stamp, photo.url, frame, provisional)
+        activePicture = (digest, stamp, photo.url, frame, original)
         return frame
     }
 
+    func activeOriginal(_ photo: Photo) -> CIImage? {
+        guard let activePicture, activePicture.digest == photo.digest, activePicture.url == photo.url,
+              activePicture.stamp == (try? FileStamp(photo.url)) else { return nil }
+        return activePicture.original
+    }
+
     // Composite after the edits, in the same sRGB space as JPEG delivery.
-    private static func onWhite(_ image: CGImage) throws -> CGImage {
+    static func onWhite(_ image: CGImage) throws -> CGImage {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         guard let canvas = CGContext(data: nil, width: image.width, height: image.height,
                                      bitsPerComponent: 8, bytesPerRow: 0, space: rgb,
@@ -416,13 +420,34 @@ package actor Imaging {
 
     // Only use a saved picture with this profile and RAW settings. Never
     // launch a second decode or cache this as the final Develop picture.
-    package func openingPreview(_ photo: Photo) throws -> (image: CGImage, size: CGSize)? {
+    @concurrent package nonisolated func openingPreview(_ photo: Photo) async throws -> (image: CGImage, size: CGSize)? {
         try Task.checkCancellation()
-        guard photo.isRaw, !photo.needsDetails, !photo.pendingBalance, !hasEngineFrame(photo),
-              engineFailure(photo) == nil, let file = engineProxy(photo),
-              let proxy = Self.read(file, edge: photo.edits.needsDetail ? 2048 : 640) else { return nil }
+        guard !photo.needsDetails, !photo.pendingBalance, !hasEngineFrame(photo),
+              engineFailure(photo) == nil else { return nil }
+        let complete = photo.edits == (photo.isRaw ? Self.baked(photo.edits) : Edits())
+        let edge = complete || photo.edits.needsDetail ? 2048 : 640
+        let proxy: CGImage
+        if photo.isRaw {
+            guard let url = engineProxy(photo), let saved = Self.read(url, edge: edge) else { return nil }
+            proxy = saved
+        } else {
+            // Add may have only the embedded picture. Read that file, never
+            // decode a large JPEG a second time for a temporary thumbnail.
+            let neutral = file(neutralKey(photo, lens: true)).flatMap { Self.read($0, edge: edge) }
+            guard let saved = neutral ?? file(Self.key(photo, "embedded")).flatMap({ Self.read($0, edge: edge) }) else { return nil }
+            proxy = saved
+        }
         let input = CGSize(width: proxy.width, height: proxy.height)
         guard let size = Self.outputSize(photo, preview: input) else { return nil }
+        if complete { return (proxy, size) }
+        if let url = try file(finishedKey(photo)), let saved = Self.read(url, edge: 2048) {
+            return (saved, size)
+        }
+        if photo.mayHaveAlpha { return nil }
+        if !photo.isRaw {
+            return (try develop(CIImage(cgImage: proxy), edits: photo.edits, edge: 640,
+                                nativeEdge: max(photo.width, photo.height)), size)
+        }
         return (try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false), size)
     }
 
@@ -445,7 +470,7 @@ package actor Imaging {
     package func keepPreview(_ photo: Photo) async throws {
         guard let file = try file(finishedKey(photo)) else { return }
         let image: CGImage
-        if photo.needsCropFit, let fit = try await engine.fit(photo, keep: false, imaging: self) {
+        if photo.needsCropFit, let fit = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo)) {
             image = try context.convert(fit, format: .RGBA8, space: Self.rgb)
         } else {
             image = try load(photo, edge: 2048).image
@@ -605,8 +630,17 @@ package actor Imaging {
                     return try photo.mayHaveAlpha ? Self.onWhite(frame) : frame
                 }
                 cacheable = false
+                // The neutral JPEG has already put white behind transparent
+                // pixels. A second exposure adjustment would turn it grey.
+                if photo.mayHaveAlpha, edits != Edits(), !geometryOnly {
+                    if let saved = try finishedPreview(photo, edge: edge) {
+                        outdated = saved.outdated
+                        return saved.image
+                    }
+                    outdated = true
+                }
             }
-            return try makePreview(photo, edits: edits, edge: edge, geometryOnly: geometryOnly,
+            return try makePreview(photo, edits: edits, edge: edge, geometryOnly: geometryOnly || outdated,
                                    cacheable: &cacheable, outdated: &outdated)
         }
         try Task.checkCancellation()
@@ -687,7 +721,7 @@ package actor Imaging {
         guard try Self.digest(photo.url) == photo.digest else {
             throw Failure.changedOriginal
         }
-        let full = try decodePicture(photo.url, edge: 0)
+        let full = try decodePicture(photo.url)
         let image = try develop(full, edits: photo.edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
         guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
         return image
@@ -780,7 +814,7 @@ extension Imaging {
 
     package func nativeImage(_ photo: Photo, rect: CGRect) async throws -> CGImage? {
         try checkDetailMemory(photo, rect: rect)
-        let image = try await engine.region(photo, rect: rect, imaging: self)
+        let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo))
         try Task.checkCancellation()
         return image
     }

@@ -11,7 +11,6 @@ package final class CanvasFrame: @unchecked Sendable {
     private var queue: MTLCommandQueue { renderer.queue }
     package let source: Imaging.Preview.Source
     package let nativeSize: CGSize?
-    package let provisionalRevision: Int?
     package var width: Int { texture.width }
     package var height: Int { texture.height }
 
@@ -35,9 +34,7 @@ package final class CanvasFrame: @unchecked Sendable {
         }
     }
 
-    init(renderer: Renderer, context: CIContext, image: CIImage, source: Imaging.Preview.Source = .rendered, nativeSize: CGSize? = nil,
-         provisionalRevision: Int? = nil) throws {
-        self.provisionalRevision = provisionalRevision
+    init(renderer: Renderer, context: CIContext, image: CIImage, source: Imaging.Preview.Source = .rendered, nativeSize: CGSize? = nil) throws {
         self.nativeSize = nativeSize
         self.source = source
         self.renderer = renderer

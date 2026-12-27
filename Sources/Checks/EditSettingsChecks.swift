@@ -461,6 +461,15 @@ extension Checks {
             let whole = try await engine.preview(photo, edge: 2048)
             try expect(try difference(tile, whole, scaled: true).size < 2,
                        "\(url.lastPathComponent) keeps the white background in the grid after an exposure edit")
+
+            let away = url.appendingPathExtension("away")
+            try FileManager.default.moveItem(at: url, to: away)
+            defer { try? FileManager.default.moveItem(at: away, to: url) }
+            let reopened = Imaging(previews: folder)
+            for preview in [try await reopened.load(photo, edge: 2048), try await reopened.thumbnail(photo)] {
+                try expect(preview.outdated && bytes(preview.image)[0] >= 250,
+                           "\(url.lastPathComponent) marks the offline approximation and keeps its clear corner white")
+            }
         }
     }
 

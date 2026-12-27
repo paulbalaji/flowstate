@@ -328,7 +328,7 @@ package actor EngineQueue {
 
     // Keep full-size work on the original's queue. The visible canvas
     // can still answer a new drag from its reduced frame.
-    func fit(_ photo: Photo, keep: Bool, imaging: Imaging) throws -> CGImage? {
+    func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
         try Task.checkCancellation()
         if let match = fits.last(where: { $0.digest == photo.digest && $0.edits == photo.edits }) {
             return match.image
@@ -344,7 +344,15 @@ package actor EngineQueue {
             guard photo.needsCropFit else { return nil }
             if keep { retainOnly(photo.digest) }
             guard let space = Imaging.proPhotoSpace() else { throw Failure("Could not read the image.") }
-            image = try imaging.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: space)
+            let crop: CGImage
+            if let picture {
+                crop = try imaging.develop(picture, edits: photo.edits, edge: 2048, nativeEdge: 0, format: .RGBA16, outputSpace: space)
+                guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
+            } else {
+                crop = try imaging.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: space)
+            }
+            image = try photo.mayHaveAlpha
+                ? Imaging.onWhite(imaging.context.convert(crop, format: .RGBA8, space: Imaging.rgb)) : crop
         }
         try Task.checkCancellation()
         if fits.count == 2 { fits.removeFirst() }
@@ -500,17 +508,14 @@ extension Imaging {
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
-        if !photo.needsCropFit, let revision = base.provisionalRevision {
-            return try await canvas(photo, revision: revision)
-        }
-        guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, imaging: self) else { return nil }
+        guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, imaging: self, picture: activeOriginal(photo)) else { return nil }
         try Task.checkCancellation()
         return try CanvasFrame(renderer: base.renderer, context: context, image: CIImage(cgImage: image),
                                nativeSize: base.nativeSize)
     }
 
     package func settledThumbnail(_ photo: Photo) async throws -> CGImage? {
-        guard let image = try await engine.fit(photo, keep: false, imaging: self) else { return nil }
+        guard let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo)) else { return nil }
         try Task.checkCancellation()
         return try develop(CIImage(cgImage: image), edits: Edits(), edge: 640,
                            nativeEdge: max(image.width, image.height), geometryOnly: true)
@@ -588,7 +593,7 @@ extension Imaging {
         return try developProxy(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
     }
 
-    func developProxy(_ proxy: CGImage, photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage {
+    nonisolated func developProxy(_ proxy: CGImage, photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage {
         var edits = photo.edits
         // Do not apply the RAW adjustments a second time.
         edits.exposure = 0
@@ -605,7 +610,7 @@ extension Imaging {
 extension EngineQueue {
     // Serial with decode, separate from the preview actor. New pointer
     // samples can keep moving the last drawable while a region is in flight.
-    func region(_ photo: Photo, rect: CGRect, imaging: Imaging) throws -> CGImage? {
+    func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
         try Task.checkCancellation()
         retainOnly(photo.digest)
         let camera: EngineFrame?
@@ -619,7 +624,7 @@ extension EngineQueue {
             if finished == nil {
                 guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
                 guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure("Original changed since import.") }
-                let decoded = try imaging.decodePicture(photo.url, edge: 0)
+                let decoded = try picture ?? imaging.decodePicture(photo.url)
                 let dimensions = decoded.extent.size
                 let samples = try imaging.proPhoto(decoded, Int(dimensions.width), Int(dimensions.height))
                 try Task.checkCancellation()

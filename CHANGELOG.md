@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Save Preset lists changes left out of your preset. Include them in one click. Saving your first preset keeps the presets you were browsing in view.
 - Import and Export make it clearer how to use the current folder. An empty catalogue shows an Import button without blank thumbnails. After export, the status line only lists skips and failures when they happen.
 - New RAW photos start with **Noise Reduction → Colour** at 25 to reduce coloured speckle while keeping fine grain. Reset restores 25. Existing photos keep their noise settings.
-- In Develop, moving a slider while a RAW photo opens updates the saved preview straight away when it matches your profile and settings. At 100%, fine detail follows.
+- Develop shows the full saved preview if it already includes all your edits. At Fit, it fades into the finished photo in one step. Moving a slider updates the saved preview straight away when it matches your profile and settings. At 100%, fine detail follows.
 - On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
 - Grid and the filmstrip mark camera previews until your RAW colours are ready. Loupe, Compare and Develop can show a saved preview when a drive is offline.
 - **Add** lists photos straight away, even on slow drives. You can rate and edit while the details load, without copying originals. If you stop Add or disconnect a card, photos you rated or edited keep their place. Reopen the catalogue or reconnect the card to finish adding them.
@@ -50,7 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Transparent areas in PNG and TIFF photos stay white in previews, including after exposure changes. TIFF exports keep their transparency.
+- Transparent areas in PNG and TIFF photos stay white in previews, including after exposure changes. When the original is offline, flowstate marks previews that cannot show the edits. TIFF exports keep their transparency.
 - Fine detail in JPEG, HEIC, PNG and TIFF photos keeps its brightness when a large photo fits the window. Before, Compare and saved previews use the same resizing as export.
 - JPEG photos up to 2048 pixels on the long edge keep their colours in Develop and saved previews.
 - Photos smaller than 64 pixels on both sides now open at 100% with noise reduction applied.

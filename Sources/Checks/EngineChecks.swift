@@ -68,9 +68,14 @@ extension Checks {
         guard let shared = viewer.engineProxy(copy), let own = viewer.engineProxy(warmer) else {
             throw Failure("Missing saved picture names")
         }
-        let picture = try await engine.preview(jpeg, edge: 640)
+        let picture = try await engine.preview(jpeg, edge: 2048)
         try await engine.writeRenderedJPEG(picture, to: shared, options: ExportOptions())
         try await engine.writeRenderedJPEG(picture, to: own, options: ExportOptions())
+        guard let opening = try await viewer.openingPreview(master),
+              let source = CGImageSourceCreateWithURL(shared as CFURL, nil),
+              let saved = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("Missing saved preview") }
+        try expect(try difference(opening.image, saved).size == 0,
+                   "opening keeps the full saved picture without applying white balance twice")
         let plain = try await viewer.preview(master, edge: 640)
         var drag = master
         drag.edits.basic = BasicEdits()

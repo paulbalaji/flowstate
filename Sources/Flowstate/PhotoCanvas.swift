@@ -12,7 +12,7 @@ struct PhotoCanvas: NSViewRepresentable {
     let developing: Bool
     let scrubbing: Bool
     let previewing: Bool
-    let quick: Bool
+    let covered: Bool
     let viewport: CGRect
     let canvas: CGSize
     let zoom: Int
@@ -104,8 +104,7 @@ package final class PhotoSurface: NSView {
     // SwiftUI replaces this view when the source or revision changes.
     func request(_ request: PhotoCanvas) {
         let leaving = view?.previewing == true && !request.previewing
-        let comparing = view?.quick == true && !request.quick
-        let settle = leaving || comparing || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
+        let settle = leaving || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
         if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
         let changed = clipping != request.clipping || view?.viewport != request.viewport ||
             view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
@@ -195,7 +194,7 @@ package final class PhotoSurface: NSView {
                         redraw()
                         continue
                     }
-                    let frame = try await next.engine.canvas(next.picture, revision: next.revision, quick: next.quick)
+                    let frame = try await next.engine.canvas(next.picture, revision: next.revision)
                     try Task.checkCancellation()
                     guard generation.withLock({ $0 == batch }) else { continue }
                     // A first drag may have changed the thumbnail during
@@ -221,6 +220,7 @@ package final class PhotoSurface: NSView {
 
     private func cancelRefinement() {
         refining?.cancel()
+        refining = nil
         fadingFit = nil
         detailOpacity = 1
         requested = nil
@@ -236,19 +236,23 @@ package final class PhotoSurface: NSView {
         if view.zoom == 0 {
             cancelRefinement()
             detail = nil
-            guard !view.previewing, !ready.settled,
-                  ready.frame.provisionalRevision != nil ||
-                    (view.engine.needsFit(view.picture) && (!view.picture.isRaw || view.engine.hasEngineFrame(view.picture))) else { return }
+            guard !view.previewing, !ready.settled, ready.frame.source == .rendered,
+                  view.engine.needsFit(view.picture), !view.picture.isRaw || view.engine.hasEngineFrame(view.picture) else { return }
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
                     // Let navigation pass and give the main picture priority.
                     try await Task.sleep(for: .milliseconds(view.main ? (ready.request.scrubbing ? 40 : 120) : 600))
-                    guard let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main),
-                          let self, !Task.isCancelled else { return }
-                    fadingFit = frame
-                    try await blend()
-                    fadingFit = nil
-                    self.ready = (frame, view, true)
+                    let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main)
+                    guard let self, !Task.isCancelled else { return }
+                    // The opening image fades out on presentation. Only blend
+                    // here when the reduced frame was itself on screen.
+                    if let frame, self.view?.covered != true {
+                        fadingFit = frame
+                        try await blend()
+                        fadingFit = nil
+                    }
+                    refining = nil
+                    self.ready = (frame ?? ready.frame, view, true)
                     redraw()
                 } catch {
                     if !Task.isCancelled { view.changed(.failure(error)) }
@@ -349,6 +353,7 @@ package final class PhotoSurface: NSView {
     // display to present a drawable on until the window becomes visible.
     private func redraw() {
         guard let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        if view?.zoom == 0, view?.covered == true, refining != nil { return }
         submission += 1
         let draw = submission, batch = generation.withLock { $0 }
         let size = convertToBacking(bounds).size

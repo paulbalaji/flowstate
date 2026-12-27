@@ -77,7 +77,7 @@ struct FrameView: View {
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
                          cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
-                         quick: !before && openingIn?.compare == false, zoom: zoom, centre: centre, toggleZoom: toggleZoom, openingIn: openingIn, plate: plate)
+                         zoom: zoom, centre: centre, toggleZoom: toggleZoom, openingIn: openingIn, plate: plate)
                 .id(source)
         }
     }
@@ -93,13 +93,13 @@ private struct DevelopPhoto: View {
     let main: Bool
     let scrubbing: Bool
     let previewing: Bool
-    let quick: Bool
     let zoom: Int
     let centre: Binding<CGPoint>
     let toggleZoom: (() -> Void)?
     let openingIn: Library?
     let plate: String?
     @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var start: CGPoint?
     @ViewState private var native: CGSize?
     @ViewState private var sharp: CGRect?
@@ -122,15 +122,18 @@ private struct DevelopPhoto: View {
     var body: some View {
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         ZStack {
-            // The first drawable must be visible as soon as Metal presents it.
+            // Hold the saved picture above the canvas until the exact Fit is visible.
             if broken == nil, failure == nil, !shown, zoom == 0 {
                 if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) {
                     Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
+                        .allowsHitTesting(false)
+                        .zIndex(opening == nil ? 0 : 1)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 } else {
                     Color.clear.overlay { if loading && !previewing { ProgressView().controlSize(.small) } }
                         .task {
                             do {
-                                try await Task.sleep(for: .milliseconds(180))
+                                try await Task.sleep(for: .milliseconds(developing ? 1000 : 180))
                                 loading = true
                             } catch { }
                         }
@@ -168,7 +171,8 @@ private struct DevelopPhoto: View {
                         }
                 }
             }
-            if developing, !shown, !previewing, broken == nil, failure == nil, photo.isRaw {
+            if main, openingIn?.compare == false, openingIn?.before == false, !shown, !previewing, broken == nil, failure == nil,
+               developing || !photo.isRaw {
                 Color.clear.allowsHitTesting(false)
                     .onChange(of: photo.edits) { drafts?.yield(photo) }
                     .task {
@@ -209,7 +213,7 @@ private struct DevelopPhoto: View {
 
     private func canvas(_ dimensions: CGSize, _ pixels: CGRect) -> some View {
         PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
-                    developing: developing, scrubbing: scrubbing, previewing: previewing, quick: quick, viewport: pixels, canvas: dimensions,
+                    developing: developing, scrubbing: scrubbing, previewing: previewing, covered: opening != nil, viewport: pixels, canvas: dimensions,
                     zoom: native == nil && opening == nil ? 0 : zoom,
                     prepared: { preview, full in
             if size != preview { size = preview }
@@ -220,7 +224,10 @@ private struct DevelopPhoto: View {
                 let (frame, area) = result
                 if sharp != area { sharp = area }
                 display.edits = photo.edits
-                if !shown { shown = true }
+                if !shown {
+                    let fade = opening != nil && zoom == 0 && !reduceMotion && !scrubbing
+                    withAnimation(fade ? .linear(duration: 0.12) : nil) { shown = true }
+                }
                 if source != frame.source { source = frame.source }
                 if failure != nil { failure = nil }
             case .failure(let error): failure = error.localizedDescription
