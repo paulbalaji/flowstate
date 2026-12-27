@@ -63,7 +63,7 @@ sips -s format jpeg -s formatOptions 55 --resampleWidth 1600 "$sample" --out web
 
 ## Roadmap pictures
 
-In `website/index.html`, put the newest release first and give it the `released` class for the red mark. Keep `id="next"` on the first upcoming release. Show one change per version at 12∶5, with the same framing on phones and laptops. Use a working build for upcoming tools and replace the picture if the tool changes before release.
+In `website/releases/index.html`, put the newest release first and give it the `released` class for the red mark. The home page repeats that release. In `website/roadmap/index.html`, keep `id="next"` on the first upcoming release. Show one change per version at 12∶5, with the same framing on phones and laptops. Use a working build for upcoming tools and replace the picture if the tool changes before release.
 
 Use sRGB and measure crops in pixels from the top left. For tagged screenshots, use `git show v0.1.0:website/screenshots/library.jpg` or `git show v0.2.0:website/screenshots/develop.jpg` and redirect the output to a temporary file.
 
@@ -80,7 +80,7 @@ Save each crop as a PNG outside the site, then use `sips` as above, at quality 6
 
 ## Preview and publish the website
 
-[flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
+[flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`: the home page, Releases, Roadmap and Install. The header and footer are written out in all four pages, so change them together. At a release, move the version from Roadmap to Releases and update it on the home page and under Install. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
 
 ## Link preview
 
