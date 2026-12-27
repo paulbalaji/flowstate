@@ -133,4 +133,86 @@ import SQLite3
         guard lib.sheet == .export, lib.sheetSelection.map(\.edits) == [expected] else { throw Failure("Export opens without the crop") }
         return true
     }
+
+    /// Photos from older catalogues only know from their original which way up they are.
+    func unknownOrientation() throws -> Bool {
+        let (lib, undo, photos) = try open("orientation", known: false)
+        let source = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
+        // The last one lies on its side, so only the file says that it is upright.
+        for (photo, tag) in zip(photos, [1, 6, 6]) {
+            guard let source, let file = CGImageDestinationCreateWithURL(photo.url as CFURL, "public.jpeg" as CFString, 1, nil) else { throw Failure("No JPEG") }
+            CGImageDestinationAddImage(file, source, [kCGImagePropertyOrientation: tag] as CFDictionary)
+            guard CGImageDestinationFinalize(file) else { throw Failure("No JPEG") }
+        }
+        let started = Photo.headerReadsOnMain
+        func settled(_ what: String) throws {
+            try waitFor(what) { lib.photos[2].edits != photos[2].edits }
+            let reads = Photo.headerReadsOnMain - started
+            guard reads == 0 else { throw Failure("\(what) reads \(reads) originals on the main thread") }
+            let size = lib.photos[2].edits.cropFrame(photo: CGSize(width: 320, height: 480)).size
+            guard abs(size.width - size.height) < 0.5 else { throw Failure("\(what) stretched a square to \(size)") }
+            undo.undo()
+            turn()
+            guard lib.photos[2].edits == photos[2].edits else { throw Failure("Undo \(what)") }
+        }
+        lib.send(.crop)
+        try waitFor("Crop never learns which way up the photo is") { lib.crop.frame != nil }
+        try crop(lib)
+        lib.send(.finishTool)
+        turn()
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.crop])
+        lib.selected = [photos[0].id, photos[2].id]
+        lib.syncImmediately()
+        try settled("Sync")
+        lib.select(photos[2])
+        turn()
+        lib.paste()
+        try settled("Paste")
+        lib.select(photos[0])
+        lib.select(photos[2])
+        lib.applyPrevious()
+        try settled("Previous")
+        guard Photo.headerReadsOnMain == started else {
+            throw Failure("Read \(Photo.headerReadsOnMain - started) originals on the main thread")
+        }
+        return true
+    }
+
+    func silentDrive() throws -> Bool {
+        let (lib, undo, photos) = try open("silent", known: false)
+        lib.headerWait = .milliseconds(300)
+        // Opening a pipe waits for its other end, like a drive that no longer answers.
+        for photo in photos { guard mkfifo(photo.url.path, 0o600) == 0 else { throw Failure("No pipe") } }
+        // Whoever still waits is let go after a while, so this check can fail but never hang.
+        let pipes = photos.map(\.url.path)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 20) {
+            for pipe in pipes {
+                let end = Darwin.open(pipe, O_RDWR | O_NONBLOCK)
+                usleep(50_000)
+                close(end)
+            }
+        }
+        var square = Edits()
+        square.setCrop(CropFrame(photo: CGSize(width: 480, height: 320)).shaped(1))
+        let started = ContinuousClock.now
+        lib.apply(square, raw: false, to: [photos[1].id], groups: [.crop], copying: photos[0])
+        guard ContinuousClock.now - started < .seconds(1) else { throw Failure("The window waits for the drive") }
+        try waitFor("Nothing says that the drive is silent") { lib.status.hasPrefix("Skipped") }
+        guard !undo.canUndo, lib.photos.map(\.edits) == photos.map(\.edits) else { throw Failure("A silent drive changed the photo") }
+        // With Auto Sync the photo on screen keeps its crop all the same.
+        lib.status = "Ready"
+        lib.send(.crop)
+        lib.crop.learn(photos[0], shown: CGSize(width: 480, height: 320), turns: 0)
+        try crop(lib)
+        let expected = lib.cropEdits
+        lib.selected = Set(photos.map(\.id))
+        lib.autoSync = true
+        lib.send(.finishTool)
+        guard !lib.cropTool, lib.photos[0].edits == expected else { throw Failure("A silent drive holds back the crop on screen") }
+        try waitFor("Auto Sync says nothing about the silent drive") { lib.status.hasPrefix("Skipped") }
+        guard lib.photos[1...].map(\.edits) == photos[1...].map(\.edits) else { throw Failure("Auto Sync changed a photo on a silent drive") }
+        return true
+    }
 }

@@ -264,6 +264,7 @@ package struct Photo: Identifiable, Codable, Sendable {
             restored.rendering = rendering
         } else {
             precondition(virtualCopy == snapshot.virtualCopy)
+            restored.exifOrientation = snapshot.exifOrientation ?? exifOrientation
         }
         restored.url = url
         restored.digest = digest
