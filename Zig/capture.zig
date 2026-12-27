@@ -39,7 +39,7 @@ fn monthDays(year: u32, month: u32) u32 {
     };
 }
 
-fn parse(text: []const u8) ?i64 {
+pub fn parse(text: []const u8) ?i64 {
     if (text.len != 19 or text[4] != ':' or text[7] != ':' or text[10] != ' ' or text[13] != ':' or text[16] != ':') return null;
     const year = number(text[0..4]) orelse return null;
     const month = number(text[5..7]) orelse return null;

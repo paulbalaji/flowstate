@@ -340,7 +340,7 @@ struct ImportWorkspace: View {
         guard !copy || destination != nil && shortage == nil else { return }
         lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? second : nil,
                    subfolder: subfolder,
-                   listed: selection.files, known: Set(selection.known.keys),
+                   listed: selection.files, known: selection.known.mapValues(\.url),
                    photographer: credit, reviewing: reviewing, saved: saved, tracking: track && !copy ? trackable : nil)
         lib.sheet = nil
     }

@@ -48,6 +48,8 @@ struct Flowstate: App {
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     /// The checks of the menu bar need the running app.
     static var started: ((Projects) -> Void)?
+    /// Ordering a window while macOS is still minimising it would open it. The check of that switches this off.
+    static var ordersWindowBack = true
     private var library: Library? { projects.opening ? nil : projects.library }
 
     init() {
@@ -100,7 +102,7 @@ struct Flowstate: App {
                 // Test runs stay behind whatever is being used on this Mac.
                 if ProcessInfo.processInfo.environment["FLOWSTATE_BACKGROUND"] != nil {
                     NSApp.setActivationPolicy(.accessory)
-                    DispatchQueue.main.async { NSApp.windows.forEach { $0.orderBack(nil) } }
+                    if Self.ordersWindowBack { DispatchQueue.main.async { NSApp.windows.forEach { $0.orderBack(nil) } } }
                     return
                 }
                 NSApp.setActivationPolicy(.regular)
@@ -176,6 +178,21 @@ struct Flowstate: App {
                 Divider()
                 Button("Shooting Statistics…") { library?.sheet = .statistics }
                     .disabled(library?.photos.isEmpty != false || library?.presenting == true)
+            }
+            CommandMenu("Photo") {
+                Button("Stack Bursts") { library?.stackBursts() }
+                    .disabled(projects.busy || library?.canStack != true)
+                Divider()
+                Button("Group into Stack") { library?.send(.stack) }.keyboardShortcut("g")
+                    .disabled(projects.busy || library?.canStack != true || (library?.selected.count ?? 0) < 2)
+                Button("Unstack") { library?.send(.unstack) }.keyboardShortcut("g", modifiers: [.command, .shift])
+                    .disabled(projects.busy || library?.canStack != true || library?.activeStack?.partial != false)
+                Button(library?.activeStack?.expanded == true ? "Collapse Stack" : "Expand Stack") { library?.send(.toggleStack) }
+                    .keyboardShortcut("s", modifiers: [])
+                    .disabled(projects.busy || library?.canStack != true || library?.activeStack?.partial != false)
+                Button("Move to Top of Stack") { library?.send(.promote) }.keyboardShortcut("s", modifiers: .shift)
+                    .disabled(projects.busy || library?.canStack != true || library?.activeStack?.partial != false ||
+                              library?.activeStack?.number == 1)
             }
             CommandMenu("Settings") {
                 Button("Save Preset…") { library?.beginPreset() }
@@ -374,7 +391,7 @@ struct Workspace: View {
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
-                    case .statistics: StatisticsSheet(photos: Array(lib.visible), scope: lib.scope.title, dismiss: lib.cancelPresentation)
+                    case .statistics: StatisticsSheet(photos: lib.statisticsPhotos, scope: lib.scope.title, dismiss: lib.cancelPresentation)
                     default: Dialog(lib: lib, sheet: sheet)
                     }
                 }.id(sheet)
@@ -420,7 +437,14 @@ struct Workspace: View {
         }
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
-            if lib.presenting { browsing = false } else { photoTakesKeys() }
+            if lib.presenting { browsing = false; return }
+            photoTakesKeys()
+            // The dialogue still disables the photo here. macOS 15 then ignores it and gives Search the keyboard for good.
+            DispatchQueue.main.async {
+                guard !lib.presenting, let window = lib.keyboard.view?.window, window.firstResponder is NSTextView else { return }
+                window.makeFirstResponder(nil)
+                photoTakesKeys()
+            }
         }
         .onChange(of: lib.current) {
             if keyOwner == .slider { focusPhoto() }
@@ -548,7 +572,7 @@ struct Workspace: View {
                 } else {
                     Button { lib.sheet = .ingest } label: { Text("Import…").frame(maxWidth: .infinity) }
                         .disabled(lib.job != nil).help("Import (⇧⌘I)")
-                    let singleSelection = lib.selected.count == 1 && lib.visible.count > 1
+                    let singleSelection = lib.selected.count == 1 && (lib.visible.count > 1 || lib.activeStack != nil)
                     Button { lib.sheet = .export } label: {
                         Text(singleSelection ? "Export 1 photo…" : "Export…")
                             .frame(minWidth: singleSelection ? 102 : nil, maxWidth: .infinity)
@@ -633,7 +657,7 @@ struct Workspace: View {
             }.font(.system(size: Style.small, weight: .medium)).buttonStyle(ToolButtonStyle(width: 22)).padding(.leading, -8)
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
-            Text(photoCountLabel(lib.visible.count) + (lib.visible.count > 1 ? ", \(lib.selected.count) selected" : ""))
+            Text(lib.selectionSummary)
                 .font(.figures(Style.body)).layoutPriority(1).padding(.trailing, 9)
             if let photo = lib.active {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
@@ -661,6 +685,9 @@ struct Workspace: View {
                 Button { lib.monitor?.cancel() } label: {
                     Label("Checking originals…", systemImage: "stop.circle")
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
+            }
+            if let offer = lib.burstOffer, lib.canStack {
+                Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
             if let warning = lib.active?.edits.masks?.maskWarning { Text(warning) }
             else if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
@@ -710,6 +737,9 @@ struct Workspace: View {
                                           current: lib.current == photo.id, selected: lib.selected.contains(photo.id),
                                           side: layout.stripCell.width, originalRevision: lib.revision(for: photo),
                                           export: lib.exporting[photo.id])
+                                .overlay(alignment: .topLeading) {
+                                    if lib.exporting[photo.id] == nil { stackBadge(photo, compact: true).padding(3) }
+                                }
                         }
                     }
                 }.padding(.horizontal, Style.edge - FilmstripCell.inset(layout.stripCell.width))
@@ -752,6 +782,9 @@ struct Workspace: View {
                     }
                     .frame(width: area.size.width, height: area.size.height)
                     .overlay(alignment: .bottom) { EngineNote(lib: lib) }
+                    .overlay(alignment: .topTrailing) {
+                        if !lib.develop { stackBadge(photo).padding(5) }
+                    }
                     .overlay(alignment: .topLeading) {
                         if state.info != 0 && !lib.compare {
                             VStack(alignment: .leading) {
@@ -828,8 +861,27 @@ struct Workspace: View {
         }
     }
 
+    @ViewBuilder private func stackBadge(_ photo: Photo, compact: Bool = false) -> some View {
+        if photo.stack != nil, let info = lib.stack(photo.id) {
+            let label = info.expanded ? "\(info.number)/\(info.shots)" : "\(info.shots)"
+            let action = info.partial ? "Some shots are filtered out" : info.expanded ? "Collapse stack" : "Expand stack"
+            Button { lib.toggleStack(photo.id) } label: {
+                HStack(spacing: 3) {
+                    if !compact { Image(systemName: "square.stack") }
+                    Text(label).monospacedDigit()
+                }
+                .font(.system(size: compact ? 10 : 12, weight: .semibold))
+                .foregroundStyle(Color.active).fixedSize().photoPlate(compact ? 2 : 4)
+            }
+            .buttonStyle(.plain).disabled(info.partial || !lib.canStack)
+            .help("\(action) · \(info.size)")
+            .accessibilityLabel("\(action), shot \(info.number) of \(info.shots)")
+        }
+    }
+
     private func gridBadges(_ item: Photo) -> some View {
         HStack(spacing: 3) {
+            stackBadge(item)
             // The caption carries the flag. Without captions it has to go on the photo.
             if item.flag != .none, state.grid_style == 0 { FlagMark(flag: item.flag).foregroundStyle(Color.active).photoPlate() }
             Spacer(minLength: 0)
@@ -893,6 +945,11 @@ struct Workspace: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityAction { lib.select(item) }
+        .accessibilityActions {
+            if let info = lib.stack(item.id), !info.partial {
+                Button(info.expanded ? "Collapse stack of \(info.shots)" : "Expand stack of \(info.shots)") { lib.toggleStack(item.id) }
+            }
+        }
     }
 
     private func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View) -> some View {
@@ -1027,7 +1084,7 @@ struct Workspace: View {
         case .selectAll: lib.selectAll()
         case .rotate(let turn): lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
-        case .rate, .flag, .star, .comparePhotos: return false
+        case .rate, .flag, .star, .addTarget, .comparePhotos, .stack, .unstack, .toggleStack, .promote: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
         case .heal, .hideSpots, .deleteSpot, .swapCropAspect, .finishTool, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,

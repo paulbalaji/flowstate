@@ -3,6 +3,7 @@ comptime {
     _ = @import("catalogue.zig");
     _ = @import("classic.zig");
     _ = @import("model.zig");
+    _ = @import("bursts.zig");
     _ = @import("jobs.zig");
     _ = @import("edits.zig");
     _ = @import("sdr_profile.zig");

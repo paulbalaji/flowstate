@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Set a target collection and press B to add selected photos from any folder.
+- Stack bursts after import or with ⌘G. Frames you import later can join the stack. For photos you added before this version, select the burst and press ⌘G. Open a stack with S or compare its shots with C. Pick one and reject the rest with ⌘Return, keeping earlier picks and star ratings.
 - Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. If you stop or quit while photos are being added, the rest wait for your review. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
 - Import remembers each photographer’s destination and subfolder choice in the project. Type a credit or choose one in the same field.
 
@@ -28,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On macOS 15, shortcuts reach the photo again after you close Import. They used to end up in Search.
+- Dark skin in many RAW photos from ISO 1600 up keeps more of its natural colour instead of turning purple or grey, and freckles, blush and lips fade less.
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
 - Lens no longer shows the previous photo’s text while it reads the next one.
 - Lens no longer asks you to connect the original of a RAW over 256 MB. flowstate can’t open files that large.

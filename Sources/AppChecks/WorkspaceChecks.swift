@@ -79,7 +79,8 @@ import os
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
         if let packaged {
-            print((try checkPackage(packaged, root) ? "PASS" : "SKIP") + " the packaged app opens its window, keeps to its own home and quits")
+            try checkPackage(packaged, root)
+            print("PASS the packaged app opens its window, keeps to its own home and quits")
         }
         try checkUpdatedPhotos(root)
         print("PASS upgrade review lists only changed edits and protects unreadable originals")
@@ -99,8 +100,10 @@ import os
         // Each of these says what it found, so one run shows every failure.
         var failures = 0
         func check(_ name: String, _ body: () throws -> Bool) {
-            do { print((try body() ? "PASS " : "SKIP ") + name) }
-            catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
+            do {
+                guard try body() else { throw Failure("This Mac cannot run it") }
+                print("PASS " + name)
+            } catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
         }
         check("pending edits survive Add, Undo and Redo, previews end on verification") {
             try checkReferenceEdits(root)
@@ -264,8 +267,10 @@ import os
         check("Nobody is told that a photo is off the card before everything that belongs to it is") { try checkCardSafety(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
         check("The Lens panel never describes another photo") { try checkLensText(root) }
-        check("the window opens at the next start, also after it was closed and with macOS set to keep windows") { try checkReopening(root) }
+        check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
+        check("Bursts from Add, Copy, a later import and one after Stop become a stack only on request") { try checkBurstImport(root) }
+        check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
         check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
@@ -1306,7 +1311,7 @@ let menuCheck = "--check-menu"
 }
 
 /// The import screen in the real workspace, with the mouse and the keyboard.
-@MainActor private final class ImportStage {
+@MainActor final class ImportStage {
     let lib: Library
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
     let spoken: SpokenView
@@ -1346,13 +1351,32 @@ let menuCheck = "--check-menu"
         try waitFor("A click on \(name) does not let you type") { self.window.firstResponder is NSTextView }
     }
 
-    func key(_ code: UInt16, _ text: String) throws {
-        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+    func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
         else { throw Failure("No key event") }
         // Like the key monitor: a field keeps its keys, except for Escape in a dialogue.
         if try window.firstResponder is NSTextView && code != 53 || !window.handles(event, in: lib) { window.sendEvent(event) }
         try nextTurn("The window did not process the key")
+    }
+
+    /// Who gets the next key, and what else decides what it does.
+    var state: String {
+        let responder = window.firstResponder
+        let field = (responder as? NSTextView)?.delegate as? NSTextField
+        let keyboard = field.map { "field \($0.accessibilityLabel() ?? $0.placeholderString ?? "without a name")" } ?? responder.map { "\(type(of: $0))" } ?? "nobody"
+        return "keyboard with \(keyboard), search “\(lib.filter.search)”, active \(lib.active?.name ?? "none"), selected \(lib.selected.count), "
+            + "shown \(lib.visible.count), presenting \(lib.presenting), editing \(lib.editingText), can stack \(lib.canStack), status “\(lib.status)”"
+    }
+
+    /// The photo has the keyboard again once a dialogue is gone. Anything typed before that would end up in a field.
+    func photoHasKeys(after step: String) throws {
+        let before = state, start = ContinuousClock.now
+        while window.firstResponder is NSTextView {
+            guard ContinuousClock.now - start < .seconds(5) else { throw Failure("\(step) leaves the photo without the keyboard: at first \(before), after 5 s \(state)") }
+            try nextTurn("The keyboard did not move")
+        }
+        print("Keyboard after \(step): \((ContinuousClock.now - start) / .milliseconds(1)) ms, at first \(before)")
     }
 
     /// Lists `card` as the source.
@@ -1431,6 +1455,10 @@ let menuCheck = "--check-menu"
     guard (window.firstResponder as? NSTextView)?.string == "px5" else { throw Failure("The photographer's name lost a key") }
     try key(53, "\u{1b}")
     guard lib.sheet == nil else { throw Failure("Escape does not close Import") }
+    try stage.photoHasKeys(after: "Escape")
+    try key(23, "5")
+    guard lib.photos[0].rating == 5, lib.filter.search.isEmpty else { throw Failure("5 does not rate the photo after Escape: \(stage.state)") }
+    try key(29, "0")
     try untouched("Escape")
 
     try open()
@@ -1751,30 +1779,34 @@ let menuCheck = "--check-menu"
         grid.scan([shots], folderCount: 1, in: lib)
         try waitFor("The scan did not finish") { !grid.scanning }
         guard grid.selectedCount == photos, grid.known.count == 5 else { throw Failure("\(what): \(grid.selectedCount) ticked, \(grid.known.count) known") }
-        var note = ""
         lib.importCards = [shots]
         CardImport.$testDrives.withValue([shots, main, spare]) {
-            lib.ingest(grid.selectedFiles, destination: first, second: second, listed: grid.files, known: Set(grid.known.keys), photographer: "")
+            lib.ingest(grid.selectedFiles, destination: first, second: second, listed: grid.files, known: grid.known.mapValues(\.url), photographer: "")
         }
-        try waitFor("\(what) did not finish") {
-            if lib.status.hasSuffix("You can take the card out") { note = lib.status }
-            return lib.job == nil && !lib.checkingOriginals
-        }
+        try waitFor("\(what) did not finish") { lib.job == nil && !lib.checkingOriginals }
         guard lib.error == nil else { throw Failure("\(what): \(lib.error ?? "")") }
-        return note.isEmpty ? lib.status : lib.status + " " + note
+        return lib.status
     }
     lib.ingest(old, destination: drop3, photographer: "")
     try finish("DROP 3")
     let count = lib.photos.count
 
+    // Two folders on one disk are one drive.
+    lib.ingest(old, destination: drop4, second: spare4, photographer: "")
+    try waitFor("The refusal did not arrive") { lib.job == nil }
+    guard lib.error?.contains("Choose another drive for the second copy.") == true, try names(drop4).isEmpty, try names(spare4).isEmpty else {
+        throw Failure("Two folders on one disk count as two drives: \(lib.error ?? lib.status)")
+    }
+    lib.error = nil
+
     // The second drive lacks all five. None gets another first copy.
     let gap = try copy(to: drop4, second: spare4, photos: 5, "The gap")
     guard try names(drop4).isEmpty, try names(spare4) == family, lib.photos.count == count,
-          gap == "All 5 photos are copied and checked on both drives." else {
+          gap == "You can take the card out. All 5 photos are copied and checked on both drives." else {
         throw Failure("The gap: \(try names(drop4)), \(try names(spare4)), \(gap)")
     }
     let again = try copy(to: drop4, second: spare4, photos: 5, "Again")
-    guard try names(drop4).isEmpty, try names(spare4) == family, again == "All 5 photos are already in the project and checked again on both drives." else {
+    guard try names(drop4).isEmpty, try names(spare4) == family, again == "You can take the card out. All 5 photos are already in the project and checked again on both drives." else {
         throw Failure("Again: \(try names(drop4)), \(again)")
     }
 
@@ -1792,7 +1824,7 @@ let menuCheck = "--check-menu"
     lib.ingest([one], destination: spare5, photographer: "")
     try finish("DROP 5")
     CardImport.$testDrives.withValue([shots5, main, spare]) {
-        lib.ingest([one], destination: main6, second: spare6, known: [one], photographer: "")
+        lib.ingest([one], destination: main6, second: spare6, known: [one: spare5.appending(path: "t1.jpg")], photographer: "")
     }
     try finish("The other way round")
     guard try names(main6) == ["t1.jpg", "t1.xmp"], try names(spare6).isEmpty else {
@@ -2037,6 +2069,9 @@ let menuCheck = "--check-menu"
     let lib = try Library(catalogue: catalogue)
     lib.filter.search = "wanted"
     lib.index()
+    guard lib.visible.isEmpty, lib.photos.allSatisfy({ lib.visibleIndex($0.id) == nil }) else {
+        throw Failure("An empty grid still finds photos")
+    }
     lib.selected = Set(lib.visible.map(\.id))
     lib.mark { $0.rating = 4 }
     guard try catalogue.load().dropFirst().allSatisfy({ $0.rating == 0 }) else { throw Failure("Pending search rated a hidden photo") }
@@ -2044,6 +2079,25 @@ let menuCheck = "--check-menu"
     guard lib.visible.map(\.id) == [wanted.id] else { throw Failure("Refresh lost the search") }
     lib.mark { $0.rating = 5 }
     guard try catalogue.load().filter({ $0.rating != 0 }).map(\.id) == [wanted.id], lib.active?.rating == 5 else { throw Failure("Search targeted the wrong photo") }
+
+    // The first search starts as Add ends. Offering to stack must not read the empty grid.
+    let folder = root.appending(path: "Pending files")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let files = try (0..<12).map { i in
+        let file = folder.appending(path: "wanted-\(i).jpg")
+        try (workspaceJPEG() + Data([UInt8(i)])).write(to: file)
+        return file
+    }
+    let more = try Catalogue(at: root.appending(path: "Pending more"))
+    try more.save([wanted, hidden] + (0..<20000).map { _ in hidden.copyVersion() })
+    let adding = try Library(catalogue: more)
+    adding.ingest(files, destination: nil, photographer: "")
+    try waitFor("Add did not start") { adding.incoming?.added.count == 12 || adding.job == nil }
+    guard adding.job != nil else { throw Failure("Add ended before the search") }
+    adding.filter.search = "wanted"
+    try waitFor("Add did not finish") { adding.job == nil }
+    try waitFor("Search did not finish") { adding.visible.count == 13 }
+    guard adding.error == nil else { throw Failure(adding.error ?? "") }
 }
 
 func checkMixedDeliveries(_ root: URL) throws {
@@ -4322,7 +4376,7 @@ private func checkImportSafety() throws -> Bool {
     return true
 }
 
-@MainActor private func workspaceJPEG() throws -> Data {
+@MainActor func workspaceJPEG() throws -> Data {
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 24, pixelsHigh: 16, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let jpeg = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }

@@ -34,7 +34,8 @@ struct UnfinishedWork {
     /// macOS can remember that the window was closed and start the app without one. Open it as a click in the Dock does.
     func applicationDidFinishLaunching(_ notification: Notification) {
         DispatchQueue.main.async {
-            guard !NSApp.windows.contains(where: \.canBecomeMain) else { return }
+            // A minimised or hidden window is there too, and stays as it is.
+            guard !NSApp.windows.contains(where: { $0.styleMask.contains(.titled) }) else { return }
             let click = NSAppleEventDescriptor(eventClass: kCoreEventClass, eventID: kAEReopenApplication, targetDescriptor: .currentProcess(),
                                                returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
             _ = try? click.sendEvent(options: .noReply, timeout: 1)

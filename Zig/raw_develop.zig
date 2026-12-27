@@ -130,10 +130,10 @@ pub const Prepared = struct {
         try @import("spots.zig").apply(&store, self.width, self.height, @max(self.full_long_edge, self.width, self.height), set);
     }
 
-    // A conversion need not retain the gain calibration of the original.
-    fn estimateConversionNoise(self: *Prepared) void {
-        if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso)
-            self.noise = raw_noise.estimateCamera(self.pixels(self.colour), self.sensorWidth());
+    // Where the decoder leaves the noise it finds in the mosaic. A
+    // profile in the file comes first. Below ISO 1600 nothing is measured.
+    fn unmeasured(self: *Prepared) ?*?raw_noise.Model {
+        return if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) &self.noise else null;
     }
 };
 
@@ -143,17 +143,17 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
     if (frame.model == .canon5d4 or frame.model == .r6) return null;
     if (frame.model == .zr) {
         if (frame.raw.len == 0 or (!standard and !(mono and frame.iso != 100))) return null;
-        return .{ .storage = try zr.cameraFrame(allocator, try zr.parse(frame.raw), if (mono) .shared else .local, null) };
+        return .{ .storage = try zr.cameraFrame(allocator, try zr.parse(frame.raw), if (mono) .shared else .local, null, 0) };
     }
     const high_iso_standard = standard and frame.model == .q3 and bayer.isoStrength(frame.iso) > 0;
     if (frame.raw.len == 0 or !(mono or high_iso_standard)) return null;
     const data = frame.raw;
     const camera = if (frame.model == .gr3)
-        try ricoh.cameraFrame(allocator, try gr3.parse(data), .edge_green)
+        try ricoh.cameraFrame(allocator, try gr3.parse(data), .edge_green, null)
     else blk: {
         const geometry = try dng.q3SensorGeometry(data);
         const noise = sdr.q3Noise(if (mono) .monochrome else .prophoto, mono, frame.iso, true);
-        break :blk try sdr.corrected(allocator, data, geometry.grid, frame.neutral, geometry.crop[2], geometry.crop[3], true, noise);
+        break :blk try sdr.corrected(allocator, data, geometry.grid, frame.neutral, geometry.crop[2], geometry.crop[3], true, noise, null);
     };
     errdefer allocator.free(camera);
     return .{ .storage = camera, .floor = try sdr.estimateBlack(allocator, camera[0 .. frame.width * frame.height], frame.sensorWidth(), frame.neutral) };
@@ -220,15 +220,18 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .baseline = if (input.reduced != null) 0.20 else 0.35,
             .rotation = if (input.orientation == 3 or input.orientation == 6) .half else .none,
             .iso = input.iso,
+            .noise = source.noise,
             .colour = .{ .storage = source.pixels },
         };
         // Lifted high-pedestal Monochrome also reads the masked sensor.
         if (!source.high_pedestal or options.detail or options.imported) return 0;
-    } else |_| if (@import("r6_mosaic.zig").Five.read(data)) |file| {
+    } else |_| if (@import("r6_mosaic.zig").Five.read(data)) |five| {
         if (options.imported or options.detail) return 8;
-        const w, const h = file.rotation.size(cr2.width, cr2.height);
+        const w, const h = five.rotation.size(cr2.width, cr2.height);
         // The converted white and exposure are already in the DNG.
         // The second masked decode for native CR2 is unavailable here.
+        var file = five;
+        const pixels = file.cameraFrame(allocator) catch return 5;
         frame.* = .{
             .model = .{ .canon5d4 = .{ .orientation = file.rotation.tag(), .high_pedestal = false, .shadows = .{} } },
             .width = w,
@@ -238,20 +241,20 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = file.iso,
             .noise = file.noise,
             .baseline = file.baseline,
-            .colour = .{ .storage = file.cameraFrame(allocator) catch return 5 },
+            .colour = .{ .storage = pixels },
         };
-        frame.estimateConversionNoise();
         return 0;
-    } else |_| if (r6.inspect(data)) |file| {
+    } else |_| if (r6.inspect(data)) |source| {
         if (options.imported or options.detail) return 8;
+        var file = source;
         const w, const h = file.dimensions();
         const cal = file.cal;
         frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .iso = cal.levels.iso, .noise = cal.noise, .rotation = cal.rotation, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
         frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
-        frame.colour.floor = r6.prepare(data, file, options.lens, frame.colour.storage) catch |err| {
+        frame.colour.floor = r6.prepare(data, &file, options.lens, frame.colour.storage) catch |err| {
             return if (err == error.UnsupportedLens) 1 else 5;
         };
-        if (file.planes == null) frame.estimateConversionNoise();
+        frame.noise = file.cal.noise;
         return 0;
     } else |_| if (gr3.parse(data)) |input| {
         const w, const h = input.dimensions();
@@ -270,7 +273,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         if (options.detail and (!options.imported or !@import("gr3_detail.zig").supported(frame.iso, frame.black, frame.white))) return 9;
         const directional = options.imported and (sdr.gr3Shoulder(input.neutral, @exp2(input.baseline), .imported, frame.iso, false) catch return 4) == null;
-        frame.colour.storage = ricoh.cameraFrame(allocator, input, if (directional) .directional else .profile) catch return 5;
+        frame.colour.storage = ricoh.cameraFrame(allocator, input, if (directional) .directional else .profile, frame.unmeasured()) catch return 5;
         if (options.imported) return 0;
     } else |_| if (@import("iphone_dng.zig").parse(data)) |input| {
         if (options.imported or options.detail) return 8;
@@ -338,7 +341,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             const w, const h = input.rawSize();
             frame.mosaic = allocator.alloc(u16, w * h) catch return 5;
         }
-        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null) catch return 5;
+        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null, frame.unmeasured()) catch return 5;
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (options.detail) return 8;
@@ -355,7 +358,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = iso,
         };
         const directions = sdr.zrLosslessDirections(iso, true);
-        frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise) catch return 5;
+        frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise, iso) catch return 5;
         if (options.imported) {
             frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.sensorWidth(), input.neutral) catch return 6);
             return 0;
@@ -380,7 +383,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = iso,
         };
         const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else iso, true);
-        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour) catch return 5;
+        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, frame.unmeasured()) catch return 5;
         if (options.imported or options.srgb) return 0;
         if (!colour.low_iso_colour and bayer.isoStrength(iso) == 0) return 0;
     }
@@ -497,7 +500,7 @@ pub export fn sg_raw_colour(src: *const Prepared, amount: f32, detail: f32, smoo
             var weights: [3]f32 = undefined;
             for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
             const settings = stages.Settings{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness };
-            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, &settings) catch {
+            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, src.iso, &settings) catch {
                 allocator.destroy(dst);
                 return 5;
             };
