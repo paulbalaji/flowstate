@@ -144,14 +144,12 @@ pub fn parse(data: []const u8) !Input {
     const baseline = @as(f64, @floatFromInt(num)) / @as(f64, @floatFromInt(den));
     if (@abs(baseline) > 4) return error.UnsupportedDng;
 
-    const children = try root.read(330, 4, 2);
-    const raw = try Ifd.init(data, .little, dng.word(children, .little));
-    const preview = try Ifd.init(data, .little, dng.word(children[4..], .little));
-    if (try long(preview, 254) != 1 or try long(raw, 254) != 0) return error.UnsupportedDng;
+    const raw = try Ifd.init(data, .little, dng.word(try root.subIfds(), .little));
+    if (try long(raw, 254) != 0) return error.UnsupportedDng;
     // Reject tiles, reordering, linearisation, black deltas and opcodes.
     for (raw.rows) |*row| switch (dng.short(row, .little)) {
         254, 256...259, 262, 273, 277...279, 282...284, 296, 33421, 33422 => {},
-        50711, 50713, 50714, 50717...50720, 50733, 50738, 50829 => {},
+        50711, 50713, 50714, 50717...50720, 50733, 50738, 50829, 51022, 51041 => {},
         else => return error.UnsupportedDng,
     };
     if (try long(raw, 256) != sensor_width or try long(raw, 257) != sensor_height or
@@ -281,10 +279,13 @@ test "GR III accepts intermediate gain but refuses implausible 14-bit spans" {
 
 test "GR III rejects changed layout, calibration and strip bounds" {
     const original = fixture();
+    var preview = original;
+    preview[458] ^= 1;
+    try std.testing.expectEqualSlices(u8, original[656..], (try parse(&preview)).payload);
     for ([_]usize{
         54,  78,  138, 150, 186, 198, 210, 222, 234, 246, 270, 282, 306,
-        318, 330, 342, 354, 414, 458, 480, 510, 530, 552, 584, 608, 620,
-        624, 636, 640, 652,
+        318, 330, 342, 354, 414, 480, 510, 530, 552, 584, 608, 620, 624,
+        636, 640, 652,
     }) |offset| {
         var data = original;
         data[offset] ^= 1;
@@ -300,7 +301,11 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     try std.testing.expectError(error.UnsupportedDng, parse(&data));
     data = original;
     data[176] += 1;
-    for ([_]u16{ 50974, 51008, 51009, 51022, 52547 }) |tag| {
+    for ([_]u16{ 51022, 51041 }) |tag| {
+        dng.field(&data, 430, .little, tag, 4, 1, 1);
+        try std.testing.expectEqualSlices(u8, original[656..], (try parse(&data)).payload);
+    }
+    for ([_]u16{ 50974, 51008, 51009, 52547 }) |tag| {
         dng.field(&data, 430, .little, tag, 4, 1, 1);
         try std.testing.expectError(error.UnsupportedDng, parse(&data));
     }

@@ -64,7 +64,7 @@ pub const Prepared = struct {
     height: usize,
     neutral: [3]f64,
     baseline: f64,
-    iso: u16 = 0,
+    iso: u32 = 0,
     black: u16 = 0,
     white: u16 = 0,
     rotation: @import("raw_rotation.zig").Rotation = .none,
@@ -197,11 +197,27 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         // Lifted high-pedestal Monochrome also reads the masked sensor.
         if (!source.high_pedestal or options.detail or options.imported) return 0;
+    } else |_| if (@import("r6_mosaic.zig").Five.read(data)) |file| {
+        if (options.imported or options.detail) return 8;
+        const w, const h = file.rotation.size(cr2.width, cr2.height);
+        // The converted white and exposure are already in the DNG.
+        // The second masked decode for native CR2 is unavailable here.
+        frame.* = .{
+            .model = .{ .canon5d4 = .{ .orientation = file.rotation.tag(), .high_pedestal = false, .shadows = .{} } },
+            .width = w,
+            .height = h,
+            .rotation = if (file.rotation == .half or file.rotation == .right) .half else .none,
+            .neutral = file.neutral,
+            .iso = file.iso,
+            .baseline = file.baseline,
+            .colour = .{ .storage = file.cameraFrame(allocator) catch return 5 },
+        };
+        return 0;
     } else |_| if (r6.inspect(data)) |file| {
         if (options.imported or options.detail) return 8;
         const w, const h = file.dimensions();
         const cal = file.cal;
-        frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .rotation = cal.rotation, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
+        frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .iso = cal.levels.iso, .rotation = cal.rotation, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
         frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
         frame.colour.floor = r6.prepare(data, file, options.lens, frame.colour.storage) catch |err| {
             return if (err == error.UnsupportedLens) 1 else 5;
@@ -217,8 +233,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .neutral = input.neutral,
             .baseline = input.baseline,
             .rotation = if (input.reverse()) .half else .none,
-            // The GR III uses one treatment above the last measured ISO.
-            .iso = std.math.lossyCast(u16, gr3.importIso(data) catch return 9),
+            .iso = gr3.importIso(data) catch return 9,
             .black = input.black,
             .white = input.white,
         };
@@ -290,7 +305,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (options.detail) return 8;
         if (input.rotation != .none) return 1;
         const crop = input.area.active();
-        const iso = dng.importIso(input.root) catch return 1;
+        const iso = dng.sensitivity(input.root) catch return 1;
         frame.* = .{
             .model = .zr,
             .width = crop[2],

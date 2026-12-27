@@ -40,12 +40,12 @@ pub fn q3(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutr
 
 // Leave low ISO and missing EXIF unchanged. Ramp over two stops to
 // avoid a discontinuity at the first measured high ISO exposure.
-pub fn isoStrength(iso: u16) f64 {
+pub fn isoStrength(iso: u32) f64 {
     return @min(1, @as(f64, @floatFromInt(iso -| 800)) / 2400);
 }
 
 pub const Q3Noise = struct {
-    iso: u16 = 0,
+    iso: u32 = 0,
     colour: bool = false,
     low_iso_colour: bool = false,
 

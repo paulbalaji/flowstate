@@ -34,10 +34,10 @@ pub export fn sg_zr_profile_supported(bytes: [*]const u8, len: usize, imported: 
     }
     const input = metadata(layout) catch return false;
     _ = losslessRecord(input) catch return false;
-    return supportsProfile(dng.importIso(input.root) catch return false, imported, input.vignette != null);
+    return supportsProfile(dng.sensitivity(input.root) catch return false, imported, input.vignette != null);
 }
 
-pub fn supportsProfile(iso: u16, imported: bool, shading: bool) bool {
+pub fn supportsProfile(iso: u32, imported: bool, shading: bool) bool {
     return if (imported) iso == 100 and shading else iso >= 100 and iso <= 400;
 }
 

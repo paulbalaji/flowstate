@@ -19,34 +19,21 @@ const primes = [_]Prime{
 // Canon switches optical black independently of specular white. Use
 // the file's measured span, including at intermediate exposure indices.
 // BaselineExposure is common to conversions with the same level pair.
-pub const Levels = enum {
-    base,
-    low,
-    high,
+pub const Levels = struct {
+    iso: u32,
+    black: u16,
+    white: u16,
 
-    pub fn parse(iso: u16, pedestal: u16) !Levels {
-        if (iso < 100 or iso > 6400) return error.UnsupportedCamera;
-        return switch (pedestal) {
-            512 => if (iso == 100) .base else .low,
-            2048 => if (iso == 100) error.UnsupportedLevels else .high,
-            else => error.UnsupportedLevels,
-        };
-    }
-
-    pub fn black(self: Levels) u16 {
-        return if (self == .high) 2048 else 512;
-    }
-
-    pub fn white(self: Levels) u16 {
-        return if (self == .base) 13995 else 14351;
+    pub fn parse(iso: u32, black: u16, white: u16) !Levels {
+        if (iso == 0 or iso == 65535 or iso == 0xffffffff) return error.UnsupportedCamera;
+        if (black < 256 or black > 4096 or white > 16383 or white < black + 10000 or
+            (iso <= 100 and black >= 1024)) return error.UnsupportedLevels;
+        return .{ .iso = iso, .black = black, .white = white };
     }
 
     pub fn baseline(self: Levels) f64 {
-        return switch (self) {
-            .base => 0.26,
-            .low => 0.30,
-            .high => 0.28,
-        };
+        if (self.iso <= 100) return 0.26;
+        return if (self.black < 1024) 0.30 else 0.28;
     }
 };
 
@@ -93,10 +80,18 @@ fn calibratedPrime(exif: []const u8, maker: []const u8, lens: []const u8) !?u16 
 
 // ColorData version 66. The four optical black levels precede normal
 // white and specular white. The latter defines the measured sensor span.
-fn asShot(color: []const u8, levels: Levels) ![3]f64 {
+fn sensorLevels(color: []const u8, iso: u32) !Levels {
     if (color.len != 3778 * 2 or short(color, 0) != 66) return error.UnsupportedColorData;
-    for (656..660) |i| if (short(color, i) != levels.black()) return error.UnsupportedLevels;
-    if (short(color, 661) != levels.white()) return error.UnsupportedLevels;
+    const black = short(color, 656);
+    for (657..660) |i| if (short(color, i) != black) return error.UnsupportedLevels;
+    const normal = short(color, 660);
+    const white = short(color, 661);
+    // Version 66 reserves about 6% above normal white for speculars.
+    if (@abs(@as(i32, white) * 1000 - @as(i32, normal) * 1060) > normal) return error.UnsupportedLevels;
+    return Levels.parse(iso, black, white);
+}
+
+fn asShot(color: []const u8) ![3]f64 {
     const red = short(color, 105);
     const blue = short(color, 108);
     if (short(color, 106) != 1024 or short(color, 107) != 1024 or
@@ -108,12 +103,12 @@ pub fn read(boxes: cr3.Container) !Identity {
     const root = boxes.cmt1;
     const exif = boxes.cmt2;
     const maker = boxes.cmt3;
-    const iso = try scalar(exif, 34855);
+    const iso = try long(exif, 34866);
     const model = "Canon EOS R6 Mark III\x00";
     if (!std.mem.eql(u8, try cr3.field(root, 271, 2, 6), "Canon\x00") or
         !std.mem.eql(u8, try cr3.field(root, 272, 2, model.len), model) or
         try long(maker, 0x10) != model_id or
-        try long(exif, 34866) != iso) return error.UnsupportedCamera;
+        try scalar(exif, 34855) != @min(iso, 65535)) return error.UnsupportedCamera;
 
     // CameraSettings quality must agree with the sensor track.
     const settings = try cr3.field(maker, 1, 3, 73);
@@ -126,11 +121,11 @@ pub fn read(boxes: cr3.Container) !Identity {
         short(sensor, 5) != area.left or short(sensor, 6) != area.top or
         short(sensor, 7) != area.left + area.width - 1 or short(sensor, 8) != area.top + area.height - 1 or
         try scalar(exif, 40962) != area.width or try scalar(exif, 40963) != area.height) return error.UnsupportedCrop;
-    const prime = try calibratedPrime(exif, maker, boxes.lens);
-    const levels = try Levels.parse(iso, short(boxes.color, 656));
+    const prime = calibratedPrime(exif, maker, boxes.lens) catch null;
+    const levels = try sensorLevels(boxes.color, iso);
     return .{
         .prime = prime,
-        .neutral = try asShot(boxes.color, levels),
+        .neutral = try asShot(boxes.color),
         .levels = levels,
         .rotation = try Rotation.fromTag(try scalar(root, 274)),
     };
@@ -142,34 +137,25 @@ test "R6 version 66 retains As Shot integer gain precision and requires all four
     for ([_]u16{ 1949, 1024, 1024, 1833 }, 105..) |value, i|
         std.mem.writeInt(u16, bytes[i * 2 ..][0..2], value, .little);
     for (656..660) |i| bytes[i * 2 + 1] = 2;
+    std.mem.writeInt(u16, bytes[1320..1322], 13200, .little);
     std.mem.writeInt(u16, bytes[1322..1324], 13995, .little);
-    try std.testing.expectEqual([3]f64{ 1024.0 / 1949.0, 1, 1024.0 / 1833.0 }, try asShot(&bytes, .base));
-    try std.testing.expectError(error.UnsupportedColorData, asShot(bytes[0..1324], .base));
-    for ([_]usize{ 656, 657, 658, 659, 661 }) |i| {
-        bytes[i * 2] ^= 1;
-        try std.testing.expectError(error.UnsupportedLevels, asShot(&bytes, .base));
-        bytes[i * 2] ^= 1;
+    try std.testing.expectEqual([3]f64{ 1024.0 / 1949.0, 1, 1024.0 / 1833.0 }, try asShot(&bytes));
+    try std.testing.expectError(error.UnsupportedColorData, sensorLevels(bytes[0..1324], 100));
+    try std.testing.expectEqual(0.26, (try sensorLevels(&bytes, 100)).baseline());
+    for (656..662) |i| {
+        bytes[i * 2 + 1] ^= 1;
+        try std.testing.expectError(error.UnsupportedLevels, sensorLevels(&bytes, 100));
+        bytes[i * 2 + 1] ^= 1;
     }
-    try std.testing.expectError(error.UnsupportedLevels, asShot(&bytes, .high));
-    std.mem.writeInt(u16, bytes[1322..1324], 14351, .little);
-    _ = try asShot(&bytes, .low);
-    try std.testing.expectError(error.UnsupportedLevels, asShot(&bytes, .base));
     for (656..660) |i| bytes[i * 2 + 1] = 8;
+    std.mem.writeInt(u16, bytes[1320..1322], 13535, .little);
     std.mem.writeInt(u16, bytes[1322..1324], 14351, .little);
-    _ = try asShot(&bytes, .high);
-    try std.testing.expectError(error.UnsupportedLevels, asShot(&bytes, .base));
-}
-
-test "R6 checks both range edges and selects recorded levels between them" {
-    try std.testing.expectEqual(Levels.base, try Levels.parse(100, 512));
-    try std.testing.expectEqual(Levels.low, try Levels.parse(160, 512));
-    try std.testing.expectEqual(Levels.high, try Levels.parse(640, 2048));
-    for ([_]u16{ 101, 250, 320, 400, 639, 641, 800, 3200, 6400 }) |iso| {
-        try std.testing.expectEqual(Levels.low, try Levels.parse(iso, 512));
-        try std.testing.expectEqual(Levels.high, try Levels.parse(iso, 2048));
+    try std.testing.expectError(error.UnsupportedLevels, sensorLevels(&bytes, 100));
+    for ([_]u32{ 640, 8000, 12800, 102400 }) |iso| {
+        const levels = try sensorLevels(&bytes, iso);
+        try std.testing.expectEqual(iso, levels.iso);
+        try std.testing.expectEqual(0.28, levels.baseline());
     }
-    for ([_]u16{ 0, 99, 6401, 65535 }) |iso|
-        try std.testing.expectError(error.UnsupportedCamera, Levels.parse(iso, 512));
-    try std.testing.expectError(error.UnsupportedLevels, Levels.parse(100, 2048));
-    try std.testing.expectError(error.UnsupportedLevels, Levels.parse(640, 513));
+    for ([_]u32{ 0, 65535, 0xffffffff }) |iso|
+        try std.testing.expectError(error.UnsupportedCamera, sensorLevels(&bytes, iso));
 }

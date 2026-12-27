@@ -313,7 +313,7 @@ fn encode(lab: Lab, original: Pixel) Pixel {
     return rgb;
 }
 
-fn process(allocator: std.mem.Allocator, input: anytype, output: anytype, width: usize, height: usize, orientation: u16, perturbed: bool, iso: u16) !void {
+fn process(allocator: std.mem.Allocator, input: anytype, output: anytype, width: usize, height: usize, orientation: u16, perturbed: bool, iso: u32) !void {
     if (orientation != 1 and orientation != 8) return error.InvalidOrientation;
     if (width < 7 or height < 7 or width > 6720 or height > 6720) return error.InvalidDimensions;
     const table = try allocator.create(Table);
@@ -332,7 +332,7 @@ fn process(allocator: std.mem.Allocator, input: anytype, output: anytype, width:
 }
 
 /// Apply the same correction to upright ProPhoto RGBA16, leaving alpha intact.
-pub fn finish(allocator: std.mem.Allocator, pixels: [][4]u16, width: usize, orientation: u16, perturbed: bool, iso: u16) !void {
+pub fn finish(allocator: std.mem.Allocator, pixels: [][4]u16, width: usize, orientation: u16, perturbed: bool, iso: u32) !void {
     if (width == 0 or pixels.len % width != 0) return error.InvalidDimensions;
     try process(allocator, pixels.ptr, pixels.ptr, width, pixels.len / width, orientation, perturbed, iso);
 }

@@ -1,4 +1,4 @@
-//! Stored RGGB codes in the EOS R6 Mark III lossless DNG.
+//! Stored RGGB codes in lossless Canon DNG conversions.
 //! Keep the entire sensor, including the margins outside ActiveArea.
 const std = @import("std");
 const dng = @import("dng_warp.zig");
@@ -10,8 +10,6 @@ const Levels = identity.Levels;
 pub const sensor_width = 7144;
 pub const sensor_height = 4760;
 const side = 256;
-const columns = (sensor_width + side - 1) / side;
-const rows = (sensor_height + side - 1) / side;
 const model = "Canon EOS R6 Mark III\x00";
 
 fn long(ifd: Ifd, tag: u16) !u32 {
@@ -30,21 +28,27 @@ fn integers(ifd: Ifd, tag: u16, comptime expected: []const u32) !bool {
 }
 
 pub fn rawIfd(data: []const u8) !Ifd {
+    const raw = try canonIfd(data, false);
+    _ = try sensorLevels(try Ifd.init(data, .little, 8), raw);
+    return raw;
+}
+
+const cr2 = @import("cr2_ifd.zig");
+
+fn canonIfd(data: []const u8, comptime five: bool) !Ifd {
+    const name = if (five) "Canon EOS 5D Mark IV\x00" else model;
     if (!std.mem.startsWith(u8, data, "II*\x00\x08\x00\x00\x00")) return error.InvalidHeader;
     const root = try Ifd.init(data, .little, 8);
     if (try long(root, 254) != 1 or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Canon\x00") or
-        !std.mem.eql(u8, try root.read(272, 2, model.len), model) or
-        !std.mem.eql(u8, try root.read(50708, 2, model.len), model) or
-        !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x07\x00\x00")) return error.UnsupportedDng;
+        !std.mem.eql(u8, try root.read(272, 2, name.len), name) or
+        !std.mem.eql(u8, try root.read(50708, 2, name.len), name) or
+        !std.mem.eql(u8, try root.read(50706, 1, 4), if (five) "\x01\x04\x00\x00" else "\x01\x07\x00\x00")) return error.UnsupportedDng;
     _ = try @import("raw_rotation.zig").Rotation.fromRoot(root);
 
-    const children = try root.read(330, 4, 5);
+    const children = try root.subIfds();
     const raw = try Ifd.init(data, .little, dng.word(children, .little));
-    for (1..5) |i| {
-        const preview = try Ifd.init(data, .little, dng.word(children[i * 4 ..], .little));
-        if (try long(preview, 254) != 1) return error.UnsupportedDng;
-    }
+
     // Only the measured tiled layout. Exclude strips, reordered rows,
     // linearisation, masked areas and earlier opcode lists.
     for (raw.rows) |*row| switch (dng.short(row, .little)) {
@@ -52,24 +56,19 @@ pub fn rawIfd(data: []const u8) !Ifd {
         50710, 50711, 50713, 50714, 50717...50720, 50733, 50738, 50780, 50829, 51022, 51041 => {},
         else => return error.UnsupportedDng,
     };
-    switch (try sensorLevels(root, raw)) {
-        inline else => |s| {
-            const black = comptime s.black();
-            if (!try integers(raw, 50714, &.{ black, black, black, black }) or
-                !try raw.matches(50717, &.{s.white()})) return error.UnsupportedDng;
-        },
-    }
-    if (try long(raw, 254) != 0 or try long(raw, 256) != sensor_width or try long(raw, 257) != sensor_height or
+
+    if (try long(raw, 254) != 0 or try long(raw, 256) != (if (five) cr2.sensor_width else sensor_width) or try long(raw, 257) != (if (five) cr2.sensor_height else sensor_height) or
         !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or !try raw.matches(262, &.{32803}) or
         !try raw.matches(277, &.{1}) or !try raw.matches(284, &.{1}) or
         try long(raw, 322) != side or try long(raw, 323) != side or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
         !std.mem.eql(u8, try raw.read(50710, 1, 3), "\x00\x01\x02") or !try raw.matches(50711, &.{1}) or
         !try raw.matches(50713, &.{ 2, 2 }) or !try raw.unit(50718, &.{ 1, 1 }) or !try raw.unit(50780, &.{1}) or
-        !try integers(raw, 50719, &.{ 10, 10 }) or !try integers(raw, 50720, &.{ 6960, 4640 }))
+        !try integers(raw, 50719, if (five) &.{ 0, 0 } else &.{ 10, 10 }) or !try integers(raw, 50720, if (five) &.{ cr2.width, cr2.height } else &.{ 6960, 4640 }))
         return error.UnsupportedDng;
     const active = try raw.read(50829, 4, 4);
-    for ([_]u32{ 98, 162, sensor_height, sensor_width }, 0..) |v, i| {
+    const bounds: [4]u32 = if (five) .{ cr2.top + cr2.crop_y, cr2.left + cr2.crop_x, cr2.sensor_height, cr2.sensor_width - cr2.crop_x } else .{ 98, 162, sensor_height, sensor_width };
+    for (bounds, 0..) |v, i| {
         if (dng.word(active[i * 4 ..], .little) != v) return error.UnsupportedDng;
     }
     return raw;
@@ -100,18 +99,28 @@ fn rationals(root: Ifd, tag: u16, comptime T: type, comptime count: u32) ![count
 pub fn calibration(data: []const u8) !Calibration {
     if (!std.mem.startsWith(u8, data, "II*\x00\x08\x00\x00\x00")) return error.InvalidHeader;
     const root = try Ifd.init(data, .little, 8);
-    const raw = try Ifd.init(data, .little, dng.word(try root.read(330, 4, 5), .little));
+    const raw = try Ifd.init(data, .little, dng.word(try root.subIfds(), .little));
     var cal = try readCalibration(root, try sensorLevels(root, raw));
     cal.rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root);
     return cal;
 }
 
 fn sensorLevels(root: Ifd, raw: Ifd) !Levels {
+    return Levels.parse(try dng.sensitivity(root), try pedestal(raw), dng.short(try raw.read(50717, 3, 1), .little));
+}
+
+fn pedestal(raw: Ifd) !u16 {
     const tags = try raw.read(50714, 5, 4);
     const num = dng.word(tags, .little);
     const den = dng.word(tags[4..], .little);
-    if (den == 0 or num / den > 65535) return error.UnsupportedDng;
-    return Levels.parse(try dng.importIso(root), @intCast(num / den));
+    if (den == 0 or num % den != 0 or num / den > 65535) return error.UnsupportedDng;
+    const black = num / den;
+    for (1..4) |i| {
+        const site = tags[i * 8 ..];
+        const divisor = dng.word(site[4..], .little);
+        if (divisor == 0 or dng.word(site, .little) != @as(u64, black) * divisor) return error.UnsupportedDng;
+    }
+    return @intCast(black);
 }
 
 fn readCalibration(root: Ifd, levels: Levels) !Calibration {
@@ -160,10 +169,16 @@ fn copyTile(pixels: []u16, width: usize, x: usize, y: usize, scratch: []const u1
 }
 
 pub fn decode(allocator: std.mem.Allocator, data: []const u8) ![]u16 {
-    const raw = try rawIfd(data);
+    return decodeTiles(allocator, try rawIfd(data), sensor_width, sensor_height);
+}
+
+fn decodeTiles(allocator: std.mem.Allocator, raw: Ifd, comptime width: usize, comptime height: usize) ![]u16 {
+    const data = raw.data;
+    const columns = (width + side - 1) / side;
+    const rows = (height + side - 1) / side;
     const offsets = try raw.read(324, 4, columns * rows);
     const counts = try raw.read(325, 4, columns * rows);
-    const pixels = try allocator.alloc(u16, sensor_width * sensor_height);
+    const pixels = try allocator.alloc(u16, width * height);
     errdefer allocator.free(pixels);
     const Jobs = struct {
         payloads: [columns * rows][]const u8 = undefined,
@@ -172,7 +187,7 @@ pub fn decode(allocator: std.mem.Allocator, data: []const u8) ![]u16 {
         fn group(self: *const @This(), scratch: []u16, first: usize, stop: usize) !void {
             for (first..stop) |i| {
                 try tile.decode(self.payloads[i], scratch);
-                copyTile(self.out, sensor_width, i % columns * side, i / columns * side, scratch);
+                copyTile(self.out, width, i % columns * side, i / columns * side, scratch);
             }
         }
     };
@@ -190,6 +205,78 @@ pub fn decode(allocator: std.mem.Allocator, data: []const u8) ![]u16 {
     }
     try @import("raw_blocks.zig").run(u16, allocator, side * side, jobs.payloads.len, &jobs, Jobs.group);
     return pixels;
+}
+
+pub const Five = struct {
+    raw: Ifd,
+    iso: u32,
+    rotation: @import("raw_rotation.zig").Rotation,
+    black: u16,
+    white: u16,
+    neutral: [3]f64,
+    baseline: f64,
+
+    pub fn read(data: []const u8) !Five {
+        const raw = try canonIfd(data, true);
+        const root = try Ifd.init(data, .little, 8);
+        const black = try pedestal(raw);
+        const white = dng.short(try raw.read(50717, 3, 1), .little);
+        const neutral = try rationals(root, 50728, u32, 3);
+        const baseline = (try rationals(root, 50730, i32, 1))[0];
+        if (black < 256 or black > 4096 or white > cr2.white or white < black + 8192 or
+            neutral[1] != 1 or @abs(baseline) > 2 or !try root.unit(50727, &.{ 1, 1, 1 })) return error.UnsupportedDng;
+        for (neutral) |v| if (v < 0.05 or v > 2) return error.UnsupportedDng;
+        return .{ .raw = raw, .iso = try dng.sensitivity(root), .rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root), .black = black, .white = white, .neutral = neutral, .baseline = baseline };
+    }
+
+    pub fn cameraFrame(self: Five, allocator: std.mem.Allocator) ![][3]u16 {
+        const raw = try decodeTiles(allocator, self.raw, cr2.sensor_width, cr2.sensor_height);
+        defer allocator.free(raw);
+        try checkBlack(raw, cr2.sensor_width, cr2.top, self.black);
+        for (0..cr2.active_height) |y| {
+            const start = (y + cr2.top) * cr2.sensor_width + cr2.left;
+            for (raw[start..][0..cr2.active_width], raw[y * cr2.active_width ..][0..cr2.active_width]) |v, *dst| {
+                if (v > cr2.white) return error.InvalidSample;
+                dst.* = @min(v, self.white);
+            }
+        }
+        const rgb = try allocator.alloc([3]u16, cr2.active_width * cr2.active_height);
+        defer allocator.free(rgb);
+        const bayer = @import("bayer.zig");
+        try bayer.rggb(raw[0..rgb.len], cr2.active_width, cr2.active_height, rgb, self.neutral, self.black, self.white);
+        bayer.restore(raw[0..rgb.len], rgb, cr2.active_width, @splat(self.black), self.white, null);
+        const out = try allocator.alloc([3]u16, cr2.width * cr2.height);
+        @import("canon_frame.zig").crop(rgb, cr2.active_width, out, cr2.width, cr2.height, if (self.rotation == .right) 8 else self.rotation.tag());
+        return out;
+    }
+};
+
+// Check optical black before compacting. Allow for wavelet rounding
+// in C-RAW and isolated hot sites in either compression mode.
+pub fn checkBlack(raw: []const u16, stride: usize, top: usize, black: u16) !void {
+    // Test the median. At extended ISO individual covered sites can
+    // be hundreds of codes from black, even with a stable pedestal.
+    var below: usize = 0;
+    var above: usize = 0;
+    const height = raw.len / stride;
+    for (top..height) |y| {
+        for (raw[y * stride ..][4..24]) |v| {
+            below += @intFromBool(v < black -| 32);
+            above += @intFromBool(v > black +| 32);
+        }
+    }
+    if (@max(below, above) >= (height - top) * 10) return error.InvalidBlack;
+}
+
+test "Canon masked columns reject a false pedestal despite a plausible span" {
+    var raw: [64 * 16]u16 = @splat(2048);
+    for (0..16) |y| {
+        for (4..12) |x| raw[y * 64 + x] -= 300;
+        for (12..20) |x| raw[y * 64 + x] += 300;
+        raw[y * 64 + 20] = 16000;
+    }
+    try checkBlack(&raw, 64, 0, 2048);
+    try std.testing.expectError(error.InvalidBlack, checkBlack(&raw, 64, 0, 512));
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -267,7 +354,7 @@ test "R6 calibration recovers rounded gains and rejects inconsistent metadata" {
     data[282] = 100;
     @memcpy(data[286..], "com.adobe\x00");
 
-    const result = try readCalibration(try Ifd.init(&data, .little, 8), .base);
+    const result = try readCalibration(try Ifd.init(&data, .little, 8), try Levels.parse(100, 512, 13995));
     try std.testing.expectEqual([3]f64{ 0.5, 1, 1024.0 / 1664.0 }, result.neutral);
     try std.testing.expectEqual([3]f64{ 0.9, 1, 1.1 }, result.diagonal);
     try std.testing.expectEqual(@as(f64, 0.26), result.baseline);
@@ -277,18 +364,18 @@ test "R6 calibration recovers rounded gains and rejects inconsistent metadata" {
     for ([_]usize{ 86, 230, 262, 270, 282, 295 }, [_]u8{ 1, 1, 1, 2, 100, 1 }) |i, mask| {
         var bad = data;
         bad[i] ^= mask;
-        try std.testing.expectError(error.UnsupportedDng, readCalibration(try Ifd.init(&bad, .little, 8), .base));
+        try std.testing.expectError(error.UnsupportedDng, readCalibration(try Ifd.init(&bad, .little, 8), try Levels.parse(100, 512, 13995)));
     }
     const root = try Ifd.init(&data, .little, 8);
-    try std.testing.expectError(error.UnsupportedDng, readCalibration(root, .high));
+    try std.testing.expectError(error.UnsupportedDng, readCalibration(root, try Levels.parse(800, 2048, 14351)));
     data[278] = 36;
-    try std.testing.expectError(error.UnsupportedDng, readCalibration(root, .base));
+    try std.testing.expectError(error.UnsupportedDng, readCalibration(root, try Levels.parse(100, 512, 13995)));
     data[278] = 28;
-    try std.testing.expectEqual(0.28, (try readCalibration(root, .high)).baseline);
+    try std.testing.expectEqual(0.28, (try readCalibration(root, try Levels.parse(800, 2048, 14351))).baseline);
     data[278] = 30;
-    try std.testing.expectEqual(0.30, (try readCalibration(root, .low)).baseline);
+    try std.testing.expectEqual(0.30, (try readCalibration(root, try Levels.parse(160, 512, 14351))).baseline);
     data[278] = 26;
     data[94] = 1;
     data[166] = 1;
-    try std.testing.expectError(error.UnsupportedDng, readCalibration(try Ifd.init(&data, .little, 8), .base));
+    try std.testing.expectError(error.UnsupportedDng, readCalibration(try Ifd.init(&data, .little, 8), try Levels.parse(100, 512, 13995)));
 }

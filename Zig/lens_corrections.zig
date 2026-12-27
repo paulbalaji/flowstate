@@ -238,7 +238,9 @@ fn read(data: []const u8) !Corrections {
 // What sg_raw_prepare corrects in the camera pixels. Update both together.
 fn applies(data: []const u8) Set {
     // Q3 warps each colour plane by the DNG's own polynomials.
-    if (tiff.sg_q3_profile_supported(data.ptr, data.len, false)) return .{ .distortion = true, .chromatic = true };
+    if (tiff.q3Geometry(data)) |grid| {
+        return .{ .distortion = grid.corrected, .chromatic = grid.corrected };
+    } else |_| {}
     if (@import("zr_correct.zig").parse(data)) |input| {
         return .{ .distortion = !input.skipped_lens, .chromatic = !input.skipped_lens, .vignetting = input.vignette != null };
     } else |_| {}
