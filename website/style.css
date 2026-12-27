@@ -78,7 +78,7 @@ input:nth-of-type(3):not(:checked) ~ :not(.view) .three { display: none }
 
 /* All shortcuts sit where they are on the keyboard. keyboard.svg draws the keys,
    58 units wide and 4 to a letter. --x and --y place each text on its key. */
-.keys .head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem }
+.keys .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .5rem 1rem }
 kbd { font: inherit }
 .cards dl { display: contents }
 .rate { display: none }

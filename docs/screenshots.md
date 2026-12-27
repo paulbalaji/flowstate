@@ -110,11 +110,11 @@ These show the workspace, captured offscreen like the pictures above.
 |---|---|---|
 | `compare-100` | Compare at 100% with Golden Valley and Fifty Mountain | None |
 | `masks-subject` | Lodge with Subject and the overlay on | Phone 1040 × 1300 at (600, 72) |
-| `crop-tool` | Fifty Mountain in Crop, turned 3.5° | Phone 1040 × 1300 at (1120, 72) |
+| `crop-tool` | Fifty Mountain in Crop, turned 3.5° | Phone 1160 × 920 at (430, 120) |
 | `guides` | The Guides sheet with the two guides above | 2100 × 1370 at (30, 30) |
 | `save-preset` | Save Preset with Clements open | 1500 × 1050 at (330, 190) |
 | `recall` | Find Exported Edit with Oldman Lake. The renamed export is in Colour and the photo is now in Monochrome | 2060 × 1000 at (50, 230) |
-| `capture-time` | Adjust capture time on three photos in Library | 1500 × 1000 at (100, 300) |
+| `capture-time` | Adjust capture time on three photos in Library | 1500 × 1000 at (100, 300). Phone 1040 × 640 at (560, 470) |
 | `lightroom-review` | The review for the made-up Lightroom catalogue, before Import | 1560 × 900 at (300, 270) |
 
 `remove-sketch.svg` and `projects-sketch.svg` are drawings. Say so under any picture of something that isn’t in the app yet.
