@@ -389,11 +389,11 @@ struct Workspace: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             guard lib.keyboard.drag != nil else { return }
             lib.cancelSlider()
-            if sliderFocused == true, !lib.presenting { browsing = true }
+            if sliderFocused == true, !lib.presenting { photoTakesKeys() }
         }
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
-            browsing = !lib.presenting
+            if lib.presenting { browsing = false } else { photoTakesKeys() }
         }
         .onChange(of: lib.current) {
             if keyOwner == .slider { focusPhoto() }
@@ -407,6 +407,12 @@ struct Workspace: View {
     private func focusPhoto() {
         guard !lib.presenting, keyOwner != .external else { return }
         tabbing = false
+        photoTakesKeys()
+    }
+
+    /// From the next key on, although SwiftUI moves its focus later.
+    private func photoTakesKeys() {
+        if browsing { lib.keyboard.arrived() } else { lib.keyboard.ask(nil) }
         browsing = true
     }
 
@@ -435,7 +441,8 @@ struct Workspace: View {
                             }
                         }
                         .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
-                        .onAppear { browsing = true }
+                        .onAppear { photoTakesKeys() }
+                        .onChange(of: browsing) { if browsing { lib.keyboard.arrived() } }
                         .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { browsing = true }
                     if !state.full && state.toolbar { toolbar(layout).focusSection() }
@@ -876,9 +883,28 @@ struct Workspace: View {
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
            owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
-            // On macOS 15 SwiftUI gives its focus views to other controls on every update, so Tab may not reach the sliders.
+            if owner == .slider, !lib.keyboard.reachesAll(), let (rows, focused) = lib.keyboard.panelRows() {
+                let next = focused + (event.modifierFlags.contains(.shift) ? -1 : 1)
+                if rows.indices.contains(next) {
+                    rows[next].scrollToVisible(rows[next].bounds.insetBy(dx: 0, dy: -Style.headerHeight))
+                    lib.keyboard.ask(rows[next])
+                    rows[next].focus()
+                } else {
+                    photoTakesKeys()
+                }
+                return true
+            }
+            // Before macOS 26 SwiftUI gives its focus views to other controls on every update, which sends AppKit's key loop
+            // round in circles. Its own Tab works there. On macOS 27 its own Tab stays on the photo.
+            guard #available(macOS 26, *) else { return false }
             if event.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) }
             else { window.selectNextKeyView(nil) }
+            return true
+        }
+        // The focus may arrive after the next key. An arrow still belongs to the slider that Tab chose.
+        if let row = lib.keyboard.pendingRow, owner == .slider, (123...126).contains(event.keyCode),
+           event.modifierFlags.isDisjoint(with: [.command, .control]) {
+            row.step(event.keyCode == 124 || event.keyCode == 126 ? 1 : -1, event.modifierFlags.contains(.shift), event.modifierFlags.contains(.option))
             return true
         }
         guard !lib.presenting, let input = WorkspaceShortcut.input(event) else { return false }

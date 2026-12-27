@@ -162,8 +162,9 @@ struct DevelopSlider: View {
                 .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }
                 .frame(width: row.label_width + 8, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
                 .padding(.leading, -8)
+                // Now, not after the wait for a second click. By then Tab may have moved on.
+                .simultaneousGesture(TapGesture().onEnded { focused = true })
                 .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-                    focused = true
                     switch gesture {
                     case .first: reset()
                     case .second: targetAdjustment(title, $value, scale.range, scale.digits)
@@ -199,9 +200,11 @@ struct DevelopSlider: View {
             if !compact {
                 Group {
                     if editing {
-                        SliderEntry(label: label, scale: scale, keyboard: lib.keyboard) { amount in
+                        SliderEntry(label: label, scale: scale, keyboard: lib.keyboard) { amount, tabbed in
                             editing = false
                             if let amount { commit(amount) }
+                            // Tab goes on to another control. Otherwise the next key is for the photo already.
+                            if !tabbed { lib.keyboard.ask(nil) }
                             // Let AppKit finish moving to the next responder first.
                             DispatchQueue.main.async {
                                 if let window = lib.keyboard.view?.window, window.firstResponder === window { focusPhoto() }
@@ -230,6 +233,7 @@ struct DevelopSlider: View {
         .disabled(placeholder != nil)
         .focusable(available, interactions: .edit)
         .focusEffectDisabled().focused($focused).focusedValue(\.slider, true)
+        .background(SliderRow(keyboard: lib.keyboard, enabled: enabled && placeholder == nil, focused: focused, focus: { focused = true }, step: { step($0, coarse: $1, fine: $2) }))
         .onChange(of: pressed) { if !pressed { release() } }
         .onDisappear { release() }
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
@@ -310,7 +314,7 @@ private struct SliderEntry: NSViewRepresentable {
     let label: String
     let scale: SliderScale
     let keyboard: WorkspaceKeys.Focus
-    let end: (Double?) -> Void
+    let end: (_ amount: Double?, _ tabbed: Bool) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
         let field = EntryField(string: label)
@@ -337,7 +341,9 @@ private struct SliderEntry: NSViewRepresentable {
         func controlTextDidEndEditing(_ notification: Notification) {
             guard let field = notification.object as? EntryField else { return }
             field.release()
-            entry.end(cancelled ? nil : entry.scale.parse(field.stringValue))
+            let movement = notification.userInfo?[NSText.movementUserInfoKey] as? Int
+            entry.end(cancelled ? nil : entry.scale.parse(field.stringValue),
+                      movement == NSTextMovement.tab.rawValue || movement == NSTextMovement.backtab.rawValue)
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

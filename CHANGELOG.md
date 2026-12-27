@@ -60,6 +60,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Replace checks for new links to originals before overwriting and stops if it cannot read a folder of originals.
 - Rating photos during export no longer stalls replacement of existing files in large catalogues.
+- After you type a number and leave it, the next key goes to the photo straight away. Space could get lost for up to half a second.
+- Tab and Shift-Tab reach every slider in the panel in order, also on macOS 14 and 15. Two quick presses move two sliders, even straight after a click on a name.
 - Remove and Find Originals ask you to check again if the catalogue changes before you confirm. You can remove a virtual copy left without its original.
 - Find Exported Edit updates **Now** when you undo or redo an edit.
 - Trying an export again protects originals added, restored or reconnected since the first attempt, even when their filenames differ in case or accents.
