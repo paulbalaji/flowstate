@@ -165,7 +165,7 @@ final class Library {
 
     var subsetAction: SettingsSubsets.Action?
     private(set) var copyGroups = EditGroup.standard
-    private(set) var copied: (edits: Edits, groups: Set<EditGroup>)?
+    private(set) var copied: (edits: Edits, groups: Set<EditGroup>, raw: Bool)?
     private var pendingSettings: (source: Photo.ID, edits: Edits, selection: Set<Photo.ID>)?
     func history(_ key: Photo.ID) -> [Edits]? {
         _ = photos
@@ -507,22 +507,27 @@ final class Library {
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         if sync && !reset {
-            apply(edits, to: selected, from: photo)
+            apply(edits, raw: photo.isRaw, to: selected, from: photo)
         } else {
             change(sync ? selected : [photo.id]) { $0.edits = edits }
         }
     }
 
-    private func apply(_ edits: Edits, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
+    private func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
         let slots = model.positions(targets)
         guard !slots.isEmpty else { return }
         do {
             let recipients = slots.filter { photos[$0].id != source?.id }
-            let values = try edits.applying(to: recipients.map { photos[$0].edits }, groups: groups, previous: source?.edits)
+            let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
+                                                       groups: groups, previous: source?.edits)
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             updateEdits(targets) { photo in
                 if let value = replacements[photo.id] { photo.edits = value }
+            }
+            if skipped > 0 && error == nil {
+                let kind = raw ? "finished" : "RAW"
+                status = "White Balance skipped for \(skipped) \(kind) photo\(skipped == 1 ? "" : "s")."
             }
         } catch { self.error = error.localizedDescription }
     }
@@ -637,7 +642,7 @@ final class Library {
     }
 
     private func syncSettings(from source: Photo, groups: Set<EditGroup>) {
-        apply(source.edits, to: selected.subtracting([source.id]), groups: groups)
+        apply(source.edits, raw: source.isRaw, to: selected.subtracting([source.id]), groups: groups)
     }
 
     func beginSettings(_ action: Sheet) {
@@ -656,7 +661,7 @@ final class Library {
             return
         }
         if sheet == .copySettings {
-            copied = (active.edits, groups)
+            copied = (active.edits, groups, active.isRaw)
         } else {
             syncSettings(from: active, groups: groups)
             guard error == nil else { return }
@@ -668,13 +673,13 @@ final class Library {
     func paste() {
         guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
-        apply(copied.edits, to: batch ? selected : [current], groups: copied.groups)
+        apply(copied.edits, raw: copied.raw, to: batch ? selected : [current], groups: copied.groups)
     }
 
     func applyPrevious() {
         guard develop, !presenting, WorkspaceKeys.finishEntry(), draft == nil, let current, selected == [current],
               let previousPhoto else { return }
-        updateEdits([current]) { $0.edits = previousPhoto.edits }
+        apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases))
     }
 
     func neighbor(_ amount: Int) -> Photo? {

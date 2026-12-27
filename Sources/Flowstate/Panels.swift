@@ -878,7 +878,6 @@ private struct Fold<Content: View>: View {
             edits.finishing?.luminance = 0
             edits.finishing?.chroma = 0
         case "Lens Corrections":
-            edits.lens = false
             edits.finishing?.distortion = 0
             edits.finishing?.lensAmount = 0
         case "Transform":

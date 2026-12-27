@@ -108,7 +108,7 @@ If two cameras disagree on the time, right-click selected photos and choose **Ad
 
 ### Share Develop settings
 
-Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Lens corrections, Transform, crop and rotation start unchecked. **Auto Sync** applies each change to every selected photo and switches off when you leave Develop. **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
+Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Manual lens corrections, Transform, crop and rotation start unchecked. White Balance only transfers between RAW photos or between finished pictures. Sync shows how many photos it skips. **Auto Sync** applies each change to every selected photo and switches off when you leave Develop. **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
 ### Name, size and post-process exports
 
@@ -124,7 +124,7 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 
 Work in the default catalogue or make a separate `.flowstate` project with ⌘N. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
 
-**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. A catalogue that a newer flowstate has updated won’t open in this version, so back up before you update.
+**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. When an older catalogue needs an update, flowstate first saves a backup beside it. Earlier versions can open that backup. Use the current version for the updated catalogue.
 
 ### Track a shoot folder
 
@@ -154,7 +154,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Not done yet
 
-**In progress** [Consistent colour across cameras](https://github.com/paulbalaji/flowstate/issues/120) and [Lightroom presets](https://github.com/paulbalaji/flowstate/issues/25). Develop, previews and export use the same two built-in profiles.
+**In progress** [Consistent colour across cameras](https://github.com/paulbalaji/flowstate/issues/120) and [Lightroom presets](https://github.com/paulbalaji/flowstate/issues/25). Develop, previews and export use the same two built-in profiles. Sync keeps white balance separate for RAW and finished photos.
 
 Also open:
 

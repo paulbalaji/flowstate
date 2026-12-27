@@ -26,6 +26,20 @@ extension Checks {
         fields["digest"] = try SHA256.hash(data: Data(contentsOf: input)).map { String(format: "%02x", $0) }.joined()
         let raw = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         try profileChecks(raw, folder: folder)
+        var negative = raw, finished = jpeg
+        negative.edits.white = WhiteBalance(4100, 5)
+        negative.edits.exposure = 1
+        finished.edits.warmth = 300
+        finished.edits.tint = -12
+        for previous in [nil, Edits()] as [Edits?] {
+            let batch = try negative.edits.applying(to: [finished, raw], fromRaw: true, groups: [.whiteBalance, .exposure], previous: previous)
+            try expect(batch.skipped == 1 && batch.edits[0].white == nil && batch.edits[0].warmth == 300 &&
+                       batch.edits[0].tint == -12 && batch.edits[0].exposure == 1 && batch.edits[1].white == negative.edits.white,
+                       "mixed sync keeps the JPEG balance while transferring compatible edits")
+            let reverse = try finished.edits.applying(to: [negative], fromRaw: false, groups: [.whiteBalance], previous: previous)
+            try expect(reverse.skipped == 1 && reverse.edits[0].white == negative.edits.white,
+                       "mixed sync leaves the RAW balance alone")
+        }
         try expect(try await engine.prepareEngine(raw) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
         try await checkRefused(raw, reason: unsupported, engine: engine, folder: folder)
 
@@ -307,8 +321,8 @@ extension Checks {
             let profile = info[kCGImagePropertyProfileName] as? String
             print("TIFF against preview \(name), \(space.rawValue) (\(profile ?? "no profile")): mean \(mean.size), shift \(mean.shift) of 255, " +
                   "\(tiff.width) x \(tiff.height) against \(shown.width) x \(shown.height)")
-            // Like JPEGs, the short edge can round one pixel up from the preview.
-            try expect(mean.size < 1, "\(name) \(space.rawValue) TIFF matches its Develop preview")
+            try expect(tiff.width == shown.width && tiff.height == shown.height && mean.size < 1,
+                       "\(name) \(space.rawValue) TIFF matches its Develop preview")
             try expect(tiff.bitsPerComponent == 16 && profile != nil && (title == nil || profile == title),
                        "\(name) TIFF is 16-bit with a \(space.rawValue) profile")
             // Eight-bit values repeated in a 16-bit file would all pass this.

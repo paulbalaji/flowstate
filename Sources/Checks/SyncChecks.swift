@@ -3,7 +3,7 @@ import Grain
 extension Checks {
     private static func groupChecks() throws {
         let all = Set(EditGroup.allCases)
-        try expect(EditGroup.standard == all.subtracting([.lensProfile, .distortion, .lensVignette, .transform, .crop]),
+        try expect(EditGroup.standard == all.subtracting([.distortion, .lensVignette, .transform, .crop]),
                    "default sync keeps each frame's lens corrections, perspective and framing")
 
         // Every control differs from neutral. Build expectations independently of the copy engine.
@@ -53,7 +53,6 @@ extension Checks {
             if groups.contains(.colorNoise) {
                 finish.chroma = 15; finish.chromaDetail = 65; finish.smoothness = 70
             }
-            if groups.contains(.lensProfile) { value.lens = false }
             if groups.contains(.distortion) { finish.distortion = 9 }
             if groups.contains(.lensVignette) {
                 finish.lensAmount = 23; finish.lensMidpoint = 35

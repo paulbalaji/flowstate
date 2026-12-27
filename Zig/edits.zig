@@ -33,7 +33,6 @@ const groups = [_]Group{
     .{ .name = "sharpening", .section = "finishing", .fields = "sharpen disableRawSharpening radius detail masking" },
     .{ .name = "luminanceNoise", .section = "finishing", .fields = "luminance disableRawLuminanceNoiseReduction lumaDetail lumaContrast" },
     .{ .name = "colorNoise", .section = "finishing", .fields = "chroma disableRawColorNoiseReduction chromaDetail smoothness" },
-    .{ .name = "lensProfile", .fields = "lens" },
     .{ .name = "distortion", .section = "finishing", .fields = "distortion" },
     .{ .name = "lensVignette", .section = "finishing", .fields = "lensAmount lensMidpoint" },
     .{ .name = "transform", .section = "finishing", .fields = "vertical horizontal rotation aspect scale offsetX offsetY" },

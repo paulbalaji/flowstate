@@ -78,7 +78,7 @@ extension Photo {
             case .vignette: finish.amount != 0
             case .grain: finish.grain > 0
             case .crop: hasDeliveryCrop
-            case .lensProfile: correctable
+            case .whiteBalance: isRaw ? edits.white != nil : edits.warmth != 0 || (edits.tint ?? 0) != 0
             case .grayMixer: edits.profile.isMonochrome
             default: true
             }

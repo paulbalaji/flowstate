@@ -207,6 +207,7 @@ import UniformTypeIdentifiers
             guard var fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 throw Failure("Expected a photo record")
             }
+            fields["correctable"] = true
             fields["url"] = url.absoluteString
             return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         }
@@ -315,6 +316,7 @@ import UniformTypeIdentifiers
         try expect(renderedSibling.edits.modifiedGroups == [.sharpening, .luminanceNoise, .colorNoise,
                     .grading, .parametricCurve, .lensVignette, .vignette, .grain],
                    "inactive controls stay available for sync")
+        renderedSibling.edits.white = WhiteBalance(4200, 15)
         for pair in [[negative, renderedSibling], [renderedSibling, negative]] {
             let item = try paired.plan(pair)
             let report = try await engine.deliver(item[0], folder: folder, options: paired)

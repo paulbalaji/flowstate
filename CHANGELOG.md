@@ -31,12 +31,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- Lens Profile in Copy and Sync. Automatic corrections stay on, and you can still copy manual adjustments.
 - **Sharpest first** and the sharpness score. Import no longer measures sharpness.
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
 - Adobe profiles in Develop and the need for Lightroom Classic. Choose Colour or Monochrome instead.
 
 ### Fixed
 
+- Sync and Paste keep each photo’s white balance when copying between RAW and finished photos. Other settings still transfer.
+- A black and white profile imported on its own can now switch a photo to Monochrome.
 - Older RAW edits keep the white balance you were using, including on virtual copies.
 - Grid and filmstrip previews now brighten RAW highlights the same way as Develop.
 - Editing a photo preserves the saved preview of a virtual copy you haven’t opened yet.

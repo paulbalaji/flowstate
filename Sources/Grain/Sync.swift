@@ -6,7 +6,7 @@ package enum EditGroup: String, CaseIterable, Sendable {
     case profile, whiteBalance, exposure, contrast, highlights, shadows, whites, blacks
     case texture, clarity, dehaze, vibrance, saturation, parametricCurve, pointCurve
     case mixer, grayMixer, grading, calibration, sharpening, luminanceNoise, colorNoise
-    case lensProfile, distortion, lensVignette, transform, vignette, grain, crop
+    case distortion, lensVignette, transform, vignette, grain, crop
 
     package var title: String {
         switch self {
@@ -32,7 +32,6 @@ package enum EditGroup: String, CaseIterable, Sendable {
         case .sharpening: "Sharpening"
         case .luminanceNoise: "Luminance Noise"
         case .colorNoise: "Colour Noise"
-        case .lensProfile: "Lens Profile"
         case .distortion: "Distortion"
         case .lensVignette: "Lens Vignetting"
         case .transform: "Transform"
@@ -55,7 +54,7 @@ package enum EditGroup: String, CaseIterable, Sendable {
             case .grading: groups.grading
             case .calibration: groups.calibration
             case .sharpening, .luminanceNoise, .colorNoise: groups.detail
-            case .lensProfile, .distortion, .lensVignette: groups.lens
+            case .distortion, .lensVignette: groups.lens
             case .transform: groups.transform
             case .vignette, .grain: groups.effects
             case .crop: groups.crop
@@ -101,7 +100,25 @@ extension Edits {
         }
     }
 
-    package func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil) throws -> [Edits] {
+    // RAW temperature and tint are absolute. A finished picture has only
+    // shifts from its own white balance. Neither pair transfers to the other.
+    package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?) throws -> (edits: [Edits], skipped: Int) {
+        var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
+        let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
+        var skipped = 0
+        if balance {
+            for i in photos.indices where photos[i].isRaw != fromRaw {
+                let target = photos[i].edits
+                values[i].white = fromRaw ? nil : target.white
+                values[i].warmth = fromRaw ? target.warmth : 0
+                values[i].tint = fromRaw ? target.tint : nil
+                skipped += 1
+            }
+        }
+        return (values, skipped)
+    }
+
+    private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil) throws -> [Edits] {
         // Bound the transient JSON arena even for Select All on a large shoot.
         let selected = groups.map(\.rawValue)
         var results = [Edits]()
