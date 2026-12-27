@@ -7,27 +7,7 @@ package struct SliderScale: Sendable {
     private let scale: sg_slider_scale
     package var range: ClosedRange<Double> { scale.lower...scale.upper }
     package var digits: Int { Int(scale.digits) }
-    package static let row = sg_slider_row(0)
-    package static func row(basicWidth: CGFloat) -> sg_slider_metrics { sg_slider_row(basicWidth) }
-    package static let uniformSize = sg_slider_uniform_size()
-    package static let shader: Data = {
-        var length = 0
-        guard let bytes = sg_slider_shader(&length) else { return Data() }
-        return Data(bytes: bytes, count: length)
-    }()
-
-    package func uniforms(_ value: Double, width: Double, height: Double,
-                          highlighted: Bool, stops: [SIMD4<Float>]) -> Data? {
-        var data = Data(count: Self.uniformSize)
-        let status = data.withUnsafeMutableBytes { output in
-            stops.withUnsafeBytes { input in
-                sg_slider_uniforms(scale, value, width, height, highlighted ? 1 : 0,
-                                   input.bindMemory(to: Float.self).baseAddress, stops.count,
-                                   output.bindMemory(to: UInt8.self).baseAddress, output.count)
-            }
-        }
-        return status == 0 ? data : nil
-    }
+    package static let row = sg_slider_row()
 
     package init(_ range: ClosedRange<Double>, digits: Int, neutral: Double = 0) {
         scale = sg_slider_scale(lower: range.lowerBound, upper: range.upperBound,
@@ -86,12 +66,5 @@ package struct SliderScale: Sendable {
         let status = sg_slider_layout(scale, value, width, &layout)
         precondition(status == 0, "Invalid slider layout")
         return layout
-    }
-
-    package func tick(_ index: Int, width: Double) -> sg_slider_mark {
-        var tick = sg_slider_mark()
-        let status = sg_slider_tick(width, UInt32(index), &tick)
-        precondition(status == 0, "Invalid slider tick")
-        return tick
     }
 }

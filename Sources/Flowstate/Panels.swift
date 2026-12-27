@@ -3,242 +3,18 @@ import Grain
 
 struct SectionTitle: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    var quiet = false
+    init(_ text: String, quiet: Bool = false) { self.text = text; self.quiet = quiet }
     var body: some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(Color(white: 0.84)).lineLimit(1)
+        Text(text).font(.system(size: Style.heading, weight: .medium)).foregroundStyle(quiet ? Color.quietInk : .ink).lineLimit(1)
     }
 }
 
-struct Sidebar: View {
-    @Bindable var lib: Library
-    @ViewState private var addingToCollection = false
-    @ViewState private var history = false
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 3) {
-                TextField("", text: $lib.filter.search).textFieldStyle(StudioFieldStyle())
-                    .overlay(alignment: .leading) {
-                        // AppKit draws its own placeholder too dark to read here.
-                        if lib.filter.search.isEmpty {
-                            Text("Search photos, tags…").foregroundStyle(Color(white: 0.6)).lineLimit(1)
-                                .padding(.horizontal, 7).allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
-                    .accessibilityLabel("Search photos, tags…")
-                if lib.develop {
-                    Divider().padding(.vertical, 8)
-                    PresetPanel(lib: lib)
-                    if let photo = lib.active, let steps = lib.history(photo.id), !steps.isEmpty {
-                        Divider().padding(.vertical, 6)
-                        Button { history.toggle() } label: {
-                            HStack {
-                                DisclosureMark(open: history)
-                                SectionTitle("History")
-                                Spacer()
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(.plain).help("Last 20 edits for this frame in this session")
-                        if history {
-                            ForEach(steps.indices, id: \.self) { i in
-                                Button {
-                                    lib.commit(photo, steps[i])
-                                } label: {
-                                    HStack {
-                                        Text("Step \(steps.count - i)")
-                                        Spacer()
-                                        Text(steps[i].exposure, format: .number.precision(.fractionLength(2)))
-                                        Text("EV")
-                                    }.font(.caption).monospacedDigit()
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-                SectionTitle("Library").padding(.top, 16)
-                review("Review new photos", count: lib.newPhotos.count, action: lib.reviewNewPhotos)
-                review("Possible moves", count: lib.possibleMoves.count, action: lib.reviewMoves)
-                row(.all, "square.grid.2x2")
-                row(.picks, "flag")
-                row(.rejects, "xmark.circle")
-                row(.duplicates, "square.on.square")
-                if lib.unavailableCount > 0 || lib.scope == .unavailable {
-                    row(.unavailable, "exclamationmark.triangle")
-                }
-                Button { lib.sheet = .statistics } label: {
-                    Label("Shooting statistics", systemImage: "chart.bar")
-                        .font(.system(size: 12)).padding(.horizontal, 6).frame(height: 23)
-                }.buttonStyle(.plain)
-                Divider().padding(.vertical, 9)
-                FolderPanel(lib: lib)
-                Divider().padding(.vertical, 9)
-                HStack {
-                    SectionTitle("Collections")
-                    Spacer()
-                    Button { addingToCollection = true } label: { Image(systemName: "plus") }
-                        .buttonStyle(.plain).disabled(lib.current == nil).help("Add selection to collection")
-                        .popover(isPresented: $addingToCollection) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Button("New from selection…") {
-                                    addingToCollection = false
-                                    lib.sheet = .album
-                                }
-                                if !lib.albums.isEmpty {
-                                    Divider()
-                                    ScrollView {
-                                        LazyVStack(spacing: 0) {
-                                            ForEach(lib.albums, id: \.self) { name in
-                                                Button("Add to \(name)") {
-                                                    addingToCollection = false
-                                                    lib.change { $0.albums.insert(name) }
-                                                }.lineLimit(1).truncationMode(.middle).help(name)
-                                            }
-                                        }
-                                    }.frame(height: CGFloat(min(10, lib.albums.count)) * 24)
-                                }
-                            }.buttonStyle(StudioMenuRowStyle()).frame(width: 230).padding(.vertical, 4)
-                        }
-                }
-                if lib.albums.isEmpty {
-                    Text("Select photos and use + to create a collection.").font(.caption).foregroundStyle(.secondary)
-                }
-                ForEach(lib.albums, id: \.self) { name in
-                    row(.album(name), "rectangle.stack")
-                        .dropDestination(for: CollectionItem.self) { items, _ in
-                            lib.addToCollection(name, dropped: items)
-                        }
-                        .contextMenu {
-                            Button("Rename…") { lib.scope = .album(name); lib.sheet = .rename }
-                            Button("Remove collection") { lib.replaceCollection(name, with: nil) }
-                        }
-                }
-                if !lib.trackedFolders.isEmpty {
-                    Divider().padding(.vertical, 9)
-                    TrackedFolders(lib: lib)
-                }
-                Divider().padding(.vertical, 9)
-                SmartCollections(lib: lib)
-                Divider().padding(.vertical, 9)
-                HStack {
-                    SectionTitle("Filters")
-                    Spacer()
-                    Button("Clear") { lib.clearFilters() }.buttonStyle(.plain).font(.caption)
-                }
-                StudioPicker("Rating", selection: $lib.filter.stars, options: Array(0...5)) { rating in
-                    if rating == 0 { return lib.filter.exact ? "Unrated" : "Any rating" }
-                    return lib.filter.exact ? "\(rating) ★" : "\(rating) ★ and up"
-                }
-                Toggle("Exact rating", isOn: $lib.filter.exact).toggleStyle(StudioToggleStyle()).padding(.vertical, 2)
-                StudioPicker("Credit", selection: $lib.filter.credit, options: [""] + lib.credits) {
-                    $0.isEmpty ? "All photographers" : $0
-                }
-                MetadataFilters(lib: lib).padding(.top, 4)
-            }.padding(10).controlSize(.small).font(.system(size: 12))
-        }.clipped()
-    }
-
-    func row(_ scope: Scope, _ symbol: String) -> some View {
-        let hint = scope == .unavailable
-            ? "Offline, changed or unreadable originals, including virtual copies. Select photos and use File → Find Originals…"
-            : scope.title
-        return Button { lib.scope = scope } label: {
-            HStack {
-                Image(systemName: symbol).frame(width: 18)
-                Text(scope.title).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-                if scope == .unavailable {
-                    Text(String(lib.unavailableCount) + (lib.checkingOriginals ? "…" : ""))
-                        .font(.system(size: 11)).monospacedDigit().fixedSize()
-                        .accessibilityLabel(photoCountLabel(lib.unavailableCount) + (lib.checkingOriginals ? ", checking originals" : ""))
-                }
-            }.font(.system(size: 12)).padding(.horizontal, 6).frame(height: 23).contentShape(Rectangle())
-                .background(lib.scope == scope ? Color(white: 0.36) : .clear)
-                .foregroundStyle(lib.scope == scope ? Color.white : Color(white: 0.8))
-        }.buttonStyle(.plain).help(hint)
-    }
-    @ViewBuilder private func review(_ title: String, count: Int, action: @escaping () -> Void) -> some View {
-        if count > 0 {
-            Button(action: action) {
-                HStack(spacing: 4) {
-                    Text(title).lineLimit(1)
-                    Spacer(minLength: 0)
-                    Text(String(count)).monospacedDigit().fixedSize()
-                    Image(systemName: "chevron.right").font(.system(size: 9))
-                }
-                .font(.system(size: 12)).padding(.horizontal, 6).frame(height: 23)
-                .background(Color.white.opacity(0.08)).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).disabled(!lib.canUpdateOriginals || lib.scanningFolders).accessibilityLabel("\(title), \(count)")
-        }
-    }
-}
-
-private struct TrackedFolders: View {
-    let lib: Library
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                SectionTitle("Tracked folders")
-                Spacer(minLength: 0)
-                if lib.scanningFolders {
-                    Button("Stop", action: lib.stopFolderScan)
-                        .help("Stop scanning tracked folders").accessibilityLabel("Stop scanning tracked folders")
-                } else {
-                    Button(action: lib.scanFolders) {
-                        Image(systemName: "arrow.clockwise").frame(width: 20, height: 20).contentShape(Rectangle())
-                    }
-                    .help("Rescan tracked folders").accessibilityLabel("Rescan tracked folders")
-                    .disabled(!lib.canUpdateOriginals)
-                }
-            }
-            ForEach(lib.trackedFolders, id: \.self) { url in
-                let offline = lib.offlineFolders.contains(url)
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 6) {
-                        Image(systemName: offline ? "externaldrive.badge.xmark" : "folder").frame(width: 16)
-                        Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 0)
-                        if offline { Text("Offline").foregroundStyle(.orange).font(.caption).fixedSize() }
-                    }
-                    .frame(height: 22).accessibilityElement(children: .ignore)
-                    .accessibilityLabel(offline ? "Offline folder, " + url.path : url.path)
-                    if offline {
-                        Button("Locate Folder…") { lib.locateFolder(url) }
-                            .font(.caption).padding(.leading, 22).frame(height: 19)
-                            .accessibilityLabel("Locate folder, " + url.path)
-                            .disabled(!lib.canUpdateOriginals || lib.scanningFolders)
-                    }
-                }
-                .padding(.horizontal, 5).contentShape(Rectangle()).help(url.path)
-                .contextMenu {
-                    Button("Locate Folder…") { lib.locateFolder(url) }
-                        .disabled(!lib.canUpdateOriginals || lib.scanningFolders)
-                    Button("Rescan Tracked Folders", action: lib.scanFolders)
-                        .disabled(!lib.canUpdateOriginals || lib.scanningFolders)
-                    Button("Stop Tracking") { lib.stopTracking(url) }
-                        .disabled(!lib.canUpdateOriginals)
-                }
-            }
-            if lib.scanningFolders {
-                Text("Scanning folders…").font(.caption).foregroundStyle(.secondary)
-            }
-        }.buttonStyle(.plain).font(.system(size: 12))
-    }
-}
-
-extension Library {
-    func chooseTrackedFolder() {
-        guard canUpdateOriginals, !scanningFolders else { return }
-        let panel = NSOpenPanel()
-        panel.title = "Track Folder"
-        panel.prompt = "Track"
-        panel.message = "Choose a local folder. Review new photos and possible moves before updating the catalogue."
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        if panel.runModal() == .OK, let url = panel.url { trackFolder(url) }
-    }
+/// What stays as it was when Crop or a closed panel takes the views away.
+struct PanelMemory {
+    var open = [String: Bool]()
+    var curve = CurveMode.region
+    var mixer = "Hue", grading = "Three-way"
 }
 
 private struct InspectorLayoutKey: EnvironmentKey {
@@ -275,70 +51,26 @@ struct Inspector: View {
         return VStack(spacing: 0) {
             histogram(layout)
             if lib.develop {
-                PanelRule()
-                HStack(spacing: 0) {
-                    tool("slider.horizontal.3", "Edit", !lib.cropTool && !lib.sampling) {
-                        lib.endTools()
-                    }
-                    tool("crop", "Crop (R)", lib.cropTool) { lib.send(.crop) }
-                    tool("eyedropper", "White balance (W)", lib.sampling) { lib.send(.balance) }
-                    tool("exclamationmark.triangle", "Clipping (J)", lib.clipping) { lib.send(.clipping) }
-                    tool("eye", "Original", lib.before) { lib.send(.before) }
+                // A band of its own between what the camera did and what you do. Healing and masks join here.
+                Hairline()
+                HStack(spacing: 14) {
+                    tool(.adjust, !lib.cropTool, "Edit", "Edit") { lib.endTools() }
+                    tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 12).frame(height: layout.toolbox).background(Color(white: 0.245))
+                .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
                 if lib.cropTool { crop }
             }
-            PanelRule()
+            Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                if lib.develop { adjustments(layout) }
-                heading("Metadata")
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
-                VStack(alignment: .leading, spacing: 6) {
-                    detail("Camera", photo.camera)
-                    detail("Body serial", photo.exif?.serial ?? "")
-                    detail("Lens", photo.lens)
-                    HStack(spacing: 6) {
-                        field("Capture")
-                        Button { lib.sheet = .time } label: {
-                            HStack(spacing: 4) {
-                                Text(photo.displayCapture.isEmpty ? "Adjust time…" : photo.displayCapture)
-                                    .monospacedDigit().lineLimit(1).allowsTightening(true)
-                                    .foregroundStyle(photo.displayCapture == photo.capture ? Color.primary : .selectionInk)
-                                Image(systemName: "clock.arrow.circlepath")
-                            }
-                        }
-                        .help(photo.capture.isEmpty ? "Adjust time for selection" : "Adjust time for selection. Original \(photo.capture)")
-                    }
-                    detail("Original", "\(photo.width) × \(photo.height)   \(photo.format)")
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        field("Credit")
-                        Button { lib.sheet = .credit } label: {
-                            HStack {
-                                Text(photo.photographer.isEmpty ? "Set photographer" : photo.photographer)
-                                    .lineLimit(1).truncationMode(.middle)
-                                Image(systemName: "pencil")
-                            }
-                        }.help(photo.photographer.isEmpty ? "Edit photographer for selection" : "Edit photographer · \(photo.photographer)")
-                    }
-                    let folder = photo.url.deletingLastPathComponent().path
-                    HStack(spacing: 6) {
-                        field("Folder")
-                        Text(folder).lineLimit(1).truncationMode(.middle).help(folder).textSelection(.enabled)
-                    }
-                }.padding(layout.panelInset).panelSurface()
-                heading("Analysis")
-                VStack(alignment: .leading, spacing: 6) {
-                    detail("Subjects", photo.tags.joined(separator: ", "))
-                    if lib.isDuplicate(photo) {
-                        Label("Identical file in library", systemImage: "square.on.square").foregroundStyle(Color.selectionInk)
-                    }
-                }.padding(layout.panelInset).panelSurface()
+                // Crop is one task with its own Done. The other panels come back with it.
+                if lib.develop && !lib.cropTool { adjustments(layout) }
+                if !lib.cropTool { facts(layout) }
                 }
-                .padding(.leading, layout.leading).padding(.trailing, layout.trailing).padding(.bottom, 7)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
             }
             if lib.develop {
-                PanelRule()
                 HStack(spacing: 5) {
                     if lib.selected.count > 1 {
                         Button {
@@ -351,7 +83,6 @@ struct Inspector: View {
                         .help("Sync selected settings (⇧⌘S). Command-click to toggle Auto Sync.")
                         Toggle("Auto Sync", isOn: $lib.autoSync)
                             .fixedSize().padding(.horizontal, 6).frame(height: 26)
-                            .background(Color(white: lib.autoSync ? 0.42 : 0.21)).border(.black.opacity(0.75))
                             .help("Apply each adjustment to all selected photos (⌥⇧⌘A to enable)")
                     } else {
                         let previous = lib.previousPhoto
@@ -363,50 +94,87 @@ struct Inspector: View {
                         Text("Reset").frame(maxWidth: .infinity)
                     }.disabled(edits == Edits())
                 }
-                .buttonStyle(ClassicActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)
+                .buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)
             }
         }
-        .font(.system(size: 12)).controlSize(.small).buttonStyle(.plain)
+        .font(.system(size: Style.body)).controlSize(.small).buttonStyle(BareButtonStyle())
         .toggleStyle(StudioToggleStyle())
         .environment(\.inspectorLayout, layout)
-        .foregroundStyle(Color(white: 0.88)).background(Color(white: 0.193))
-        .onChange(of: photo.id) { lib.draft = nil }
+        .foregroundStyle(Color.ink).background(Color.panel)
         .onDisappear { lib.draft = nil }
     }
 
+    /// What the camera wrote. Closed in Develop, where the photo is worked on and not read about.
+    private func facts(_ layout: WorkspaceLayout.Inspector) -> some View {
+        let open = lib.develop ? $factsInDevelop : $factsInLibrary
+        return PanelSection {
+            Button { open.wrappedValue.toggle() } label: { SectionHeader(title: "Metadata", open: open.wrappedValue) }
+                .accessibilityValue(open.wrappedValue ? "Expanded" : "Collapsed")
+        } content: {
+            if open.wrappedValue {
+                VStack(alignment: .leading, spacing: 6) {
+                    detail("Camera", photo.camera)
+                    detail("Serial", photo.exif?.serial ?? "")
+                    detail("Lens", photo.lens)
+                    HStack(spacing: 7) {
+                        field("Taken")
+                        Button { lib.sheet = .time } label: {
+                            Text(photo.displayCapture.isEmpty ? "Set time…" : CaptureLabel.text(photo.displayCapture))
+                                .font(.figures(Style.body)).lineLimit(1).allowsTightening(true)
+                        }.buttonStyle(ValueButtonStyle(edited: photo.displayCapture != photo.capture))
+                        .help(photo.capture.isEmpty ? "Adjust time for selection" : "Adjust time for selection. Original \(photo.capture)")
+                    }
+                    detail("Size", "\(photo.width) × \(photo.height) \(photo.format)")
+                    HStack(spacing: 7) {
+                        field("Credit")
+                        Button { lib.sheet = .credit } label: {
+                            Text(photo.photographer.isEmpty ? "Set photographer…" : photo.photographer)
+                                .lineLimit(1).truncationMode(.middle)
+                        }.buttonStyle(ValueButtonStyle()).help(photo.photographer.isEmpty ? "Edit photographer for selection" : "Edit photographer · \(photo.photographer)")
+                    }
+                    let folder = photo.url.deletingLastPathComponent().path
+                    HStack(spacing: 7) {
+                        field("Folder")
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([photo.url]) } label: {
+                            Text(folder).lineLimit(1).truncationMode(.head)
+                        }.buttonStyle(ValueButtonStyle()).help(folder + "\nShow the original in Finder")
+                    }
+                    detail("Subjects", photo.tags.joined(separator: ", "))
+                    if lib.isDuplicate(photo) { detail("Duplicate", "Identical file in library") }
+                }.padding(.horizontal, layout.panelInset).padding(.bottom, 14)
+            }
+        }
+    }
+
+    @AppStorage("inspector.metadata.library") private var factsInLibrary = true
+    @AppStorage("inspector.metadata.develop") private var factsInDevelop = false
     @ViewState private var histogramOpen = true
 
     private func histogram(_ layout: WorkspaceLayout.Inspector) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 5) {
-                Button { NSWorkspace.shared.activateFileViewerSelecting([photo.url]) } label: {
-                    Image(systemName: "folder")
-                }.help("Show original in Finder")
-                Button { histogramOpen.toggle() } label: {
-                    HStack(spacing: 9) {
-                        Spacer()
-                        Text("Histogram").font(.system(size: 14))
-                        DisclosureMark(open: histogramOpen)
-                    }.contentShape(Rectangle())
-                }
-            }.frame(height: 28).foregroundStyle(Color(white: 0.75))
+        // The plot needs no title. Its shooting data stays when it is folded away.
+        let shot = photo.settings.components(separatedBy: "  ·  ")
+        return VStack(spacing: 0) {
             if histogramOpen {
-                Histogram(lib: lib, photo: displayed).frame(height: layout.histogram).border(.black)
-                // Keep the same slider under the pointer when the next frame lacks EXIF.
-                Text(photo.settings).lineLimit(1).allowsTightening(true).monospacedDigit().frame(height: 22)
-                    .accessibilityHidden(photo.settings.isEmpty).help(photo.settings)
+                Histogram(lib: lib, photo: displayed, warnings: lib.develop).frame(height: layout.histogram + 12)
             }
-            if !lib.develop { rating.padding(.top, 6) }
-        }.padding(.leading, layout.leading).padding(.trailing, layout.trailing).padding(.bottom, 6)
+            Button { histogramOpen.toggle() } label: {
+                HStack(spacing: 0) {
+                    ForEach(shot, id: \.self) { part in
+                        Text(part).lineLimit(1).allowsTightening(true).font(.figures(Style.body))
+                        Spacer(minLength: 4)
+                    }
+                    DisclosureMark(open: histogramOpen)
+                }.foregroundStyle(Color.quietInk).frame(height: 27).contentShape(Rectangle())
+            }
+            .help(histogramOpen ? "Hide the histogram" : "Show the histogram")
+            .accessibilityLabel("Histogram, " + photo.settings).accessibilityValue(histogramOpen ? "Expanded" : "Collapsed")
+            if !lib.develop { rating.padding(.leading, Style.axis).padding(.top, 4).padding(.bottom, 8) }
+        }.padding(.horizontal, layout.panelInset).padding(.top, 8)
     }
 
-    private func tool(_ icon: String, _ title: String, _ active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 16)).frame(maxWidth: .infinity).frame(height: 27)
-                .contentShape(Rectangle())
-                .foregroundStyle(active ? Color.white : Color(white: 0.66))
-                .overlay(alignment: .bottom) { if active { Circle().fill(.white).frame(width: 3) } }
-        }.help(title).accessibilityLabel(title)
+    private func tool(_ symbol: Glyph.Name, _ active: Bool, _ name: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Glyph(symbol, size: 18) }
+            .buttonStyle(ToolButtonStyle(active: active, width: 32, height: 26)).help(help).accessibilityLabel(name)
     }
 
     private var rating: some View {
@@ -416,33 +184,32 @@ struct Inspector: View {
                     lib.mark { $0.rating = photo.rating == star ? 0 : star }
                 } label: {
                     Image(systemName: star <= photo.rating ? "star.fill" : "star")
-                        .foregroundStyle(star <= photo.rating ? Color.selectionInk : .secondary)
+                        .foregroundStyle(star <= photo.rating ? Color.active : .restInk)
                 }
                 .accessibilityLabel("Rate \(star) stars")
             }
             Spacer()
             Button { lib.mark { $0.flag = photo.flag == .pick ? .none : .pick } } label: {
-                Image(systemName: photo.flag == .pick ? "flag.fill" : "flag")
-                    .foregroundStyle(photo.flag == .pick ? Color.selectionInk : .secondary)
-            }.help("Pick (P)")
+                Glyph(.pick, size: 15).foregroundStyle(photo.flag == .pick ? Color.active : .restInk).contentShape(Rectangle())
+            }.help("Pick (P)").accessibilityLabel("Pick").accessibilityAddTraits(photo.flag == .pick ? .isSelected : [])
             Button { lib.mark { $0.flag = photo.flag == .reject ? .none : .reject } } label: {
-                Image(systemName: photo.flag == .reject ? "xmark.circle.fill" : "xmark.circle")
-                    .foregroundStyle(photo.flag == .reject ? Color.red : .secondary)
-            }.help("Reject (X)")
+                Glyph(.reject, size: 13).foregroundStyle(photo.flag == .reject ? Color.danger : .restInk).contentShape(Rectangle())
+            }.help("Reject (X)").accessibilityLabel("Reject").accessibilityAddTraits(photo.flag == .reject ? .isSelected : [])
         }.font(.system(size: 13)).frame(height: 19)
     }
 
     private func adjustments(_ layout: WorkspaceLayout.Inspector) -> some View {
         VStack(spacing: 0) {
-            section("Basic", open: true) { basic(inset: layout.panelInset) }
+            section("Basic", open: true) { basic }
             section("Tone Curve") {
                 CurvePanel(value: staged(\.curves, CurveEdits()), lib: lib, photo: displayed)
             }
             let monochrome = edits.profile.isMonochrome
             section(monochrome ? EditGroup.grayMixer.title : EditGroup.mixer.title) {
-                MixerPanel(value: colourEdits, monochrome: monochrome)
+                MixerPanel(value: colourEdits, monochrome: monochrome, tab: $lib.panels.mixer)
             }
-            section("Colour Grading") { GradingPanel(value: colourEdits) }
+            section("Colour Grading") { GradingPanel(value: colourEdits, selected: $lib.panels.grading) }
+            section("Grain", open: true) { GrainPanel(value: staged(\.finishing, FinishingEdits())) }
             section("Detail") {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }
@@ -463,49 +230,42 @@ struct Inspector: View {
         }
     }
 
-    private func basic(inset: CGFloat) -> some View {
+    private var basic: some View {
         let values = staged(\.basic, BasicEdits())
-        let rainbow: [Color] = [.gray, .gray, .blue, .green, .orange, .red]
-        let rule = PanelRule().padding(.horizontal, -inset)
+        let rainbow = Color.railRainbow
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 5) {
-                Spacer()
-                Button("Auto") { lib.autoAdjust(photo, whiteBalance: false) }
-                Button("B&W") { lib.monochrome() }
-                    .foregroundStyle(values.wrappedValue.profile.isMonochrome ? .white : Color(white: 0.87))
-            }.buttonStyle(DevelopPill()).frame(height: 26)
-            rule
-            named("Profile") {
-                StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, inline: .leading) { $0.title }
+            let mono = values.wrappedValue.profile.isMonochrome
+            named("Profile", edited: values.wrappedValue.profile != .colour) {
+                StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, inline: .leading,
+                             edited: values.wrappedValue.profile != .colour) { $0.title }
+                Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
+                    .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)")
             }
-            rule
-            HStack(spacing: 7) {
+            named("WB", edited: whiteBalance.wrappedValue != "As Shot") {
+                StudioPicker("White balance", selection: whiteBalance,
+                             options: ["As Shot", "Auto"] + (rawPhoto ? WhiteBalance.presets.map(\.0) : ["Daylight", "Cloudy", "Tungsten"]),
+                             inline: .leading,
+                             edited: whiteBalance.wrappedValue != "As Shot") { $0 }
                 Button {
                     lib.before = false
                     lib.send(.balance)
                 } label: {
-                    Image(systemName: "eyedropper").font(.system(size: 23, weight: .light))
-                        .foregroundStyle(lib.sampling ? .white : Color(white: 0.8))
-                        .frame(width: 31, height: 31).background(.black.opacity(0.12), in: Circle())
-                }.help("Pick a neutral area (W)")
-                Text("WB").foregroundStyle(Color(white: 0.8)).frame(width: 48, alignment: .trailing)
-                StudioPicker("White balance", selection: whiteBalance,
-                             options: ["As Shot", "Auto"] + (rawPhoto ? WhiteBalance.presets.map(\.0) : ["Daylight", "Cloudy", "Tungsten"]), inline: .trailing) { $0 }
-                    .padding(.trailing, 28)
-            }.frame(height: 36)
-                .overlay(alignment: .bottom) {
-                    PanelRule(soft: true).padding(.leading, SliderScale.row.label_width + SliderScale.row.gap)
-                        .padding(.trailing, 28).padding(.bottom, 4)
-                }
+                    Image(systemName: "eyedropper").font(.system(size: 13))
+                }.buttonStyle(ToolButtonStyle(active: lib.sampling, width: 26, height: 20)).padding(.trailing, -Style.bleed).help("Click a neutral area in the photo (W)").accessibilityLabel("Pick white balance")
+            }
             // Without the photo there is no As Shot number to show or to start from.
             let white = shownWhite(edits), neutral = asShot ?? white ?? WhiteBalance(6000, 0)
             let placeholder = white == nil ? "As Shot" : nil
             DevelopSlider("Temp", value: balance(\.temperature), range: 2000...10000, neutral: neutral.temperature,
-                          colors: [.blue, .yellow], placeholder: placeholder)
+                          colors: Color.railTemperature, placeholder: placeholder)
             DevelopSlider("Tint", value: balance(\.tint), range: -150...150, neutral: neutral.tint,
-                          colors: [.green, .purple], placeholder: placeholder)
-            rule.padding(.top, 4)
+                          colors: Color.railTint, placeholder: placeholder)
             groupTitle("Tone", .tone)
+                .overlay(alignment: .bottomTrailing) {
+                    Button { lib.autoAdjust(photo, whiteBalance: false) } label: { Text("Auto").padding(.horizontal, 6) }
+                        .buttonStyle(ToolButtonStyle(word: true, width: nil, height: 20)).padding(.trailing, -6)
+                        .help("Set tone automatically")
+                }
             DevelopSlider("Exposure", value: stage(\.exposure), range: -5...5, digits: 2)
             DevelopSlider("Contrast", value: stage(\.contrastAmount))
             PanelRule(soft: true).padding(.vertical, 3)
@@ -513,7 +273,6 @@ struct Inspector: View {
             DevelopSlider("Shadows", value: values.shadows)
             DevelopSlider("Whites", value: values.whites)
             DevelopSlider("Blacks", value: values.blacks)
-            rule.padding(.top, 4)
             groupTitle("Presence", .presence)
             DevelopSlider("Texture", value: values.texture)
             DevelopSlider("Clarity", value: values.clarity)
@@ -524,27 +283,32 @@ struct Inspector: View {
                 DevelopSlider("Saturation", value: stage(\.saturationAmount), colors: rainbow)
             }
         }
-        .environment(\.basicWidth, max(1, panelWidth - 2 * inset))
     }
 
     private func groupTitle(_ title: String, _ group: BasicGroup) -> some View {
         let action = "Reset " + title
-        let row = SliderScale.row
         return Group {
             if #available(macOS 15, *) {
-                Text(title).modifierKeyAlternate(.option) { Text(action).foregroundStyle(.white) }
+                Text(title).modifierKeyAlternate(.option) { Text(action).foregroundStyle(Color.active) }
             } else {
                 Text(title)
             }
         }
-        .font(.system(size: 12)).foregroundStyle(Color(white: 0.8))
-        .padding(.top, 8).padding(.bottom, 2)
+        .font(.system(size: Style.body, weight: .medium)).foregroundStyle(Color.ink)
+        .padding(.top, 14).padding(.bottom, 3)
         .contentShape(Rectangle())
         .gesture(TapGesture().modifiers(.option).onEnded { reset(group) })
         .accessibilityAddTraits(.isHeader)
         .accessibilityAction(named: Text(action)) { reset(group) }
         .help("Option-click to reset \(title)")
-        .padding(.leading, row.label_width + row.gap)
+        .padding(.leading, Style.axis).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func named<Content: View>(_ name: String, edited: Bool, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 7) {
+            Text(name).foregroundStyle(edited ? Color.active : .restInk).frame(width: Style.axis - 7, alignment: .trailing)
+            content()
+        }.frame(height: 24)
     }
 
     private func reset(_ group: BasicGroup) {
@@ -587,7 +351,7 @@ struct Inspector: View {
     private var crop: some View {
         VStack(spacing: 2) {
             HStack(spacing: 6) {
-                Text("Aspect")
+                Text("Aspect").foregroundStyle(Color.quietInk).frame(width: Style.axis - 6, alignment: .trailing)
                 StudioPicker("Crop aspect", selection: $lib.cropEdits.nativeCrop, options: Crop.allCases.map(Optional.some)) {
                     $0?.rawValue ?? "Replace crop…"
                 }
@@ -598,7 +362,7 @@ struct Inspector: View {
                 HStack(spacing: 5) {
                     Text("Imported crop")
                     if framing.angle != 0 {
-                        Text(String(format: "%+.2f°", framing.angle)).monospacedDigit()
+                        Text(String(format: "%+.2f°", framing.angle)).font(.figures(Style.body))
                     }
                     Spacer(minLength: 0)
                     Button("Reset crop") { lib.cropEdits.nativeCrop = .original }
@@ -625,9 +389,8 @@ struct Inspector: View {
     private func cropButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 13))
-                .frame(width: 24, height: 24).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(title).accessibilityLabel(title)
+        .buttonStyle(ToolButtonStyle(width: 24)).help(title).accessibilityLabel(title)
     }
 
     var colourEdits: Binding<ColourEdits> { staged(\.colour, ColourEdits()) }
@@ -672,27 +435,15 @@ struct Inspector: View {
         return Binding(get: { binding.wrappedValue ?? neutral }, set: { binding.wrappedValue = $0 == neutral ? nil : $0 })
     }
 
-    private func heading(_ title: String) -> some View {
-        Text(title).font(.system(size: 14)).foregroundStyle(Color(white: 0.76))
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .trailing)
-    }
-
-    private func named(_ title: String, @ViewBuilder control: () -> some View) -> some View {
-        HStack {
-            field(title)
-            control()
-        }
-    }
-
     private func field(_ title: String) -> some View {
-        Text(title).foregroundStyle(Color(white: 0.78)).frame(width: 64, alignment: .leading)
+        Text(title).foregroundStyle(Color.quietInk).frame(width: Style.axis - 7, alignment: .trailing)
     }
 
     @ViewBuilder private func detail(_ title: String, _ value: String) -> some View {
         if !value.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
                 field(title)
-                Text(value).monospacedDigit().textSelection(.enabled)
+                Text(value).font(["Camera", "Serial", "Lens"].contains(title) ? .fileName(Style.body) : .figures(Style.body)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -760,47 +511,90 @@ private extension Edits {
     }
 }
 
+/// A pause between groups. Space does the work, so nothing is drawn.
 struct PanelRule: View {
     var soft = false
-    var body: some View {
-        Rectangle().fill(.black.opacity(soft ? 0.19 : 0.85)).frame(height: 1)
-            .shadow(color: .white.opacity(0.15), radius: 0, y: 0.5)
-    }
+    var body: some View { Color.clear.frame(height: soft ? 1 : 6) }
 }
 
 struct PanelTitle: View {
     let title: String
     init(_ title: String) { self.title = title }
     var body: some View {
-        Text(title).foregroundStyle(Color(white: 0.8)).font(.system(size: 12))
-            .padding(.leading, 67).padding(.top, 9).padding(.bottom, 4)
+        Text(title).foregroundStyle(Color.ink).font(.system(size: Style.body, weight: .medium))
+            .padding(.leading, Style.axis).padding(.top, 12).padding(.bottom, 3)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
+/// Folds a panel. It sits at the right end of the heading. Folders in the tree have theirs before the name.
 struct DisclosureMark: View {
     let open: Bool
     var body: some View {
-        Image(systemName: open ? "arrowtriangle.down.fill" : "arrowtriangle.left.fill")
-            .font(.system(size: 10)).foregroundStyle(Color(white: 0.73))
+        Image(systemName: open ? "chevron.down" : "chevron.left")
+            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk).frame(width: 12, alignment: .trailing)
     }
 }
 
-private struct DevelopPill: ButtonStyle {
+struct SectionHeader: View {
+    @Environment(\.inspectorLayout) private var layout
+    let title: String
+    var hovering = false
+    var open: Bool?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(title).font(.system(size: Style.heading, weight: .medium))
+                .foregroundStyle(hovering || open != false ? Color.ink : .restInk).lineLimit(1)
+            Spacer(minLength: 4)
+            if let open { DisclosureMark(open: open) }
+        }
+        .padding(.leading, layout.panelInset + Style.axis).padding(.trailing, layout.panelInset)
+        .frame(height: Style.headerHeight).contentShape(Rectangle())
+    }
+}
+
+/// One panel in the right column.
+struct PanelSection<Header: View, Content: View>: View {
+    @ViewBuilder let header: Header
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// A value that opens an editor. It looks like the values around it until the pointer finds it.
+struct ValueButtonStyle: ButtonStyle {
+    var edited = false
+    @Environment(\.isFocused) private var focused
+    @ViewState private var hovering = false
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 12))
-            .frame(minWidth: 47, minHeight: 19)
-            .background(.black.opacity(configuration.isPressed ? 0.28 : 0.11), in: Capsule())
+        configuration.label.foregroundStyle(edited ? Color.active : .ink)
+            .padding(.horizontal, 5).padding(.vertical, 2)
+            .chip(configuration.isPressed ? .controlPressed : hovering ? .controlHover : .clear).focusRing(focused)
+            .contentShape(Rectangle()).onHover { hovering = $0 }
+            .padding(.horizontal, -5).padding(.vertical, -2)
     }
 }
 
-private extension View {
-    func panelSurface() -> some View {
-        frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(white: 80.0 / 255))
-            .overlay(Rectangle().strokeBorder(Color.black.opacity(0.92), lineWidth: 1)
-                .shadow(color: .black.opacity(0.36), radius: 1, y: 1).allowsHitTesting(false))
+/// Camera clocks write 2021:08:31 07:09:15.
+enum CaptureLabel {
+    private static let camera = formatter("yyyy:MM:dd HH:mm:ss"), shown = formatter("d MMM yyyy, HH:mm:ss")
+
+    private static func formatter(_ format: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_GB_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = format
+        return formatter
     }
+
+    static func text(_ capture: String) -> String { camera.date(from: capture).map(shown.string) ?? capture }
 }
 
 private struct Fold<Content: View>: View {
@@ -808,8 +602,10 @@ private struct Fold<Content: View>: View {
     let title: String
     let lib: Library
     let photo: Photo
-    @ViewState private var open: Bool
+    let initiallyOpen: Bool
     @GestureState private var peeking = false
+    @ViewState private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let content: () -> Content
 
     init(title: String, initiallyOpen: Bool, lib: Library, photo: Photo, @ViewBuilder content: @escaping () -> Content) {
@@ -817,82 +613,81 @@ private struct Fold<Content: View>: View {
         self.lib = lib
         self.photo = photo
         self.content = content
-        _open = State(initialValue: initiallyOpen)
+        self.initiallyOpen = initiallyOpen
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Image(systemName: peeking ? "eye.slash.fill" : "eye.fill")
-                    .font(.system(size: 11)).frame(width: 17, height: 24)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0).updating($peeking) { _, pressed, _ in pressed = true })
-                    .help("Hold to preview without \(title)")
-                    .onChange(of: peeking) {
-                        if peeking && lib.draft == nil && !lib.before {
-                            var preview = photo
-                            preview.edits = bypassed
-                            lib.draft = preview
-                        } else if !peeking && lib.draft?.id == photo.id && lib.draft?.edits == bypassed {
-                            lib.draft = nil
-                        }
-                    }
-                Button { open.toggle() } label: {
-                    HStack(spacing: 9) {
-                        Spacer()
-                        Text(title).font(.system(size: 14))
-                        DisclosureMark(open: open)
-                    }.padding(.trailing, 5).frame(height: 27).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+        let edits = lib.previewPhoto(photo).edits, open = lib.panels.open[title] ?? initiallyOpen
+        let inUse = withoutPanel(title, edits) != edits
+        PanelSection {
+            Button {
+                // The panel below moves, so show where it went.
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { lib.panels.open[title] = !open }
+            } label: {
+                SectionHeader(title: title, hovering: hovering, open: open)
+            }.buttonStyle(BareButtonStyle()).onHover { hovering = $0 }
+                .accessibilityValue((open ? "Expanded" : "Collapsed") + (inUse ? ", in use" : ""))
+            .overlay(alignment: .leading) {
+                // Only a panel that changes the photo has something to switch off, so the eye also says which do.
+                if inUse || peeking {
+                    Image(systemName: lib.heldPanel == title ? "eye.slash" : "eye")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.active)
+                        .frame(width: 28, height: Style.headerHeight, alignment: .trailing).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).updating($peeking) { _, pressed, _ in pressed = true })
+                        .help("Hold to see the photo without \(title)")
+                        .accessibilityElement().accessibilityLabel("Preview without \(title)")
+                        .accessibilityValue(lib.heldPanel == title ? "On" : "Off").accessibilityAddTraits(.isButton)
+                        .accessibilityAction { lib.toggleEye(title) }
+                        .padding(.leading, layout.panelInset + Style.axis - 7 - 28)
+                }
             }
-            .foregroundStyle(Color(white: 0.78))
+            .onChange(of: peeking) { lib.heldPanel = peeking ? title : nil }
+        } content: {
             if open {
-                content().padding(.horizontal, layout.panelInset).padding(.vertical, 6).panelSurface()
-            } else {
-                Rectangle().fill(.black.opacity(0.83)).frame(height: 1)
+                content().padding(.horizontal, layout.panelInset).padding(.bottom, 14)
             }
         }
     }
+}
 
-    private var bypassed: Edits {
-        var edits = photo.edits
-        switch title {
-        case "Basic":
-            edits.basic = nil
-            edits.exposure = 0
-            edits.warmth = 0
-            edits.tint = nil
-            edits.white = nil
-            edits.contrast = 1
-            edits.vibrance = nil
-            edits.saturation = 1
-        case "Tone Curve": edits.curves = nil
-        case EditGroup.mixer.title: edits.apply(Edits(), groups: [.mixer])
-        case EditGroup.grayMixer.title: edits.apply(Edits(), groups: [.grayMixer])
-        case "Colour Grading": edits.colour?.grading = [:]
-        case "Calibration":
-            edits.colour?.primaries = [:]
-            edits.colour?.shadowTint = 0
-        case "Detail":
-            edits.finishing?.sharpen = 0
-            edits.finishing?.luminance = 0
-            edits.finishing?.chroma = 0
-        case "Lens Corrections":
-            edits.finishing?.distortion = 0
-            edits.finishing?.lensAmount = 0
-        case "Transform":
-            edits.finishing?.vertical = 0
-            edits.finishing?.horizontal = 0
-            edits.finishing?.rotation = 0
-            edits.finishing?.aspect = 0
-            edits.finishing?.scale = 100
-            edits.finishing?.offsetX = 0
-            edits.finishing?.offsetY = 0
-        case "Effects":
-            edits.finishing?.amount = 0
-            edits.finishing?.grain = 0
-        default: break
-        }
-        return edits
+/// The photo as it looks with one Develop panel switched off. Equal to the edits when that panel changes nothing.
+func withoutPanel(_ title: String, _ current: Edits) -> Edits {
+    var edits = current
+    switch title {
+    case "Basic":
+        edits.basic = nil
+        edits.exposure = 0
+        edits.warmth = 0
+        edits.tint = nil
+        edits.white = nil
+        edits.contrast = 1
+        edits.vibrance = nil
+        edits.saturation = 1
+    case "Tone Curve": edits.curves = nil
+    case EditGroup.mixer.title: edits.apply(Edits(), groups: [.mixer])
+    case EditGroup.grayMixer.title: edits.apply(Edits(), groups: [.grayMixer])
+    case "Colour Grading": edits.colour?.grading = [:]
+    case "Calibration":
+        edits.colour?.primaries = [:]
+        edits.colour?.shadowTint = 0
+    case "Detail":
+        edits.finishing?.sharpen = 0
+        edits.finishing?.luminance = 0
+        edits.finishing?.chroma = 0
+    case "Lens Corrections":
+        edits.finishing?.distortion = 0
+        edits.finishing?.lensAmount = 0
+    case "Transform":
+        edits.finishing?.vertical = 0
+        edits.finishing?.horizontal = 0
+        edits.finishing?.rotation = 0
+        edits.finishing?.aspect = 0
+        edits.finishing?.scale = 100
+        edits.finishing?.offsetX = 0
+        edits.finishing?.offsetY = 0
+    case "Effects": edits.finishing?.amount = 0
+    case "Grain": edits.finishing?.grain = 0
+    default: break
     }
+    return edits
 }

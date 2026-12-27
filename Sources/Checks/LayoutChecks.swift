@@ -24,7 +24,7 @@ extension Checks {
                            layout.stripCell.height + layout.stripGap + layout.stripInset == layout.strip &&
                            layout.stripCell.width == layout.stripCell.height && (8...15).contains(layout.stripInset) &&
                            layout.stripGap == 1 && layout.gap == 1 &&
-                           (left ? layout.navigator >= 80 : layout.navigator == 0) &&
+                           (left ? layout.navigator >= 64 : layout.navigator == 0) &&
                            (!left || (186...260).contains(layout.left)) &&
                            (!right || (268...350).contains(layout.right)),
                            "workspace \(Int(size.width))×\(Int(size.height)) panel mask \(mask)")
@@ -54,8 +54,8 @@ extension Checks {
         try expect(compact.compactToolbar && compact.toolbarSpacing == 6 && compact.thumbnailRail == 64 &&
                    compact.canvas == 364 && compact.header == 33 &&
                    !regular.compactToolbar && regular.toolbarSpacing == 11 && regular.thumbnailRail == 88 &&
-                   regular.header == 46 && regular.toolbarHeight == 32 &&
-                   regular.canvas == 790 && regular.navigator == 163,
+                   regular.header == 36 && regular.toolbarHeight == 32 &&
+                   regular.canvas == 790 && regular.navigator == 136,
                    "compact and standard toolbar metrics share the canvas decision")
         try expect(compact.stripCell == CGSize(width: 50, height: 50) &&
                    compact.stripInset == 8 && compact.strip + compact.statusHeight == 89 &&
@@ -70,11 +70,11 @@ extension Checks {
         let wide = WorkspaceLayout.Inspector(size: CGSize(width: 350, height: 1200), cropping: false)
         let scrolled = WorkspaceLayout.Inspector(size: CGSize(width: 350, height: 1200), cropping: false, panelWidth: 307)
         try expect(narrow.histogram == 41 && narrow.toolbox == 30 && narrow.footer == 32 &&
-                   wide.histogram == 113 && wide.toolbox == 36 && wide.footer == 41 &&
-                   wide.leading == 10 && wide.trailing == 18 && wide.panelInset == 10 &&
-                   wide.detailMagnified == 810 && wide.curveInset == 6 && wide.detailInset == 34,
+                   wide.histogram == 119 && wide.toolbox == 36 && wide.footer == 41 &&
+                   wide.panelInset == 10 &&
+                   wide.detailMagnified == 810 && wide.detailInset == 34,
                    "compact crop tools preserve vertical room for the adjustment panels")
-        try expect(narrow.wheel == 84 && wide.wheel == 125 && wide.singleWheel == 212.5 &&
+        try expect(narrow.wheel == 98 && wide.wheel == 139 && wide.singleWheel == 139 * 1.7 &&
                    scrolled.wheel == 117 && scrolled.singleWheel < wide.singleWheel,
                    "grading wheels reserve space for a persistent scrollbar")
         let size = CGSize(width: 700, height: 600)

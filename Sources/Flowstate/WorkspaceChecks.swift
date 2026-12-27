@@ -73,12 +73,370 @@ import SQLite3
         try checkFolders(root: root)
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
-        print(try checkSliderMetal() ? "PASS Metal slider pixel readback" : "SKIP no Metal device")
-        return 0
+        // Each of these says what it found, so one run shows every failure.
+        var failures = 0
+        func check(_ name: String, _ body: () throws -> Bool) {
+            do { print((try body() ? "PASS " : "SKIP ") + name) }
+            catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
+        }
+        check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
+        check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
+        check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
+        check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
+        check("marks for photos an export did not write") { try checkExportMarks(root) }
+        check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
+        check("small targets reach into the empty space around them") { try checkTargets() }
+        // The figures belong to the normal greys, whatever this Mac has switched on.
+        let contrast = Contrast.shared, increased = contrast.increased
+        defer { contrast.increased = increased }
+        contrast.increased = false
+        try checkSliderRail()
+        try checkSidebarGrid()
+        print(try checkSidebarButtons() ? "PASS heading buttons and chevrons in the left panel reachable by VoiceOver" : "SKIP sidebar accessibility · no macOS GUI session")
+        try checkTally(root)
+        print("PASS slider drawing for untouched, slightly moved, coloured and disabled sliders")
+        try checkContrast(root)
+        print("PASS text contrast on every surface, including the filmstrip during export, also with Increase Contrast")
+        try checkProfilePlates(root)
+        print("PASS profile notice and badge use the photo plate")
+        print(try checkSliderKeys(root) ? "PASS live search, typed numbers, slider focus, Space, culling and interrupted Auto Sync drags" : "SKIP slider keys · no macOS GUI session")
+        print(try checkPhotoDrags(root) ? "PASS curve and colour wheel drags stay with their photo and give the keyboard back" : "SKIP curve and wheel drags · no macOS GUI session")
+        try checkPanelPreview()
+        try checkImportMode()
+        print("PASS panel eyes that always change the photo, and none where nothing would")
+        print(try checkHeldPanel(root) ? "PASS held panel eyes through edits, Undo, view changes, other photos, windows and release" : "SKIP held panel eyes · no macOS GUI session")
+        print(try checkMarkLabels() ? "PASS spoken labels for picks, rejects, imported crops and edits" : "SKIP spoken labels · no macOS GUI session")
+        return failures == 0 ? 0 : 1
     } catch {
         print("FAIL \(error.localizedDescription)")
         return 1
     }
+}
+
+/// Read the pixels a photographer would. An edit shows in brightness and fill, never in another handle.
+/// Names start and numbers, chevrons and buttons end on the same two lines in the narrowest left panel,
+/// whatever kind of row they are in.
+@MainActor private func checkSidebarGrid() throws {
+    let width = 186.0
+    func edges(_ view: some View, height: CGFloat) throws -> ClosedRange<Double> {
+        let renderer = ImageRenderer(content: view.padding(.horizontal, Style.edge).frame(width: width, height: height).background(Color.panel))
+        renderer.scale = 2
+        guard let image = renderer.cgImage else { throw Failure("No sidebar image.") }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        guard bitmap.pixelsHigh == Int(height * 2) else { throw Failure("Sidebar row height") }
+        let lit = (0..<bitmap.pixelsWide).filter { x in
+            (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0) > 0.32 }
+        }
+        guard let first = lit.first, let last = lit.last else { throw Failure("Empty sidebar row") }
+        return Double(first) / 2...Double(last + 1) / 2
+    }
+    let long = "Going-to-the-Sun Road and Logan Pass, a name that never fits"
+    let name = Style.edge + Style.indent, end = width - Style.edge
+    // Letters and digits carry a little room of their own, so each edge has a point and a half of play.
+    let rows = [SidebarRow(title: long, count: 8) {}, SidebarRow(title: long, count: 12_348) {},
+                SidebarRow(title: long, count: 8, note: "Offline") {}, SidebarRow(title: long, count: 8, open: nil, inset: 0) {}]
+    for row in rows {
+        let found = try edges(row, height: Style.row)
+        guard abs(found.lowerBound - name) < 1.5, abs(found.upperBound - end) < 1.5 else { throw Failure("Sidebar row edges \(found)") }
+    }
+    let deep = try edges(SidebarRow(title: long, count: 8, inset: 60) {}, height: Style.row)
+    guard abs(deep.lowerBound - name - 60) < 1.5, abs(deep.upperBound - end) < 1.5 else { throw Failure("Deep folder edges \(deep)") }
+    for symbol in ["chevron.right", "chevron.down"] {
+        let found = try edges(SidebarRow(title: "", open: symbol == "chevron.down") {}, height: Style.row)
+        guard found.lowerBound >= Style.edge - 0.5, found.upperBound <= name else { throw Failure("Row chevron edges \(found)") }
+    }
+    let heading = try edges(DisclosureMark(open: false).frame(maxWidth: .infinity, alignment: .trailing), height: Style.headerHeight)
+    let plus = try edges(Button {} label: { Image(systemName: "plus") }.buttonStyle(HeadingButtonStyle(shown: true))
+        .frame(maxWidth: .infinity, alignment: .trailing), height: Style.headerHeight)
+    guard abs(heading.upperBound - end) <= 1.5, abs(plus.upperBound - end) <= 1.5 else { throw Failure("Heading edges \(heading) \(plus)") }
+}
+
+/// A heading button is drawn clear until the pointer or the keyboard is there. It must stay in the
+/// accessibility tree all the same.
+@MainActor private func checkSidebarButtons() throws -> Bool {
+    let labels = try spokenLabels(SidebarGroup("Test group") { SidebarRow(title: "Row", count: 3, open: false) {} } actions: { shown in
+        HeadingMenu(title: "Add something", shown: shown) { _ in EmptyView() }
+    }.frame(width: 186), size: CGSize(width: 186, height: 60))
+    guard let labels else { return false }
+    guard ["Test group", "Add something", "Row", "Open Row"].allSatisfy(labels.contains) else { throw Failure("Sidebar labels: \(labels)") }
+    return true
+}
+
+/// The numbers on the left follow flags, collections and undo.
+@MainActor private func checkTally(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Tally"))
+    var photos = try (0..<4).map { try workspacePhoto(root.appending(path: "tally-\($0).CR2"), bytes: Data([UInt8($0 == 3 ? 2 : $0)])) }
+    photos[0].flag = .pick
+    photos[1].albums = ["Best"]
+    try catalogue.save(photos)
+    let library = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    library.undo = undo
+    guard library.tally[.all] == 4, library.tally[.picks] == 1, library.tally[.rejects] == 0, library.tally[.duplicates] == 2,
+          library.tally[.album("Best")] == 1 else { throw Failure("Sidebar numbers \(library.tally)") }
+    library.change([photos[0].id, photos[1].id]) { $0.flag = .reject; $0.albums = ["Best"] }
+    guard library.tally[.picks] == 0, library.tally[.rejects] == 2, library.tally[.album("Best")] == 2 else { throw Failure("Sidebar numbers after a change") }
+    undo.undo()
+    guard library.tally[.picks] == 1, library.tally[.rejects] == 0, library.tally[.album("Best")] == 1 else { throw Failure("Sidebar numbers after undo") }
+    // Only the smart collection may look selected while it is on show, and a changed filter ends that.
+    library.filter.stars = 3
+    library.saveFilter(named: "Three")
+    library.recall(library.savedFilters[0])
+    guard library.smartCollection?.name == "Three" else { throw Failure("Smart collection on show") }
+    library.filter.stars = 4
+    guard library.smartCollection == nil else { throw Failure("Changed smart collection") }
+}
+
+@MainActor private func checkSliderRail() throws {
+    func draw(_ position: Double, edited: Bool, colors: [Color] = [], look: ControlLook = ControlLook()) throws -> (Double, Double) -> [Double] {
+        let rail = SliderRail(position: position, neutral: 56, edited: edited, colors: colors, look: look).frame(width: 112, height: 20)
+        let renderer = ImageRenderer(content: rail.background(Color.panel))
+        renderer.scale = 2
+        guard let image = renderer.cgImage else { throw Failure("No slider image.") }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        guard bitmap.pixelsWide == 224, bitmap.pixelsHigh == 40 else { throw Failure("Slider image size") }
+        return { x, y in
+            guard let colour = bitmap.colorAt(x: Int(x * 2), y: Int(y * 2))?.usingColorSpace(.sRGB) else { return [] }
+            return [colour.redComponent, colour.greenComponent, colour.blueComponent].map { Double($0) }
+        }
+    }
+    let middle = 10.0, mark = 17.5, shoulder = 6.0
+    let rest = try draw(56, edited: false), nudged = try draw(56.2, edited: true), moved = try draw(86, edited: true)
+    let colour = try draw(86, edited: true, colors: [.red, .blue]), disabled = try draw(86, edited: true, look: ControlLook(enabled: false))
+    let hover = try draw(56, edited: false, look: ControlLook(hovering: true)), focused = try draw(56, edited: false, look: ControlLook(focused: true))
+    let panel = rest(1, 1)[0]
+    func dark(_ sample: [Double]) -> Bool { abs(sample[0] - panel) < 0.03 }
+    // The point aims at the default mark without touching it, and the track is the same on both sides.
+    guard rest(56, middle)[0] > panel + 0.3, rest(56, mark)[0] > panel + 0.3, rest(56, 14)[0] > panel + 0.3, dark(rest(56, 16.5)),
+          abs(rest(70, middle)[0] - rest(30, middle)[0]) < 0.02, dark(rest(60, shoulder)) else { throw Failure("Untouched slider") }
+    guard nudged(56, middle)[0] > rest(56, middle)[0] + 0.1 else { throw Failure("Slightly moved slider") }
+    // Edited and untouched handles cover the same pixels to the same degree, with and without a coloured track.
+    func outline(_ sample: (Double, Double) -> [Double]) -> [Double] {
+        let handle = sample(56, shoulder)[0] - panel
+        return stride(from: 3.0, to: 17, by: 0.5).flatMap { y in
+            // On the track's own rows only as far as the gap reaches.
+            let reach = y >= middle - 1 && y < middle + 1 ? 51.5...60.0 : 48.0...63.5
+            return stride(from: reach.lowerBound, through: reach.upperBound, by: 0.5).map { x in (sample(x, y)[0] - panel) / handle }
+        }
+    }
+    let plain = outline(rest)
+    for other in [nudged, try draw(56, edited: false, colors: [.gray, .gray]), try draw(56, edited: true, colors: [.gray, .gray])] {
+        guard zip(plain, outline(other)).allSatisfy({ abs($0 - $1) < 0.06 }) else { throw Failure("Handles with different outlines") }
+    }
+    // The gap is there on both sides, also where the fill or a coloured track arrives.
+    for (sample, x) in [(rest, 56.0), (nudged, 56), (moved, 86), (colour, 86)] {
+        guard dark(sample(x - 4.5, middle)), dark(sample(x + 4, middle)) else { throw Failure("Gap between handle and track") }
+    }
+    guard moved(70, middle)[0] > 0.65, moved(40, middle)[0] < 0.5, moved(86, middle)[0] > 0.65, moved(56, mark)[0] > panel + 0.3,
+          dark(moved(56, 14)) else {
+        throw Failure("Moved slider")
+    }
+    guard colour(2, middle)[0] > colour(2, middle)[2], colour(110, middle)[2] > colour(110, middle)[0], colour(56, mark)[0] > panel + 0.3
+    else { throw Failure("Coloured slider") }
+    guard disabled(70, middle)[0] < 0.45, disabled(86, middle)[0] < 0.45 else { throw Failure("Disabled slider") }
+    // Hover grows without passing for an edit. Focus is a ring with a gap.
+    guard abs(hover(56, middle)[0] - rest(56, middle)[0]) < 0.02, hover(60, shoulder)[0] > panel + 0.3 else { throw Failure("Slider under the pointer") }
+    guard dark(focused(60.5, shoulder)), focused(62.5, shoulder)[0] > 0.7 else { throw Failure("Focused slider") }
+    for sample in [rest(56, middle), rest(30, middle), moved(70, middle), disabled(86, middle), focused(62.5, shoulder)]
+    where Set(sample.map { Int(($0 * 255).rounded()) }).count != 1 {
+        throw Failure("Slider greys must be neutral")
+    }
+}
+
+/// Folders are added in place, whatever was open before them.
+private func checkImportMode() throws {
+    var mode = ImportMode()
+    guard !mode.copy else { throw Failure("Import copies by default") }
+    mode.open(removable: false)
+    guard !mode.copy else { throw Failure("Import copies photos from a folder") }
+    mode.open(removable: true)
+    guard mode.copy else { throw Failure("Import adds photos from a card without copying them") }
+    mode.open(removable: false)
+    guard !mode.copy else { throw Failure("Import still copies after going from a card to a folder") }
+    mode.choose(copy: true)
+    mode.open(removable: false)
+    guard mode.copy else { throw Failure("Import forgets that copies of a folder were asked for") }
+    mode.open(removable: true)
+    mode.open(removable: false)
+    guard mode.copy else { throw Failure("A card makes Import forget the choice for folders") }
+    mode.choose(copy: false)
+    mode.open(removable: true)
+    mode.choose(copy: true)
+    mode.open(removable: false)
+    guard !mode.copy else { throw Failure("Copy on a card counts as a choice for folders") }
+    print("PASS Import adds folders in place, copies cards and keeps a chosen Copy")
+}
+
+/// Holding a panel's eye must change the photo, or there must be no eye.
+@MainActor private func checkPanelPreview() throws {
+    var edits = Edits()
+    let titles = ["Basic", "Tone Curve", EditGroup.mixer.title, EditGroup.grayMixer.title, "Colour Grading", "Calibration", "Detail",
+                  "Lens Corrections", "Transform", "Grain", "Effects"]
+    guard edits.lens, titles.allSatisfy({ withoutPanel($0, edits) == edits }) else { throw Failure("Panel eye on an untouched photo") }
+    var raw = edits
+    raw.white = WhiteBalance(4000, 12)
+    guard withoutPanel("Lens Corrections", raw) == raw,
+          withoutPanel("Basic", raw) == Edits() else { throw Failure("RAW panel preview") }
+    edits.finishing = FinishingEdits()
+    edits.finishing?.distortion = 20
+    guard withoutPanel("Lens Corrections", edits).finishing?.distortion == 0 else { throw Failure("Manual lens preview") }
+}
+
+/// Whatever happens while an eye is held, the saved edits stay whole. Only the picture leaves the
+/// panel out, and it ends by itself with the workspace, the photo, the window or the mouse button.
+@MainActor private func checkHeldPanel(_ root: URL) throws -> Bool {
+    let catalogue = try Catalogue(at: root.appending(path: "Held"))
+    var first = try workspacePhoto(root.appending(path: "held-a.CR2"), bytes: Data([1]))
+    first.edits.finishing = FinishingEdits()
+    first.edits.finishing?.distortion = 15
+    first.edits.exposure = 0.5
+    var second = try workspacePhoto(root.appending(path: "held-b.CR2"), bytes: Data([2]))
+    second.edits.exposure = -1
+    second.edits.finishing = first.edits.finishing
+    try catalogue.save([first, second])
+    guard hasSession else { return false }
+    _ = NSApplication.shared
+    for panel in ["Lens Corrections", "Basic"] {
+        let lib = try Library(catalogue: catalogue)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        lib.undo = undo
+        lib.select(second)
+        lib.send(.develop)
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.exposure])
+        lib.cancelPresentation()
+        lib.select(first)
+        let original = lib.photos.map(\.edits)
+
+        func hold(_ name: String) throws {
+            lib.heldPanel = panel
+            guard let active = lib.active, lib.heldPanel == panel, lib.previewPhoto(active).edits == active.edits,
+                  lib.cropPreview(active).edits == withoutPanel(panel, active.edits),
+                  lib.cropPreview(active).edits != active.edits else { throw Failure("Held eye before \(name)") }
+        }
+        /// Never clears the state by hand. The step has to.
+        func ends(_ name: String, _ action: () throws -> Void) throws {
+            try hold(name)
+            try action()
+            guard lib.heldPanel == nil, lib.photos.allSatisfy({ lib.cropPreview($0).edits == $0.edits }) else { throw Failure("Held eye after \(name)") }
+        }
+        func edit(_ name: String, _ action: () -> Void) throws {
+            try hold(name)
+            undo.beginUndoGrouping()
+            action()
+            undo.endUndoGrouping()
+            guard let active = lib.active, lib.error == nil, lib.draft == nil, active.edits.lens,
+                  lib.previewPhoto(active).edits == active.edits,
+                  try catalogue.load().first(where: { $0.id == active.id })?.edits == active.edits else { throw Failure("Saved edits during \(name)") }
+        }
+        func release() throws {
+            guard let up = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 0) else { throw Failure("No mouse event") }
+            NSApp.sendEvent(up)
+        }
+
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        for (name, key) in [("E", WorkspaceShortcut.loupe), ("F", .full), ("Option-Tab", .panels(all: false)), ("G", .grid)] {
+            try ends(name) { guard lib.send(key) else { throw Failure("Key \(name)") } }
+            lib.send(.develop)
+        }
+        try ends("the mouse button", release)
+        try ends("a second window") { SecondaryPreview().toggle(lib) }
+        try ends("losing focus") { NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window) }
+        try ends("closing the window") { window.close() }
+        try ends("choosing another photo") { lib.select(second) }
+        try ends("stepping to another photo") { lib.step(-1) }
+        guard lib.current == first.id, lib.photos.map(\.edits) == original else { throw Failure("Edits after an eye was held") }
+
+        try edit("rotate") { lib.mark { $0.edits.turns = 1 } }
+        guard lib.heldPanel == panel, lib.active?.edits.turns == 1 else { throw Failure("Rotation while an eye is held") }
+        try ends("rotate and release", release)
+        try edit("a slider step") {
+            guard let active = lib.active else { return }
+            var edits = lib.previewPhoto(active).edits
+            edits.contrast = 1.2
+            lib.commit(active, edits)
+        }
+        guard lib.heldPanel == panel, lib.active?.edits.turns == 1, lib.active?.edits.exposure == 0.5 else { throw Failure("Slider step while an eye is held") }
+        try ends("Before") { lib.before = true }
+        lib.before = false
+        try edit("Paste") { lib.paste() }
+        guard lib.active?.edits.exposure == -1 else { throw Failure("Paste while an eye is held") }
+        for _ in 0..<3 {
+            try hold("Undo")
+            undo.undo()
+        }
+        guard try catalogue.load().map(\.edits) == original else { throw Failure("Undo while an eye is held") }
+        try hold("Redo")
+        undo.redo()
+        guard lib.active?.edits.turns == 1 else { throw Failure("Redo while an eye is held") }
+        undo.undo()
+        try ends("Undo and release", release)
+    }
+    return true
+}
+
+/// What VoiceOver finds in the marks around a photo.
+@MainActor private func checkMarkLabels() throws -> Bool {
+    let labels = try spokenLabels(HStack {
+        FlagMark(flag: .pick)
+        FlagMark(flag: .reject)
+        Glyph(.crop, label: "Imported crop")
+        Glyph(.adjust, label: "Developed")
+        Glyph(.grid)
+    }, size: CGSize(width: 200, height: 40))
+    guard let labels else { return false }
+    guard labels == ["Picked", "Rejected", "Imported crop", "Developed"] else { throw Failure("Labels on photo marks: \(labels)") }
+    return true
+}
+
+/// What VoiceOver finds in a view, or nil without a GUI session.
+@MainActor private func spokenLabels(_ view: some View, size: CGSize) throws -> [String]? {
+    guard hasSession else { return nil }
+    let spoken = try SpokenView(view, size: size)
+    defer { spoken.close() }
+    return spoken.labels
+}
+
+@MainActor private func checkContrast(_ root: URL) throws {
+    func luminance(_ colour: Color) -> Double {
+        let resolved = colour.resolve(in: EnvironmentValues())
+        return 0.2126 * Double(resolved.linearRed) + 0.7152 * Double(resolved.linearGreen) + 0.0722 * Double(resolved.linearBlue)
+    }
+    func ratio(_ text: Color, _ surface: Color) -> Double {
+        let pair = [luminance(text), luminance(surface)].sorted()
+        return (pair[1] + 0.05) / (pair[0] + 0.05)
+    }
+    let contrast = Contrast.shared
+    defer { contrast.increased = false }
+    // White is for photographs.
+    guard ratio(.active, .panel) < 13, luminance(.activeFill) < luminance(.active) else { throw Failure("Interface greys too bright") }
+    for increased in [false, true] {
+        contrast.increased = increased
+        try checkFilmstrip(root, ratio: ratio)
+        let pairs: [(Color, [Color])] = [
+            (.quietInk, [.well, .panel, .control]),
+            (.restInk, [.well, .panel, .control, .controlHover, .selected]),
+            (.ink, [.well, .panel, .control, .controlHover, .selected]),
+            (.active, [.panel, .selected, .mount]), (.warning, [.well, .panel]), (.danger, [.well, .panel])
+        ]
+        // Marks and lines that carry meaning need three to one. The reject mark lies on the mount of a selected photo.
+        for (name, mark, surface) in [("Reject mark on the current photo", Color.mountedDanger, Color.mount), ("Reject mark on a selected photo", .mountedDanger, .selected),
+                                      ("Slider track", .rail, .panel), ("Slider track under the pointer", .railHover, .panel)] where ratio(mark, surface) < 3 {
+            throw Failure("\(name) below 3 to 1")
+        }
+        guard luminance(.railHover) > luminance(.rail), luminance(.rail) < luminance(.quietInk) else { throw Failure("Slider track too bright") }
+        for (text, surfaces) in pairs where surfaces.contains(where: { ratio(text, $0) < 4.5 }) {
+            throw Failure("Text contrast below 4.5 to 1")
+        }
+    }
+    contrast.increased = false
+    // An inactive control must not pass for one that is only untouched.
+    let usable = ratio(.restInk, .panel), inactive = ratio(.disabledInk, .panel)
+    contrast.increased = true
+    guard ratio(.restInk, .panel) > usable, usable >= 6, usable > 2.5 * inactive else { throw Failure("Increase Contrast or disabled text") }
 }
 
 private final class PointerWindow: NSWindow {
@@ -89,8 +447,11 @@ private final class PointerWindow: NSWindow {
 }
 
 // The window is never shown. It only says where the mouse is and whether it is active.
+/// Windows need somebody logged in at the screen.
+private var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
+
 @MainActor private func checkPointer() throws -> Bool {
-    guard CGSessionCopyCurrentDictionary() != nil else { return false }
+    guard hasSession else { return false }
     _ = NSApplication.shared
     let window = PointerWindow(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40), styleMask: .borderless,
                                backing: .buffered, defer: false)
@@ -307,7 +668,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     }
     let failures = files.map { "\($0.path) · Another catalogue entry already uses this destination." }
     runImport()
-    guard lib.job == nil, lib.status.contains("7 failed"),
+    guard lib.job == nil, lib.status.contains("7 photos failed"),
           lib.error?.components(separatedBy: "\n") == [lib.status] + failures,
           try originals.allSatisfy({ try Data(contentsOf: $0.url) == Data([2]) }) else {
         throw Failure("Import hid a conflict or changed an existing copy")
@@ -315,7 +676,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.cancelPresentation()
     disconnectAfterFirst(lib, name: files[0].lastPathComponent)
     runImport()
-    guard lib.job == nil, lib.status.contains("1 failed"), lib.status.contains("Cancelled"),
+    guard lib.job == nil, lib.status.contains("1 photo failed"), lib.status.contains("Cancelled"),
           lib.error?.components(separatedBy: "\n") == ["Card disconnected.", lib.status, failures[0]] else {
         throw Failure("Card removal lost the first import conflict")
     }
@@ -1025,11 +1386,696 @@ func checkMixedDeliveries(_ root: URL) throws {
     let projects = Projects(library: library)
     library.scope = .folder(archive.deletingLastPathComponent().path)
     library.includeSubfolders = false
+    if hasSession { library.heldPanel = "Basic" }
     projects.open(nil)
+    guard library.heldPanel == nil else { throw Failure("Held eye escaped the project") }
     guard let next = projects.library, next.photos.isEmpty, !undo.canUndo, !undo.canRedo else {
         throw Failure("Relink history escaped the project")
     }
     guard next.scope == .all, next.includeSubfolders, next.folderRows.isEmpty, next.selected.isEmpty else {
         throw Failure("Folder browser state escaped the project")
+    }
+}
+
+@MainActor private final class DragState {
+    var curves = CurveEdits(), wheel = ColourControl(), finished = 0, returned = 0
+}
+
+/// Real mouse events on the curve, its handles and a colour wheel.
+@MainActor private func checkPhotoDrags(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let catalogue = try Catalogue(at: root.appending(path: "PhotoDrags"))
+    let photo = try workspacePhoto(root.appending(path: "drag.jpg"), bytes: Data([1]))
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue)
+    let state = DragState()
+    let width = 284.0
+    let curve = CurvePanel(value: Binding(get: { state.curves }, set: { state.curves = $0 }), lib: lib, photo: photo)
+    let grade = GradeWheel(label: "Midtones", size: 120, showRail: false, control: Binding(get: { state.wheel }, set: { state.wheel = $0 }))
+
+    func check(_ name: String, _ view: some View, _ spot: (CGSize) -> CGPoint, _ value: () -> [Double]) throws {
+        state.finished = 0; state.returned = 0
+        let host = NSHostingView(rootView: AnyView(view.frame(width: width).environment(lib)
+            .environment(\.finishEdit) { state.finished += 1 }.environment(\.focusPhoto) { state.returned += 1 }))
+        let size = host.fittingSize
+        let window = PointerWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless,
+                                   backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        func mouse(_ type: NSEvent.EventType, _ dx: Double, _ dy: Double) throws {
+            let start = spot(size)
+            window.mouse = host.convert(CGPoint(x: start.x + dx, y: start.y + dy), to: nil)
+            guard let event = NSEvent.mouseEvent(with: type, location: window.mouse, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
+            window.sendEvent(event)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        let untouched = value()
+        try mouse(.leftMouseDown, 0, 0)
+        try mouse(.leftMouseDragged, 14, -14)
+        guard lib.keyboard.drag != nil, value() != untouched else { throw Failure("\(name) drag does not hold the keyboard") }
+        try mouse(.leftMouseUp, 14, -14)
+        guard lib.keyboard.drag == nil, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag keeps the keyboard") }
+        // What a change of photo does while the button is still down.
+        try mouse(.leftMouseDown, 0, 0)
+        try mouse(.leftMouseDragged, 8, -8)
+        lib.keyboard.drag = nil
+        let left = value()
+        try mouse(.leftMouseDragged, 20, -20)
+        try mouse(.leftMouseUp, 20, -20)
+        guard value() == left, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag went on after the photo changed") }
+        // Esc while the button is down.
+        try mouse(.leftMouseDown, 0, 0)
+        try mouse(.leftMouseDragged, 8, -8)
+        lib.cancelSlider(holdingKeys: true)
+        let cancelled = value()
+        try mouse(.leftMouseDragged, 20, -20)
+        guard lib.keyboard.drag != nil else { throw Failure("\(name) gives the keys back before the button comes up") }
+        try mouse(.leftMouseUp, 20, -20)
+        guard value() == cancelled, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag went on after Esc") }
+        // And the next press works again.
+        try mouse(.leftMouseDown, 0, 0)
+        try mouse(.leftMouseUp, 0, 0)
+        guard state.finished == 2, lib.keyboard.drag == nil else { throw Failure("\(name) is stuck after an interrupted drag") }
+    }
+
+    // Below the plot come the handles, a gap and four sliders.
+    let below: Double = 4 * Double(SliderScale.row.label_height) + 5
+    // Whole statements, since older compilers give up on the arithmetic inside a closure in a call.
+    func plot(_ size: CGSize) -> CGPoint {
+        let height = Double(size.height)
+        let y = height - below - 17 - width / 2
+        return CGPoint(x: width / 2 + 10, y: y)
+    }
+    func handles(_ size: CGSize) -> CGPoint {
+        let height = Double(size.height)
+        let y = height - below - 7
+        return CGPoint(x: width / 2, y: y)
+    }
+    func wheel(_ size: CGSize) -> CGPoint {
+        let y = Double(size.height) - 68
+        return CGPoint(x: width / 2 + 5, y: y)
+    }
+    try check("Curve", curve, plot) { [state.curves.highlights, state.curves.lights, state.curves.darks, state.curves.shadows] }
+    try check("Curve handle", curve, handles) { [state.curves.shadowSplit, state.curves.midtoneSplit, state.curves.highlightSplit] }
+    try check("Colour wheel", grade, wheel) { [state.wheel.hue, state.wheel.saturation] }
+    return true
+}
+
+/// Use the real workspace key monitor and key loop. This window never takes focus from another app.
+@MainActor private func checkSliderKeys(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    _ = NSApplication.shared
+    let catalogue = try Catalogue(at: root.appending(path: "SliderKeys"))
+    // A missing picture cannot accept slider changes.
+    let jpeg = try workspaceJPEG()
+    let photos = try (0...2).map { i in
+        let url = root.appending(path: "slider-\(i).jpg")
+        try jpeg.write(to: url)
+        return try workspacePhoto(url, bytes: jpeg, camera: i == 1 ? "XP5" : "", width: 24, height: 16)
+    }
+    try catalogue.save(photos)
+    let lib = try Library(catalogue: catalogue)
+    lib.send(.develop)
+    let host = NSHostingView(rootView: Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade)))
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless,
+                               backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+    window.recalculateKeyViewLoop()
+    func monitor(_ view: NSView) -> WorkspaceKeys.KeyView? {
+        if let keys = view as? WorkspaceKeys.KeyView { return keys }
+        for child in view.subviews {
+            if let keys = monitor(child) { return keys }
+        }
+        return nil
+    }
+    guard let keys = monitor(host) else { throw Failure("No workspace key monitor") }
+    func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
+        if window.firstResponder is NSTextView || keys.handle?(event) != true { window.sendEvent(event) }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
+    func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
+        window.mouse = host.convert(point, to: nil)
+        guard let event = NSEvent.mouseEvent(with: type, location: window.mouse, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
+        window.sendEvent(event)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
+    // A field appears in the next update, later on a busy Mac.
+    func editor(_ missing: String) throws -> NSTextView {
+        for _ in 0..<100 where !(window.firstResponder is NSTextView) { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        guard let editor = window.firstResponder as? NSTextView else { throw Failure(missing) }
+        return editor
+    }
+    let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
+    var failures = [String]()
+    // Keyboard navigation can include buttons. Find Exposure by its effect, in at most one lap.
+    var stops = [NSResponder]()
+    while lib.active?.edits.exposure == 0 {
+        try press(48, "\t")
+        // Text fields share one editor.
+        let editor = window.firstResponder as? NSTextView
+        guard let stop = editor?.delegate as? NSResponder ?? window.firstResponder, !stops.contains(where: { $0 === stop }) else { break }
+        stops.append(stop)
+        try press(126, "\u{f700}", arrow)
+    }
+    guard lib.current == photos[0].id, lib.active?.edits.exposure == 0.1,
+          let slider = window.firstResponder as? NSView else {
+        let places = stops.map { stop in (stop as? NSView).map { "\($0.convert($0.bounds, to: host).integral)" } ?? "\(type(of: stop))" }
+        throw Failure("Tab did not reach Exposure. Exposure \(lib.active?.edits.exposure ?? .nan), keyboard navigation "
+            + "\(NSApp.isFullKeyboardAccessEnabled), \(stops.count) stops: \(places.joined(separator: " "))")
+    }
+    try press(125, "\u{f701}", arrow)
+    let frame = slider.convert(slider.bounds, to: host)
+    let row = SliderScale.row
+    let thumb = CGPoint(x: frame.midX + (row.label_width - row.field_width) / 2, y: frame.midY)
+    try mouse(.leftMouseDown, thumb)
+    try mouse(.leftMouseUp, thumb)
+    try press(126, "\u{f700}", arrow)
+    if lib.active?.edits.exposure != 0.1 || lib.draft != nil { failures.append("Thumb click lost keyboard adjustment") }
+    try press(49, " ")
+    guard lib.workspace.zoom else { throw Failure("Space did not zoom with a focused slider") }
+    let edited = lib.photos.map(\.edits)
+    try press(35, "P", .shift)
+    try press(124, "\u{f703}", arrow)
+    guard lib.photos[0].flag == .pick, lib.current == photos[2].id, lib.photos.map(\.edits) == edited else {
+        throw Failure("Arrow edited another photo after Shift-P")
+    }
+
+    // Start with canvas focus. A key must neither navigate nor nudge the slider during a drag.
+    lib.select(photos[0])
+    lib.selected = [photos[0].id, photos[1].id]
+    lib.autoSync = true
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    let moved = CGPoint(x: thumb.x + 20, y: thumb.y)
+    try mouse(.leftMouseDown, thumb)
+    try mouse(.leftMouseDragged, moved)
+    guard let draft = lib.draft, draft.id == photos[0].id, draft.edits.exposure != edited[0].exposure else {
+        throw Failure("Exposure drag did not start")
+    }
+    try press(124, "\u{f703}", arrow)
+    try press(23, "5")
+    if lib.current != photos[0].id || lib.draft?.edits != draft.edits || lib.photos.contains(where: { $0.rating != 0 }) {
+        failures.append("Photo keys interrupted the drag")
+    }
+    // Another source can still change the photo. Keep both selected for Auto Sync.
+    lib.current = photos[1].id
+    lib.selected = [photos[0].id, photos[1].id]
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    let end = CGPoint(x: moved.x + 12, y: moved.y)
+    try mouse(.leftMouseDragged, end)
+    let resumed = lib.draft != nil
+    try mouse(.leftMouseUp, end)
+    if resumed || lib.draft != nil || lib.photos.map(\.edits) != edited { failures.append("Drag crossed photos with Auto Sync") }
+
+    // A fresh drag still commits to the pair and releases the arrows.
+    try mouse(.leftMouseDown, thumb)
+    try mouse(.leftMouseDragged, moved)
+    try mouse(.leftMouseUp, CGPoint(x: host.bounds.maxX + 8, y: moved.y))
+    let synced = lib.photos.map(\.edits)
+    try press(124, "\u{f703}", arrow)
+    if synced[0].exposure == edited[0].exposure || synced[1].exposure == edited[1].exposure ||
+        synced[2] != edited[2] || lib.current != photos[2].id || lib.photos.map(\.edits) != synced {
+        failures.append("Auto Sync or Right after release")
+    }
+
+    let interruptions: [(String, () throws -> Void)] = [
+        ("Escape", {
+            try press(53, "\u{1b}")
+            try press(23, "5")
+        }),
+        ("sheet", { lib.sheet = .statistics }),
+        ("deactivation", {
+            window.key = false
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        }),
+        ("slider removal", { lib.send(.grid) })
+    ]
+    for (name, interrupt) in interruptions {
+        lib.select(photos[0])
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        let before = lib.photos.map(\.edits)
+        let rating = lib.photos[0].rating
+        try mouse(.leftMouseDown, thumb)
+        try mouse(.leftMouseDragged, moved)
+        guard let preview = lib.draft, preview.edits != before[0] else { throw Failure("No draft before \(name)") }
+        try press(6, "z", .command)
+        guard lib.draft?.edits == preview.edits, lib.photos.map(\.edits) == before else { throw Failure("Undo interrupted drag") }
+        try interrupt()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        let cancelled = lib.draft == nil
+        try mouse(.leftMouseDragged, end)
+        try mouse(.leftMouseUp, end)
+        window.key = true
+        if lib.presenting { lib.cancelPresentation() }
+        if !lib.develop { lib.send(.develop) }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        try press(124, "\u{f703}", arrow)
+        if !cancelled || lib.draft != nil || lib.photos.map(\.edits) != before || lib.current != photos[1].id || lib.photos[0].rating != rating {
+            failures.append("Unfinished drag or lost navigation after \(name)")
+        }
+    }
+
+    // An entry that resigns to the window should leave the photo ready for Space.
+    let number = CGPoint(x: frame.maxX - 18, y: frame.midY)
+    try mouse(.leftMouseDown, number)
+    try mouse(.leftMouseUp, number)
+    _ = try editor("No numeric entry")
+    window.makeFirstResponder(nil)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    lib.select(photos[2])
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    let zoom = lib.workspace.zoom
+    try press(49, " ")
+    if lib.workspace.zoom == zoom { failures.append("Lost Space after numeric entry") }
+
+    // A typed number belongs to the photos it was typed for, whatever is chosen before Return.
+    for sync in [false, true] {
+        lib.select(photos[0])
+        if sync { lib.selected = [photos[0].id, photos[1].id] }
+        lib.autoSync = sync
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        let before = lib.photos.map(\.edits.exposure), typed = sync ? 2.5 : 1.5
+        try mouse(.leftMouseDown, number)
+        try mouse(.leftMouseUp, number)
+        let editor = try editor("No numeric entry")
+        editor.insertText(String(typed), replacementRange: editor.selectedRange())
+        // An import that adds photos meanwhile leaves the typing alone.
+        lib.refresh()
+        guard window.firstResponder === editor else { throw Failure("A refresh ends the numeric entry") }
+        lib.select(photos[2])
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        try press(36, "\r")
+        let after = lib.photos.map(\.edits.exposure)
+        if after != [typed, sync ? typed : before[1], before[2]] || lib.current != photos[2].id || lib.selected != [photos[2].id] {
+            failures.append("Typed number with Auto Sync \(sync ? "on" : "off") went from \(before) to \(after)")
+        }
+    }
+
+    let layout = WorkspaceLayout(size: host.bounds.size, leftVisible: true, rightVisible: true)
+    // Search lives in the Library, below the navigator and its heading.
+    lib.send(.grid)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+    let search = CGPoint(x: layout.left / 2, y: layout.header + Style.headerHeight + layout.navigator + Style.groupGap + 12)
+    try mouse(.leftMouseDown, search)
+    try mouse(.leftMouseUp, search)
+    _ = try editor("Search did not start")
+    try press(7, "x")
+    guard lib.current == photos[1].id, lib.filter.search == "x" else { throw Failure("Search did not exclude the active photo") }
+    let match = lib.active
+    try press(35, "p")
+    try press(23, "5")
+    if lib.filter.search != "xp5" || lib.active?.flag != match?.flag || lib.active?.rating != match?.rating {
+        failures.append("Search typed a flag or rating")
+    }
+    try press(7, "x")
+    try press(35, "p")
+    if lib.current != nil || lib.develop || lib.filter.search != "xp5xp" || !(window.firstResponder is NSTextView) {
+        failures.append("Search lost focus on the last match")
+    }
+    if !failures.isEmpty { throw Failure(failures.joined(separator: ", ")) }
+    return true
+}
+
+/// Sample both ends of the caption, including the frame number which has its own ink.
+@MainActor private func checkFilmstrip(_ root: URL, ratio: (Color, Color) -> Double) throws {
+    var photo = try workspacePhoto(root.appending(path: "rated.jpg"), bytes: Data())
+    photo.rating = 5
+    // The reject mark as drawn, on the mount and beside it.
+    var rejected = photo
+    (rejected.flag, rejected.rating) = (.reject, 0)
+    for (current, surface) in [(true, Color.mount), (false, .selected)] {
+        let cell = FilmstripCell(engine: Imaging(previews: root), photo: rejected, issue: nil, number: 8, current: current, selected: true, side: 100, originalRevision: 0)
+        let renderer = ImageRenderer(content: cell.background(Color.well))
+        renderer.scale = 3
+        guard let image = renderer.cgImage else { throw Failure("No filmstrip image") }
+        let pixels = NSBitmapImageRep(cgImage: image)
+        var best = 0.0
+        for y in (image.height - 54)..<image.height {
+            for x in 0..<image.width {
+                guard let ink = pixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), ink.redComponent > ink.greenComponent + 0.15 else { continue }
+                best = max(best, ratio(Color(nsColor: ink), surface))
+            }
+        }
+        guard best >= 3 else { throw Failure(String(format: "Reject mark at %.2f to 1", best)) }
+    }
+    let viewer = Imaging(previews: root)
+    for (current, selected, surface) in [(true, true, Color.mount), (false, true, .selected), (false, false, .well)] {
+        for export in [nil, ExportMark.waiting, .unfinished] {
+            let cell = FilmstripCell(engine: viewer, photo: photo, issue: nil, number: 88, current: current, selected: selected,
+                                     side: 100, originalRevision: 0, export: export)
+            let renderer = ImageRenderer(content: cell.background(Color.well))
+            renderer.scale = 3
+            guard let image = renderer.cgImage else { throw Failure("No filmstrip image") }
+            let pixels = NSBitmapImageRep(cgImage: image)
+            let half = image.width / 2
+            caption: for start in [0, half] {
+                for y in (image.height - Int(18 * renderer.scale))..<image.height {
+                    for x in start..<(start + half) {
+                        if let ink = pixels.colorAt(x: x, y: y), ratio(Color(nsColor: ink), surface) >= 4.5 { continue caption }
+                    }
+                }
+                throw Failure("Filmstrip text contrast below 4.5 to 1")
+            }
+        }
+    }
+}
+
+/// Compare with the shared plate under the Mac's actual Reduce Transparency setting.
+@MainActor private func checkProfilePlates(_ root: URL) throws {
+    func opacity(_ content: some View, inset: Int = 0) throws -> CGFloat {
+        guard let image = ImageRenderer(content: content).cgImage,
+              image.width > inset, image.height > inset,
+              let corner = NSBitmapImageRep(cgImage: image).colorAt(x: inset, y: inset) else { throw Failure("No profile plate") }
+        return corner.alphaComponent
+    }
+    let catalogue = try Catalogue(at: root.appending(path: "ProfilePlate"))
+    let photo = try workspacePhoto(root.appending(path: "offline.dng"), bytes: Data())
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue)
+    lib.send(.develop)
+    let load = Task { await lib.prepareEngine() }
+    defer { load.cancel() }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+    let plate = try opacity(Color.clear.frame(width: 8, height: 8).photoPlate())
+    guard try opacity(EngineNote(lib: lib), inset: 9) == plate, try opacity(FrameView.profileBadge) == plate else {
+        throw Failure("Profile notice or badge ignores the photo plate")
+    }
+}
+
+@MainActor private func checkPresetReach(_ root: URL) throws -> Bool {
+    let file = root.appending(path: "Reach.xmp")
+    try Data(#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+1.00"/></rdf:RDF></x:xmpmeta>"#.utf8).write(to: file)
+    guard let preset = Preset.discover(in: [file]).presets.first else { throw Failure("No preset") }
+    let catalogue = try Catalogue(at: root.appending(path: "Reach"))
+    let photos = try (0...2).map { try workspacePhoto(root.appending(path: "reach-\($0).jpg"), bytes: Data([UInt8($0)])) }
+    try catalogue.save(photos)
+    for sync in [false, true] {
+        let lib = try Library(catalogue: catalogue)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        lib.undo = undo
+        lib.send(.develop)
+        lib.select(photos[0])
+        lib.selected = Set(photos[0...1].map(\.id))
+        lib.autoSync = sync
+        func apply(_ targets: Set<Photo.ID>?, _ expected: [Double], _ name: String) throws {
+            undo.beginUndoGrouping()
+            lib.apply(preset, to: targets)
+            undo.endUndoGrouping()
+            guard lib.photos.map(\.edits.exposure) == expected else { throw Failure("\(name) with Auto Sync \(sync ? "on" : "off") changed \(lib.photos.map(\.edits.exposure))") }
+            guard lib.inUse(preset) else { throw Failure("The row of a preset in use is dark") }
+            undo.undo()
+            guard lib.photos.allSatisfy({ $0.edits.exposure == 0 }), !lib.inUse(preset) else { throw Failure("The row stays lit after Undo") }
+            undo.redo()
+            guard lib.inUse(preset) else { throw Failure("The row stays dark after Redo") }
+            undo.undo()
+            guard let photo = lib.active else { throw Failure("No photo") }
+            var edits = photo.edits
+            edits.exposure = 0.3
+            undo.beginUndoGrouping()
+            lib.commit(photo, edits)
+            undo.endUndoGrouping()
+            guard !lib.inUse(preset) else { throw Failure("A slider lights the row of an undone preset") }
+            undo.undo()
+        }
+        try apply([photos[0].id], [1, 0, 0], "Apply to This Photo")
+        try apply(lib.selected, [1, 1, 0], "Apply to 2 Photos")
+        try apply(nil, sync ? [1, 1, 0] : [1, 0, 0], "A click")
+    }
+    return true
+}
+
+private func checkImportSafety() throws -> Bool {
+    // A stick, a card, a card that says nothing about itself, and an external drive or a folder on this Mac.
+    guard CardImport.leaves(removable: true, camera: false), CardImport.leaves(removable: true, camera: true),
+          CardImport.leaves(removable: false, camera: true), !CardImport.leaves(removable: false, camera: false),
+          CardImport.removable(containing: FileManager.default.temporaryDirectory) == nil else { throw Failure("Which media leave the Mac") }
+    var mode = ImportMode()
+    mode.open(removable: true)
+    guard mode.copy, !mode.staysOnCard else { throw Failure("A card does not start on Copy") }
+    mode.choose(copy: false)
+    guard mode.staysOnCard else { throw Failure("Add on a card does not say that the photos stay there") }
+    mode.open(removable: true)
+    guard mode.copy else { throw Failure("Add on one card carries over to the next") }
+    mode.choose(copy: false)
+    mode.open(removable: true, review: true)
+    guard mode.copy else { throw Failure("Reviewing a tracked folder on a card does not start on Copy") }
+    mode.open(removable: false, review: true)
+    guard !mode.copy, !mode.staysOnCard else { throw Failure("Reviewing a tracked folder on this Mac does not start on Add") }
+    let shoot = URL(filePath: "/Shoots/Harbour", directoryHint: .isDirectory)
+    for (receipt, text) in [
+        (ImportReceipt(added: 12, folder: nil, cancelled: false), "12 photos added. The files stay where they are."),
+        (ImportReceipt(added: 1, folder: nil, cancelled: false), "1 photo added. The file stays where it is."),
+        (ImportReceipt(added: 12, folder: shoot, cancelled: false), "12 photos copied to Harbour."),
+        (ImportReceipt(added: 5, skipped: 1, failed: 2, folder: shoot, cancelled: true),
+         "Cancelled. 5 photos copied to Harbour. 1 photo already in the catalogue. 2 photos failed."),
+        (ImportReceipt(folder: nil, cancelled: true), "Cancelled. No photos added.")
+    ] where receipt.text != text { throw Failure("Import says \(receipt.text)") }
+    let card = URL(filePath: "/Volumes/EOS", directoryHint: .isDirectory)
+    let files = ["/Volumes/EOS/DCIM/1.jpg", "/Volumes/EOS/DCIM/2.jpg", "/Volumes/EOS 2/3.jpg", "/Pictures/4.jpg"].map { URL(filePath: $0) }
+    let added = ImportReceipt.disconnected(card, (files, false)), copied = ImportReceipt.disconnected(card, (files, true))
+    guard added.contains("2 photos added so far. The files are still on the card") else { throw Failure("After a card and a disk it says \(added)") }
+    guard copied.contains("4 photos copied"), !ImportReceipt.disconnected(card, ([files[3]], false)).contains("so far"),
+          !ImportReceipt.disconnected(card, nil).contains("so far") else { throw Failure("What a disconnected card says") }
+    return true
+}
+
+@MainActor private func checkDialogueTargets(_ root: URL) throws -> Bool {
+    let shoot = root.appending(path: "Dialogue"), nested = shoot.appending(path: "Nested")
+    var top = try workspacePhoto(shoot.appending(path: "top.jpg"), bytes: Data([1])), below = try workspacePhoto(nested.appending(path: "below.jpg"), bytes: Data([2]))
+    (top.photographer, below.photographer) = ("Sam", "Alex")
+    let catalogue = try Catalogue(at: root.appending(path: "Dialogues"))
+    try catalogue.save([top, below])
+    let lib = try Library(catalogue: catalogue)
+    guard let place = lib.folderRows.first(where: { $0.path.hasSuffix("/Dialogue") })?.path ?? lib.folderRows.first?.path else { throw Failure("No folder") }
+    lib.scope = .folder(place)
+    lib.select(below)
+    lib.sheet = .credit
+    let dialogue = hasSession ? try SpokenView(Dialog(lib: lib, sheet: .credit), size: CGSize(width: 700, height: 500)) : nil
+    defer { dialogue?.close() }
+    lib.showSubfolders(false)
+    guard lib.includeSubfolders, lib.current == below.id else { throw Failure("Show Photos in Subfolders works behind a dialogue") }
+    // Something else changes what is on show, such as an import that finishes.
+    lib.includeSubfolders = false
+    guard lib.current == top.id else { throw Failure("The selection did not move") }
+    guard lib.sheetSelection.map(\.id) == [below.id], lib.sheetSource?.id == below.id else { throw Failure("The dialogue took over another photo") }
+    if let dialogue, !dialogue.texts.contains("1 photo") { throw Failure("The dialogue does not count its photos: \(dialogue.texts)") }
+    if let dialogue { try dialogue.press("Save") } else { lib.sheet = nil }
+    guard lib.sheet == nil, lib.photos.map(\.photographer) == ["Sam", "Alex"] else { throw Failure("The credit went to \(lib.photos.map(\.photographer))") }
+    // Renaming touches the collection, not the selection.
+    if hasSession {
+        lib.scope = .album("Set")
+        lib.sheet = .rename
+        let rename = try SpokenView(Dialog(lib: lib, sheet: .rename), size: CGSize(width: 700, height: 500))
+        defer { rename.close() }
+        guard rename.contains("Save"), !rename.texts.contains(where: { $0.hasSuffix(" photos") }) else { throw Failure("Rename counts photos: \(rename.texts)") }
+        lib.sheet = nil
+        lib.scope = .folder(place)
+    }
+    lib.showSubfolders(true)
+    guard lib.includeSubfolders, lib.sheetSelection.isEmpty else { throw Failure("Show Photos in Subfolders after the dialogue") }
+    return true
+}
+
+@MainActor private func checkCreditFilter(_ root: URL) throws -> Bool {
+    let catalogue = try Catalogue(at: root.appending(path: "Credits"))
+    var named = try workspacePhoto(root.appending(path: "credit-a.jpg"), bytes: Data([1]))
+    var other = try workspacePhoto(root.appending(path: "credit-b.jpg"), bytes: Data([2]))
+    try catalogue.save([named, other])
+    guard try !Library(catalogue: catalogue).creditsDiffer else { throw Failure("A filter without any photographer") }
+    named.photographer = "Alex"
+    try catalogue.save([named, other])
+    guard try Library(catalogue: catalogue).creditsDiffer else { throw Failure("No filter for one photographer and photos without a name") }
+    other.photographer = "Alex"
+    try catalogue.save([named, other])
+    guard try !Library(catalogue: catalogue).creditsDiffer else { throw Failure("A filter with nothing to tell apart") }
+    return true
+}
+
+@MainActor private func workspaceJPEG() throws -> Data {
+    guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 24, pixelsHigh: 16, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+                                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+          let jpeg = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }
+    return jpeg
+}
+
+@MainActor private func checkExportMarks(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Exports"), originals = root.appending(path: "Originals")
+    for place in [folder, originals] { try FileManager.default.createDirectory(at: place, withIntermediateDirectories: false) }
+    let jpeg = try workspaceJPEG()
+    let photos = try ["one", "two"].map { try workspacePhoto(originals.appending(path: $0 + ".jpg"), bytes: jpeg, width: 24, height: 16) }
+    try jpeg.write(to: photos[0].url)   // The other original is missing.
+    let catalogue = try Catalogue(at: root.appending(path: "Marks"))
+    try catalogue.save(photos)
+    let lib = try Library(catalogue: catalogue)
+    func finish() throws {
+        for _ in 0..<200 where lib.job != nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        guard lib.job == nil else { throw Failure("Export did not end") }
+        lib.error = nil
+    }
+    lib.selected = Set(photos.map(\.id))
+    lib.export(to: folder, options: ExportOptions())
+    try finish()
+    guard lib.exporting == [photos[1].id: .unfinished] else { throw Failure("After a failure \(lib.exporting)") }
+    lib.export(to: folder, options: ExportOptions())
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
+    for _ in 0..<200 where lib.exporting.count < 2 && lib.job != nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.0005)) }
+    lib.job?.cancel()
+    try finish()
+    guard !lib.exporting.isEmpty, lib.exporting.values.allSatisfy({ $0 == .unfinished }) else { throw Failure("After Cancel \(lib.exporting)") }
+
+    // One photo, two files. The RAW copy succeeds and the JPEG cannot be rendered.
+    let raw = try workspacePhoto(originals.appending(path: "three.dng"), bytes: Data([1, 2, 3]))
+    try Data([1, 2, 3]).write(to: raw.url)
+    let both = try Library(catalogue: { let store = try Catalogue(at: root.appending(path: "Both")); try store.save([raw]); return store }())
+    both.selected = [raw.id]
+    var options = ExportOptions()
+    options.format = .both
+    both.export(to: folder, options: options)
+    for _ in 0..<200 where both.job != nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+    guard FileManager.default.fileExists(atPath: folder.appending(path: "three.dng").path), both.exporting == [raw.id: .unfinished] else {
+        throw Failure("A RAW copy hides the JPEG that failed: \(both.exporting) \(both.status)")
+    }
+
+    // Waiting and rejected are both dim. They must not look the same.
+    func draw(_ flag: Flag, _ mark: ExportMark?) throws -> [UInt8] {
+        var photo = photos[0]
+        photo.flag = flag
+        let renderer = ImageRenderer(content: FilmstripCell(engine: lib.viewer, photo: photo, issue: nil, number: 1, current: false, selected: false,
+                                                            side: 100, originalRevision: 0, export: mark).background(Color.well))
+        guard let image = renderer.cgImage else { throw Failure("No filmstrip image") }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        return (20..<60).flatMap { y in (30..<70).map { x in UInt8((bitmap.colorAt(x: x, y: y)?.brightnessComponent ?? 0) * 255) } }
+    }
+    guard try draw(.none, .waiting) != draw(.reject, nil), try draw(.none, .waiting) != draw(.none, nil) else { throw Failure("Waiting looks like rejected") }
+    return true
+}
+
+/// The right panel as VoiceOver meets it.
+@MainActor private func checkPanelMemory(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let catalogue = try Catalogue(at: root.appending(path: "Memory"))
+    var photo = try workspacePhoto(root.appending(path: "memory.jpg"), bytes: Data([1]))
+    photo.edits.exposure = 1
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue)
+    lib.send(.develop)
+    let panel = try SpokenView(PanelHost(lib: lib).environment(lib), size: CGSize(width: 300, height: 1600))
+    defer { panel.close() }
+    func sees(_ label: String) -> Bool { panel.contains(label) }
+    try panel.press("Colour Mixer")
+    guard sees("Hue"), sees("Aqua") else { throw Failure("Colour Mixer did not open: \(panel.labels)") }
+    try panel.press("Luminance")
+    guard panel.isSelected("Luminance") else { throw Failure("Luminance was not chosen") }
+    try panel.press("Colour Grading")
+    try panel.press("Global")
+    try panel.press("Basic")
+    guard !sees("Exposure") else { throw Failure("Basic did not close") }
+    func remembered(_ when: String) throws {
+        guard !sees("Exposure"), panel.isSelected("Luminance"), !panel.isSelected("Three-way"), sees("Three-way") else { throw Failure("Panels forgotten after \(when)") }
+    }
+    lib.send(.crop)
+    panel.settle()
+    guard !sees("Colour Mixer") else { throw Failure("Crop did not open") }
+    lib.send(.crop)
+    panel.settle()
+    try remembered("Crop")
+    for title in ["Colour Mixer", "Colour Grading"] { try panel.press(title); try panel.press(title) }
+    try remembered("folding")
+
+    try panel.press("Preview without Basic")
+    guard lib.heldPanel == "Basic", sees("Preview without Basic") else { throw Failure("The eye does nothing for VoiceOver") }
+    // Whatever arrives next, the press lasts until the next one.
+    if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
+        NSApp.sendEvent(event)
+    }
+    guard lib.heldPanel == "Basic" else { throw Failure("The eye closes by itself") }
+    try panel.press("Preview without Basic")
+    guard lib.heldPanel == nil else { throw Failure("A second press does not end the preview") }
+    return true
+}
+
+private struct PanelHost: View {
+    let lib: Library
+    var body: some View { if let photo = lib.active { Inspector(lib: lib, photo: photo) } }
+}
+
+@MainActor private func checkTargets() throws -> Bool {
+    guard hasSession else { return false }
+    let row = try SpokenView(SidebarRow(title: "Row", open: false, action: {}).padding(.horizontal, Style.edge), size: CGSize(width: 186, height: 40))
+    defer { row.close() }
+    guard row.frame("Open Row").width >= 24 else { throw Failure("Chevron target \(row.frame("Open Row"))") }
+    let key = try SpokenView(Button("Key") {}.buttonStyle(ToolButtonStyle(width: 19, height: 18, reach: 3)), size: CGSize(width: 60, height: 60))
+    defer { key.close() }
+    guard key.frame("Key").width >= 24, key.frame("Key").height >= 24 else { throw Failure("Clipping target \(key.frame("Key"))") }
+    return true
+}
+
+/// Holds a view in a window that is never shown, so VoiceOver's own calls can be made on it.
+@MainActor private final class SpokenView {
+    private let window: NSWindow
+    private let host: NSView
+
+    init(_ view: some View, size: CGSize) throws {
+        _ = NSApplication.shared
+        host = NSHostingView(rootView: view)
+        window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        // SwiftUI builds its accessibility tree only once somebody asks for it.
+        NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: true, with: "AXEnhancedUserInterface")
+        settle()
+    }
+
+    func close() { window.close() }
+    func settle() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3)) }
+
+    // SwiftUI's elements answer these calls without declaring the protocol.
+    private func all() -> [NSObject] {
+        var found = [NSObject]()
+        func collect(_ element: NSObject) {
+            found.append(element)
+            (read(element, "accessibilityChildren") as? [NSObject])?.forEach(collect)
+        }
+        collect(host)
+        return found
+    }
+
+    private func read(_ element: NSObject, _ name: String) -> Any? {
+        element.responds(to: Selector((name))) ? element.value(forKey: name) : nil
+    }
+
+    private func label(_ element: NSObject) -> String { read(element, "accessibilityLabel") as? String ?? "" }
+
+    var labels: [String] { all().map(label).filter { !$0.isEmpty } }
+    /// Plain text is a value, not a label.
+    var texts: [String] { all().compactMap { read($0, "accessibilityValue") as? String } }
+    func contains(_ name: String) -> Bool { all().contains { label($0) == name } }
+    func frame(_ name: String) -> CGRect { all().first { label($0) == name }.flatMap { read($0, "accessibilityFrame") as? NSValue }?.rectValue ?? .zero }
+    func isSelected(_ name: String) -> Bool {
+        all().contains { label($0) == name && $0.responds(to: Selector(("isAccessibilitySelected"))) && $0.value(forKey: "accessibilitySelected") as? Bool == true }
+    }
+    func press(_ name: String) throws {
+        let action = Selector(("accessibilityPerformPress"))
+        guard let target = all().first(where: { label($0) == name && $0.responds(to: action) }), target.perform(action) != nil else {
+            throw Failure("VoiceOver cannot press \(name)")
+        }
+        settle()
     }
 }

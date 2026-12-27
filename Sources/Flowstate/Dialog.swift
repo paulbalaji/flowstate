@@ -5,6 +5,8 @@ struct Dialog: View {
     let lib: Library
     let sheet: Sheet
     @ViewState private var name = ""
+    /// The collection to rename. The place on show can change behind the dialogue.
+    @ViewState private var collection = ""
     @ViewState private var destination: URL?
 
     private enum ClockMode: String, CaseIterable {
@@ -25,7 +27,7 @@ struct Dialog: View {
 
     private var timePlan: TimePlan? {
         guard sheet == .time else { return nil }
-        let selection = lib.selection
+        let selection = lib.sheetSelection
         let correction: TimeCorrection
         var review: ClockSuggestion?
         switch mode {
@@ -34,7 +36,7 @@ struct Dialog: View {
                   (-5256000...5256000).contains(minutes) else { return nil }
             correction = .shift(seconds: minutes * 60)
         case .reference:
-            guard let shift = TimeCorrection.align(from: lib.active?.displayCapture ?? "", to: target) else { return nil }
+            guard let shift = TimeCorrection.align(from: lib.sheetSource?.displayCapture ?? "", to: target) else { return nil }
             correction = shift
         case .events:
             guard let suggestion = events.suggestion(in: selection) else { return nil }
@@ -51,6 +53,7 @@ struct Dialog: View {
     var title: String {
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: ""
+        case .smart: "New smart collection"
         case .album: "New collection"
         case .credit: "Photographer"
         case .time: "Adjust capture time"
@@ -62,7 +65,7 @@ struct Dialog: View {
         let plan = timePlan
         return GeometryReader { area in
             let space = CGSize(width: max(1, area.size.width - 24), height: max(1, area.size.height - 28))
-            let compact = sheet == .album || sheet == .rename || sheet == .credit
+            let compact = sheet == .smart || sheet == .album || sheet == .rename || sheet == .credit
             let normal = min(compact ? 420 : 580, max(390, space.width * 0.47))
             let width = min(space.width, sheet == .time && mode == .events ? 580 : normal)
             HStack(spacing: 1) {
@@ -73,35 +76,39 @@ struct Dialog: View {
                     ExportPanel(lib: lib, destination: destination)
                         .frame(width: min(580, max(1, space.width - 226)))
                 } else {
-                    VStack(alignment: .leading, spacing: 13) {
-                        Text(title).font(.system(size: 16, weight: .medium))
-                        Divider()
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(title).font(.system(size: Style.title, weight: .medium))
                         StudioForm { fields }
-                        Divider()
                         if sheet == .time { timeSummary(plan) }
                         actions(plan)
                     }
-                    .padding(space.height < 400 ? 12 : 20)
+                    .padding(Style.margin)
                     .frame(width: width)
                 }
             }
             .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
-            .textFieldStyle(StudioFieldStyle()).toggleStyle(StudioToggleStyle())
+            .toggleStyle(StudioToggleStyle())
             .frame(height: sheet == .export ? min(630, space.height) : nil)
-            .background(Color.panel).border(.black).contentShape(Rectangle())
+            .dialogueSurface()
             .position(x: area.size.width / 2, y: area.size.height / 2)
         }
     }
 
     private func actions(_ plan: TimePlan?) -> some View {
         HStack {
-            Text("\(lib.selected.count) selected").foregroundStyle(.secondary)
+            if sheet == .album || sheet == .credit { Text(photoCountLabel(lib.sheetSelection.count)).foregroundStyle(Color.quietInk) }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button("Save") {
                 submit(plan)
             }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction).disabled(!valid(plan))
         }
+    }
+
+    /// Photos without a time are left out, so say how many of the selection that leaves.
+    private func affected(_ plan: TimePlan?) -> String {
+        let count = plan?.targets.count ?? 0, all = lib.sheetSelection.count
+        return count == all ? photoCountLabel(count) : "\(count) of \(photoCountLabel(all))"
     }
 
     private func timeSummary(_ plan: TimePlan?) -> some View {
@@ -111,17 +118,17 @@ struct Dialog: View {
                 let shift = String(format: "%@%02d:%02d:%02d", suggestion.seconds < 0 ? "−" : "+",
                                    seconds / 3600, seconds / 60 % 60, seconds % 60)
                 Text("\(shift)  ·  \(suggestion.support) supporting events  ·  \(suggestion.residual) s max. drift")
-                    .monospacedDigit().foregroundStyle(Color.selectionInk)
+                    .font(.figures(Style.body)).foregroundStyle(Color.ink)
                 Text("Adjust \(plan?.targets.count ?? 0) selected frames from \(suggestion.targetSerial) only.")
                     .lineLimit(1).truncationMode(.middle)
             } else if mode == .events {
                 Text("Match at least two distinct events. Only the camera under Adjust will change.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.quietInk)
             } else {
-                Text("\(plan?.targets.count ?? 0) will change. Original EXIF stays intact.").foregroundStyle(.secondary)
+                Text(affected(plan) + " will change. The original files stay as they are.").foregroundStyle(Color.quietInk)
             }
             if let plan {
-                Text(plan.before + " → " + plan.after).monospacedDigit()
+                Text(CaptureLabel.text(plan.before) + " → " + CaptureLabel.text(plan.after)).font(.figures(Style.body)).foregroundStyle(Color.active)
             }
         }
     }
@@ -131,35 +138,47 @@ struct Dialog: View {
             switch sheet {
             case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: EmptyView()
             case .album, .rename:
-                TextField("Collection name", text: $name)
-                    .onAppear { if sheet == .rename { name = lib.scope.title } }
+                StudioField("Collection name", text: $name)
+                    .onAppear { if sheet == .rename { collection = lib.scope.title; name = collection } }
+            case .smart:
+                StudioField("Collection name", text: $name)
+                Text(smartNameTaken ? "This name is already in use." : "Keeps the current search and filters, and always looks through all photos.")
+                    .foregroundStyle(smartNameTaken ? Color.ink : .quietInk)
             case .time:
                 HStack {
                     Text("Change")
                     StudioPicker("Change", selection: $mode, options: ClockMode.allCases) { $0.rawValue }
                 }
                 if mode == .offset {
-                    TextField("Signed minutes", text: $offset)
-                    Text("Minutes to add or subtract, e.g. -330").font(.caption)
+                    HStack {
+                        Text("Minutes")
+                        StudioField("Minutes", text: $offset).frame(width: 90).help("A minus sign moves the time back")
+                    }
                 }
                 if mode == .reference {
                     Text("Set the active photo’s time. The same shift applies to all selected photos.")
-                    TextField("yyyy:MM:dd HH:mm:ss", text: $target).onAppear { target = lib.active?.displayCapture ?? "" }
+                    StudioField("yyyy:MM:dd HH:mm:ss", text: $target).onAppear { target = lib.sheetSource?.displayCapture ?? "" }
                 }
                 if mode == .events {
-                    SharedEventFields(selection: lib.selection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
+                    SharedEventFields(selection: lib.sheetSelection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
                 }
             case .credit:
-                TextField("Photographer · leave blank to remove", text: $name)
-                    .onAppear { name = lib.active?.photographer ?? "" }
+                StudioField("Photographer", text: $name).help("Leave it empty to remove the credit")
+                    .onAppear { name = lib.sheetSource?.photographer ?? "" }
             }
         }
+    }
+
+    private var smartNameTaken: Bool {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return lib.savedFilters.contains { $0.name.localizedCaseInsensitiveCompare(value) == .orderedSame }
     }
 
     private func valid(_ plan: TimePlan?) -> Bool {
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: false
         case .time: plan != nil
+        case .smart: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !smartNameTaken
         case .rename: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !lib.albums.contains(name.trimmingCharacters(in: .whitespacesAndNewlines))
         case .album: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .credit: true
@@ -167,15 +186,16 @@ struct Dialog: View {
     }
 
     private func submit(_ plan: TimePlan?) {
-        lib.sheet = nil
+        defer { lib.sheet = nil }
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: break
-        case .album: lib.change { $0.albums.insert(value) }
+        case .album: lib.change(lib.sheetTargets) { $0.albums.insert(value) }
+        case .smart: lib.saveFilter(named: value)
         case .time:
             if let plan { lib.change(plan.targets) { plan.correction.apply(to: &$0) } }
-        case .rename: lib.replaceCollection(lib.scope.title, with: value)
-        case .credit: lib.change { $0.photographer = value }
+        case .rename: lib.replaceCollection(collection, with: value)
+        case .credit: lib.change(lib.sheetTargets) { $0.photographer = value }
         }
     }
 }
@@ -224,8 +244,8 @@ private struct ExportPanel: View {
             }
         }
         do {
-            let names = try export.plan(lib.selection).flatMap(\.filenames)
-            guard let first = names.first else { return ("No matching outputs", nil) }
+            let names = try export.filenames(lib.selection)
+            guard let first = names.first else { return ("Nothing to export in this format", nil) }
             let label = names.count == 1 ? first : "\(names.count) files  ·  " + names.prefix(2).joined(separator: ", ")
             return (label, export)
         } catch {
@@ -236,49 +256,47 @@ private struct ExportPanel: View {
     var body: some View {
         let plan = preview
         VStack(alignment: .leading, spacing: 8) {
-            Text("Export selection").font(.system(size: 16, weight: .medium))
+            Text(photoCountLabel(lib.selected.count, verb: "Export")).font(.system(size: Style.title, weight: .medium))
             ScrollView {
                 VStack(spacing: 1) {
                     section("Export Location") {
                         row("Folder") {
-                            Text(destination?.path ?? "Select a destination on the left")
+                            Text(destination?.path ?? "Choose a folder on the left")
                                 .lineLimit(2).truncationMode(.middle).help(destination?.path ?? "Choose a folder")
                         }
-                        row("Existing files") { Text("Skip").foregroundStyle(.secondary) }
+                        row("Existing files") { Text("Skip").foregroundStyle(Color.quietInk) }
                     }
                     section("File Naming") {
                         row("Prefix") {
-                            TextField("Leave blank to keep original names", text: $options.prefix)
+                            StudioField("Leave blank to keep original names", text: $options.prefix)
                                 .accessibilityLabel("Filename prefix")
                         }
                         if renaming {
                             row("Start number") {
-                                TextField("1", text: $start).frame(width: 90)
-                                    .monospacedDigit().accessibilityLabel("Start number")
+                                StudioField("1", text: $start).frame(width: 90)
+                                    .font(.figures(Style.body)).accessibilityLabel("Start number")
                                 Toggle("Pad to four digits", isOn: $options.padSequence)
                             }
                         }
                         row("Example") {
                             Text(plan.options == nil ? "—" : plan.text).lineLimit(2).truncationMode(.middle)
-                                .foregroundStyle(.secondary).help(plan.text)
+                                .foregroundStyle(Color.quietInk).help(plan.text)
                         }
                     }
                     fileSettings
                     postProcessing
                 }.fixedSize(horizontal: false, vertical: true)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            Divider()
+            .scrollBounceBehavior(.basedOnSize).overlay(alignment: .bottom) { ScrollFade() }
             if plan.options == nil {
-                Text(plan.text).foregroundStyle(Color.selectionInk).fixedSize(horizontal: false, vertical: true)
+                Text(plan.text).foregroundStyle(Color.warning).fixedSize(horizontal: false, vertical: true)
             }
             if sendJPEGs {
                 Text("JPEGmini Pro may replace exported JPEGs depending on its settings.")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.selectionInk)
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Text("\(lib.selected.count) selected").foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
                 Button("Export") {
@@ -312,21 +330,21 @@ private struct ExportPanel: View {
             if includesJPEG {
                 row(limitSize ? "Max quality" : "JPEG quality") {
                     DevelopRail(limitSize ? "Maximum quality" : "Quality", value: $options.quality,
-                                range: 0.1...1, neutral: 0.92, digits: 2)
+                                range: 0.1...1, neutral: 0.92, digits: 2, setting: true)
                     Text(options.quality, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit().frame(width: 40, alignment: .trailing)
+                        .font(.figures(Style.body)).frame(width: 40, alignment: .trailing)
                 }
                 row("File size") {
                     Toggle("Limit to", isOn: $limitSize).accessibilityLabel("Limit JPEG file size")
-                    TextField("1000", text: $kilobytes).frame(width: 90).monospacedDigit()
+                    StudioField("1000", text: $kilobytes).frame(width: 90).font(.figures(Style.body))
                         .accessibilityLabel("Maximum KB per JPEG")
-                        .disabled(!limitSize).opacity(limitSize ? 1 : 0.5)
-                    Text("KB").foregroundStyle(.secondary).help("1 KB = 1,000 bytes")
+                        .disabled(!limitSize)
+                    Text("KB").foregroundStyle(Color.quietInk).help("1 KB = 1,000 bytes")
                 }
                 if limitSize {
                     row("") {
                         Text("Quality can drop to 10%. JPEGs that still exceed the limit won’t be written.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(Color.quietInk)
                     }
                 }
             }
@@ -339,12 +357,12 @@ private struct ExportPanel: View {
                         return edge == 0 ? "Full size" : "\(edge) px"
                     }
                     if edgePreset == nil {
-                        TextField("2048", text: $customEdge).frame(width: 76).monospacedDigit()
+                        StudioField("2048", text: $customEdge).frame(width: 76).font(.figures(Style.body))
                             .accessibilityLabel("Long edge in pixels")
-                        Text("px").foregroundStyle(.secondary)
+                        Text("px").foregroundStyle(Color.quietInk)
                     }
                     if edgePreset != 0 {
-                        Text("Don’t enlarge").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text("Don’t enlarge").font(.system(size: 11)).foregroundStyle(Color.quietInk)
                     }
                 }
             }
@@ -355,7 +373,7 @@ private struct ExportPanel: View {
             }
             if options.format.includesOriginal {
                 row("Original RAW") {
-                    Text("Exact copies retain location data and embedded edits.").foregroundStyle(Color.selectionInk)
+                    Text("Exact copies retain location data and embedded edits.").foregroundStyle(Color.ink)
                 }
             }
         }
@@ -367,10 +385,10 @@ private struct ExportPanel: View {
             row("After Export") {
                 StudioPicker("After Export", selection: available ? $openInJPEGmini : .constant(false),
                              options: [false, true]) { $0 ? "Open in JPEGmini Pro" : "Do Nothing" }
-                    .disabled(!available).opacity(available ? 1 : 0.6)
+                    .disabled(!available)
                 if !available {
                     Text(includesJPEG ? "JPEGmini Pro was not found." : "JPEGmini Pro requires JPEGs.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize()
+                        .font(.system(size: 11)).foregroundStyle(Color.quietInk).fixedSize()
                 }
             }
         }
@@ -382,26 +400,24 @@ private struct ExportPanel: View {
             Button {
                 if open { collapsed.insert(title) } else { collapsed.remove(title) }
             } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: open ? "arrowtriangle.down.fill" : "arrowtriangle.right.fill")
-                        .font(.system(size: 9)).frame(width: 10).accessibilityHidden(true)
-                    Text(title).fontWeight(.semibold)
-                    Spacer()
+                // Starts where the fields start, as in the right column.
+                HStack(spacing: 0) {
+                    SectionTitle(title)
+                    Spacer(minLength: 4)
+                    DisclosureMark(open: open)
                 }
-                .padding(.horizontal, 8).frame(height: 23).background(Color(white: 0.29))
-                .overlay(alignment: .top) { Color.white.opacity(0.11).frame(height: 1) }.contentShape(Rectangle())
+                .padding(.leading, 106).frame(height: 28).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityValue(open ? "Expanded" : "Collapsed")
+            .buttonStyle(BareButtonStyle()).accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                VStack(alignment: .leading, spacing: 6) { content() }
-                    .padding(.vertical, 7).padding(.horizontal, 10)
+                VStack(alignment: .leading, spacing: 6) { content() }.padding(.bottom, 14)
             }
-        }.background(.black.opacity(0.10))
+        }
     }
 
     private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 10) {
-            Text(label).foregroundStyle(.secondary).frame(width: 96, alignment: .trailing)
+            Text(label).foregroundStyle(Color.quietInk).frame(width: 96, alignment: .trailing)
             content()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

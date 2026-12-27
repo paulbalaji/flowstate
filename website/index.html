@@ -32,6 +32,13 @@
   </header>
 
   <main>
+    <div class="hero">
+      <picture>
+        <source type="image/avif" srcset="photos/golden-valley-1600.avif 1600w, photos/golden-valley-2880.avif 2880w" sizes="(max-width: 60rem) 150vw, 100vw">
+        <img src="photos/golden-valley-1600.jpg" width="2880" height="1920" fetchpriority="high" alt="Sunrise on a cliff above dark forest in Glacier National Park">
+      </picture>
+    </div>
+
     <section class="intro" aria-labelledby="title">
       <h1 id="title">Sort and edit RAW photos on your Mac</h1>
       <div>
@@ -44,99 +51,94 @@
       <legend>Workspace</legend>
       <input id="develop" name="workspace" type="radio" checked>
       <input id="library" name="workspace" type="radio">
-      <a class="one" href="screenshots/develop.jpg" aria-label="Develop, full size">
-        <picture>
-          <source type="image/avif" srcset="screenshots/develop-1320.avif 1320w, screenshots/develop.avif 2640w" sizes="(min-width: 90rem) 85rem, 95vw">
-          <img src="screenshots/develop-1320.jpg" width="2640" height="1660" fetchpriority="high"
-               alt="Develop: a sunlit cliff at Glacier National Park, with the histogram and tone sliders on the right and a filmstrip of twelve photographs below">
-        </picture>
-      </a>
-      <a class="two" href="screenshots/library.jpg" aria-label="Library, full size">
-        <picture>
-          <source type="image/avif" srcset="screenshots/library-1320.avif 1320w, screenshots/library.avif 2640w" sizes="(min-width: 90rem) 85rem, 95vw">
-          <img src="screenshots/library-1320.jpg" width="2640" height="1660" loading="lazy"
-               alt="Library: twelve photographs in a grid with flags and star ratings, a folder for each day on the left and camera details on the right">
-        </picture>
-      </a>
       <p class="bar">
         <label for="develop">Develop</label>
         <label for="library">Library</label>
         <a class="one" href="screenshots/develop.jpg" tabindex="-1">Full size</a>
         <a class="two" href="screenshots/library.jpg" tabindex="-1">Full size</a>
       </p>
+      <a class="one" href="screenshots/develop.jpg" aria-label="Develop, full size">
+        <picture>
+          <source type="image/avif" srcset="screenshots/develop-1320.avif 1320w, screenshots/develop.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <img src="screenshots/develop-1320.jpg" width="2640" height="1660" loading="lazy"
+               alt="Develop: a sunlit cliff at Glacier National Park, with the histogram and tone sliders on the right and a filmstrip of twelve photographs below">
+        </picture>
+      </a>
+      <a class="two" href="screenshots/library.jpg" aria-label="Library, full size">
+        <picture>
+          <source type="image/avif" srcset="screenshots/library-1320.avif 1320w, screenshots/library.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <img src="screenshots/library-1320.jpg" width="2640" height="1660" loading="lazy"
+               alt="Library: twelve photographs in a grid with flags and star ratings, a folder for each day on the left and camera details on the right">
+        </picture>
+      </a>
     </fieldset>
 
     <section class="keys" aria-labelledby="keys-title">
-      <div>
+      <div class="head">
         <h2 id="keys-title">Lightroom shortcuts</h2>
         <p><a href="https://github.com/paulbalaji/flowstate/blob/main/docs/lightroom-coverage.md#mac-shortcuts">All shortcuts</a></p>
       </div>
       <div class="cards">
         <dl>
-          <div><dt><kbd>G</kbd></dt><dd>Grid</dd></div>
-          <div><dt><kbd>E</kbd></dt><dd>Loupe</dd></div>
-          <div><dt><kbd>1 to 5</kbd></dt><dd>Stars</dd></div>
-          <div><dt><kbd>P</kbd></dt><dd>Pick</dd></div>
-          <div><dt><kbd>X</kbd></dt><dd>Reject</dd></div>
-          <div><dt><kbd>F</kbd></dt><dd>Full view</dd></div>
+          <div style="--x:23;--y:3"><dt><kbd>G</kbd></dt><dd>Grid</dd></div>
+          <div style="--x:14;--y:2"><dt><kbd>E</kbd></dt><dd>Loupe</dd></div>
+          <div class="stars" style="--x:4;--y:1"><dt><kbd>1</kbd> to <kbd>5</kbd></dt><dd>Stars</dd></div>
+          <div style="--x:42;--y:2"><dt><kbd>P</kbd></dt><dd>Pick</dd></div>
+          <div style="--x:13;--y:4"><dt><kbd>X</kbd></dt><dd>Reject</dd></div>
+          <div style="--x:19;--y:3"><dt><kbd>F</kbd></dt><dd>Full view</dd></div>
         </dl>
         <dl>
-          <div><dt><kbd>D</kbd></dt><dd>Develop</dd></div>
-          <div><dt><kbd>R</kbd></dt><dd>Crop</dd></div>
-          <div><dt><kbd>W</kbd></dt><dd>White balance</dd></div>
-          <div><dt><kbd>V</kbd></dt><dd>Monochrome</dd></div>
-          <div><dt><kbd>J</kbd></dt><dd>Clipping</dd></div>
-          <div><dt><kbd>Y</kbd></dt><dd>Before and after</dd></div>
+          <div style="--x:15;--y:3"><dt><kbd>D</kbd></dt><dd>Develop</dd></div>
+          <div style="--x:18;--y:2"><dt><kbd>R</kbd></dt><dd>Crop</dd></div>
+          <div style="--x:10;--y:2"><dt><kbd>W</kbd></dt><dd>White balance</dd></div>
+          <div style="--x:21;--y:4"><dt><kbd>V</kbd></dt><dd>Monochrome</dd></div>
+          <div style="--x:31;--y:3"><dt><kbd>J</kbd></dt><dd>Clipping</dd></div>
+          <div style="--x:26;--y:2"><dt><kbd>Y</kbd></dt><dd>Before and after</dd></div>
         </dl>
         <dl>
-          <div><dt><kbd>⇧⌘I</kbd></dt><dd>Import</dd></div>
-          <div><dt><kbd>⇧⌘C</kbd></dt><dd>Copy settings</dd></div>
-          <div><dt><kbd>⇧⌘V</kbd></dt><dd>Paste settings</dd></div>
-          <div><dt><kbd>⇧⌘S</kbd></dt><dd>Sync</dd></div>
-          <div><dt><kbd>⌥⇧⌘M</kbd></dt><dd>Match total exposures</dd></div>
-          <div><dt><kbd>⇧⌘E</kbd></dt><dd>Export</dd></div>
+          <div class="chord" style="--x:34;--y:2"><dt><kbd class="mod">⇧⌘</kbd><kbd>I</kbd></dt><dd>Import</dd></div>
+          <div class="chord" style="--x:17;--y:4"><dt><kbd class="mod">⇧⌘</kbd><kbd>C</kbd></dt><dd>Copy settings</dd></div>
+          <div class="chord both" style="--x:21;--y:4"><dt><kbd class="mod">⇧⌘</kbd><kbd>V</kbd></dt><dd>Paste settings</dd></div>
+          <div class="chord" style="--x:11;--y:3"><dt><kbd class="mod">⇧⌘</kbd><kbd>S</kbd></dt><dd>Sync</dd></div>
+          <div class="chord long" style="--x:33;--y:4"><dt><kbd class="mod">⌥⇧⌘</kbd><kbd>M</kbd></dt><dd>Match total exposures</dd></div>
+          <div class="chord both" style="--x:14;--y:2"><dt><kbd class="mod">⇧⌘</kbd><kbd>E</kbd></dt><dd>Export</dd></div>
         </dl>
+        <p class="rate" aria-hidden="true"><span><b>1</b>★</span><span><b>2</b>★★</span><span><b>3</b>★★★</span><span><b>4</b>★★★★</span><span><b>5</b>★★★★★</span></p>
       </div>
     </section>
 
-    <fieldset class="pick photo">
-      <legend>One photograph, three versions</legend>
+    <section class="pick photo" role="radiogroup" aria-labelledby="photo-title">
       <input id="original" name="version" type="radio">
       <input id="edited" name="version" type="radio" checked>
       <input id="mono" name="version" type="radio">
       <div class="view">
-        <picture><source type="image/avif" srcset="photos/grinnell-original.avif"><img class="one" src="photos/grinnell-original.jpg" loading="lazy" width="2000" height="1333" alt="Ice at Grinnell Glacier, before any edits"></picture>
-        <picture><source type="image/avif" srcset="photos/grinnell-edited.avif"><img class="two" src="photos/grinnell-edited.jpg" loading="lazy" width="2000" height="1333" alt="The same photograph with bluer ice, warmer light and more depth"></picture>
-        <picture><source type="image/avif" srcset="photos/grinnell-mono.avif"><img class="three" src="photos/grinnell-mono.jpg" loading="lazy" width="2000" height="1333" alt="The same photograph in black and white with the blue ice darkened"></picture>
+        <picture class="one"><source type="image/avif" srcset="photos/grinnell-original.avif"><img src="photos/grinnell-original.jpg" loading="lazy" width="2000" height="1333" alt="Ice at Grinnell Glacier, before any edits"></picture>
+        <picture class="two"><source type="image/avif" srcset="photos/grinnell-edited.avif"><img src="photos/grinnell-edited.jpg" loading="lazy" width="2000" height="1333" alt="The same photograph with bluer ice, warmer light and more depth"></picture>
+        <picture class="three"><source type="image/avif" srcset="photos/grinnell-mono.avif"><img src="photos/grinnell-mono.jpg" loading="lazy" width="2000" height="1333" alt="The same photograph in black and white with the blue ice darkened"></picture>
       </div>
-      <div class="settings">
-        <p class="one">As imported</p>
-        <dl class="two">
-          <div><dt>Temp</dt><dd>6,900</dd></div>
-          <div><dt>Exposure</dt><dd>+ 0.10</dd></div>
-          <div><dt>Highlights</dt><dd>− 30</dd></div>
-          <div><dt>Shadows</dt><dd>+ 20</dd></div>
-          <div><dt>Clarity</dt><dd>+ 10</dd></div>
-          <div><dt>Dehaze</dt><dd>+ 8</dd></div>
-          <div><dt>Vibrance</dt><dd>+ 25</dd></div>
+      <div class="panel">
+        <h2 id="photo-title">One photograph, three versions</h2>
+        <p class="bar">
+          <label for="original">Original</label>
+          <label for="edited">Edited</label>
+          <label for="mono">Monochrome</label>
+        </p>
+        <!-- --a, --b and --c place the handle for each version, from 0 to 1. --zero marks where it starts. -->
+        <dl>
+          <div class="profile"><dt>Profile</dt><dd><span class="one">Standard</span><span class="two">Standard</span><span class="three set">Monochrome</span></dd></div>
+          <div style="--a:0.5625;--b:0.6125;--c:0.5625;--zero:56.25%"><dt>Temp</dt><dd><i></i><span class="one">6,500</span><span class="two set">6,900</span><span class="three">6,500</span></dd></div>
+          <div style="--a:0.5;--b:0.51;--c:0.5"><dt>Exposure</dt><dd><i></i><span class="one">0.00</span><span class="two set">+ 0.10</span><span class="three">0.00</span></dd></div>
+          <div style="--a:0.5;--b:0.35;--c:0.375"><dt>Highlights</dt><dd><i></i><span class="one">0</span><span class="two set">− 30</span><span class="three set">− 25</span></dd></div>
+          <div style="--a:0.5;--b:0.6;--c:0.575"><dt>Shadows</dt><dd><i></i><span class="one">0</span><span class="two set">+ 20</span><span class="three set">+ 15</span></dd></div>
+          <div style="--a:0.5;--b:0.55;--c:0.55"><dt>Clarity</dt><dd><i></i><span class="one">0</span><span class="two set">+ 10</span><span class="three set">+ 10</span></dd></div>
+          <div style="--a:0.5;--b:0.54;--c:0.54"><dt>Dehaze</dt><dd><i></i><span class="one">0</span><span class="two set">+ 8</span><span class="three set">+ 8</span></dd></div>
+          <div class="colour" style="--a:0.5;--b:0.625;--c:0.5"><dt>Vibrance</dt><dd><i></i><span class="one">0</span><span class="two set">+ 25</span></dd></div>
+          <div class="mix" style="--a:0.5;--b:0.5;--c:0.325"><dt>Aqua mix</dt><dd><i></i><span class="three set">− 35</span></dd></div>
+          <div class="mix" style="--a:0.5;--b:0.5;--c:0.275"><dt>Blue mix</dt><dd><i></i><span class="three set">− 45</span></dd></div>
         </dl>
-        <dl class="three">
-          <div><dt>Profile</dt><dd>Monochrome</dd></div>
-          <div><dt>Highlights</dt><dd>− 25</dd></div>
-          <div><dt>Shadows</dt><dd>+ 15</dd></div>
-          <div><dt>Clarity</dt><dd>+ 10</dd></div>
-          <div><dt>Dehaze</dt><dd>+ 8</dd></div>
-          <div><dt>Aqua mix</dt><dd>− 35</dd></div>
-          <div><dt>Blue mix</dt><dd>− 45</dd></div>
-        </dl>
-        <p>Grinnell Glacier, exported in 0.1.0</p>
+        <p class="note"><span class="one">As imported. </span>Grinnell Glacier, exported in 0.1.0</p>
       </div>
-      <p class="bar">
-        <label for="original">Original</label>
-        <label for="edited">Edited</label>
-        <label for="mono">Monochrome</label>
-      </p>
-    </fieldset>
+    </section>
 
     <!-- Each release takes --span of the 24 columns, starting at --from.
          Small screens use individual photographs instead of the strip. -->
@@ -149,6 +151,7 @@
       <ol class="strip">
         <li class="released" style="--from:0; --span:7">
           <div class="band"><picture><source type="image/avif" srcset="photos/strip-0.avif"><img src="photos/strip-0.jpg" loading="lazy" width="2400" height="1011" alt="Mountains, a valley and a sunlit meadow near Fifty Mountain, normally exposed"></picture></div>
+          <p class="ev">Exposure 0.00</p>
           <h3>0.2.0 <span class="when">Released 27 December 2026</span></h3>
           <ul>
             <li class="wide">
@@ -170,6 +173,7 @@
         </li>
         <li class="building" style="--from:7; --span:6">
           <div class="band"><picture><source type="image/avif" srcset="photos/strip-1.avif"><img src="photos/strip-1.jpg" loading="lazy" width="2400" height="1011" alt="The same photograph, one and a half stops darker"></picture></div>
+          <p class="ev">Exposure − 1.50</p>
           <h3>0.3.0 <span class="when">Planned</span></h3>
           <ul>
             <li class="wide">
@@ -191,6 +195,7 @@
         </li>
         <li class="next" style="--from:13; --span:6">
           <div class="band"><picture><source type="image/avif" srcset="photos/strip-2.avif"><img src="photos/strip-2.jpg" loading="lazy" width="2400" height="1011" alt="The same photograph, three stops darker"></picture></div>
+          <p class="ev">Exposure − 3.00</p>
           <h3>0.4.0 <span class="when">Planned</span></h3>
           <ul>
             <li class="wide">
@@ -212,6 +217,7 @@
         </li>
         <li class="later" style="--from:19; --span:5">
           <div class="band"><picture><source type="image/avif" srcset="photos/strip-3.avif"><img src="photos/strip-3.jpg" loading="lazy" width="2400" height="1011" alt="The same photograph, five stops darker and almost black"></picture></div>
+          <p class="ev">Exposure − 5.00</p>
           <h3>Later <span class="when">Planned</span></h3>
           <ul>
             <li><a href="https://github.com/paulbalaji/flowstate/issues/127">Once every ISO works, try reading RAW files by format instead of by camera model</a></li>
@@ -226,7 +232,7 @@
       <h2 id="limits-title">Before you rely on it</h2>
       <ul>
         <li><strong>Keep a separate backup of your originals.</strong> This is an early preview and the catalogue format can still change.</li>
-        <li><strong>Adobe profiles need Lightroom Classic installed.</strong> Adobe Color and Adobe Monochrome work with <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">certain RAW files</a>. With other profiles, colours can differ from Lightroom’s.</li>
+        <li><strong>In 0.2.0, Adobe profiles need Lightroom Classic installed.</strong> They work with <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">certain RAW files</a>. With other profiles, colours can differ from Lightroom’s.</li>
         <li><strong>Presets are approximate.</strong> Settings that can’t be applied are listed before you use one. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#try-a-classic-catalogue-locally">Importing a Lightroom catalogue</a> is experimental.</li>
         <li><strong>RAW support is for seven cameras.</strong> Leica Q3, Canon EOS R6 Mark III and 5D Mark IV, Nikon ZR, Sony α7 IV, Ricoh GR III and iPhone 18 Pro. Nikon ZR High Efficiency★ and 5D Mark IV multiple exposures <a href="https://github.com/paulbalaji/flowstate/issues/3">do not open yet</a>.</li>
       </ul>
@@ -242,7 +248,7 @@
         </ol>
       </div>
       <div>
-        <p>Or <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#build">build it</a> with Swift 6, the macOS SDK, Git and Python 3. These commands install Zig 0.17.1 in the project folder.</p>
+        <p>Or <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#build">build it</a> with Swift 6, the macOS SDK, Git and Python 3. <span class="mac">These commands install Zig 0.17.1 in the project folder.</span></p>
         <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.2.0 \
   https://github.com/paulbalaji/flowstate.git
 cd flowstate

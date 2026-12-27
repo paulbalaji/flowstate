@@ -17,6 +17,8 @@ The [National Park Service](https://www.nps.gov/glac/learn/photosmultimedia/phot
 | [Howe Ridge](https://www.flickr.com/photos/glaciernps/25711252203/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3APastel_Sunrise_over_Howe_Ridge_%2825711252203%29.jpg) |
 | [Many Glacier](https://www.flickr.com/photos/glaciernps/19431136310/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3AMany_Glacier_Valley_Sunrise_%2819431136310%29.jpg) |
 
+The About window uses the same public domain Howe Ridge photograph, credited to Jacob W. Frank, National Park Service.
+
 ## Refresh both surfaces
 
 Run `Scripts/screenshots.sh` from the checkout on a Mac with the [build tools](../README.md#build). The first run downloads the twelve listed JPEGs into the ignored build directory and verifies SHA-256 before using them. Subsequent runs reuse those files.
@@ -38,7 +40,7 @@ done)
 
 ## Website photographs
 
-The photographs in `website/photos/` are public domain samples from the table above, exported in version 0.1.0. The small roadmap photos use the unedited samples. Keep an AVIF and JPEG of each export.
+The photographs in `website/photos/` are public domain samples from the table above, exported in version 0.1.0. The small roadmap photos use the unedited samples. Keep an AVIF and JPEG of each export. Under the strip, the page names the Exposure of each part, and the slider positions beside Grinnell follow the settings below. Change them together.
 
 | File | Sample | Settings |
 |---|---|---|
@@ -46,6 +48,19 @@ The photographs in `website/photos/` are public domain samples from the table ab
 | `grinnell-edited` | Grinnell | Temp 6,900, Exposure +0.10, Highlights −30, Shadows +20, Clarity +10, Dehaze +8, Vibrance +25 |
 | `grinnell-mono` | Grinnell | Monochrome, Highlights −25, Shadows +15, Clarity +10, Dehaze +8, B&W mix Aqua −35 and Blue −45 |
 | `strip-0` to `strip-3` | Fifty Mountain | Exposure 0, −1.50, −3.00 and −5.00 |
+
+The photograph at the top is the unedited Golden Valley sample, the one the Develop screenshot has open. Its smooth sky shows blocks at low quality, so the AVIF files are 10-bit. From the repository root:
+
+```sh
+sample=".build/sample-landscapes/Golden Valley.jpg"
+for size in "2880 34" "1600 32"; do
+    read -r width quality <<< "$size"
+    ffmpeg -y -i "$sample" -frames:v 1 \
+        -vf "scale=$width:-2:flags=lanczos,format=yuv420p10le,setparams=color_primaries=bt709:color_trc=iec61966-2-1" \
+        -c:v libsvtav1 -crf "$quality" -preset 2 -svtav1-params tune=0 "website/photos/golden-valley-$width.avif"
+done
+sips -s format jpeg -s formatOptions 55 --resampleWidth 1600 "$sample" --out website/photos/golden-valley-1600.jpg
+```
 
 On wide screens each roadmap entry shows part of the same photograph. In `website/index.html`, set `--from` to the first column, starting at zero, and `--span` to the number of columns it covers. The four widths add up to 24. At 960 pixels or less each feature gets its own frame, dimmed for planned releases.
 

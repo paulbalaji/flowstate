@@ -12,7 +12,7 @@ struct CardMonitor: ViewModifier {
                 if let card = offers.first, !lib.presenting {
                     HStack(spacing: 12) {
                         Label("Camera card connected", systemImage: "sdcard")
-                        Text(card.lastPathComponent).foregroundStyle(.secondary).lineLimit(1)
+                        Text(card.lastPathComponent).foregroundStyle(Color.quietInk).lineLimit(1)
                         Spacer()
                         Button("Dismiss") { offers.removeAll { $0 == card } }
                         Button("Import photos…") {
@@ -20,7 +20,7 @@ struct CardMonitor: ViewModifier {
                             lib.offeredCard = card
                             lib.sheet = .ingest
                         }.disabled(lib.job != nil).buttonStyle(StudioButtonStyle(primary: true))
-                    }.buttonStyle(StudioButtonStyle()).font(.system(size: 12)).padding(.horizontal, 16).frame(height: 36).background(Color.panel)
+                    }.buttonStyle(StudioButtonStyle()).font(.system(size: 12)).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
                 }
             }
             .onAppear { lib.startMonitoring() }
@@ -43,12 +43,12 @@ struct CardMonitor: ViewModifier {
                 func removed(_ card: URL) -> Bool { card.path.utf8.elementsEqual(volume.path.utf8) }
                 offers.removeAll(where: removed)
                 guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else { return }
+                let notice = ImportReceipt.disconnected(volume, lib.incoming)
                 lib.job?.cancel()
                 if lib.sheet == .ingest { lib.sheet = nil }
                 lib.offeredCard = nil
                 lib.importCards.removeAll()
                 // The import may have just finished and reported its failed photos.
-                let notice = "Card disconnected. Completed imports were kept. Reconnect the card to retry."
                 lib.error = [notice, lib.error].compactMap { $0 }.joined(separator: "\n")
             }
             .onChange(of: lib.sheet) {

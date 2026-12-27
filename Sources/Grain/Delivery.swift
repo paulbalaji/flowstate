@@ -30,8 +30,8 @@ package struct Delivery: Sendable {
     fileprivate enum Kind { case jpeg, tiff, original }
 
     fileprivate var outputs = [Output]()
-    fileprivate var pairedRaw: Photo?
     fileprivate var missingRaw: String?
+    package var photoIDs: [Photo.ID] { outputs.map(\.source.id) }
     package var filenames: [String] { outputs.map(\.name) }
 }
 
@@ -57,6 +57,9 @@ package struct RenderedJPEG: Sendable {
 
 package struct DeliveryReport: Sendable {
     package fileprivate(set) var renderedJPEG: RenderedJPEG?
+    package fileprivate(set) var writtenIDs = [Photo.ID]()
+    /// One photo can write two files, so it can be here and in `writtenIDs`.
+    package fileprivate(set) var failedIDs = Set<Photo.ID>()
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
@@ -123,7 +126,11 @@ extension ExportOptions {
         let name: String
     }
 
-    package func plan(_ selection: [Photo]) throws -> [Delivery] {
+    package func filenames(_ selection: [Photo]) throws -> [String] {
+        try plan(selection, namesOnly: true).flatMap(\.filenames)
+    }
+
+    package func plan(_ selection: [Photo], namesOnly: Bool = false) throws -> [Delivery] {
         let prefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prefix.contains("/"), !prefix.contains(":"), !prefix.utf8.contains(0) else {
             throw Failure("Choose a prefix without path separators.")
@@ -153,8 +160,8 @@ extension ExportOptions {
             var item = Delivery()
             let raw = plan.raw.map { selection[$0] }
             if format.includesJPEG, let slot = plan.jpeg {
-                let jpeg = selection[slot]
-                if slot != plan.raw { item.pairedRaw = raw }
+                var jpeg = selection[slot]
+                if !namesOnly, slot != plan.raw, let raw, raw.hasDeliveryEdits, !jpeg.hasDeliveryEdits { jpeg = raw }
                 item.outputs.append(.init(source: jpeg, name: plan.name + ".jpg", kind: .jpeg))
             }
             if format == .tiff {
@@ -171,6 +178,11 @@ extension ExportOptions {
 }
 
 extension Imaging {
+    // Resolve the source once, off the main thread, for both progress and rendering.
+    package func planDelivery(_ selection: [Photo], options: ExportOptions) throws -> [Delivery] {
+        try options.plan(selection)
+    }
+
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions) throws -> DeliveryReport {
         try Task.checkCancellation()
         var report = DeliveryReport()
@@ -187,17 +199,16 @@ extension Imaging {
                 case .original: try Self.copyVerified(output.source.url, to: destination, expected: output.source.digest)
                 case .tiff: try writeTIFF(output.source, to: destination, options: options)
                 case .jpeg:
-                    // Resolving an exact-fit crop may read EXIF. Keep it off the export panel.
-                    var source = output.source
-                    if let raw = item.pairedRaw, raw.hasDeliveryEdits, !source.hasDeliveryEdits {
-                        source = raw
-                    }
-                    try writeJPEG(source, to: destination, options: options)
+                    try writeJPEG(output.source, to: destination, options: options)
                     report.renderedJPEG = RenderedJPEG(destination)
                 }
                 report.written.append(destination)
+                report.writtenIDs.append(output.source.id)
             } catch is CancellationError { throw CancellationError() }
-            catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
+            catch {
+                report.failed.append("\(output.name) · \(error.localizedDescription)")
+                report.failedIDs.insert(output.source.id)
+            }
         }
         return report
     }

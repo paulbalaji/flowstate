@@ -22,7 +22,7 @@ enum Scope: Hashable {
     var title: String {
         switch self {
         case .all: "All photos"
-        case .picks: "Picks"
+        case .picks: "Picked"
         case .rejects: "Rejected"
         case .duplicates: "Duplicates"
         case .unavailable: "Unavailable"
@@ -39,7 +39,7 @@ enum Ordering: String, CaseIterable {
 
 enum Sheet: String, Identifiable {
     case ingest, export, album, credit, time, rename, statistics, findOriginals
-    case copySettings, syncSettings
+    case copySettings, syncSettings, smart
     var id: String { rawValue }
 }
 
@@ -51,13 +51,26 @@ final class Library {
     private let model = PhotoModel()
     private(set) var photos: [Photo]
     private(set) var visible = VisiblePhotos()
-    var selected = Set<Photo.ID>()
+    var selected = Set<Photo.ID>() { willSet { if newValue != selected { finishTyping() } } }
+    @ObservationIgnored var appliedPreset: AppliedPreset?
     var current: Photo.ID? {
+        willSet { if newValue != current { finishTyping() } }
         didSet {
-            if oldValue != current { pendingCrop = nil }
+            if oldValue != current {
+                keyboard.drag = nil
+                draft = nil
+                pendingCrop = nil
+                heldPanel = nil
+                opening = nil
+                if let current, develop || loupe || workspace.full { opened.insert(current) }
+            }
             if develop { recordDevelopPhoto() }
         }
     }
+    // Only a deliberate first opening from the grid may change brightness.
+    // Loupe, stepping, culling and switching tools count as having seen the photo.
+    @ObservationIgnored private var opened = Set<Photo.ID>()
+    @ObservationIgnored var opening: Photo.ID?
     private var lastDevelopID: Photo.ID?
     private var previousDevelopID: Photo.ID?
     var previousPhoto: Photo? {
@@ -71,7 +84,7 @@ final class Library {
         lastDevelopID = current
     }
 
-    private(set) var workspace = sg_workspace_init()
+    private(set) var workspace = sg_workspace_init() { didSet { heldPanel = nil } }
     var develop: Bool { workspace.develop }
     var loupe: Bool { workspace.loupe }
     var cropTool: Bool { workspace.crop }
@@ -84,7 +97,7 @@ final class Library {
     }
     var before: Bool {
         get { workspace.before }
-        set { workspace.before = newValue }
+        set { if workspace.before != newValue { workspace.before = newValue } }
     }
     var thumbnail: Double {
         get { workspace.thumbnail }
@@ -108,6 +121,10 @@ final class Library {
         guard sg_workspace_send(&next, action.command) else { return false }
         if !next.crop { pendingCrop = nil }
         if next.develop && !develop { recordDevelopPhoto() }
+        opening = nil
+        if let current, next.develop || next.loupe || next.full {
+            if opened.insert(current).inserted, action == .develop { opening = current }
+        }
         workspace = next
         return true
     }
@@ -154,6 +171,9 @@ final class Library {
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
         var item = previewPhoto(photo)
+        if let heldPanel, photo.id == current {
+            item.edits = withoutPanel(heldPanel, item.edits)
+        }
         guard cropTool, photo.id == current else { return item }
         if let pendingCrop { item.edits.apply(pendingCrop, groups: [.crop]) }
         if showFullFrame, item.edits.framing == nil {
@@ -172,13 +192,88 @@ final class Library {
         _ = photos
         return model.history(key)
     }
+    let keyboard = WorkspaceKeys.Focus()
     var draft: Photo?
+
+    struct SliderDrag {
+        let id = UUID()
+        let before: Bool
+        let crop: Edits?
+        var cancelled = false
+    }
+
+    func beginSlider() -> UUID {
+        let drag = SliderDrag(before: before, crop: pendingCrop)
+        keyboard.drag = drag
+        return drag.id
+    }
+
+    /// A number typed into a slider belongs to the photo, or with Auto Sync the photos, it was typed for.
+    /// Saves it there before anything else is chosen.
+    @discardableResult func finishTyping() -> Bool {
+        guard let entry = keyboard.entry else { return false }
+        keyboard.entry = nil
+        guard entry.currentEditor() != nil, let window = entry.window else { return false }
+        return window.makeFirstResponder(nil)
+    }
+
+    func ownsDrag(_ token: UUID?) -> Bool {
+        guard let drag = keyboard.drag else { return false }
+        return drag.id == token && !drag.cancelled
+    }
+
+    func cancelSlider(holdingKeys: Bool = false) {
+        guard let drag = keyboard.drag else { return }
+        // Escape discards the preview now, but the mouse is still down.
+        if holdingKeys { keyboard.drag?.cancelled = true } else { keyboard.drag = nil }
+        guard !drag.cancelled else { return }
+        draft = nil
+        if cropTool { pendingCrop = drag.crop }
+        before = drag.before
+    }
+
+    /// The Develop panel whose eye is held down. Only the pictures leave it out. Sliders and saving
+    /// never see it. The panel that started it can disappear before the button comes up, so it ends
+    /// here: with the button, the photo, the workspace or the window, whichever goes first.
+    var heldPanel: String? { didSet { watchRelease() } }
+    /// VoiceOver presses the eye instead of holding it, so there is no button to wait for.
+    @ObservationIgnored private var pressedEye = false
+    func toggleEye(_ title: String) {
+        let show = heldPanel != title
+        heldPanel = nil
+        pressedEye = show
+        if show { heldPanel = title }
+    }
+
+    @ObservationIgnored private var releaseMonitor: Any?
+    @ObservationIgnored private var releaseObservers = [any NSObjectProtocol]()
+
+    private func watchRelease() {
+        if heldPanel == nil {
+            pressedEye = false
+            if let releaseMonitor { NSEvent.removeMonitor(releaseMonitor) }
+            releaseMonitor = nil
+            releaseObservers.forEach { NotificationCenter.default.removeObserver($0) }
+            releaseObservers = []
+        } else if releaseMonitor == nil {
+            releaseMonitor = NSEvent.addLocalMonitorForEvents(matching: .any) { [weak self] event in
+                // Any later event will do, should the release itself go missing.
+                if let self, event.type == .leftMouseUp || !pressedEye && NSEvent.pressedMouseButtons & 1 == 0 { heldPanel = nil }
+                return event
+            }
+            releaseObservers = [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification].map { name in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.heldPanel = nil }
+                }
+            }
+        }
+    }
 
     func previewPhoto(_ item: Photo) -> Photo {
         if let draft, draft.id == item.id { return draft }
         return item
     }
-    var presenting: Bool { sheet != nil || error != nil }
+    var presenting: Bool { sheet != nil || error != nil || upgrade != nil }
 
     func cancelPresentation() {
         if error != nil {
@@ -187,12 +282,27 @@ final class Library {
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
             while undo?.undoActionName == "Retry Redo" { undo?.undo() }
         } else if subsetAction != nil { subsetAction = nil }
+        else if upgrade != nil { showUpdated() }
         else { sheet = nil }
     }
+
+    /// What a dialogue acts on: the photos and the current photo it was opened with.
+    private(set) var sheetSelection = [Photo]()
+    private(set) var sheetSource: Photo?
+    var sheetTargets: Set<Photo.ID> { Set(sheetSelection.map(\.id)) }
 
     var sheet: Sheet? {
         didSet {
             subsetAction = nil
+            // An import or a menu command can change the selection behind a dialogue.
+            switch sheet {
+            case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings:
+                sheetSelection = selection
+                sheetSource = active
+            default:
+                sheetSelection = []
+                sheetSource = nil
+            }
             if sheet != .copySettings && sheet != .syncSettings { pendingSettings = nil }
             if sheet != .ingest { reviewAdditions = [] }
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
@@ -209,6 +319,8 @@ final class Library {
     var offeredCard: URL?
     var importCards = Set<URL>()
     var lastCardDestination: URL?
+    /// The photos of the last export that have no file yet.
+    private(set) var exporting = [Photo.ID: ExportMark]()
     var status = "Ready"
     private(set) var upgrade: (count: Int, backup: URL)?
     private var pendingBalances = [String: [Int]]()
@@ -317,6 +429,11 @@ final class Library {
             if case .folder = scope { refresh() }
         }
     }
+    /// The menu command. A dialogue keeps the photos on show as they were.
+    func showSubfolders(_ shown: Bool) {
+        if !presenting { includeSubfolders = shown }
+    }
+
     var scope = Scope.all {
         didSet {
             if case .folder(let path) = scope {
@@ -336,6 +453,8 @@ final class Library {
         guard let path = selectedFolder else { return false }
         return folders.range(path, recursive: true).count > 1
     }
+
+    func photoCount(in folder: String) -> Int { folders.count(folder, recursive: includeSubfolders) }
 
     func toggleFolder(_ path: String) {
         folders.toggle(path)
@@ -369,7 +488,13 @@ final class Library {
     weak var undo: UndoManager?
     var ordering = Ordering.added { didSet { refresh() } }
     var albums = [String]()
+    /// Photos in each place on the left, before any filter. Folders count themselves.
+    private(set) var tally = [Scope: Int]()
     var credits = [String]()
+    /// One name is worth a filter too once other photos have none.
+    private(set) var creditsDiffer = false
+    /// How the right panel was left. Crop and a closed panel both remove its views.
+    var panels = PanelMemory()
     var active: Photo? { model.find(current, visible: true).map { visible[$0] } }
     var selection: [Photo] {
         let items = visible
@@ -426,13 +551,32 @@ final class Library {
                 }
             }
         }
-        albums = Set(photos.flatMap(\.albums)).sorted()
-        credits = Set(photos.map(\.photographer)).subtracting([""]).sorted()
+        var counts: [Scope: Int] = [.all: photos.count, .updated: model.updated.count, .picks: 0, .rejects: 0, .duplicates: 0]
+        var named = Set<String>(), people = Set<String>()
+        for photo in photos {
+            if photo.flag == .pick { counts[.picks, default: 0] += 1 }
+            if photo.flag == .reject { counts[.rejects, default: 0] += 1 }
+            if photo.virtualCopy == nil && model.duplicate(photo.digest) { counts[.duplicates, default: 0] += 1 }
+            for album in photo.albums {
+                named.insert(album)
+                counts[.album(album), default: 0] += 1
+            }
+            people.insert(photo.photographer)
+        }
+        tally = counts
+        albums = named.sorted()
+        credits = people.subtracting([""]).sorted()
+        creditsDiffer = people.count > 1
         refresh()
     }
 
     func clearFilters() {
         filter = SavedFilter(name: "")
+    }
+
+    /// The smart collection on show, while its filters are untouched.
+    var smartCollection: SavedFilter? {
+        scope == .all && !filter.name.isEmpty && savedFilters.contains(filter) ? filter : nil
     }
 
     func recall(_ saved: SavedFilter) {
@@ -498,6 +642,7 @@ final class Library {
         }
         visible = VisiblePhotos(photos, slots: query().slots)
         let retained = model.positions(selected, visible: true)
+        if retained.count != selected.count, finishTyping() { refresh(); return }
         if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
         reconcileAnchor()
     }
@@ -787,6 +932,7 @@ final class Library {
                     }
                     model.remember(photos[i].edits, at: i)
                 }
+                if appliedPreset?.photo == p.id { appliedPreset?.follow(p.edits) }
                 photos[i] = p
             }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
@@ -879,6 +1025,9 @@ final class Library {
         if monitor != nil { startMonitoring() }
     }
 
+    /// What the import under way has finished so far.
+    @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
+
     func ingest(_ files: [URL], destination: URL?, photographer: String, reviewing: Bool = false) {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
@@ -889,13 +1038,15 @@ final class Library {
             do {
                 batch = try await ImportBatch(engine: worker, destination: destination, photographer: photographer, library: photos)
             } catch is CancellationError {
-                status = "Cancelled  ·  0 imported  ·  0 skipped  ·  0 failed"
+                status = ImportReceipt(folder: destination, cancelled: true).text
                 return
             }
             let queue = try JobQueue(files.map(\.absoluteString))
+            incoming = ([], destination != nil)
             var failures = [String]()
             var first: Photo?
             defer {
+                incoming = nil
                 index()
                 if let first {
                     if filter.search.isEmpty {
@@ -919,6 +1070,7 @@ final class Library {
                     })
                     queue.finish(written: photo == nil ? 0 : 1, skipped: photo == nil ? 1 : 0)
                     if first == nil { first = photo }
+                    if photo != nil { incoming?.added.append(file) }
                     if queue.progress.refresh { index() }
                 } catch is CancellationError { break }
                 catch {
@@ -926,9 +1078,7 @@ final class Library {
                     failures.append("\(file.path) · \(error.localizedDescription)")
                 }
             }
-            let totals = queue.progress
-            let counts = "\(totals.written) imported  ·  \(totals.skipped) skipped  ·  \(totals.failed) failed"
-            status = Task.isCancelled ? "Cancelled  ·  " + counts : counts
+            status = ImportReceipt(added: queue.progress.written, skipped: queue.progress.skipped, failed: failures.count, folder: destination, cancelled: Task.isCancelled).text
             if !failures.isEmpty || error != nil {
                 error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
             }
@@ -938,7 +1088,10 @@ final class Library {
     func export(to folder: URL, options: ExportOptions, openInJPEGmini: Bool = false) {
         let items = selection
         run { [self] in
-            let plans = try options.plan(items)
+            let plans = try await worker.planDelivery(items, options: options)
+            exporting = Dictionary(plans.flatMap(\.photoIDs).map { ($0, .waiting) }) { first, _ in first }
+            // Cancelled or stopped before its turn.
+            defer { exporting = exporting.mapValues { _ in .unfinished } }
             var written = 0, skippedCount = 0, failed = 0
             var skipped = [String](), failures = [String]()
             var rendered = [RenderedJPEG]()
@@ -946,6 +1099,7 @@ final class Library {
                 try Task.checkCancellation()
                 status = "Exporting \(index + 1) of \(plans.count)"
                 let report = try await worker.deliver(plan, folder: folder, options: options)
+                for id in plan.photoIDs { exporting[id] = report.failedIDs.contains(id) ? .unfinished : nil }
                 if openInJPEGmini, let jpeg = report.renderedJPEG { rendered.append(jpeg) }
                 written += report.written.count
                 skippedCount += report.skipped.count
@@ -984,5 +1138,36 @@ final class Library {
             if let newTitle { photo.albums.insert(newTitle) }
         }
         if let newTitle, albums.contains(newTitle) { scope = .album(newTitle) }
+    }
+}
+
+/// What an import did, in words that say where the photos are now.
+struct ImportReceipt {
+    var added = 0, skipped = 0, failed = 0
+    /// Nothing when the files stay where they are.
+    let folder: URL?
+    let cancelled: Bool
+
+    var text: String {
+        var parts = cancelled ? ["Cancelled."] : []
+        if added == 0 { parts.append(folder == nil ? "No photos added." : "No photos copied.") }
+        else if let folder { parts.append("\(photoCountLabel(added)) copied to \(folder.lastPathComponent).") }
+        else { parts.append("\(photoCountLabel(added)) added. The \(added == 1 ? "file stays where it is" : "files stay where they are").") }
+        if skipped > 0 { parts.append("\(photoCountLabel(skipped)) already in the catalogue.") }
+        if failed > 0 { parts.append("\(photoCountLabel(failed)) failed.") }
+        return parts.joined(separator: " ")
+    }
+
+    /// A card pulled out part of the way.
+    static func disconnected(_ card: URL, _ progress: (added: [URL], copied: Bool)?) -> String {
+        let label = "Card disconnected.", root = card.standardizedFileURL.pathComponents
+        // Photos added from a disk in the same import still open.
+        let count = progress.map { progress in
+            progress.copied ? progress.added.count : progress.added.filter { $0.standardizedFileURL.pathComponents.starts(with: root) }.count
+        } ?? 0
+        guard let progress, count > 0 else { return label + " Reconnect the card to import from it." }
+        let photos = photoCountLabel(count)
+        return label + (progress.copied ? " \(photos) copied so far. Reconnect the card to copy the rest."
+            : " \(photos) added so far. The files are still on the card, so flowstate can’t open them until you reconnect it.")
     }
 }

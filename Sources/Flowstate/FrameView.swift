@@ -25,9 +25,8 @@ struct EngineNote: View {
                 case .ready: EmptyView()
                 }
             }
-            .font(.system(size: 11)).foregroundStyle(Color(white: 0.86))
-            .padding(.horizontal, 7).padding(.vertical, 4)
-            .background(.black.opacity(0.65)).padding(8)
+            .font(.system(size: Style.small)).foregroundStyle(Color.active)
+            .padding(.horizontal, 3).photoPlate().padding(8)
         }
     }
 }
@@ -37,13 +36,21 @@ struct FrameView: View {
     let photo: Photo
     let edge: Int
     var originalRevision = 0
+    var photoOpacity = 1.0
     var before = false
     var clipping = false
+    var openingIn: Library?
+    /// A word on the photo itself, not on the space around it.
+    var plate: String?
     var cropEditor: Library?
     var sampling: ((CGPoint) -> Void)?
     @ViewState private var rendered: (request: Request, image: CGImage, outdated: Bool, revision: Int, profiled: Bool)?
     @ViewState private var failure: (request: Request, revision: Int, reason: String)?
     @ViewState private var loading: Request?
+
+    static var profileBadge: some View {
+        Image(systemName: "camera.filters").font(.system(size: 9)).foregroundStyle(Color.warning).photoPlate(3)
+    }
 
     private struct Request: Equatable {
         let path: Photo.ID
@@ -99,7 +106,9 @@ struct FrameView: View {
         // Attach the render task to a stable parent, not the changing children.
         ZStack {
             if let image {
-                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                Image(decorative: image, scale: 1).resizable().scaledToFit().opacity(photoOpacity)
+                    .modifier(FirstOpening(library: openingIn, id: photo.id))
+                    .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
                     .overlay { if clipping { ClippingOverlay(image: image) } }
                     .overlay {
                         if let cropEditor, !before, error == nil,
@@ -132,21 +141,19 @@ struct FrameView: View {
                     }
             }
             if edge == 640, error == nil, rendered?.request == request, rendered?.profiled == false {
-                Image(systemName: "camera.filters").font(.system(size: 9)).foregroundStyle(.orange)
-                    .padding(3).background(.black.opacity(0.65))
+                Self.profileBadge
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .help("Open this photo in Develop to see \(photo.edits.profile.title).")
             }
             if error == nil, rendered?.request.sameSource(as: request) == true, rendered?.outdated == true {
                 Label("Preview out of date", systemImage: "clock.arrow.circlepath")
-                    .font(.system(size: 11)).foregroundStyle(.orange)
-                    .padding(4).background(.black.opacity(0.65))
+                    .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
                     .help("flowstate can’t read the original, so this preview may differ from your export. Reconnect the original to update it.")
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(4)
             }
             if let error {
                 Label(edge == 640 ? "Preview unavailable" : error, systemImage: "exclamationmark.triangle")
-                    .padding(4).background(.black.opacity(0.65)).help(error)
+                    .foregroundStyle(Color.warning).photoPlate().help(error)
             }
         }
         .task(id: task, priority: edge == 2048 ? .userInitiated : .medium) {
@@ -169,6 +176,27 @@ struct FrameView: View {
                 if !Task.isCancelled { failure = (request, originalRevision, error.localizedDescription) }
             }
         }
+    }
+}
+
+// Apply the rise to the picture alone, from the first available pixels.
+// A different identity drops even an in-flight animation immediately.
+private struct FirstOpening: ViewModifier {
+    let library: Library?
+    let id: Photo.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var shown = false
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let library {
+            content.colorMultiply(Color(white: shown || reduceMotion || library.opening != id ? 1 : 0.06))
+                .id(id)
+                .onAppear {
+                    guard library.opening == id else { return }
+                    library.opening = nil
+                    withAnimation(reduceMotion ? nil : .linear(duration: 0.2)) { shown = true }
+                }
+        } else { content }
     }
 }
 
@@ -199,8 +227,8 @@ private struct CropGuide: View {
                     grid.addLine(to: CGPoint(x: rect.maxX, y: y))
                 }
                 context.stroke(grid, with: .color(.black.opacity(0.4)), lineWidth: 1.5)
-                context.stroke(grid, with: .color(.white.opacity(0.8)), lineWidth: 0.65)
-                context.stroke(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(.white), lineWidth: 1)
+                context.stroke(grid, with: .color(.active.opacity(0.7)), lineWidth: 0.65)
+                context.stroke(Path(rect.insetBy(dx: 0.5, dy: 0.5)), with: .color(.active), lineWidth: 1)
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2)

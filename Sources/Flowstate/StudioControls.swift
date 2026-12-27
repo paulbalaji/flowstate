@@ -1,6 +1,12 @@
 import SwiftUI
 
 extension View {
+    func dialogueSurface() -> some View {
+        foregroundStyle(Color.ink).background(Color.panel).clipped()
+            .overlay(Rectangle().strokeBorder(Color.controlEdge).allowsHitTesting(false))
+            .contentShape(Rectangle())
+    }
+
     func studioOverlay<Panel: View>(presented: Bool, cancel: @escaping () -> Void,
                                     @ViewBuilder panel: () -> Panel) -> some View {
         disabled(presented)
@@ -14,7 +20,6 @@ extension View {
                             .accessibilityHidden(true)
                         panel()
                             .accessibilityAddTraits(.isModal)
-                            .shadow(color: .black.opacity(0.35), radius: 14, y: 5)
                     }
                 }
             }
@@ -69,40 +74,104 @@ struct StudioForm<Content: View>: View {
 
 struct StudioButtonStyle: ButtonStyle {
     var primary = false
+    var height: CGFloat = 24
+    var active = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
+    @ViewState private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: primary ? .semibold : .regular))
-            .lineLimit(1).padding(.horizontal, 11).frame(height: 24)
-            .foregroundStyle(primary ? Color.black : Color(white: 0.92))
-            .background(primary ? Color(white: 0.8) : Color(white: 0.29))
-            .brightness(configuration.isPressed ? -0.12 : 0)
-            .border(.black.opacity(0.74), width: 0.75)
-            .contentShape(Rectangle()).opacity(enabled ? 1 : 0.44)
+        FlatButtonBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, focused: focused, enabled: enabled, active: active),
+                       primary: primary, height: height) {
+            configuration.label.font(.system(size: Style.body, weight: primary ? .medium : .regular))
+                .lineLimit(1).padding(.horizontal, 11)
+        }.onHover { hovering = $0 }
     }
 }
 
-struct StudioFieldStyle: TextFieldStyle {
-    func _body(configuration: TextField<Self._Label>) -> some View {
-        configuration.textFieldStyle(.plain).font(.system(size: 12)).padding(.horizontal, 7)
-            .frame(height: 24).background(Color(white: 0.105)).border(.black.opacity(0.74), width: 0.75)
+/// The full-width pair under each side panel.
+struct PanelActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
+    @ViewState private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        FlatButtonBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, focused: focused, enabled: enabled), height: 26) {
+            configuration.label.font(.system(size: Style.body, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity)
+        }.onHover { hovering = $0 }
+    }
+}
+
+struct ModuleButtonStyle: ButtonStyle {
+    let active: Bool
+    let height: CGFloat
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
+    @ViewState private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(!enabled ? Color.disabledInk : active ? .active : hovering ? .ink : .restInk)
+            .padding(.horizontal, 10)
+            .frame(height: height).contentShape(Rectangle()).focusRing(focused).onHover { hovering = $0 }
+            .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// AppKit draws its own placeholder too dark to read on this background.
+struct StudioField: View {
+    private let placeholder: String
+    @Binding private var text: String
+    /// The end of a path says where it leads, so that end shows until someone types.
+    private let path: Bool
+    @Environment(\.isEnabled) private var enabled
+    @FocusState private var focused: Bool
+
+    init(_ placeholder: String, text: Binding<String>, path: Bool = false) {
+        self.placeholder = placeholder
+        _text = text
+        self.path = path
+    }
+
+    var body: some View {
+        let resting = path && !focused && !text.isEmpty
+        TextField("", text: $text).textFieldStyle(.plain).focused($focused)
+            .font(path ? .fileName(Style.body) : .system(size: Style.body))
+            .foregroundStyle(resting ? Color.clear : enabled ? .ink : .disabledInk)
+            .padding(.horizontal, 7).frame(height: 24).chip(.well)
+            .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(Color.rule).allowsHitTesting(false))
+            .focusRing(focused)
+            .overlay(alignment: .leading) {
+                if resting {
+                    Text(text).font(.fileName(Style.body)).foregroundStyle(enabled ? Color.ink : .disabledInk)
+                        .lineLimit(1).truncationMode(.head).padding(.horizontal, 7).allowsHitTesting(false).accessibilityHidden(true)
+                }
+                if text.isEmpty {
+                    Text(placeholder).font(.system(size: Style.body)).foregroundStyle(enabled ? Color.quietInk : .disabledInk)
+                        .lineLimit(1).padding(.horizontal, 7).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .accessibilityLabel(placeholder)
     }
 }
 
 struct StudioToggleStyle: ToggleStyle {
     var mixed = false
+    @Environment(\.isEnabled) private var enabled
+
     func makeBody(configuration: Configuration) -> some View {
+        let on = mixed || configuration.isOn
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 6) {
                 Image(systemName: mixed ? "minus" : "checkmark").font(.system(size: 9, weight: .bold))
-                    .opacity(mixed || configuration.isOn ? 1 : 0)
-                    .frame(width: 13, height: 13).background(Color(white: 0.105))
-                    .border(.white.opacity(0.28), width: 0.75)
-                configuration.label
-            }.font(.system(size: 11)).contentShape(Rectangle())
+                    .foregroundStyle(enabled ? Color.active : .disabledInk).opacity(on ? 1 : 0)
+                    .frame(width: 13, height: 13)
+                    .background(Color.well, in: RoundedRectangle(cornerRadius: 2))
+                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(!enabled ? Color.rule : on ? .quietInk : .controlEdge))
+                configuration.label.foregroundStyle(enabled ? Color.ink : .disabledInk)
+            }.font(.system(size: Style.body)).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BareButtonStyle())
         .accessibilityRepresentation {
             if mixed {
                 Toggle(isOn: configuration.$isOn) { configuration.label }
@@ -119,6 +188,8 @@ struct StudioPicker<T: Hashable>: View {
     @Binding var selection: T
     let options: [T]
     let inline: Alignment?
+    /// Whether the choice differs from the default, where that matters.
+    let edited: Bool?
     let title: (T) -> String
     @ViewState private var showing = false
     @ViewState private var hovering = false
@@ -126,11 +197,12 @@ struct StudioPicker<T: Hashable>: View {
     @ViewState private var controlWidth: CGFloat = 0
     @FocusState private var navigating: Bool
 
-    init(_ label: String, selection: Binding<T>, options: [T], inline: Alignment? = nil, title: @escaping (T) -> String) {
+    init(_ label: String, selection: Binding<T>, options: [T], inline: Alignment? = nil, edited: Bool? = nil, title: @escaping (T) -> String) {
         self.label = label
         _selection = selection
         self.options = options
         self.inline = inline
+        self.edited = edited
         self.title = title
     }
 
@@ -140,17 +212,18 @@ struct StudioPicker<T: Hashable>: View {
                 Text(title(selection)).lineLimit(1).truncationMode(.middle)
                 if inline == nil { Spacer(minLength: 0) }
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.quietInk)
             }
-            .font(.system(size: 12))
-            .padding(.horizontal, inline == nil ? 7 : 0)
+            .font(.system(size: Style.body)).foregroundStyle(edited == true ? Color.active : edited == false && !hovering ? .restInk : .ink)
+            .padding(.horizontal, inline == nil ? 7 : 6)
             .frame(maxWidth: .infinity, minHeight: 22, alignment: inline ?? .leading)
-            .background(inline != nil ? Color.clear : Color(white: hovering || showing ? 0.27 : 0.21))
-            .border(.black.opacity(inline == nil ? 0.7 : 0), width: 0.75)
+            .chip(hovering || showing ? .controlHover : inline != nil ? .clear : .control)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(options.isEmpty)
+        .buttonStyle(BareButtonStyle()).disabled(options.isEmpty)
         .onHover { hovering = $0 }
+        // An inline value lines up with its neighbours. Its highlight and hit area reach past it.
+        .padding(.horizontal, inline == nil ? 0 : -6)
         .accessibilityLabel(label).accessibilityValue(title(selection))
         .accessibilityAdjustableAction { direction in
             guard !options.isEmpty else { return }
@@ -166,7 +239,7 @@ struct StudioPicker<T: Hashable>: View {
                 choices
                     .frame(width: min(space.width, min(340, max(210, controlWidth))),
                            height: min(space.height * 0.45, CGFloat(max(1, min(16, options.count))) * 23))
-                    .padding(.vertical, 5).background(Color(white: 0.14)).preferredColorScheme(.dark)
+                    .padding(.vertical, 5).background(Color.panel).preferredColorScheme(.dark)
             }
         }
     }
@@ -198,9 +271,9 @@ struct StudioPicker<T: Hashable>: View {
                                 Spacer(minLength: 1)
                             }
                             .frame(height: 23).padding(.horizontal, 7)
-                            .background(i == cursor ? Color(white: 0.32) : .clear)
+                            .chip(i == cursor ? .selected : .clear).padding(.horizontal, 4)
                             .contentShape(Rectangle())
-                        }.buttonStyle(.plain).focusable(false).id(i)
+                        }.buttonStyle(BareButtonStyle()).focusable(false).id(i)
                         .onHover { if $0 { cursor = i } }
                         .help(title(item)).accessibilityLabel(title(item))
                         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -231,15 +304,17 @@ struct StudioPicker<T: Hashable>: View {
 }
 
 struct StudioMenuRowStyle: ButtonStyle {
+    @Environment(\.isFocused) private var focused
     @ViewState private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12))
-            .foregroundStyle(configuration.role == .destructive ? Color.red : .primary)
+            .foregroundStyle(configuration.role == .destructive ? Color.danger : .ink)
             .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
             .contentShape(Rectangle())
-            .background(hovered || configuration.isPressed ? Color.white.opacity(0.12) : .clear)
+            .background(configuration.isPressed ? Color.controlPressed : hovered ? .controlHover : .clear)
+            .overlay { if focused { Rectangle().strokeBorder(Color.active, lineWidth: 1.5).padding(1) } }
             .onHover { hovered = $0 }
     }
 }

@@ -75,7 +75,7 @@ package enum MetadataField: String, CaseIterable, Codable, Sendable {
 
     package func label(_ value: MetadataValue) -> String {
         switch value {
-        case .missing: return "Missing"
+        case .missing: return "Not recorded"
         case .text(let text): return text
         case .number(let number):
             switch self {
