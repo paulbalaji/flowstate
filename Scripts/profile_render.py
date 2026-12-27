@@ -33,7 +33,13 @@ def _library(source):
         raise ValueError("Expected Zig 0.17.1")
     with tempfile.TemporaryDirectory() as tmp:
         lib = Path(tmp) / "profile.dylib"
-        subprocess.run([zig, "build-lib", ROOT / "Zig" / source, "-dynamic",
+        extra = []
+        if source == "preview.zig":
+            obj = Path(tmp) / "preview.o"
+            subprocess.run(["xcrun", "clang", "-target", "arm64-apple-macos14", "-fobjc-arc", "-O2", "-c",
+                            ROOT / "Zig/preview.m", "-o", obj], check=True)
+            extra = [obj, "-framework", "Metal", "-framework", "Foundation"]
+        subprocess.run([zig, "build-lib", ROOT / "Zig" / source, "-dynamic", "-lc", *extra,
                         "-O", "ReleaseSafe", f"-femit-bin={lib}"], check=True)
         return ct.CDLL(str(lib))
 
@@ -262,7 +268,7 @@ def render(folder, profile, output, stage="tone", kelvin=0, baseline=0, referenc
            auto_black=False, green_detail=False, sony_distortion=False, sony_vignette=None, nikon_vignette=False,
            fitted_tone=False, *, import_detail=False, dng_gain_map=False, import_iso=None, neutralize_white=False,
            zr_detail=False, monochrome_profile=None, r6_lens=False, canon_color_detail=False,
-           r6_detail=False, _r6_source=None, _r6_wide=False, perturbed=False, _canon_plus_one=False, _iphone_ev=None):
+           r6_detail=False, _r6_source=None, perturbed=False, _canon_plus_one=False, _iphone_ev=None):
     """Write a new upright sRGB16 or ProPhoto RGB16 TIFF or linear ProPhoto float32 NumPy array."""
     if stage == "colour-tone":
         if not fitted_tone and measured_tone is None:
@@ -578,12 +584,8 @@ def render(folder, profile, output, stage="tone", kelvin=0, baseline=0, referenc
 
     def encoded_strips():
         if native_r6:
-            full = dict(meta, crop=[0, 0, meta["width"], meta["height"]])
-            library = _library("r6_render.zig")
-            # Release the full probe mapping before allocating the filter strips.
-            frame, floor = detail.prepare(library, _frame(folder, full)[0], geometry, neutral)
-            frame = detail.render(library, frame, floor, geometry, neutral, diagonal, signature,
-                                  baseline, data, base, args, perturbed, monochrome_profile is not None, _r6_wide, info)
+            frame = detail.render(_library("raw_develop.zig"), reference_dng, data, args,
+                                  perturbed, monochrome_profile is not None, info)
             for y in range(0, len(frame), 128):
                 yield frame[y:y+128]
             return
@@ -594,10 +596,10 @@ def render(folder, profile, output, stage="tone", kelvin=0, baseline=0, referenc
         for y, strip in enumerate(strips()):
             frame[128*y:128*(y+1)] = strip
         if __package__:
-            from . import canon_phase
+            from . import colour_detail
         else:
-            import canon_phase
-        corrected = canon_phase.color(frame, meta["orientation"], meta["iso"])
+            import colour_detail
+        corrected = colour_detail.canon_colour(frame, meta["orientation"], meta["iso"])
         lens["canonColorDetail"] = True
         for y in range(0, len(frame), 128):
             yield corrected[y:y+128]
@@ -630,9 +632,9 @@ def render(folder, profile, output, stage="tone", kelvin=0, baseline=0, referenc
         lens["canonMonoDetail"] = True
     elif import_detail:
         if __package__:
-            from .import_detail import render as apply_detail
+            from .colour_detail import apply_import
         else:
-            from import_detail import render as apply_detail
+            from colour_detail import apply_import
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "profile.tif"
             write(source, icc)
@@ -640,7 +642,7 @@ def render(folder, profile, output, stage="tone", kelvin=0, baseline=0, referenc
             detail_stage = "sharpen" if import_iso is not None else "both"
             if zr_import and ref["baselineSharpness"] == 1:
                 detail_stage = "sharpen-zr"
-            apply_detail(source, output, detail_stage, baseline_sharpness=ref["baselineSharpness"])
+            apply_import(source, output, detail_stage, baseline_sharpness=ref["baselineSharpness"])
         lens["baselineSharpness"] = ref["baselineSharpness"]
     else:
         write(output, icc)
@@ -720,16 +722,13 @@ def render_r6_dng(folder, **options):
             or not options.get("camera_warp") or not options.get("bicubic")):
         raise ValueError("Use --camera-warp --bicubic with the R6 DNG as the only RAW input")
     require_lens = options.get("r6_detail") or options.get("perturbed")
-    with r6_frame(folder, require_lens=require_lens) as (frame, wide):
-        if require_lens:
-            options["_r6_wide"] = wide
+    with r6_frame(folder, require_lens=require_lens) as frame:
         return render(frame, _r6_source=folder, **options)
 
 
 @contextmanager
 def r6_frame(folder, *, require_lens):
     """Validate and decode a conversion once for one or more controlled renders."""
-    wide = False
     with tifffile.TiffFile(folder) as tif:
         main, = tif.pages
         raw, = (page for page in (main, *(main.pages or ())) if page.photometric == 32803)
@@ -748,7 +747,6 @@ def r6_frame(folder, *, require_lens):
             lens = exif.get("LensModel")
             if lens not in ("RF20mm F1.4 L VCM", "RF45mm F1.2 STM", "RF50mm F1.4 L VCM"):
                 raise ValueError("R6 detail or +1 EV requires a tested RF20mm, RF45mm or RF50mm lens")
-            wide = lens == "RF20mm F1.4 L VCM"
         # Compression 7 also covers lossy JPEG. These conversions put the
         # 16-bit lossless frame header immediately after SOI in every tile.
         for offset, size in zip(raw.dataoffsets, raw.databytecounts):
@@ -758,7 +756,7 @@ def r6_frame(folder, *, require_lens):
     with tempfile.TemporaryDirectory() as tmp:
         frame = Path(tmp) / "camera"
         subprocess.run([ROOT / "Scripts/profile-probe.sh", "--r6-dng", folder, frame], check=True)
-        yield frame, wide
+        yield frame
 
 
 if __name__ == "__main__":

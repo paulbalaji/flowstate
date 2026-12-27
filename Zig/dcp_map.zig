@@ -97,7 +97,7 @@ pub fn composePhoneLook(camera: dcp.Table, enhanced: dcp.Table, storage: *PhoneL
     return result;
 }
 
-fn hueSector(r: f64, g: f64, b: f64, peak: f64, chroma: f64) f64 {
+pub fn hueSector(r: f64, g: f64, b: f64, peak: f64, chroma: f64) f64 {
     const sector = if (peak == r) (g - b) / chroma else if (peak == g) 2 + (b - r) / chroma else 4 + (r - g) / chroma;
     return if (sector < 0) sector + 6 else sector;
 }

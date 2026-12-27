@@ -1,0 +1,294 @@
+//! Shared Develop stages. Pixels are tightly packed, linear ProPhoto RGB.
+//! Preserve negative values and highlight headroom until final encoding.
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+
+pub const Picture = struct {
+    pixels: []f32,
+    cache: ?*restart.Cache = null,
+    // Asked between stages, on the calling thread.
+    cancelled: ?*const fn () callconv(.c) bool = null,
+    width: usize,
+    height: usize,
+    full_long_edge: usize,
+    // A monochrome camera profile has already discarded the source hues.
+    colour_guide: ?[]const [3]f32 = null,
+
+    profile_curve: ?@import("dcp_curve.zig").Curve = null,
+    pivot_ev: f64 = @import("develop_tone.zig").middle,
+
+    pub fn rows(self: Picture, first: usize, end: usize) [][3]f32 {
+        return std.mem.bytesAsSlice([3]f32, std.mem.sliceAsBytes(self.pixels[3 * first * self.width .. 3 * end * self.width]));
+    }
+
+    pub fn scale(self: Picture) f32 {
+        return @as(f32, @floatFromInt(@max(self.width, self.height))) / @as(f32, @floatFromInt(self.full_long_edge));
+    }
+};
+
+pub const Curve = extern struct {
+    points: ?[*]const @import("curve.zig").Point = null,
+    count: usize = 0,
+};
+
+pub const Control = @import("colour.zig").Control;
+const zero = Control{ .hue = 0, .saturation = 0, .luminance = 0 };
+
+// Keep in sync with include/develop.h. All amounts use slider units.
+pub const Settings = extern struct {
+    contrast: f32 = 0,
+    whites: f32 = 0,
+    blacks: f32 = 0,
+    highlights: f32 = 0,
+    shadows: f32 = 0,
+
+    regions: [4]f32 = @splat(0),
+    splits: [3]f32 = .{ 25, 50, 75 },
+    curves: [4]Curve = @splat(.{}),
+    mixer: [8]Control = @splat(zero),
+    grey_mix: [8]f32 = @splat(0),
+    black_and_white: bool = false,
+    vibrance: f32 = 0,
+    saturation: f32 = 0,
+    grading: [4]Control = @splat(zero),
+    blending: f32 = 50,
+    balance: f32 = 0,
+
+    texture: f32 = 0,
+    clarity: f32 = 0,
+    dehaze: f32 = 0,
+    luminance: f32 = 0,
+    luma_detail: f32 = 50,
+    luma_contrast: f32 = 0,
+    chroma: f32 = 0,
+    chroma_detail: f32 = 50,
+    smoothness: f32 = 50,
+    sharpen: f32 = 0,
+    radius: f32 = 1,
+    detail: f32 = 25,
+    masking: f32 = 0,
+
+    distortion: f32 = 0,
+    lens_amount: f32 = 0,
+    lens_midpoint: f32 = 50,
+    vertical: f32 = 0,
+    horizontal: f32 = 0,
+    rotation: f32 = 0,
+    aspect: f32 = 0,
+    scale: f32 = 100,
+    offset_x: f32 = 0,
+    offset_y: f32 = 0,
+    crop: [4]f64 = .{ 0, 0, 1, 1 },
+    straighten: f64 = 0,
+    sensor_orientation: u32 = 0,
+    turns: u32 = 0,
+    crop_ratio: f64 = 0,
+    centre_x: f64 = 0.5,
+    centre_y: f64 = 0.5,
+    edge: usize = 0,
+    vignette: f32 = 0,
+    midpoint: f32 = 50,
+    roundness: f32 = 0,
+    feather: f32 = 50,
+    vignette_highlights: f32 = 0,
+    vignette_style: u32 = 1,
+    grain: f32 = 0,
+    size: f32 = 25,
+    roughness: f32 = 50,
+    calibration: @import("develop_calibration.zig").Settings = .{},
+    profile: ?*const @import("creative_profile.zig").Profile = null,
+};
+
+// libdispatch lends the calling thread its current queue's workers. Split
+// into more strips than cores so busy or slower cores do not hold up a pass.
+extern fn dispatch_apply_f(usize, ?*anyopaque, *const anyopaque, *const fn (*const anyopaque, usize) callconv(.c) void) void;
+
+pub fn strips(context: anytype, length: usize, count: usize, comptime run: anytype) void {
+    if (count == 1) return run(context, 0, length);
+    const Job = struct {
+        ctx: @TypeOf(context),
+        len: usize,
+        n: usize,
+
+        fn invoke(ptr: *const anyopaque, i: usize) callconv(.c) void {
+            const job: *const @This() = @ptrCast(@alignCast(ptr));
+            run(job.ctx, i * job.len / job.n, (i + 1) * job.len / job.n);
+        }
+    };
+    const job = Job{ .ctx = context, .len = length, .n = count };
+    dispatch_apply_f(count, null, &job, Job.invoke);
+}
+
+pub fn parallel(picture: *Picture, context: anytype, comptime rows: anytype) !void {
+    const Pass = struct {
+        picture: *Picture,
+        ctx: @TypeOf(context),
+
+        fn run(self: @This(), first: usize, end: usize) void {
+            rows(self.ctx, self.picture, first, end);
+        }
+    };
+    const count = @min(48, picture.height, 1 + picture.pixels.len / (3 * 32768));
+    strips(Pass{ .ctx = context, .picture = picture }, picture.height, count, Pass.run);
+}
+
+const restart = @import("develop_cache.zig");
+
+pub fn apply(picture: *Picture, settings: Settings, scratch: Allocator) !void {
+    try applyFrom(picture, settings, scratch, null, .calibration, .calibration);
+}
+
+pub fn applyFrom(picture: *Picture, settings: Settings, scratch: Allocator, cache: ?*restart.Cache, first: restart.Stage, save: restart.Stage) !void {
+    const area = std.math.mul(usize, picture.width, picture.height) catch return error.InvalidPicture;
+    if (picture.width == 0 or picture.height == 0 or picture.full_long_edge < @max(picture.width, picture.height) or
+        picture.pixels.len % 3 != 0 or picture.pixels.len / 3 != area) return error.InvalidPicture;
+
+    // The window passes release their single horizontal plane before
+    // the next pass. Reuse its storage, keeping each stage's own input.
+    var work = std.heap.ArenaAllocator.init(scratch);
+    defer work.deinit();
+    inline for (.{
+        @import("develop_calibration.zig"),
+        @import("creative_profile.zig"),
+        @import("develop_tone.zig"),
+        @import("develop_local.zig"),
+        // Select the original hues before channel curves can tint greys.
+        @import("mixer.zig"),
+        @import("tone_curves.zig"),
+        @import("grey_mix.zig"),
+        @import("vibrance.zig"),
+        @import("saturation.zig"),
+        @import("colour_grading.zig"),
+        @import("texture.zig"),
+        @import("clarity.zig"),
+        @import("dehaze.zig"),
+        @import("noise.zig"),
+        @import("sharpen.zig"),
+        @import("vignette.zig").Lens,
+        @import("geometry.zig"),
+        @import("vignette.zig"),
+        @import("grain.zig"),
+    }, std.enums.values(restart.Stage)) |stage, key| {
+        if (@backingInt(key) >= @backingInt(first)) {
+            if (picture.cancelled) |ask| if (ask()) return error.Cancelled;
+            if (cache) |c| if (key == save and c.stage != save) try c.save(picture, key);
+            picture.cache = cache;
+            const reuse = @backingInt(key) >= @backingInt(restart.Stage.texture);
+            try stage.apply(picture, settings, if (reuse) work.allocator() else scratch);
+        }
+    }
+}
+
+pub export fn sg_develop_size(width: usize, height: usize, settings: ?*const Settings, out_width: ?*usize, out_height: ?*usize) c_int {
+    const edits = settings orelse return 1;
+    if (out_width == null or out_height == null) return 1;
+    const size = @import("geometry.zig").dimensions(width, height, edits.*) catch return 2;
+    out_width.?.* = size[0];
+    out_height.?.* = size[1];
+    return 0;
+}
+
+pub export fn sg_develop_defaults(out: *Settings) void {
+    out.* = .{};
+}
+
+pub export fn sg_develop(pixels: ?[*]f32, count: usize, width: usize, height: usize, full_long_edge: usize, settings: ?*const Settings) c_int {
+    const data = pixels orelse return 1;
+    const edits = settings orelse return 1;
+    if (count > (std.math.maxInt(usize) - @intFromPtr(data)) / @sizeOf(f32)) return 2;
+    var picture = Picture{ .pixels = data[0..count], .width = width, .height = height, .full_long_edge = full_long_edge };
+    apply(&picture, edits.*, std.heap.page_allocator) catch |err| return if (err == error.InvalidPicture) 2 else 7;
+    return 0;
+}
+
+test "default Develop preserves extended RGB and rejects truncated rows" {
+    const original = [_]f32{ -0.125, 0, 1.5, 1, 0.125, -0.0 };
+    var values = original;
+    try std.testing.expectEqual(0, sg_develop(&values, values.len, 1, 2, 4, &.{}));
+    try std.testing.expectEqualSlices(u8, std.mem.asBytes(&original), std.mem.asBytes(&values));
+    try std.testing.expectEqual(2, sg_develop(&values, values.len - 1, 1, 2, 4, &.{}));
+    try std.testing.expectEqual(2, sg_develop(&values, values.len, std.math.maxInt(usize), 2, std.math.maxInt(usize), &.{}));
+}
+
+test "Develop curves preserve endpoints, extended channels and ordering at extreme splits" {
+    const knots = [_]@import("curve.zig").Point{ .{ .x = 0, .y = 0.25 }, .{ .x = 1, .y = 0.75 } };
+    var settings = Settings{};
+    settings.curves[1] = .{ .points = &knots, .count = knots.len };
+    var strip = [_]f32{ 0, 1.4, -0.2, 1, 0.1, 0.6 };
+    var pic = Picture{ .pixels = &strip, .width = 2, .height = 1, .full_long_edge = 2 };
+    try apply(&pic, settings, std.testing.allocator);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.050876), strip[0], 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.522522), strip[3], 1e-5);
+    try std.testing.expectEqualSlices(f32, &.{ 1.4, -0.2 }, strip[1..3]);
+    settings.curves[1].count = 1;
+    try std.testing.expectError(error.InvalidCurve, apply(&pic, settings, std.testing.allocator));
+
+    var ramp: [1025][3]f32 = undefined;
+    pic = .{ .pixels = @ptrCast(&ramp), .width = ramp.len, .height = 1, .full_long_edge = ramp.len };
+    for ([_][3]f32{ .{ 1, 2, 99 }, .{ 25, 50, 75 }, .{ 1, 98, 99 } }) |splits| {
+        for ([_][4]f32{ .{ -100, -100, 100, 100 }, .{ 100, 100, -100, -100 } }) |regions| {
+            for (&ramp, 0..) |*rgb, i| rgb.* = @splat(@as(f32, @floatFromInt(i)) / 1024);
+            try apply(&pic, .{ .regions = regions, .splits = splits }, std.testing.allocator);
+            for (ramp[1..], ramp[0 .. ramp.len - 1]) |next, prev| try std.testing.expect(next[0] + 1e-6 >= prev[0]);
+            try std.testing.expectEqual(@as(f32, 0), ramp[0][0]);
+            try std.testing.expectEqual(@as(f32, 1), ramp[ramp.len - 1][0]);
+        }
+    }
+}
+
+test "Develop colour changes protect neutrals and retain the source hue for B&W" {
+    const original = [_]f32{ 0.6, 0.2, 0.2, 0.3, 0.3, 0.3, 0.2, 0.2, 0.6 };
+    var values = original;
+    var pic = Picture{ .pixels = &values, .width = 3, .height = 1, .full_long_edge = 3 };
+    var settings = Settings{};
+    settings.mixer[0] = .{ .hue = 50, .saturation = 0, .luminance = 0 };
+    try apply(&pic, settings, std.testing.allocator);
+    try std.testing.expect(values[1] > values[2]);
+    try std.testing.expectEqualSlices(f32, original[3..], values[3..]);
+    values = original;
+    try apply(&pic, .{ .vibrance = 50 }, std.testing.allocator);
+    try std.testing.expect(values[8] - values[7] > values[0] - values[1]);
+    try std.testing.expectEqualSlices(f32, original[3..6], values[3..6]);
+    try apply(&pic, .{ .saturation = -100 }, std.testing.allocator);
+    for (pic.rows(0, 1)) |rgb| try std.testing.expect(rgb[0] == rgb[1] and rgb[0] == rgb[2]);
+
+    const source = [_][3]f32{ .{ 0.7, 0.1, 0.1 }, @splat(0.25), .{ 0.1, 0.1, 0.7 } };
+    pic.colour_guide = &source;
+    @memset(&values, 0.25);
+    try apply(&pic, .{ .grey_mix = .{ 50, 0, 0, 0, 0, -50, 0, 0 } }, std.testing.allocator);
+    try std.testing.expect(values[0] > values[3] and values[3] == 0.25 and values[6] < values[3]);
+}
+
+test "Develop preview and export agree on uniform patches including graded monochrome" {
+    var full: [512 * 256][3]f32 = undefined;
+    var small = [_][3]f32{ @splat(0.04), @splat(0.8) };
+    for (&full, 0..) |*pixel, i| pixel.* = small[i % 512 / 256];
+    var settings = Settings{};
+    settings.regions = .{ 20, -10, 10, -10 };
+    settings.grading[0] = .{ .hue = 240, .saturation = 25, .luminance = 0 };
+    settings.grading[2] = .{ .hue = 0, .saturation = 25, .luminance = 0 };
+    try std.testing.expectEqual(0, sg_develop(@ptrCast(&full), full.len * 3, 512, 256, 512, &settings));
+    try std.testing.expectEqual(0, sg_develop(@ptrCast(&small), 6, 2, 1, 512, &settings));
+    try std.testing.expect(small[0][2] > small[0][0] and small[1][0] > small[1][2]);
+    for (full, 0..) |pixel, i| try std.testing.expectEqual(small[i % 512 / 256], pixel);
+}
+
+test "green curves crossing black and white keep displayed brightness continuous through detail controls" {
+    const local = @import("neighbourhood.zig");
+    var ramp: [2048][3]f32 = undefined;
+    var pic = Picture{ .pixels = @ptrCast(&ramp), .width = ramp.len, .height = 1, .full_long_edge = ramp.len };
+    for ([_]Settings{ .{ .luminance = 100 }, .{ .dehaze = -100 } }, [_]f64{ 0, 1 }) |edits, green| {
+        for (&ramp, 0..) |*rgb, i| rgb.* = @splat(std.math.pow(f32, @as(f32, @floatFromInt(i)) / 2047, 461.0 / 256.0));
+        const points = [_]@import("curve.zig").Point{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = green }, .{ .x = 1, .y = 1 } };
+        var settings = edits;
+        settings.curves[2] = .{ .points = &points, .count = points.len };
+        try apply(&pic, settings, std.testing.allocator);
+        var previous: f32 = 0;
+        for (ramp) |rgb| {
+            const clipped = @min(@as(local.RGB, @splat(1)), @max(@as(local.RGB, @splat(0)), @as(local.RGB, rgb)));
+            const light = local.light(clipped);
+            try std.testing.expect(light + 1.0 / 1024.0 >= previous);
+            previous = light;
+        }
+    }
+}

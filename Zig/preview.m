@@ -1,0 +1,124 @@
+#import <Metal/Metal.h>
+
+// Zig plans the passes and owns the lifetime of the picture. All offsets,
+// dimensions and byte counts are for tightly packed buffers.
+typedef struct {
+    const char *name;
+    uint32_t features, width, height, slots[4];
+    uint32_t parameters[64];
+} Pass;
+
+@interface SGPreview : NSObject {
+@public
+    id<MTLBuffer> buffers[11];
+    id<MTLCommandQueue> queue;
+}
+@end
+@implementation SGPreview
+@end
+
+static id<MTLLibrary> library;
+static NSCache<NSString *, id<MTLComputePipelineState>> *pipelines;
+
+static id<MTLComputePipelineState> pipeline(const Pass *pass) {
+    NSString *name = [NSString stringWithUTF8String:pass->name];
+    NSString *key = [NSString stringWithFormat:@"%@/%u", name, pass->features];
+    id<MTLComputePipelineState> state = [pipelines objectForKey:key];
+    if (state) return state;
+    MTLFunctionConstantValues *constants = [MTLFunctionConstantValues new];
+    [constants setConstantValue:&pass->features type:MTLDataTypeUInt atIndex:0];
+    NSError *error = nil;
+    id<MTLFunction> function = [library newFunctionWithName:name constantValues:constants error:&error];
+    if (function) state = [library.device newComputePipelineStateWithFunction:function error:&error];
+    if (!state) {
+        NSLog(@"Develop preview %@ failed: %@", name, error);
+        return nil;
+    }
+    [pipelines setObject:state forKey:key];
+    return state;
+}
+
+void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void *samples,
+                       void **pixels, void **output, void **data) {
+    @autoreleasepool {
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+            if (!device) return;
+            MTLCompileOptions *options = [MTLCompileOptions new];
+            if (@available(macOS 15, *)) {
+                options.mathMode = MTLMathModeSafe;
+                options.mathFloatingPointFunctions = MTLMathFloatingPointFunctionsPrecise;
+            } else {
+                options.fastMathEnabled = NO;
+            }
+            NSError *error = nil;
+            library = [device newLibraryWithSource:[NSString stringWithUTF8String:source] options:options error:&error];
+            if (!library) NSLog(@"Develop preview failed: %@", error);
+            pipelines = [NSCache new];
+            pipelines.countLimit = 128;
+        });
+        if (!library) return NULL;
+        SGPreview *picture = [SGPreview new];
+        picture->queue = [library.device newCommandQueue];
+        const size_t sizes[] = {bytes, bytes / 3 * 2, tables};
+        // The reduced frame owns a page-allocator allocation. Never free
+        // it from Metal or write it while the frame is lent to a preview.
+        if (samples) {
+            if ((uintptr_t)samples % NSPageSize()) return NULL;
+            picture->buffers[0] = [library.device newBufferWithBytesNoCopy:samples
+                                                                   length:NSRoundUpToMultipleOfPageSize(bytes)
+                                                                  options:MTLResourceStorageModeShared
+                                                              deallocator:nil];
+            if (!picture->buffers[0]) return NULL;
+        }
+        for (unsigned i = samples ? 1 : 0; i < 3; ++i) {
+            picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModeShared];
+            if (!picture->buffers[i]) return NULL;
+        }
+        if (!picture->queue) return NULL;
+        *pixels = picture->buffers[0].contents;
+        *output = picture->buffers[1].contents;
+        *data = picture->buffers[2].contents;
+        return (__bridge_retained void *)picture;
+    }
+}
+
+bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, double *seconds) {
+    @autoreleasepool {
+        SGPreview *picture = (__bridge SGPreview *)handle;
+        for (unsigned i = 3; i < 11; ++i) {
+            if (sizes[i] <= picture->buffers[i].length) continue;
+            picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModePrivate];
+            if (!picture->buffers[i]) return false;
+        }
+        id<MTLCommandBuffer> command = [picture->queue commandBuffer];
+        id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+        if (!encoder) return false;
+        [encoder setBuffer:picture->buffers[2] offset:0 atIndex:4];
+        for (size_t i = 0; i < count; ++i) {
+            const Pass *pass = &passes[i];
+            id<MTLComputePipelineState> state = pipeline(pass);
+            if (!state) {
+                [encoder endEncoding];
+                return false;
+            }
+            [encoder setComputePipelineState:state];
+            for (unsigned j = 0; j < 4; ++j)
+                [encoder setBuffer:picture->buffers[pass->slots[j]] offset:0 atIndex:j];
+            [encoder setBytes:pass->parameters length:sizeof(pass->parameters) atIndex:5];
+            [encoder dispatchThreads:MTLSizeMake(pass->width, pass->height, 1)
+                threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
+        }
+        [encoder endEncoding];
+        [command commit];
+        [command waitUntilCompleted];
+        if (command.status != MTLCommandBufferStatusCompleted) return false;
+        *seconds = command.GPUEndTime - command.GPUStartTime;
+        return true;
+    }
+}
+
+void sg_metal_release(void *handle) {
+    CFBridgingRelease(handle);
+}

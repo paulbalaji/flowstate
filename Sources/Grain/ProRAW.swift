@@ -47,15 +47,8 @@ extension Imaging {
             case 1: throw UnsupportedOriginal("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
             default: throw Failure("Invalid embedded profile in iPhone 18 Pro DNG.")
             }
-            let width = 6048, height = 8064
-            var pixels = Data(count: width * height * 8)
-            let status = pixels.withUnsafeMutableBytes { (output: UnsafeMutableRawBufferPointer) in
-                sg_iphone_import(source, bytes.count, output.bindMemory(to: UInt16.self).baseAddress, width, height)
-            }
-            guard status == 0 else { throw Failure("Could not process this iPhone 18 Pro DNG. The file may be damaged.") }
-            try Task.checkCancellation()
-            return try wrapCameraRGB16(pixels, width: width, height: height, proPhoto: true)
         }
+        return try renderProfileTIFF(raw, camera: .iphone, dcp: nil, profile: nil)
     }
 
     package static func readCameraFile(_ url: URL, limit: Int) throws -> Data {
@@ -80,10 +73,12 @@ extension Imaging {
                               0.031341576, 0.000085633, 0.8249])
     }
 
-    package static func wrapCameraRGB16(_ pixels: Data, width: Int, height: Int, proPhoto: Bool) throws -> CGImage {
+    package static func wrapCameraRGB16(_ pixels: Data, width: Int, height: Int, proPhoto: Bool,
+                                         alpha: Bool = false) throws -> CGImage {
         // The buffer is already encoded. A second Core Image render
         // would introduce another colour transform and lose 16-bit precision.
-        let layout = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+        let layout = CGBitmapInfo.byteOrder16Little.rawValue |
+            (alpha ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast).rawValue
         guard let provider = CGDataProvider(data: pixels as CFData),
               let space = proPhoto ? proPhotoSpace() : CGColorSpace(name: CGColorSpace.sRGB),
               let image = CGImage(width: width, height: height, bitsPerComponent: 16, bitsPerPixel: 64,

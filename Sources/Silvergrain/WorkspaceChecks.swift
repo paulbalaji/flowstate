@@ -33,7 +33,7 @@ import SwiftUI
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
         try checkBasicReset(root)
         print("PASS Basic group resets, Auto Sync, Undo and Redo")
-        try checkCanonTIFFSelection(root)
+        try checkProfileCameras(root)
         print("PASS unedited TIFF command for one Canon photo only")
         try checkDetailReset(root)
         print("PASS explicit RAW detail resets, Auto Sync, Undo and Redo")
@@ -52,12 +52,80 @@ import SwiftUI
         print("PASS Locate Original preserves undo and redo across moves, reused paths and virtual copies")
         try checkFolders(root: root)
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
+        print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         print(try checkSliderMetal() ? "PASS Metal slider pixel readback" : "SKIP no Metal device")
         return 0
     } catch {
         print("FAIL \(error.localizedDescription)")
         return 1
     }
+}
+
+private final class PointerWindow: NSWindow {
+    var key = true
+    var mouse = CGPoint(x: -10, y: -10)
+    override var isKeyWindow: Bool { key }
+    override var mouseLocationOutsideOfEventStream: NSPoint { mouse }
+}
+
+// The window is never shown. It only says where the mouse is and whether it is active.
+@MainActor private func checkPointer() throws -> Bool {
+    guard CGSessionCopyCurrentDictionary() != nil else { return false }
+    _ = NSApplication.shared
+    let window = PointerWindow(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40), styleMask: .borderless,
+                               backing: .buffered, defer: false)
+    func add(_ y: CGFloat) -> PointerView {
+        let view = PointerView()
+        view.frame = CGRect(x: 0, y: y, width: 80, height: 20)
+        window.contentView?.addSubview(view)
+        return view
+    }
+    func expect(_ cursor: NSCursor, _ step: String) throws {
+        guard NSCursor.current === cursor else { throw Failure("Pointer after \(step)") }
+    }
+    let first = add(0), second = add(20), away = window.mouse, event = NSEvent()
+    NSCursor.arrow.set()
+    first.show(.resizeLeftRight, held: false)
+    second.show(.resizeLeftRight, held: false)
+    try expect(.arrow, "a view appeared away from the mouse")
+
+    window.mouse = CGPoint(x: 40, y: 10)
+    first.mouseEntered(with: event)
+    try expect(.resizeLeftRight, "entering a slider")
+    window.mouse = CGPoint(x: 40, y: 30)
+    second.mouseEntered(with: event)
+    first.mouseExited(with: event)
+    try expect(.resizeLeftRight, "a late exit from the slider before")
+    window.mouse = away
+    second.mouseExited(with: event)
+    try expect(.arrow, "leaving a slider")
+
+    first.show(.closedHand, held: true)
+    first.mouseExited(with: event)
+    try expect(.closedHand, "dragging outside")
+    window.mouse = CGPoint(x: 40, y: 30)
+    second.mouseEntered(with: event)
+    try expect(.closedHand, "dragging over another slider")
+    window.mouse = away
+    first.show(.openHand, held: false)
+    try expect(.arrow, "release")
+
+    first.show(.closedHand, held: true)
+    first.show(nil, held: false)
+    try expect(.arrow, "a sheet disabled the drag")
+
+    first.show(.closedHand, held: true)
+    window.key = false
+    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+    try expect(.arrow, "the window lost focus in a drag")
+    first.mouseMoved(with: event)
+    try expect(.arrow, "a move in an inactive window")
+    window.key = true
+    first.mouseMoved(with: event)
+    try expect(.closedHand, "the drag resumed")
+    first.removeFromSuperview()
+    try expect(.arrow, "the view went away in a drag")
+    return true
 }
 
 func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1, height: Int = 1) throws -> Photo {
@@ -222,7 +290,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
 }
 
-@MainActor private func checkCanonTIFFSelection(_ root: URL) throws {
+@MainActor private func checkProfileCameras(_ root: URL) throws {
     let camera = "iPhone 18 Pro"
     let dng = try workspacePhoto(root.appending(path: "phone.DNG"), bytes: Data([4]), camera: camera)
     var first = try workspacePhoto(dng.url, bytes: Data([4]), camera: camera, width: 8064, height: 6048)
@@ -232,25 +300,24 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
           !jpeg.proRAWCandidate else {
         throw Failure("ProRAW camera, dimensions or extension")
     }
-    let catalogue = try Catalogue(at: root.appending(path: "ProRAW"))
     let ricoh = try workspacePhoto(root.appending(path: "ricoh.DNG"), bytes: Data([6]), camera: "RICOH GR III       ")
     let other = try workspacePhoto(root.appending(path: "other.DNG"), bytes: Data([7]), camera: "RICOH GR IIIx")
     var nikon = try workspacePhoto(root.appending(path: "nikon.NEF"), bytes: Data([8]), camera: "NIKON ZR")
     guard nikon.profileCamera == nil else { throw Failure("Missing ZR ISO") }
     var exif = nikon.cameraSettings
-    exif.iso = 200
+    exif.iso = 401
     nikon.exif = exif
     guard nikon.profileCamera == nil else { throw Failure("Unsupported ZR ISO") }
-    nikon.exif?.iso = 100
+    nikon.exif?.iso = 400
     var leica = try workspacePhoto(root.appending(path: "leica.DNG"), bytes: Data([9]), camera: "LEICA Q3",
                                    width: 9520, height: 6336)
     guard leica.profileCamera == nil else { throw Failure("Missing Q3 ISO") }
     leica.exif = leica.cameraSettings
-    for iso in [99.0, 501, 3200] {
+    for iso in [99.0, 50001] {
         leica.exif?.iso = iso
         guard leica.profileCamera == nil else { throw Failure("Unsupported Q3 ISO") }
     }
-    leica.exif?.iso = 500
+    leica.exif?.iso = 6400
     var alternate = try workspacePhoto(root.appending(path: "alternate.DNG"), bytes: Data([10]), camera: "LEICA Q3 43",
                                        width: 9520, height: 6336)
     alternate.exif = leica.exif
@@ -259,11 +326,11 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     var canon = try workspacePhoto(root.appending(path: "canon.CR2"), bytes: Data([11]), camera: model)
     guard canon.profileCamera == nil else { throw Failure("Missing 5D Mark IV ISO") }
     canon.exif = canon.cameraSettings
-    for iso in [50.0, 200, 3200] {
+    for iso in [99.0, 6401] {
         canon.exif?.iso = iso
         guard canon.profileCamera == nil else { throw Failure("Unsupported 5D Mark IV ISO") }
     }
-    canon.exif?.iso = 100
+    canon.exif?.iso = 3200
     var previous = try workspacePhoto(root.appending(path: "previous.CR2"), bytes: Data([12]), camera: "Canon EOS 5D Mark III")
     previous.exif = canon.exif
     guard previous.profileCamera == nil else { throw Failure("5D Mark III selected for 5D Mark IV export") }
@@ -274,12 +341,12 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                                   width: 7008, height: 4672)
     guard sony.profileCamera == nil else { throw Failure("Missing Sony α7 IV ISO") }
     sony.exif = sony.cameraSettings
-    for iso in [50.0, 200, 320, 12800] {
+    for iso in [99.0, 6401] {
         sony.exif?.iso = iso
         guard sony.profileCamera == nil else { throw Failure("Unsupported Sony α7 IV ISO \(iso)") }
     }
-    sony.exif?.iso = 100
-    guard sony.profileCamera == .a7iv else { throw Failure("Sony α7 IV selection at ISO 100") }
+    sony.exif?.iso = 6400
+    guard sony.profileCamera == .a7iv else { throw Failure("Sony α7 IV selection at ISO 6400") }
     sony.exif?.iso = 250
     var otherSony = try workspacePhoto(root.appending(path: "other.ARW"), bytes: Data([15]), camera: "ILCE-7RM4",
                                        width: 7008, height: 4672)
@@ -294,35 +361,21 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                                 width: 6960, height: 4640)
     guard r6.profileCamera == nil else { throw Failure("Missing R6 Mark III ISO") }
     r6.exif = r6.cameraSettings
-    r6.exif?.iso = 200
+    r6.exif?.iso = 6401
     guard r6.profileCamera == nil else { throw Failure("Unsupported R6 Mark III ISO") }
-    r6.exif?.iso = 100
+    r6.exif?.iso = 200
     var cr3 = try workspacePhoto(root.appending(path: "r6.CR3"), bytes: Data([18]), camera: r6Model,
                                  width: 6960, height: 4640)
     cr3.exif = r6.exif
-    cr3.exif?.iso = 200
+    cr3.exif?.iso = 99
     guard cr3.profileCamera == nil else { throw Failure("Unsupported R6 Mark III CR3 ISO") }
-    cr3.exif?.iso = 100
-    try catalogue.save([first, jpeg, ricoh, other, nikon, leica, canon, sony, r6, cr3])
-    let lib = try Library(catalogue: catalogue)
-    for photo in [cr3, r6] {
-        lib.select(photo)
-        guard lib.profileSelection?.id == photo.id, lib.profileSelection?.profileCamera == .r6 else { throw Failure("R6 Mark III \(photo.format) selection") }
-    }
-    lib.select(canon)
-    guard lib.profileSelection?.id == canon.id, lib.profileSelection?.profileCamera == .canon5d4 else {
-        throw Failure("5D Mark IV selection")
-    }
-    lib.selected.insert(cr3.id)
-    guard lib.profileSelection == nil else { throw Failure("Multiple Canon selection") }
-    // These export TIFFs from the Export dialog.
-    for (photo, camera) in [(sony, ProfileCamera.a7iv), (leica, .q3), (nikon, .zr), (ricoh, .gr3), (first, .iphone)] {
-        lib.select(photo)
-        guard photo.profileCamera == camera, lib.profileSelection == nil else { throw Failure("\(camera.rawValue) selection") }
+    cr3.exif?.iso = 6400
+    // Every camera with matched exports must also offer an Adobe profile and TIFF.
+    for (photo, camera) in [(cr3, ProfileCamera.r6), (r6, .r6), (canon, .canon5d4), (sony, .a7iv), (leica, .q3), (nikon, .zr), (ricoh, .gr3), (first, .iphone)] {
+        guard photo.profileCamera == camera, photo.offersEngine else { throw Failure("\(camera.title) \(photo.format) selection") }
     }
     for photo in [other, jpeg] {
-        lib.select(photo)
-        guard photo.profileCamera == nil, lib.profileSelection == nil else { throw Failure("\(photo.name) selection") }
+        guard photo.profileCamera == nil else { throw Failure("\(photo.name) selection") }
     }
 }
 

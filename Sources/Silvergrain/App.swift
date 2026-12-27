@@ -61,12 +61,6 @@ struct Silvergrain: App {
                     .disabled(library?.job != nil || library?.presenting == true)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
                     .disabled(library?.job != nil || library?.presenting == true || library?.current == nil)
-                Menu("Export Unedited TIFF") {
-                    ForEach(library?.profileSelection?.exportProfiles ?? [], id: \.self) { profile in
-                        Button("\(profile.title)…") { library?.exportProfileTIFF(profile) }
-                    }
-                }
-                .disabled(projects.busy || library?.profileSelection == nil)
             }
             CommandMenu("Settings") {
                 Button("Copy Settings…") { library?.beginSettings(.copySettings) }
@@ -285,7 +279,7 @@ struct Workspace: View {
                 if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").font(.caption) }
                 Button(state.zoom ? "Fit" : "2×") { lib.send(.zoom) }
             } else {
-                if !layout.compactToolbar { Text("Sort").foregroundStyle(.secondary) }
+                if !layout.compactToolbar { Text("Sort").foregroundStyle(Color(white: 0.82)) }
                 StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
                     .frame(width: 122)
                 Spacer()
@@ -314,7 +308,7 @@ struct Workspace: View {
                 .frame(width: 26, height: 16)
                 .overlay(Rectangle().strokeBorder(lineWidth: 1))
                 .overlay(alignment: .top) { Rectangle().frame(height: 2.5) }
-                .foregroundStyle(Color(white: active ? 0.68 : 0.38))
+                .foregroundStyle(Color(white: active ? 0.68 : 0.48))
                 .frame(height: 24).contentShape(Rectangle())
         }.help(title).accessibilityLabel(title).accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -458,8 +452,8 @@ struct Workspace: View {
                                 Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : photo.settings)
                             }
                             .lineLimit(1).truncationMode(.middle)
-                            .foregroundStyle(.white).shadow(color: .black, radius: 2)
-                            .padding(10).allowsHitTesting(false)
+                            .foregroundStyle(.white).padding(6).background(.black.opacity(0.6))
+                            .padding(4).allowsHitTesting(false)
                         }
                     }
                 }

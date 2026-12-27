@@ -14,8 +14,6 @@ extension Checks {
         let withDetail: [ExportProfile] = [.color, .importColor, .monochrome]
         try expect(jpeg.exportProfiles.isEmpty, "ordinary images have no profile menu")
         try expect(withDetail.map(\.rawValue) == ["color", "import", "mono"], "script profile names stay stable")
-        try expect(withDetail.map(\.fileSuffix) == ["Adobe Color", "Adobe Color sharpened", "Adobe Monochrome"],
-                   "suggested TIFF names stay short")
         let input = root.appending(path: "ricoh.dng")
         let layout = try acceptedDNG
         try layout.write(to: input)
@@ -60,6 +58,13 @@ extension Checks {
         record["exif"] = ["iso": 100]
         let nikon = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         try expect(nikon.profileCamera == .zr && nikon.exportProfiles == withDetail, "ZR menu recognises an ISO 100 NEF")
+        for iso in [99, 101, 200, 320, 400, 401] {
+            var candidate = record
+            candidate["exif"] = ["iso": iso]
+            let photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: candidate))
+            try expect(photo.exportProfiles == ((100...400).contains(iso) ? controlled : []),
+                       "Nikon ZR profile choices at ISO \(iso)")
+        }
         do {
             try await engine.exportProfileTIFF(nikon, profile: .color, resources: root, to: output)
             throw Failure("Accepted mislabelled NEF")
@@ -78,6 +83,16 @@ extension Checks {
         record["height"] = 6336
         let leica = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         try expect(leica.profileCamera == .q3 && leica.exportProfiles == withDetail, "Leica Q3 menu recognises an ISO 100 DNG")
+        let q3Profiles: [(Int, [ExportProfile])] = [
+            (99, []), (500, withDetail), (501, controlled), (6400, controlled),
+            (12500, controlled), (50000, controlled), (50001, []),
+        ]
+        for (iso, expected) in q3Profiles {
+            var candidate = record
+            candidate["exif"] = ["iso": iso]
+            let photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: candidate))
+            try expect(photo.exportProfiles == expected, "Leica Q3 profile choices at ISO \(iso)")
+        }
         do {
             try await engine.exportProfileTIFF(leica, profile: .color, resources: root, to: output)
             throw Failure("Accepted mislabelled DNG")
@@ -96,15 +111,30 @@ extension Checks {
         record["height"] = 4480
         let canon = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         try expect(canon.profileCamera == .canon5d4 && canon.exportProfiles == withDetail, "5D Mark IV menu recognises an ISO 100 CR2")
+        for iso in [99, 101, 125, 160, 200, 250, 320, 400, 640, 800, 6399, 6400, 6401] {
+            var candidate = record
+            candidate["exif"] = ["iso": iso]
+            let photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: candidate))
+            let expected = (100...6400).contains(iso) ? controlled : []
+            try expect(photo.exportProfiles == expected, "5D Mark IV profile choices at ISO \(iso)")
+        }
         for profile in canon.exportProfiles {
             do {
                 try await engine.exportProfileTIFF(canon, profile: profile, resources: root, to: output)
                 throw Failure("Accepted mislabelled CR2")
             } catch {
                 try expect(error.localizedDescription.contains("5D Mark IV CR2"),
-                           "5D Mark IV checks verified camera bytes before reading \(profile.lookName)")
+                           "5D Mark IV checks verified camera bytes before reading \(profile.profileName)")
             }
         }
+        try FileManager.default.removeItem(at: cr2)
+        guard let source = CGImageSourceCreateWithURL(jpeg.url as CFURL, nil),
+              let rotated = CGImageDestinationCreateWithURL(cr2 as CFURL, "public.jpeg" as CFString, 1, nil) else {
+            throw Failure("Cannot create rotated menu fixture.")
+        }
+        CGImageDestinationAddImageFromSource(rotated, source, 0, [kCGImagePropertyOrientation: 8] as CFDictionary)
+        try expect(CGImageDestinationFinalize(rotated) && canon.exportProfiles == controlled,
+                   "5D Mark IV hides Import Detail for a left rotation with landscape sensor dimensions")
         try FileManager.default.removeItem(at: cr2)
         try expect(!FileManager.default.fileExists(atPath: output.path), "failed 5D Mark IV export leaves no TIFF")
 
@@ -122,6 +152,11 @@ extension Checks {
         }
         let sony = try sonyPhoto(100, lens: "")
         try expect(sony.profileCamera == .a7iv && sony.exportProfiles == controlled, "Sony α7 IV keeps controlled profiles without a lens")
+        for iso in [99, 101, 250, 320, 800, 6400, 6401] {
+            let photo = try sonyPhoto(iso, lens: "")
+            try expect(photo.exportProfiles == ((100...6400).contains(iso) ? controlled : []),
+                       "Sony α7 IV profile choices at ISO \(iso)")
+        }
         let prime = "FE 50mm F2.5 G", zoom = "FE 24-105mm F4 G OSS"
         try await checkSonyShading(prime: prime, zoom: zoom)
         for (lens, iso, otherISO) in [(prime, 250, 100), (zoom, 100, 250)] {
@@ -146,6 +181,12 @@ extension Checks {
         record["exif"] = ["iso": 100]
         record["width"] = 6960
         record["height"] = 4640
+        for iso in [99, 101, 160, 320, 639, 640, 641, 800, 6400, 6401] {
+            var candidate = record
+            candidate["exif"] = ["iso": iso]
+            let photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: candidate))
+            try expect(photo.exportProfiles == ((100...6400).contains(iso) ? controlled : []), "R6 Mark III profile choices at ISO \(iso)")
+        }
         let r6 = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         try expect(r6.profileCamera == .r6 && r6.exportProfiles == controlled, "R6 Mark III menu recognises an ISO 100 DNG")
         do {
@@ -233,9 +274,9 @@ extension Checks {
                                          engine: Imaging, output: URL, expectedISO: Double? = nil,
                                          expectedSonyLens: Int? = nil) async throws {
         var photo = try await engine.ingest(URL(fileURLWithPath: path))
-        try expect(photo.profileCamera == camera, "recognised " + camera.rawValue)
+        try expect(photo.profileCamera == camera, "recognised " + camera.title)
         if let expectedISO {
-            try expect(photo.cameraSettings.iso == expectedISO, "\(camera.rawValue) fixture expects ISO \(expectedISO)")
+            try expect(photo.cameraSettings.iso == expectedISO, "\(camera.title) fixture expects ISO \(expectedISO)")
         }
         let profiles = URL(fileURLWithPath: resources)
         var withoutLens: URL?
@@ -282,7 +323,7 @@ extension Checks {
             try await cancelled.value
             throw Failure("Accepted cancelled export")
         } catch is CancellationError {
-            try expect(!FileManager.default.fileExists(atPath: output.path), "cancelled \(camera.rawValue) export leaves no TIFF")
+            try expect(!FileManager.default.fileExists(atPath: output.path), "cancelled \(camera.title) export leaves no TIFF")
         }
         var renders = Set<Data>()
         for profile in photo.exportProfiles {
@@ -291,7 +332,7 @@ extension Checks {
             let digest = try autoreleasepool {
                 guard let file = CGImageSourceCreateWithURL(output as CFURL, nil),
                       let image = CGImageSourceCreateImageAtIndex(file, 0, nil),
-                      let pixels = image.dataProvider?.data else { throw Failure("Missing \(camera.rawValue) TIFF pixels") }
+                      let pixels = image.dataProvider?.data else { throw Failure("Missing \(camera.title) TIFF pixels") }
                 let fullSize = switch camera {
                 case .a7iv: image.width == 7008 && image.height == 4672
                 case .canon5d4: image.width == 6720 && image.height == 4480
@@ -303,15 +344,15 @@ extension Checks {
                 }
                 try expect(fullSize && image.bitsPerComponent == 16 && image.colorSpace?.model == .rgb &&
                            image.colorSpace?.copyICCData() != nil,
-                           "\(camera.rawValue) \(profile.rawValue) exports tagged full-size RGB16 despite crop")
+                           "\(camera.title) \(profile.rawValue) exports tagged full-size RGB16 despite crop")
                 return Data(SHA256.hash(data: pixels as Data))
             }
             renders.insert(digest)
-            try await expectError("\(camera.rawValue) export preserves an existing TIFF") {
+            try await expectError("\(camera.title) export preserves an existing TIFF") {
                 try await engine.exportProfileTIFF(photo, profile: profile, resources: source, to: output)
             }
             try FileManager.default.removeItem(at: output)
         }
-        try expect(renders.count == photo.exportProfiles.count, "\(camera.rawValue) profile choices produce distinct pixels")
+        try expect(renders.count == photo.exportProfiles.count, "\(camera.title) profile choices produce distinct pixels")
     }
 }

@@ -1,0 +1,109 @@
+//! What Auto and the eyedropper draw: the whole photo very small, or only the
+//! picked area. Both take the preview's own path.
+const std = @import("std");
+const raw = @import("raw_develop.zig");
+const geometry = @import("geometry.zig");
+const Settings = @import("develop.zig").Settings;
+const Linear = @import("sdr_profile.zig").Linear;
+const allocator = std.heap.page_allocator; // sg_raw_release frees it
+
+pub export fn sg_raw_meter_whole(source: ?*const raw.Prepared, w: usize, h: usize, out: ?*?*raw.Prepared) c_int {
+    const status = raw.sg_raw_reduce(source, w, h, out);
+    if (status != 0) return status;
+    const frame = out.?.*.?;
+    if (frame.native) |native| {
+        frame.native = null;
+        raw.sg_raw_release(@constCast(native));
+    }
+    return 0;
+}
+
+pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const Settings, sides: ?*const [4]f64, out: ?*?*raw.Prepared, size: ?*[2]usize) c_int {
+    const src = source orelse return 1;
+    if (settings == null or sides == null or out == null or size == null) return 1;
+    // Previews own averaged samples. Originals store them in sensor order.
+    if (!src.reduced or src.colour.averages.len != src.width * src.height) return 2;
+    var shown = settings.?.*;
+    shown.edge = 0;
+    const plan = geometry.Plan.init(src.width, src.height, shown) catch return 2;
+    const left, const top, const right, const bottom = sides.?.*;
+    if (!(0 <= left and left < right and right <= 1 and 0 <= top and top < bottom and bottom <= 1)) return 2;
+
+    var low: geometry.Point = @splat(std.math.inf(f64));
+    var high: geometry.Point = @splat(-std.math.inf(f64));
+    for ([_]f64{ left, right }) |x| {
+        for ([_]f64{ top, bottom }) |y| {
+            const place = plan.place(x * plan.size[0], y * plan.size[1]) orelse return 3;
+            low = @min(low, place);
+            high = @max(high, place);
+        }
+    }
+    const whole = geometry.Point{ @floatFromInt(src.width), @floatFromInt(src.height) };
+    low = @max(@as(geometry.Point, @splat(0)), @round(low));
+    high = @min(whole, @max(@round(high), low + @as(geometry.Point, @splat(1))));
+    if (@reduce(.Or, low >= high)) return 3;
+    const x: usize = @intFromFloat(low[0]);
+    const y: usize = @intFromFloat(low[1]);
+    const w = @as(usize, @intFromFloat(high[0])) - x;
+    const h = @as(usize, @intFromFloat(high[1])) - y;
+
+    const pixels = allocator.alloc(Linear, w * h) catch return 5;
+    const dst = raw.Handle.create() catch {
+        allocator.free(pixels);
+        return 5;
+    };
+    dst.* = src.*;
+    dst.native = null;
+    dst.width = w;
+    dst.height = h;
+    dst.cache = null;
+    dst.cube = null;
+    dst.colour.averages = pixels;
+    if (src.model == .iphone) dst.model.iphone = src.model.iphone.reduced() catch {
+        allocator.free(pixels);
+        allocator.destroy(@as(*raw.Handle, @alignCast(@fieldParentPtr("frame", dst))));
+        return 5;
+    };
+    // The picture of a reversed frame is turned after it is drawn.
+    for (0..h) |row| {
+        const from = if (src.reverse) (src.height - y - h + row) * src.width + src.width - x - w else (y + row) * src.width + x;
+        @memcpy(pixels[row * w ..][0..w], src.colour.averages[from..][0..w]);
+    }
+    // One table serves every step of a search. A new one is blank, so skip
+    // the first render's clearing of 34 MB.
+    dst.cube = @import("raw_preview.zig").Cube.create() catch null;
+    if (dst.cube) |cube| {
+        @memset(&cube.words, 0);
+        cube.generation = 1;
+    }
+    size.?.* = .{ w, h };
+    out.?.* = dst;
+    return 0;
+}
+
+test "the picked area follows crop, turns and reversed frames, and must lie in the photo" {
+    var pixels: [8 * 4]Linear = undefined;
+    for (&pixels, 0..) |*p, i| p.* = @splat(@floatFromInt(i));
+    var src = raw.Prepared{ .model = .gr3, .width = 8, .height = 4, .neutral = @splat(1), .baseline = 0, .reduced = true, .colour = .{ .averages = &pixels } };
+    const cases = [_]struct { s: Settings, sides: [4]f64, reverse: bool = false, w: usize = 2, h: usize = 2, first: f32 }{
+        .{ .s = .{}, .sides = .{ 0.25, 0.5, 0.5, 1 }, .first = 18 },
+        // The right half, turned clockwise: its top left is the bottom left.
+        .{ .s = .{ .crop = .{ 0.5, 0, 1, 1 }, .turns = 1 }, .sides = .{ 0, 0, 0.5, 0.25 }, .w = 1, .first = 20 },
+        // Stored upside down, so the top left is the last pixel.
+        .{ .s = .{}, .sides = .{ 0, 0, 0.25, 0.5 }, .reverse = true, .first = 22 },
+    };
+    var size: [2]usize = undefined;
+    for (cases) |c| {
+        src.reverse = c.reverse;
+        var out: ?*raw.Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_meter_area(&src, &c.s, &c.sides, &out, &size));
+        defer raw.sg_raw_release(out);
+        try std.testing.expectEqual([2]usize{ c.w, c.h }, size);
+        try std.testing.expectEqual(c.first, out.?.colour.averages[0][0]);
+    }
+    var out: ?*raw.Prepared = null;
+    try std.testing.expectEqual(3, sg_raw_meter_area(&src, &.{ .rotation = 10, .scale = 50 }, &.{ 0, 0, 0.1, 0.1 }, &out, &size));
+    for ([_][4]f64{ .{ 0.5, 0, 0.5, 1 }, .{ -0.1, 0, 0.5, 1 }, .{ 0, 0, std.math.nan(f64), 1 } }) |sides|
+        try std.testing.expectEqual(2, sg_raw_meter_area(&src, &.{}, &sides, &out, &size));
+    try std.testing.expect(out == null);
+}

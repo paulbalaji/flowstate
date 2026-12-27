@@ -815,42 +815,9 @@ final class Library {
         }
     }
 
-    // Canon only. Every other camera exports TIFFs from the Export dialog.
-    var profileSelection: Photo? {
-        guard selected.count == 1, let photo = active, selected.contains(photo.id),
-              photo.profileCamera != nil, !photo.offersEngine else { return nil }
-        return photo
-    }
-
     static var lightroomResources: URL? {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.adobe.LightroomClassicCC7")
             .flatMap { Bundle(url: $0)?.resourceURL }
-    }
-
-    func exportProfileTIFF(_ profile: ExportProfile) {
-        guard job == nil, !presenting, draft == nil, let photo = profileSelection,
-              photo.exportProfiles.contains(profile) else { return }
-        guard let resources = Self.lightroomResources else {
-            error = "This export needs Lightroom Classic installed on this Mac."
-            return
-        }
-        let panel = NSSavePanel()
-        panel.title = "Export Unedited TIFF"
-        let detail = switch profile {
-        case .importColor: "Approximates Lightroom Classic’s default sharpening and colour noise reduction. "
-        case .monochrome: "Approximates the profile’s +8 Clarity. "
-        case .color: ""
-        }
-        panel.message = "Uses the \(profile.lookName) profile from Lightroom Classic with As Shot white balance and no exposure change. " +
-            "Saves a full-size 16-bit ProPhoto RGB TIFF without your edits or crop. " + detail + "Choose a new filename."
-        panel.allowedContentTypes = [.tiff]
-        panel.nameFieldStringValue = photo.url.deletingPathExtension().lastPathComponent + " \(profile.fileSuffix).tif"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        run { [self] in
-            status = "Exporting \(profile.lookName) TIFF…"
-            try await worker.exportProfileTIFF(photo, profile: profile, resources: resources, to: url)
-            status = "Exported " + url.lastPathComponent
-        }
     }
 
     func export(to folder: URL, options: ExportOptions, openInJPEGmini: Bool = false) {

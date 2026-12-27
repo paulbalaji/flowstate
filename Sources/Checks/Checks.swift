@@ -95,6 +95,7 @@ import UniformTypeIdentifiers
         try await proRAWChecks(photo, engine: engine, root: root)
         try await profileTIFFChecks(photo, engine: engine, root: root)
         try await matchedExportChecks(photo, engine: engine, root: root)
+        try await editSettingsChecks(root: root)
         try await engineChecks(photo, root: root)
         try await identityReplayChecks(root: root)
         try await originalAuditChecks(root: root)
@@ -229,11 +230,14 @@ import UniformTypeIdentifiers
         options.format = .tiff
         let tiffs = try options.plan([dng, jpeg, plain])
         try expect(tiffs.map(\.filenames) == [["sample.tif"], ["plain.tif"]], "a RAW and its JPEG make one TIFF")
-        for (item, reason) in zip(tiffs, ["TIFF export isn’t available for this photo yet.", "TIFF export needs a RAW photo."]) {
-            let report = try await engine.deliver(item, folder: folder, options: options)
-            try expect(report.failed.count == 1 && report.failed[0].hasSuffix(reason) && report.written.isEmpty,
-                       "a TIFF that cannot be drawn fails with its reason")
-        }
+        let refused = try await engine.deliver(tiffs[0], folder: folder, options: options)
+        try expect(refused.failed.count == 1 && refused.failed[0].hasSuffix("TIFF export isn’t available for this photo yet.") &&
+                   refused.written.isEmpty, "a TIFF that cannot be drawn fails with its reason")
+        let drawn = try await engine.deliver(tiffs[1], folder: folder, options: options)
+        let tiff = try drawn.written.first.map { try Data(contentsOf: $0) }.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+            .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        try expect(tiff?.bitsPerComponent == 16 && tiff.map { max($0.width, $0.height) } == max(plain.width, plain.height),
+                   "a JPEG exports a full-size 16-bit TIFF")
         options.format = .both
         options.prefix = "pair"
         options.longEdge = 360

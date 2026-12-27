@@ -11,23 +11,33 @@ Zig is the default for new application logic. Keep platform services behind a na
 
 ## Rendering versions
 
-[Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. Version 1 is Apple RAW with Core Image. Photos without a saved version are version 1. A build draws only `Rendering.current`, so there is no choice of renderer per photo. A build refuses to open a catalogue that holds a photo with a newer version. It checks before it writes anything, because saving a photo would drop edits it does not know.
+[Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. A build draws only `Rendering.current`, so there is no choice of renderer per photo.
+
+| Version | JPEG, HEIC, PNG and TIFF | RAW with an Adobe profile | Other RAW |
+| --- | --- | --- | --- |
+| 1, or none saved | Core Image | Not available | Apple RAW with Core Image |
+| 2, current | Zig | Zig | Apple RAW with Core Image, unchanged |
+| 3, planned | Zig | Zig | No Apple RAW |
+
+`Catalogue.loadUpdated` runs each time a catalogue opens. It moves every older photo to the current version in one save and keeps the earlier edit values. If the save fails, the catalogue does not open and nothing changes. A build refuses to open a catalogue that holds a photo with a newer version. It checks before it writes anything, because saving a photo would drop edits it does not know.
+
+Version 2 changes how edits look on JPEG, HEIC, PNG and TIFF originals. Every photo gets new preview names, so Silvergrain draws all previews again. An offline photo shows its version 1 preview, marked **Preview out of date**, until its original is back.
 
 To replace Apple RAW ([#74](https://github.com/paulbalaji/silvergrain/issues/74)):
 
-1. The switch must run `Imaging.keepPreview` on every edited photo whose original is online while Apple RAW still exists. This saves the finished picture at up to 2048 px. Nothing calls it yet.
-2. Set `Rendering.current` to 2 and delete the Apple RAW path. `Catalogue.loadUpdated` already runs each time a catalogue opens. It then moves every photo to version 2 in one save and keeps the earlier edit values. If the save fails, the catalogue does not open and nothing changes. Keep the edit values the same in this step, because kept pictures are found by their edits.
-3. Pass the renderer’s profiles to `Imaging(profile:)`. No renderer has an external profile yet, so every preview name says `none`.
+1. Run `Imaging.keepPreview` on every edited RAW that still uses Apple RAW and whose original is online, before that renderer goes. This saves the finished picture at up to 2048 px. Nothing calls it yet.
+2. Set `Rendering.current` to 3 and delete the Apple RAW path. Keep the edit values the same in this step, because kept pictures are found by their edits.
+3. Pass the renderer’s profiles to `Imaging(profile:)`. Adobe Color and Adobe Monochrome already pass theirs. Other previews say `none`.
 
 After that, Silvergrain shows an offline photo with the picture kept in step 1 if the edits have not changed since. Otherwise it applies the edits to an older neutral preview. Both are marked **Preview out of date**.
 
-`PreviewKey` names saved previews and frames in memory. It combines the original’s hash, version, decoder, profile and either the lens correction or a hash of the edits. The decoder is the macOS build for RAW files. The profile is a hash of its files. Edits at their defaults do not count, so a new setting keeps existing names. If you add a new group of settings, add it to `PreviewKey.defaults`. JPEG, HEIC, PNG and TIFF originals keep their old preview names on version 1. A RAW preview from before this scheme has no macOS build, so it counts as out of date. A new preview drawn from the original replaces the same picture from other macOS builds. Previews from other versions and profiles stay, since another project may need them while its original is offline. Delete the version 1 previews in a separate step after the switch.
+`PreviewKey` names saved previews and frames in memory. It combines the original’s hash, version, decoder, profile and either the lens correction or a hash of the edits. The decoder is the macOS build for RAW files. The profile is a hash of its files. Edits at their defaults do not count, so a new setting keeps existing names. If you add a new group of settings, add it to `PreviewKey.defaults`. JPEG, HEIC, PNG and TIFF originals had shorter preview names on version 1. A RAW preview from before this scheme has no macOS build, so it counts as out of date. A new preview drawn from the original replaces the same picture from other macOS builds. Previews from other versions and profiles stay, since another project may need them while its original is offline. Delete the previews of earlier versions in a separate step after the switch.
 
 A build from before versions existed cannot make that check. It ignores the version and drops it from the JSON when it saves a photo. It does not touch the `rendering` column, so the version and earlier edits return when a newer build opens the catalogue. That build draws updated photos with its own renderer. A virtual copy made there starts at version 1 and moves when a newer build opens the catalogue. A read-only catalogue without the column does not open, and the message says why.
 
 ## Verify
 
-Install [Zig 0.17.1](https://ziglang.org/download/) as described in the [build instructions](../README.md#run). With a system install, `zig build` and `Scripts/package.sh` produce the same app. The wrapper uses `ZIG`, the local Python environment or the system binary, in that order.
+Install [Zig 0.17.1](https://ziglang.org/download/) as described in the [build instructions](../README.md#build). With a system install, `zig build` and `Scripts/package.sh` produce the same app. The wrapper uses `ZIG`, the local Python environment or the system binary, in that order.
 
 ```sh
 Scripts/zig.sh test

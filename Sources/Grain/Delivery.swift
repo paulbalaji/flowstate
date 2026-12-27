@@ -84,7 +84,7 @@ extension Photo {
             case .grain: finish.grain > 0
             case .crop: hasDeliveryCrop
             case .lensProfile: correctable
-            case .grayMixer: edits.basic?.profile == .mono
+            case .grayMixer: edits.profile.isMonochrome
             default: true
             }
         }
@@ -107,11 +107,15 @@ extension Photo {
         // Ingest stores sensor dimensions. Only consult EXIF if orientation matters.
         let upright = trims(width, height), sideways = trims(height, width)
         guard upright != sideways else { return upright }
+        guard let orientation = originalOrientation else { return true }
+        return (5...8).contains(orientation) ? sideways : upright
+    }
+
+    var originalOrientation: Int? {
         guard let stamp = try? FileStamp(url), !stamp.placeholder,
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return true }
-        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
-        return (5...8).contains(orientation) ? sideways : upright
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+        return properties[kCGImagePropertyOrientation] as? Int ?? 1
     }
 
     fileprivate var isJPEG: Bool { ["JPG", "JPEG"].contains(format) }
@@ -200,7 +204,14 @@ extension Imaging {
 
     // The same picture as Develop, at 16 bits. There is no second way to draw it.
     private func writeTIFF(_ photo: Photo, to destination: URL, options: ExportOptions) throws {
-        guard photo.isRaw else { throw Failure("TIFF export needs a RAW photo.") }
+        guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
+        guard photo.isRaw else {
+            return try autoreleasepool {
+                let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, decoderExposure: false, outputSpace: space)
+                try Task.checkCancellation()
+                try writeRenderedTIFF(image, to: destination)
+            }
+        }
         guard photo.edits.profile.usesEngine else {
             guard photo.offersEngine, !engine.unsupported(photo.digest) else {
                 throw Failure("TIFF export isn’t available for this photo yet.")
@@ -208,7 +219,6 @@ extension Imaging {
             throw Failure(lightroom == nil ? "TIFF export needs Lightroom Classic on this Mac."
                                            : "Choose Adobe Color or Adobe Monochrome in Develop, then export again.")
         }
-        guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
         try autoreleasepool {
             let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
             let image = try develop(frame, edits: photo.edits, edge: options.longEdge, format: .RGBA16, outputSpace: space)

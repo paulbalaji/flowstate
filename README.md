@@ -2,7 +2,9 @@
 
 A photo workspace for the Mac, for people who know Lightroom. Import a shoot, cull it, make reversible edits and deliver JPEGs or the original RAWs. The layout, most shortcuts and slider names follow Lightroom Classic. Your catalogue, edits and originals stay on your Mac.
 
-**This is an early source preview.** You build it yourself, and the catalogue format can still change. Keep a separate backup of your originals.
+**This is an early preview.** The catalogue format can still change. Keep a separate backup of your originals.
+
+**[Download the latest version](https://github.com/paulbalaji/silvergrain/releases/latest)** or [build it yourself](#build). [What changed](CHANGELOG.md)
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -17,9 +19,9 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 ## Before you rely on it
 
-- **Colour in Develop does not match Lightroom unless you choose an [Adobe profile](#use-an-adobe-profile-in-develop).** Other profiles and standard JPEG export use Apple’s RAW decoder.
-- **Match Lightroom gets JPEGs close to Lightroom.** [It](#match-lightroom-in-jpegs) works on photos with no edits beyond crop and quarter turns, needs Lightroom Classic installed and accepts only the files listed below.
-- **[TIFF export](#export-tiffs) needs an Adobe profile in Develop**, so it does not work for the two Canon cameras yet.
+- **Colour in Develop does not match Lightroom unless you choose an [Adobe profile](#use-an-adobe-profile-in-develop).** RAW files with other profiles use Apple’s RAW decoder, in Develop and in JPEGs.
+- **[Match Lightroom](#match-lightroom-in-jpegs) gets JPEGs close to Lightroom.** It works on photos with no edits beyond crop and quarter turns, needs Lightroom Classic installed and accepts only the files listed below.
+- **[TIFF export](#export-tiffs) of RAW files needs an Adobe profile in Develop**, so it accepts only the files listed below too.
 - **Presets are approximate.** Develop has no masks or healing, and presets do not select Adobe profiles.
 
 ## Required RAW cameras
@@ -28,25 +30,25 @@ Support focuses on these seven cameras. Other files macOS can decode may open, b
 
 On macOS 27.3, at least one original from each camera exported a full-size JPEG. Two kinds of file did not open: Nikon ZR High Efficiency★ and Canon 5D Mark IV multiple exposures. Plain High Efficiency from the ZR is untested.
 
-Adobe profiles in Develop, TIFF export and Match Lightroom accept these files. The two Canon cameras only have Match Lightroom and [unedited TIFFs](#unedited-tiffs-from-the-two-canons) so far:
+These are the limits for Adobe profiles in **Develop** and for [TIFFs](#export-tiffs) from RAW files. [Match Lightroom](#match-lightroom-in-jpegs) has extra lens and ISO limits for JPEGs.
 
 | Camera | ISO | File | Orientation |
 |---|---|---|---|
-| Leica Q3 | 100 to 500 | Full-size 60 MP DNG. Not the Q3 43 | Landscape, or portrait rotated 90° anticlockwise (EXIF orientation 8) |
-| Canon EOS R6 Mark III | 100 | Full-size RAW CR3, or a lossless DNG made from it in Lightroom Classic. No C-RAW | Landscape |
-| Canon EOS 5D Mark IV | 100 | Full-size CR2, including Dual Pixel. No mRAW, sRAW or multiple exposures | Landscape |
-| Nikon ZR | 100 | Lossless 14-bit NEF with Nikon’s lens data. No High Efficiency | Landscape |
-| Sony α7 IV | 100 | Full-size lossless ARW | Landscape |
-| Sony α7 IV | 250 | Full-size compressed ARW | Landscape |
+| Leica Q3 | 100 to 50000 | 60 MP DNG, including centred digital zoom crops. Excludes the Q3 43 | Landscape or portrait |
+| Canon EOS R6 Mark III | 100 to 6400 | Full-size RAW CR3, or a lossless DNG made from it in Lightroom Classic. No C-RAW | Landscape or portrait rotated 90° anticlockwise |
+| Canon EOS 5D Mark IV | 100 to 6400 | Full-size CR2, including Dual Pixel. No mRAW, sRAW or multiple exposures | Landscape or portrait rotated 90° anticlockwise |
+| Nikon ZR | 100 to 400 | Lossless 14-bit NEF with Nikon’s lens data. No High Efficiency | Landscape |
+| Sony α7 IV | 100 to 6400 | Full-size lossless ARW | Landscape |
+| Sony α7 IV | 100 to 250 | Full-size compressed ARW | Landscape |
 | Ricoh GR III | Any, tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | Any | 48 MP ProRAW DNG from any rear camera | Upright portrait only (EXIF orientation 6) |
 
 Two cameras also depend on the lens:
 
-- **R6 Mark III**: RF20mm F1.4 L VCM, RF45mm F1.2 STM or RF50mm F1.4 L VCM only.
+- **R6 Mark III**: RF20mm F1.4 L VCM, RF45mm F1.2 STM, RF50mm F1.4 L VCM, RF85mm F1.4 L VCM, RF85mm F2 MACRO IS STM or RF24–70mm F2.8 L IS USM at 70mm.
 - **α7 IV**: The file must contain the camera’s chromatic aberration data. Sharpening, noise reduction and lens corrections need the FE 24-105mm F4 G OSS at ISO 100 or the FE 50mm F2.5 G at ISO 250, plus distortion data in the file and that lens’s profile in Lightroom Classic.
 
-These limits reflect what we have measured. See the [results by camera](docs/reference-rendering.md#results-by-camera).
+**Above ISO 1600, results match Lightroom Classic less closely.** We have [few examples](docs/raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges) of standard 5D Mark IV RAW at ISO 200 to 5000, Nikon ZR with a NIKKOR lens above ISO 100 and lossless α7 IV at ISO 101 to 399. See the [results by camera](docs/reference-rendering.md#results-by-camera).
 
 ## Use an Adobe profile in Develop
 
@@ -58,6 +60,7 @@ In **Basic**, set **Profile** to **Adobe Color** or **Adobe Monochrome** to edit
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - Temp and Tint work as in Lightroom. A photo stores As Shot or its own Kelvin and Tint, and the WB menu uses Lightroom’s numbers. Other profiles keep separate values, where 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
+- You can’t turn lens corrections on or off with an Adobe profile yet. The other controls work, but we have not compared all of them with Lightroom across their whole range.
 - Copy, Sync and Paste carry the profile. A photo that cannot use it keeps its own profile and white balance, and the status bar counts it.
 - If a file does not work with the profile, or Lightroom’s profiles are missing, you see the reason in place of the photo and cannot export a JPEG or TIFF. Choose another profile to see the photo.
 - When the original is offline, Develop shows the last saved preview and labels it.
@@ -77,11 +80,12 @@ Turn on **Match Lightroom** under **File Settings** in **Export** to render a su
 
 | Camera | Corrections on | Corrections off |
 |---|---|---|
-| Leica Q3, Nikon ZR | Matched | Standard export |
-| R6 Mark III, CR3 | Matched | Matched with colour fringing correction only |
+| Leica Q3 | Matched | Standard export |
+| Nikon ZR | Matched at ISO 100 only | Standard export |
+| R6 Mark III, CR3 | Matched only in landscape at ISO 100 with the RF20mm, RF45mm or RF50mm | Matched with colour fringing correction only |
 | R6 Mark III, converted DNG | Standard export | Matched with colour fringing correction only |
-| α7 IV, the two lenses above | Matched | Standard export |
-| α7 IV, other lenses | Standard export | Matched with colour fringing correction only |
+| α7 IV, the two lens and ISO combinations above | Matched | Standard export |
+| α7 IV, other combinations | Standard export | Matched with colour fringing correction only |
 | 5D Mark IV, GR III, iPhone 18 Pro | Matched | No switch for these files |
 
 “Colour fringing correction only” means no distortion or shading correction, sharpening or noise reduction. A GR III file with no recorded ISO also has no sharpening or noise reduction.
@@ -90,20 +94,21 @@ Turn on **Match Lightroom** under **File Settings** in **Export** to render a su
 
 Choose **TIFF** in **Export** to continue in another editor. You get a full-size 16-bit file with your edits and crop, and you can export a batch. Set the **Colour space** to ProPhoto RGB, Display P3 or sRGB, and a long edge if you want smaller files.
 
-TIFF export works for photos that use an [Adobe profile](#use-an-adobe-profile-in-develop) in Develop. Every other photo fails with the reason, including JPEG and HEIC originals, and the rest of the batch continues. For a RAW and JPEG pair, Silvergrain exports the RAW.
+RAW files need an [Adobe profile](#use-an-adobe-profile-in-develop) in Develop. JPEG, HEIC, PNG and TIFF originals work with any profile. A photo that can’t be exported is listed with the reason, and the rest of the batch continues. For a RAW and JPEG pair, Silvergrain exports the RAW.
 
-### Unedited TIFFs from the two Canons
+## Install
 
-Develop does not have Adobe profiles for the R6 Mark III and 5D Mark IV yet. Until it does, select one supported Canon original and choose **File → Export Unedited TIFF**:
+You need an Apple Silicon Mac with macOS 14 or later.
 
-- **Adobe Color…** or **Adobe Monochrome…** applies the profile without Lightroom’s default sharpening or noise reduction. Monochrome approximates the profile’s Clarity. R6 Mark III files get no distortion or shading correction here.
-- **Adobe Color with Sharpening and Noise Reduction…** gets closer to an untouched Lightroom import. It is only available for the 5D Mark IV.
+1. Download `Silvergrain-<version>.zip` from the [latest release](https://github.com/paulbalaji/silvergrain/releases/latest), open it and move Silvergrain to Applications.
+2. Open Silvergrain. macOS blocks it the first time, because the app isn't notarised by Apple yet.
+3. Go to **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway**. You only do this once per download. [Apple's guide](https://support.apple.com/en-gb/102445)
 
-These need Lightroom Classic installed. They are full size, 16-bit ProPhoto RGB with As Shot white balance, and ignore your edits and crops. You export one photo at a time, and existing files are never replaced.
+Apple can't vouch for an app that isn't notarised, so only use downloads from this repository. Each one has a SHA-256 checksum next to it.
 
-## Run
+### Build
 
-You need an Apple Silicon Mac with macOS 14 or later, Swift 6, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
+To build it yourself you also need Swift 6, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
 git clone https://github.com/paulbalaji/silvergrain.git
@@ -114,7 +119,7 @@ Scripts/package.sh
 open .build/Silvergrain.app
 ```
 
-Run `Scripts/install.sh` to install or update the copy in `/Applications`. There is no notarised download yet.
+Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 
 ## First shoot
 
@@ -177,7 +182,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Not done yet
 
-**Planned:** [one Zig renderer](https://github.com/paulbalaji/silvergrain/issues/74) for Develop, previews and export, with our own colour and no need for Adobe software or Apple’s RAW decoder. Match Lightroom is temporary and will go when this lands.
+**In progress** [One renderer for Develop, previews and export](https://github.com/paulbalaji/silvergrain/issues/74). JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile use it. Other RAW files still use Apple RAW. Our own colour profiles will eventually replace Match Lightroom and remove the need for Lightroom Classic.
 
 Also open:
 
@@ -191,6 +196,6 @@ There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md
 
 ## Technical documentation
 
-[App structure, data and tests](docs/zig.md) · [Compare with Lightroom](docs/lightroom-rendering.md#compare-with-lightroom-locally) · [Reference tests](docs/reference-rendering.md) · [RAW renderers](docs/raw-profiles.md) · [Screenshots and website](docs/screenshots.md)
+[App structure, data and tests](docs/zig.md) · [Compare with Lightroom](docs/lightroom-rendering.md#compare-with-lightroom-locally) · [Reference tests](docs/reference-rendering.md) · [RAW renderers](docs/raw-profiles.md) · [Apple silicon](docs/apple-silicon.md) · [Screenshots and website](docs/screenshots.md)
 
 [Issues](https://github.com/paulbalaji/silvergrain/issues) · [MIT licence](LICENSE)

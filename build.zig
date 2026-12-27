@@ -31,11 +31,17 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     }) });
 
+    const metal = b.addSystemCommand(&.{ "xcrun", "clang", "-target", "arm64-apple-macos14", "-isysroot", sdk, "-fobjc-arc", "-O2", "-c" });
+    metal.addFileArg(b.path("Zig/preview.m"));
+    metal.addArg("-o");
+    const preview = metal.addOutputFileArg("preview.o");
+
     // Use Apple's linker for the SDK's SQLite stubs, including arm64e SDKs.
     const tests = b.addTest(.{ .root_module = core, .emit_object = true });
     const link = b.addSystemCommand(&.{ "xcrun", "clang", "-target", "arm64-apple-macos14", "-isysroot", sdk });
     link.addFileArg(tests.getEmittedBin());
-    link.addArgs(&.{ "-lsqlite3", "-o" });
+    link.addFileArg(preview);
+    link.addArgs(&.{ "-framework", "Metal", "-framework", "Foundation", "-lsqlite3", "-lxml2", "-lz", "-o" });
     const binary = link.addOutputFileArg("tests");
     const run = b.addSystemCommand(&.{"/usr/bin/env"});
     run.addFileArg(binary);
@@ -44,6 +50,7 @@ pub fn build(b: *std.Build) void {
 
     const app = b.addSystemCommand(&.{ "Scripts/host.sh", "app" });
     app.addFileArg(engine.getEmittedBin());
+    app.addFileArg(preview);
     app.addFileArg(main.getEmittedBin());
     app.has_side_effects = true;
     b.getInstallStep().dependOn(&app.step);
@@ -56,6 +63,7 @@ pub fn build(b: *std.Build) void {
     }) |step| {
         const cmd = b.addSystemCommand(&.{ "Scripts/host.sh", step[0] });
         cmd.addFileArg(engine.getEmittedBin());
+        cmd.addFileArg(preview);
         cmd.addPassthruArgs();
         cmd.has_side_effects = true;
         if (comptime std.mem.eql(u8, step[0], "test")) cmd.step.dependOn(&run.step);
