@@ -27,7 +27,7 @@ Sort the Library by import order, capture time or highest rating.
 
 ## Required RAW cameras
 
-On all seven cameras, flowstate opens supported RAW files at any ISO, even if the camera didn’t record it. The same files work in Develop, JPEG export and [TIFF export](#export-tiffs). At high ISO, noise and shadow colour can still differ between Develop and the exported photo.
+On all seven cameras, flowstate opens supported RAW files at any ISO, even if the camera didn’t record it. The same files work in Develop, JPEG export and [TIFF export](#export-tiffs). At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to match the export more closely.
 
 | Camera | ISO | File | Orientation |
 |---|---|---|---|
@@ -42,7 +42,7 @@ On all seven cameras, flowstate opens supported RAW files at any ISO, even if th
 
 The ISO ranges above show which files we opened and checked. They do not promise a colour match. Of 13 photos we set aside, none matched Lightroom closely in both profiles in Develop and export. Monochrome exports came closest.
 
-- **Leica Q3** · We compared 47 photos up to ISO 100000 and found that from ISO 25000, shadows tended to look greener and yellower in Colour exports and pinker in Develop.
+- **Leica Q3** · We compared 47 photos up to ISO 100000 and found that from ISO 25000, shadows tended to look greener and yellower in Colour exports and pinker while moving a slider.
 - **Canon EOS R6 Mark III** · 31 full-size RAW photos up to ISO 12800. Develop and exports still tended to look a little darker.
 - **Canon EOS 5D Mark IV** · Four original RAW photos up to ISO 8000. The ISO 8000 export looked slightly lighter.
 - **Nikon ZR** · Of eight photos from one flight at ISO 1600 to 4000, the two at ISO 1600 and 2200 had lighter shadows in both Develop and exports.
@@ -209,7 +209,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 **[0.2.0](CHANGELOG.md#020---2026-12-27) is out.** In that release, the two Adobe profiles for [supported RAW files](#required-raw-cameras) need Lightroom Classic. Previews and JPEGs keep the profile and your edits. Temp and Tint use Lightroom’s values with either profile. Offline photos show a warning when the saved preview is out of date.
 
 - **0.3.0 planned** · A [new interface](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys. Bring JPEGs closer to what you see in Develop at high ISO, especially in noisy shadows. Use [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic.
-- **0.4.0 planned** · Check focus at 100% or 200%. [Compare up to six photos](https://github.com/paulbalaji/flowstate/issues/46). Save snapshots, virtual copies and your own Develop and export presets. Preview presets, profiles and grain types before applying them. [Find the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Check [noise and colour across the full ISO range](https://github.com/paulbalaji/flowstate/issues/126) on all seven cameras and use the GPU to update the photo faster as you drag a slider. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [five grain types](https://github.com/paulbalaji/flowstate/issues/128).
+- **0.4.0 planned** · Check focus at 100% or 200%. [Compare up to six photos](https://github.com/paulbalaji/flowstate/issues/46). Save snapshots, virtual copies and your own Develop and export presets. Preview presets, profiles and grain types before applying them. [Find the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Check [noise and colour across the full ISO range](https://github.com/paulbalaji/flowstate/issues/126) on all seven cameras. Update the photo faster as you drag a slider and match noisy shadows to the export when you let go. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [five grain types](https://github.com/paulbalaji/flowstate/issues/128).
 - **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) is also planned.
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.

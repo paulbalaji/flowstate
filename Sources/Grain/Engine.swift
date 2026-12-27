@@ -118,14 +118,17 @@ package final class EngineFrame: @unchecked Sendable {
         return settings
     }
 
+    var needsFit: Bool { sg_raw_needs_fit(handle, 0) }
+
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
-    func image(_ edits: Edits, edge: Int, geometryOnly: Bool) throws -> CGImage {
+    func image(_ edits: Edits, edge: Int, geometryOnly: Bool, fit: Bool = false) throws -> CGImage {
         let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
         var settings = settings(edits)
         return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
             settings.develop = develop
             return try Imaging.engineImage(width, height, develop) { output, w, h in
-                let status = sg_raw_profile(handle, Int32(profile), output.baseAddress, w, h, &settings)
+                let draw = fit ? sg_raw_fit : sg_raw_profile
+                let status = draw(handle, Int32(profile), output.baseAddress, w, h, &settings)
                 if status == 4 { throw Failure("Could not read this camera’s colour information.") }
                 return status
             }
@@ -207,6 +210,8 @@ package actor EngineQueue {
     private var original: (digest: String, frame: EngineFrame)?
     private var finished: (digest: String, size: CGSize, samples: [UInt16])?
 
+    // Compare, Navigator and thumbnails can share the last two Fit results.
+    private var fits = [(digest: String, edits: Edits, image: CGImage)]()
     private var guides: NativeGuides?
     private var preparingGuides = false
 
@@ -259,13 +264,29 @@ package actor EngineQueue {
         if finished?.digest != digest { finished = nil }
     }
 
-    private func native(_ photo: Photo) throws -> EngineFrame {
-        retainOnly(photo.digest)
-        if let original { return original.frame }
+    private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
+        if keep { retainOnly(photo.digest) }
+        if let original, original.digest == photo.digest { return original.frame }
         let frame = try EngineFrame(Imaging.verifiedOriginal(photo))
         try Task.checkCancellation()
-        if frame.width * frame.height <= 65_000_000 { original = (photo.digest, frame) }
+        if keep, frame.width * frame.height <= 65_000_000 { original = (photo.digest, frame) }
         return frame
+    }
+
+    func fit(_ photo: Photo, keep: Bool, memory: UInt64) throws -> CGImage? {
+        try Task.checkCancellation()
+        if let match = fits.last(where: { $0.digest == photo.digest && $0.edits == photo.edits }) {
+            return match.image
+        }
+        guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+        let frame = try native(photo, keep: keep)
+        guard frame.needsFit else { return nil }
+        try Imaging.checkMemory(frame.width, frame.height, memory: memory)
+        let image = try frame.image(photo.edits, edge: 2048, geometryOnly: false, fit: true)
+        try Task.checkCancellation()
+        if fits.count == 2 { fits.removeFirst() }
+        fits.append((photo.digest, photo.edits, image))
+        return image
     }
 
     package static let limit = 6
@@ -391,20 +412,36 @@ extension Imaging {
 
     // The engine works on whole pictures. Say so before it asks for more memory
     // than the Mac has, since a failed allocation would close the app.
-    private func checkMemory(_ width: Int, _ height: Int) throws {
+    static func checkMemory(_ width: Int, _ height: Int, memory: UInt64) throws {
         let needed = Double(width) * Double(height) * Self.bytesPerPixel
         guard needed <= Double(memory) * 0.75 else {
             throw Failure("This photo is too large to edit on this Mac. It needs about \(Int((needed / 1e9).rounded(.up))) GB of memory.")
         }
     }
 
-    // The only route from the engine to a finished picture. Develop passes a
-    // reduced frame and export the full one.
-    func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
+    package nonisolated func needsFit(_ photo: Photo) -> Bool {
+        guard photo.isRaw, !photo.needsDetails, !photo.pendingBalance else { return false }
+        return engine.frame(photo.digest)?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
+    }
+
+    package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
+        guard let image = try await engine.fit(photo, keep: main, memory: memory) else { return nil }
+        try Task.checkCancellation()
+        return try CanvasFrame(renderer: base.renderer, context: context, image: CIImage(cgImage: image),
+                               outdated: false, nativeSize: base.nativeSize)
+    }
+
+    package func settledThumbnail(_ photo: Photo) async throws -> CGImage? {
+        guard let image = try await engine.fit(photo, keep: false, memory: memory) else { return nil }
+        try Task.checkCancellation()
+        return try thumbnail(CIImage(cgImage: image), edge: 640)
+    }
+
+    func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false, fit: Bool = false,
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
-        try checkMemory(frame.width, frame.height)
-        let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly)
+        try Self.checkMemory(frame.width, frame.height, memory: memory)
+        let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly, fit: fit)
         try Task.checkCancellation()
         return try context.convert(image, format: format, space: outputSpace)
     }
@@ -415,7 +452,7 @@ extension Imaging {
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         let width = Int(picture.extent.width), height = Int(picture.extent.height)
-        try checkMemory(width, height)
+        try Self.checkMemory(width, height, memory: memory)
         let source = try proPhoto(picture, width, height)
         let image = try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
             try (geometryOnly ? Edits() : edits).withPictureSettings(develop) { settings in

@@ -212,8 +212,9 @@ extension Imaging {
                 guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
                     throw Failure("Original changed during import.")
                 }
-                let frame = try EngineFrame(data).reduced(edge: 2048)
-                image = try develop(frame, edits: Edits(), edge: 2048)
+                let camera = try EngineFrame(data)
+                let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
+                image = try develop(frame, edits: Edits(), edge: 2048, fit: camera.needsFit)
             } else {
                 guard let frame = Self.thumbnail(source, edge: 2048) else { throw Failure("Cannot decode \(input.lastPathComponent) on this Mac.") }
                 image = try thumbnail(CIImage(cgImage: frame), edge: 2048)

@@ -331,6 +331,15 @@ private struct Thumbnail: View {
                 #endif
                 failure = nil
                 rendered = (request, result.image, result.outdated, originalRevision, engine.showsProfile(photo))
+                // Leave embedded thumbnails alone while browsing. Once edited
+                // or opened in Develop, share the settled picture when idle.
+                if !result.outdated, photo.edits != Edits() || engine.hasEngineFrame(photo), engine.needsFit(photo) {
+                    try await Task.sleep(for: .milliseconds(600))
+                    if let image = try await engine.settledThumbnail(photo) {
+                        try Task.checkCancellation()
+                        rendered = (request, image, false, originalRevision, true)
+                    }
+                }
             } catch {
                 if !Task.isCancelled { failure = (request, originalRevision, error.localizedDescription) }
             }

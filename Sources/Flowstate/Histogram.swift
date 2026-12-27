@@ -13,7 +13,7 @@ struct Histogram: View {
 
     var body: some View {
         let key = HistogramKey(url: photo.url, originalRevision: lib.revision(for: photo),
-                               digest: photo.digest, edits: photo.edits)
+                               digest: photo.digest, edits: photo.edits, scrubbing: lib.drafting)
         let plot = plotted?.key.digest == key.digest ? plotted?.plot : nil
         #if TIMING
         let input = WindowTiming.input
@@ -84,6 +84,13 @@ struct Histogram: View {
                 if !curveBackground { WindowTiming.plotted(photo: photo.id.value, input: input, requested: requested) }
                 #endif
                 plotted = (key, result)
+                if !key.scrubbing, lib.viewer.needsFit(photo), lib.viewer.hasEngineFrame(photo) {
+                    try await Task.sleep(for: .milliseconds(600))
+                    let final = try await HistogramRenderer.shared.channels(for: photo, key: key, viewer: lib.viewer,
+                                                                            editing: false, settle: true)
+                    try Task.checkCancellation()
+                    plotted = (key, final)
+                }
             } catch {
                 if !Task.isCancelled { failed = key; plotted = nil }
             }
@@ -118,6 +125,7 @@ private struct HistogramKey: Hashable {
     let originalRevision: Int
     let digest: String
     let edits: Edits
+    let scrubbing: Bool
 }
 
 private struct HistogramPlot: Sendable {
@@ -149,11 +157,14 @@ private struct HistogramPlot: Sendable {
 private actor HistogramRenderer {
     static let shared = HistogramRenderer()
 
-    func channels(for photo: Photo, key: HistogramKey, viewer: Imaging, editing: Bool) async throws -> HistogramPlot {
+    func channels(for photo: Photo, key: HistogramKey, viewer: Imaging, editing: Bool, settle: Bool = false) async throws -> HistogramPlot {
         // Coalesce scrubbing. Imaging shares the exact unmarked photo with
         // the canvas, Navigator and curve panel, including offline previews.
         if editing { try await Task.sleep(for: .milliseconds(80)) }
-        let frame = try await viewer.canvas(photo, revision: key.originalRevision)
+        var frame = try await viewer.canvas(photo, revision: key.originalRevision)
+        if settle, !frame.outdated, let fit = try await viewer.settledCanvas(photo, over: frame, main: false) {
+            frame = fit
+        }
         try Task.checkCancellation()
         return try HistogramPlot(bins: frame.histogram(), pixels: frame.width * frame.height)
     }

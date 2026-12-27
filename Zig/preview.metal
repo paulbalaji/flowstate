@@ -1228,7 +1228,12 @@ fragment float4 photoFragment(PhotoVertex point [[stage_in]], texture2d<float> p
     if (native) {
         pixel = detail.read(uint2(tile));
         if (coords[2].z < 1) pixel = mix(photo.sample(smooth, uv), pixel, coords[2].z);
-    } else pixel = photo.sample(smooth, uv);
+    } else {
+        pixel = photo.sample(smooth, uv);
+        // Fit covers the same photograph, even when the two crops round
+        // to different pixel dimensions. Sample both at the same position.
+        if (coords[2].x == 0 && coords[2].z < 1) pixel = mix(pixel, detail.sample(smooth, uv), coords[2].z);
+    }
     if (clipping) {
         float4 code = pixel;
         if (!native) code = photo.sample(exact, uv);
