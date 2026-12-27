@@ -289,7 +289,11 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         frame.colour.storage = input.cameraFrame(allocator) catch return 5;
         return 0;
-    } else |_| if (@import("arw2_input.zig").parse(data)) |input| {
+    } else |phone_err| if (phone_err == error.UnsupportedOpcode) {
+        return 13;
+    } else if (phone_err == error.InvalidOpcode) {
+        return 5;
+    } else if (@import("arw2_input.zig").parse(data)) |input| {
         const mode: @import("arw2_render.zig").Mode = if (options.signed_noise) .signed else if (options.detail) .colour else .directional;
         if (input.aps) return 1;
         if (mode != .directional and (input.layout != .lossless or input.iso != 12800)) return 9;

@@ -109,13 +109,14 @@ pub fn parse(data: []const u8) !Input {
     const profile = @import("dcp.zig").Profile{ .matrix1 = try phone.rationals(root, 50721, i32, 9), .matrix2 = try phone.rationals(root, 50722, i32, 9), .illuminant1 = 17, .illuminant2 = 21 };
     _ = try @import("dcp_neutral.zig").adaptedForward(profile, neutral);
     var applied = Set{};
-    const corrections = opticalCorrections(raw, width, height, &applied) catch &.{};
+    const corrections = try opticalCorrections(raw, width, height, &applied);
     return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = @import("raw_noise.zig").fromDng(raw) catch null, .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections, .applied = applied };
 }
 
 fn opticalCorrections(raw: dng.Ifd, width: usize, height: usize, applied: *Set) ![]const u8 {
     const entry = raw.find(51022) orelse return &.{};
-    const list = try raw.read(51022, 7, dng.word(entry[4..], .big));
+    const list = raw.read(51022, 7, dng.word(entry[4..], .big)) catch return error.InvalidOpcode;
+    if (list.len == 0) return error.InvalidOpcode;
     applied.* = try opcodes(list, width, height, null);
     return list;
 }
@@ -140,42 +141,54 @@ fn opcodes(bytes: []const u8, w: usize, h: usize, job: ?Job) !Set {
         const optional = flags & 1 != 0;
         const supported = dng.word(rest[4..], .big) <= 0x01060000 and flags & ~@as(u32, 3) == 0;
         const id = if (supported) dng.word(rest, .big) else 0;
-        const data = try dng.region(rest, 16, dng.word(rest[12..], .big));
+        const data = dng.region(rest, 16, dng.word(rest[12..], .big)) catch return error.InvalidOpcode;
         rest = rest[16 + data.len ..];
-        switch (id) {
-            9 => {
-                if (data.len < 76) return error.InvalidOpcode;
-                for ([_]usize{ 0, 0, h, w, 0, 3, 1, 1 }, 0..) |v, i| if (dng.word(data[i * 4 ..], .big) != v) return error.InvalidOpcode;
-                const rows: usize = dng.word(data[32..], .big);
-                const cols: usize = dng.word(data[36..], .big);
-                if (rows == 0 or cols == 0 or rows * cols > (data.len - 76) / 12 or 76 + rows * cols * 12 != data.len or dng.word(data[72..], .big) != 3) return error.InvalidOpcode;
-                const sy = try real(data[40..]);
-                const sx = try real(data[48..]);
-                const oy = try real(data[56..]);
-                const ox = try real(data[64..]);
-                if (sx <= 0 or sy <= 0) return error.InvalidOpcode;
-                if (job) |j| {
-                    const map = try j.allocator.alloc([3]f32, rows * cols);
-                    defer j.allocator.free(map);
-                    for (map, 0..) |*pixel, i| for (pixel, 0..) |*v, c| {
-                        v.* = @bitCast(dng.word(data[76 + i * 12 + c * 4 ..], .big));
-                    };
-                    if (@import("dng_gain_map.zig").sg_dng_gain_map(j.pixels.ptr, w, h, map.ptr, cols, rows, sx, sy, ox, oy) != 0) return error.InvalidGain;
-                }
-            },
-            3, 14 => radial(id, data, w, h, job) catch |err| {
-                if (err != error.UnsupportedOpcode) return err;
-                if (optional) continue;
-                return applied;
-            },
-            // A required operation could change the coordinates or colours
-            // expected by every later one. Keep the safe prefix only.
-            else => if (optional) continue else return applied,
-        }
+        const result = switch (id) {
+            9 => gainMap(data, w, h, job),
+            3, 14 => radial(id, data, w, h, job),
+            else => error.UnsupportedOpcode,
+        };
+        result catch |err| {
+            if (optional and err == error.UnsupportedOpcode) continue;
+            return err;
+        };
         if (id == 14) applied.distortion = true else applied.vignetting = true;
     }
     if (rest.len != 0) return error.InvalidOpcode;
     return applied;
+}
+
+fn gainMap(data: []const u8, w: usize, h: usize, job: ?Job) !void {
+    if (data.len < 76) return error.InvalidOpcode;
+    var area: [8]usize = undefined;
+    for (&area, 0..) |*v, i| v.* = dng.word(data[i * 4 ..], .big);
+    const top, const left, const bottom, const right, const plane, const planes, const dy, const dx = area;
+    if (top >= bottom or bottom > h or left >= right or right > w or
+        planes == 0 or plane + planes > 3 or dx == 0 or dy == 0) return error.InvalidOpcode;
+    const rows: usize = dng.word(data[32..], .big);
+    const cols: usize = dng.word(data[36..], .big);
+    const channels: usize = dng.word(data[72..], .big);
+    const size = data.len - 76;
+    if (rows == 0 or cols == 0 or channels == 0 or rows * cols > size / 4 / channels or
+        rows * cols * channels * 4 != size) return error.InvalidOpcode;
+    const sy = try real(data[40..]);
+    const sx = try real(data[48..]);
+    const oy = try real(data[56..]);
+    const ox = try real(data[64..]);
+    if (sx <= 0 or sy <= 0) return error.InvalidOpcode;
+    for (0..size / 4) |i| {
+        const gain: f32 = @bitCast(dng.word(data[76 + 4 * i ..], .big));
+        if (!std.math.isFinite(gain) or gain <= 0) return error.InvalidOpcode;
+    }
+    if (top != 0 or left != 0 or bottom != h or right != w or planes != 3 or
+        dx != 1 or dy != 1 or channels != 3) return error.UnsupportedOpcode;
+    const j = job orelse return;
+    const map = try j.allocator.alloc([3]f32, rows * cols);
+    defer j.allocator.free(map);
+    for (map, 0..) |*pixel, i| for (pixel, 0..) |*v, c| {
+        v.* = @bitCast(dng.word(data[76 + i * 12 + c * 4 ..], .big));
+    };
+    if (@import("dng_gain_map.zig").sg_dng_gain_map(j.pixels.ptr, w, h, map.ptr, cols, rows, sx, sy, ox, oy) != 0) return error.InvalidGain;
 }
 
 fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
@@ -184,24 +197,37 @@ fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
     // WarpRectilinear2 with one shared even polynomial, no tangential
     // distortion and unit valid radius. FixVignetteRadial uses r²..r¹⁰.
     var coefficients: [8]f64 = @splat(0);
+    var supported = true;
     if (geometry) {
-        if (data.len != 176 or dng.word(data, .big) != 1 or dng.word(data[172..], .big) > 1 or
-            try real(data[124..]) != 0 or try real(data[132..]) != 0 or try real(data[140..]) != 0 or try real(data[148..]) != 1) return error.InvalidOpcode;
-        for (&coefficients, 0..) |*k, i| {
-            k.* = try real(data[4 + 16 * i ..]);
-            if (i < 7 and try real(data[12 + 16 * i ..]) != 0) return error.UnsupportedOpcode;
+        if (data.len < 4) return error.InvalidOpcode;
+        const sets: usize = dng.word(data, .big);
+        if ((sets != 1 and sets != 3) or data.len != 40 + 136 * sets) return error.InvalidOpcode;
+        supported = sets == 1;
+        for (0..sets) |n| {
+            const values = data[4 + 136 * n ..];
+            for (0..17) |i| {
+                const value = try real(values[8 * i ..]);
+                if (i < 15 and i % 2 == 0) coefficients[i / 2] = value else if (value != 0) {
+                    supported = false;
+                }
+            }
         }
+        const low = try real(data[data.len - 36 ..]);
+        const high = try real(data[data.len - 28 ..]);
+        if (low < 0 or low >= high or high > 1) return error.InvalidOpcode;
+        if (low != 0 or high != 1) supported = false;
     } else {
         if (data.len != 56) return error.InvalidOpcode;
         coefficients[0] = 1;
         for (coefficients[1..6], 0..) |*k, i| k.* = try real(data[8 * i ..]);
     }
-    const offset: usize = if (geometry) 156 else 40;
+    const offset = data.len - @as(usize, if (geometry) 20 else 16);
     const fw: f64 = @floatFromInt(w);
     const fh: f64 = @floatFromInt(h);
     const cx = fw * try real(data[offset..]);
     const cy = fh * try real(data[offset + 8 ..]);
     if (!(cx >= 0 and cx <= fw and cy >= 0 and cy <= fh)) return error.InvalidOpcode;
+    if (!supported) return error.UnsupportedOpcode;
     const dx = @max(cx, fw - cx);
     const dy = @max(cy, fh - cy);
     const j = job orelse return;
@@ -213,7 +239,7 @@ fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
         const t = (x * x + y * y) / (dx * dx + dy * dy);
         var gain = coefficients[7];
         inline for (0..7) |n| gain = gain * t + coefficients[6 - n];
-        if (geometry and dng.word(data[172..], .big) == 1) gain = 1 / gain;
+        if (geometry and dng.word(data[172..], .big) != 0) gain = 1 / gain;
         if (!(gain > 0 and gain <= 32)) return error.InvalidOpcode;
         if (!geometry) {
             for (pixel) |*v| v.* = warp.quantize(gain * @as(f64, @floatFromInt(v.*)));
@@ -250,7 +276,7 @@ test "Apple lossless Bayer tile predicts each component independently and refuse
     try std.testing.expectError(error.InvalidPadding, unpack(tiles, std.testing.allocator, &raw));
 }
 
-test "optional unknown operations preserve gain maps in order while required ones stop later corrections" {
+test "unsupported optional corrections preserve both gain maps and required ones stop development" {
     var map: [104]u8 = @splat(0);
     for ([_]u32{ 9, 0x01030000, 0, 88, 0, 0, 1, 1, 0, 3, 1, 1, 1, 1 }, 0..) |v, i|
         std.mem.writeInt(u32, map[i * 4 ..][0..4], v, .big);
@@ -258,12 +284,25 @@ test "optional unknown operations preserve gain maps in order while required one
     std.mem.writeInt(u32, map[88..92], 3, .big);
     for ([_]usize{ 92, 96, 100 }) |offset| std.mem.writeInt(u32, map[offset..][0..4], @bitCast(@as(f32, 2)), .big);
     const unknown = [_]u8{ 0, 0, 1, 1, 1, 7, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0 };
-    var list = [_]u8{ 0, 0, 0, 3 } ++ map ++ unknown ++ map;
-    for ([_]u8{ 1, 0 }, [_]u16{ 400, 200 }) |optional, expected| {
-        list[4 + map.len + 11] = optional;
+    var warp: [16 + 176]u8 = @splat(0);
+    for ([_]u32{ 14, 0x01060000, 1, 176, 1 }, 0..) |v, i|
+        std.mem.writeInt(u32, warp[i * 4 ..][0..4], v, .big);
+    for ([_]usize{ 4, 148 }) |offset| std.mem.writeInt(u64, warp[16 + offset ..][0..8], @bitCast(@as(f64, 1)), .big);
+    std.mem.writeInt(u64, warp[16 + 132 ..][0..8], @bitCast(@as(f64, 0.01)), .big);
+    var partial = map;
+    partial[11] = 1;
+    partial[47] = 2; // Every other column.
+    inline for (.{ warp, partial, unknown }) |op| {
+        var list = [_]u8{ 0, 0, 0, 3 } ++ map ++ op ++ map;
         var pixels = [_]Camera{@splat(100)};
-        try std.testing.expect((try opcodes(&list, 1, 1, null)).vignetting);
+        const applied = try opcodes(&list, 1, 1, null);
+        try std.testing.expect(applied.vignetting and !applied.distortion);
         _ = try opcodes(&list, 1, 1, .{ .pixels = &pixels, .allocator = std.testing.allocator });
-        try std.testing.expectEqual(Camera{ expected, expected, expected }, pixels[0]);
+        try std.testing.expectEqual(Camera{ 400, 400, 400 }, pixels[0]);
+        list[4 + map.len + 11] = 0;
+        try std.testing.expectError(error.UnsupportedOpcode, opcodes(&list, 1, 1, null));
     }
+    // An unsupported coefficient must not hide a malformed centre.
+    std.mem.writeInt(u64, warp[16 + 156 ..][0..8], @bitCast(std.math.nan(f64)), .big);
+    try std.testing.expectError(error.InvalidOpcode, opcodes(&([_]u8{ 0, 0, 0, 1 } ++ warp), 1, 1, null));
 }

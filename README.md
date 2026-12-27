@@ -50,7 +50,7 @@ The ISO ranges above show which files we opened and checked. They do not promise
 - **Ricoh GR III** · 46 photos up to ISO 51200. Lighter midtones often looked brighter in Develop and exports. All six photos from ISO 1600 upwards showed the same test chart.
 - **iPhone 18 Pro** · No high ISO photos compared with Lightroom. Our checks up to ISO 12500 cannot tell us how closely colour or grain matches.
 
-On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. If a Bayer DNG needs a lens correction that flowstate cannot apply, it still opens with the earlier corrections. Later corrections are skipped. Front camera files and colour accuracy on the newer file types remain unverified.
+On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips optional lens corrections it cannot apply and keeps the others. If a required correction is unavailable, flowstate explains why the photo cannot open. Front camera files and colour accuracy on the newer file types remain unverified.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 
