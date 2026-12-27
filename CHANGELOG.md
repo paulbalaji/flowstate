@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import starts on Copy for every memory card and USB stick, also when you review a tracked folder. Choose Add there and it says that your photos stay on the card. When it is done, it says whether the photos were added where they are or copied, and to which folder.
 - Import, Export, Find Originals and the other dialogues share one layout. Paths show where they end, and empty views say what to do in one line.
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
+- The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
 
 ### Removed
 
