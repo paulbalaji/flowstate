@@ -56,7 +56,7 @@ fn pair(value: f64) Pair {
     return @splat(value);
 }
 
-fn sample4x4Strided(input: [*]const Camera, width: usize, height: usize, stride: usize, c: usize, i: usize, j: usize, wx: [4]f64, wy: [4]f64) ?f64 {
+inline fn sample4x4Strided(input: [*]const Camera, width: usize, height: usize, stride: usize, c: usize, i: usize, j: usize, wx: [4]f64, wy: [4]f64) ?f64 {
     if (i == 0 or i + 2 >= width or j == 0 or j + 2 >= height) return null;
     // Each pair of RGB pixels contains the two wanted samples three
     // words apart. Load that span without reading beyond the last blue.
@@ -218,55 +218,58 @@ fn warp(
     for (top..top + rows) |y| {
         const fy: f64 = @floatFromInt(y);
         const dy = fy - cy;
-        var x = left;
-        while (x < left + columns) : (x += 2) {
-            const count = @min(2, left + columns - x);
-            const fx = Pair{ @floatFromInt(x), @floatFromInt(x + 1) };
-            const dx = fx - pair(cx);
-            const r = (dx * dx + pair(dy * dy)) / pair(r2);
-            const dst = output + ((y - top) * columns + x - left);
-            for (coeffs, 0..) |p, c| {
-                // Only an identity plane skips the phase-zero neighbours.
-                if (Pixel == Camera and bicubic and p[0] == 1 and p[1] == 0 and p[2] == 0 and p[3] == 0) {
-                    for (0..count) |lane| dst[lane][c] = @floatFromInt(input[y * stride + x + lane][c]);
-                    continue;
-                }
+        const row = output + (y - top) * columns;
+        for (coeffs, 0..) |p, c| {
+            // Only an identity plane skips the phase-zero neighbours.
+            if (Pixel == Camera and bicubic and p[0] == 1 and p[1] == 0 and p[2] == 0 and p[3] == 0) {
+                const src = input + y * stride + left;
+                for (0..columns) |x| row[x][c] = @floatFromInt(src[x][c]);
+                continue;
+            }
+            var x: usize = 0;
+            while (x < columns) : (x += 2) {
+                const fx = Pair{ @floatFromInt(left + x), @floatFromInt(left + x + 1) };
+                const dx = fx - pair(cx);
+                const r = (dx * dx + pair(dy * dy)) / pair(r2);
                 // Keep the intermediate rounding. Fusing a multiply and add
                 // can move one of the two positions into the next phase.
                 const scale = pair(p[0]) + r * (pair(p[1]) + r * (pair(p[2]) + r * pair(p[3])));
                 const shift = scale - pair(1);
                 const sx = fx + dx * shift;
                 const sy = pair(fy) + pair(dy) * shift;
-                const us = sx - @floor(sx);
-                const vs = sy - @floor(sy);
                 inline for (0..2) |lane| {
-                    if (lane < count) {
+                    if (lane == 0 or x + 1 < columns) {
                         if (!(scale[lane] > 0) or !std.math.isFinite(scale[lane])) return 1;
-                        if (!(sx[lane] >= 0 and sx[lane] <= last_x and sy[lane] >= 0 and sy[lane] <= last_y)) return 2;
-                        const i: usize = @intFromFloat(sx[lane]);
-                        const j: usize = @intFromFloat(sy[lane]);
-                        const u = us[lane];
-                        const v = vs[lane];
+                        const u = sx[lane];
+                        const v = sy[lane];
+                        if (!(u >= 0 and u <= last_x and v >= 0 and v <= last_y)) return 2;
+                        const dst = &row[x + lane][c];
                         if (Pixel == Camera and bicubic) {
-                            // Quantise in sensor coordinates. Orientation 8 reverses
-                            // upright y, so flooring the sensor phase rounds y up.
-                            const tx: usize = @intFromFloat(@floor(u * 32));
-                            const ty: usize = @intFromFloat(if (rotated) @ceil(v * 32) else @floor(v * 32));
-                            dst[lane][c] = @floatCast(sample4x4Strided(input, width, height, stride, c, i, j, phases[tx], phases[ty]) orelse return 2);
+                            // Scaling by a power of two is exact. The low five
+                            // bits give the phase without a float round trip.
+                            const px: usize = @intFromFloat(u * 32);
+                            const py: usize = @intFromFloat(v * 32);
+                            // Orientation 8 rounds y up, including phase 32.
+                            const ty = if (rotated) @as(usize, @intFromFloat(@ceil((v - @floor(v)) * 32))) else py & 31;
+                            dst.* = @floatCast(sample4x4Strided(input, width, height, stride, c, px >> 5, py >> 5, phases[px & 31], phases[ty]) orelse return 2);
                         } else {
-                            const right = i + @as(usize, @intFromBool(u != 0));
-                            const bottom = j + @as(usize, @intFromBool(v != 0));
+                            const i: usize = @intFromFloat(u);
+                            const j: usize = @intFromFloat(v);
+                            const du = u - @floor(u);
+                            const dv = v - @floor(v);
+                            const right = i + @as(usize, @intFromBool(du != 0));
+                            const bottom = j + @as(usize, @intFromBool(dv != 0));
                             const a = input[j * stride + i];
                             const b = input[j * stride + right];
                             const d = input[bottom * stride + i];
                             const e = input[bottom * stride + right];
                             if (Pixel == RGBA and (a[3] != 1 or b[3] != 1 or d[3] != 1 or e[3] != 1)) return 3;
                             const value = if (Pixel == RGBA)
-                                mix(mix(a[c], b[c], u), mix(d[c], e[c], u), v)
+                                mix(mix(a[c], b[c], du), mix(d[c], e[c], du), dv)
                             else
-                                mix(mix(@floatFromInt(a[c]), @floatFromInt(b[c]), u), mix(@floatFromInt(d[c]), @floatFromInt(e[c]), u), v);
+                                mix(mix(@floatFromInt(a[c]), @floatFromInt(b[c]), du), mix(@floatFromInt(d[c]), @floatFromInt(e[c]), du), dv);
                             if (!std.math.isFinite(value)) return 3;
-                            dst[lane][c] = @floatCast(value);
+                            dst.* = @floatCast(value);
                         }
                     }
                 }
