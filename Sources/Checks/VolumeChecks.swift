@@ -10,6 +10,12 @@ extension Checks {
             print("SKIPPED export disk images because hdiutil is missing.")
             return
         }
+        // A stalled disk image blocks every app that lists drives until the Mac restarts.
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["CI"] != nil || environment["FLOWSTATE_TEST_DISKS"] != nil else {
+            print("SKIPPED export disk images outside CI. Set FLOWSTATE_TEST_DISKS=1 to run them.")
+            return
+        }
         func disk(_ arguments: String...) throws {
             let task = Process()
             task.executableURL = URL(fileURLWithPath: tool)
