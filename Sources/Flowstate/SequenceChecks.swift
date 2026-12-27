@@ -41,10 +41,12 @@ private enum Action: CaseIterable {
         random = random &* 6364136223846793005 &+ 1442695040888963407
         return Int(random >> 32) % count
     }
-    let fm = FileManager.default, root = directory.appending(path: "Sequence")
+    let fm = FileManager.default, root = directory.appending(path: "Sequence \(seed)")
     let drive = root.appending(path: "Drive"), card = root.appending(path: "Card")
     let copies = root.appending(path: "Copies"), output = root.appending(path: "Export")
     let trash = root.appending(path: "Trash"), project = root.appending(path: "Project")
+    // A preview that is still being written can keep the last sequence's folder from being removed. Never start in one.
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
     for folder in [drive, card, copies, output, trash] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
     defer { try? fm.removeItem(at: root) }
     let xmp = root.appending(path: "Bright.xmp")
@@ -208,11 +210,22 @@ private enum Action: CaseIterable {
             case .add, .copy, .cancel:
                 let source = inputs.removeLast()
                 let destination = action == .add ? nil : copies
+                let url = destination?.appending(path: source.lastPathComponent) ?? source
                 lib.ingest([source], destination: destination, photographer: "")
-                if action == .cancel { lib.job?.cancel(); inputs.append(source) }
+                if action == .cancel {
+                    // Before, during or after the copy.
+                    if pick(4) > 0 { try waitFor("\(context) did not start") { lib.job == nil || lib.status.hasPrefix("Copying") } }
+                    for _ in 0..<pick(4) { try nextTurn("\(context) did not go on") }
+                    lib.job?.cancel()
+                    try waitFor("\(context) did not stop") { lib.job == nil }
+                    lib.error = nil
+                }
                 try finish()
-                if action != .cancel {
-                    let url = destination?.appending(path: source.lastPathComponent) ?? source
+                if action == .cancel, lib.photos.count == before.count {
+                    // A finished copy stays and is used the next time.
+                    if fm.fileExists(atPath: url.path) { files[url] = files[source] }
+                    inputs.append(source)
+                } else {
                     files[url] = files[source]
                     guard let added = lib.photos.last, added.url == url else { throw Failure("Import") }
                     for i in past.indices { past[i].append(try Version(added)) }
