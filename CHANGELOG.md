@@ -57,7 +57,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A few original CR3 photos from the EOS R6 Mark III no longer fail to open as unsupported.
 - Healed and cloned spots stay repaired while you paint a mask.
 - Pasting or syncing the same Heal spots again no longer adds them twice.
-- Undo while you drag a slider, a crop, a mask or a repair cancels just that drag. Releasing the pointer keeps other edits that arrived while you were drawing.
+- Undo while you drag a crop, a mask or a repair cancels just that drag. Releasing the pointer keeps other edits that arrived while you were drawing. On macOS 27, keys do nothing until you let go of a slider, the tone curve or a colour wheel. Undo then takes back the whole drag.
 - Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.
 - Export, Copy, Sync and Save Preset use the settings you see when you confirm, even if Subject finishes after the dialogue opens.
 - Snapshots and recovered exports keep painted and Subject masks. Personal presets carry them between catalogues. If a mask is missing, its name appears and the other adjustments still apply.
