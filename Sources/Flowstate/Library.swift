@@ -62,6 +62,7 @@ final class Library {
                 keyboard.drag = nil
                 draft = nil
                 pendingCrop = nil
+                if (cropTool || sampling) && originalOffline { endTools() }
                 heldPanel = nil
                 opening = nil
                 if let current, develop || loupe || workspace.full { opened.insert(current) }
@@ -110,6 +111,7 @@ final class Library {
     @discardableResult
     func send(_ action: WorkspaceShortcut) -> Bool {
         if let comparison { return comparison.send(action, in: self) }
+        if (action == .crop || action == .balance) && originalOffline { return true }
         if action == .comparePhotos {
             guard let session = Compare(self) else { return false }
             send(.grid)
@@ -266,7 +268,7 @@ final class Library {
 
     private func show(_ choice: Choice) {
         guard develop, !cropTool, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
-              var photo = active, viewer.canEdit(photo) else { return }
+              var photo = active, canEdit(photo) else { return }
         switch choice {
         case .profile(let profile): photo.edits.profile = profile
         case .grain(let type): photo.edits.grainType = type
@@ -471,12 +473,21 @@ final class Library {
 
     func issue(for photo: Photo) -> OriginalIssue? { originalIssues[photo.url] }
 
+    var originalOffline: Bool { active.flatMap(issue(for:)) == .offline }
+
+    private func canEdit(_ photo: Photo) -> Bool {
+        guard issue(for: photo) != .offline, viewer.canEdit(photo) else { return false }
+        // A drive can go away while an open dialogue or slider pauses the monitor.
+        return monitor == nil || FileManager.default.fileExists(atPath: photo.url.path)
+    }
+
     func showOriginalIssues(_ issues: [URL: OriginalIssue]) {
         // A drive can go offline and return during one edit, while the
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
         guard issues != originalIssues else { return }
         originalIssues = issues
+        if originalOffline { endTools() }
         indexAvailability()
         if scope == .unavailable { refresh() }
     }
@@ -836,7 +847,7 @@ final class Library {
     private func reportSkipped(_ count: Int, after message: String = "") {
         guard error == nil else { return }
         if count > 0 {
-            status = (message.isEmpty ? "" : message + " ") + "Skipped \(photoCountLabel(count)) that flowstate couldn’t display."
+            status = (message.isEmpty ? "" : message + " ") + "Skipped \(photoCountLabel(count)) that couldn’t be edited."
         } else if !message.isEmpty { status = message }
     }
 
@@ -848,15 +859,16 @@ final class Library {
         if sync && !reset {
             apply(edits, raw: photo.isRaw, to: selected, from: photo)
         } else {
+            guard !sync || canEdit(photo) else { reportSkipped(1); return }
             updateEdits(sync ? selected : [photo.id]) { $0.edits = reset ? $0.initialEdits : edits }
         }
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
                from source: Photo? = nil, confirmation: String = "") {
-        if let source, !viewer.canEdit(source) { reportSkipped(1); return }
+        if let source, !canEdit(source) { reportSkipped(1); return }
         let all = model.positions(targets)
-        let slots = all.filter { viewer.canEdit(photos[$0]) }
+        let slots = all.filter { canEdit(photos[$0]) }
         guard !slots.isEmpty else { reportSkipped(all.count); return }
         do {
             let recipients = slots.filter { photos[$0].id != source?.id }
@@ -881,7 +893,7 @@ final class Library {
     }
 
     func resetBasic(_ group: BasicGroup) {
-        guard develop, draft == nil, let photo = active else { return }
+        guard develop, draft == nil, let photo = active, canEdit(photo) else { return }
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         // A control can be neutral on the active photo and adjusted on a sibling.
         // Reset the group independently instead of copying the active photo's changes.
@@ -924,7 +936,7 @@ final class Library {
     }
 
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
-        guard viewer.canEdit(photo) else { reportSkipped(1); return }
+        guard canEdit(photo) else { reportSkipped(1); return }
         endTools()
         run { [self, autoSync, selected] in
             let reading = try await viewer.meter(photo, point: point, whiteBalance: whiteBalance)
@@ -949,7 +961,7 @@ final class Library {
     }
 
     var hasRecipients: Bool { selected.count > 1 && current.map(selected.contains) == true }
-    var canSync: Bool { develop && hasRecipients }
+    var canSync: Bool { develop && hasRecipients && !originalOffline }
 
     func matchTotalExposures() {
         guard hasRecipients, !presenting, job == nil, draft == nil else { return }
@@ -960,7 +972,7 @@ final class Library {
                   WorkspaceKeys.finishEntry() else { return }
         }
         guard let source = active else { return }
-        guard viewer.canEdit(source) else { reportSkipped(1); return }
+        guard canEdit(source) else { reportSkipped(1); return }
         switch source.matchedExposure(to: source) {
         case .missingMetadata:
             status = "Active photo needs aperture, shutter speed and ISO"
@@ -970,7 +982,7 @@ final class Library {
             return
         case .matched: break
         }
-        let unavailable = selection.filter { $0.id != source.id && !viewer.canEdit($0) }.count
+        let unavailable = selection.filter { $0.id != source.id && !canEdit($0) }.count
         var changed = 0, missing = 0, outside = 0
         updateEdits(selected.subtracting([source.id])) { photo in
             switch photo.matchedExposure(to: source) {
@@ -1026,8 +1038,12 @@ final class Library {
         sheet = nil
     }
 
+    var canPaste: Bool {
+        copied != nil && current != nil && (!originalOffline || (sg_mark_selection(workspace) && hasRecipients))
+    }
+
     func paste() {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let copied, let current else { return }
+        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, canPaste, let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
         let targets = batch ? selected : [current]
         apply(copied.edits, raw: copied.raw, to: targets, groups: copied.groups,
@@ -1055,7 +1071,7 @@ final class Library {
         guard !searchPending else { return }
         let ids = targets ?? selected
         let all = model.positions(ids)
-        let indices = editsOnly ? all.filter { viewer.canEdit(photos[$0]) } : all
+        let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
         if editsOnly {
             reportSkipped(all.count - indices.count)
@@ -1749,12 +1765,9 @@ extension Library {
     }
 
     func applySnapshot(_ snapshot: Photo.Snapshot) {
-        guard canVersion, WorkspaceKeys.finishEntry(), var photo = active,
-              let i = model.find(photo.id), photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true,
-              photo.edits != snapshot.edits else { return }
-        // A saved state belongs to one version, even with Auto Sync on or the original offline.
-        before = false
-        photo.edits = snapshot.edits
-        saveChanges(at: [i], [photo])
+        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active,
+              photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true else { return }
+        // A snapshot belongs to one version, even with Auto Sync on.
+        updateEdits([photo.id]) { $0.edits = snapshot.edits }
     }
 }

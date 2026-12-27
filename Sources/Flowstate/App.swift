@@ -152,16 +152,16 @@ struct Flowstate: App {
                 Button("Copy Settings…") { library?.beginSettings(.copySettings) }
                     .disabled(projects.busy || library?.current == nil)
                 Button("Paste Settings") { library?.paste() }
-                    .disabled(projects.busy || library?.current == nil || library?.copied == nil)
+                    .disabled(projects.busy || library?.canPaste != true)
                 Button("Paste Settings from Previous") { library?.applyPrevious() }
                     .disabled(projects.busy || library?.develop != true || library?.selected.count != 1 ||
-                              library?.previousPhoto == nil)
+                              library?.previousPhoto == nil || library?.originalOffline == true)
                 Divider()
                 Button("Sync Settings…") { library?.beginSettings(.syncSettings) }
                     .disabled(projects.busy || library?.canSync != true)
                 Button("Match Total Exposures") { library?.matchTotalExposures() }
                     .keyboardShortcut("m", modifiers: [.option, .shift, .command])
-                    .disabled(projects.busy || library?.hasRecipients != true)
+                    .disabled(projects.busy || library?.hasRecipients != true || library?.originalOffline == true)
             }
         }
 
@@ -487,7 +487,7 @@ struct Workspace: View {
                     Button { lib.beginSettings(.copySettings) } label: { Text("Copy…").frame(maxWidth: .infinity) }
                         .help("Choose settings to copy (⇧⌘C)")
                     Button { lib.paste() } label: { Text("Paste").frame(maxWidth: .infinity) }
-                        .disabled(lib.copied == nil).help("Paste copied settings (⇧⌘V)")
+                        .disabled(!lib.canPaste).help("Paste copied settings (⇧⌘V)")
                 } else {
                     Button { lib.sheet = .ingest } label: { Text("Import…").frame(maxWidth: .infinity) }
                         .disabled(lib.job != nil).help("Import (⇧⌘I)")

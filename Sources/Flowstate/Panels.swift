@@ -60,13 +60,16 @@ struct Inspector: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
+                .disabled(lib.originalOffline)
                 if lib.cropTool { crop }
             }
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                 // Crop is one task with its own Done. The other panels come back with it.
-                if lib.develop && !lib.cropTool { DraftContent { adjustments(layout) } }
+                if lib.develop && !lib.cropTool {
+                    DraftContent { adjustments(layout) }.disabled(lib.originalOffline)
+                }
                 if !lib.cropTool { facts(layout) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
@@ -97,6 +100,7 @@ struct Inspector: View {
                         }.disabled(edits == photo.initialEdits)
                     }
                 }
+                .disabled(lib.originalOffline)
                 .buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)
             }
         }
@@ -436,7 +440,7 @@ struct Inspector: View {
             guard let current = lib.active else { return Edits()[keyPath: key] }
             return lib.previewPhoto(current).edits[keyPath: key]
         }, set: { [lib] value in
-            guard let current = lib.active else { return }
+            guard let current = lib.active, !lib.originalOffline else { return }
             var staged = lib.previewPhoto(current)
             staged.edits[keyPath: key] = value
             lib.draft = staged

@@ -2,12 +2,18 @@ import SwiftUI
 import Grain
 import GrainZig
 
-// Says when the stage does not show the RAW photo yet, or cannot.
+// Explain when the original is unavailable or the RAW photo is still loading.
 struct EngineNote: View {
     let lib: Library
 
     var body: some View {
-        if !lib.before, let photo = lib.active, let current = lib.engineState, current.request == lib.engineRequest {
+        if lib.develop, lib.originalOffline, let photo = lib.active {
+            let path = photo.url.pathComponents
+            let drive = path.count > 2 && path[1] == "Volumes" ? path[2] : "the drive"
+            Label("Original offline. Reconnect \(drive) to edit.", systemImage: "externaldrive.badge.xmark")
+                .font(.system(size: Style.small)).foregroundStyle(Color.active)
+                .padding(.horizontal, 3).photoPlate().padding(8)
+        } else if !lib.before, let photo = lib.active, let current = lib.engineState, current.request == lib.engineRequest {
             let name = photo.edits.profile.title
             Group {
                 switch current.state {

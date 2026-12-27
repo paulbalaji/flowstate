@@ -12,7 +12,7 @@ struct SnapshotPanel: View {
                     Button { lib.applySnapshot(snapshot) } label: {
                         Text(snapshot.name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.leading, Style.indent)
-                    }.buttonStyle(SidebarRowStyle()).help("Apply \(snapshot.name)")
+                    }.buttonStyle(SidebarRowStyle()).disabled(lib.originalOffline).help("Apply \(snapshot.name)")
                     Menu {
                         Button("Rename…") { lib.beginSnapshot(snapshot) }
                         Button("Delete", role: .destructive) { lib.deleteSnapshot(snapshot) }
