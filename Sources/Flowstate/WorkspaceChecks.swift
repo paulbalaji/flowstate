@@ -421,7 +421,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                                 width: 6960, height: 4640)
     guard r6.profileCamera == nil else { throw Failure("Missing R6 Mark III ISO") }
     r6.exif = r6.cameraSettings
-    r6.exif?.iso = 6401
+    r6.exif?.iso = 12801
     guard r6.profileCamera == nil else { throw Failure("Unsupported R6 Mark III ISO") }
     r6.exif?.iso = 200
     var cr3 = try workspacePhoto(root.appending(path: "r6.CR3"), bytes: Data([18]), camera: r6Model,
@@ -429,7 +429,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     cr3.exif = r6.exif
     cr3.exif?.iso = 99
     guard cr3.profileCamera == nil else { throw Failure("Unsupported R6 Mark III CR3 ISO") }
-    cr3.exif?.iso = 6400
+    cr3.exif?.iso = 12800
     // Every camera with matched exports must also offer an Adobe profile and TIFF.
     for (photo, camera) in [(cr3, ProfileCamera.r6), (r6, .r6), (canon, .canon5d4), (sony, .a7iv), (leica, .q3), (nikon, .zr), (ricoh, .gr3), (first, .iphone)] {
         guard photo.profileCamera == camera, photo.offersEngine else { throw Failure("\(camera.title) \(photo.format) selection") }
