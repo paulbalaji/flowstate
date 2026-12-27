@@ -80,4 +80,29 @@ import SQLite3
         guard square(lib, 0), square(lib, 1), lib.photos[1].edits.turns == 1 else { throw Failure("A turned crop does not fit the other photo") }
         return true
     }
+
+    func escapeInAngle() throws -> Bool {
+        let (lib, undo, photos) = try open("escape")
+        lib.selected = [photos[0].id, photos[2].id]
+        lib.autoSync = true
+        for escape in [true, false] {
+            lib.send(.crop)
+            _ = lib.beginSlider()
+            lib.crop.angle = 12
+            guard lib.crop.angle == 12 else { throw Failure("The angle does not follow its slider") }
+            lib.cancelSlider(holdingKeys: escape)
+            lib.cancelSlider()
+            guard lib.crop.angle == 0 else { throw Failure("A cancelled drag leaves the angle at \(lib.crop.angle)") }
+            lib.send(.finishTool)
+            turn()
+            guard !lib.cropTool, !undo.canUndo, lib.photos.map(\.edits) == photos.map(\.edits) else { throw Failure("Return saved a cancelled angle") }
+        }
+        try crop(lib, angle: 5)
+        let before = lib.cropEdits
+        _ = lib.beginSlider()
+        lib.crop.angle = -20
+        lib.cancelSlider(holdingKeys: true)
+        guard abs(lib.crop.angle - 5) < 1e-9, lib.cropEdits == before else { throw Failure("A cancelled drag lost the angle before it") }
+        return true
+    }
 }

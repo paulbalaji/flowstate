@@ -131,6 +131,7 @@ import os
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
         let walks = CropWalks(root: root)
         check("a turn with Auto Sync leaves the other crops alone") { try walks.turnWithAutoSync() }
+        check("Esc puts a dragged angle back") { try walks.escapeInAngle() }
         try checkExposureMatch(root)
         print("PASS Match Total Exposures in Library and Develop, mixed cameras, skips and one-step Undo")
         try checkRelink(library.catalogue, root: root)
