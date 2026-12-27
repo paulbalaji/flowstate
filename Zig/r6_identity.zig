@@ -25,7 +25,7 @@ pub const Levels = enum {
     high,
 
     pub fn parse(iso: u16, pedestal: u16) !Levels {
-        if (iso < 100 or iso > 6400) return error.UnsupportedCamera;
+        if (iso < 100 or iso > 12800) return error.UnsupportedCamera;
         return switch (pedestal) {
             512 => if (iso == 100) .base else .low,
             2048 => if (iso == 100) error.UnsupportedLevels else .high,
@@ -53,6 +53,7 @@ pub const Levels = enum {
 const Rotation = @import("raw_rotation.zig").Rotation;
 
 pub const Identity = struct {
+    iso: u16,
     levels: Levels,
     rotation: Rotation,
     prime: ?u16,
@@ -129,6 +130,7 @@ pub fn read(boxes: cr3.Container) !Identity {
     const prime = try calibratedPrime(exif, maker, boxes.lens);
     const levels = try Levels.parse(iso, short(boxes.color, 656));
     return .{
+        .iso = iso,
         .prime = prime,
         .neutral = try asShot(boxes.color, levels),
         .levels = levels,
@@ -164,11 +166,11 @@ test "R6 checks both range edges and selects recorded levels between them" {
     try std.testing.expectEqual(Levels.base, try Levels.parse(100, 512));
     try std.testing.expectEqual(Levels.low, try Levels.parse(160, 512));
     try std.testing.expectEqual(Levels.high, try Levels.parse(640, 2048));
-    for ([_]u16{ 101, 250, 320, 400, 639, 641, 800, 3200, 6400 }) |iso| {
+    for ([_]u16{ 101, 250, 320, 400, 639, 641, 800, 3200, 6400, 8000, 12800 }) |iso| {
         try std.testing.expectEqual(Levels.low, try Levels.parse(iso, 512));
         try std.testing.expectEqual(Levels.high, try Levels.parse(iso, 2048));
     }
-    for ([_]u16{ 0, 99, 6401, 65535 }) |iso|
+    for ([_]u16{ 0, 99, 12801, 65535 }) |iso|
         try std.testing.expectError(error.UnsupportedCamera, Levels.parse(iso, 512));
     try std.testing.expectError(error.UnsupportedLevels, Levels.parse(100, 2048));
     try std.testing.expectError(error.UnsupportedLevels, Levels.parse(640, 513));

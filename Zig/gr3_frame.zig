@@ -93,7 +93,8 @@ test "GR III measured sites use the declared levels and truncate after scaling" 
         try std.testing.expectEqual(white, raw[3]);
         try std.testing.expectEqual(0, rgb[0][0]);
         try std.testing.expectEqual(65535000 / @as(u32, white - black), rgb[1][1]);
-        try std.testing.expectEqual(65530, rgb[2][1]);
+        const span: u32 = white - black;
+        try std.testing.expectEqual(65535 * (span - 1) / span, rgb[2][1]);
         try std.testing.expectEqual(65535, rgb[3][2]);
     }
     // Float32 scaling rounds up to 3866 before truncation. Integer division gives 3865.

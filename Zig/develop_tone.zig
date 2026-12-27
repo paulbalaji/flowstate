@@ -135,7 +135,7 @@ pub fn build(table: *Table, camera: ?Camera, settings: develop.Settings, comptim
     }
 }
 
-fn sample(table: *const Table, x: f32) f32 {
+pub fn sample(table: *const Table, x: f32) f32 {
     if (x <= 0) return x + table[0];
     if (!(x < 1)) return x;
     const pos = @sqrt(x) * steps;
@@ -152,14 +152,17 @@ fn contrastRows(table: *const Table, picture: *develop.Picture, first: usize, en
 // middle channel. The scale is shared even when two channels coincide.
 pub fn endpointRows(table: *const Table, picture: *develop.Picture, first: usize, end: usize) void {
     for (first * picture.width..end * picture.width) |i| {
-        const rgb = picture.pixels[3 * i ..][0..3];
-        const lo = @min(rgb[0], rgb[1], rgb[2]);
-        const hi = @max(rgb[0], rgb[1], rgb[2]);
-        const dark = sample(table, lo);
-        const light = sample(table, hi);
-        const scale = if (hi > lo) (light - dark) / (hi - lo) else 0;
-        inline for (rgb) |*c| c.* = dark + (c.* - lo) * scale;
+        mapEndpoints(table, picture.pixels[3 * i ..][0..3]);
     }
+}
+
+pub fn mapEndpoints(table: *const Table, rgb: *[3]f32) void {
+    const lo = @min(rgb[0], rgb[1], rgb[2]);
+    const hi = @max(rgb[0], rgb[1], rgb[2]);
+    const dark = sample(table, lo);
+    const light = sample(table, hi);
+    const scale = if (hi > lo) (light - dark) / (hi - lo) else 0;
+    inline for (rgb) |*c| c.* = dark + (c.* - lo) * scale;
 }
 
 pub fn apply(picture: *develop.Picture, settings: develop.Settings, scratch: std.mem.Allocator) !void {

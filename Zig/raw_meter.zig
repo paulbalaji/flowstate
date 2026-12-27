@@ -43,6 +43,9 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
     dst.* = src.*;
     dst.width = w;
     dst.height = h;
+    // The area owns its storage. The source still owns the noise tables.
+    dst.spread = null;
+    dst.noise_curve = null;
     dst.cache = null;
     dst.cube = null;
     dst.colour.averages = pixels;
@@ -72,6 +75,8 @@ test "the picked area follows crop, turns and reversed frames, and must lie in t
     var pixels: [8 * 4]Linear = undefined;
     for (&pixels, 0..) |*p, i| p.* = @splat(@floatFromInt(i));
     var src = raw.Prepared{ .model = .gr3, .width = 8, .height = 4, .neutral = @splat(1), .baseline = 0, .reduced = true, .colour = .{ .averages = &pixels } };
+    var curve = @import("raw_preview.zig").Curve{};
+    src.noise_curve = &curve;
     const cases = [_]struct { s: Settings, sides: [4]f64, reverse: bool = false, w: usize = 2, h: usize = 2, first: f32 }{
         .{ .s = .{}, .sides = .{ 0.25, 0.5, 0.5, 1 }, .first = 18 },
         // The right half, turned clockwise: its top left is the bottom left.
