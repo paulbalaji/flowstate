@@ -137,7 +137,9 @@ const Original = union(enum) {
         const denoise = s.chroma != 0 or s.luminance != 0;
         // A pyramid or surround map depends on the whole scene. Stop at
         // the last guide and discard its full-size input before detail.
-        if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or (denoise and s.texture != 0)) {
+        // The 64 by 64 noise sample would exceed a tiny original.
+        const whole_noise = denoise and (s.texture != 0 or @max(size[0], size[1]) < 64);
+        if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or whole_noise) {
             var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
             defer allocator.free(whole.pixels);
             try self.read(&whole, false);
@@ -443,20 +445,20 @@ pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const r
 }
 
 test "adjacent native sections reproduce a turned RGB export with detail and grain" {
-    const w = 173;
-    const h = 97;
-    var source: [w * h]Pixel = undefined;
     var prng = std.Random.DefaultPrng.init(128);
-    for (&source) |*pixel| {
-        for (pixel[0..3]) |*code| code.* = prng.random().int(u16);
-        pixel[3] = 65535;
-    }
-    var full: [w * h]Pixel = undefined;
-    var tile: [49 * w]Pixel = undefined;
-    for ([_]bool{ false, true }) |mono| {
+    inline for ([_]Size{ .{ 173, 97 }, .{ 57, 41 } }, 0..) |size, i| {
+        const w, const h = size;
+        var source: [w * h]Pixel = undefined;
+        for (&source) |*pixel| {
+            for (pixel[0..3]) |*code| code.* = prng.random().int(u16);
+            pixel[3] = 65535;
+        }
+        const split = (h + 1) / 2;
+        var full: [w * h]Pixel = undefined;
+        var tile: [split * w]Pixel = undefined;
         const edits = d.Settings{
             .turns = 1,
-            .black_and_white = mono,
+            .black_and_white = i == 1,
             .grey_mix = @splat(18),
             .sharpen = 95,
             .luminance = 47,
@@ -465,8 +467,8 @@ test "adjacent native sections reproduce a turned RGB export with detail and gra
         };
         const settings = rgb.Settings{ .develop = &edits, .exposure_ev = 0.35 };
         try std.testing.expectEqual(0, rgb.sg_rgb_look(&source, w, h, w, &settings, &full, h, w));
-        for ([_]usize{ 0, 49 }) |x| {
-            const rect = Rect{ .x = x, .width = @min(49, h - x), .height = w };
+        for ([_]usize{ 0, split }) |x| {
+            const rect = Rect{ .x = x, .width = @min(split, h - x), .height = w };
             try std.testing.expectEqual(0, sg_native_region(null, null, &source, &settings, w, h, rect, &tile));
             for (0..w) |y| {
                 const row = y * h + x;
