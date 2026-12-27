@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Import returns to Add when you switch from a card to a folder, unless you chose Copy for folders.
 - Large catalogues open faster. The first search prepares results in the background.
 - **Add** lists photos straight away. You can rate and edit while the details load, without copying originals.
 - When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together.

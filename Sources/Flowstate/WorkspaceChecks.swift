@@ -43,6 +43,7 @@ import SQLite3
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        try checkImportMode()
         try checkReferenceEdits(root)
         print("PASS pending edits survive Add, Undo and Redo")
         try checkCopyFamilies(root)
@@ -165,6 +166,29 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     ]
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+}
+
+private func checkImportMode() throws {
+    var mode = ImportMode()
+    guard !mode.copy else { throw Failure("Import copies by default") }
+    mode.open(card: false)
+    guard !mode.copy else { throw Failure("Import copies photos from a folder") }
+    mode.open(card: true)
+    guard mode.copy else { throw Failure("Import adds photos from a card without copying them") }
+    mode.open(card: false)
+    guard !mode.copy else { throw Failure("Import still copies after going from a card to a folder") }
+    mode.choose(copy: true)
+    mode.open(card: false)
+    guard mode.copy else { throw Failure("Import forgets that copies of a folder were asked for") }
+    mode.open(card: true)
+    mode.open(card: false)
+    guard mode.copy else { throw Failure("A card makes Import forget the choice for folders") }
+    mode.choose(copy: false)
+    mode.open(card: true)
+    mode.choose(copy: true)
+    mode.open(card: false)
+    guard !mode.copy else { throw Failure("Copy on a card counts as a choice for folders") }
+    print("PASS Import adds folders in place, copies cards and keeps a chosen Copy")
 }
 
 @MainActor private func checkReferenceEdits(_ root: URL) throws {
