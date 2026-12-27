@@ -406,17 +406,37 @@ package actor ImportBatch {
         // Never prevent the other drive from receiving the files.
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         let existing = Dictionary(grouping: entries) { key(($0 as NSString).deletingPathExtension) }
-        var numbers = [String: [String]]()
-        for stem in existing.keys {
+        var stems = groups.map { $0[0].deletingPathExtension().lastPathComponent }
+        let requested = Set(stems.map(key))
+        // Index each numbered copy once. A retry of a whole shoot must
+        // not walk all earlier numbers for every file on the card.
+        var copies = [String: [String: Set<String>]]()
+        for (stem, names) in existing {
+            var bases = [stem]
             if let dash = stem.lastIndex(of: "-"), let n = Int(stem[stem.index(after: dash)...]), n > 1,
                stem.hasSuffix("-\(n)") {
-                numbers[String(stem[..<dash]), default: []].append(stem)
+                bases.append(String(stem[..<dash]))
+            }
+            bases.removeAll { !requested.contains($0) }
+            guard !bases.isEmpty else { continue }
+            for name in names where Imaging.extensions.contains((name as NSString).pathExtension.lowercased()) {
+                try Task.checkCancellation()
+                let target = folder.appending(component: name)
+                guard let stamp = try? FileStamp(target), let hash = try? digest(target, stamp: stamp) else { continue }
+                for base in bases { copies[base, default: [:]][hash, default: []].insert(stem) }
             }
         }
-        // A partial family is reusable only when at least one original
-        // matches and no other selected member conflicts.
+        // Reuse partial families only if an original matches and no
+        // other selected member conflicts, including the sidecar.
         func reuse(_ files: [URL], stem: String) throws -> String? {
-            for candidate in [stem] + (numbers[stem] ?? []).sorted() {
+            guard let indexed = copies[stem] else { return nil }
+            var candidates = Set<String>()
+            for file in files where file.pathExtension.lowercased() != "xmp" {
+                guard let stamp = try FileStamp(file),
+                      let matches = indexed[try digest(file, stamp: stamp)] else { continue }
+                candidates.formUnion(matches)
+            }
+            for candidate in candidates.sorted() {
                 guard let names = existing[candidate] else { continue }
                 var matched: String?
                 var conflict = false
@@ -437,7 +457,6 @@ package actor ImportBatch {
         }
         var fields = Fields()
         let occupied = existing.keys.map { fields.put($0) }
-        var stems = groups.map { $0[0].deletingPathExtension().lastPathComponent }
         var fresh = [Int]()
         for i in groups.indices {
             try Task.checkCancellation()
@@ -468,7 +487,11 @@ package actor ImportBatch {
                 else { items[file] = item }
             }
         }
-        return (files.map { items[$0]! } + companions, failures)
+        let originals = try files.map { url in
+            guard let item = items[url] else { throw Failure("Cannot prepare \(url.lastPathComponent) for import.") }
+            return item
+        }
+        return (originals + companions, failures)
     }
 
     package struct Original: Sendable {
