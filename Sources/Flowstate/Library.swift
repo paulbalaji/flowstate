@@ -178,8 +178,12 @@ final class Library {
     var presenting: Bool { sheet != nil || error != nil }
 
     func cancelPresentation() {
-        if error != nil { error = nil }
-        else if subsetAction != nil { subsetAction = nil }
+        if error != nil {
+            error = nil
+            // UndoManager has finished moving the failed group to the other stack.
+            if undo?.redoActionName == "Retry Undo" { undo?.redo() }
+            else if undo?.undoActionName == "Retry Redo" { undo?.undo() }
+        } else if subsetAction != nil { subsetAction = nil }
         else { sheet = nil }
     }
 
@@ -724,14 +728,7 @@ final class Library {
         do {
             let prior = indices.map { photos[$0] }
             try catalogue.save(changed)
-            undo?.registerUndo(withTarget: self) { library in
-                MainActor.assumeIsolated {
-                    let restored = zip(indices, prior).map { i, old in
-                        library.photos[i].restoringChanges(from: old)
-                    }
-                    library.saveChanges(at: indices, restored)
-                }
-            }
+            registerUndo(at: indices, prior)
             for (i, p) in zip(indices, changed) {
                 if photos[i].edits != p.edits, p.id == current {
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -747,7 +744,29 @@ final class Library {
             }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
             index()
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            self.error = error.localizedDescription
+            guard let undo, undo.isUndoing || undo.isRedoing else { return }
+            // Moving this group back only restores the retry, without writing any photos.
+            undo.registerUndo(withTarget: self) { library in
+                MainActor.assumeIsolated {
+                    library.registerUndo(at: indices, changed)
+                    library.undo?.setActionName("")
+                }
+            }
+            undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
+        }
+    }
+
+    private func registerUndo(at indices: [Int], _ prior: [Photo]) {
+        undo?.registerUndo(withTarget: self) { library in
+            MainActor.assumeIsolated {
+                let restored = zip(indices, prior).map { i, old in
+                    library.photos[i].restoringChanges(from: old)
+                }
+                library.saveChanges(at: indices, restored)
+            }
+        }
     }
 
     func run(_ operation: @escaping @MainActor () async throws -> Void) {

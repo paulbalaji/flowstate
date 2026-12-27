@@ -3,6 +3,7 @@ import CryptoKit
 import Grain
 import GrainZig
 import SwiftUI
+import SQLite3
 
 // Exercise the packaged executable and its native bridges without opening
 // the user's projects, restoring windows or starting the import observers.
@@ -549,6 +550,24 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     undo.endUndoGrouping()
     guard !lib.autoSync, try catalogue.load().map(\.edits) == [Edits(), after[1]] else {
         throw Failure("Reset outside Develop changed a second photo")
+    }
+    let resetPhotos = lib.photos.map(\.edits)
+    var writer: OpaquePointer?
+    defer { sqlite3_close(writer) }
+    guard sqlite3_open(root.appending(path: "Basic/Catalogue.sqlite").path, &writer) == SQLITE_OK else {
+        throw Failure("Cannot open test writer")
+    }
+    for redo in [false, true] {
+        guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock test catalogue") }
+        let before = lib.photos.map(\.edits)
+        if redo { undo.redo() } else { undo.undo() }
+        guard lib.error == "database is locked", lib.photos.map(\.edits) == before,
+              sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Locked edit changed photos") }
+        lib.cancelPresentation()
+        if redo { undo.redo() } else { undo.undo() }
+        guard lib.error == nil, try catalogue.load().map(\.edits) == (redo ? resetPhotos : after) else {
+            throw Failure("Failed Undo or Redo lost its retry")
+        }
     }
 }
 
