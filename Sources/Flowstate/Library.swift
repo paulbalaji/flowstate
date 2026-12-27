@@ -2040,7 +2040,7 @@ final class Library {
             let generation = jobGeneration
             var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?, waiting = 0
             let cards = importCards
-            // With a second copy, a photo that the project has goes only to the second drive. Without one, a tick means copy it anyway.
+            // With a second copy, a photo that the project has only goes to the drive that lacks it. Without one, a tick means copy it anyway.
             let owned = second == nil ? [] : known, wanted = second == nil ? known : []
             if let destination {
                 let copies = try await CardImport.prepareCopies(destination, second: second,

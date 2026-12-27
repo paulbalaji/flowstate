@@ -12,7 +12,7 @@ final class ImportSelection {
     private(set) var known = [URL: CardSafety.Copy]()
     private(set) var knownSelected = false
     private(set) var places = ""
-    /// Nothing says whether an earlier import made a second copy. With a tick, Import adds only the ones that are missing.
+    /// Nothing says whether an earlier import made a second copy. With a tick, Import adds only the copies that are missing.
     var secondCopy = false {
         didSet { if secondCopy != oldValue { selectKnown(secondCopy) } }
     }
@@ -224,7 +224,7 @@ struct ImportGrid: View {
             if !selection.known.isEmpty {
                 let count = selection.known.count, selected = selection.knownSelected
                 let text = "\(count) \(count == 1 ? "photo is" : "photos are") already in \(selection.places)"
-                    + (selection.secondCopy ? ". Import only adds missing second copies." : "")
+                    + (selection.secondCopy ? ". Import only adds the copies that are missing." : "")
                 HStack(spacing: 6) {
                     Text(text).font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1).help(text)
                     Spacer(minLength: 0)

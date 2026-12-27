@@ -406,6 +406,26 @@ package actor ImportBatch {
         return found
     }
 
+    private enum Place { case thisDrive, another, unknown }
+    private var places = [URL: Place]()
+
+    /// Where the project's copies are, seen from the second drive. `first` is where new first copies go.
+    private func place(of copies: [URL: Held], first: ImportBatch) async -> Place {
+        guard let destination, let copy = copies.values.first else { return .unknown }
+        let folder = copy.place.deletingLastPathComponent()
+        if let known = places[folder] { return known }
+        let result: Place
+        do {
+            // A network drive says nothing about its disks. Beside the first copies it is as separate as they are.
+            let apart = try CardImport.checkDrives(destination, nil, cards: [folder]), beside = await first.holds(copy.stamp)
+            result = apart || beside ? .another : .unknown
+        } catch { result = .thisDrive }
+        if !Task.isCancelled { places[folder] = result }
+        return result
+    }
+
+    private func holds(_ stamp: FileStamp) -> Bool { destination.flatMap { try? checkFolder($0) } == stamp.identity.device }
+
     /// Whether this drive has the family too, in a folder with the same name as the one that has the first copy.
     private func has(_ family: Int, _ first: [URL: Held]) -> Bool {
         if let known = filled[family] { return known }
@@ -744,10 +764,17 @@ package actor ImportBatch {
         guard let stamp = try FileStamp(file.url) else { throw Failure("The original is unavailable.") }
         let digest = try self.digest(file.url, stamp: stamp)
         let owned = await elsewhere(file.family)
-        if let second, !owned.isEmpty, await second.has(file.family, owned) { return (nil, []) }
+        var drives = owned.isEmpty ? [self, second] : [second]
+        if let second, !owned.isEmpty {
+            switch await second.place(of: owned, first: self) {
+            case .thisDrive: drives = [self]
+            case .another: if await second.has(file.family, owned) { drives = [] }
+            case .unknown: drives = [self, second]
+            }
+        }
         var primary: Original?
         var failures = [String]()
-        for drive in [owned.isEmpty ? self : nil, second].compactMap({ $0 }) {
+        for drive in drives.compactMap({ $0 }) {
             try Task.checkCancellation()
             do {
                 let name = drive === self ? file.name : file.backupName ?? file.name
