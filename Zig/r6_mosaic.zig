@@ -108,7 +108,7 @@ pub fn calibration(data: []const u8) !Calibration {
 }
 
 fn sensorLevels(root: Ifd, raw: Ifd) !Levels {
-    return Levels.parse(try dng.sensitivity(root), try pedestal(raw), dng.short(try raw.read(50717, 3, 1), .little));
+    return Levels.parse(dng.sensitivity(root) catch 0, try pedestal(raw), dng.short(try raw.read(50717, 3, 1), .little));
 }
 
 fn pedestal(raw: Ifd) !u16 {
@@ -228,7 +228,7 @@ pub const Five = struct {
         if (black < 256 or black > 4096 or white > cr2.white or white < black + 8192 or
             neutral[1] != 1 or @abs(baseline) > 2 or !try root.unit(50727, &.{ 1, 1, 1 })) return error.UnsupportedDng;
         for (neutral) |v| if (v < 0.05 or v > 2) return error.UnsupportedDng;
-        return .{ .raw = raw, .iso = try dng.sensitivity(root), .rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root), .black = black, .white = white, .neutral = neutral, .baseline = baseline };
+        return .{ .raw = raw, .iso = dng.sensitivity(root) catch 0, .rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root), .black = black, .white = white, .neutral = neutral, .baseline = baseline };
     }
 
     pub fn cameraFrame(self: Five, allocator: std.mem.Allocator) ![][3]u16 {

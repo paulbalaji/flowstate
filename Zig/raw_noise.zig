@@ -159,6 +159,17 @@ const Patch = struct {
 /// differences cancel constant colour and linear gradients. Compare the
 /// quieter patches in two brightness bands, rejecting black and clipping.
 pub fn estimate(raw: []const u16, w: usize, black: u16, white: u16) ?Model {
+    return estimatePatches(u16, raw, w, black, white);
+}
+
+// With no recorded gain or noise profile, measure the camera RGB that
+// the preview will actually average. Keep the same two-pixel spacing to
+// reduce correlation between interpolated neighbours.
+pub fn estimateCamera(pixels: []const [3]u16, w: usize) ?Model {
+    return estimatePatches([3]u16, pixels, w, 0, 65535);
+}
+
+fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u16, white: u16) ?Model {
     const side = 32;
     if (w < side or raw.len / w < side or white <= black) return null;
     const h = raw.len / w;
@@ -176,10 +187,10 @@ pub fn estimate(raw: []const u16, w: usize, black: u16, white: u16) ?Model {
                 for (0..8) |j| {
                     for (0..8) |i| {
                         const k = (top + 4 * j) * w + left + 4 * i;
-                        const a: f64 = @floatFromInt(raw[k]);
-                        const b: f64 = @floatFromInt(raw[k + 2]);
-                        const d: f64 = @floatFromInt(raw[k + 2 * w]);
-                        const e: f64 = @floatFromInt(raw[k + 2 * w + 2]);
+                        const a: f64 = @floatFromInt(if (Pixel == u16) raw[k] else raw[k][c]);
+                        const b: f64 = @floatFromInt(if (Pixel == u16) raw[k + 2] else raw[k + 2][c]);
+                        const d: f64 = @floatFromInt(if (Pixel == u16) raw[k + 2 * w] else raw[k + 2 * w][c]);
+                        const e: f64 = @floatFromInt(if (Pixel == u16) raw[k + 2 * w + 2] else raw[k + 2 * w + 2][c]);
                         if (@max(a, b, d, e) >= @as(f64, @floatFromInt(white))) continue :next;
                         sum += a + b + d + e;
                         const detail = a - b - d + e;
@@ -225,6 +236,20 @@ test "flat sensor patches recover three noise levels across a clipped border and
         const variance = m.variance(@splat(signal / span));
         for (variance, [_]f64{ 1, 4, 9 }) |v, k|
             try std.testing.expectApproxEqRel(signal * k, v * span * span, 0.17);
+    }
+    // The same noise in camera RGB must survive the change of scale
+    // and retain the three different channel gains with no ISO tag.
+    const rgb = try std.testing.allocator.alloc([3]u16, w * w);
+    defer std.testing.allocator.free(rgb);
+    for (rgb, raw) |*pixel, value| {
+        const signal = value -| 1008;
+        pixel.* = .{ signal, 2 * signal, 3 * signal };
+    }
+    const camera = estimateCamera(rgb, w).?;
+    for ([_]f64{ 1024, 4096 }) |signal| {
+        const variance = camera.variance(.{ signal / 65535, 2 * signal / 65535, 3 * signal / 65535 });
+        for (variance, [_]f64{ 1, 4, 9 }) |v, gain_squared|
+            try std.testing.expectApproxEqRel(signal * gain_squared * gain_squared, v * 65535 * 65535, 0.17);
     }
     @memset(raw, 16383);
     try std.testing.expect(estimate(raw, w, 1008, 16383) == null);

@@ -20,7 +20,7 @@ pub const uncorrected = Geometry{
 };
 
 pub fn read(data: []const u8) !Geometry {
-    // rawIfd checks the model, ISO, orientation, active area and default crop.
+    // rawIfd checks the model, orientation, active area and default crop.
     const raw = try mosaic.rawIfd(data);
     const root = try dng.Ifd.init(data, .little, 8);
     const exif = try dng.Ifd.init(data, .little, dng.word(try root.read(34665, 4, 1), .little));

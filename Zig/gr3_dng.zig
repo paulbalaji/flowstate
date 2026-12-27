@@ -336,7 +336,7 @@ test "GR III declines embedded XMP and unsupported minimum reader versions" {
     try std.testing.expectError(error.InvalidDirectory, parse(&data));
 }
 
-test "GR III only requires a valid EXIF ISO for import" {
+test "GR III reference import reads extended EXIF separately from sensor data" {
     var data: [702]u8 = @splat(0);
     data[0..660].* = fixture();
     _ = try parse(&data);

@@ -146,7 +146,7 @@ extension Imaging {
         }
         // EXIF caps PhotographicSensitivity at 65535. The wider tags can retain the actual value.
         func sensitivity(_ raw: Any?) -> Double? {
-            guard let value = positive(raw), value != 65_535 else { return nil }
+            guard let value = positive(raw), value != 65_535, value < Double(UInt32.max) else { return nil }
             return value
         }
         let metadata = CameraSettings(

@@ -199,8 +199,7 @@ fn tileStarts(comptime aps: bool, raw: Ifd, start: usize, size: usize) ![140]u32
     return starts;
 }
 
-// Restrict desktop exports to the measured layouts. The offline renderer
-// also accepts other sensitivities for calibration and noise experiments.
+// Only the Adobe profile comparisons require these measured sensitivities.
 pub export fn sg_a7iv_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
     const input = parse(bytes[0..len]) catch return false;
     return if (imported) input.supportsDetail() else input.controlled();
@@ -269,7 +268,7 @@ pub fn parse(bytes: []const u8) !Input {
         for (&curve, 0..) |*v, i| v.* = tiff.short(words[i * 2 ..], .little);
         break :blk .{ .compressed = curve };
     };
-    return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .white_level = level, .aps = aps, .rotation = rotation, .neutral = try asShot(raw), .iso = tiff.sensitivity(root) catch return error.InvalidIso };
+    return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .white_level = level, .aps = aps, .rotation = rotation, .neutral = try asShot(raw), .iso = tiff.sensitivity(root) catch 0 };
 }
 
 pub fn fixture() [416]u8 {
@@ -346,7 +345,7 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
 
     for ([_]u16{ 0, 65535 }) |bad| {
         tiff.field(data, 106, .little, 34855, 3, 1, bad);
-        try std.testing.expectError(error.InvalidIso, parse(data));
+        try std.testing.expectEqual(0, (try parse(data)).iso);
     }
     @memcpy(data[0..header.len], &header);
 

@@ -10,6 +10,7 @@ const Camera = [3]u16;
 const Allocator = std.mem.Allocator;
 
 pub const Input = struct {
+    iso: u32 = 0,
     rotation: Rotation,
     model: [:0]const u8,
     profile: @import("dcp.zig").Profile,
@@ -110,7 +111,7 @@ pub fn parse(data: []const u8) !Input {
     _ = try @import("dcp_neutral.zig").adaptedForward(profile, neutral);
     var applied = Set{};
     const corrections = try opticalCorrections(raw, width, height, &applied);
-    return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = @import("raw_noise.zig").fromDng(raw) catch null, .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections, .applied = applied };
+    return .{ .iso = dng.sensitivity(root) catch 0, .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = @import("raw_noise.zig").fromDng(raw) catch null, .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections, .applied = applied };
 }
 
 fn opticalCorrections(raw: dng.Ifd, width: usize, height: usize, applied: *Set) ![]const u8 {
