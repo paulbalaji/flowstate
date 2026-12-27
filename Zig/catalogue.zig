@@ -231,6 +231,15 @@ fn scalarEquals(db: ?*c.sqlite3, sql: [*:0]const u8, expected: []const u8) bool 
     return text != null and std.mem.eql(u8, std.mem.span(text), expected) and c.sqlite3_step(statement) == c.SQLITE_DONE;
 }
 
+fn stillAtPath(db: ?*c.sqlite3) bool {
+    var moved: c_int = 0;
+    return c.sqlite3_file_control(db, "main", c.SQLITE_FCNTL_HAS_MOVED, &moved) == c.SQLITE_OK and moved == 0;
+}
+
+pub export fn sg_catalogue_at_path(self: *Catalogue) bool {
+    return stillAtPath(self.db);
+}
+
 pub export fn sg_catalogue_backup(source: ?[*:0]const u8, project: bool, temporary: ?[*:0]const u8) i32 {
     const path = source orelse return -1;
     const temp = temporary orelse return -1;
@@ -264,6 +273,7 @@ pub export fn sg_catalogue_backup(source: ?[*:0]const u8, project: bool, tempora
     const backup = c.sqlite3_backup_init(dst, "main", src, "main") orelse return -1;
     const step = c.sqlite3_backup_step(backup, -1);
     if (c.sqlite3_backup_finish(backup) != c.SQLITE_OK or step != c.SQLITE_DONE) return -1;
+    if (!stillAtPath(src)) return -2;
     // Release the source read lock before verifying the copy.
     if (c.sqlite3_exec(src, "COMMIT", null, null, null) != c.SQLITE_OK) return -1;
 

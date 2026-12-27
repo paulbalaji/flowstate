@@ -3,8 +3,11 @@ import Foundation
 import GrainZig
 
 extension Catalogue {
+    private static let moved = Failure("The open catalogue was moved or replaced. Check the file before backing up.")
+
     @MainActor package func backup(to destination: URL) async throws {
-        try await Self.snapshot(from: file, project: projectURL != nil, to: destination)
+        guard let identity = try FileStamp(file)?.identity, atOriginalPath else { throw Self.moved }
+        try await Self.snapshot(from: file, project: projectURL != nil, to: destination, identity: identity)
     }
 
     package static func restore(from source: URL, to destination: URL) async throws {
@@ -12,7 +15,8 @@ extension Catalogue {
     }
 
     // Use a separate SQLite reader. The open catalogue stays on its own actor.
-    private static func snapshot(from source: URL, project: Bool, to destination: URL) async throws {
+    private static func snapshot(from source: URL, project: Bool, to destination: URL,
+                                 identity: FileStamp.Identity? = nil) async throws {
         try Task.checkCancellation()
         guard source.isFileURL, destination.isFileURL, destination.pathExtension.lowercased() == "flowstate" else {
             throw Failure("Choose a new .flowstate project file.")
@@ -28,7 +32,10 @@ extension Catalogue {
         guard let directory = realpath(stage.path, nil) else { throw Failure("Cannot access the destination folder.") }
         defer { free(directory) }
         let path = String(cString: directory) + "/" + copy.lastPathComponent
-        guard sg_catalogue_backup(source.path, project, path) == 0 else {
+        let result = sg_catalogue_backup(source.path, project, path)
+        if result == -2 { throw moved }
+        if let identity, try FileStamp(source)?.identity != identity { throw moved }
+        guard result == 0 else {
             throw Failure("Could not copy and verify the catalogue. Check the source and available space.")
         }
         try Task.checkCancellation()

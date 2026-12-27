@@ -201,6 +201,7 @@ package struct RelinkIndex {
 // Zig/catalogue.zig owns the connection, schema and transactions.
 package final class Catalogue {
     private let db: OpaquePointer
+    var atOriginalPath: Bool { sg_catalogue_at_path(db) }
     package let previews: URL
 
     let file: URL
