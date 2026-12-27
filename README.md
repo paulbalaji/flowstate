@@ -113,13 +113,17 @@ If two cameras disagree on the time, right-click selected photos and choose **Ad
 
 Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Lens corrections, Transform, crop and rotation start unchecked. **Auto Sync** applies each change to every selected photo. **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
+### Credit and keywords
+
+Select photos and click the pencil beside **Credit** under **Metadata**. Set the photographer, copyright and comma-separated keywords. Suggestions come from this catalogue. With several photos selected, the field shows shared keywords. Removing one removes it from the selection. Keywords unique to individual photos stay in place. Search finds all three fields. Use Undo to revert a batch.
+
 ### Name, size and post-process exports
 
 - Exports render from the original, so highlights and colour can differ from the preview.
 - Set a prefix and starting number, or keep the original names. Existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged.
 - Set a size limit in KB. flowstate lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
-- JPEGs are sRGB. JPEGs and TIFFs leave out the camera’s EXIF and your Develop settings. RAWs are exact copies, including any location or edits already inside them.
+- JPEGs are sRGB. Choose **Include credit, copyright and keywords** to add these details to JPEGs and TIFFs. Both formats leave out location, camera serial numbers and Develop settings. RAWs are exact copies, including any location or edits already inside them.
 - For a selected RAW and JPEG pair, flowstate develops the JPEG unless only the RAW has edits.
 - With JPEGmini Pro installed, you can open finished JPEGs there. flowstate remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
 

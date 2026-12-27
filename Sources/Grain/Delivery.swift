@@ -203,7 +203,7 @@ extension Imaging {
             return try autoreleasepool {
                 let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, decoderExposure: false, outputSpace: space)
                 try Task.checkCancellation()
-                try writeRenderedTIFF(image, to: destination)
+                try writeRenderedTIFF(image, to: destination, credit: options.includeCredit ? photo : nil)
             }
         }
         guard photo.edits.profile.usesEngine else {
@@ -217,7 +217,7 @@ extension Imaging {
             let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
             let image = try develop(frame, edits: photo.edits, edge: options.longEdge, format: .RGBA16, outputSpace: space)
             try Task.checkCancellation()
-            try writeRenderedTIFF(image, to: destination)
+            try writeRenderedTIFF(image, to: destination, credit: options.includeCredit ? photo : nil)
         }
     }
 }

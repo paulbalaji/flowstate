@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 
 package struct ExportOptions: Sendable {
     package var format = ExportFormat.jpeg
+    package var includeCredit = false
     package var longEdge = 0
     // TIFF only. JPEGs are always sRGB.
     package var space = ExportSpace.proPhoto
@@ -437,19 +438,21 @@ package actor Imaging {
         return flat
     }
 
-    func jpeg(_ image: CGImage, quality: Double) throws -> Data {
+    func jpeg(_ image: CGImage, quality: Double, credit: Photo? = nil) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
             throw Failure("Cannot write the image.")
         }
         // Encode rendered pixels only. Never pass through source EXIF or Develop XMP.
-        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        var properties = credit?.deliveryProperties ?? [:]
+        properties[kCGImageDestinationLossyCompressionQuality] = quality
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure("Cannot save the image.") }
         return data as Data
     }
 
-    private func exportJPEG(_ image: CGImage, options: ExportOptions) throws -> Data {
-        guard let limit = options.maxJPEGBytes else { return try jpeg(image, quality: options.quality) }
+    private func exportJPEG(_ image: CGImage, options: ExportOptions, credit: Photo?) throws -> Data {
+        guard let limit = options.maxJPEGBytes else { return try jpeg(image, quality: options.quality, credit: credit) }
         var search = sg_jpeg_search()
         var quality = sg_jpeg_begin(&search, options.quality)
         guard limit > 0, quality > 0 else { throw Failure("Invalid JPEG size or quality.") }
@@ -457,7 +460,7 @@ package actor Imaging {
         // Reuse the rendered pixels. Drain ImageIO temporaries between attempts on large frames.
         while quality > 0 {
             try Task.checkCancellation()
-            let candidate = try autoreleasepool { try jpeg(image, quality: quality) }
+            let candidate = try autoreleasepool { try jpeg(image, quality: quality, credit: credit) }
             let fits = candidate.count <= limit
             if fits { best = candidate }
             quality = sg_jpeg_next(&search, fits)
@@ -719,23 +722,23 @@ package actor Imaging {
     func writeJPEG(_ photo: Photo, to destination: URL, options: ExportOptions) throws {
         try autoreleasepool {
             let result = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, decoderExposure: photo.isRaw)
-            try writeRenderedJPEG(result, to: destination, options: options)
+            try writeRenderedJPEG(result, to: destination, options: options, credit: photo)
         }
     }
 
-    package func writeRenderedTIFF(_ image: CGImage, to destination: URL) throws {
+    package func writeRenderedTIFF(_ image: CGImage, to destination: URL, credit: Photo? = nil) throws {
         try Self.publish(to: destination) { temporary in
             guard let writer = CGImageDestinationCreateWithURL(temporary as CFURL, UTType.tiff.identifier as CFString, 1, nil) else {
                 throw Failure("Cannot write the image.")
             }
-            CGImageDestinationAddImage(writer, image, nil)
+            CGImageDestinationAddImage(writer, image, credit?.deliveryProperties as CFDictionary?)
             guard CGImageDestinationFinalize(writer) else { throw Failure("Cannot save the image.") }
         }
     }
 
-    package func writeRenderedJPEG(_ image: CGImage, to destination: URL, options: ExportOptions) throws {
+    package func writeRenderedJPEG(_ image: CGImage, to destination: URL, options: ExportOptions, credit: Photo? = nil) throws {
         try Task.checkCancellation()
-        let data = try exportJPEG(image, options: options)
+        let data = try exportJPEG(image, options: options, credit: options.includeCredit ? credit : nil)
         try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
     }
 }

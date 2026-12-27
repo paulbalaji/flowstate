@@ -120,3 +120,38 @@ test "JPEG search ignores invalid ceilings and uninitialised calls" {
     try std.testing.expectEqual(0, sg_jpeg_next(null, true));
     try std.testing.expectEqual(0, sg_jpeg_next(&search, false));
 }
+
+// Catalogue keywords are flat. One field edits the shared set, leaving
+// individual photos' other keywords intact in a mixed selection.
+pub export fn sg_delivery_keywords(existing: [*:0]const u8, shared: [*:0]const u8, edited: [*:0]const u8, out: [*]u8) usize {
+    var used: usize = 0;
+    for ([_][]const u8{ std.mem.span(existing), std.mem.span(edited) }, 0..) |list, index| {
+        var parts = std.mem.splitScalar(u8, list, ',');
+        while (parts.next()) |part| {
+            const word = std.mem.trim(u8, part, " \t\n\r");
+            if (word.len == 0 or (index == 0 and containsKeyword(std.mem.span(shared), word)) or
+                containsKeyword(out[0..used], word)) continue;
+            if (used != 0) {
+                out[used] = ',';
+                used += 1;
+            }
+            @memcpy(out[used..][0..word.len], word);
+            used += word.len;
+        }
+    }
+    return used;
+}
+
+fn containsKeyword(list: []const u8, word: []const u8) bool {
+    var parts = std.mem.splitScalar(u8, list, ',');
+    while (parts.next()) |part| {
+        if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, part, " \t\n\r"), word)) return true;
+    }
+    return false;
+}
+
+test "editing shared keywords drops only the removed shared terms" {
+    var buf: [100]u8 = undefined;
+    const len = sg_delivery_keywords("Lake,Blue,Sky", "Lake,Sky", " lake, BLUE,,Ice ", &buf);
+    try std.testing.expectEqualStrings("Blue,lake,Ice", buf[0..len]);
+}

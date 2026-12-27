@@ -31,6 +31,8 @@ import SwiftUI
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        try checkCredits(root)
+        print("PASS mixed credit and keyword edits, catalogue save and Undo")
         try checkBasicReset(root)
         print("PASS Basic group resets, Auto Sync, Undo and Redo")
         try checkProfileCameras(root)
@@ -985,4 +987,29 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     guard next.scope == .all, next.includeSubfolders, next.folderRows.isEmpty, next.selected.isEmpty else {
         throw Failure("Folder browser state escaped the project")
     }
+}
+
+@MainActor private func checkCredits(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Credit"))
+    var first = try workspacePhoto(root.appending(path: "a.jpg"), bytes: Data([1]))
+    var second = try workspacePhoto(root.appending(path: "b.jpg"), bytes: Data([2]))
+    first.photographer = "Alex"
+    second.photographer = "Sam"
+    first.editKeywords("Lake,Ice", replacing: [])
+    second.editKeywords("Lake,Boat", replacing: [])
+    try catalogue.save([first, second])
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    lib.undo = undo
+    lib.selected = [first.id, second.id]
+    var edit = CreditEdit(lib.selection)
+    edit.keywords = "Coast"
+    edit.copyright = "North Press"
+    lib.change(nil, edit.apply)
+    let saved = try catalogue.load()
+    guard saved.map(\.photographer) == ["Alex", "Sam"], saved.allSatisfy({ $0.matches("Press Coast") }),
+          saved.map(\.keywords) == [["Ice", "Coast"], ["Boat", "Coast"]] else { throw Failure("Lost individual attribution") }
+    undo.undo()
+    guard try catalogue.load().map(\.keywords) == [first.keywords, second.keywords],
+          lib.photos.allSatisfy({ $0.copyright == nil }) else { throw Failure("Undo lost photo details") }
 }

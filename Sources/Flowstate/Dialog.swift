@@ -6,6 +6,8 @@ struct Dialog: View {
     let sheet: Sheet
     @ViewState private var name = ""
     @ViewState private var destination: URL?
+    @ViewState private var credit = CreditEdit()
+    @ViewState private var suggestions = [String]()
 
     private enum ClockMode: String, CaseIterable {
         case offset = "Offset", reference = "Set reference", events = "Shared events", reset = "Reset"
@@ -52,7 +54,7 @@ struct Dialog: View {
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: ""
         case .album: "New collection"
-        case .credit: "Photographer"
+        case .credit: "Credit and keywords"
         case .time: "Adjust capture time"
         case .rename: "Rename collection"
         }
@@ -150,8 +152,11 @@ struct Dialog: View {
                     SharedEventFields(selection: lib.selection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
                 }
             case .credit:
-                TextField("Photographer · leave blank to remove", text: $name)
-                    .onAppear { name = lib.active?.photographer ?? "" }
+                CreditFields(edit: $credit, suggestions: suggestions)
+                    .onAppear {
+                        credit = CreditEdit(lib.selection)
+                        suggestions = Array(Set(lib.photos.flatMap(\.keywords))).sorted()
+                    }
             }
         }
     }
@@ -175,7 +180,7 @@ struct Dialog: View {
         case .time:
             if let plan { lib.change(plan.targets) { plan.correction.apply(to: &$0) } }
         case .rename: lib.replaceCollection(lib.scope.title, with: value)
-        case .credit: lib.change { $0.photographer = value }
+        case .credit: lib.change(nil, credit.apply)
         }
     }
 }
@@ -309,7 +314,7 @@ private struct ExportPanel: View {
                     Text("16-bit").foregroundStyle(.secondary)
                 }
                 row("") {
-                    Text("Needs a RAW photo with an Adobe profile. Others are listed with the reason.")
+                    Text("RAW photos need an Adobe profile in Develop.")
                         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -355,7 +360,13 @@ private struct ExportPanel: View {
         }
         section("Metadata") {
             if resizes {
-                row(options.format == .tiff ? "TIFF" : "JPEG") { Text("Omit source EXIF and Develop settings.") }
+                row(options.format == .tiff ? "TIFF" : "JPEG") {
+                    Toggle("Include credit, copyright and keywords", isOn: $options.includeCredit)
+                }
+                row("") {
+                    Text("Location, camera serial numbers and Develop settings stay private.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
             }
             if options.format.includesOriginal {
                 row("Original RAW") {

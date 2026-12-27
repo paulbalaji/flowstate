@@ -217,6 +217,7 @@ import UniformTypeIdentifiers
         let dng = try standIn(jpeg, at: jpeg.url.deletingPathExtension().appendingPathExtension("DNG"))
         let cr3 = try standIn(plain, at: other.appending(path: "sample.CR3"))
         try await checkJPEGSize(engine: engine, jpeg: jpeg, dng: dng, folder: folder)
+        try await deliveryCredit(jpeg, engine: engine, folder: folder)
         try await checkResizeBorders(engine: engine, flat: plain, folder: folder)
         var options = ExportOptions()
         options.format = .raw

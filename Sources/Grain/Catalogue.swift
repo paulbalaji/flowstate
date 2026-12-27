@@ -157,6 +157,8 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var flag = Flag.none
     package var rating = 0
     package var photographer = ""
+    package var copyright: String?
+    var creditKeywords: [String]?
     package var albums = Set<String>()
     package var name: String { url.lastPathComponent }
     package var format: String { url.pathExtension.uppercased() }
@@ -170,7 +172,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
 
     package func matches(_ query: String) -> Bool {
-        let fields = [name, camera, lens, displayCapture, settings, photographer, exif?.serial ?? ""] + tags + albums
+        let fields = [name, camera, lens, displayCapture, settings, photographer, copyright ?? "", exif?.serial ?? ""] + tags + albums + keywords
         return query.split(whereSeparator: \.isWhitespace).allSatisfy { word in
             fields.contains { $0.localizedCaseInsensitiveContains(String(word)) }
         }
