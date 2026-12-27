@@ -162,7 +162,7 @@ package struct Preset: Identifiable, Sendable {
 
     // Accept only one ordered RDF sequence of 8-bit input/output pairs.
     // Never flatten a nested mask or part of a malformed curve into a global edit.
-    private static func pointCurve(_ node: XMLNode) -> PointCurve? {
+    private static func pointCurve(_ node: XMLNode, channel: Channel) -> PointCurve? {
         func children(_ element: XMLElement) -> [XMLNode] {
             (element.children ?? []).filter {
                 $0.kind != .text || $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) != ""
@@ -183,25 +183,18 @@ package struct Preset: Identifiable, Sendable {
                   let y = UInt8(pair[1].trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
             pairs.append((x, y))
         }
-        return pointCurve(pairs)
+        return pointCurve(pairs, channel: channel)
     }
 
-    private static func pointCurve(_ pairs: [(UInt8, UInt8)]) -> PointCurve? {
-        guard (2...256).contains(pairs.count), let first = pairs.first, let last = pairs.last else { return nil }
-        // Imported black and white points may clip horizontally. Our curve editor
-        // anchors the end knots, so extend the nearest output to the input limit.
-        var knots = pairs
-        if first.0 > 0 { knots.insert((0, first.1), at: 0) }
-        if last.0 < 255 { knots.append((255, last.1)) }
-        var result = PointCurve()
-        var previous = -1
-        for (x, y) in knots {
-            guard Int(x) > previous else { return nil }
-            result.place(CurvePoint(Double(x) / 255, Double(y) / 255))
-            previous = Int(x)
+    private static func pointCurve(_ pairs: [(UInt8, UInt8)], channel: Channel) -> PointCurve? {
+        var points = pairs.map { CurvePoint(Double($0.0) / 255, Double($0.1) / 255) }
+        // Keep the composite curve's toe and shoulder. On individual channels
+        // extra knots bend the spline through the midtones and shift the hue.
+        if channel == .composite, let first = points.first, let last = points.last {
+            if first.x > 0 { points.insert(CurvePoint(0, first.y), at: 0) }
+            if last.x < 1 { points.append(CurvePoint(1, last.y)) }
         }
-        guard result.points.count == knots.count else { return nil }
-        return result
+        return PointCurve(points: points)
     }
 
     // Read only the treatment from the profile. Nested controls belong to the
@@ -266,7 +259,7 @@ package struct Preset: Identifiable, Sendable {
                     continue
                 }
                 if let channel = Channel(rawValue: key) {
-                    guard curves[channel] == nil, !ignored.contains(key), let curve = Self.pointCurve(node) else {
+                    guard curves[channel] == nil, !ignored.contains(key), let curve = Self.pointCurve(node, channel: channel) else {
                         curves[channel] = nil
                         ignored.insert(key)
                         continue
@@ -303,7 +296,7 @@ package struct Preset: Identifiable, Sendable {
         var curves = [Channel: PointCurve]()
         var ignored = Set<String>()
         for (key, value) in legacy.settings {
-            if let channel = Channel(rawValue: key), let pairs = value.points, let curve = Self.pointCurve(pairs) {
+            if let channel = Channel(rawValue: key), let pairs = value.points, let curve = Self.pointCurve(pairs, channel: channel) {
                 curves[channel] = curve
             } else if let text = value.text {
                 fields[key] = text
