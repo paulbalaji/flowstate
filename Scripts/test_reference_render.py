@@ -87,18 +87,25 @@ class ReferenceRenderTests(unittest.TestCase):
                 diff = np.asarray(image)[::32, ::32].astype(float) - pixels[::32, ::32, :3] / 257
                 self.assertLess(np.mean(np.abs(diff)), 10)
 
-    def test_matched_export_never_falls_back_to_apple_raw(self):
+    def test_export_refuses_implicit_profiles_and_unsupported_raws(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             source = root / "Chart.dng"
             write_target(source)
-            pair = dict(raw=str(source), settings="", neutral=True, tiff=True)
-            pairs = [pair, dict(pair, matched="Adobe Color"), dict(pair, matched="Unknown")]
+            original = source.read_bytes()
+            # A supported input isolates rejection of a missing reference profile.
+            # The synthetic camera itself must never fall back to Apple RAW.
+            control = root / "control.tif"
+            tifffile.imwrite(control, np.full((64, 96, 3), 120, np.uint8), photometric="rgb", metadata=None)
+            pair = dict(raw=str(control), settings="", neutral=True, tiff=True)
+            pairs = [pair, dict(pair, matched="Adobe Color"), dict(pair, matched="Unknown"),
+                     dict(pair, raw=str(source))]
             (root / "inputs.json").write_text(json.dumps(pairs))
             subprocess.run([os.environ["RENDER_PAIRS"], root], check=True, capture_output=True, timeout=60)
-            written = [json.loads((root / f"{i}.json").read_text())["written"] for i in range(3)]
-            self.assertEqual(written, [True, False, False])
+            written = [json.loads((root / f"{i}.json").read_text())["written"] for i in range(len(pairs))]
+            self.assertEqual(written, [True, False, False, False])
             self.assertEqual([p.parent.name for p in root.glob("*/frame-0001.tif")], ["0"])
+            self.assertEqual(source.read_bytes(), original)
 
     def test_direct_wide_gamut_output(self):
         with tempfile.TemporaryDirectory() as folder:

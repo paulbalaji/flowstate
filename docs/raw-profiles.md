@@ -1,17 +1,18 @@
 # RAW profiles and lens corrections
 
-flowstate uses Core Image for RAW development unless a photo has an [Adobe profile](../README.md#use-an-adobe-profile-in-develop). Unedited profile TIFFs and Adobe profiles in Develop use a [shared RAW path](reference-rendering.md#current-raw-comparison-path). The offline replay commands in the experiments below are historical. A preset can describe several distinct operations. Treating them as one switch loses information.
+flowstate develops [supported RAW files](../README.md#required-raw-cameras) with built-in camera data. Develop, previews and exports use Colour or Monochrome. They do not need Lightroom. The app reports unsupported files and decoding failures without switching to another decoder.
 
 | Stage | What flowstate does |
 | --- | --- |
-| Camera colour | Develop uses the system decoder, or the camera profile from Lightroom Classic with Adobe Color or Adobe Monochrome. Profile exports apply the camera profile matrices and hue tables to camera RGB. |
-| White balance | As Shot resets relative temperature and tint to the decoder default. A preset that omits white balance preserves existing adjustments. Custom temperature and tint are still approximations. With an Adobe profile, Temp and Tint are absolute values applied to the RAW. |
-| Profile | The importer reports unsupported `CameraProfile` and `Look` fields. Adobe Color and Adobe Monochrome can share a camera profile. Desaturating a photo alone does not reproduce the monochrome profile. |
-| Required lens geometry | Inspect full-resolution metadata for a mandatory, non-identity DNG WarpRectilinear operation or required Nikon ZR distortion correction. When an imported preset disables the optional profile, keep correction enabled where supported and report the conflict. The manual switch remains available. |
-| Optional lens profile | Where available, map LensProfileEnable to the lens correction switch. A named LCP, its strength controls and independent automatic lateral CA are still unsupported. |
-| Framing | Apply manual distortion and lens falloff around the original centre before an imported crop. Keep post-crop effects relative to the cropped image. |
+| Camera colour | The camera and file determine the calibration. Exposure acts before the tone curve, including in grid and filmstrip previews. |
+| White balance | As Shot uses the camera’s neutral. Temp and Tint apply to the RAW. A preset that omits white balance preserves the adjustment. A finished picture uses relative shifts, so Sync skips white balance between the two types. |
+| Profile | Presets map to Colour or Monochrome. The Presets panel shows adapted profiles, editable adjustments and skipped settings. |
+| Lens corrections | The app applies supported corrections automatically. Copy and Sync can transfer manual distortion and vignetting. |
+| Framing | Manual distortion and lens falloff use the original centre before an imported crop. Post-crop effects use the cropped image. |
 
-On [verified Q3 and ZR layouts](reference-rendering.md#embedded-lens-correction-in-the-app), flowstate disables vendor correction and uses the embedded distortion and channel coefficients. The app falls back to Apple if the layout, decoder or kernel is unsupported.
+## Historical comparison notes
+
+The measurements and replay commands below include retired Apple RAW and Adobe profile workflows. They describe the builds under test. For current camera data see [camera profiles](camera-profiles.md).
 
 The comparison report counts requests, available Apple switches, mapped switches, required warps, applied profiles and verified pixel effects separately. A decoder capability flag cannot establish which coefficients ran. The DNG reader inspects classic TIFF IFD0 and immediate SubIFDs. It recognises the original version 1.3 rectilinear opcode. It does not resample an already corrected image.
 
@@ -219,7 +220,7 @@ By default all three commands use as-shot white balance, zero user exposure,
 bicubic lens correction, automatic black estimation, green recovery
 and the fitted SDR response. No Lightroom export is needed to render.
 An unsupported profile or occupied destination fails the command.
-Regular comparison batches still use Apple RAW.
+These comparison batches used Apple RAW.
 
 With Adobe Standard v2 at ISO 100 to 500, the neutral and Adobe Color
 commands use the same green interpolation. The renderer shares direction
@@ -6709,10 +6710,12 @@ need separate comparisons.
 
 ### Compare a reduced GR III preview
 
-[Scripts/gr3_preview.py](../Scripts/gr3_preview.py) tests a 2048 × 1366
+This historical comparison uses revision `0a74a213`. Current previews use the shared RAW reduction.
+
+[Scripts/gr3_preview.py](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Scripts/gr3_preview.py) tests a 2048 × 1366
 preview (1366 × 2048 in portrait) at 0 EV. It decodes the original 24 MP
 lossless DNG and reduces the mosaic before applying the camera profile.
-Develop, proxies and full-size exports still use their existing renderers.
+This experiment did not change Develop, saved previews or full-size exports.
 
 Use the local Ricoh GR III Adobe Standard DCP and the corresponding Adobe
 XMP. Supply separate, identical, full-size ProPhoto RGB16 Lightroom
@@ -6729,11 +6732,11 @@ alone cannot establish which settings generated the pair.
   "$mono" "$mono_repeat" --mono "$mono_xmp"
 ```
 
-The [sensor reducer](../Zig/gr3_reduce.zig) integrates each preview
+The [sensor reducer](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Zig/gr3_reduce.zig) integrates each preview
 footprint in sensor coordinates. It interpolates missing green along
 the flatter axis and uses the local colour-to-green ratio to move red
-and blue to the same footprint. The [renderer](../Zig/gr3_preview.zig)
-uses the reduced camera samples for black estimation and the SDR Look.
+and blue to the same footprint. The [renderer](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Zig/gr3_preview.zig)
+uses the reduced camera samples for black estimation and the SDR profile.
 It omits native-scale sharpening and Bayer-phase corrections. For
 import colour it fits a* and b* against L* in 3 × 3 and 5 × 5 windows.
 It favours the smaller window at edges and keeps channel endpoints.

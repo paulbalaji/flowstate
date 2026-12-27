@@ -170,7 +170,7 @@ extension Checks {
         let upright = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: CGRect(x: 0, y: 0, width: 4000, height: 6000))
         var portraitEdits = Edits()
         portraitEdits.framing = clockwise
-        let portraitCrop = try await engine.render(upright, edits: portraitEdits, edge: 0)
+        let portraitCrop = try await engine.develop(upright, edits: portraitEdits, edge: 0, nativeEdge: 0)
         try expect(portraitCrop.width == 2624 && portraitCrop.height == 1791 && clockwise.angle == -4.25,
                    "clockwise sensor crop preserves the signed angle and Classic dimensions")
         // The long-edge rule enlarges a nine-pixel region to ten pixels.
@@ -179,7 +179,7 @@ extension Checks {
         let saved = try JSONDecoder().decode(CropFraming.self, from: JSONEncoder().encode(small))
         portraitEdits.framing = saved
         let white = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 100, height: 100))
-        let enlarged = try await engine.render(white, edits: portraitEdits, edge: 0)
+        let enlarged = try await engine.develop(white, edits: portraitEdits, edge: 0, nativeEdge: 0)
         guard let bytes = enlarged.dataProvider?.data else { throw Failure("Missing crop pixels.") }
         let data = bytes as Data
         try expect(saved == small && enlarged.width == 10 && enlarged.height == 11 &&

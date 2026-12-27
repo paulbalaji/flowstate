@@ -26,12 +26,49 @@ extension Checks {
         fields["digest"] = try SHA256.hash(data: Data(contentsOf: input)).map { String(format: "%02x", $0) }.joined()
         let raw = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         try profileChecks(raw, folder: folder)
+        var negative = raw, finished = jpeg
+        negative.edits.white = WhiteBalance(4100, 5)
+        negative.edits.exposure = 1
+        finished.edits.warmth = 300
+        finished.edits.tint = -12
+        for previous in [nil, Edits()] as [Edits?] {
+            let batch = try negative.edits.applying(to: [finished, raw], fromRaw: true, groups: [.whiteBalance, .exposure], previous: previous)
+            try expect(batch.skipped == 1 && batch.edits[0].white == nil && batch.edits[0].warmth == 300 &&
+                       batch.edits[0].tint == -12 && batch.edits[0].exposure == 1 && batch.edits[1].white == negative.edits.white,
+                       "mixed sync keeps the JPEG balance while transferring compatible edits")
+            let reverse = try finished.edits.applying(to: [negative], fromRaw: false, groups: [.whiteBalance], previous: previous)
+            try expect(reverse.skipped == 1 && reverse.edits[0].white == negative.edits.white,
+                       "mixed sync leaves the RAW balance alone")
+        }
         try expect(try await engine.prepareEngine(raw) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
         try await checkRefused(raw, reason: unsupported, engine: engine, folder: folder)
 
         var mono = raw
         mono.edits.profile = .mono
-        try expect(engine.engineKey(raw) != engine.engineKey(mono), "each profile has its own saved preview")
+        try expect(engine.engineProxy(raw) != engine.engineProxy(mono), "each profile has its own saved preview")
+
+        // The originals are offline. One other photo already has the warmer
+        // picture, so the master can switch to it without writing a new file.
+        var master = raw
+        master.edits.white = WhiteBalance(4100, 5)
+        var copy = master, warmer = master
+        copy.virtualCopy = "unseen"
+        warmer.virtualCopy = "warmer"
+        warmer.edits.white = WhiteBalance(5100, 5)
+        let viewer = Imaging(previews: previews, photos: [master, copy, warmer])
+        guard let shared = viewer.engineProxy(copy), let own = viewer.engineProxy(warmer) else {
+            throw Failure("Missing saved picture names")
+        }
+        let picture = try await engine.preview(jpeg, edge: 640)
+        try await engine.writeRenderedJPEG(picture, to: shared, options: ExportOptions())
+        try await engine.writeRenderedJPEG(picture, to: own, options: ExportOptions())
+        master.edits = warmer.edits
+        await viewer.shareProxy(master)
+        try expect(files.fileExists(atPath: shared.path), "an unseen virtual copy keeps its saved preview")
+        copy.edits = warmer.edits
+        await viewer.shareProxy(copy)
+        try expect(!files.fileExists(atPath: shared.path) && files.fileExists(atPath: own.path),
+                   "a shared preview is removed only after its last copy changes")
 
         for (file, header, reason) in [
             ("missing-iso.dng", try missingISO(), "This photo needs a valid ISO in its EXIF data."),
@@ -184,6 +221,12 @@ extension Checks {
         other.edits = Edits()
         try expect(try await bytes(engine.preview(other, edge: 640)) == initial, "\(name) keeps its Colour preview")
 
+        other.edits.exposure = 1
+        let grid = try await engine.preview(other, edge: 640)
+        let develop = try await engine.preview(other, edge: 2048)
+        try expect(try difference(develop, grid, scaled: true).size < 3, "\(name) grid applies exposure before the RAW curve")
+        other.edits = Edits()
+
         guard let white = engine.engine.frame(photo.digest)?.asShotWhite else { throw Failure("FAIL \(name) frame") }
         print("As Shot \(name): \(white.temperature.rounded()) K, tint \(white.tint.rounded())")
         var own = photo
@@ -251,14 +294,17 @@ extension Checks {
             // A crop leaves the preview smaller than 2048.
             let preview = try await engine.preview(photo, edge: 2048)
             let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: max(preview.width, preview.height))
+            if photo.edits.framing == nil {
+                try expect(preview.width == exported.width && preview.height == exported.height, "\(name) resized export matches the preview dimensions")
+            }
             let mean = try difference(preview, exported)
             let label = "\(name) \(profile.title) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot"), \(["no other control", "several controls", "several controls and Sharpening", "every control"][stack])"
             print("Export against preview \(label): mean \(mean.size), shift \(mean.shift) of 255")
             // The preview is reduced before the tone curve and the export after it.
             // Fine contrast differs a little. The brightness as a whole must not.
             let limit: Drift = switch stack {
-            case 3: noisy ? .noisyMaximum : .maximum
-            case 2: noisy ? .noisySharpened : .sharpened
+            case 3: noisy ? .noisyMaximum : name == "Canon EOS 5D Mark IV" ? .canonMaximum : .maximum
+            case 2: noisy ? .noisySharpened : name == "RICOH GR III" ? .ricohSharpened : .ordinary
             default: noisy ? .noisy : photo.digest == holedRoof && exposure == 1 ? .holes : .ordinary
             }
             try expect(matches(mean, limit), "\(label) export matches its Develop preview")
@@ -276,8 +322,8 @@ extension Checks {
             let profile = info[kCGImagePropertyProfileName] as? String
             print("TIFF against preview \(name), \(space.rawValue) (\(profile ?? "no profile")): mean \(mean.size), shift \(mean.shift) of 255, " +
                   "\(tiff.width) x \(tiff.height) against \(shown.width) x \(shown.height)")
-            // Like JPEGs, the short edge can round one pixel up from the preview.
-            try expect(mean.size < 1, "\(name) \(space.rawValue) TIFF matches its Develop preview")
+            try expect(tiff.width == shown.width && tiff.height == shown.height && mean.size < 1,
+                       "\(name) \(space.rawValue) TIFF matches its Develop preview")
             try expect(tiff.bitsPerComponent == 16 && profile != nil && (title == nil || profile == title),
                        "\(name) TIFF is 16-bit with a \(space.rawValue) profile")
             // Eight-bit values repeated in a 16-bit file would all pass this.
@@ -368,21 +414,14 @@ extension Checks {
     // How far an export may be from its preview, in codes of 255.
     enum Drift {
         case ordinary
-        // Only for edits with Sharpening. Temporary, see the notes for 0.2.1
-        // in docs/lightroom-coverage.md. Since 95f77e8 Sharpening is as strong as
-        // in Lightroom and makes fine detail slightly brighter. The reduced
-        // preview has already lost that detail, so it stays slightly darker.
-        // Ricoh GR III measures 1.1. In 0.2.1 limit this to that camera until the
-        // cause is fixed.
-        case sharpened
-        // Texture, Clarity and Sharpening at the maximum on top of each other.
-        // The Canon EOS 5D Mark IV measures 6.8. Temporary. In 0.2.1 limit this to
-        // that camera until the cause is fixed. All others go back to 6.
         case maximum
+        // Sharpening lifts fine detail lost in the reduced preview. The GR III
+        // measures 1.1 brighter, the 5D Mark IV 6.8 with all controls raised.
+        case ricohSharpened, canonMaximum
         // Only for the R6 Mark III photo below at +1 EV, which measures 1.53 and
         // 1.34 in Adobe Color. The preview is reduced before the photo is
         // developed and the export after it. Around fine repeating detail the two
-        // orders do not average to the same brightness. Planned for 0.2.1.
+        // orders do not average to the same brightness. Planned for 0.3.0.
         case holes
         // Only for the Leica Q3 above ISO 5000, at ordinary, sharpened and maximum
         // edits. A fault to be fixed, not the normal case: the preview averages the
@@ -397,8 +436,9 @@ extension Checks {
     static func matches(_ mean: (size: Double, shift: Double), _ limit: Drift) -> Bool {
         let (size, shift) = switch limit {
         case .ordinary: (1.5, 1.0)
-        case .sharpened: (2.0, 1.5)
-        case .maximum: (7.0, 6.5)
+        case .maximum: (6.0, 5.0)
+        case .ricohSharpened: (2.0, 1.5)
+        case .canonMaximum: (7.0, 6.5)
         case .holes: (1.6, 1.4)
         case .noisy: (4.0, 3.6)
         case .noisySharpened: (4.6, 4.5)
@@ -490,7 +530,6 @@ extension Checks {
 
     // Mean size and direction of the sRGB difference per channel over blocks of 16 pixels. Average light,
     // not codes, so the sharper filter of a resized export does not matter.
-    // That export can have an extra row at the top. Align at the bottom left.
     static func difference(_ a: CGImage, _ b: CGImage, scaled: Bool = false) throws -> (size: Double, shift: Double) {
         guard scaled || (abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1) else { throw Failure("Size mismatch") }
         let columns = b.width / 16 - 1, rows = b.height / 16 - 1, width = columns * 16, height = rows * 16

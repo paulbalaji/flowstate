@@ -17,6 +17,8 @@ A photo workspace for the Mac, for people who know Lightroom. Import a shoot, cu
 
 Photos from Glacier National Park, National Park Service. [Credits](docs/screenshots.md)
 
+Sort the Library by import order, capture time or highest rating.
+
 ## Before you rely on it
 
 - **Colour and Monochrome** are built in. You can edit and export without Lightroom. Colours may differ from Lightroom, and older edits can look different.
@@ -35,7 +37,7 @@ The same RAW files work in Develop, JPEG export and [TIFF export](#export-tiffs)
 | Nikon ZR | 100 to 400 | Lossless 14-bit NEF with Nikon’s lens data. Cropped files need distortion correction off. No High Efficiency | Landscape |
 | Sony α7 IV | 100 to 6400 | Full-size lossless or uncompressed ARW | Landscape or portrait |
 | Sony α7 IV | 100 to 250 | Full-size compressed ARW | Landscape or portrait |
-| Ricoh GR III | Any that the file records, up to 65534. Tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
+| Ricoh GR III | Any that the file records. Tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | Any | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. Front camera files and colour accuracy on the newer file types remain unverified.
@@ -106,7 +108,7 @@ If two cameras disagree on the time, right-click selected photos and choose **Ad
 
 ### Share Develop settings
 
-Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Lens corrections, Transform, crop and rotation start unchecked. **Auto Sync** applies each change to every selected photo and switches off when you leave Develop. **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
+Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Manual lens corrections, Transform, crop and rotation start unchecked. White Balance only transfers between RAW photos or between finished pictures. Sync shows how many photos it skips. **Auto Sync** applies each change to every selected photo and switches off when you leave Develop. **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
 ### Name, size and post-process exports
 
@@ -122,7 +124,7 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 
 Work in the default catalogue or make a separate `.flowstate` project with ⌘N. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
 
-**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. A catalogue that a newer flowstate has updated won’t open in this version, so back up before you update.
+**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. When an older catalogue needs an update, flowstate first saves a backup beside it. Earlier versions can open that backup. Use the current version for the updated catalogue.
 
 ### Track a shoot folder
 
@@ -150,16 +152,13 @@ python3 Scripts/mirror.py "$catalogue" "$originals" "$project"
 
 Use your own three paths. Keep the project outside the originals and the catalogue’s folder. `--inspect` only checks for matches. After importing, read `Shoot.report.json` beside the project for failures and skipped settings. Keep both private. [What transfers](docs/lightroom-coverage.md#catalogue-import).
 
-## Not done yet
+## Roadmap
 
-**In progress** [Consistent colour across cameras](https://github.com/paulbalaji/flowstate/issues/120) and [Lightroom presets](https://github.com/paulbalaji/flowstate/issues/25). Develop, previews and export use the same two built-in profiles.
+**[0.2.0](CHANGELOG.md#020---2026-12-27) is out.** Choose Adobe Color or Adobe Monochrome in Develop on [supported RAW files](#required-raw-cameras) with Lightroom Classic installed. Previews and JPEGs keep the profile and your edits. Temp and Tint use Lightroom’s values with either profile. Offline photos show a warning when the saved preview is out of date.
 
-Also open:
-
-- Wider ISO, compression and lens coverage on the seven cameras.
-- [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22), and [free crop and a straighten tool](https://github.com/paulbalaji/flowstate/issues/51).
-- [Compare](https://github.com/paulbalaji/flowstate/issues/46), [colour labels](https://github.com/paulbalaji/flowstate/issues/47) and [snapshots and virtual copies](https://github.com/paulbalaji/flowstate/issues/50).
-- [Export presets, output sharpening and watermarks](https://github.com/paulbalaji/flowstate/issues/55).
+- **0.3.0 planned** · Bring JPEGs closer to what you see in Develop at high ISO, especially in noisy shadows. Use [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic.
+- **0.4.0 planned** · Support [every ISO on all seven cameras](https://github.com/paulbalaji/flowstate/issues/126). Use the GPU to update the photo faster as you drag a slider.
+- **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). Other plans include [masks](https://github.com/paulbalaji/flowstate/issues/52), [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
 

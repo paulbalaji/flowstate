@@ -168,7 +168,7 @@ Each pair below is **flowstate / Lightroom Classic 16.1**. The three columns fol
 
 A strength pass counts each photo and setting separately. At least two thirds must fall within 15% of Classic and none may differ by more than 50%. The measured property must follow Classic’s direction between settings. These are tuning results on previously inspected inputs. They do not establish a pixel match or performance on independent photos.
 
-The positive Dehaze figures below describe `08648c5`. On six other photos, eight of 16 positive settings differed from Classic by more than half. On the GR III façade and Q3 trees, the adjustment darkened the photo even where Classic found little haze. Positive Dehaze now uses the earlier response to the local dark channel and fades the correction near white. Negative settings are unchanged.
+The Dehaze figures below describe `08648c5`. On six other photos, eight of 16 positive settings differed from Classic by more than half. On the GR III façade and Q3 trees, the adjustment darkened the photo even where Classic found little haze. Positive Dehaze now uses the earlier response to the local dark channel and fades the correction near white. It also reduces the correction on the dark side of a bright surround when the gap to the dark channel exceeds the local spread. Negative settings discount the contribution of colour to that gap.
 
 The table gives the number of settings within 15% on each photo. A dash means the option was not measured on that photo. The last two columns give the lowest and highest ratio of flowstate to Classic. The 5D IV and α7 IV night frames also supply the noise Detail and Smoothness references. The second α7 IV frame and GR III supply the sharpening options and luminance Contrast.
 
@@ -235,3 +235,42 @@ Use a matched RGB16 ProPhoto reset, process 15.4, no output sharpening. Apply on
 * Clarity, Dehaze, sharpening Amount and both noise amounts use five public RAWs (5D IV snow, Q3 mist, ZR field, α7 IV night and R6 III leaf). For broad effects sample every `max(1, long_edge // 1152)` pixels on both axes and retain the native edge for filter scaling. Detail measurements use the central 96 × 96 pixels of each of 8 × 6 evenly spaced native 160 × 160 tiles. Noise Detail and Smoothness use snow and night. Texture, sharpening options, noise Contrast and post-crop Highlights use the GR III and α7 IV preset frames. Grain and the remaining vignette tests use synthetic GR III charts.
 
 The five-scene visual check covered +30, +60 and +100 on a face, a backlit tree line, mist, a night street and a blue sky. No conspicuous rim or colour speckling was visible at +30. At +100 Dehaze, very pale mist still shows extra fine contrast. High-frequency RMS in one mist patch reached 1.54 times reset, compared with 5.10 before the adjustment. The plain sky patch stayed below reset. These checks do not establish halo-free output on arbitrary edges.
+
+### Effect strength on twelve reserved photos
+
+The split used file names before measuring, with 24 development photos and 12 reserved photos across the seven cameras. Some came from the same shoots. This was a single comparison against Classic 16.1 at 25, 50 and 100 in each supported direction, with all 36 pairs of reset exports identical. The same RMS and detail tiles apply here. For broad effects, render at native size **before** sampling the output grid. Sampling first dropped the estimated dark channel on the Q3 trees from 0.140 to 0.116. It missed part of the excess darkening.
+
+The target for this comparison was at least 80% of settings within 25%, with none beyond 50%. Dehaze rose from 54/72 at `44a09d8` to 58/72, with three misses beyond half reduced to zero. Positive settings held at 30/36. Negative settings rose from 24/36 to 28/36. The ZR lost one setting, the Q3 gained two and the α7 IV gained three. On the development photo of Q3 trees, +100 dropped from 1.69 to 1.26 times Classic’s change.
+
+Clarity reached 56/72, including a ZR night frame at 0.44 times Classic at +100. Texture reached 72/72, Luminance 35/36 and Colour noise reduction 32/36. All measured series increased in strength. This measures one adjustment at a time. It does not establish a match for combined presets.
+
+### Raising Exposure on finished pictures
+
+For JPEG, HEIC, PNG and TIFF, positive Exposure maps the darkest and brightest channels through the same curve. The middle channel keeps its relative position. Both ends stay fixed so later adjustments can still reach the bright sky. Auto measures each trial after applying this curve. Match Total Exposures still transfers the difference in capture stops. RAW exposure and negative settings are unchanged.
+
+Fit the response on a linear grey wedge. Check it on colour ramps and six public JPEGs with bright skies. Use the Lightroom Classic 16.1 reset twice, then raise Exposure by 0.33, 0.68, 1 and 2 stops, alone and with both Whites and Highlights at −30. Feed the same unedited ProPhoto RGB16 pixels to the finished picture path. A colour pass requires mean ΔE00 below 1, p95 below 3 and linear Y SSIM above 0.99. Also compare the share of pixels with **all** channels at least 250 in sRGB8, allowing 20% relative error. Count each setting separately.
+
+| Photos and edits before the Whites change | Colour | Near white | Both |
+|---|---:|---:|---:|
+| Wedges and sky JPEGs, Exposure | 32/32 | 29/32 | 29/32 |
+| Same, plus Whites and Highlights | 25/32 | 20/32 | 15/32 |
+| Six further JPEGs, Exposure +0.5, +1 and +2 | 18/18 | 17/18 | 17/18 |
+
+The 14 reset pairs matched exactly. On the six further JPEGs the one miss had 39 near-white pixels against 32 out of 425,600. The previous straight gain missed all 18 comparisons. Combined adjustments remain less reliable, especially on coloured highlights. These checks isolate the adjustment from file decoding and JPEG compression.
+
+### Whites on finished pictures
+
+The preview and export use the same table for Whites. The response for a finished picture comes from the grey wedge. RAW keeps its existing response even when the camera profile has no point curve.
+
+Check the fit on both wedges and three of the sky JPEGs, then freeze it for six further JPEGs. Test Whites and Highlights separately at ±30, then raise Exposure by 0.68 and 2 stops with either or both sliders at −30. All 11 reset pairs matched. Counts below require both marks from the Exposure check.
+
+| Six further JPEGs | Before | After |
+|---|---:|---:|
+| Whites, with and without Exposure | 4/24 | 17/24 |
+| Highlights, with and without Exposure | 14/24 | 14/24 |
+| Both sliders with Exposure | 2/12 | 8/12 |
+| All settings | 20/60 | 39/60 |
+
+Colour alone passed 59/60, up from 58/60. The miss was Whites +30 with mean ΔE00 of 1.044. On the original 32 combined settings above, colour improved from 25 to 29 passes but the count meeting both marks fell from 15 to 12. The near-white share rose from 7.39% to 9.24% across those pixels, against Classic’s 8.05%. At ±60 and ±100 on the two wedges, Whites passed 4/8 and Highlights 0/8.
+
+Highlights stays unchanged. Moving it ahead of Exposure lost fine cloud detail at +2. Using the local brightness estimate to adjust bright tones reduced the Highlights score from 14/24 to 12/24.

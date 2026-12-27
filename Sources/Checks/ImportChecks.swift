@@ -37,7 +37,38 @@ extension Checks {
         let originalA = try Data(contentsOf: a)
         let originalB = try Data(contentsOf: b)
         let library = try Catalogue(at: shoot)
+        // Simulate a drive reporting a different canonical spelling after
+        // publishing the copy but before a failed catalogue save is retried.
+        let card = cardA.appending(path: "A\u{30A}.jpg")
+        try manager.copyItem(at: a, to: card)
+        let copies = shoot.appending(path: "Retry")
+        let retryDB = try Catalogue(at: copies)
+        let initial = try await ImportBatch(engine: engine, destination: copies, photographer: "", library: [])
+        do {
+            _ = try await initial.add(card, publish: { _ in throw Failure("Catalogue write refused") })
+            throw Failure("Import ignored a failed catalogue save")
+        } catch let error as Failure where error.errorDescription == "Catalogue write refused" {}
+        let target = copies.appending(path: card.lastPathComponent)
+        let alternate = URL(string: copies.absoluteString + "/%E2%84%AB.jpg")!
+        let temporary = copies.appending(path: "temporary.jpg")
+        try manager.moveItem(at: target, to: temporary)
+        try manager.moveItem(at: temporary, to: alternate)
+        // An HFSX volume can keep the two spellings as separate files.
+        if !manager.fileExists(atPath: target.path) { try manager.linkItem(at: alternate, to: target) }
+        let retry = try await ImportBatch(engine: engine, destination: copies, photographer: "", library: [])
+        guard let recovered = try await retry.add(card) else { throw Failure("Retry skipped an uncatalogued copy") }
+        try retryDB.save([recovered])
+        let repeated = try await ImportBatch(engine: engine, destination: copies, photographer: "", library: retryDB.load())
+        let duplicate = try await repeated.add(card)
+        try expect(try retryDB.load().map(\.digest) == [recovered.digest] &&
+                   duplicate == nil && Data(contentsOf: target) == originalA, "retry registers the normalised copy exactly once")
+        try manager.removeItem(at: card)
+
         let batchA = try await ImportBatch(engine: engine, destination: folderA, photographer: "  ", library: [])
+        do {
+            _ = try await batchA.add(a, publish: { _ in throw Failure("Catalogue write refused") })
+            throw Failure("Import ignored a failed catalogue save")
+        } catch let error as Failure where error.errorDescription == "Catalogue write refused" {}
         guard let alex = try await batchA.add(a) else { throw Failure("Missing first frame") }
         try expect(alex.photographer == "Alex" && !alex.tags.contains("Alex"), "embedded artist fallback independent of tags")
 

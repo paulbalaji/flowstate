@@ -187,7 +187,7 @@ struct Workspace: View {
                         SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.copyGroups)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
-                    case .statistics: StatisticsSheet(photos: lib.visible, scope: lib.scope.title, dismiss: lib.cancelPresentation)
+                    case .statistics: StatisticsSheet(photos: Array(lib.visible), scope: lib.scope.title, dismiss: lib.cancelPresentation)
                     default: Dialog(lib: lib, sheet: sheet)
                     }
                 }.id(sheet)

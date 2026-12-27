@@ -81,7 +81,7 @@ struct Histogram: View {
                 let result = try await HistogramRenderer.shared.channels(for: photo, key: key, viewer: lib.viewer, editing: plot != nil)
                 try Task.checkCancellation()
                 #if TIMING
-                if !curveBackground { WindowTiming.plotted(photo: photo.id, input: input, requested: requested) }
+                if !curveBackground { WindowTiming.plotted(photo: photo.id.value, input: input, requested: requested) }
                 #endif
                 plotted = (key, result)
             } catch {

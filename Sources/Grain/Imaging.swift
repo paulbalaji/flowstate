@@ -22,18 +22,6 @@ package struct ExportOptions: Sendable {
         let bytes = sg_delivery_bytes(Int64(kilobytes))
         return bytes > 0 ? Int(bytes) : nil
     }
-
-    func stem(for photo: Photo, index: Int) throws -> String {
-        let stem = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !stem.contains("/"), !stem.contains(":"), !stem.utf8.contains(0) else {
-            throw Failure("Choose a prefix without path separators.")
-        }
-        if stem.isEmpty { return photo.url.deletingPathExtension().lastPathComponent }
-        var digits = [UInt8](repeating: 0, count: 19)
-        let count = sg_delivery_sequence(Int64(startNumber), index, padSequence, &digits, 19)
-        guard count > 0 else { throw Failure("Choose a positive start number that fits the whole sequence.") }
-        return stem + "-" + String(decoding: digits.prefix(count), as: UTF8.self)
-    }
 }
 
 extension Photo {
@@ -64,7 +52,7 @@ extension Edits {
 package actor Imaging {
     private var livePicture: PicturePreview?
     private var canvasRenderer: CanvasFrame.Renderer?
-    private var lastCanvas: (id: String, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
+    private var lastCanvas: (id: Photo.ID, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
 
     package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
         // Coalesce cold requests with preparation for the inspector. The
@@ -117,9 +105,8 @@ package actor Imaging {
     nonisolated let memory: UInt64
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
-    // Pictures saved in this session with a custom white balance or B&W Mix, by
-    // the photos that show them.
-    var customProxies = [String: URL]()
+    // Virtual copies can share a preview with custom RAW adjustments.
+    var customProxies = [Photo.ID: URL]()
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
     private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage)?
     private var activePreview: (file: URL, frame: CGImage)?
@@ -135,9 +122,15 @@ package actor Imaging {
     static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    package init(previews: URL, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
+    package init(previews: URL, photos: [Photo] = [], memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
         self.previews = previews
         self.memory = memory
+        // An offline copy still needs its saved picture even if never opened.
+        for photo in photos where photo.isRaw && Self.hasCustomProxy(photo.edits) {
+            if let file = Self.engineKey(photo).file {
+                customProxies[photo.id] = previews.appending(path: file)
+            }
+        }
         if let device = MTLCreateSystemDefaultDevice() {
             context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
         } else {
@@ -145,17 +138,17 @@ package actor Imaging {
         }
     }
 
-    nonisolated func key(_ photo: Photo, _ picture: String) -> PreviewKey {
+    static func key(_ photo: Photo, _ picture: String) -> PreviewKey {
         PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: photo.isRaw ? "raw" : "image", picture: picture)
     }
 
     // The picture every preview starts from: this photo's version without edits.
-    nonisolated func neutralKey(_ photo: Photo, lens: Bool) -> PreviewKey { key(photo, lens ? "1" : "0") }
+    nonisolated func neutralKey(_ photo: Photo, lens: Bool) -> PreviewKey { Self.key(photo, lens ? "1" : "0") }
 
     nonisolated func file(_ key: PreviewKey) -> URL? { key.file.map { previews.appending(path: $0) } }
 
     private func finishedKey(_ photo: Photo) throws -> PreviewKey {
-        key(photo, try PreviewKey.picture(photo.edits))
+        Self.key(photo, try PreviewKey.picture(photo.edits))
     }
 
     private static func read(_ url: URL, edge: Int) -> CGImage? {
@@ -233,86 +226,9 @@ package actor Imaging {
         return sg_render_rect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
     }
 
-    private static func framed(_ source: CIImage, _ framing: CropFraming) -> CIImage {
-        let r = source.extent, box = framing.rect
-        let size = sg_render_framed_size((box[2] - box[0]) * r.width, (box[3] - box[1]) * r.height)
-        let width = size.width, height = size.height
-        if let orientation = framing.sensorOrientation {
-            let bounds = sg_render_bounds(left: box[0], top: box[1], right: box[2], bottom: box[3])
-            let region = sg_render_framed_region(bounds, r.width, r.height, Int64(orientation))
-            let crop = CGRect(x: r.minX + region.x, y: r.maxY - region.y - region.height,
-                              width: region.width, height: region.height)
-            let transform = CGAffineTransform(scaleX: width / crop.width, y: height / crop.height)
-                .translatedBy(x: -crop.minX, y: -crop.minY)
-            return source.clamped(to: crop).transformed(by: transform)
-                .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
-        }
-        let cx = r.minX + (box[0] + box[2]) * r.width / 2
-        let cy = r.maxY - (box[1] + box[3]) * r.height / 2
-        // Core Image's y axis points upwards. Move the crop centre to the
-        // output centre and straighten before clipping the rotated corners.
-        let transform = CGAffineTransform(translationX: width / 2, y: height / 2)
-            .rotated(by: framing.angle * .pi / 180)
-            .translatedBy(x: -cx, y: -cy)
-        return source.clampedToExtent().transformed(by: transform)
-            .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
-    }
-
-    package func render(_ source: CIImage, edits: Edits, edge: Int, geometryOnly: Bool = false,
-                        nativeEdge: Double = 0, format: CIFormat = .RGBA8,
-                        outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
-        // Zig decides each step. Swift supplies the extents only Core Image knows, then executes.
-        var settings = sg_render_settings(
-            turns: Int64(edits.turns), exposure: edits.exposure, contrast: edits.contrast,
-            saturation: edits.saturation, warmth: edits.warmth, tint: edits.tint ?? 0,
-            vibrance: edits.vibrance ?? 0, has_tint: edits.tint == nil ? 0 : 1,
-            has_vibrance: edits.vibrance == nil ? 0 : 1, has_finishing: edits.finishing == nil ? 0 : 1,
-            geometry_only: geometryOnly ? 1 : 0, monochrome: edits.profile.isMonochrome ? 1 : 0)
-        var steps = sg_render_steps()
-        try Self.planned(sg_render_plan(&settings, &steps))
-        let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
-        let orientation = orientations[Int(steps.quarter_turns)]
-        var image: CIImage
-        if let framing = edits.framing {
-            let corrected = edits.finishing?.optics(source) ?? source
-            image = Self.framed(corrected, framing).oriented(orientation)
-        } else {
-            image = source.oriented(orientation)
-            if let finishing = edits.finishing { image = finishing.optics(image) }
-        }
-        if let finishing = edits.finishing { image = finishing.projection(image) }
-        if edits.framing == nil, let ratio = edits.crop.ratio {
-            var extent = Self.extent(image), crop = sg_render_rect()
-            try Self.planned(sg_render_crop(&extent, ratio, edits.centerX, edits.centerY, &crop))
-            image = image.cropped(to: CGRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height))
-        }
-        if steps.apply_exposure == 1 {
-            image = image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: steps.exposure])
-        }
-        if steps.apply_temperature == 1 {
-            image = image.applyingFilter("CITemperatureAndTint", parameters: [
-                "inputNeutral": CIVector(x: steps.neutral_temperature, y: steps.neutral_tint),
-                "inputTargetNeutral": CIVector(x: steps.target_temperature, y: steps.target_tint)
-            ])
-        }
-        if steps.apply_vibrance == 1 {
-            image = image.applyingFilter("CIVibrance", parameters: ["inputAmount": steps.vibrance])
-        }
-        if steps.apply_controls == 1 {
-            image = image.applyingFilter("CIColorControls", parameters: [
-                kCIInputContrastKey: steps.contrast, kCIInputSaturationKey: steps.saturation
-            ])
-        }
-        if let basic = edits.basic { image = try basic.apply(image, grayMixer: edits.colour?.grayMixer) }
-        if let curves = edits.curves { image = try curves.apply(image) }
-        if var colour = edits.colour {
-            if edits.profile.isMonochrome { colour.mixer = [:] }
-            image = try colour.apply(image)
-        }
-        if steps.apply_finishing == 1, let finishing = edits.finishing {
-            let decoded = source.extent
-            image = finishing.apply(image, nativeEdge: nativeEdge, decodedEdge: max(decoded.width, decoded.height))
-        }
+    // Unedited thumbnails for import and saved previews.
+    func thumbnail(_ source: CIImage, edge: Int) throws -> CGImage {
+        var image = source
         var bounds = Self.extent(image), fit = sg_render_fit()
         try Self.planned(sg_render_fit_edge(&bounds, Int64(edge), &fit))
         image = image.transformed(by: CGAffineTransform(translationX: fit.translate_x, y: fit.translate_y))
@@ -331,10 +247,7 @@ package actor Imaging {
         var output = sg_render_rect()
         try Self.planned(sg_render_output(size.width, size.height, &output))
         let rect = CGRect(x: output.x, y: output.y, width: output.width, height: output.height)
-        // CIColorCurves can round opaque alpha down one half-float step.
-        // The comparison format measures RGB on an opaque canvas.
-        if format == .RGBA16 { image = image.settingAlphaOne(in: rect) }
-        guard let result = context.createCGImage(image, from: rect, format: format, colorSpace: outputSpace) else {
+        guard let result = context.createCGImage(image, from: rect, format: .RGBA8, colorSpace: Self.rgb) else {
             throw Failure("Could not create the image.")
         }
         return result
@@ -446,7 +359,10 @@ package actor Imaging {
                 base.edits = Edits()
                 if let file = engineProxy(base), let proxy = Self.read(file, edge: 2048) {
                     outdated = true
-                    return try develop(CIImage(cgImage: proxy), edits: edits, edge: edge,
+                    // An offline stand-in cannot recover the original's highlights.
+                    var remaining = edits
+                    remaining.exposure = 0
+                    return try develop(CIImage(cgImage: proxy), edits: remaining, edge: edge,
                                        nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
                 }
                 let frame = try EngineFrame(Self.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
@@ -481,7 +397,7 @@ package actor Imaging {
         }
         let decoded = try decodePicture(photo.url, edge: 2048)
         try Task.checkCancellation()
-        let frame = try render(decoded, edits: Edits(), edge: 2048)
+        let frame = try thumbnail(decoded, edge: 2048)
         try Task.checkCancellation()
         // Apply edits to the same thumbnail on the first request and after a cache hit.
         guard let data = try? jpeg(frame, quality: 0.94),

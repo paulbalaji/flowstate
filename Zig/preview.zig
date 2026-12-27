@@ -37,7 +37,7 @@ const Geometry = extern struct {
     cols: u32,
     rows: u32,
     turns: u32,
-    step: f32,
+    step: [2]f32,
     origin: [2]f32,
     size: [2]f32,
     centre: [2]f32,
@@ -290,7 +290,8 @@ const Tables = extern struct {
     camera_matrix: [3]sdr.Linear,
     neutral: sdr.Linear,
     warm_cast: f32,
-    camera_tone: tone.Table,
+    source_tone: tone.Table,
+    profile_tone: tone.Table,
     contrast: tone.Table,
     ends: tone.Table,
     point: [4]curves.Table,
@@ -340,7 +341,7 @@ const Preview = struct {
         var response: @import("profile_render.zig").Response = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{});
         const t = self.tables;
-        for (&t.camera_tone, response) |*v, x| v.* = @floatCast(x);
+        for (&t.source_tone, response) |*v, x| v.* = @floatCast(x);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,
@@ -359,10 +360,10 @@ const Preview = struct {
         var flags: u32 = if (encode) 1 else 0;
         const grey = !std.mem.allEqual(f32, &s.grey_mix, 0);
         if (encode and self.linear) flags |= 1 << 27;
-        var ev = tone.middle;
+        var sensor: ?tone.Camera = null;
         if (self.frame) |frame| {
             flags |= 2;
-            ev = frame.pivot_ev;
+            sensor = .{ .pivot_ev = frame.pivot_ev };
             if (frame.rotation == .half) flags |= 1 << 26;
             try self.camera(frame, options);
         } else if (options.custom_white) {
@@ -374,6 +375,9 @@ const Preview = struct {
                 flags |= 1 << 29;
             }
         }
+        if (self.frame == null and options.exposure_ev > 0) {
+            rgb_source.buildExposure(&t.source_tone, options.exposure_ev);
+        }
         if (!std.meta.eql(s.calibration, @TypeOf(s.calibration){})) {
             try s.calibration.validate();
             flags |= 4;
@@ -382,11 +386,11 @@ const Preview = struct {
         if (!(@abs(s.contrast) <= 100 and @abs(s.whites) <= 100 and @abs(s.blacks) <= 100 and
             @abs(s.vibrance) <= 100 and @abs(s.saturation) <= 100)) return error.InvalidAmount;
         if (s.contrast != 0) {
-            tone.build(&t.contrast, null, ev, s, true);
+            tone.build(&t.contrast, sensor, s, true);
             flags |= 8;
         }
         if (s.whites != 0 or s.blacks != 0) {
-            tone.build(&t.ends, null, ev, s, false);
+            tone.build(&t.ends, sensor, s, false);
             flags |= 16;
         }
         for (s.mixer) |band| {
@@ -411,7 +415,7 @@ const Preview = struct {
             const needs_colour = flags & (4 | 8 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
             flags |= if (self.frame != null and !needs_colour) @as(u32, 1 << 15) else 2048;
         }
-        if (s.vibrance != 0) flags |= 4096;
+        if (s.vibrance != 0 and !grey and !options.monochrome and !s.black_and_white) flags |= 4096;
         if (s.saturation != 0) flags |= 8192;
         for (s.grading) |zone| {
             if (zone.saturation != 0 or zone.luminance != 0) {
@@ -433,7 +437,7 @@ const Preview = struct {
         // Finished-picture profiles apply contrast and saturation ahead of
         // Calibration. Reuse the RAW tone table since these are exclusive.
         if (self.rgb_profile) |profile| {
-            tone.build(&t.camera_tone, null, tone.middle, .{ .contrast = profile[0] }, true);
+            tone.build(&t.profile_tone, null, .{ .contrast = profile[0] }, true);
             data.profile_saturation = 1 + profile[1] / 100;
             flags |= 1 << 30;
         }
@@ -478,7 +482,7 @@ const Preview = struct {
                     .cols = @intCast(g.width),
                     .rows = @intCast(g.height),
                     .turns = g.turns % 4,
-                    .step = @floatCast(g.step),
+                    .step = pair(g.step),
                     .origin = pair(g.origin),
                     .size = pair(g.size),
                     .centre = pair(p.centre),
@@ -640,7 +644,7 @@ pub export fn sg_preview_decode(input: [*]f32, source: [*]const Pixel, w: usize,
     const pixels = source[0 .. w * h];
     for (pixels) |pixel| if (pixel[3] != 65535) return false;
     var picture = d.Picture{ .pixels = input[0 .. w * h * 3], .width = w, .height = h, .full_long_edge = @max(w, h) };
-    const job = rgb_source.Source{ .pixels = pixels, .light = null };
+    const job = rgb_source.Source{ .pixels = pixels, .light = null, .response = null };
     d.parallel(&picture, &job, rgb_source.Source.rows) catch return false;
     return true;
 }
@@ -786,5 +790,55 @@ test "preview maps signed and above-white primaries once into the selected linea
                 try std.testing.expectApproxEqAbs(value, @as(f32, @floatFromInt(code)) / 65535, 0.0001);
             }
         }
+    }
+}
+
+test "finished exposure keeps sky and skin hues in preview and export through zero" {
+    const rgb = @import("rgb_develop.zig");
+    const source = [_]Pixel{ .{ 50704, 57089, 61044, 65535 }, .{ 46544, 32956, 26059, 65535 } };
+    var input: [*]f32 = undefined;
+    const preview = sg_preview_prepare(2, 1, 2, null, &input) orelse return unavailable();
+    defer sg_preview_release(preview);
+    const linear = &sdr.tables().decode;
+    for (source, 0..) |pixel, i| {
+        for (pixel[0..3], 0..) |v, j| input[i * 3 + j] = @floatCast(linear[v]);
+    }
+    var previous: [2]Pixel = @splat(@splat(0));
+    for ([_]f64{ -0.01, -0.000001, 0, 0.000001, 0.01, 0.68, 1, 2 }) |ev| {
+        var expected: [2]Pixel = undefined;
+        try std.testing.expectEqual(0, rgb.sg_rgb_look(&source, 2, 1, 2, &.{ .exposure_ev = ev }, &expected, 2, 1));
+        var seconds: f64 = undefined;
+        const output = sg_preview_render(preview, &.{ .exposure_ev = ev }, &seconds) orelse return error.Metal;
+        for (source, expected, output[0..2], previous) |original, pixel, actual, last| {
+            for (original[0..3], pixel[0..3], actual[0..3], last[0..3]) |start, a, b, prior| {
+                try std.testing.expect(a >= prior and @max(a, b) - @min(a, b) <= 2);
+                if (@abs(ev) <= 0.000001) try std.testing.expect(@max(a, start) - @min(a, start) <= 1);
+            }
+            const position = (linear[original[1]] - linear[original[0]]) / (linear[original[2]] - linear[original[0]]);
+            const result = (linear[pixel[1]] - linear[pixel[0]]) / (linear[pixel[2]] - linear[pixel[0]]);
+            try std.testing.expectApproxEqAbs(position, result, 0.003);
+        }
+        previous = expected;
+    }
+}
+
+test "finished Whites follow the bright end of the grey wedge before and after exposure" {
+    const rgb = @import("rgb_develop.zig");
+    const code = sdr.proPhoto(0.9);
+    const pixel = [_]Pixel{.{ code, code, code, 65535 }};
+    const linear = &sdr.tables().decode;
+    var input: [*]f32 = undefined;
+    const preview = sg_preview_prepare(1, 1, 1, null, &input) orelse return unavailable();
+    defer sg_preview_release(preview);
+    @memset(input[0..3], @as(f32, @floatCast(linear[code])));
+    // Classic 16.1, 90% linear patch, measured before delivery.
+    for ([_]f32{ -30, 30, -30 }, [_]f64{ 0, 0, 0.68 }, [_]f64{ 0.866, 0.949, 0.951 }) |whites, ev, target| {
+        const edits = d.Settings{ .whites = whites };
+        var exported: [1]Pixel = undefined;
+        try std.testing.expectEqual(0, rgb.sg_rgb_look(&pixel, 1, 1, 1, &.{ .exposure_ev = ev, .develop = &edits }, &exported, 1, 1));
+        try std.testing.expectApproxEqAbs(target, linear[exported[0][0]], 0.003);
+        var seconds: f64 = undefined;
+        const view = sg_preview_render(preview, &.{ .exposure_ev = ev, .develop = &edits }, &seconds) orelse return error.Metal;
+        for (view[0][0..3]) |v| try std.testing.expectApproxEqAbs(linear[exported[0][0]], linear[v], 0.00015);
     }
 }

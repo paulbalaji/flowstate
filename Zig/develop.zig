@@ -14,8 +14,7 @@ pub const Picture = struct {
     // A monochrome camera profile has already discarded the source hues.
     colour_guide: ?[]const [3]f32 = null,
 
-    profile_curve: ?@import("dcp_curve.zig").Curve = null,
-    pivot_ev: f64 = @import("develop_tone.zig").middle,
+    camera: ?@import("develop_tone.zig").Camera = null,
 
     pub fn rows(self: Picture, first: usize, end: usize) [][3]f32 {
         return std.mem.bytesAsSlice([3]f32, std.mem.sliceAsBytes(self.pixels[3 * first * self.width .. 3 * end * self.width]));
@@ -155,11 +154,11 @@ pub fn applyFrom(picture: *Picture, settings: Settings, scratch: Allocator, cach
         @import("develop_calibration.zig"),
         @import("develop_tone.zig"),
         @import("develop_local.zig"),
-        // Select the original hues before channel curves can tint greys.
+        // Judge vibrance before the Mixer mutes colours or curves tint greys.
+        @import("vibrance.zig"),
         @import("mixer.zig"),
         @import("tone_curves.zig"),
         @import("grey_mix.zig"),
-        @import("vibrance.zig"),
         @import("saturation.zig"),
         @import("colour_grading.zig"),
         @import("texture.zig"),
@@ -287,6 +286,24 @@ fn expectOrderedRamp(ramp: []const [3]f32) !void {
         try std.testing.expect(@sqrt(y) + 1.0 / 1024.0 >= @sqrt(peak));
         try std.testing.expect(std.math.pow(f32, y, 256.0 / 461.0) + 1.0 / 1024.0 >= std.math.pow(f32, peak, 256.0 / 461.0));
         peak = @max(peak, y);
+    }
+}
+
+test "vibrance leaves curve-tinted greys and monochrome brightness alone" {
+    const points = [_]@import("curve.zig").Point{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = 0.7 }, .{ .x = 1, .y = 1 } };
+    var tint = Settings{};
+    tint.curves[1] = .{ .points = &points, .count = points.len };
+    for ([_]Settings{ tint, .{ .black_and_white = true }, .{ .grey_mix = @splat(20) } }, 0..) |edits, i| {
+        const input: [3]f32 = if (i == 0) @splat(0.2) else .{ 0.2, 0.3, 0.9 };
+        var expected = input;
+        var actual = input;
+        var pic = Picture{ .pixels = &expected, .width = 1, .height = 1, .full_long_edge = 1 };
+        try apply(&pic, edits, std.testing.allocator);
+        pic.pixels = &actual;
+        var combined = edits;
+        combined.vibrance = -80;
+        try apply(&pic, combined, std.testing.allocator);
+        try std.testing.expectEqual(expected, actual);
     }
 }
 

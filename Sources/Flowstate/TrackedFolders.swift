@@ -11,7 +11,7 @@ extension Library {
             error = "Choose a local photo folder inside this location."
             return
         }
-        if trackedFolders.contains(where: { $0.path == root.path }) { scanFolders(); return }
+        if trackedFolders.contains(where: { $0.path.utf8.elementsEqual(root.path.utf8) }) { scanFolders(); return }
         setTrackedFolders(trackedFolders + [root])
     }
 

@@ -12,10 +12,87 @@ extension Checks {
         let folder = root.appending(path: "Rendering")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
+        try await recordChecks(folder)
         try await existingCatalogueChecks(folder)
         try await switchChecks(folder)
         try nameChecks()
         try await secondVersionChecks(folder)
+        try await treatmentChecks(folder)
+    }
+
+    private static func treatmentChecks(_ folder: URL) async throws {
+        let file = folder.appending(path: "Treatments.flowstate")
+        let source = folder.appending(path: "chart.jpg")
+        try fixture(at: source, stripes: false)
+        let photo = try await Imaging(previews: folder).ingest(source)
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
+        fields["url"] = folder.appending(path: "offline.dng").absoluteString
+        var raw = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        raw.edits.basic = BasicEdits()
+        raw.edits.warmth = -1200
+        raw.edits.tint = 27
+        raw.edits.white = WhiteBalance(9100, -10)
+        let names = ["Standard", "Vivid", "Soft", "Monochrome", "Adobe Color", "Adobe Monochrome"]
+        let copies = names.map { name in
+            var copy = raw
+            copy.virtualCopy = name
+            return copy
+        }
+        try Catalogue.project(file, cache: folder, create: true).save(copies)
+        try run(file, #"UPDATE photos SET rendering='{"version":2}', record=json_set(record,'$.edits.basic.profile',json_extract(record,'$.virtualCopy'))"#)
+        let moved = try Catalogue.project(file, cache: folder).loadUpdated()
+        try expect(moved.count == names.count && moved.allSatisfy {
+            let adobe = $0.virtualCopy?.hasPrefix("Adobe") == true
+            return $0.edits.white == (adobe ? raw.edits.white : WhiteBalance(5300, 27)) &&
+                $0.edits.warmth == 0 && $0.edits.tint == nil &&
+                $0.rendering?.earlier?.profile == $0.virtualCopy && $0.rendering?.earlier?.edits.white == raw.edits.white
+        }, "the original RAW treatment decides which white balance survives the update")
+        let copiesOnDisk = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v3 ") }) else {
+            throw Failure("Missing backup before the treatment update")
+        }
+        let saved = try Catalogue.project(backup, cache: folder, rendering: 2).load()
+        try expect(saved.count == names.count && saved.allSatisfy { $0.renderingVersion == 2 && $0.edits.warmth == -1200 },
+                   "the backup keeps the earlier catalogue readable")
+        do {
+            _ = try Catalogue.project(file, cache: folder, rendering: 2)
+            throw Failure("Version 2 opened the updated catalogue")
+        } catch let error as Failure where error.localizedDescription == "A newer version of flowstate updated this catalogue. Open it with that version." {}
+    }
+
+    private static func recordChecks(_ folder: URL) async throws {
+        let file = folder.appending(path: "Records.flowstate")
+        let source = folder.appending(path: "records.jpg")
+        try fixture(at: source, stripes: false)
+        let engine = Imaging(previews: folder)
+        var photo = try await engine.ingest(source)
+        photo.edits.basic = BasicEdits()
+        photo.edits.basic?.shadows = 18
+        photo.edits.tint = 7
+        try Catalogue.project(file, cache: folder, create: true).save([photo])
+        try run(file, "UPDATE photos SET record=json_set(record,'$.future',42,'$.edits.basic.future',17)")
+        photo.edits = Edits()
+        try Catalogue.project(file, cache: folder).save([photo])
+        let values = try text(file, """
+            SELECT json_array(json_extract(record,'$.future'),json_extract(record,'$.edits.basic.future'),
+                              json_extract(record,'$.edits.basic.shadows'),json_extract(record,'$.edits.tint')) FROM photos
+            """)
+        try expect(values == "[42,17,0,null]", "reset clears known fields and retains unknown controls")
+
+        let saved = SavedFilter(name: "Saved")
+        try Catalogue.project(file, cache: folder).saveFilters([saved])
+        try run(file, "UPDATE saved_filters SET record=json_set(record,'$[0].metadata.future',19)")
+        try Catalogue.project(file, cache: folder).saveFilters([SavedFilter(name: "Another"), saved])
+        try expect(try text(file, "SELECT json_extract(record,'$[1].metadata.future') FROM saved_filters") == "19",
+                   "adding another smart collection preserves unknown filter options")
+
+        try run(file, "DROP TABLE saved_filters; UPDATE photos SET path='wrong'")
+        let before = try Data(contentsOf: file)
+        do {
+            _ = try Catalogue.project(file, cache: folder).loadUpdated()
+            throw Failure("Opened a photo under another key")
+        } catch let error as Failure where error.errorDescription == "A photo does not match its catalogue entry." {}
+        try expect(try Data(contentsOf: file) == before, "failed open rolls back schema changes")
     }
 
     // Version 1 catalogues hold edited JPEG and RAW photos, some with the original away.
@@ -51,7 +128,7 @@ extension Checks {
 
         let copy = folder.appending(path: "SecondCopy.flowstate")
         try manager.copyItem(at: file, to: copy)
-        let opened = try Catalogue.project(copy, cache: cache), moved = try opened.loadUpdated()
+        let opened = try Catalogue.project(copy, cache: cache, rendering: 2), moved = try opened.loadUpdated()
         try expect(before.count == 4 && storedPhotos(copy) == before && storedPhotos(file) == before, "the second version changes no record")
         try expect(moved.map(\.id) == first.map(\.id) && moved.map(\.edits) == photos.map(\.edits) && moved.map(\.rating) == [1, 2, 3, 4] &&
                    moved.allSatisfy { $0.renderingVersion == 2 && $0.albums == ["Set"] } &&
@@ -97,7 +174,7 @@ extension Checks {
         try FileManager.default.copyItem(at: file, to: copy)
         let library = try Catalogue.project(file, cache: cache)
         let written = try library.load()
-        try expect(written.map(\.id) == [source.path, copyID] && written.allSatisfy { $0.renderingVersion == 1 && $0.rendering == nil },
+        try expect(written.map(\.id.value) == [source.path, copyID] && written.allSatisfy { $0.renderingVersion == 1 && $0.rendering == nil },
                    "photos and virtual copies in an existing catalogue have the first version")
         let photos = try library.loadUpdated()
         try expect(photos.map(\.renderingVersion) == [Rendering.current, Rendering.current] && photos.map(\.edits) == written.map(\.edits) &&

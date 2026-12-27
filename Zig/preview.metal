@@ -12,7 +12,7 @@ struct Span {
 struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
-    float warmCast, cameraTone[4097];
+    float warmCast, sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
@@ -139,17 +139,26 @@ float3 vibrance(float3 v, float amount) {
     float peak = high(v), span = peak - low(v);
     if (span == 0 || peak <= 0) return v;
     float s = min(1.f, span / peak), x = min(1.f, peak);
-    float light = min(1.f, 1.35f * x / (x + .038f)) * (1 - .64f * x);
+    float shadow = max(0.f, 1 - 12.5f * x);
+    float light = 1 - shadow * shadow * shadow;
+    float s2 = s * s;
     float boost, shift;
     if (amount > 0) {
         float red =
             v.r == peak ? saturate(v.g >= v.b ? (.83f - (v.g - v.b) / span) * 3 : 1 - (v.b - v.g) / span) : 0;
-        float protect = red * red * (3 - 2 * red);
-        boost = amount * light * (1.38f - 1.12f * s) * (1 - .8f * protect);
-        shift = boost * max(span * (.42f - .23f * x + .39f * protect), peak - 1.5f * grey(v));
+        float gain = amount * light * (1 - (.77f - .18f * s) * x);
+        float bend = gain * (1 - .85f * s);
+        float cool = (.79f - .16f * s - .54f * s2) / (1 - .77f * bend);
+        float warm = (.40f * amount + .30f * s2) * (1 - .90f * s2 * s2) / (1 - .40f * bend);
+        boost = gain * (cool + red * (warm - cool));
+        float lift = amount * light * (1 - x) * (1 - .95f * s) *
+                     (.47f + red * (.44f * amount + .20f * s2 - .47f));
+        shift = max(span * lift, boost * (peak - 1.5f * grey(v)));
     } else {
-        boost = amount * (1 + (1 + amount) * (.30f - .65f * s * s - .7f * s * x));
-        shift = span * (amount * light * (1.90f - 1.48f * s));
+        float retained = light * s * (.24f + .24f * x + (.43f - .2f * x) * s2 * s2);
+        float bend = ((.30f + s * (1.25f - .55f * s)) * (1 - s) + .04f * s) * (1 - .60f * x);
+        boost = amount * (1 - retained + (1 + amount) * bend);
+        shift = span * amount * light * (1 - x) * (1.76f - 1.66f * s);
     }
     return v + ((v - peak) * boost + shift);
 }
@@ -320,7 +329,7 @@ float3 camera(float3 codes, device const Tables &t) {
     scene = sceneColour(scene);
     float3 v = saturate(scene);
     float a = low(v), b = high(v);
-    float l = linear(t.cameraTone, a * 4096), h = linear(t.cameraTone, b * 4096);
+    float l = linear(t.sourceTone, a * 4096), h = linear(t.sourceTone, b * 4096);
     float3 toned = b == a ? float3(l) : select(l + (h - l) * ((v - a) / (b - a)), float3(h), v == b);
     if (features & (1 << 15)) {
         if (low(scene) > 1) return low(scene);
@@ -351,10 +360,12 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         v = camera(v, t);
     else if (features & (1u << 29))
         v = transform(t.cameraMatrix, v);
-    else
+    else if (p.exposure <= 1)
         v *= p.exposure;
+    if (!(features & 2) && p.exposure > 1)
+        v = composite(t.sourceTone, v, false);
     if (features & (1u << 30)) {
-        for (uint c = 0; c < 3; ++c) v[c] = lookup(t.cameraTone, v[c], false);
+        for (uint c = 0; c < 3; ++c) v[c] = lookup(t.profileTone, v[c], false);
         float y = grey(v);
         v = y + (v - y) * p.profileSaturation;
     }
@@ -363,6 +374,7 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         for (uint c = 0; c < 3; ++c)
             v[c] = lookup(t.contrast, v[c], false);
     if (features & 16) v = composite(t.ends, v, false);
+    if (features & 4096) v = vibrance(v, p.vibrance);
     if (features & 32) v = mixer(v, t.bands);
     if (features & 64) v = composite(t.point[0], v, true);
     for (uint c = 0; c < 3; ++c)
@@ -373,7 +385,6 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         v = monochrome(v, original, t.grey);
     }
     if (features & 2048) v = grey(v);
-    if (features & 4096) v = vibrance(v, p.vibrance);
     if (features & 8192) {
         float y = grey(v);
         v = y + (v - y) * p.saturation;
@@ -910,7 +921,10 @@ float3 surround(float3 rgb, float3 base, float a) {
     float guide = a > 0 ? y + delta / (1 + 1000 * delta * delta + 60 * spread * spread) : y;
     float square = guide * guide;
     float headroom = a > 0 ? min(1 - square * square * square, 12 * (1 - y)) : 1;
-    float ratio = 1 / (guide + (1 - guide) * exp(a * headroom * max(0.f, density)));
+    float clear = max(0.f, gap - spread);
+    float damping = a > 0 ? 48 * clear * clear * max(0.f, delta)
+                          : 24 * max(0.f, gap - spread + dark + bright) * (bright - dark);
+    float ratio = 1 / (guide + (1 - guide) * exp(a * headroom * max(0.f, density) / (1 + damping)));
     float g = light(rgb);
     float target = g <= 0 || g >= 1 ? g : clamp(g * ratio * ratio, min(g, 1e-7f), max(g, .99997f));
     float gain = ratio * exp(a * clamp(chroma, -1.f, 2.5f));
@@ -1009,8 +1023,7 @@ kernel void shade(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(
 
 struct Geometry {
     uint width, height, cols, rows, turns;
-    float step;
-    packed_float2 origin, size, centre, offset, scale, rotation, frame, stretch, straighten;
+    packed_float2 step, origin, size, centre, offset, scale, rotation, frame, stretch, straighten;
     float distortion, inverseRadius;
     RGB inverse[3];
 };
@@ -1048,9 +1061,10 @@ float3 sampleFrame(device const RGB *src, float2 point, constant Geometry &p) {
 kernel void geometry(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
                      constant Geometry &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     float2 size = p.size;
-    uint2 n = uint2(ceil(min(p.step, size) * .5f));
-    float2 step = p.step / float2(n);
-    float left = float(pos.x) * p.step, top = size.y - float(p.rows - pos.y) * p.step;
+    float2 footprint = p.step;
+    uint2 n = uint2(ceil(min(footprint, size) * .5f));
+    float2 step = footprint / float2(n);
+    float left = float(pos.x) * footprint.x, top = size.y - float(p.rows - pos.y) * footprint.y;
     float3 sum = 0;
     for (uint y = 0; y < n.y; ++y)
         for (uint x = 0; x < n.x; ++x) {

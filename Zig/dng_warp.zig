@@ -320,11 +320,22 @@ pub export fn sg_q3_profile_supported(bytes: [*]const u8, len: usize, imported: 
 }
 
 pub fn importIso(root: Ifd) !u16 {
+    return std.math.cast(u16, try sensitivity(root)) orelse error.UnsupportedDng;
+}
+
+pub fn sensitivity(root: Ifd) !u32 {
     const offset = word(try root.read(34665, 4, 1), root.order);
     const exif = try Ifd.init(root.data, root.order, offset);
     const iso = short(try exif.read(34855, 3, 1), root.order);
-    if (iso == 0 or iso == 65535) return error.UnsupportedDng;
-    return iso;
+    if (iso == 0) return error.UnsupportedDng;
+    if (iso != 65535) return iso;
+    // PhotographicSensitivity overflow. Prefer ISOSpeed, then RecommendedExposureIndex.
+    for ([_]u16{ 34867, 34866 }) |tag| {
+        if (exif.find(tag) == null) continue;
+        const value = word(try exif.read(tag, 4, 1), root.order);
+        if (value > 65535) return value;
+    }
+    return error.UnsupportedDng;
 }
 
 pub const Q3Calibration = struct {

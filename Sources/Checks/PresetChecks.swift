@@ -83,6 +83,12 @@ extension Checks {
             guard let preset = Preset.discover(in: [file]).presets.first else { throw Failure("Missing profile preset") }
             return preset
         }
+
+        let standalone = try read(#"c:PresetType="Look" c:Name="B&amp;W 03" c:RGBTable="ea2fc7fd0fc2d459b8ba750646399f46" c:Table_ea2fc7fd0fc2d459b8ba750646399f46="71000OcImwBRLy1{X$/w/i]evL+thqoK^IkJyIpwX{N$0(|$4`I5F4S?81""#)
+        var converted = Edits()
+        standalone.apply(to: &converted)
+        try expect(converted.profile == .mono && standalone.adaptedProfile != nil,
+                   "a standalone monochrome RGB table changes the treatment")
         func jpeg(_ input: Photo, _ prefix: String) async throws -> Data {
             var options = ExportOptions()
             options.prefix = prefix

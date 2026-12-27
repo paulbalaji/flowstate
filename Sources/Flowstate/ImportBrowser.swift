@@ -155,7 +155,7 @@ struct ImportBrowser: View {
                 let entries = try await BrowserPlace.folders(in: url)
                 try Task.checkCancellation()
                 if navigation == .back { _ = history.popLast() }
-                if navigation == .select && folder.path != url.path { history.append(folder) }
+                if navigation == .select && !folder.path.utf8.elementsEqual(url.path.utf8) { history.append(folder) }
                 children = entries
                 location = url.path
                 displayed = url

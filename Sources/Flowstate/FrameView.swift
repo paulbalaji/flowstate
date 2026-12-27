@@ -44,7 +44,8 @@ struct FrameView: View {
     var sampling: ((CGPoint) -> Void)?
     private struct Source: Hashable {
         let engine: ObjectIdentifier
-        let path, digest: String
+        let path: Photo.ID
+        let digest: String
         let before: Bool
         let profile: Profile
         let revision: Int
@@ -165,7 +166,8 @@ private struct Thumbnail: View {
     }
 
     private struct Request: Equatable {
-        let path, digest: String
+        let path: Photo.ID
+        let digest: String
         let originalRevision: Int
         let edits: Edits
 
@@ -196,7 +198,7 @@ private struct Thumbnail: View {
 
         #if TIMING
         let input = WindowTiming.input
-        let _ = WindowTiming.thumbnail(image, photo: photo.id)
+        let _ = WindowTiming.thumbnail(image, photo: photo.id.value)
         #endif
         // Attach the render task to a stable parent, not the changing children.
         ZStack {
@@ -265,7 +267,7 @@ private struct Thumbnail: View {
 private struct CropGuide: View {
     let lib: Library
     let image: CGSize
-    let id: String
+    let id: Photo.ID
     @GestureState private var dragging = false
     @ViewState private var origin: CGPoint?
 

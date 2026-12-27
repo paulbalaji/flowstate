@@ -1,4 +1,4 @@
-import CoreImage
+import Foundation
 import GrainZig
 
 package enum ExposureMatch: Equatable, Sendable {
@@ -84,46 +84,5 @@ package struct BasicEdits: Hashable, Codable, Sendable {
         default: return false
         }
         return true
-    }
-
-    func apply(_ input: CIImage, grayMixer: [String: Double]? = nil) throws -> CIImage {
-        var image = input
-        if highlights != 0 || shadows != 0 || blacks != 0 || whites != 0 {
-            // Keep each interior anchor in its own region to preserve tonal order.
-            var curve = CurveEdits()
-            curve.composite.place(CurvePoint(0, max(0, blacks * 0.00045)), at: 0)
-            curve.composite.place(CurvePoint(1, 1 + min(0, whites * 0.00045)), at: 1)
-            curve.composite.place(CurvePoint(0.1, 0.1 + blacks * 0.0008))
-            curve.composite.place(CurvePoint(0.3, 0.3 + shadows * 0.0011))
-            curve.composite.place(CurvePoint(0.5, 0.5))
-            curve.composite.place(CurvePoint(0.7, 0.7 + highlights * 0.0011))
-            curve.composite.place(CurvePoint(0.9, 0.9 + whites * 0.0008))
-            image = try curve.apply(image)
-        }
-        let scale = max(input.extent.width, input.extent.height) / 2048
-        for (amount, radius) in [(texture, 1.4), (clarity, 14.0)] where amount != 0 {
-            let pixels = max(0.6, radius * scale)
-            if amount > 0 {
-                image = image.clampedToExtent().applyingFilter("CIUnsharpMask", parameters: [
-                    kCIInputRadiusKey: pixels, kCIInputIntensityKey: amount / 120
-                ]).cropped(to: input.extent)
-            } else {
-                let blurred = image.clampedToExtent().applyingGaussianBlur(sigma: pixels)
-                image = image.applyingFilter("CIDissolveTransition", parameters: [
-                    kCIInputTargetImageKey: blurred, kCIInputTimeKey: -amount / 170
-                ]).cropped(to: input.extent)
-            }
-        }
-        if profile == .mono, let grayMixer {
-            image = try ColourEdits.mixGray(image, bands: grayMixer)
-        }
-        if dehaze != 0 || profile.isMonochrome {
-            let saturation = profile.isMonochrome ? 0.0 : 1.0
-            image = image.applyingFilter("CIColorControls", parameters: [
-                kCIInputContrastKey: 1 + dehaze * 0.002,
-                kCIInputSaturationKey: saturation * (1 + dehaze * 0.0015)
-            ])
-        }
-        return image
     }
 }

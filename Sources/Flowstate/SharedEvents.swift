@@ -4,8 +4,8 @@ import Grain
 struct SharedEvents {
     struct Pair: Identifiable {
         let id = UUID()
-        var target = ""
-        var reference = ""
+        var target = PathKey("")
+        var reference = PathKey("")
     }
 
     var target = ""
@@ -88,7 +88,7 @@ struct SharedEventFields: View {
             }
             Button("Add event") { events.pairs.append(.init()) }
                 .disabled(events.pairs.count >= min(left.count, right.count))
-            if events.pairs.allSatisfy({ !$0.target.isEmpty && !$0.reference.isEmpty }) {
+            if events.pairs.allSatisfy({ !$0.target.value.isEmpty && !$0.reference.value.isEmpty }) {
                 if let suggestion = events.suggestion(in: selection) {
                     if suggestion.seconds == 0 { Text("The clocks already agree.").foregroundStyle(.secondary) }
                 } else {
@@ -99,8 +99,8 @@ struct SharedEventFields: View {
         }
     }
 
-    private func frame(_ title: String, _ ids: [String], _ frames: [String: Photo],
-                       selection: Binding<String>) -> some View {
+    private func frame(_ title: String, _ ids: [Photo.ID], _ frames: [Photo.ID: Photo],
+                       selection: Binding<Photo.ID>) -> some View {
         VStack(spacing: 3) {
             ZStack {
                 Color.black

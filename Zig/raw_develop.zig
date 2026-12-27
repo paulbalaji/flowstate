@@ -217,7 +217,8 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .neutral = input.neutral,
             .baseline = input.baseline,
             .rotation = if (input.reverse()) .half else .none,
-            .iso = gr3.importIso(data) catch return 9,
+            // The GR III uses one treatment above the last measured ISO.
+            .iso = std.math.lossyCast(u16, gr3.importIso(data) catch return 9),
             .black = input.black,
             .white = input.white,
         };
@@ -918,8 +919,7 @@ const Destination = struct {
         if (cache == null or cache.?.stage == null) orient(frame, output) catch return 5;
         var picture = stages.Picture{
             .colour_guide = guide,
-            .pivot_ev = frame.pivot_ev,
-            .profile_curve = if (selected) |l| l.curve else null,
+            .camera = .{ .pivot_ev = frame.pivot_ev, .curve = if (selected) |l| l.curve else null },
             .pixels = @as([*]f32, @ptrCast(output.ptr))[0 .. w * h * 3],
             .width = w,
             .height = h,
@@ -1586,7 +1586,10 @@ test "a damaged original from any camera is not mistaken for another layout" {
     const cr2_file = cr2.fixture();
     // The movie box of this CR3 claims 64 KB.
     const cr3_file = "\x00\x00\x00\x18ftypcrx \x00\x00\x00\x01crx isom" ++ "\x00\x01\x00\x00moov" ++ "\x00\x00\x00\x08free..";
-    for ([_][]const u8{ allocated[0], allocated[1], allocated[2], allocated[3], allocated[4], &cr2_file, cr3_file }) |data| {
+    // Complete top-level boxes up to, but not including, the picture data.
+    const before_picture = "\x00\x00\x00\x18ftypcrx \x00\x00\x00\x01crx isom" ++
+        "\x00\x00\x00\x08moov\x00\x00\x00\x08uuid\x00\x00\x00\x08uuid\x00\x00\x00\x08free..";
+    for ([_][]const u8{ allocated[0], allocated[1], allocated[2], allocated[3], allocated[4], &cr2_file, cr3_file, before_picture }) |data| {
         var slot: ?*Prepared = null;
         var w: usize = 0;
         var h: usize = 0;

@@ -89,7 +89,7 @@ package final class PhotoSurface: NSView {
                     guard generation.withLock({ $0 == batch }) else { continue }
                     #if TIMING
                     if next.main {
-                        answer = WindowTiming.Update(area: .canvas, photo: next.picture.id, input: next.input,
+                        answer = WindowTiming.Update(area: .canvas, photo: next.picture.id.value, input: next.input,
                                                      requested: start, complete: true)
                     }
                     #endif

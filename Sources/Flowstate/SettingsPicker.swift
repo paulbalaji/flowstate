@@ -32,6 +32,13 @@ struct SettingsPicker: View {
                 subsetMenu.disabled(lib.subsetAction != nil)
             }
             .lineLimit(1).padding(.horizontal, 14).padding(.vertical, 9)
+            if syncing, groups.contains(.whiteBalance), let source = lib.active {
+                let skipped = lib.selection.filter { $0.isRaw != source.isRaw }.count
+                if skipped > 0 {
+                    Text("White Balance will skip \(skipped) \(source.isRaw ? "finished" : "RAW") photo\(skipped == 1 ? "" : "s").")
+                        .foregroundStyle(.secondary).padding(.bottom, 8)
+                }
+            }
             PanelRule()
             HStack(alignment: .top, spacing: 0) {
                 column {
@@ -50,7 +57,7 @@ struct SettingsPicker: View {
                 }
                 Divider()
                 column {
-                    section("Lens Corrections", [.lensProfile, .distortion, .lensVignette])
+                    section("Lens Corrections", [.distortion, .lensVignette])
                     field(.transform)
                     section("Effects", [.vignette, .grain])
                     field(.crop)

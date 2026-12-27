@@ -16,29 +16,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Sliders respond faster in Develop. The photo, Navigator, histogram and clipping warnings share the same preview.
+- The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
+- Opening an older catalogue saves a backup beside it before updating your edits. Open the updated catalogue with this version or later.
+- Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
 - Develop, previews and export use the same profiles. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
 - Lens corrections are automatic.
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
 - **Lens Corrections** says which corrections a file carries and which are applied, or why there are none.
+- Small adjustments to Whites preserve more detail in bright areas of JPEG, HEIC, PNG and TIFF photos.
 - Highlights and Shadows keep flat areas even beside strong edges. Large Shadows lifts preserve more contrast in dark areas.
-- Texture, sharpening and noise reduction have revised strengths. Dehaze preserves detail near white without darkening clear scenes as much.
+- Texture, sharpening and noise reduction have revised strengths. Dehaze preserves more detail in dark branches against bright skies and adds less haze to strong colours at negative settings.
 - Positive Clarity brings out detail without shifting the brightness of a plain grey image.
+- Raising Vibrance adds colour more gently at low settings and builds up towards +100. Lowering it keeps more colour in vivid areas, even at −100. Vibrance now acts before the Colour Mixer and curves.
+- The Colour Mixer targets yellows and neighbouring colours more precisely.
 
 ### Removed
 
+- Lens Profile in Copy and Sync. Automatic corrections stay on, and you can still copy manual adjustments.
+- **Sharpest first** and the sharpness score. Import no longer measures sharpness.
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
 - Adobe profiles in Develop and the need for Lightroom Classic. Choose Colour or Monochrome instead.
 
 ### Fixed
 
 - Develop keeps the thumbnail visible while a photo opens, shows the last edit after a drag or Undo, and waits for the right photo before you can crop or sample white balance.
+- Sync and Paste keep each photo’s white balance when copying between RAW and finished photos. Other settings still transfer.
+- A black and white profile imported on its own can now switch a photo to Monochrome.
+- Older RAW edits keep the white balance you were using, including on virtual copies.
+- Grid and filmstrip previews now brighten RAW highlights the same way as Develop.
+- Editing a photo preserves the saved preview of a virtual copy you haven’t opened yet.
+- Retrying a copy after a failed save now adds the photo even if the drive changed the spelling of its filename.
+- Select All is unavailable until the first search finishes. Importing photos keeps the search active.
+- You can track two folders whose names use different spellings of the same Unicode character.
+- Selecting or editing one photo no longer affects another whose filename uses a different spelling of the same Unicode character.
+- Preparing a large export is faster when many folders contain the same filenames.
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
-- Some Ricoh GR III DNGs at ISO 100 and 400 were incorrectly reported as unsupported.
-- A damaged or incomplete RAW file now says so instead of being reported as unsupported.
+- Ricoh GR III photos now open with more ISO settings, including those above 65535.
+- A damaged or incomplete RAW file now says so even when a Canon CR3 ends just before the picture data.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.
+- Resized exports no longer gain an extra row or column along the short edge.
+- Raising Exposure on a JPEG, HEIC, PNG or TIFF keeps more sky colour and highlight detail. Auto uses the same adjustment.
 
 ## [0.2.0] - 2026-12-27
 

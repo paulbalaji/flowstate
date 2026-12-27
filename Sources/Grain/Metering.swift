@@ -56,7 +56,7 @@ extension Imaging {
         }
         var plain = photo
         plain.edits = Edits()
-        plain.edits.apply(photo.edits, groups: [.lensProfile, .distortion, .transform, .crop])
+        plain.edits.apply(photo.edits, groups: [.distortion, .transform, .crop])
         // Monochrome has no colour to measure, and the same lightness.
         plain.edits.profile = .colour
 

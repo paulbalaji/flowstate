@@ -67,7 +67,7 @@ package struct Preset: Identifiable, Sendable {
     private static let crs = "http://ns.adobe.com/camera-raw-settings/1.0/"
     private static let rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
     private static let grayscale = "ConvertToGrayscale"
-    private static let profileFields = ["CameraProfile", "CameraProfileDigest", "ProfileName", "Look"]
+    private static let profileFields = ["CameraProfile", "CameraProfileDigest", "ProfileName", "Look", "RGBTable", "LookTable"]
 
     package func support(on photo: Photo) -> (supported: [String], unsupported: [String]) {
         (supported, unsupported)
@@ -222,6 +222,7 @@ package struct Preset: Identifiable, Sendable {
                     let alt = (node as? XMLElement)?.elements(forLocalName: "Alt", uri: Self.rdf).first
                     title = alt?.elements(forLocalName: "li", uri: Self.rdf).first?.stringValue ?? text
                 }
+                if key == "PresetType" && text == "Look" { ignored.insert("Look") }
                 if Self.metadata.contains(key) || key.hasPrefix("AsShot") ||
                     key.hasPrefix("ShowIn") || key.hasPrefix("Supports") { continue }
                 if key == "CameraModelRestriction" && text.isEmpty { continue }

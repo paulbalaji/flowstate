@@ -6,11 +6,12 @@ import Foundation
 package struct Rendering: Codable, Hashable, Sendable {
     // The only version this build draws. Raising it moves every photo when its
     // catalogue opens. See Catalogue.loadUpdated. Older builds then refuse to open it.
-    package static let current = 2
+    package static let current = 3
 
     package struct Earlier: Codable, Hashable, Sendable {
         package let version: Int
         package let edits: Edits
+        package let profile: String?
     }
 
     package var version = current
@@ -21,9 +22,23 @@ package struct Rendering: Codable, Hashable, Sendable {
 extension Photo {
     package var renderingVersion: Int { rendering?.version ?? 1 }
 
-    package mutating func updateRendering(to version: Int) {
+    package mutating func updateRendering(to version: Int, previousProfile: String? = nil) {
         guard version > renderingVersion else { return }
-        rendering = Rendering(version: version, earlier: .init(version: renderingVersion, edits: edits))
+        let earlier = Rendering.Earlier(version: renderingVersion, edits: edits, profile: previousProfile)
+        rendering = Rendering(version: version, earlier: earlier)
+        guard let previousProfile else { return }
+        if isRaw {
+            // Those treatments used a shift from 6500 K. The absolute pair
+            // could still contain a dormant value from another profile.
+            if ["Standard", "Vivid", "Soft", "Monochrome"].contains(previousProfile) {
+                let tint = edits.tint ?? 0
+                edits.white = edits.warmth == 0 && tint == 0 ? nil : WhiteBalance(6500 + edits.warmth, tint)
+            }
+            edits.warmth = 0
+            edits.tint = nil
+        } else {
+            edits.white = nil
+        }
     }
 }
 
