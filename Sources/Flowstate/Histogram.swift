@@ -86,7 +86,7 @@ struct Histogram: View {
                 if !curveBackground { WindowTiming.plotted(photo: photo.id.value, input: input, requested: requested) }
                 #endif
                 plotted = (key, result)
-                if !key.scrubbing, lib.viewer.needsFit(photo), lib.viewer.hasEngineFrame(photo) {
+                if !key.scrubbing, lib.viewer.needsFit(photo), !photo.isRaw || lib.viewer.hasEngineFrame(photo) {
                     try await Task.sleep(for: .milliseconds(600))
                     let final = try await HistogramRenderer.shared.channels(for: photo, key: key, viewer: lib.viewer,
                                                                             editing: false, settle: true)
