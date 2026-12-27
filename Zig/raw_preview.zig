@@ -1,7 +1,7 @@
 const std = @import("std");
 const sdr = @import("sdr_profile.zig");
 const Camera = [3]u16;
-const Pixel = [4]u16;
+const Linear = sdr.Linear;
 const allocator = std.heap.page_allocator;
 
 // The preview samples the same point transform on a tetrahedral grid.
@@ -10,18 +10,19 @@ const allocator = std.heap.page_allocator;
 const steps = 128;
 const side = steps + 1;
 const Axis = struct { lo: usize, fraction: f32 };
-const Vec = @Vector(4, f32);
+const Vec = @Vector(3, f32);
 
 pub fn knot(i: usize) u16 {
     return @intCast(i + (65535 - steps) * i * i * i / (steps * steps * steps));
 }
 
-// Borrow one cube per reduced frame. The unused alpha word identifies
-// this render, so only the first use and counter wrap need a clear.
+// Publish each linear RGB triplet with its generation. Workers can
+// calculate a shared vertex concurrently without observing a torn colour.
+const Entry = [4]f32;
 pub const Cube = struct {
     busy: bool,
-    generation: u16,
-    words: [side * side * side]u64,
+    generation: u32,
+    words: [side * side * side]u128,
 
     pub fn create() !*Cube {
         const cube = try allocator.create(Cube);
@@ -34,30 +35,37 @@ pub const Cube = struct {
 const Preview = struct {
     job: *const sdr.Render,
     cube: *Cube,
+    failed: bool = false,
 
     fn vertex(self: *const Preview, point: *const sdr.Render, index: usize) !Vec {
         // Workers may compute the same vertex. Publish RGB and generation together.
         const slot = &self.cube.words[index];
-        var word = @atomicLoad(u64, slot, .monotonic);
-        if (@as(Pixel, @bitCast(word))[3] != self.cube.generation) {
+        var word = @atomicLoad(u128, slot, .monotonic);
+        if (@as([4]u32, @bitCast(word))[3] != self.cube.generation) {
             point.camera[0] = .{ knot(index % side), knot(index / side % side), knot(index / (side * side)) };
-            const rgb: Camera = if (point.gr3_hue) |projection|
-                @splat(try point.gr3HueCode(0, projection))
-            else if (point.hue_projection) blk: {
-                const mono = @import("mono_projection.zig");
-                const pair = mono.pack(point.look.?, point.response, try point.linearPixel(0));
-                break :blk @splat(mono.uniform(pair, if (point.sensor == .iphone) .iphone else .a7iv));
-            } else if (point.treatment == .monochrome)
-                @splat(point.monoCode(try point.develop(0)))
-            else
-                @import("import_scene.zig").proPhotoCodes(try point.develop(0));
-            word = @bitCast(Pixel{ rgb[0], rgb[1], rgb[2], self.cube.generation });
-            @atomicStore(u64, slot, word, .monotonic);
+            const rgb = if (point.treatment == .monochrome) blk: {
+                const code = if (point.gr3_hue) |projection|
+                    try point.gr3HueCode(0, projection)
+                else if (point.r6_hue_weight) |weight| val: {
+                    var plain = point.*;
+                    plain.sensor.r6.extended = false;
+                    break :val try point.r6HueCode(&plain, 0, weight);
+                } else if (point.hue_projection) val: {
+                    const mono = @import("mono_projection.zig");
+                    var pair = mono.pack(point.look.?, point.response, try point.linearPixel(0));
+                    if (point.sensor == .iphone) break :val mono.uniform(pair, .iphone);
+                    pair[0] = sdr.monoLights(pair[0], pair[1]);
+                    break :val mono.uniform(pair, .a7iv);
+                } else @import("canon_mono.zig").previewCode(point.monoCode(try point.develop(0)), point.canon_plus);
+                break :blk @as([3]f64, @splat(sdr.tables().decode[code]));
+            } else try point.develop(0);
+            word = @bitCast((try point.extended(0, rgb)) ++ [1]f32{@bitCast(self.cube.generation)});
+            @atomicStore(u128, slot, word, .monotonic);
         }
-        return @floatFromInt(@as(@Vector(4, u16), @bitCast(word)));
+        return @as(Entry, @bitCast(word))[0..3].*;
     }
 
-    fn sample(self: *const Preview, point: *const sdr.Render, rgb: Camera) !Pixel {
+    fn sample(self: *const Preview, point: *const sdr.Render, rgb: Camera) !Linear {
         const r = axis[rgb[0]];
         const g = axis[rgb[1]];
         const b = axis[rgb[2]];
@@ -83,24 +91,21 @@ const Preview = struct {
             previous = step.t;
         }
         value += try self.vertex(point, index) * @as(Vec, @splat(previous));
-        var result: Pixel = @as(@Vector(4, u16), @intFromFloat(@round(value)));
-        result[3] = 65535;
-        return result;
+        return value;
     }
 
-    fn run(self: *const Preview, index: usize, ok: *bool) void {
+    fn run(self: *Preview, start: usize, end: usize) void {
         var pixel: [1]Camera = undefined;
         const job = self.job;
         var point = job.*;
         point.camera = &pixel;
         point.width = 1;
-        const n = job.camera.len;
-        const start = index * n / sdr.workers;
-        const end = (index + 1) * n / sdr.workers;
-        for (job.camera[start..end], job.rgba[start..end]) |rgb, *dst| {
-            dst.* = self.sample(&point, rgb) catch return;
+        for (job.camera[start..end], job.pixels[start..end]) |rgb, *dst| {
+            dst.* = self.sample(&point, rgb) catch {
+                @atomicStore(bool, &self.failed, true, .monotonic);
+                return;
+            };
         }
-        ok.* = true;
     }
 };
 
@@ -127,6 +132,8 @@ pub fn render(job: *const sdr.Render, cache: ?*Cube) !void {
         @memset(&cube.words, 0);
         cube.generation = 1;
     }
-    const preview = Preview{ .job = job, .cube = cube };
-    try sdr.parallel(&preview, Preview.run);
+    var preview = Preview{ .job = job, .cube = cube };
+    const n = job.camera.len;
+    @import("develop.zig").strips(&preview, n, @min(96, 1 + n / 16384), Preview.run);
+    if (preview.failed) return error.InvalidSample;
 }

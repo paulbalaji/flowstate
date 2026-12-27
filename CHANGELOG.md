@@ -8,12 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/silvergrain/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
+- Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
 - Presets are a list in folders. Each one shows what it changes, adapts and skips on the current photo.
 - All photos, Picked, Rejected, Duplicates and collections show how many photos they hold.
 - A Library menu for collections, folders and shooting statistics.
 
 ### Changed
 
+- **Your existing edits can look different.** Silvergrain now draws Develop edits with its own engine on JPEG, HEIC, PNG and TIFF photos, and on RAW files with an Adobe profile. RAW files with other profiles still use Apple's decoder and look the same. Your edits, ratings and albums are kept.
+- All previews are drawn again after the update. While an original is offline, its photo shows the old preview, marked as out of date.
+- **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
+- A photo that needs more memory than your Mac has shows an error instead of opening.
 - The left panel is tidier. The Library has photos, folders, collections and filters. Develop has only the navigator, presets, history and collections.
 - A click on a preset changes the current photo, or the whole selection with Auto Sync on. Control-click a preset to apply it to every selected photo.
 - Shooting statistics open from the symbol beside Sort.
@@ -23,7 +29,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Match Lightroom** in Export. Choose **Adobe Color** under Profile in Develop instead. You see the result before you export, and your edits are kept. Three things no longer come with it:
+  - Lightroom's default sharpening and colour noise reduction. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25 in Develop.
+  - Distortion and vignetting correction with an Adobe profile, for the R6 Mark III and α7 IV.
+  - The profile inside iPhone ProRAW files in JPEGs. **File → Export Unedited ProRAW TIFF** still uses it.
 - **Sharpest first** in the Sort menu.
+
+### Fixed
+
+- A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
+
+### Known limitations
+
+- On very noisy Leica Q3 photos, above ISO 5000, the exported JPEG is a little brighter than what you see in Develop, mostly in the shadows. It shows most with Sharpening or strong edits. We measured up to 3.4 of 255 brightness levels with ordinary edits, 4.2 with Sharpening and 8.5 with every control near its maximum.
 
 ## [0.1.0] - 2026-12-26
 

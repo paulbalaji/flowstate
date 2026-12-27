@@ -7,7 +7,6 @@ const dcp = @import("dcp.zig");
 const probe = @import("profile_probe.zig");
 const maps = @import("dcp_map.zig");
 const curves = @import("dcp_curve.zig");
-const matrix = @import("dcp_matrix.zig");
 const RGB = probe.RGB;
 
 // Like LightCraft's profile tables (5b3b1fd, crates/raw/src/profile.rs),
@@ -47,6 +46,20 @@ pub const PatchShoulder = struct {
     knee: f64,
     width: f64,
     extended: bool = false,
+    blend: ?struct { ratio: f64, knee: f64, width: f64 } = null,
+
+    // Interpolate the two measured responses at the same sensor level.
+    // Moving the knee through every intervening gain knot can darken
+    // near-white pixels while the photographer increases exposure.
+    pub fn atExposure(peak: f64, ev: f64) PatchShoulder {
+        if (ev <= 0) return atPeak(peak);
+        const upper = atPeak(peak * 2);
+        if (ev >= 1) return upper;
+        var lower = atPeak(peak);
+        if (lower.knee != upper.knee or lower.width != upper.width)
+            lower.blend = .{ .ratio = @exp2(ev), .knee = upper.knee, .width = upper.width };
+        return lower;
+    }
 
     pub fn init(neutral: RGB, ramp: f64) !PatchShoulder {
         const peak = ramp / @min(neutral[0], neutral[1], neutral[2]);
@@ -71,6 +84,16 @@ pub const PatchShoulder = struct {
     }
 
     fn eval(self: PatchShoulder, x: f64) f64 {
+        if (self.blend) |pair| {
+            const base = x / pair.ratio;
+            const low = self.compress(base);
+            const high = (PatchShoulder{ .knee = pair.knee, .width = pair.width }).compress(2 * base);
+            return low + (high - low) * (pair.ratio - 1);
+        }
+        return self.compress(x);
+    }
+
+    fn compress(self: PatchShoulder, x: f64) f64 {
         if (x <= self.knee) return x;
         // Extend the last gain knot with a rational tail tangent to the
         // patch fit. Keep the original slope and value at the join.
@@ -263,7 +286,7 @@ fn exposed(transform: probe.Transform, camera: RGB, ramp: f64, look: ?dcp.Table,
 
 pub fn beforeLook(transform: probe.Transform, camera: RGB, ramp: f64, patch: ?PatchShoulder, early_shoulder: bool) !RGB {
     if (!(ramp > 0) or !std.math.isFinite(ramp)) return error.InvalidGain;
-    var rgb = try matrix.applyForward(transform.forward, transform.neutral, camera);
+    var rgb = try transform.linearRgb(camera);
     if (early_shoulder) {
         // The patch curve measures exposed peaks. Undo only the exposure
         // after compression so HueSatMap still sees pre-exposure values.

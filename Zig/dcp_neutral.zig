@@ -141,13 +141,13 @@ fn dualTemperature(p: dcp.Profile, neutral: Vector, first: Matrix, second: Matri
     return error.UnstableWhitePoint;
 }
 
-const bradford_matrix = Matrix{
+pub const bradford_matrix = Matrix{
     0.8951,  0.2664,  -0.1614,
     -0.7502, 1.7135,  0.0367,
     0.0389,  -0.0685, 1.0296,
 };
 
-fn multiply(m: Matrix, v: Vector) Vector {
+pub fn multiply(m: Matrix, v: Vector) Vector {
     var result: Vector = undefined;
     for (&result, 0..) |*c, i| c.* = m[3 * i] * v[0] + m[3 * i + 1] * v[1] + m[3 * i + 2] * v[2];
     return result;
@@ -262,6 +262,12 @@ fn boundedResponse(response: Vector, capture: Vector) !Vector {
         v.* = floor + offset * offset / (2 * width);
     }
     return result;
+}
+
+/// The Bradford response to a slider white, for pictures without a camera profile.
+/// They start at 6500 K, so that white sets the gain limits.
+pub fn sliderCones(kelvin: f64, tint: f64) !Vector {
+    return boundedResponse(multiply(bradford_matrix, try sliderXYZ(kelvin, tint)), multiply(bradford_matrix, try sliderXYZ(6500, 0)));
 }
 
 pub fn custom(p: dcp.Profile, selected: [2]f64, analog: Vector, capture: Vector) !Vector {
@@ -388,10 +394,9 @@ pub fn sg_iphone_controlled(
     return 0;
 }
 
-/// Dual ColorMatrix path for identity CameraCalibration and unity AnalogBalance.
-/// Multiply unbalanced linear camera RGB by this row-major matrix exactly once.
-/// The result is signed linear ProPhoto RGB, with no exposure or tone adjustment.
-pub fn cameraToProPhoto(p: dcp.Profile, neutral: Vector) !Matrix {
+/// Invert the interpolated ColorMatrix and adapt camera white to D50.
+/// The resulting forward matrix takes white-balanced camera samples.
+pub fn adaptedForward(p: dcp.Profile, neutral: Vector) !struct { forward: Matrix, kelvin: f64 } {
     if (p.forward1 != null or p.forward2 != null) return error.UnsupportedProfile;
     const first = try calibration(p.matrix1);
     const second = try calibration(p.matrix2);
@@ -402,12 +407,17 @@ pub fn cameraToProPhoto(p: dcp.Profile, neutral: Vector) !Matrix {
     for (xyz) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
     const source = multiply(bradford_matrix, xyz);
     for (source) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
-    return adaptWhite(m, white, source);
+    return .{ .forward = try adaptWhite(m, white, source), .kelvin = kelvin };
 }
 
 // Use the requested temperature directly. Re-inferring it from a bounded
 // camera white can move the illuminant or leave the Robertson table.
 pub fn customToProPhoto(p: dcp.Profile, capture: Vector, selected: [2]f64) !Matrix {
+    const t = try customForward(p, capture, selected);
+    return toProPhoto(t.forward, t.white);
+}
+
+pub fn customForward(p: dcp.Profile, capture: Vector, selected: [2]f64) !struct { forward: Matrix, white: Vector } {
     const kelvin, const tint = selected;
     const xyz = try sliderXYZ(kelvin, tint);
     const m = try calibrationAt(p, kelvin);
@@ -421,7 +431,7 @@ pub fn customToProPhoto(p: dcp.Profile, capture: Vector, selected: [2]f64) !Matr
     const original = multiply(bradford_matrix, try solveLinear(shot, capture));
     const source = try boundedResponse(cone, original);
     const white = try boundedResponse(camera, capture);
-    return adaptWhite(m, white, source);
+    return .{ .forward = try adaptWhite(m, white, source), .white = white };
 }
 
 fn adaptWhite(m: Matrix, white: Vector, source: Vector) !Matrix {
@@ -438,6 +448,18 @@ fn adaptWhite(m: Matrix, white: Vector, source: Vector) !Matrix {
         const adapted = try solveLinear(bradford_matrix, cone);
         for (adapted, 0..) |v, row| forward[3 * row + col] = v;
     }
+    return forward;
+}
+
+/// Dual ColorMatrix path for identity CameraCalibration and unity AnalogBalance.
+/// Multiply unbalanced linear camera RGB by this row-major matrix exactly once.
+/// The result is signed linear ProPhoto RGB, with no exposure or tone adjustment.
+pub fn cameraToProPhoto(p: dcp.Profile, neutral: Vector) !Matrix {
+    const forward = (try adaptedForward(p, neutral)).forward;
+    return toProPhoto(forward, try matrix.cameraWhite(neutral));
+}
+
+fn toProPhoto(forward: Matrix, white: Vector) !Matrix {
     var result: Matrix = undefined;
     for (0..3) |col| {
         var unit = Vector{ 0, 0, 0 };

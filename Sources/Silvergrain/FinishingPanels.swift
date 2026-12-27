@@ -94,7 +94,11 @@ struct LensPanel: View {
                 DevelopSlider("Midpoint", value: $value.lensMidpoint, range: 0...100, neutral: 50)
                     .available(when: value.lensAmount != 0)
             } else {
-                if photo.correctable {
+                if photo.edits.profile.usesEngine {
+                    // The saved choice returns with the next profile that can use it.
+                    Toggle("Enable Profile Corrections", isOn: .constant(false)).disabled(true).padding(.leading, Style.axis).padding(.vertical, 9)
+                        .help("You can’t turn lens corrections on or off with \(photo.edits.profile.title) yet.")
+                } else if photo.correctable {
                     Toggle("Enable Profile Corrections", isOn: $lens).padding(.leading, Style.axis).padding(.vertical, 9)
                     PanelRule(soft: true)
                     PanelTitle("Lens Profile")

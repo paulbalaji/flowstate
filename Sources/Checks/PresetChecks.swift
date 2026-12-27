@@ -314,6 +314,13 @@ extension Checks {
         var fixed = photo
         fixed.edits.warmth = -450
         fixed.edits.tint = 7
+        var adobe = fixed.edits
+        adobe.profile = .adobeColor
+        try read(#"c:WhiteBalance="Custom" c:Temperature="3600" c:Tint="+23""#).apply(to: &adobe)
+        try expect(adobe.white == WhiteBalance(3600, 23) && adobe.warmth == -450 && adobe.tint == 7,
+                   "a preset sets absolute Temp and Tint with an Adobe profile")
+        try read(#"c:WhiteBalance="As Shot" c:Temperature="3600" c:Tint="+23""#).apply(to: &adobe)
+        try expect(adobe.white == nil && adobe.warmth == -450, "a preset restores As Shot with an Adobe profile")
         let neutral = try await jpeg(photo, "neutral-wb")
         for (i, detail) in ["", #"c:Temperature="3600" c:Tint="+23""#].enumerated() {
             let preset = try read(#"c:WhiteBalance="As Shot" "# + detail)

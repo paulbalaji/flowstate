@@ -38,11 +38,13 @@ pub const Profile = struct {
     position: [4]f64,
     weights: [5]f64,
 
-    /// Pass the matching input from iphone.parse, which checks the camera,
-    /// Apple Embedded Color Profile name, orientation and linear image layout.
+    /// The camera, orientation and linear image layout are checked by
+    /// iphone.parse. Only this treatment requires Apple's named profile.
     pub fn init(allocator: std.mem.Allocator, bytes: []const u8, input: *const iphone.Input) !Profile {
         if (bytes.len < 8 or !std.mem.startsWith(u8, bytes, "MM\x00*")) return error.InvalidHeader;
         const root = try dng.Ifd.init(bytes, .big, dng.word(bytes[4..], .big));
+        if (!std.mem.eql(u8, try root.read(50936, 2, 29), "Apple Embedded Color Profile\x00"))
+            return error.UnsupportedDng;
         return fromTags(allocator, root, try iphone.linearImage(root), input.baseline);
     }
 

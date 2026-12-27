@@ -156,10 +156,6 @@ This tests exposure placement on individual scenes. Other cameras, lighting, mix
 
 ## Local tone experiment
 
-The Zig luminance prototype is offline. Compare a single adjustment with both resets using the original full-size registered sRGB16 files, followed by Highlights and Shadows in the range −100 to 100.
-
-```sh
-.build/metrics-env/bin/python Scripts/local_tone.py SG-reset.tif SG-edit.tif LR-reset.tif LR-edit.tif -50 0
-```
+The first luminance prototype and its script are gone. Highlights and Shadows now use `Zig/local_tone_pyramid.zig`. These are the prototype’s results.
 
 On the same ZR scene, Shadows +50 reduced native mean absolute linear Y error from 0.03954 to 0.03314. Highlights −50 improved the change from reset but increased native error from 0.02825 to 0.03312. [Edge behaviour and colour validation](https://github.com/paulbalaji/silvergrain/issues/110) remain open.

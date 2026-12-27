@@ -240,10 +240,6 @@ pub export fn sg_mono_detail(input: ?[*]f32, len: usize, width: usize, height: u
     return apply(input, len, width, height, .standard);
 }
 
-pub export fn sg_mono_replay_detail(input: ?[*]f32, len: usize, width: usize, height: usize) c_int {
-    return apply(input, len, width, height, .replay);
-}
-
 // Apply the built-in lightness weighting in the same pass as the pyramid.
 pub fn standard(light: []f32, width: usize) !void {
     if (width == 0 or apply(light.ptr, light.len, width, light.len / width, .standard) != 0)
@@ -442,7 +438,7 @@ test "replay into a separate plane matches in-place processing across worker bou
     };
     try replayInto(input, width, Output{ .data = actual });
     try std.testing.expectEqualSlices(f32, expected, input);
-    try std.testing.expectEqual(0, sg_mono_replay_detail(expected.ptr, expected.len, width, height));
+    try std.testing.expectEqual(0, apply(expected.ptr, expected.len, width, height, .replay));
     try std.testing.expectEqualSlices(f32, expected, actual);
 }
 

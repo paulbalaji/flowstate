@@ -193,7 +193,7 @@ struct Inspector: View {
             section("Tone Curve") {
                 CurvePanel(value: staged(\.curves, CurveEdits()), lib: lib, photo: displayed)
             }
-            let monochrome = edits.profile == .mono
+            let monochrome = edits.profile.isMonochrome
             section(monochrome ? EditGroup.grayMixer.title : EditGroup.mixer.title) {
                 MixerPanel(value: colourEdits, monochrome: monochrome)
             }
@@ -202,7 +202,7 @@ struct Inspector: View {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }
             section("Lens Corrections") {
-                LensPanel(value: staged(\.finishing, FinishingEdits()), lens: setting(\.lens), photo: photo)
+                LensPanel(value: staged(\.finishing, FinishingEdits()), lens: setting(\.lens), photo: displayed)
             }
             section("Transform") { TransformPanel(value: staged(\.finishing, FinishingEdits())) }
             section("Effects") { EffectsPanel(value: staged(\.finishing, FinishingEdits())) }
@@ -221,16 +221,17 @@ struct Inspector: View {
         let values = staged(\.basic, BasicEdits())
         let rainbow = Color.railRainbow
         return VStack(alignment: .leading, spacing: 0) {
-            let mono = values.wrappedValue.profile == .mono
+            let mono = values.wrappedValue.profile.isMonochrome
             named("Profile", edited: values.wrappedValue.profile != .standard) {
-                StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, inline: .leading,
-                             edited: values.wrappedValue.profile != .standard) { $0.rawValue }
+                StudioPicker("Profile", selection: setting(\.profile), options: lib.profiles(for: photo), inline: .leading,
+                             edited: values.wrappedValue.profile != .standard) { $0.title }
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)")
             }
             named("WB", edited: whiteBalance.wrappedValue != "As Shot") {
                 StudioPicker("White balance", selection: whiteBalance,
-                             options: ["As Shot", "Auto", "Daylight", "Cloudy", "Tungsten"], inline: .leading,
+                             options: ["As Shot", "Auto"] + (adobe ? WhiteBalance.presets.map(\.0) : ["Daylight", "Cloudy", "Tungsten"]),
+                             inline: .leading,
                              edited: whiteBalance.wrappedValue != "As Shot") { $0 }
                 Button {
                     lib.before = false
@@ -239,8 +240,13 @@ struct Inspector: View {
                     Image(systemName: "eyedropper").font(.system(size: 13))
                 }.buttonStyle(ToolButtonStyle(active: lib.sampling, width: 26, height: 20)).help("Click a neutral area in the photo (W)").accessibilityLabel("Pick white balance")
             }
-            DevelopSlider("Temp", value: stage(\.temperature), range: 2000...10000, neutral: 6500, colors: Color.railTemperature)
-            DevelopSlider("Tint", value: stage(\.tintAmount), range: -150...150, colors: Color.railTint)
+            // Without the photo there is no As Shot number to show or to start from.
+            let white = shownWhite(edits), neutral = asShot ?? white ?? WhiteBalance(6000, 0)
+            let placeholder = white == nil ? "As Shot" : nil
+            DevelopSlider("Temp", value: balance(\.temperature), range: 2000...10000, neutral: neutral.temperature,
+                          colors: Color.railTemperature, placeholder: placeholder)
+            DevelopSlider("Tint", value: balance(\.tint), range: -150...150, neutral: neutral.tint,
+                          colors: Color.railTint, placeholder: placeholder)
             groupTitle("Tone", .tone)
                 .overlay(alignment: .bottomTrailing) {
                     Button { lib.autoAdjust(photo, whiteBalance: false) } label: { Text("Auto").padding(.horizontal, 6) }
@@ -258,7 +264,7 @@ struct Inspector: View {
             DevelopSlider("Texture", value: values.texture)
             DevelopSlider("Clarity", value: values.clarity)
             DevelopSlider("Dehaze", value: values.dehaze)
-            if values.wrappedValue.profile != .mono {
+            if !values.wrappedValue.profile.isMonochrome {
                 PanelRule(soft: true).padding(.vertical, 5)
                 DevelopSlider("Vibrance", value: stage(\.vibranceAmount), colors: rainbow)
                 DevelopSlider("Saturation", value: stage(\.saturationAmount), colors: rainbow)
@@ -301,6 +307,10 @@ struct Inspector: View {
         Binding(get: {
             guard let current = lib.active else { return "As Shot" }
             let currentEdits = lib.previewPhoto(current).edits
+            if adobe {
+                guard let white = currentEdits.white else { return "As Shot" }
+                return WhiteBalance.presets.first { $0.1 == white }?.0 ?? "Custom"
+            }
             guard currentEdits.tintAmount == 0 else { return "Custom" }
             switch currentEdits.warmth {
             case 0: return "As Shot"
@@ -311,6 +321,10 @@ struct Inspector: View {
             }
         }, set: { choice in
             guard let current = lib.active else { return }
+            if adobe, choice != "Auto" {
+                lib.setBalance(current, white: WhiteBalance.presets.first { $0.0 == choice }?.1)
+                return
+            }
             switch choice {
             case "As Shot": lib.setBalance(current, warmth: 0, tint: 0)
             case "Auto": lib.autoAdjust(current, whiteBalance: true)
@@ -368,6 +382,27 @@ struct Inspector: View {
     }
 
     var colourEdits: Binding<ColourEdits> { staged(\.colour, ColourEdits()) }
+
+    // Whether Temp and Tint hold absolute values. As Shot in Kelvin is known
+    // once the photo has loaded. Other profiles show 6500 and 0 for As Shot.
+    private var adobe: Bool { lib.active.map { lib.previewPhoto($0).edits.profile.usesEngine } ?? false }
+    private var loaded: EngineFrame? { lib.active.flatMap { lib.engineFrame(lib.previewPhoto($0)) } }
+    private var asShot: WhiteBalance? { adobe ? loaded?.asShotWhite : WhiteBalance(6500, 0) }
+
+    private func shownWhite(_ edits: Edits) -> WhiteBalance? {
+        adobe ? edits.white ?? loaded?.asShotWhite : WhiteBalance(edits.temperature, edits.tintAmount)
+    }
+
+    private func balance(_ key: WritableKeyPath<WhiteBalance, Double>) -> Binding<Double> {
+        let stored = stage(\.self)
+        return Binding(get: { (shownWhite(stored.wrappedValue) ?? WhiteBalance(6000, 0))[keyPath: key] }, set: {
+            guard var white = shownWhite(stored.wrappedValue) else { return }
+            white[keyPath: key] = $0
+            if adobe {
+                if let loaded { stored.wrappedValue.white = loaded.stored(white) } else { stored.wrappedValue.white = white }
+            } else if key == \.temperature { stored.wrappedValue.temperature = $0 } else { stored.wrappedValue.tintAmount = $0 }
+        })
+    }
 
     private func stage<T>(_ key: WritableKeyPath<Edits, T>) -> Binding<T> {
         // A keyboard adjustment can outlive this view's photo or its latest render.
@@ -438,15 +473,6 @@ private extension Edits {
             }
             framing = nil
             crop = newValue
-        }
-    }
-
-    var profile: Profile {
-        get { basic?.profile ?? .standard }
-        set {
-            var settings = basic ?? BasicEdits()
-            settings.profile = newValue
-            basic = settings == BasicEdits() ? nil : settings
         }
     }
 
@@ -618,6 +644,7 @@ func withoutPanel(_ title: String, _ current: Edits, correctable: Bool) -> Edits
         edits.exposure = 0
         edits.warmth = 0
         edits.tint = nil
+        edits.white = nil
         edits.contrast = 1
         edits.vibrance = nil
         edits.saturation = 1

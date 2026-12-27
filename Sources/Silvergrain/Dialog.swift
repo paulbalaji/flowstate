@@ -203,9 +203,6 @@ private struct ExportPanel: View {
     @AppStorage("openExportsInJPEGmini") private var rememberJPEGmini = false
     @ViewState private var jpegminiAvailable = false
     @ViewState private var openInJPEGmini = false
-    @AppStorage("matchLightroomExports") private var rememberLightroom = false
-    @ViewState private var lightroom: URL?
-    @ViewState private var matchLightroom = false
 
     private var renaming: Bool { !options.prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var includesJPEG: Bool { options.format != .raw }
@@ -218,7 +215,6 @@ private struct ExportPanel: View {
             export.startNumber = number
         }
         if includesJPEG {
-            export.lightroom = matchLightroom ? lightroom : nil
             if limitSize {
                 guard let kb = Int(kilobytes), let bytes = ExportOptions.byteLimit(kilobytes: kb) else {
                     return ("File Settings · Enter a positive whole number of KB.", nil)
@@ -293,7 +289,6 @@ private struct ExportPanel: View {
                 Button("Export") {
                     guard let destination, let export = plan.options else { return }
                     if includesJPEG && jpegminiAvailable { rememberJPEGmini = openInJPEGmini }
-                    if includesJPEG && lightroom != nil { rememberLightroom = matchLightroom }
                     lib.sheet = nil
                     lib.export(to: destination, options: export, openInJPEGmini: sendJPEGs)
                 }
@@ -305,8 +300,6 @@ private struct ExportPanel: View {
         .onAppear {
             jpegminiAvailable = JPEGmini.application != nil
             openInJPEGmini = jpegminiAvailable && rememberJPEGmini
-            lightroom = Library.lightroomResources
-            matchLightroom = lightroom != nil && rememberLightroom
         }
     }
 
@@ -321,15 +314,6 @@ private struct ExportPanel: View {
                                 range: 0.1...1, neutral: 0.92, digits: 2, setting: true)
                     Text(options.quality, format: .percent.precision(.fractionLength(0)))
                         .monospacedDigit().frame(width: 40, alignment: .trailing)
-                }
-                row("RAW profile") {
-                    Toggle("Match Lightroom", isOn: $matchLightroom)
-                        .disabled(lightroom == nil)
-                        .help("Use Lightroom Classic’s default profile on supported RAWs with only crop or rotation edits. " +
-                              "Everything else uses the standard export. Develop won’t show this profile.")
-                    if lightroom == nil {
-                        Text("Lightroom Classic was not found.").font(.system(size: 11)).foregroundStyle(Color.quietInk)
-                    }
                 }
                 row("File size") {
                     Toggle("Limit to", isOn: $limitSize).accessibilityLabel("Limit JPEG file size")
