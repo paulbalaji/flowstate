@@ -1940,6 +1940,7 @@ final class Library {
         while let slot = queue.next() {
             let file = files[slot]
             workingFile = file.lastPathComponent
+            unfinished?.left = files.count - queue.progress.completed
             status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
             do {
                 try Task.checkCancellation()
@@ -1981,6 +1982,7 @@ final class Library {
             } catch is CancellationError { break }
             catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
         }
+        unfinished = nil
         await viewer.finishAdding()
         failures += await captureFailures
         guard generation == jobGeneration else { return }
@@ -2033,7 +2035,7 @@ final class Library {
         run(wait: "Finish importing first", finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"
-            if destination != nil { unfinished = UnfinishedWork(importing: true, left: files.count, total: files.count) }
+            unfinished = UnfinishedWork(importing: true, left: files.count, total: files.count)
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
             let generation = jobGeneration
             var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?, waiting = 0
@@ -2050,11 +2052,9 @@ final class Library {
             incoming = ([], folder != nil)
             defer { if generation == jobGeneration { incoming = nil } }
             if folder == nil && !reviewing {
+                // Before the long part. Whatever Stop, Quit or an unreadable file leaves out comes back in the review.
+                if let tracking, !trackingIncludes(tracking) { includeTrackedFolder(tracking) }
                 try await addReferences(files, batch: batch, follow: follow)
-                // A file that could not be read comes back in the review.
-                if let tracking, generation == jobGeneration, !Task.isCancelled, !trackingIncludes(tracking) {
-                    includeTrackedFolder(tracking)
-                }
                 return
             }
             let backup: ImportBatch?

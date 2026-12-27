@@ -4567,12 +4567,26 @@ private func checkImportSafety() throws -> Bool {
     guard try quit(importer, importing, answer: true).asked.first == "Quit while importing?", importer.job == nil,
           try whole(copies) < total else { throw Failure("Quit while copying") }
 
-    // A review is one batch. It keeps asking until that batch is in the catalogue, and quitting keeps the checked copies.
     let arrivals = try destination("Arrivals"), reviewed = try destination("Reviewed")
     // Copy skips identical photos. Data after the end of a JPEG tells these apart.
     for (i, original) in originals.enumerated() {
         try (Data(contentsOf: original) + Data([UInt8(i)])).write(to: arrivals.appending(path: original.lastPathComponent))
     }
+    // Adding photos where they are takes as long on a big folder. The folder is tracked, so the rest comes back.
+    let shots = try manager.contentsOfDirectory(at: arrivals, includingPropertiesForKeys: nil), project = folder.appending(path: "Adding")
+    let adder = try Library(catalogue: Catalogue(at: project)), adding = Projects(library: adder)
+    defer { adder.stopMonitoring() }
+    adder.ingest(shots, destination: nil, photographer: "", tracking: arrivals)
+    try waitFor("Nothing was added") { adder.status.hasPrefix("Adding") && !adder.status.hasPrefix("Adding 1 ") }
+    guard try quit(adder, adding, answer: false).asked.contains(where: { $0.hasSuffix("haven’t been imported yet.") }), adder.job != nil else { throw Failure("Quit during Add does not ask") }
+    guard try quit(adder, adding, answer: true).ends, adder.job == nil, try Catalogue(at: project).trackedFolders().map(\.path) == [arrivals.path] else {
+        throw Failure("Quit during Add forgets the folder to track")
+    }
+    let added = try Catalogue(at: project).load().count
+    adder.monitor?.resume()
+    try waitFor("The rest does not wait for review: \(adder.newPhotos.count) of \(total - added)") { !adder.scanningFolders && adder.newPhotos.count == total - added }
+
+    // A review is one batch. It keeps asking until that batch is in the catalogue, and quitting keeps the checked copies.
     let reviewer = try Library(catalogue: Catalogue(at: folder.appending(path: "Review"))), reviewing = Projects(library: reviewer)
     defer { reviewer.stopMonitoring() }
     reviewer.trackFolder(arrivals)

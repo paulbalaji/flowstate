@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
+- Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. If you stop or quit while photos are being added, the rest wait for your review. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
 - Import remembers each photographer’s destination and subfolder choice in the project. Type a credit or choose one in the same field.
 
 ### Changed
@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Shift-click in Import ticks or unticks every photo from the last one you clicked.
 - Eject a card from the list of sources in Import.
 - Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again, and counts them while it checks them.
+- Quitting while photos are being added asks first, as it does while they are being copied.
 - When an import stops or photos fail, you see one line for each reason instead of one for each photo.
 - Once every copy has been checked, Import says that you can take the card out. The import then goes on without it.
 
