@@ -183,7 +183,16 @@ fn interpolate(levels: Levels, raw: []const u16, width: usize, height: usize, ou
     else
         src - dst < std.mem.sliceAsBytes(output).len;
     if (overlaps) return error.OverlappingBuffers;
-    for (raw) |sample| if ((!levels.allow_zero and sample == 0) or sample > levels.white) return error.InvalidSample;
+    // Reduce the range in one vectorisable pass before any output is written.
+    if (!levels.allow_zero or levels.white < 65535) {
+        var low: u16 = 65535;
+        var high: u16 = 0;
+        for (raw) |sample| {
+            low = @min(low, sample);
+            high = @max(high, sample);
+        }
+        if ((!levels.allow_zero and low == 0) or high > levels.white) return error.InvalidSample;
+    }
 
     const frame = Frame{
         .levels = levels,
@@ -757,6 +766,20 @@ test "invalid dimensions, overlapping storage and invalid samples leave output i
     for ([_]u16{ 0, 16384 }) |bad| {
         raw[3] = bad;
         try testing.expectError(error.InvalidSample, demosaic(&raw, 2, 2, &rgb, test_neutral));
+    }
+    try testing.expectEqual(original, rgb);
+}
+
+test "out-of-range samples anywhere in an odd mosaic fail before interpolation" {
+    var raw: [9 * 9]u16 = @splat(512);
+    var rgb: [raw.len][3]u16 = @splat(@splat(123));
+    const original = rgb;
+    for (&raw) |*sample| {
+        sample.* = 0;
+        try testing.expectError(error.InvalidSample, demosaic(&raw, 9, 9, &rgb, test_neutral));
+        sample.* = 16384;
+        try testing.expectError(error.InvalidSample, rggb(&raw, 9, 9, &rgb, test_neutral, 512, 16383));
+        sample.* = 512;
     }
     try testing.expectEqual(original, rgb);
 }
