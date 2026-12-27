@@ -4,6 +4,7 @@ import SwiftUI
 extension OriginalIssue {
     var badgeTitle: String {
         switch self {
+        case .unfinished: "Import unfinished"
         case .offline: "Offline"
         case .changed: "Changed"
         case .unreadable: "Unreadable"
@@ -12,6 +13,7 @@ extension OriginalIssue {
 
     var badgeSymbol: String {
         switch self {
+        case .unfinished: "clock.fill"
         case .offline: "questionmark.square.fill"
         case .changed: "exclamationmark.triangle.fill"
         case .unreadable: "exclamationmark.octagon.fill"
@@ -20,6 +22,7 @@ extension OriginalIssue {
 
     var badgeHelp: String {
         switch self {
+        case .unfinished: "Your edits are saved. Reconnect the drive to finish adding this photo."
         case .offline: "The original is missing. Check the drive or folder."
         case .changed: "The file at this path differs from the imported original."
         case .unreadable: "Check file permissions and drive access."

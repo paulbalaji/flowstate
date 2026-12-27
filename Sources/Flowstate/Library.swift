@@ -639,8 +639,7 @@ final class Library {
         index()
         // Only edited, unfinished references survive an interrupted Add.
         // Resume their checked read before the original audit starts.
-        let unfinished = photos.filter(\.needsDetails).map(\.url)
-        if !unfinished.isEmpty { ingest(unfinished, destination: nil, photographer: "") }
+        resumeAdding()
         #if TIMING
         WindowTiming.current = { [unowned self] in current?.value }
         #endif
@@ -1195,6 +1194,15 @@ final class Library {
         if monitor != nil { startMonitoring() }
     }
 
+    func resumeAdding(from volume: URL? = nil) {
+        let unfinished = photos.filter { photo in
+            guard photo.needsDetails else { return false }
+            guard let volume else { return true }
+            return photo.url.standardizedFileURL.pathComponents.starts(with: volume.standardizedFileURL.pathComponents)
+        }.map(\.url)
+        if !unfinished.isEmpty { ingest(unfinished, destination: nil, photographer: "") }
+    }
+
     /// What the import under way has finished so far.
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
 
@@ -1246,18 +1254,21 @@ final class Library {
         await viewer.finishAdding()
         model.update(photos, at: changed.compactMap { model.find($0) }, searchable: searchStarted, folder: folders.folder)
         let discard = listed.compactMap { model.find($0.id) }.filter { i in
-            photos[i].needsDetails && (Task.isCancelled || (!photos[i].hasPendingEdits && draft?.id != photos[i].id))
+            photos[i].needsDetails && !photos[i].hasPendingEdits && draft?.id != photos[i].id
         }
         if !discard.isEmpty {
-            let saved = discard.filter { photos[$0].hasPendingEdits }
-            if !saved.isEmpty { try catalogue.save(saved.map { photos[$0] }, discardingPending: true) }
-            if discard.contains(where: { photos[$0].id == draft?.id }) { draft = nil }
             model.remove(discard)
             let dropped = Set(discard)
             photos = photos.indices.compactMap { dropped.contains($0) ? nil : photos[$0] }
         }
         index(moved: !discard.isEmpty)
-        if !receipts.isEmpty { startMonitoring(receipts: receipts) }
+        var issues = originalIssues
+        for file in files {
+            if let i = model.find(PathKey(file.path)), photos[i].needsDetails { issues[file] = .unfinished }
+            else if receipts[file] != nil { issues[file] = nil }
+        }
+        if issues != originalIssues { showOriginalIssues(issues) }
+        if !receipts.isEmpty || !issues.isEmpty { startMonitoring(receipts: receipts) }
         status = ImportReceipt(added: queue.progress.written, skipped: queue.progress.skipped,
                                failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
         if !failures.isEmpty || error != nil {

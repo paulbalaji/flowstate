@@ -95,7 +95,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import checks both destinations against the card, including when reviewing a tracked folder. It counts each verified copy once on retry.
 - Add resumes reading photos you edited before an interruption when you reopen the catalogue. If a photo moved first, you can confirm its new location.
 - Copy checks that the file you receive is the one it verified. It recognises separate volumes on the same drive, skips identical copies on retry and clears unfinished transfers.
-- Cancelling Add removes unfinished photos. Edits made while details load survive reopening a completed import.
+- If you stop Add or disconnect a card, photos you rated or edited stay in the catalogue. Reconnect the card to finish adding them.
 - If an export fails or you cancel it, review every missing file by reason, select the photos in Library or try just those files again.
 - When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
 - You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives. You can also replace existing exports on those drives and on Mac OS Extended drives.

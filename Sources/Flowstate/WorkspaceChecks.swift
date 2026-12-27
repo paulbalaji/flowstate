@@ -676,9 +676,22 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             cancelled = true
         }
         let kept = try Catalogue(at: project).load()
-        guard cancelled, interrupted.job == nil, !kept.contains(where: \.needsDetails),
-              kept.map(\.id) == interrupted.photos.map(\.id), !kept.contains(where: { $0.url == last }) else {
-            throw Failure("Cancelling Add kept unfinished photos or lost a completed one")
+        let unfinished = kept.filter(\.needsDetails)
+        guard cancelled, interrupted.job == nil, kept.map(\.id) == interrupted.photos.map(\.id),
+              unfinished.map(\.url) == (undoFirst ? [] : [last]) else {
+            throw Failure("Cancelling Add lost a saved photo or kept an untouched placeholder")
+        }
+        if !undoFirst {
+            guard unfinished.first?.rating == 5 else { throw Failure("Cancelling Add lost a rating") }
+            interrupted.resumeAdding(from: folder)
+            let end = Date(timeIntervalSinceNow: 12)
+            while interrupted.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001)) }
+            guard interrupted.job == nil, let recovered = try interrupted.catalogue.load().last,
+                  recovered.digest == hash, recovered.rating == 5, !recovered.needsDetails else {
+                throw Failure("Reconnecting did not finish the edited photo")
+            }
+            history.undo()
+            guard try interrupted.catalogue.load().last?.rating == 0 else { throw Failure("Lost Undo after reconnection") }
         }
     }
     if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CARD"] {

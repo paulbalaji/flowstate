@@ -509,14 +509,10 @@ package final class Catalogue {
     }
 
     package func admit(_ photo: Photo, completing pending: Photo? = nil) throws {
-        try save([photo], discardingPending: false, admission: pending?.digest ?? "")
+        try save([photo], admission: pending?.digest ?? "")
     }
 
-    package func save(_ photos: [Photo], discardingPending: Bool = false) throws {
-        try save(photos, discardingPending: discardingPending, admission: nil)
-    }
-
-    private func save(_ photos: [Photo], discardingPending: Bool, admission pending: String?) throws {
+    package func save(_ photos: [Photo], admission pending: String? = nil) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         for photo in photos {
@@ -526,7 +522,7 @@ package final class Catalogue {
             data.append(0)
             // An unedited provisional row lives only in the grid. Undo
             // withdraws its earlier edit without losing the in-flight read.
-            if !photo.needsDetails || (!discardingPending && photo.hasPendingEdits) {
+            if !photo.needsDetails || photo.hasPendingEdits {
                 var record = photo
                 // Read the capture time only for an edit saved before Add has
                 // finished. Listing a shoot must not open every original.
