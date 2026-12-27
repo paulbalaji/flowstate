@@ -222,9 +222,9 @@ final class Library {
     func cancelPresentation() {
         if error != nil {
             error = nil
-            // UndoManager has finished moving the failed group to the other stack.
-            if undo?.redoActionName == "Retry Undo" { undo?.redo() }
-            else if undo?.undoActionName == "Retry Redo" { undo?.undo() }
+            // UndoManager has finished moving each failed group to the other stack.
+            while undo?.redoActionName == "Retry Undo" { undo?.redo() }
+            while undo?.undoActionName == "Retry Redo" { undo?.undo() }
         } else if subsetAction != nil { subsetAction = nil }
         else { sheet = nil }
     }
