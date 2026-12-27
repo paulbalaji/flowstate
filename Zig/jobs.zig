@@ -193,3 +193,54 @@ export fn sg_delivery_plan(data: [*]const u8, photos: [*]const Input, count: usi
     size.* = output.len;
     return output.ptr;
 }
+
+// A card folder and stem identify one family. Reserve a stem once, even
+// when JPEG, RAW and sidecar are encountered at different points in the scan.
+const CardFile = extern struct {
+    family: Span,
+    stem: Span,
+};
+
+fn cardNames(bytes: [*]const u8, files: []const CardFile, counters: []usize) !void {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var families: std.StringHashMapUnmanaged(usize) = .empty;
+    var used: std.StringHashMapUnmanaged(void) = .empty;
+    var reserved: std.StringHashMapUnmanaged(void) = .empty;
+    for (files) |file| try reserved.put(a, file.stem.read(bytes), {});
+    for (files, counters) |file, *counter| {
+        const family = try families.getOrPut(a, file.family.read(bytes));
+        if (!family.found_existing) {
+            const stem = file.stem.read(bytes);
+            var suffix: usize = 1;
+            var key = stem;
+            while ((suffix > 1 and reserved.contains(key)) or used.contains(key)) {
+                suffix += 1;
+                key = try std.fmt.allocPrint(a, "{s}-{d}", .{ stem, suffix });
+            }
+            try used.put(a, key, {});
+            family.value_ptr.* = suffix;
+        }
+        counter.* = family.value_ptr.*;
+    }
+}
+
+export fn sg_card_names(bytes: [*]const u8, files: [*]const CardFile, count: usize, counters: [*]usize) bool {
+    cardNames(bytes, files[0..count], counters[0..count]) catch return false;
+    return true;
+}
+
+test "a repeated counter cannot take another family's actual name" {
+    const bytes = "a/b/c/img-2";
+    const stem = Span{ .start = 6, .length = 3 };
+    const files = [_]CardFile{
+        .{ .family = .{ .start = 0, .length = 1 }, .stem = stem },
+        .{ .family = .{ .start = 2, .length = 1 }, .stem = stem },
+        .{ .family = .{ .start = 4, .length = 1 }, .stem = .{ .start = 6, .length = 5 } },
+        .{ .family = .{ .start = 2, .length = 1 }, .stem = stem },
+    };
+    var counts: [files.len]usize = undefined;
+    try cardNames(bytes, &files, &counts);
+    try std.testing.expectEqualSlices(usize, &.{ 1, 3, 1, 3 }, &counts);
+}

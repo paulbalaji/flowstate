@@ -300,6 +300,50 @@ package actor ImportBatch {
         return result
     }
 
+    package struct File: Sendable {
+        package let url: URL
+        let name: String
+        let exact: Bool
+        package var sidecar: Bool { url.pathExtension.lowercased() == "xmp" }
+    }
+
+    // Scan each immediate directory once. Do not follow sidecar links or
+    // silently attach an existing sidecar to an unrelated frame.
+    package func plan(_ files: [URL]) throws -> (items: [File], failures: [String]) {
+        var fields = Fields()
+        let roots = files.map { $0.deletingPathExtension() }
+        let inputs = roots.map { root in
+            sg_card_file(family: fields.put(root.path), stem: fields.put(root.lastPathComponent.lowercased()))
+        }
+        var suffixes = [Int](repeating: 0, count: files.count)
+        guard sg_card_names(fields.bytes, inputs, inputs.count, &suffixes) else {
+            throw Failure("Could not prepare the photo names.")
+        }
+        var sidecars = [URL: [URL]]()
+        var failures = [String]()
+        for folder in Set(files.map({ $0.deletingLastPathComponent() })) {
+            try Task.checkCancellation()
+            do {
+                for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                where file.pathExtension.lowercased() == "xmp" {
+                    sidecars[file.deletingPathExtension(), default: []].append(file)
+                }
+            } catch { failures.append("\(folder.path) · Cannot check for sidecars. \(error.localizedDescription)") }
+        }
+        var items = [File](), companions = [File]()
+        let families = Dictionary(grouping: roots, by: { $0 })
+        for (i, file) in files.enumerated() {
+            let root = roots[i]
+            let stem = root.lastPathComponent + (suffixes[i] > 1 ? "-\(suffixes[i])" : "")
+            let grouped = families[root]?.count != 1 || sidecars[root] != nil
+            items.append(File(url: file, name: stem + "." + file.pathExtension, exact: grouped))
+            for sidecar in sidecars.removeValue(forKey: root) ?? [] {
+                companions.append(File(url: sidecar, name: stem + "." + sidecar.pathExtension, exact: true))
+            }
+        }
+        return (items + companions, failures)
+    }
+
     package struct Original: Sendable {
         package let source: URL
         let url: URL
@@ -307,7 +351,7 @@ package actor ImportBatch {
         let stamp: FileStamp
     }
 
-    package func transfer(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
+    package func transfer(_ url: URL, planned: File? = nil, flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
         guard let source = try FileStamp(url) else { throw Failure("The original is unavailable.") }
         let digest = try source.verifiedDigest(url)
         if let expected = known[url.path] {
@@ -316,6 +360,7 @@ package actor ImportBatch {
             }
             if destination == nil { return nil }
         }
+        let target = destination?.appending(component: planned?.name ?? url.lastPathComponent) ?? url
         var recovery: (url: URL, stamp: FileStamp)?
         if let destination {
             let size = Int(source.size)
@@ -327,10 +372,13 @@ package actor ImportBatch {
                 }
                 candidates[size] = nil
             }
-            let target = destination.appending(path: url.lastPathComponent)
+            if planned?.sidecar == true, let stamp = try FileStamp(target) {
+                verified[try stamp.verifiedDigest(target), default: []].append((target, stamp))
+            }
             // A prior lookup may have hashed this file for another same-size original.
             // Stale matches cannot justify skipping a transfer.
             let matches = try verified[digest]?.filter { match in
+                if planned?.exact == true && match.url.path != target.path { return false }
                 guard match.stamp.identity != source.identity, try FileStamp(match.url) == match.stamp else { return false }
                 var relation = FileManager.URLRelationship.other
                 try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
@@ -355,7 +403,6 @@ package actor ImportBatch {
                 throw Failure("Another catalogue entry already uses this destination.")
             }
         }
-        let target = destination?.appending(path: url.lastPathComponent) ?? url
         if destination != nil, recovery == nil {
             try Imaging.copyVerified(url, to: target, expected: digest, flush: flush)
         }

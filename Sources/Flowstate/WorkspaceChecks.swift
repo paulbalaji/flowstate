@@ -45,6 +45,8 @@ import SQLite3
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
         try checkReferenceEdits(root)
         print("PASS pending edits survive Add, Undo and Redo")
+        try checkCopyFamilies(root)
+        print("PASS repeated names and sidecars stay together on retry")
         try checkCopyFirst(root)
         print("PASS unreadable card originals copied and reported")
         try checkImportConflicts(root)
@@ -230,6 +232,38 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             throw Failure("Add duplicated an original on the volume or lost its reference")
         }
         print("PASS Add left exactly one original in the folder and on the test volume")
+    }
+}
+
+@MainActor private func checkCopyFamilies(_ root: URL) throws {
+    let out = root.appending(path: "Families")
+    let lib = try Library(catalogue: Catalogue(at: out))
+    var files = [URL]()
+    let parts = ["CR3", "jpg", "XmP"]
+    for n in 1...2 {
+        let folder = root.appending(path: "DCIM/\(n)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (i, ext) in parts.enumerated() {
+            let file = folder.appending(path: "IMG_0001.\(ext)")
+            try Data([UInt8(n), UInt8(i)]).write(to: file)
+            if i < 2 { files.append(file) }
+        }
+    }
+    for _ in 1...2 {
+        lib.ingest(files, destination: out, photographer: "")
+        let end = Date(timeIntervalSinceNow: 10)
+        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        let names = try FileManager.default.contentsOfDirectory(atPath: out.path).filter { $0.hasPrefix("IMG_") }
+        guard lib.job == nil, names.count == 6 else { throw Failure("Missing or repeated camera family") }
+        for n in 1...2 {
+            let stem = n == 1 ? "IMG_0001" : "IMG_0001-2"
+            for (i, ext) in parts.enumerated() {
+                guard try Data(contentsOf: out.appending(path: "\(stem).\(ext)")) == Data([UInt8(n), UInt8(i)]) else {
+                    throw Failure("An XMP or JPEG was paired with the wrong RAW")
+                }
+            }
+        }
+        lib.cancelPresentation()
     }
 }
 

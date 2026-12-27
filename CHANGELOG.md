@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Add** lists photos straight away. You can rate and edit while the details load, without copying originals.
+- When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together.
 - Copy checks every selected original before opening the photos. Even a photo that cannot be opened is copied, with the reason shown in the report.
 
 ## [0.2.0] - 2026-12-27

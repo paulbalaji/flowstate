@@ -923,13 +923,15 @@ final class Library {
                 status = "Cancelled  ·  0 imported  ·  0 skipped  ·  0 failed"
                 return
             }
-            let queue = try JobQueue(files.map(\.absoluteString))
-            var added = 0
-            var failures = [String]()
             if destination == nil {
+                let queue = try JobQueue(files.map(\.absoluteString))
                 try await addReferences(files, batch: batch, queue: queue, discovery: discovery)
                 return
             }
+            let plan = try await batch.plan(files)
+            let queue = try JobQueue(plan.items.map { $0.url.absoluteString })
+            var added = 0
+            var failures = plan.failures
             var first: Photo?
             defer {
                 index()
@@ -944,11 +946,12 @@ final class Library {
             // From this point on only the checked copies need to be available.
             var ready = [ImportBatch.Original]()
             while !Task.isCancelled, let key = try? queue.next(), let file = URL(string: key) {
-                status = "Copying \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
+                status = "Copying \(queue.progress.completed+1) of \(queue.progress.total)  ·  \(file.lastPathComponent)"
                 do {
                     try await discovery?.validateAddition(file)
-                    let item = try await batch.transfer(file)
-                    if let item { ready.append(item) }
+                    let planned = plan.items[queue.progress.completed]
+                    let item = try await batch.transfer(file, planned: planned)
+                    if let item, !planned.sidecar { ready.append(item) }
                     queue.finish(written: item == nil ? 0 : 1, skipped: item == nil ? 1 : 0)
                 } catch is CancellationError { break }
                 catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
