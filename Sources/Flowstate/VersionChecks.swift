@@ -27,8 +27,27 @@ import Grain
     guard let copy = library.active, copy.virtualCopy != nil, copy.url == url, copy.edits == photo.edits,
           library.visible.map(\.id) == [photo.id, copy.id], library.unavailableCount == 2,
           !FileManager.default.fileExists(atPath: url.path) else { throw Failure("Offline virtual copy") }
+    // Even a direct call bypassing the disabled menu must leave the group intact.
+    library.ingest([url], destination: nil, photographer: "")
+    try step { library.change { $0.rating = 4; $0.flag = .pick } }
+    undo.undo()
+    guard library.active?.rating == 0, library.active?.flag == Flag.none, library.waitsForCatalogue(redo: false) else {
+        throw Failure("Could not undo marks during Add")
+    }
+    undo.undo()
+    guard library.photos.last?.id == copy.id, try catalogue.load().count == 3 else {
+        throw Failure("Undo removed a copy during Add")
+    }
+    library.cancelPresentation()
+    library.job?.cancel()
+    try waitForJob(library)
     undo.undo()
     guard library.unavailableCount == 1, try catalogue.load().count == 2 else { throw Failure("Undo virtual copy") }
+    library.sheet = .export
+    undo.redo()
+    guard try catalogue.load().count == 2 else { throw Failure("Redo added a copy during export confirmation") }
+    library.cancelPresentation()
+    library.sheet = nil
     undo.redo()
     library.scope = .all
     try step {

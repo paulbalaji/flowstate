@@ -641,8 +641,7 @@ final class Library {
         index()
         // Only edited, unfinished references survive an interrupted Add.
         // Resume their checked read before the original audit starts.
-        let unfinished = photos.filter(\.needsDetails).map(\.url)
-        if !unfinished.isEmpty { ingest(unfinished, destination: nil, photographer: "") }
+        resumeAdding()
         #if TIMING
         WindowTiming.current = { [unowned self] in current?.value }
         #endif
@@ -1094,28 +1093,48 @@ final class Library {
         }
     }
 
-    func registerUndo(_ action: @escaping @MainActor (Library) throws -> Void) {
+    private static let catalogueAction = "Catalogue Change"
+    private var historyRevision = 0
+    var editingText = false
+    var catalogueWait: String? {
+        if sheet == .export || replacement != nil { return "Finish exporting first" }
+        return job == nil ? nil : jobWait
+    }
+    private var jobWait: String?
+
+    // Keep the standard Edit menu and text responder except when a catalogue
+    // action is at the top of either stack. The action itself checks again.
+    func waitsForCatalogue(redo: Bool) -> Bool {
+        _ = historyRevision
+        return (redo ? undo?.redoActionName : undo?.undoActionName) == Self.catalogueAction
+    }
+
+    func registerUndo(catalogueChange: Bool = false, _ action: @escaping @MainActor (Library) throws -> Void) {
         undo?.registerUndo(withTarget: self) { library in
             MainActor.assumeIsolated {
-                do { try action(library) }
-                catch { library.error = error.localizedDescription }
+                do {
+                    if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
+                    try action(library)
+                } catch { library.error = error.localizedDescription }
                 guard library.error != nil, let undo = library.undo else { return }
                 // Dismissing the error moves the failed group back without writing.
                 undo.registerUndo(withTarget: library) { target in
                     MainActor.assumeIsolated {
-                        target.registerUndo(action)
-                        target.undo?.setActionName("")
+                        target.registerUndo(catalogueChange: catalogueChange, action)
                     }
                 }
                 undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
             }
         }
+        undo?.setActionName(catalogueChange ? Self.catalogueAction : "")
+        historyRevision &+= 1
     }
 
-    func run(_ operation: @escaping @MainActor () async throws -> Void) {
+    func run(wait: String? = nil, _ operation: @escaping @MainActor () async throws -> Void) {
         guard job == nil else { return }
+        jobWait = wait
         job = Task {
-            defer { job = nil }
+            defer { job = nil; jobWait = nil }
             do { try await operation() }
             catch is CancellationError { status = "Cancelled" }
             catch { self.error = error.localizedDescription; status = "Stopped" }
@@ -1177,14 +1196,25 @@ final class Library {
         if monitor != nil { startMonitoring() }
     }
 
+    func resumeAdding(from volume: URL? = nil) {
+        let unfinished = photos.filter { photo in
+            guard photo.needsDetails else { return false }
+            guard let volume else { return true }
+            return photo.url.standardizedFileURL.pathComponents.starts(with: volume.standardizedFileURL.pathComponents)
+        }.map(\.url)
+        if !unfinished.isEmpty { ingest(unfinished, destination: nil, photographer: "") }
+    }
+
     /// What the import under way has finished so far.
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
 
     private func addReferences(_ files: [URL], batch: ImportBatch, discovery: FolderDiscovery?,
                                follow: () -> Bool) async throws {
         var queue = JobQueue(count: files.count)
-        let start = photos.count
         let listed = try await batch.list(files)
+        guard listed.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the catalogue.") }
+        try catalogue.reserveOrder(listed)
+        defer { catalogue.finishAdding() }
         photos.append(contentsOf: listed)
         if let first = listed.first {
             let show = follow()
@@ -1195,7 +1225,7 @@ final class Library {
             index()
             if show { select(first) }
         }
-        var changed = [Int]()
+        var changed = [Photo.ID]()
         var receipts = OriginalAudit.Receipts()
         var failures = [String]()
         while let slot = queue.next() {
@@ -1203,42 +1233,48 @@ final class Library {
             status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
             do {
                 try await discovery?.validateAddition(file)
-                guard let i = model.find(PathKey(file.path)), let stamp = photos[i].pendingStamp else {
+                guard let pending = model.find(PathKey(file.path)).map({ photos[$0] }), let stamp = pending.pendingStamp else {
                     guard try await batch.transfer(file) == nil else { throw Failure("The file became available after scanning. Add it again.") }
                     queue.finish(skipped: 1)
                     continue
                 }
-                let details = try await viewer.reference(photos[i])
+                let details = try await viewer.reference(pending)
                 try await discovery?.validateAddition(file)
                 try Task.checkCancellation()
+                guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == stamp else {
+                    throw Failure("The photo changed during import.")
+                }
                 let photo = details.restoringChanges(from: photos[i])
-                try catalogue.save([photo])
+                try catalogue.admit(photo, completing: pending)
                 if current == photo.id { endPreview() }
                 photos[i] = photo
                 if draft?.id == photo.id, let pending = draft { draft = details.restoringChanges(from: pending) }
                 incoming?.added.append(file)
                 receipts[file] = (stamp, photo.digest)
-                changed.append(i)
+                changed.append(photo.id)
                 queue.finish(written: 1)
-                if queue.progress.refresh { index(changed: changed); changed.removeAll() }
+                if queue.progress.refresh { index(changed: changed.compactMap { model.find($0) }); changed.removeAll() }
             } catch is CancellationError { break }
             catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
         }
         await viewer.finishAdding()
-        model.update(photos, at: changed, searchable: searchStarted, folder: folders.folder)
-        let discard = (start..<photos.count).filter { i in
-            photos[i].needsDetails && (Task.isCancelled || (!photos[i].hasPendingEdits && draft?.id != photos[i].id))
+        model.update(photos, at: changed.compactMap { model.find($0) }, searchable: searchStarted, folder: folders.folder)
+        let discard = listed.compactMap { model.find($0.id) }.filter { i in
+            photos[i].needsDetails && !photos[i].hasPendingEdits && draft?.id != photos[i].id
         }
         if !discard.isEmpty {
-            let saved = discard.filter { photos[$0].hasPendingEdits }
-            if !saved.isEmpty { try catalogue.save(saved.map { photos[$0] }, discardingPending: true) }
-            if discard.contains(where: { photos[$0].id == draft?.id }) { draft = nil }
             model.remove(discard)
             let dropped = Set(discard)
             photos = photos.indices.compactMap { dropped.contains($0) ? nil : photos[$0] }
         }
         index(moved: !discard.isEmpty)
-        if !receipts.isEmpty { startMonitoring(receipts: receipts) }
+        var issues = originalIssues
+        for file in files {
+            if let i = model.find(PathKey(file.path)), photos[i].needsDetails { issues[file] = .unfinished }
+            else if receipts[file] != nil { issues[file] = nil }
+        }
+        if issues != originalIssues { showOriginalIssues(issues) }
+        if !receipts.isEmpty || !issues.isEmpty { startMonitoring(receipts: receipts) }
         status = ImportReceipt(added: queue.progress.written, skipped: queue.progress.skipped,
                                failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
         if !failures.isEmpty || error != nil {
@@ -1255,7 +1291,7 @@ final class Library {
         func follow() -> Bool {
             filters.search.isEmpty && current == anchor && selected == selection && scope == place && filter == filters
         }
-        run { [self] in
+        run(wait: "Finish importing first") { [self] in
             status = "Preparing import…"
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
             let batch: ImportBatch
@@ -1320,9 +1356,18 @@ final class Library {
                     let photo = try await batch.open(item) { [self] photo in
                         try await discovery?.validateAddition(file)
                         try Task.checkCancellation()
-                        try catalogue.save([photo])
+                        // Between grid refreshes the newest copies are not indexed yet.
+                        if let existing = model.find(photo.id) ?? photos[model.count...].firstIndex(where: { $0.id == photo.id }) {
+                            guard photos[existing].digest == photo.digest else {
+                                throw Failure("Another catalogue entry already uses this destination.")
+                            }
+                            return false
+                        }
+                        try catalogue.admit(photo)
                         photos.append(photo)
+                        return true
                     }
+                    guard let photo else { continue }
                     if first == nil { first = photo }
                     incoming?.added.append(file)
                     added.insert(photo.url)
@@ -1389,7 +1434,7 @@ final class Library {
             return
         }
         let targets = selection
-        run { [self] in
+        run(wait: "Finish exporting first") { [self] in
             status = "Checking export folder…"
             let prepared = try await worker.prepareExport(targets, catalogue: photos, repeating: previous)
             try Task.checkCancellation()
@@ -1408,7 +1453,7 @@ final class Library {
         guard let batch = replacement, job == nil else { return }
         replacement = nil
         sheet = nil
-        run { [self] in try await deliver(batch) }
+        run(wait: "Finish exporting first") { [self] in try await deliver(batch) }
     }
 
     func retryExport() {
@@ -1439,7 +1484,7 @@ final class Library {
             return
         }
         sheet = nil
-        run { [self] in try await deliver(batch) }
+        run(wait: "Finish exporting first") { [self] in try await deliver(batch) }
     }
 
     private func deliver(_ batch: DeliveryBatch) async throws {
@@ -1558,7 +1603,7 @@ extension Library {
             if scope == .duplicates { scope = .all }
             if model.find(copy.id, visible: true) != nil { select(copy) }
             let ids = try model.identities([copy.id])
-            registerUndo { try $0.removeVersions(ids) }
+            registerUndo(catalogueChange: true) { try $0.removeVersions(ids) }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -1596,7 +1641,7 @@ extension Library {
         }
         index(moved: true)
         monitor?.request()
-        registerUndo { library in
+        registerUndo(catalogueChange: true) { library in
             var records = removed
             var existing = library.model.find(parentKey)
             if let parent {
@@ -1639,7 +1684,7 @@ extension Library {
             library.index(moved: true, changed: slots, restoring: ids)
             if library.model.find(records[0].id, visible: true) != nil { library.select(records[0]) }
             library.monitor?.request()
-            library.registerUndo { try $0.removeVersions(ids) }
+            library.registerUndo(catalogueChange: true) { try $0.removeVersions(ids) }
         }
     }
 

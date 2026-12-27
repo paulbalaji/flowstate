@@ -87,6 +87,20 @@ struct Flowstate: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About flowstate") { openWindow(id: "about") }
             }
+            if let library, let wait = library.catalogueWait, !library.editingText,
+               library.waitsForCatalogue(redo: false) || library.waitsForCatalogue(redo: true) {
+                CommandGroup(replacing: .undoRedo) {
+                    ForEach([false, true], id: \.self) { redo in
+                        let blocked = library.waitsForCatalogue(redo: redo)
+                        let available = redo ? library.undo?.canRedo : library.undo?.canUndo
+                        Button((redo ? "Redo" : "Undo") + (blocked ? " · " + wait : "")) {
+                            if redo { library.undo?.redo() } else { library.undo?.undo() }
+                        }
+                        .keyboardShortcut("z", modifiers: redo ? [.command, .shift] : .command)
+                        .disabled(blocked || available != true)
+                    }
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 ProjectActions(projects: projects).disabled(projects.busy)
                 Divider()
@@ -255,6 +269,8 @@ struct Workspace: View {
             if let search = lib.originalSearch { FindOriginal(lib: lib, search: search) }
         }
         .onAppear { lib.undo = undo }
+        .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidBeginEditingNotification)) { _ in lib.editingText = true }
+        .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { _ in lib.editingText = false }
         .onChange(of: lib.presenting) { if lib.presenting { lib.endPreview() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in lib.endPreview() }
         .task(id: single || state.full ? lib.active?.digest : nil) {

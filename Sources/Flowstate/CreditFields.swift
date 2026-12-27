@@ -4,6 +4,8 @@ import Grain
 struct CreditEdit {
     var photographer: String?
     var copyright: String?
+    private let initialPhotographer: String?
+    private let initialCopyright: String?
     let shared: [String]
     let mixed: Bool
     var keywords: String
@@ -44,6 +46,8 @@ struct CreditEdit {
         let first = photos.first
         photographer = photos.allSatisfy { $0.photographer == first?.photographer } ? first?.photographer : nil
         copyright = photos.allSatisfy { ($0.copyright ?? "") == (first?.copyright ?? "") } ? first?.copyright ?? "" : nil
+        initialPhotographer = photographer
+        initialCopyright = copyright
         let common = photos.dropFirst().reduce(Set(first?.keywords ?? [])) { $0.intersection($1.keywords) }
         shared = first?.keywords.filter(common.contains) ?? []
         mixed = photos.contains { $0.keywords.count != common.count }
@@ -51,8 +55,8 @@ struct CreditEdit {
     }
 
     func apply(to photo: inout Photo) {
-        if let photographer { photo.photographer = photographer.trimmingCharacters(in: .whitespacesAndNewlines) }
-        if let copyright { photo.copyright = copyright.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let photographer, photographer != initialPhotographer { photo.photographer = photographer.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let copyright, copyright != initialCopyright { photo.copyright = copyright.trimmingCharacters(in: .whitespacesAndNewlines) }
         if keywords != shared.joined(separator: ", ") { photo.editKeywords(keywords, replacing: shared) }
     }
 }

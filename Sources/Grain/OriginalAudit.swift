@@ -3,7 +3,7 @@ import Foundation
 import GrainZig
 
 package enum OriginalIssue: Sendable, Equatable {
-    case offline, changed, unreadable
+    case offline, changed, unreadable, unfinished
 }
 
 // This disposable index never authorises a relink or export. Those operations
@@ -42,6 +42,7 @@ package actor OriginalAudit {
             try Task.checkCancellation()
             let url = photo.url
             guard seen.insert(url).inserted else { continue }
+            if photo.needsDetails { results[url] = .unfinished; continue }
             do {
                 guard let stamp = try FileStamp(url) else { results[url] = .offline; continue }
                 let device = stamp.identity.device

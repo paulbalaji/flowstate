@@ -44,6 +44,13 @@ extension Checks {
                 throw Failure("Accepted a different original")
             } catch let error as Failure where error.errorDescription == "The chosen file does not match the original." {}
         }
+        let same = try Catalogue(at: folder.appending(path: "Same"))
+        try same.save(reopened)
+        try bytes.write(to: original)
+        let finished = try same.relink(reopened[0], to: original)
+        try expect(try finished.first?.needsDetails == false && same.load().first?.rating == 4,
+                   "confirming a restored file at the same path keeps pending edits")
+        try files.removeItem(at: original)
         let restored = try interrupted.relink(reopened[0], to: destination)
         let recovered = try interrupted.load()[0]
         try expect(recovered.digest == SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() &&

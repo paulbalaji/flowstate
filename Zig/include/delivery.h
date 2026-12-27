@@ -14,8 +14,6 @@ enum { SG_CREATE, SG_NUMBER, SG_ORIGINAL, SG_SKIP, SG_REPLACE, SG_LINK };
 int sg_delivery_conflict(bool number, bool replace, bool exists, bool original, bool single_file);
 size_t sg_delivery_workers(uint64_t memory, size_t pixels, size_t bytes_per_pixel);
 size_t sg_delivery_number(const char *stem, size_t number, uint8_t *out, size_t capacity);
-// Apply one change to the list of presets. Returns JSON length, -1 for a duplicate or 0 on failure.
-ptrdiff_t sg_delivery_presets(const uint8_t *input, size_t len, uint8_t *output, size_t capacity);
 
 // Comma-separated lists. Output capacity must be strlen(existing) + strlen(edited) + 1.
 size_t sg_delivery_keywords(const char *existing, const char *shared, const char *edited, uint8_t *output);

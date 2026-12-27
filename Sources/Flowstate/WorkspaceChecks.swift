@@ -641,6 +641,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
           photo.copyright == "Studio", photo.keywords == ["Proof"],
           try FileManager.default.contentsOfDirectory(atPath: folder.path).count == files.count,
           try Data(contentsOf: last) == original else { throw Failure("Add lost a pending photo or its edits") }
+    guard saved.map(\.url) == files else { throw Failure("An early rating changed export order after reopening") }
     guard lib.previewEdits(for: photo) == nil else { throw Failure("Add kept a preview of the provisional photo") }
     undo.undo()
     guard lib.active?.rating == 0, lib.active?.keywords == [], lib.active?.copyright == nil, lib.active?.digest == hash, lib.active?.width == 64 else {
@@ -665,6 +666,8 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             guard try Catalogue(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
                 throw Failure("Lost an edit before Add completed")
             }
+            // Stop before the nested run loop can finish reading the last frame.
+            interrupted.job?.cancel()
             if !undoFirst {
                 // Open a separate copy of the saved project, as after a crash.
                 let copy = root.appending(path: UUID().uuidString)
@@ -682,13 +685,25 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                     throw Failure("Undo kept an unedited provisional photo")
                 }
             }
-            interrupted.job?.cancel()
             cancelled = true
         }
         let kept = try Catalogue(at: project).load()
-        guard cancelled, interrupted.job == nil, !kept.contains(where: \.needsDetails),
-              kept.map(\.id) == interrupted.photos.map(\.id), !kept.contains(where: { $0.url == last }) else {
-            throw Failure("Cancelling Add kept unfinished photos or lost a completed one")
+        let unfinished = kept.filter(\.needsDetails)
+        guard cancelled, interrupted.job == nil, kept.map(\.id) == interrupted.photos.map(\.id),
+              unfinished.map(\.url) == (undoFirst ? [] : [last]) else {
+            throw Failure("Cancelling Add lost a saved photo or kept an untouched placeholder")
+        }
+        if !undoFirst {
+            guard unfinished.first?.rating == 5 else { throw Failure("Cancelling Add lost a rating") }
+            interrupted.resumeAdding(from: folder)
+            let end = Date(timeIntervalSinceNow: 12)
+            while interrupted.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001)) }
+            guard interrupted.job == nil, let recovered = try interrupted.catalogue.load().last,
+                  recovered.digest == hash, recovered.rating == 5, !recovered.needsDetails else {
+                throw Failure("Reconnecting did not finish the edited photo")
+            }
+            history.undo()
+            guard try interrupted.catalogue.load().last?.rating == 0 else { throw Failure("Lost Undo after reconnection") }
         }
     }
     if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CARD"] {
@@ -758,6 +773,20 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
     guard lib.job == nil, lib.error == nil, lib.photos.map(\.url) == [files[2]],
           try lib.catalogue.load().map(\.url) == [files[2]] else { throw Failure("Duplicate rows after Copy retry") }
+    // The transfer plan predates restoration of this edited destination.
+    var restored = lib.photos[0]
+    restored.rating = 5
+    try lib.catalogue.save([restored])
+    let stale = try Library(catalogue: lib.catalogue, loaded: [])
+    defer { stale.stopMonitoring() }
+    stale.ingest([files[0]], destination: out, photographer: "")
+    let deadline = Date(timeIntervalSinceNow: 10)
+    while stale.job != nil, Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    guard stale.job == nil, stale.photos.isEmpty,
+          stale.error?.components(separatedBy: " · ").last == "Another catalogue entry already uses this destination.",
+          try lib.catalogue.load().map(\.rating) == [5] else {
+        throw Failure("Copy replaced a restored photo")
+    }
 }
 
 @MainActor private func checkCopyFamilies(_ root: URL) throws {
@@ -2336,6 +2365,18 @@ func checkMixedDeliveries(_ root: URL) throws {
     editor.beginPreset()
     _ = editor.savePreset(name: "Light", folder: "Studio", groups: [.exposure], replacing: nil)
     guard let saved = personal.presets.first else { throw Failure("The second catalogue cannot see the saved preset") }
+    let original = try Data(contentsOf: saved.id)
+    editor.change { $0.edits.exposure = 2 }
+    let history = UndoManager()
+    editor.undo = history
+    editor.beginPreset()
+    _ = editor.savePreset(name: "Light", folder: "Studio", groups: [.exposure], replacing: saved)
+    let replacement = try Data(contentsOf: saved.id)
+    history.undo()
+    guard replacement != original, try Data(contentsOf: saved.id) == original else { throw Failure("Undo lost the previous preset") }
+    history.redo()
+    guard try Data(contentsOf: saved.id) == replacement else { throw Failure("Redo lost the replacement preset") }
+    history.undo()
     for preset in [preset, saved] {
         for sync in [false, true] {
             let lib = try Library(catalogue: catalogue)
@@ -2739,7 +2780,12 @@ private struct PanelHost: View {
     let catalogue = try Catalogue(at: root.appending(path: "Credit"))
     var first = try workspacePhoto(root.appending(path: "a.jpg"), bytes: Data([1]))
     var second = try workspacePhoto(root.appending(path: "b.jpg"), bytes: Data([2]))
+    var keywords = CreditEdit([first])
+    keywords.add("Proof")
     first.photographer = "Alex"
+    var loaded = first
+    keywords.apply(to: &loaded)
+    guard loaded.photographer == "Alex", loaded.keywords == ["Proof"] else { throw Failure("Keywords erased the imported artist") }
     second.photographer = "Sam"
     first.editKeywords("Lake,Ice", replacing: [])
     second.editKeywords("Lake,Boat", replacing: [])

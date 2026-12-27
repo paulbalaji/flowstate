@@ -442,6 +442,24 @@ pub export fn sg_catalogue_begin_filters(self: *Catalogue) i32 {
     ));
 }
 
+// Allocate in listing order, before any early rating can insert a row.
+// Never reuse a number held by Undo, even when the last photo was removed.
+pub export fn sg_catalogue_reserve(self: *Catalogue, count: i64) i64 {
+    const query = self.prepare("SELECT coalesce(max(rowid),0) FROM photos") catch return 0;
+    defer _ = c.sqlite3_finalize(query);
+    if (c.sqlite3_step(query) != c.SQLITE_ROW) {
+        self.sqliteFail() catch {};
+        return 0;
+    }
+    const first = @max(self.next_photo, c.sqlite3_column_int64(query, 0) +| 1, 1);
+    if (count > std.math.maxInt(i64) - first) {
+        self.fail("The catalogue is full.") catch {};
+        return 0;
+    }
+    self.next_photo = first + count;
+    return first;
+}
+
 fn sg_catalogue_put_photo(self: *Catalogue, path: [*:0]const u8, record: [*:0]const u8) i32 {
     // Leave holes for Undo even when we removed the last row before importing.
     if (self.next_photo != 0) {
@@ -635,12 +653,13 @@ fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) E
     try self.commit();
 }
 
-pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize) i32 {
+pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64) i32 {
     if (sg_catalogue_begin_photos(self) != 0) return -1;
     defer self.rollback();
     const prior = self.prepare(
         \\SELECT CASE WHEN rendering IS NULL THEN record
-        \\  ELSE json_set(record,'$.rendering',json(rendering)) END FROM photos WHERE path=?
+        \\  ELSE json_set(record,'$.rendering',json(rendering)) END,
+        \\  json_extract(record,'$.digest'),json_type(record,'$.pending')='object' FROM photos WHERE path=?
     ) catch return -1;
     defer _ = c.sqlite3_finalize(prior);
     var arena = std.heap.ArenaAllocator.init(alloc);
@@ -650,7 +669,8 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
         _ = c.sqlite3_finalize(statement);
     };
     var bytes = data[0..length];
-    while (bytes.len > 0) {
+    var index: usize = 0;
+    while (bytes.len > 0) : (index += 1) {
         const k = std.mem.indexOfScalar(u8, bytes, 0) orelse return status(self.fail("Invalid photo key."));
         const key = bytes[0..k :0];
         bytes = bytes[k + 1 ..];
@@ -674,6 +694,13 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
             c.SQLITE_ROW => {
                 const old = c.sqlite3_column_text(prior, 0);
                 if (old == null) return status(self.sqliteFail());
+                // Admission runs under the same write lock as the insert. Add
+                // alone can complete its own provisional record, identified by UUID.
+                if (pending) |expected| {
+                    const digest = c.sqlite3_column_text(prior, 1);
+                    if (digest == null or c.sqlite3_column_int(prior, 2) == 0 or !std.mem.eql(u8, std.mem.span(digest), std.mem.span(expected)))
+                        return status(self.fail("Another catalogue entry already uses this destination."));
+                }
                 _ = arena.reset(.retain_capacity);
                 record = mergeRecord(arena.allocator(), std.mem.span(old), record, defaults[0..size]) catch return status(self.fail("Cannot update this photo record."));
             },
@@ -681,6 +708,13 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
             else => return status(self.sqliteFail()),
         }
         _ = c.sqlite3_reset(prior);
+        if (reserved) |order| {
+            if (order[index] != 0) {
+                if (c.sqlite3_bind_int64(self.writer, 3, order[index]) != c.SQLITE_OK) return status(self.sqliteFail());
+                self.put(&.{ key.ptr, record.ptr }) catch return -1;
+                continue;
+            }
+        }
         if (sg_catalogue_put_photo(self, key.ptr, record.ptr) != 0) return -1;
     }
     return status(self.commit());
@@ -697,6 +731,18 @@ fn addExports(self: *Catalogue) Error!void {
         \\CREATE INDEX IF NOT EXISTS export_owner ON exports(owner);
         \\CREATE INDEX IF NOT EXISTS export_fingerprint ON exports(fingerprint);
     );
+}
+
+// Called inside the export transaction, including for numbered recovery files.
+pub export fn sg_catalogue_original(self: *Catalogue, path: [*:0]const u8) i32 {
+    const row = self.prepare("SELECT 1 FROM photos WHERE path=?") catch return -1;
+    defer _ = c.sqlite3_finalize(row);
+    if (c.sqlite3_bind_text(row, 1, path, -1, null) != c.SQLITE_OK) return status(self.sqliteFail());
+    return switch (c.sqlite3_step(row)) {
+        c.SQLITE_ROW => 1,
+        c.SQLITE_DONE => 0,
+        else => status(self.sqliteFail()),
+    };
 }
 
 // The native host publishes the checked temporary file between begin and

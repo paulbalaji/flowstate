@@ -40,6 +40,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Undo restores the previous settings when you replace a Develop preset.
+- Editing keywords while a photo loads keeps the photographer’s credit from the original.
+- If the catalogue cannot save an export record, the finished file and previous file’s location still appear in the results. Try Again skips the finished file.
+- Rating or editing photos while they load keeps their import order and export numbering after reopening.
+- Locate Original can finish adding an edited photo restored to its original location.
+- Copy only adds an XMP file beside the photos it checked on that drive.
+- Export checks again before replacing a file so an original restored to the catalogue stays safe.
+- Adding or copying photos keeps existing edits if a filename is taken during import.
+- While importing or exporting, Undo and Redo wait before adding or removing photos and virtual copies. You can still undo edits, stars and flags.
+- If you stop Add or disconnect a card, photos you rated or edited stay in the catalogue. Reconnect the card to finish adding them.
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
 - Offline RAW photos keep their saved previews and earlier edits across successive catalogue updates.
