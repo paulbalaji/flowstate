@@ -274,8 +274,11 @@ package actor ImportBatch {
                 try FileManager.default.getRelationship(&relation, ofDirectoryAt: destination, toItemAt: match.url)
                 return relation == .contains
             } ?? []
+            // The directory can return a different Unicode spelling for a
+            // published file. Compare the verified file on this volume.
+            let targetStamp = try matches.isEmpty ? nil : FileStamp(target)
             if let match = matches.first(where: { known[PathKey($0.url.path)] == digest })
-                ?? matches.first(where: { $0.url.path.utf8.elementsEqual(target.path.utf8) }) ?? matches.first {
+                ?? matches.first(where: { $0.stamp == targetStamp }) ?? matches.first {
                 // A failed directory flush can leave a complete file behind.
                 let file = try FolderDiscovery.openLocal(match.url)
                 defer { try? file.close() }
@@ -285,8 +288,11 @@ package actor ImportBatch {
                 try flush(folder.fileDescriptor)
                 guard try FileStamp(match.url) == match.stamp else { throw Failure("The destination changed during import.") }
                 guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
-                // Recover only an uncatalogued copy at the exact destination.
-                if known[PathKey(match.url.path)] == digest || !match.url.path.utf8.elementsEqual(target.path.utf8) { return nil }
+                let registered = known[PathKey(match.url.path)]
+                if registered == digest || match.stamp != targetStamp { return nil }
+                guard try FileStamp(target) == match.stamp else { throw Failure("The destination changed during import.") }
+                if known[PathKey(target.path)] == digest { return nil }
+                guard registered == nil else { throw Failure("Another catalogue entry already uses this destination.") }
                 recovery = match
             }
             if known[PathKey(target.path)] != nil {

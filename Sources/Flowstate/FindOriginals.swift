@@ -22,7 +22,7 @@ struct FindOriginals: View {
     private var canConfirm: Bool {
         guard lib.sheet == .findOriginals, scan == nil, lib.job == nil else { return false }
         if let root = lib.locatingFolder {
-            guard let relocation, relocation.source.path == root.path else { return false }
+            guard let relocation, relocation.source.path.utf8.elementsEqual(root.path.utf8) else { return false }
             return relocation.matches.isEmpty || !checked.isEmpty
         }
         return !results.isEmpty && !checked.isEmpty

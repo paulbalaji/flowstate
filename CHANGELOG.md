@@ -34,6 +34,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Retrying a copy after a failed save now adds the photo even if the drive changed the spelling of its filename.
+- Select All is unavailable until the first search finishes. Importing photos keeps the search active.
+- You can track two folders whose names use different spellings of the same Unicode character.
 - Selecting or editing one photo no longer affects another whose filename uses a different spelling of the same Unicode character.
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
