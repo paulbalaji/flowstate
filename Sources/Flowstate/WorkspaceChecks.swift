@@ -14,11 +14,12 @@ import os
     // A suspended process can miss an entire deadline between turns. Charge
     // at most one second per turn, as for the blocked replacement below.
     var remaining = Duration.seconds(30)
-    var previous = ContinuousClock.now
+    var previous = ContinuousClock.now, turns = 0
     while try !ready() {
+        turns += 1
         let now = ContinuousClock.now
         remaining -= min(previous.duration(to: now), .seconds(1))
-        guard remaining > .zero else { throw Failure("Timed out after 30 s: \(failure)") }
+        guard remaining > .zero else { throw Failure("Timed out after 30 s and \(turns) turns: \(failure)") }
         previous = now
         // Return on the first input source, including a completed main queue task.
         RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
@@ -36,6 +37,7 @@ import os
 // the user's projects, restoring windows or starting the import observers.
 @_cdecl("sg_macos_check")
 @MainActor public func checkMacHost(controls: Bool) -> Int32 {
+    setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time, also when a check gets stuck.
     do {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
