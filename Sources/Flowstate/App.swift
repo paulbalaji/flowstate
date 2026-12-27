@@ -348,6 +348,8 @@ struct Workspace: View {
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
                         SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.sheetSource?.copyGroups ?? [])
+                    case .perspective:
+                        if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, photo: photo) }
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)

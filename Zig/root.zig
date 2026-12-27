@@ -15,6 +15,7 @@ comptime {
     _ = @import("raw_meter.zig");
     _ = @import("region.zig");
     _ = @import("preview.zig");
+    _ = @import("auto_perspective.zig");
     _ = @import("preset.zig");
     _ = @import("mask_edit.zig");
     _ = @import("r6_render.zig");

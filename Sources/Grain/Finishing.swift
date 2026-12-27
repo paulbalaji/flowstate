@@ -41,6 +41,7 @@ package struct FinishingEdits: Codable, Hashable, Sendable {
     package var lensAmount = 0.0
     package var lensMidpoint = 50.0
 
+    package var perspective: Perspective?
     package var vertical = 0.0
     package var horizontal = 0.0
     package var rotation = 0.0

@@ -1330,14 +1330,11 @@ kernel void shade(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(
 }
 
 struct Geometry {
-    uint width, height, cols, rows, turns, source[4], place[2];
-    packed_float2 step, origin, size, centre, offset, scale, rotation, across, down;
+    uint width, height, cols, rows, source[4], place[2];
+    packed_float2 step, size;
     float distortion, inverseRadius;
     RGB inverse[3];
 };
-float2 rotatePoint(float2 v, float2 cs) {
-    return float2(cs.x * v.x - cs.y * v.y, cs.y * v.x + cs.x * v.y);
-}
 float3 bilinear(device const RGB *src, uint2 size, uint2 a, float2 f) {
     uint2 b = min(a + 1, size - 1);
     float3 tl = src[a.y * size.x + a.x], tr = src[a.y * size.x + b.x];
@@ -1354,24 +1351,15 @@ kernel void resample(device const RGB *src [[buffer(0)]], device const Tap *taps
     dst[i] = tap.a.x == 0xffffffffu ? float3(0) : bilinear(src, size, tap.a, tap.f);
 }
 float3 sampleFrame(device const RGB *src, float2 point, constant Geometry &p) {
-    float2 r = float2(p.origin) + point.x * float2(p.across) + point.y * float2(p.down) - float2(p.centre);
-    if (features & 1) {
-        r = rotatePoint(r - float2(p.offset), p.rotation) * float2(p.scale) / float2(p.centre);
-        float3 uvw;
-        for (uint j = 0; j < 3; ++j)
-            uvw[j] = p.inverse[j][0] * r.x + p.inverse[j][1] * r.y + p.inverse[j][2];
-        if (any(abs(uvw.xy) > uvw.z) || uvw.z <= 0) return 0;
-        r = uvw.xy / uvw.z * float2(p.centre);
-    }
-    if (p.turns & 1) r = float2(r.y, -r.x);
-    if (p.turns & 2) r = -r;
+    float3 uvw;
+    for (uint j = 0; j < 3; ++j)
+        uvw[j] = p.inverse[j][0] * point.x + p.inverse[j][1] * point.y + p.inverse[j][2];
+    float2 q = uvw.xy / uvw.z;
     float2 size = float2(p.width, p.height);
-    float2 q = size * .5f + r;
-    if (features & 2) {
+    if (features & 1) {
         float2 d = q - size * .5f;
         float radius = min(1.f, sqrt(d.x * d.x + d.y * d.y) * p.inverseRadius);
         q += d * (p.distortion * (1 - radius) * (1 - radius) * (1 + 2 * radius));
-        if (any(abs(q - size * .5f) > size * .5f)) return 0;
     }
     q = clamp(q - .5f, float2(0), size - 1);
     uint2 a = uint2(q), corner = uint2(p.source[0], p.source[1]), room = uint2(p.source[2], p.source[3]);

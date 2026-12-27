@@ -53,6 +53,7 @@ typedef struct {
     float sharpen, radius, detail, masking;
     float distortion, lens_amount, lens_midpoint;
     float vertical, horizontal, rotation, aspect, scale, offset_x, offset_y;
+    double upright[9]; // forward map of the lens-corrected unit square
     // Upright framing from sg_render_framing. Preserve fractional edges.
     double crop[4]; // normalised left, top, right, bottom
     double straighten; // degrees
@@ -99,6 +100,10 @@ int32_t sg_mask_drag(const sg_mask_view *view, sg_gradient *gradient, uint32_t h
 // width * height. A value of one means fully selected, zero unselected.
 int32_t sg_masks_overlay(struct sg_masks *set, size_t index, const sg_mask_view *view,
                          float *weights, size_t count);
+typedef struct { double x, y, end_x, end_y; } sg_guide;
+bool sg_perspective_guides(const sg_guide *lines, size_t count, double aspect, double result[9]);
+// Packed greyscale pixels, each side 64..512. No change on failure.
+bool sg_perspective_auto(const uint8_t *grey, size_t w, size_t h, double result[9]);
 
 void sg_develop_defaults(sg_develop_settings *out);
 // Query the packed output dimensions before applying crop, rotation or resize.

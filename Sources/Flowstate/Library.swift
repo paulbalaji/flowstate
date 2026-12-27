@@ -40,7 +40,7 @@ enum Ordering: String, CaseIterable, Codable {
 
 enum Sheet: String, Identifiable {
     case ingest, classicImport, export, album, credit, time, rename, statistics, findOriginals
-    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto
+    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective
     var id: String { rawValue }
 }
 
@@ -486,7 +486,7 @@ final class Library {
             case .snapshot, .removePhoto, .savePreset:
                 sheetSource = active
                 sheetSelection = active.map { [$0] } ?? []
-            case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings:
+            case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings, .perspective:
                 sheetSelection = selection
                 sheetSource = active
             default:

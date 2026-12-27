@@ -231,7 +231,9 @@ struct Inspector: View {
                 LensPanel(value: staged(\.finishing, FinishingEdits()), photo: displayed,
                           originalRevision: lib.originalRevision)
             }
-            section("Transform") { TransformPanel(value: staged(\.finishing, FinishingEdits())) }
+            section("Transform") {
+                TransformPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: photo).id(photo.id)
+            }
             section("Effects") { EffectsPanel(value: staged(\.finishing, FinishingEdits())) }
             section("Calibration") { CalibrationPanel(value: colourEdits) }
         }
@@ -635,6 +637,7 @@ func withoutPanel(_ title: String, _ current: Edits) -> Edits {
         edits.finishing?.distortion = 0
         edits.finishing?.lensAmount = 0
     case "Transform":
+        edits.finishing?.perspective = nil
         edits.finishing?.vertical = 0
         edits.finishing?.horizontal = 0
         edits.finishing?.rotation = 0

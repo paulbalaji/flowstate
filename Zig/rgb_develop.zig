@@ -182,8 +182,9 @@ pub export fn sg_rgb_reduce(context: ?*const anyopaque, read: ?Reader, w: usize,
 }
 
 const geometry_fields = .{
-    "distortion", "vertical",   "horizontal",         "rotation", "aspect",     "scale",    "offset_x", "offset_y",
-    "crop",       "straighten", "sensor_orientation", "turns",    "crop_ratio", "centre_x", "centre_y", "edge",
+    "distortion", "vertical", "horizontal", "rotation",           "aspect", "scale",      "offset_x", "offset_y",
+    "upright",    "crop",     "straighten", "sensor_orientation", "turns",  "crop_ratio", "centre_x", "centre_y",
+    "edge",
 };
 
 const to_xyz = [9]f64{

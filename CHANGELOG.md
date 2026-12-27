@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Linear and radial gradient masks in Lightroom XMP presets now apply, next to the masks already on the photo. The preset panel names any mask it cannot draw yet.
 - Select the subject in one click on your Mac. The selection follows crops, rotation and export. Sync and Paste skip masks when the source includes Subject.
 - Reopen a project on this Mac at the same photo in Library or Develop, with your folder or collection, filters, sort order and place in the grid. If the photo is gone or hidden, the grid opens at a nearby photo.
+- Straighten buildings in Develop with **Transform → Auto** or draw two to four guides. Adjust Vertical and Horizontal by hand. The crop trims empty corners. Lightroom imports now use the selected Upright correction when the result is saved.
 - Import Lightroom virtual copies with their own names, ratings and edits. Reconnecting the original brings its copies back too.
 - Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place. Undo the whole import in one step.
 - Bring supported Lightroom edits across, including crop and straighten. Unedited RAWs start with Colour noise reduction at 25, just as they do with Add. In Develop, open Presets to see what changed or stayed in Lightroom. Import again to pick up missing edits without replacing your own.
@@ -47,6 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On large selections, it’s faster to apply stars, flags and presets, paste or sync settings, and undo these changes.
 - Large catalogues and projects open faster, especially with many folders and collections.
 - The grid responds faster to stars and flags after scrolling through a large catalogue.
+- Transform still honours saved Rotate, Aspect, Scale and Offset values. It shows these values only when used and removes their sliders.
 - The grid shows how many photos are selected, even when only one is selected. The Export button calls out a single selection among several photos. Copy, Paste and Sync confirm what they did.
 - Save Preset lists changes left out of your preset. Include them in one click. Saving your first preset keeps the presets you were browsing in view.
 - Import and Export make it clearer how to use the current folder. An empty catalogue shows an Import button without blank thumbnails. After export, the status line only lists skips and failures when they happen.
@@ -97,6 +99,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Develop reports persistent display failures. Transparent PNG and TIFF photos now show full detail at 100% and 200%.
 - Tight crops now show the detail available in the original at Fit once you stop dragging.
 - On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually between high ISO settings.
+- Lightroom catalogue imports no longer report a skipped correction when Upright was off.
 - Lightroom import counts edits without a photo and photos without a matching original. It warns about damaged catalogues and skips mismatched and duplicate files.
 - Lightroom presets and catalogue imports keep the original tone curve between the first and last points.
 - Develop reports persistent display failures and marks transparent PNG and TIFF photos as previews when full-size detail is unavailable.

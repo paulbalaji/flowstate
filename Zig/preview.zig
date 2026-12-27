@@ -43,18 +43,10 @@ const Geometry = extern struct {
     height: u32,
     cols: u32,
     rows: u32,
-    turns: u32,
     source: [4]u32,
     place: [2]u32,
     step: [2]f32,
-    origin: [2]f32,
     size: [2]f32,
-    centre: [2]f32,
-    offset: [2]f32,
-    scale: [2]f32,
-    rotation: [2]f32,
-    across: [2]f32,
-    down: [2]f32,
     distortion: f32,
     inverse_radius: f32,
     inverse: [3][3]f32,
@@ -666,33 +658,24 @@ pub const Preview = struct {
 
     // source is the part of the photo in the input, rect the part of the edited photo to draw.
     fn project(plan: *Plan, g: geometry.Plan, canvas: [2]usize, source: region.Rect, rect: region.Rect, input: u32) void {
-        const p = g.projection;
         var transform = Geometry{
             .width = @intCast(canvas[0]),
             .height = @intCast(canvas[1]),
             .cols = @intCast(rect.width),
             .rows = @intCast(g.height),
-            .turns = g.turns % 4,
             .source = .{ @intCast(source.x), @intCast(source.y), @intCast(source.width), @intCast(source.height) },
             .place = .{ @intCast(rect.x), @intCast(rect.y) },
             .step = pair(g.step),
-            .origin = pair(g.origin),
             .size = pair(g.size),
-            .centre = pair(p.centre),
-            .offset = pair(p.offset),
-            .scale = pair(p.scale),
-            .rotation = .{ @floatCast(p.cosine), @floatCast(p.sine) },
-            .across = pair(g.across),
-            .down = pair(g.down),
             .distortion = @floatCast(g.distortion),
             .inverse_radius = @floatCast(g.inv_radius),
             .inverse = undefined,
         };
-        for (&transform.inverse, p.inverse) |*row, r| {
-            for (row, r) |*v, value| v.* = @floatCast(value);
+        for (&transform.inverse, 0..) |*row, j| {
+            for (row, 0..) |*v, i| v.* = @floatCast(g.inverse[3 * j + i]);
         }
         plan.sizes[9] = rect.width * rect.height * 12;
-        const flags: u32 = @as(u32, @intFromBool(!p.identity)) | (@as(u32, @intFromBool(g.distortion != 0)) << 1);
+        const flags: u32 = @intFromBool(g.distortion != 0);
         plan.add("geometry", flags, rect.width, rect.height, .{ input, 9, 0, 0 }, transform);
     }
 
@@ -1171,7 +1154,7 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
     });
     defer masks.deinit();
     masks.orientation = 6;
-    for (0..13) |step| {
+    for (0..14) |step| {
         switch (step) {
             0 => {},
             1 => s.grain = 43,
@@ -1192,9 +1175,10 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
                 s.size = 60;
             },
             8 => s.grain_type = 2,
-            9 => s.grain_type = 0,
-            10 => s.masks = &masks,
-            11 => s = .{ .masks = &masks },
+            9 => s.upright = .{ 1, 0.1, 0, 0, 1, 0, 0.12, 0.16, 1 },
+            10 => s.grain_type = 0,
+            11 => s.masks = &masks,
+            12 => s = .{ .masks = &masks },
             else => s.masks = null,
         }
         @memcpy(&scratch, pixels[0..scratch.len]);
@@ -1830,7 +1814,8 @@ test "live brush matches a full redraw after every random stroke across tile sea
         defer set.deinit();
         try set.brushes.put(set.owner.allocator(), @import("brush_stroke.zig").pending, &brush);
         for ([_]usize{ 0, 173 }, 0..) |edge, zoom| {
-            const settings = d.Settings{ .masks = &set, .edge = edge, .radius = 3 };
+            var settings = d.Settings{ .masks = &set, .edge = edge, .radius = 3 };
+            if (case >= fields.len and zoom == 1) settings.upright = .{ 1, 0.03, 0, -0.02, 1, 0, 0.09, 0.14, 1 };
             const size = try geometry.dimensions(w, h, settings);
             const options = raw.Settings{ .develop = &settings };
             var seconds: f64 = undefined;

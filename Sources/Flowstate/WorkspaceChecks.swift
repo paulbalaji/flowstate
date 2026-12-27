@@ -441,6 +441,21 @@ private func checkImportMode() throws {
         try ends("stepping to another photo") { lib.step(-1) }
         guard lib.current == first.id, lib.photos.map(\.edits) == original else { throw Failure("Edits after an eye was held") }
 
+        guard let guides = Perspective.guided([
+            .init(x: 0.2, y: 0, endX: 0.1, endY: 1),
+            .init(x: 0.8, y: 0, endX: 0.9, endY: 1)
+        ], aspect: 1.5) else { throw Failure("Missing guide correction") }
+        try edit("Guides") {
+            guard let active = lib.active else { return }
+            lib.applyPerspective(guides, to: active)
+        }
+        guard let saved = lib.active?.edits, saved.finishing?.perspective == guides,
+              withoutPanel("Transform", saved) == first.edits else { throw Failure("Guides changed another panel") }
+        undo.undo()
+        guard lib.photos.map(\.edits) == original else { throw Failure("Undo Guides changed the open photos") }
+        guard try catalogue.load().map(\.edits) == original else { throw Failure("Undo Guides changed saved edits") }
+        try ends("Undo Guides and release", release)
+
         try edit("rotate") { lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = 1 } }
         guard lib.heldPanel == panel, lib.active?.edits.turns == 1 else { throw Failure("Rotation while an eye is held") }
         try ends("rotate and release", release)

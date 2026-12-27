@@ -126,6 +126,8 @@ Choose **Brush** to paint. Adjust Size with `[` and `]`, or hold Shift with thos
 
 In the unreleased build, crop freely. Drag a corner or an edge. Drag inside the frame to move the photo, or outside it to turn the photo. The lock keeps the shape, and holding Shift does the opposite of the lock for one drag. To straighten, use the **Angle** slider, or click the level and draw a line along the horizon. Holding ⌘ while you draw does the same. X swaps orientation, a double-click brings back the whole photo, **Return** applies and Escape cancels. Going to another photo or tool, or quitting, keeps the crop. Crops and angles imported from Lightroom open in the same tool.
 
+In the unreleased build, open **Transform** in Develop to straighten a building. Try **Auto** first. If it cannot find clear lines, the photo stays as it was. Choose **Guides** to draw along two to four edges that should be vertical or horizontal. Use **Vertical** and **Horizontal** to fine-tune the result. The crop trims empty corners automatically. Lightroom corrections with a saved result come across when selected. You can reset them in Transform.
+
 If two cameras disagree on the time, right-click selected photos and choose **Adjust capture time…**. The originals’ EXIF does not change.
 
 ### Share Develop settings
@@ -242,7 +244,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 What comes next:
 
 - **0.4.0, in progress** · [Free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [your own presets](https://github.com/paulbalaji/flowstate/issues/25), [four types of film grain](https://github.com/paulbalaji/flowstate/issues/128), [Compare](https://github.com/paulbalaji/flowstate/issues/46) for two to six photos and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Supported RAWs open [whatever the ISO](https://github.com/paulbalaji/flowstate/issues/126), and the GPU updates the photo as you drag a slider.
-- **0.5.0, planned** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22) and importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with its edits.
+- **0.5.0, planned** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22), [straightening buildings](https://github.com/paulbalaji/flowstate/issues/34) and importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with its edits.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.

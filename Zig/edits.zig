@@ -35,7 +35,7 @@ const groups = [_]Group{
     .{ .name = "colorNoise", .section = "finishing", .fields = "chroma chromaDetail smoothness" },
     .{ .name = "distortion", .section = "finishing", .fields = "distortion" },
     .{ .name = "lensVignette", .section = "finishing", .fields = "lensAmount lensMidpoint" },
-    .{ .name = "transform", .section = "finishing", .fields = "vertical horizontal aspect scale offsetX offsetY" },
+    .{ .name = "transform", .section = "finishing", .fields = "vertical horizontal aspect scale offsetX offsetY perspective" },
     .{ .name = "rotation", .section = "finishing", .fields = "rotation" },
     .{ .name = "vignette", .section = "finishing", .fields = "amount midpoint roundness feather highlights" },
     .{ .name = "grain", .section = "finishing", .fields = "grain size roughness grainType" },

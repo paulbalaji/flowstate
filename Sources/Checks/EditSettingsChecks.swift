@@ -28,7 +28,7 @@ extension Checks {
 
         // Nobody can add a saved setting without a check here.
         let elsewhere: Set = ["white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "basic.profile",
-                              "finishing.roughness", "finishing.grainType", "masks"]
+                              "finishing.roughness", "finishing.grainType", "finishing.perspective", "masks"]
         func fields(_ value: Any, _ prefix: String = "") -> [String] {
             Mirror(reflecting: value).children.compactMap { $0.label.map { prefix + $0 } }
         }
@@ -239,7 +239,10 @@ extension Checks {
         finishing("horizontal", \.horizontal, signed, geometry: true) { $0.squares.left / $0.squares.right }
         finishing("rotation", \.rotation, -10...10, geometry: true) { $0.squares.angle }
         finishing("aspect", \.aspect, signed, geometry: true) { $0.squares.width / $0.squares.height }
-        finishing("scale", \.scale, 50...150, neutral: 100, geometry: true) { $0.squares.width }
+        // With empty corners trimmed, only an inset frame has room to zoom out.
+        all.append(Control(name: "finishing.scale", range: 50...150, neutral: 100,
+                           set: on(\.finishing, .init(), \.scale), measure: { $0.squares.width }, geometry: true,
+                           before: { $0.framing = CropFraming(rect: [0.25, 0.25, 0.75, 0.75], angle: 0) }))
         // The ends move the picture out of the frame.
         finishing("offsetX", \.offsetX, -20...20, geometry: true) { $0.squares.x }
         finishing("offsetY", \.offsetY, -20...20, geometry: true) { $0.squares.y }

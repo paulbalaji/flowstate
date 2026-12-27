@@ -59,6 +59,10 @@ extension Checks {
             }
             if groups.contains(.rotation) { finish.rotation = 2 }
             if groups.contains(.transform) {
+                finish.perspective = Perspective.guided([
+                    .init(x: 0.2, y: 0.1, endX: 0.1, endY: 0.9),
+                    .init(x: 0.8, y: 0.1, endX: 0.9, endY: 0.9)
+                ], aspect: 1.5)
                 finish.vertical = 8; finish.horizontal = 5; finish.aspect = 1
                 finish.scale = 105; finish.offsetX = -8; finish.offsetY = 10
             }

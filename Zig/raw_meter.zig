@@ -90,6 +90,8 @@ test "the picked area follows crop, turns and reversed frames, and must lie in t
         .{ .s = .{}, .sides = .{ 0.25, 0.5, 0.5, 1 }, .first = 18 },
         // The right half, turned clockwise: its top left is the bottom left.
         .{ .s = .{ .crop = .{ 0.5, 0, 1, 1 }, .turns = 1 }, .sides = .{ 0, 0, 0.5, 0.25 }, .w = 1, .first = 20 },
+        // Rotation and zoom out trim the empty corner. The visible top left samples (1, 1).
+        .{ .s = .{ .rotation = 10, .scale = 50 }, .sides = .{ 0, 0, 0.1, 0.1 }, .w = 1, .h = 1, .first = 9 },
         // Stored upside down, so the top left is the last pixel.
         .{ .s = .{}, .sides = .{ 0, 0, 0.25, 0.5 }, .reverse = true, .first = 22 },
     };
@@ -104,7 +106,6 @@ test "the picked area follows crop, turns and reversed frames, and must lie in t
         try std.testing.expectEqual(c.first, out.?.colour.averages[0][0]);
     }
     var out: ?*raw.Prepared = null;
-    try std.testing.expectEqual(3, sg_raw_meter_area(&src, &.{ .rotation = 10, .scale = 50 }, &.{ 0, 0, 0.1, 0.1 }, &out, &size));
     for ([_][4]f64{ .{ 0.5, 0, 0.5, 1 }, .{ -0.1, 0, 0.5, 1 }, .{ 0, 0, std.math.nan(f64), 1 } }) |sides|
         try std.testing.expectEqual(2, sg_raw_meter_area(&src, &.{}, &sides, &out, &size));
     try std.testing.expect(out == null);

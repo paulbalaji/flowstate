@@ -29,6 +29,7 @@ package struct Preset: Identifiable, Sendable {
     private let whiteMode: sg_white_mode
     package var automaticWhiteBalance: Bool { whiteMode == SG_WB_AUTO }
     private let controls: [String: Double]
+    private var perspective: Perspective?
     private var framing: CropFraming?
     private let pointCurves: [Channel: PointCurve]
 
@@ -119,7 +120,6 @@ package struct Preset: Identifiable, Sendable {
         let parts: [(String, [String])] = [
             ("", ["ProcessVersion", "Version", "ToneCurveName", "HasCrop", "AlreadyApplied"]),
             ("Vignette style", ["PostCropVignetteStyle"]),
-            ("Guided Upright", ["UprightTransform_"]),
             ("Remove Chromatic Aberration", ["AutoLateralCA"]),
             ("Lens Blur", ["LensBlur"]),
             ("Missing camera profile", ["MissingCameraProfile"]),
@@ -258,6 +258,10 @@ package struct Preset: Identifiable, Sendable {
             let points = UnsafeBufferPointer(start: list.points, count: list.count)
             curves[channel] = points.isEmpty ? PointCurve() : PointCurve(points: points.map { CurvePoint($0.x, $0.y) })
         }
+        if used.contains("PerspectiveUpright") {
+            let matrix = withUnsafeBytes(of: edits.upright) { Array($0.bindMemory(to: Double.self)) }
+            if matrix != [1,0,0,0,1,0,0,0,1] { perspective = Perspective(.lightroom, matrix) }
+        }
         pointCurves = curves
         if info.crop {
             framing = CropFraming.fromSensor(rect: [edits.crop.0, edits.crop.1, edits.crop.2, edits.crop.3],
@@ -304,6 +308,11 @@ package struct Preset: Identifiable, Sendable {
         if let saved {
             edits.apply(saved.edits, groups: saved.applicable(raw: raw))
             return
+        }
+        if supported.contains("PerspectiveUpright") {
+            var finish = edits.finishing ?? FinishingEdits()
+            finish.perspective = perspective
+            edits.finishing = finish == FinishingEdits() ? nil : finish
         }
         if let framing { edits.framing = framing }
         // Treatment may clear a neutral Basic record. Apply it first so
