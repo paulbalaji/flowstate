@@ -104,6 +104,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Replacing an export keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
 - Export numbers saved presets with matching names and prevents new duplicates.
 - Background searches no longer redirect credit, collection, capture time, export or Find Originals actions to different photos.
+- Develop now matches exports more closely on noisy Canon EOS 5D Mark IV photos converted to DNG.
 - Supported RAW photos now open even if the ISO is missing or unreadable. The ISO 8000 limit on Canon EOS 5D Mark IV CR2 files is gone.
 - Changing photos closes the Profile and White Balance menus. A late choice can no longer change the next photo.
 - Undoing a rating or flag after reconnecting a drive keeps the photo’s white balance.
