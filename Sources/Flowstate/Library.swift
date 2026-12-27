@@ -179,7 +179,8 @@ final class Library {
         if let draft, draft.id == item.id { return draft }
         return item
     }
-    var presenting: Bool { sheet != nil || error != nil || exportSummary != nil }
+    var originalMatches = [OriginalMatch]()
+    var presenting: Bool { !originalMatches.isEmpty || sheet != nil || error != nil || exportSummary != nil }
 
     func cancelPresentation() {
         if error != nil {
@@ -188,6 +189,7 @@ final class Library {
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
             while undo?.undoActionName == "Retry Redo" { undo?.undo() }
         } else if exportSummary != nil { exportSummary = nil }
+        else if !originalMatches.isEmpty { originalMatches = [] }
         else if subsetAction != nil { subsetAction = nil }
         else { sheet = nil }
     }
@@ -1023,9 +1025,10 @@ final class Library {
 extension Library {
     var canVersion: Bool { active != nil && !presenting && draft == nil && !cropTool && job == nil }
 
-    func createCopy() {
+    func createCopy(edits: Edits? = nil) {
         guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }
-        let copy = photo.copyVersion()
+        var copy = photo.copyVersion()
+        if let edits { copy.edits = edits }
         do {
             try catalogue.save([copy])
             photos.append(copy)

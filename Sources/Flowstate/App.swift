@@ -165,6 +165,13 @@ struct Workspace: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .background(.black)
+        .dropDestination(for: URL.self) { urls, _ in
+            guard !projects.busy, urls.count == 1, let url = urls.first else { return false }
+            return lib.findOriginal(url)
+        }
+        .studioOverlay(presented: !lib.originalMatches.isEmpty, cancel: lib.cancelPresentation) {
+            FindOriginal(lib: lib, results: lib.originalMatches)
+        }
         .background(WorkspaceKeys(presenting: lib.presenting, handle: handle))
         .onAppear { lib.undo = undo }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }

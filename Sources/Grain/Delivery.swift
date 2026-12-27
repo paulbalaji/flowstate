@@ -170,7 +170,7 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var failed = [String]()
     package fileprivate(set) var fingerprints = [URL: Data]()
 
-    fileprivate mutating func finish(_ data: Data, at url: URL, output: Delivery.Output, options: ExportOptions,
+    fileprivate mutating func finish(_ data: Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
                                         journal: Catalogue.Journal?) async throws {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         let digest = Data(SHA256.hash(data: data))
@@ -214,7 +214,8 @@ package struct DeliveryReport: Sendable {
         }
         let result: (FileStamp, String?)
         if let journal {
-            result = try await journal.finish(output.source, options: options, digest: digest, publish: publish)
+            result = try await journal.finish(output.source, options: options, digest: digest,
+                                              filename: url.lastPathComponent, bytes: data.count, picture: picture, publish: publish)
         } else {
             result = try publish()
         }
@@ -462,22 +463,22 @@ extension Imaging {
                     report.skipped.append("\(output.name) · Already exists.")
                     continue
                 }
-                let data = try render(output, options: options)
-                try await report.finish(data, at: destination, output: output, options: options, journal: journal)
+                let (data, picture) = try render(output, options: options)
+                try await report.finish(data, picture: picture, at: destination, output: output, options: options, journal: journal)
             } catch is CancellationError { break }
             catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
         }
         return report
     }
 
-    private func render(_ output: Delivery.Output, options: ExportOptions) throws -> Data {
+    private func render(_ output: Delivery.Output, options: ExportOptions) throws -> (Data, Data?) {
         let photo = output.source
         let credit = options.includeCredit ? photo : nil
-        if output.kind == .original { return try Data(contentsOf: photo.url) }
+        if output.kind == .original { return (try Data(contentsOf: photo.url), nil) }
         return try autoreleasepool {
             if output.kind == .jpeg {
                 let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, decoderExposure: photo.isRaw)
-                return try exportJPEG(image, options: options, credit: credit)
+                return (try exportJPEG(image, options: options, credit: credit), Picture(image)?.signature)
             }
             guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
             guard !photo.isRaw || photo.edits.profile.usesEngine else {
@@ -489,7 +490,7 @@ extension Imaging {
             }
             let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, decoderExposure: false, outputSpace: space)
             try Task.checkCancellation()
-            return try exportTIFF(image, credit: credit)
+            return (try exportTIFF(image, credit: credit), Picture(image)?.signature)
         }
     }
 }

@@ -66,7 +66,9 @@ int32_t sg_catalogue_save_tracked_folders(sg_catalogue *catalogue, const char *r
 // abandon a write, call rollback; it does nothing when no write is active.
 int32_t sg_catalogue_begin_export(sg_catalogue *catalogue, const char *key, const char *photo, const char *edits,
                                   const char *settings, int64_t rendering, const uint8_t digest[32]);
-sg_catalogue_rows *sg_catalogue_exports(sg_catalogue *catalogue, const char *hex);
+void sg_picture(const uint8_t grey[32400], uint8_t result[724]);
+bool sg_picture_matches(const uint8_t query[724], const uint8_t photo[400]);
+sg_catalogue_rows *sg_catalogue_exports(sg_catalogue *catalogue, const char *hex, const uint8_t query[724]);
 int32_t sg_catalogue_begin_relink(sg_catalogue *catalogue);
 int32_t sg_catalogue_relink_photo(sg_catalogue *catalogue, const char *old_path,
                                   const char *new_path, const char *url);

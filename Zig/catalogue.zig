@@ -101,6 +101,8 @@ const Catalogue = struct {
         const creation: c_int = if (create) c.SQLITE_OPEN_CREATE else 0;
         const flags = @as(c_int, c.SQLITE_OPEN_READWRITE) | creation;
         if (c.sqlite3_open_v2(path, &self.db, flags, null) != c.SQLITE_OK) return self.fail(open_failure);
+        if (c.sqlite3_create_function(self.db, "picture_matches", 2, c.SQLITE_UTF8 | c.SQLITE_DIRECTONLY, null, matchesPicture, null, null) != c.SQLITE_OK)
+            return self.sqliteFail();
         // Two instances can open the same catalogue at once. Saves still fail straight away.
         _ = c.sqlite3_busy_timeout(self.db, 5000);
         defer _ = c.sqlite3_busy_timeout(self.db, 0);
@@ -643,23 +645,43 @@ fn recordExport(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edit
     if (c.sqlite3_changes(self.db) != 1) return self.fail("Cannot save this export.");
 }
 
-pub export fn sg_catalogue_exports(self: *Catalogue, hex: [*:0]const u8) ?*Rows {
+const picture = @import("picture.zig");
+
+fn matchesPicture(context: ?*c.sqlite3_context, _: c_int, args: [*c]?*c.sqlite3_value) callconv(.c) void {
+    c.sqlite3_result_int(context, 0);
+    if (c.sqlite3_value_bytes(args[0]) != @sizeOf(picture.Query)) return;
+    const query: *const picture.Query = @ptrCast(c.sqlite3_value_blob(args[0]) orelse return);
+    const encoded = c.sqlite3_value_text(args[1]);
+    if (encoded == null) return;
+    var cells: picture.Signature = undefined;
+    const decoder = std.base64.standard.Decoder;
+    const text = std.mem.span(encoded);
+    if ((decoder.calcSizeForSlice(text) catch return) != cells.len) return;
+    decoder.decode(&cells, text) catch return;
+    if (picture.sg_picture_matches(query, &cells)) c.sqlite3_result_int(context, 1);
+}
+
+pub export fn sg_catalogue_exports(self: *Catalogue, hex: ?[*:0]const u8, query: ?*const picture.Query) ?*Rows {
     var digest: [32]u8 = undefined;
-    _ = std.fmt.hexToBytes(&digest, std.mem.span(hex)) catch return null;
-    const rows = self.prepare(
-        \\SELECT json_object('photo',json(p.value),'edits',json(e.value),'settings',json(s.value),
+    const needle: []const u8 = if (hex) |key| std.fmt.hexToBytes(&digest, std.mem.span(key)) catch return null else query orelse return null;
+    const select =
+        \\SELECT json_object('owner',original.path,'photo',json(p.value),'edits',json(e.value),'settings',json(s.value),
         \\                   'rendering',x.rendering,'finished',x.finished)
         \\FROM exports x JOIN export_values p ON x.photo=p.id JOIN export_values e ON x.edits=e.id
-        \\JOIN export_values s ON x.settings=s.id WHERE x.fingerprint=? ORDER BY x.rowid DESC
-    ) catch return null;
+        \\JOIN export_values s ON x.settings=s.id JOIN photos original ON original.rowid=x.owner
+    ;
+    const order = " ORDER BY x.rowid DESC";
+    const rows = self.prepare(if (hex != null) select ++ " WHERE x.fingerprint=?" ++ order else select ++
+        " WHERE picture_matches(?,json_extract(p.value,'$.picture'))" ++ order) catch return null;
     // The cursor outlives the Swift buffer.
-    const copy = c.sqlite3_malloc(32) orelse {
+    const size: c_int = @intCast(needle.len);
+    const copy = c.sqlite3_malloc(size) orelse {
         _ = status(self.fail("Cannot query exports."));
         _ = c.sqlite3_finalize(rows);
         return null;
     };
-    @memcpy(@as([*]u8, @ptrCast(copy))[0..32], &digest);
-    if (c.sqlite3_bind_blob(rows, 1, copy, 32, c.sqlite3_free) != c.SQLITE_OK) {
+    @memcpy(@as([*]u8, @ptrCast(copy))[0..needle.len], needle);
+    if (c.sqlite3_bind_blob(rows, 1, copy, size, c.sqlite3_free) != c.SQLITE_OK) {
         _ = status(self.sqliteFail());
         _ = c.sqlite3_finalize(rows);
         return null;

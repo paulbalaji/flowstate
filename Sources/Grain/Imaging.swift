@@ -134,6 +134,17 @@ package actor Imaging {
     private var activeRAW: RawPreview?
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
+    private var savedPictures = [String: Data]()
+
+    // Before import stored signatures, a saved preview was all we had.
+    func savedPicture(_ photo: Photo) -> Data? {
+        if let found = savedPictures[photo.digest] { return found }
+        guard let image = try? preview(photo, edge: 512, original: true),
+              let picture = Picture(image) else { return nil }
+        let signature = picture.signature
+        savedPictures[photo.digest] = signature
+        return signature
+    }
     // Share finished pixels across SwiftUI views, including when zoom or a
     // workspace switch recreates the view. Never hold the lock during rendering.
     private struct Frame: Sendable {

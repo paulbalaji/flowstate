@@ -162,6 +162,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         }
     }
     package var snapshots: [Snapshot]?
+    var picture: Data?
 
     package func copyVersion() -> Photo {
         var copy = self
@@ -581,7 +582,11 @@ package struct ExportRecord: Decodable, Sendable {
         package let url: URL
         package let virtualCopy: String?
         package let digest: String
+        package let filename: String
+        package let bytes: Int
+        let picture: Data?
     }
+    let owner: String
     package let photo: Source
     package let edits: Edits
     package let settings: ExportOptions
@@ -597,13 +602,15 @@ extension Catalogue {
         package init(_ catalogue: Catalogue) { self.catalogue = catalogue }
 
         func finish(_ source: Photo, options: ExportOptions, digest: Data,
+                    filename: String, bytes: Int, picture: Data?,
                     publish: @Sendable () throws -> (FileStamp, String?)) throws -> (FileStamp, String?) {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             func json(_ value: some Encodable) throws -> String {
                 String(decoding: try encoder.encode(value), as: UTF8.self)
             }
-            let photo = ExportRecord.Source(url: source.url, virtualCopy: source.virtualCopy, digest: source.digest)
+            let photo = ExportRecord.Source(url: source.url, virtualCopy: source.virtualCopy, digest: source.digest,
+                                            filename: filename, bytes: bytes, picture: picture)
             let db = catalogue.db
             try digest.withUnsafeBytes { raw in
                 try catalogue.check(sg_catalogue_begin_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
@@ -619,14 +626,20 @@ extension Catalogue {
 
     package func exports(of url: URL) throws -> [ExportRecord] {
         guard let stamp = try FileStamp(url) else { throw Failure("Cannot find this file.") }
-        let fingerprint = try stamp.verifiedDigest(url)
-        guard let rows = sg_catalogue_exports(db, fingerprint) else { throw failure() }
+        let results = try records(digest: stamp.verifiedDigest(url))
+        guard !results.isEmpty else { throw Failure("This file is not from this catalogue.") }
+        return results
+    }
+
+    func records(digest: String? = nil, picture: Picture? = nil) throws -> [ExportRecord] {
+        let cells = picture?.cells ?? []
+        let cursor = cells.withUnsafeBufferPointer { sg_catalogue_exports(db, digest, $0.baseAddress) }
+        guard let rows = cursor else { throw failure() }
         defer { sg_catalogue_rows_close(rows) }
         var results = [ExportRecord]()
         while let bytes = try next(rows) {
             results.append(try JSONDecoder().decode(ExportRecord.self, from: bytes))
         }
-        guard !results.isEmpty else { throw Failure("This file is not from this catalogue.") }
         return results
     }
 }

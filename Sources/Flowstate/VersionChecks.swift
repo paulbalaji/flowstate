@@ -124,14 +124,17 @@ import Grain
     }
 }
 
+private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+
+@MainActor private func waitForJob(_ lib: Library) throws {
+    let end = Date(timeIntervalSinceNow: 10)
+    while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    if let error = lib.error { throw Failure(error) }
+    guard lib.job == nil else { throw Failure("Timed out") }
+}
+
 @MainActor func checkRestoration(_ root: URL) throws {
-    let bytes = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
-    func wait(_ lib: Library) throws {
-        let end = Date(timeIntervalSinceNow: 10)
-        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
-        if let error = lib.error { throw Failure(error) }
-        guard lib.job == nil else { throw Failure("Timed out") }
-    }
+    let bytes = portraitPNG
     for (same, renamed) in [(true, false), (true, true), (false, false)] {
         let folder = root.appending(path: UUID().uuidString)
         let catalogue = try Catalogue(at: folder)
@@ -173,7 +176,7 @@ import Grain
         let imported = renamed ? folder.appending(path: "recovered.png") : file
         if renamed { try FileManager.default.moveItem(at: file, to: imported) }
         lib.ingest([imported], destination: nil, photographer: "")
-        try wait(lib)
+        try waitForJob(lib)
         guard lib.photos.count == 1 else { throw Failure("Reimport: \(lib.status)") }
         undo.undo()
         if same {
@@ -195,5 +198,49 @@ import Grain
                 guard undo.canUndo else { throw Failure("Failed Undo was lost") }
             }
         }
+    }
+}
+
+@MainActor func checkFindOriginal(_ root: URL) throws {
+    let home = root.appending(path: "Find Original")
+    let catalogue = try Catalogue(at: home)
+    let url = home.appending(path: "Portrait.png")
+    let bytes = portraitPNG
+    try bytes.write(to: url)
+    let original = try workspacePhoto(url, bytes: bytes)
+    var copy = original.copyVersion()
+    copy.edits.exposure = 1
+    try catalogue.save([original, copy])
+    let library = try Library(catalogue: catalogue)
+    let options = ExportOptions()
+    let plan = try options.plan([copy])[0]
+    let renamed = home.appending(path: "From client.jpg")
+    library.run {
+        let result = try await library.worker.deliver(plan, folder: home, options: options, journal: Catalogue.Journal(catalogue))
+        guard let file = result.written.first else { throw Failure("Export failed. \(result.failed)") }
+        try FileManager.default.moveItem(at: file, to: renamed)
+    }
+    try waitForJob(library)
+    library.change([copy.id]) { $0.edits.exposure = -1 }
+    library.scope = .picks
+    library.findOriginal(renamed)
+    try waitForJob(library)
+    guard let hit = library.originalMatches.first, hit.exact, library.develop, library.active?.id == copy.id,
+          library.active?.edits.exposure == -1 else { throw Failure("Lookup changed or lost the current edit") }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    library.undo = undo
+    for asCopy in [false, true] {
+        undo.beginUndoGrouping()
+        library.recover(hit, asCopy: asCopy)
+        undo.endUndoGrouping()
+        let saved = try catalogue.load()
+        guard saved[1].edits.exposure == -1, saved[0].edits == original.edits,
+              asCopy ? saved.count == 3 && saved.last?.edits == copy.edits : saved[1].snapshots?.first?.edits == copy.edits
+        else { throw Failure("Lost a version while recovering an export") }
+        undo.undo()
+        let prior = try catalogue.load()
+        guard prior.count == 2, prior[1].snapshots == nil, prior[1].edits.exposure == -1,
+              try Data(contentsOf: url) == bytes else { throw Failure("Undo failed to preserve the original and its edit") }
     }
 }

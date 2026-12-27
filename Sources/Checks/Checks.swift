@@ -231,6 +231,7 @@ import UniformTypeIdentifiers
         try await conflictChecks(jpeg, engine: engine, folder: folder)
         try await volumeChecks(jpeg, engine: engine)
         try await receiptChecks(jpeg, raw: dng, engine: engine, folder: folder)
+        try await lookupChecks(folder)
         try await deliveryCredit(jpeg, engine: engine, folder: folder)
         try await checkResizeBorders(engine: engine, flat: plain, folder: folder)
         var options = ExportOptions()

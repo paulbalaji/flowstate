@@ -45,6 +45,8 @@ import SQLite3
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
         try checkVersions(root)
         try checkRestoration(root)
+        try checkFindOriginal(root)
+        print("PASS recover a renamed export as a snapshot or virtual copy without replacing the current edit")
         print("PASS offline copies, snapshots, filtering, batch edits, pairing, removal and Undo")
         try checkCredits(root)
         print("PASS mixed credit and keyword edits, catalogue save and Undo")
