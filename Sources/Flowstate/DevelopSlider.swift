@@ -65,7 +65,6 @@ struct DevelopSlider: View {
     private let compact: Bool
     /// A preference such as thumbnail size, which has no edited state to show.
     private let setting: Bool
-    private let resetWhenNeutral: Bool
     @Environment(\.isEnabled) private var enabled
     // Shown in place of a value that is not known yet. The slider waits.
     private let placeholder: String?
@@ -84,7 +83,7 @@ struct DevelopSlider: View {
 
     init(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = -100...100,
          neutral: Double = 0, digits: Int = 0, colors: [Color] = [], compact: Bool = false,
-         setting: Bool = false, resetWhenNeutral: Bool = false, placeholder: String? = nil) {
+         setting: Bool = false, placeholder: String? = nil) {
         self.title = title
         self.placeholder = placeholder
         _value = value
@@ -92,7 +91,6 @@ struct DevelopSlider: View {
         self.colors = colors
         self.compact = compact
         self.setting = setting
-        self.resetWhenNeutral = resetWhenNeutral
     }
 
     private var label: String {
@@ -122,7 +120,7 @@ struct DevelopSlider: View {
     }
 
     func resetValue() -> Bool {
-        guard value != scale.neutral || resetWhenNeutral else { return false }
+        guard value != scale.neutral else { return false }
         value = scale.neutral
         return true
     }

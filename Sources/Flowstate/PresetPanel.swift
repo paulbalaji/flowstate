@@ -85,6 +85,10 @@ private struct PresetEffect: View {
             line("Changes", effect.changes)
             line("Adapted", effect.adapted + [preset.adaptedProfile].compactMap { $0 })
             line("Skipped", effect.skipped)
+            if preset.automaticWhiteBalance {
+                Text("This preset asks for automatic white balance. Press ⇧⌘U to set it for this photo.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk).textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -289,16 +289,17 @@ import UniformTypeIdentifiers
         renderedSibling.edits = Edits()
         preset.apply(to: &negative)
         preset.apply(to: &renderedSibling)
-        try expect(renderedSibling.edits == Edits() && negative.edits != Edits(), "only the RAW has a detail edit")
         var paired = ExportOptions()
-        paired.prefix = "detail"
-        for pair in [[negative, renderedSibling], [renderedSibling, negative]] {
-            let planned = try paired.plan(pair)
-            let report = try await engine.deliver(planned[0], folder: folder, options: paired)
-            try expect(planned.count == 1 && report.failed.count == 1 && report.written.isEmpty,
-                       "zero detail preset keeps edited RAW as the paired render source")
+        func checkJPEGPreference(_ label: String) async throws {
+            for (index, pair) in [[negative, renderedSibling], [renderedSibling, negative]].enumerated() {
+                paired.prefix = "\(label)-\(index)"
+                let planned = try paired.plan(pair)
+                let report = try await engine.deliver(planned[0], folder: folder, options: paired)
+                try expect(planned.count == 1 && report.failed.isEmpty && report.written.count == 1,
+                           "\(label) keeps the JPEG when the RAW has no visible edits")
+            }
         }
-        // Radius is shared, but an explicit zero sharpness only changes RAW decoding.
+        try await checkJPEGPreference("detail")
         // Presets often retain subordinate controls even when the effect is off.
         let inactive = """
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -318,19 +319,19 @@ import UniformTypeIdentifiers
                     .grading, .parametricCurve, .lensVignette, .vignette, .grain],
                    "inactive controls stay available for sync")
         renderedSibling.edits.white = WhiteBalance(4200, 15)
-        for pair in [[negative, renderedSibling], [renderedSibling, negative]] {
-            let item = try paired.plan(pair)
-            let report = try await engine.deliver(item[0], folder: folder, options: paired)
-            try expect(item.count == 1 && report.failed.count == 1 && report.written.isEmpty,
-                       "inactive JPEG controls preserve the RAW decoder edit")
-        }
+        try await checkJPEGPreference("inactive")
+        negative.edits.finishing?.sharpen = 40
+        paired.prefix = "sharpened"
+        let sharpened = try paired.plan([negative, renderedSibling])
+        let active = try await engine.deliver(sharpened[0], folder: folder, options: paired)
+        try expect(active.failed.first?.hasSuffix("Original changed since import. Export skipped.") == true &&
+                   active.written.isEmpty, "active sharpening selects the edited RAW")
         renderedSibling.edits.colour?.grading["Shadows"]?.saturation = 20
         paired.prefix = "graded"
         let graded = try paired.plan([negative, renderedSibling])
         let delivered = try await engine.deliver(graded[0], folder: folder, options: paired)
         try expect(delivered.failed.isEmpty && delivered.written.count == 1, "active grading gives the JPEG priority")
         renderedSibling.edits = Edits()
-        paired.prefix = "reset"
         let recipe = """
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
           <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"
@@ -346,12 +347,9 @@ import UniformTypeIdentifiers
         negative.edits = Edits()
         reset.apply(to: &negative)
         reset.apply(to: &renderedSibling)
-        for pair in [[negative, renderedSibling], [renderedSibling, negative]] {
-            let planned = try paired.plan(pair)
-            let report = try await engine.deliver(planned[0], folder: folder, options: paired)
-            try expect(planned.count == 1 && report.failed.count == 1 && report.written.isEmpty,
-                       "full neutral recipe keeps edited RAW as the paired render source")
-        }
+        try await checkJPEGPreference("reset")
+        paired.prefix = "both-edited"
+        negative.edits.exposure = -1
         renderedSibling.edits.exposure = 1
         let editedPair = try paired.plan([negative, renderedSibling])
         let preferred = try await engine.deliver(editedPair[0], folder: folder, options: paired)

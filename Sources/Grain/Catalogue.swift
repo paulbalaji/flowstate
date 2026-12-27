@@ -166,19 +166,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package let correctable: Bool
     package var requiresLensWarp: Bool?
     var nefWarpChecked: Bool?
-    package var edits = Edits() {
-        didSet {
-            // Sync, paste and Previous can carry decoder settings across formats.
-            if let detail = edits.finishing, !isRaw,
-               detail.disableRawSharpening == true || detail.disableRawLuminanceNoiseReduction == true ||
-               detail.disableRawColorNoiseReduction == true {
-                edits.finishing?.disableRawSharpening = nil
-                edits.finishing?.disableRawLuminanceNoiseReduction = nil
-                edits.finishing?.disableRawColorNoiseReduction = nil
-                if edits.finishing == FinishingEdits() { edits.finishing = nil }
-            }
-        }
-    }
+    package var edits = Edits()
     // Nil in catalogues from before versions existed. Read renderingVersion.
     package internal(set) var rendering: Rendering?
     package var flag = Flag.none

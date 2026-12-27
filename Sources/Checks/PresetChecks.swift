@@ -64,10 +64,18 @@ extension Checks {
         let automatic = xml.replacingOccurrences(of: "Custom", with: "Auto")
             .replacingOccurrences(of: "2000", with: "10000")
         try Data(automatic.utf8).write(to: fixture)
-        let auto = Preset.discover(in: [fixture]).presets.first
-        auto?.apply(to: &existing)
-        try expect(auto?.unsupported.contains("WhiteBalance") == true && existing.warmth == 3500,
-                   "white balance modes remain distinct from raw temperature and tint values")
+        guard let auto = Preset.discover(in: [fixture]).presets.first else { throw Failure("Expected an Auto preset") }
+        existing.warmth = -300
+        existing.tint = 17
+        var raw = Edits()
+        raw.white = WhiteBalance(4300, 7)
+        auto.apply(to: &existing)
+        auto.apply(to: &raw, raw: true)
+        let white = ["WhiteBalance", "Temperature", "Tint"]
+        try expect(existing.warmth == -300 && existing.tint == 17 && raw.white == WhiteBalance(4300, 7) &&
+                   existing.exposure == 0.7 && raw.exposure == 0.7 &&
+                   Set(auto.unsupported).isSuperset(of: white) && Set(auto.supported).isDisjoint(with: white),
+                   "Auto presets leave each photo’s white balance intact while applying exposure")
         try pointPresetChecks(fixture)
         try await profilePresetChecks(photo, engine: engine, folder: folder)
         let external = "<!DOCTYPE x [<!ENTITY sample SYSTEM 'file:///never-read'>]>" + xml
@@ -116,106 +124,27 @@ extension Checks {
         lens.apply(to: &frame)
         try expect(!frame.edits.lens && frame.edits.exposure == 1 && lens.unsupported.contains("LensProfileEnable"),
                    "an external lens profile cannot override embedded corrections")
-        let tone = try read(#"c:Exposure2012="0.5""#)
         var fixture = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
         fixture["url"] = folder.appending(path: "offline.dng").absoluteString
-        fixture.removeValue(forKey: "requiresLensWarp")
         let offline = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fixture))
-        let zero = try read(#"c:Sharpness="0""#)
-        var jpegFrame = photo
-        zero.apply(to: &jpegFrame)
-        try expect(jpegFrame.edits.finishing == nil, "zero sharpening preserves JPEG finishing defaults")
-        var raw = offline
-        zero.apply(to: &raw)
-        let disabled = raw.edits
-        try expect(disabled.modifiedGroups == [.sharpening] &&
-                   disabled != jpegFrame.edits, "explicit XMP zero is a RAW sharpening edit")
-        jpegFrame.edits = disabled
-        try expect(jpegFrame.edits == Edits(), "pasting only RAW sharpening leaves JPEG unedited")
-        jpegFrame.edits.exposure = 1
-        jpegFrame.edits.apply(disabled, groups: [.sharpening])
-        try expect(jpegFrame.edits.finishing == nil && jpegFrame.edits.exposure == 1,
-                   "syncing RAW sharpening to JPEG preserves other edits")
-        let saved = try JSONEncoder().encode(disabled)
-        try expect(try JSONDecoder().decode(Edits.self, from: saved) == disabled, "RAW sharpening choice survives reopen")
-        var copied = Edits()
-        copied.apply(disabled, groups: [.sharpening])
-        try expect(copied == disabled, "copy sharpening includes decoder choice")
-        copied.apply(Edits(), groups: [.sharpening])
-        try expect(copied == Edits(), "reset sharpening restores decoder default")
-        tone.apply(to: &raw)
-        try expect(raw.edits.finishing == disabled.finishing, "omitted sharpening preserves decoder choice")
-        try read(#"c:Sharpness="40""#).apply(to: &raw)
-        copied.finishing = raw.edits.finishing
-        copied.sync(from: Edits(), to: disabled)
-        try expect(copied == disabled, "auto sync replaces sibling amount on explicit zero")
-        raw.edits.finishing?.sharpen = 0
-        try expect(raw.edits.finishing == FinishingEdits(), "manual amount returns to decoder default")
-        copied.sync(from: disabled, to: Edits())
-        try expect(copied == Edits(), "auto sync clears explicit zero")
-        let noColorNoise = try read(#"c:ColorNoiseReduction="0""#)
-        raw = offline
-        noColorNoise.apply(to: &raw)
-        let colorOnly = raw.edits
-        try expect(colorOnly.modifiedGroups == [.colorNoise], "zero colour noise is independent of sharpening")
-        jpegFrame.edits = colorOnly
-        try expect(jpegFrame.edits == Edits(), "RAW colour noise choice stays off JPEG copies")
-        zero.apply(to: &raw)
-        let both = raw.edits
-        try expect(both.modifiedGroups == [.sharpening, .colorNoise] &&
-                   both.finishing?.luminance == 0, "separate RAW detail presets compose")
-        let reopened = try JSONDecoder().decode(Edits.self, from: JSONEncoder().encode(both))
-        try expect(reopened == both, "both RAW detail requests persist")
-        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(both.finishing)) as? [String: Any] ?? [:]
-        old.removeValue(forKey: "disableRawColorNoiseReduction")
-        let oldDetail = try JSONDecoder().decode(FinishingEdits.self, from: JSONSerialization.data(withJSONObject: old))
-        try expect(oldDetail == disabled.finishing, "older zero chroma amounts keep decoder defaults")
-        copied = disabled
-        copied.apply(colorOnly, groups: [.colorNoise])
-        try expect(copied == both, "copy colour noise preserves explicit sharpening")
-        copied.apply(Edits(), groups: [.colorNoise])
-        try expect(copied == disabled, "reset only colour noise")
-        try read(#"c:ColorNoiseReduction="25""#).apply(to: &raw)
-        try expect(raw.edits.finishing?.chroma == 25, "positive XMP chroma restores manual reduction")
-        copied = raw.edits
-        copied.sync(from: disabled, to: both)
-        try expect(copied == both, "auto sync replaces sibling chroma on explicit zero")
-        copied.sync(from: both, to: disabled)
-        try expect(copied == disabled, "auto sync restores decoder colour noise alone")
-        raw.edits = both
-        raw.edits.finishing?.chroma = 0
-        try expect(raw.edits == disabled, "manual chroma reset preserves RAW sharpening")
-        let noLuma = try read(#"c:LuminanceSmoothing="0""#)
-        raw = offline
-        noLuma.apply(to: &raw)
-        let lumaOnly = raw.edits
-        try expect(lumaOnly.modifiedGroups == [.luminanceNoise], "explicit zero luminance noise is a separate RAW edit")
-        noLuma.apply(to: &jpegFrame)
-        try expect(jpegFrame.edits == Edits(), "explicit zero luminance noise leaves JPEG unedited")
-        raw.edits = both
-        noLuma.apply(to: &raw)
-        let allDetail = raw.edits
-        let savedDetail = try JSONEncoder().encode(allDetail)
-        try expect(try JSONDecoder().decode(Edits.self, from: savedDetail) == allDetail &&
-                   allDetail.modifiedGroups == [.sharpening, .luminanceNoise, .colorNoise],
-                   "all three RAW detail overrides persist together")
-        jpegFrame.edits = allDetail
-        try expect(jpegFrame.edits == Edits(), "pasting RAW detail overrides skips JPEG")
-        copied = both
-        copied.apply(lumaOnly, groups: [.luminanceNoise])
-        try expect(copied == allDetail, "copy luminance noise preserves other decoder choices")
-        copied.apply(Edits(), groups: [.luminanceNoise])
-        try expect(copied == both, "older zero luminance amounts retain decoder defaults")
-        try read(#"c:LuminanceSmoothing="25""#).apply(to: &raw)
-        try expect(raw.edits.finishing?.luminance == 25, "positive XMP restores manual luminance noise reduction")
-        copied = raw.edits
-        copied.sync(from: both, to: allDetail)
-        try expect(copied == allDetail, "auto sync replaces a positive sibling amount on explicit zero")
-        copied.sync(from: allDetail, to: both)
-        try expect(copied == both, "auto sync restores only decoder luminance noise")
-        raw.edits = allDetail
-        raw.edits.finishing?.luminance = 0
-        try expect(raw.edits == both, "manual luminance reset keeps sharpening and colour noise overrides")
+        let detail = try read(#"c:Sharpness="40" c:LuminanceSmoothing="10" c:ColorNoiseReduction="25""#)
+        let zero = try read(#"c:Sharpness="0" c:LuminanceSmoothing="0" c:ColorNoiseReduction="0""#)
+        for var target in [photo, offline] {
+            detail.apply(to: &target)
+            let manual = target.edits
+            zero.apply(to: &target)
+            var copied = manual
+            copied.apply(target.edits, groups: [.sharpening, .luminanceNoise, .colorNoise])
+            try expect(manual.modifiedGroups == [.sharpening, .luminanceNoise, .colorNoise] &&
+                       target.edits == Edits() && copied == Edits(), "zero detail clears manual amounts on \(target.format)")
+        }
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(FinishingEdits())) as? [String: Any] ?? [:]
+        for key in ["disableRawSharpening", "disableRawLuminanceNoiseReduction", "disableRawColorNoiseReduction"] {
+            old[key] = true
+        }
+        let saved = try JSONSerialization.data(withJSONObject: old)
+        try expect(try JSONDecoder().decode(FinishingEdits.self, from: saved) == FinishingEdits(),
+                   "old RAW decoder switches leave the current detail settings neutral")
 
         var fixed = photo
         fixed.edits.warmth = -450

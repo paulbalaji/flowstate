@@ -1,25 +1,14 @@
 package struct FinishingEdits: Codable, Hashable, Sendable {
-    // Older records stored zero amounts even without an explicit RAW request.
-    // Editing an amount restores its decoder default. Detail bypass resets all three.
-    var disableRawSharpening: Bool?
-    package var sharpen = 0.0 {
-        didSet { disableRawSharpening = nil }
-    }
+    package var sharpen = 0.0
     package var radius = 1.0
     package var detail = 25.0
     package var masking = 0.0
 
-    var disableRawLuminanceNoiseReduction: Bool?
-    package var luminance = 0.0 {
-        didSet { disableRawLuminanceNoiseReduction = nil }
-    }
+    package var luminance = 0.0
     package var lumaDetail = 50.0
     package var lumaContrast = 0.0
 
-    var disableRawColorNoiseReduction: Bool?
-    package var chroma = 0.0 {
-        didSet { disableRawColorNoiseReduction = nil }
-    }
+    package var chroma = 0.0
     package var chromaDetail = 50.0
     package var smoothness = 50.0
 

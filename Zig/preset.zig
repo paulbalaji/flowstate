@@ -16,6 +16,21 @@ fn is(x: Str, y: Str) bool {
     return std.mem.eql(u8, x, y);
 }
 
+// Auto and As Shot include readings from the source photo. Only a
+// manual preset can carry those numbers across to another photo.
+const WhiteMode = enum(c_int) { manual, as_shot, auto, unsupported };
+
+fn whiteMode(mode: Str) WhiteMode {
+    if (mode.len == 0 or is(mode, "Custom")) return .manual;
+    if (is(mode, "As Shot")) return .as_shot;
+    if (is(mode, "Auto")) return .auto;
+    return .unsupported;
+}
+
+pub export fn sg_preset_white_mode(mode: [*:0]const u8) WhiteMode {
+    return whiteMode(std.mem.span(mode));
+}
+
 fn scalar(node: *const Node, low: f64, high: f64) !f64 {
     if (node.first != null) return invalid;
     const v = try file.number(node.text);
@@ -201,12 +216,11 @@ const Preset = struct {
         } else if (std.mem.startsWith(u8, key, "GrayMixer") and !self.edits.black_and_white and parent.child("ConvertToGrayscale") != null) {
             return false;
         } else if (is(key, "WhiteBalance") or is(key, "Temperature") or is(key, "Tint")) {
-            const mode = parent.value("WhiteBalance");
-            if (is(mode, "As Shot")) return is(key, "WhiteBalance");
-            // Resolve Auto per destination photo through the shared white balance
-            // service. Until then leave the current white intact and report Auto
-            // and any accompanying Temperature and Tint as unapplied.
-            if (mode.len != 0 and !is(mode, "Custom")) return false;
+            switch (whiteMode(parent.value("WhiteBalance"))) {
+                .manual => {},
+                .as_shot => return is(key, "WhiteBalance"),
+                .auto, .unsupported => return false,
+            }
             const temp = parent.child("Temperature") orelse return false;
             const tint = parent.child("Tint") orelse return false;
             self.raw.temperature = try scalar(temp, 2000, 50000);

@@ -56,7 +56,7 @@ import SQLite3
         try checkBasicReset(root)
         print("PASS Basic group resets, Auto Sync, Undo and Redo")
         try checkDetailReset(root)
-        print("PASS explicit RAW detail resets, Auto Sync, Undo and Redo")
+        print("PASS RAW detail resets, Auto Sync, Undo and Redo")
         try checkMixers(root)
         print("PASS Colour Mixer and B&W Mix targets, profile changes and resets")
         try checkProfiles(root)
@@ -861,11 +861,11 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 @MainActor private func checkDetailReset(_ root: URL) throws {
-    let file = root.appending(path: "DisableDetail.xmp")
+    let file = root.appending(path: "Detail.xmp")
     let xml = """
     <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
       <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"
-        c:Sharpness="0" c:LuminanceSmoothing="0" c:ColorNoiseReduction="0"/>
+        c:Sharpness="40" c:LuminanceSmoothing="10" c:ColorNoiseReduction="25"/>
     </r:RDF>
     """
     try Data(xml.utf8).write(to: file)
@@ -895,7 +895,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         (\.sharpen, .sharpening), (\.luminance, .luminanceNoise), (\.chroma, .colorNoise)
     ]
     var remaining = Set(controls.map { $0.1 })
-    guard first.edits.modifiedGroups == remaining else { throw Failure("Missing explicit RAW overrides") }
+    guard first.edits.modifiedGroups == remaining else { throw Failure("Missing RAW detail settings") }
     for (key, group) in controls {
         func slider() -> DevelopSlider {
             DetailPanel(value: binding, lib: lib, photo: first).amount(group.title, key)

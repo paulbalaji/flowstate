@@ -10,14 +10,9 @@ struct DetailPanel: View {
     @AppStorage("inspector.sharpening") private var sharpening = false
     @AppStorage("inspector.noise") private var noise = false
 
-    // A preset can explicitly disable RAW processing at the displayed default.
-    // Writing zero again clears that override through the amount's setter.
     func amount(_ title: String, _ key: WritableKeyPath<FinishingEdits, Double>,
                 maximum: Double = 100, colors: [Color] = []) -> DevelopSlider {
-        var reset = value
-        reset[keyPath: key] = 0
-        return DevelopSlider(title, value: $value[dynamicMember: key], range: 0...maximum,
-                             colors: colors, resetWhenNeutral: reset != value)
+        DevelopSlider(title, value: $value[dynamicMember: key], range: 0...maximum, colors: colors)
     }
 
     var body: some View {
