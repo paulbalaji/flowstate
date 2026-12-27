@@ -11,7 +11,7 @@
     <link href="https://flowstate.rocks/blog/0-5-0/"/>
     <id>https://flowstate.rocks/blog/0-5-0/</id>
     <updated>2026-12-27T16:55:34Z</updated>
-    <summary>flowstate 0.5.0 adds masks, Heal, Glow and Transform, and imports Lightroom Classic catalogues. What changed, why, and what to know before you update.</summary>
+    <summary>flowstate 0.5.0 adds masks, Heal, Glow, and Auto and guides in Transform. It also imports Lightroom Classic catalogues. What changed, why, and what to know before you update.</summary>
   </entry>
   <entry>
     <title>flowstate 0.4.0: compare, crop and find an old edit</title>

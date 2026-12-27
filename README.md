@@ -4,7 +4,7 @@ Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-b
 
 **[Download 0.5.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-New in 0.5.0: [masks, Heal, Glow and Transform](#heal-masks-glow-and-transform), [faster culling](#check-focus-and-compare-photos) and [importing a Lightroom Classic catalogue](#import-a-lightroom-classic-catalogue).
+New in 0.5.0: [masks, Heal, Glow, and Auto and guides in Transform](#heal-masks-glow-and-transform), [faster culling](#check-focus-and-compare-photos) and [importing a Lightroom Classic catalogue](#import-a-lightroom-classic-catalogue).
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
