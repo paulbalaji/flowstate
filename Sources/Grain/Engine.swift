@@ -243,7 +243,7 @@ package actor EngineQueue {
             if section?.rect != rect {
                 section = (rect, try PicturePreview(original.frame, region: rect))
             }
-            guard let live = try section?.preview.render(photo.edits, device: base.texture.device) else { return nil }
+            guard let live = try section?.preview.render(photo.edits, edge: 0, device: base.texture.device) else { return nil }
             image = live
         } else if let guides, guides.rect == rect,
                   let live = try guides.texture(photo.edits, device: base.texture.device) {

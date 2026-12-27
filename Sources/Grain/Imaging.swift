@@ -92,7 +92,7 @@ package actor Imaging {
                 livePicture = nil
             }
             if let livePicture, livePicture.opaque {
-                let image = try livePicture.render(photo.edits, device: renderer.queue.device)
+                let image = try livePicture.render(photo.edits, edge: 2048, device: renderer.queue.device)
                 unreadable.withLock { _ = $0.remove(photo.id) }
                 return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo))
             }

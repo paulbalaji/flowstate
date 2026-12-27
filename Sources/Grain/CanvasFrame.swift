@@ -150,8 +150,8 @@ final class PicturePreview {
 
     deinit { sg_preview_release(handle) }
 
-    func render(_ edits: Edits, device: MTLDevice) throws -> CIImage {
-        try edits.withEngineSettings(edge: 0) { develop in
+    func render(_ edits: Edits, edge: Int, device: MTLDevice) throws -> CIImage {
+        try edits.withEngineSettings(edge: edge) { develop in
             var w = 0, h = 0
             guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
             guard let image = try Self.image(device, width: w, height: h, draw: { texture in

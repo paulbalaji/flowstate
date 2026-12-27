@@ -52,6 +52,13 @@ extension Checks {
                 try await checkViewport(frames[0].0, tile, rect)
             }
         }
+        photo.edits = Edits()
+        photo.edits.framing = CropFraming(rect: [0.25, 0.25, 0.5, 0.5], angle: 0)
+        photo.edits.finishing = FinishingEdits()
+        photo.edits.finishing?.grain = 45
+        let tight = try await viewer.canvas(photo, revision: 0)
+        let cropped = try await viewer.preview(photo, edge: 2048)
+        try await compareCanvas([(tight, cropped)], clipping: false)
         // Read the first frame last to catch reuse of a published destination.
         try await compareCanvas(frames.reversed(), clipping: true)
         print("PASS Metal canvas colour, orientation, crop, clipping, histogram and retained frames")
