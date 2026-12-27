@@ -122,7 +122,14 @@ extension Checks {
         let first = PresetStore(root: root), second = PresetStore(root: root)
         let all = Set(EditGroup.allCases)
         let full = try first.save(name: "Evening", folder: "Light", edits: source, raw: false, groups: all)
-        guard let reopened = second.scan().presets.first else { throw Failure("Saved preset missing in second catalogue") }
+        let future = root.appending(path: "Future.fspreset")
+        let saved = try String(contentsOf: full.id, encoding: .utf8)
+        try saved.replacingOccurrences(of: "Night Colour", with: "Future Grain").write(to: future, atomically: true, encoding: .utf8)
+        let scan = second.scan()
+        try expect(scan.presets.map(\.id) == [full.id] && scan.failures == ["Future.fspreset · \(PresetStore.Error.damaged.localizedDescription)"],
+                   "unknown grain must not silently apply another texture")
+        try files.removeItem(at: future)
+        guard let reopened = scan.presets.first else { throw Failure("Saved preset missing in second catalogue") }
         var target = Edits()
         reopened.apply(to: &target)
         try expect(target == source && reopened.effect(on: nil).adapted.isEmpty, "all saved settings reopen exactly across catalogues")

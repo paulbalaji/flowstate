@@ -149,18 +149,6 @@ extension Edits {
     }
 }
 
-private extension GrainType {
-    var title: String {
-        switch self {
-        case .standard: "Standard"
-        case .speckled: "Speckled"
-        case .coarse: "Coarse"
-        case .softColour: "Soft Colour"
-        case .nightColour: "Night Colour"
-        }
-    }
-}
-
 struct GrainPanel: View {
     let lib: Library
     @Binding var type: GrainType
@@ -173,9 +161,9 @@ struct GrainPanel: View {
                 Text("Type").foregroundStyle(edited ? Color.active : .restInk)
                     .frame(width: Style.axis - 7, alignment: .trailing).contentShape(Rectangle())
                     .onTapGesture(count: 2) { type = .standard }
-                    .help("Double-click to return to Standard.\nSoft Colour and Night Colour stay neutral in Monochrome.")
+                    .help("Double-click to return to Standard.\nNight Colour stays neutral in Monochrome.")
                 StudioPicker("Grain type", selection: $type, options: GrainType.allCases,
-                             inline: .leading, edited: edited, hover: { lib.hover(.grain($0), inside: $1) }) { $0.title }
+                             inline: .leading, edited: edited, hover: { lib.hover(.grain($0), inside: $1) }) { $0.rawValue }
             }.frame(height: 24)
             DevelopSlider("Amount", value: $value.grain, range: 0...100)
             DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)

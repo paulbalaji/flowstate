@@ -964,7 +964,7 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
             5 => s.dehaze = -25,
             6 => s.calibration.shadow_tint = 15,
             7 => {
-                s.grain_type = 4;
+                s.grain_type = 3;
                 s.size = 60;
             },
             8 => s.grain_type = 2,
@@ -993,7 +993,7 @@ fn checkGrainReduction(metal: ?*Preview) !void {
     defer std.testing.allocator.free(full);
     const small = try std.testing.allocator.alloc(f32, full.len);
     defer std.testing.allocator.free(small);
-    for (0..5) |kind| {
+    for (0..@import("grain.zig").texture_count) |kind| {
         var s = d.Settings{ .grain = 25, .grain_type = @intCast(kind) };
         @memset(full, 0.4);
         var pic = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = full };
