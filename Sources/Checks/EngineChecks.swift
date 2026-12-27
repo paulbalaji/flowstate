@@ -420,7 +420,7 @@ extension Checks {
         // Only for the R6 Mark III photo below at +1 EV, which measures 1.53 and
         // 1.34 in Adobe Color. The preview is reduced before the photo is
         // developed and the export after it. Around fine repeating detail the two
-        // orders do not average to the same brightness. Planned for 0.2.1.
+        // orders do not average to the same brightness. Planned for 0.3.0.
         case holes
         // Only for the Leica Q3 above ISO 5000, at ordinary, sharpened and maximum
         // edits. A fault to be fixed, not the normal case: the preview averages the
