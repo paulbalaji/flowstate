@@ -631,7 +631,7 @@ struct Workspace: View {
         return true
     }
 
-    private func mark(_ advance: Bool, _ change: (inout Photo) -> Void) {
+    private func mark(_ advance: Bool, _ change: @escaping (inout Photo) -> Void) {
         // Remember the neighbour before a rating filter or sort changes the list.
         let next = advance ? lib.neighbor(1)?.id : nil
         lib.mark(change)
