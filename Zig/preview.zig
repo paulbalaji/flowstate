@@ -67,6 +67,9 @@ pub extern fn sg_metal_available() bool;
 extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
 extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_release(*Metal) void;
+comptime {
+    if (@import("builtin").os.tag != .macos) _ = @import("metal_absent.zig");
+}
 
 const Pass = extern struct {
     name: [*:0]const u8,
