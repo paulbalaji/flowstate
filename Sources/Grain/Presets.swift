@@ -2,8 +2,8 @@ import GrainZig
 import Foundation
 
 package struct PresetScan: Sendable {
-    package fileprivate(set) var presets = [Preset]()
-    package fileprivate(set) var failures = [String]()
+    package internal(set) var presets = [Preset]()
+    package internal(set) var failures = [String]()
 }
 
 package struct Preset: Identifiable, Sendable {
@@ -11,6 +11,7 @@ package struct Preset: Identifiable, Sendable {
     package static let legacySettings = URL.applicationSupportDirectory.appending(path: "Adobe/Lightroom/Develop Presets")
     package static let defaultLocations = [adobeSettings, legacySettings]
     package static let extensions = ["xmp", "lrtemplate"]
+    package private(set) var saved: SavedSettings?
     package let id: URL
     package let name: String
     /// The heading Lightroom files this preset under, or else its folder.
@@ -25,6 +26,21 @@ package struct Preset: Identifiable, Sendable {
     package var automaticWhiteBalance: Bool { whiteMode == SG_WB_AUTO }
     private let controls: [String: Double]
     private let pointCurves: [Channel: PointCurve]
+
+    init(url: URL, name: String, folder: String, saved: SavedSettings, skipped: [String]) {
+        id = url
+        self.name = name
+        group = folder
+        self.saved = saved
+        supported = EditGroup.allCases.filter(saved.groups.contains).map(\.title)
+        unsupported = skipped.sorted()
+        adaptedProfile = nil
+        adaptedControls = [:]
+        requestedProfiles = []
+        whiteMode = SG_WB_MANUAL
+        controls = [:]
+        pointCurves = [:]
+    }
 
     private enum Channel: String, Sendable {
         case composite = "ToneCurvePV2012"
@@ -74,6 +90,11 @@ package struct Preset: Identifiable, Sendable {
     }
 
     package func effect(on photo: Photo?) -> Effect {
+        if let saved {
+            let applied = photo.map { saved.applicable(raw: $0.isRaw) } ?? saved.groups
+            let skipped = saved.groups.subtracting(applied).map(\.title)
+            return Effect(changes: supported.filter { !skipped.contains($0) }, adapted: [], skipped: skipped + unsupported)
+        }
         let used = Self.labels(supported), unused = Self.labels(unsupported)
         let treatment = adaptedProfile != nil ? Self.labels([Self.grayscale] + Array(adaptedControls.keys)) : []
         let adapted = used.filter { unused.contains($0) || treatment.contains($0) }
@@ -162,7 +183,7 @@ package struct Preset: Identifiable, Sendable {
 
     // Accept only one ordered RDF sequence of 8-bit input/output pairs.
     // Never flatten a nested mask or part of a malformed curve into a global edit.
-    private static func pointCurve(_ node: XMLNode) -> PointCurve? {
+    private static func pointCurve(_ node: XMLNode, channel: Channel) -> PointCurve? {
         func children(_ element: XMLElement) -> [XMLNode] {
             (element.children ?? []).filter {
                 $0.kind != .text || $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) != ""
@@ -183,25 +204,18 @@ package struct Preset: Identifiable, Sendable {
                   let y = UInt8(pair[1].trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
             pairs.append((x, y))
         }
-        return pointCurve(pairs)
+        return pointCurve(pairs, channel: channel)
     }
 
-    private static func pointCurve(_ pairs: [(UInt8, UInt8)]) -> PointCurve? {
-        guard (2...256).contains(pairs.count), let first = pairs.first, let last = pairs.last else { return nil }
-        // Imported black and white points may clip horizontally. Our curve editor
-        // anchors the end knots, so extend the nearest output to the input limit.
-        var knots = pairs
-        if first.0 > 0 { knots.insert((0, first.1), at: 0) }
-        if last.0 < 255 { knots.append((255, last.1)) }
-        var result = PointCurve()
-        var previous = -1
-        for (x, y) in knots {
-            guard Int(x) > previous else { return nil }
-            result.place(CurvePoint(Double(x) / 255, Double(y) / 255))
-            previous = Int(x)
+    private static func pointCurve(_ pairs: [(UInt8, UInt8)], channel: Channel) -> PointCurve? {
+        var points = pairs.map { CurvePoint(Double($0.0) / 255, Double($0.1) / 255) }
+        // Keep the composite curve's toe and shoulder. On individual channels
+        // extra knots bend the spline through the midtones and shift the hue.
+        if channel == .composite, let first = points.first, let last = points.last {
+            if first.x > 0 { points.insert(CurvePoint(0, first.y), at: 0) }
+            if last.x < 1 { points.append(CurvePoint(1, last.y)) }
         }
-        guard result.points.count == knots.count else { return nil }
-        return result
+        return PointCurve(points: points)
     }
 
     // Read only the treatment from the profile. Nested controls belong to the
@@ -266,7 +280,7 @@ package struct Preset: Identifiable, Sendable {
                     continue
                 }
                 if let channel = Channel(rawValue: key) {
-                    guard curves[channel] == nil, !ignored.contains(key), let curve = Self.pointCurve(node) else {
+                    guard curves[channel] == nil, !ignored.contains(key), let curve = Self.pointCurve(node, channel: channel) else {
                         curves[channel] = nil
                         ignored.insert(key)
                         continue
@@ -303,7 +317,7 @@ package struct Preset: Identifiable, Sendable {
         var curves = [Channel: PointCurve]()
         var ignored = Set<String>()
         for (key, value) in legacy.settings {
-            if let channel = Channel(rawValue: key), let pairs = value.points, let curve = Self.pointCurve(pairs) {
+            if let channel = Channel(rawValue: key), let pairs = value.points, let curve = Self.pointCurve(pairs, channel: channel) {
                 curves[channel] = curve
             } else if let text = value.text {
                 fields[key] = text
@@ -414,10 +428,14 @@ package struct Preset: Identifiable, Sendable {
 
     package func apply(to photo: inout Photo) {
         apply(to: &photo.edits, raw: photo.isRaw)
-        if photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
+        if saved == nil, photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
     }
 
     package func apply(to edits: inout Edits, raw: Bool = false) {
+        if let saved {
+            edits.apply(saved.edits, groups: saved.applicable(raw: raw))
+            return
+        }
         for (key, value) in controls { _ = Self.applyExtra(key, value, to: &edits) }
         if !pointCurves.isEmpty {
             var curves = edits.curves ?? CurveEdits()

@@ -1,5 +1,7 @@
 import Foundation
 import CryptoKit
+import CoreImage
+import Metal
 import Grain
 import GrainZig
 import SwiftUI
@@ -53,7 +55,7 @@ import SQLite3
         try checkCredits(root)
         print("PASS mixed credit and keyword edits, catalogue save and Undo")
         try checkReferenceEdits(root)
-        print("PASS pending edits survive Add, Undo and Redo")
+        print("PASS pending edits survive Add, Undo and Redo, previews end on verification")
         try checkCopyRetry(root)
         print("PASS interrupted Copy opens a shared destination once")
         try checkCopyFamilies(root)
@@ -100,6 +102,7 @@ import SQLite3
             do { print((try body() ? "PASS " : "SKIP ") + name) }
             catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
         }
+        check("Grain Type, Auto Sync, Undo, crop pixels and reset") { try checkGrain(root) }
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
@@ -614,6 +617,9 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                 $0.copyright = "Studio"
                 $0.editKeywords("Proof", replacing: [])
             }
+            lib.send(.develop)
+            lib.preview(.profile(.mono))
+            guard let active = lib.active, lib.previewEdits(for: active)?.profile == .mono else { throw Failure("No preview during Add") }
             edited = true
         }
     }
@@ -625,6 +631,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
           photo.copyright == "Studio", photo.keywords == ["Proof"],
           try FileManager.default.contentsOfDirectory(atPath: folder.path).count == files.count,
           try Data(contentsOf: last) == original else { throw Failure("Add lost a pending photo or its edits") }
+    guard lib.previewEdits(for: photo) == nil else { throw Failure("Add kept a preview of the provisional photo") }
     undo.undo()
     guard lib.active?.rating == 0, lib.active?.keywords == [], lib.active?.copyright == nil, lib.active?.digest == hash, lib.active?.width == 64 else {
         throw Failure("Undo replaced the verified identity with the provisional one")
@@ -959,6 +966,84 @@ func checkMixedDeliveries(_ root: URL) throws {
             } else { disconnectAfterFirst(lib, name: name) }
         }
     }
+}
+
+@MainActor private func checkGrain(_ root: URL) throws -> Bool {
+    guard hasSession, MTLCreateSystemDefaultDevice() != nil else { return false }
+    // A flat field isolates the texture from the change of subject under a crop.
+    let catalogue = try Catalogue(at: root.appending(path: "Grain"))
+    let url = root.appending(path: "Grey.png")
+    guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 320,
+            bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+          let pixels = bitmap.bitmapData else { throw Failure("No grain chart") }
+    memset(pixels, 128, bitmap.bytesPerRow * bitmap.pixelsHigh)
+    guard let data = bitmap.representation(using: .png, properties: [:]) else { throw Failure("No grey PNG") }
+    try data.write(to: url)
+    let photo = try workspacePhoto(url, bytes: data, width: 480, height: 320)
+    let copy = photo.copyVersion()
+    try catalogue.save([photo, copy])
+    let lib = try Library(catalogue: catalogue)
+    lib.select(photo)
+    lib.send(.develop)
+    lib.selected = [photo.id, copy.id]
+    lib.autoSync = true
+    let undo = UndoManager()
+    lib.undo = undo
+    let context = CIContext()
+    let type = Inspector(lib: lib, photo: photo).grainType
+    lib.preview(.grain(.coarse))
+    let texture = try frame(width: 480)
+    guard type.wrappedValue == .standard, lib.previewEdits(for: copy) == nil, !undo.canUndo,
+          try catalogue.load().allSatisfy({ $0.edits == photo.edits }) else { throw Failure("Grain preview saved an edit") }
+    type.wrappedValue = .coarse
+    guard lib.previewEdits(for: photo) == nil, try catalogue.load().allSatisfy({ $0.edits.grainType == .coarse && $0.edits.finishing?.grain == 25 })
+    else { throw Failure("Grain Type or Amount lost in Auto Sync") }
+    undo.undo()
+    guard lib.photos.allSatisfy({ $0.edits == photo.edits }) else { throw Failure("Partial grain Undo") }
+    undo.redo()
+    lib.autoSync = false
+
+    // Read the prepared Metal texture from the offscreen Develop view.
+    func frame(width: Int) throws -> [UInt8] {
+        guard let active = lib.active else { throw Failure("No grain photo") }
+        let item = lib.cropPreview(active)
+        let view = try SpokenView(FrameView(engine: lib.viewer, photo: item, edge: 2048, preview: lib.previewEdits(for: item)), size: CGSize(width: 480, height: 320))
+        defer { view.close() }
+        func surface(_ view: NSView) -> PhotoSurface? {
+            if let photo = view as? PhotoSurface { return photo }
+            for child in view.subviews {
+                if let photo = surface(child) { return photo }
+            }
+            return nil
+        }
+        let end = Date(timeIntervalSinceNow: 5)
+        while Date() < end {
+            if let texture = try surface(view.host)?.captureTexture() {
+                guard texture.width == width, texture.height == 320, let image = CIImage(mtlTexture: texture, options: nil) else {
+                    throw Failure("Wrong grain preview dimensions")
+                }
+                var sample = [UInt8](repeating: 0, count: 320 * 320 * 4)
+                context.render(image, toBitmap: &sample, rowBytes: 320 * 4, bounds: CGRect(x: 0, y: 0, width: 320, height: 320),
+                               format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+                return sample
+            }
+            view.settle()
+        }
+        throw Failure("Missing grain preview")
+    }
+    let full = try frame(width: 480)
+    guard full == texture else { throw Failure("Grain changed between preview and click") }
+    lib.send(.crop)
+    lib.preview(.grain(.nightColour))
+    guard lib.previewEdits(for: photo) == nil else { throw Failure("Grain preview replaced the crop guide") }
+    lib.cropEdits.crop = .square
+    lib.acceptCrop()
+    let crop = try frame(width: 320)
+    type.wrappedValue = .standard
+    guard lib.active?.edits.finishing?.grain == 25, full == crop, try frame(width: 320) != crop
+    else { throw Failure("Cropping changed Coarse grain or resetting Type did not") }
+    return true
 }
 
 @MainActor private func checkCrop(_ root: URL) throws {
@@ -2138,38 +2223,69 @@ func checkMixedDeliveries(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Reach"))
     let photos = try (0...2).map { try workspacePhoto(root.appending(path: "reach-\($0).jpg"), bytes: Data([UInt8($0)])) }
     try catalogue.save(photos)
-    for sync in [false, true] {
-        let lib = try Library(catalogue: catalogue)
-        let undo = UndoManager()
-        undo.groupsByEvent = false
-        lib.undo = undo
-        lib.send(.develop)
-        lib.select(photos[0])
-        lib.selected = Set(photos[0...1].map(\.id))
-        lib.autoSync = sync
-        func apply(_ targets: Set<Photo.ID>?, _ expected: [Double], _ name: String) throws {
-            undo.beginUndoGrouping()
-            lib.apply(preset, to: targets)
-            undo.endUndoGrouping()
-            guard lib.photos.map(\.edits.exposure) == expected else { throw Failure("\(name) with Auto Sync \(sync ? "on" : "off") changed \(lib.photos.map(\.edits.exposure))") }
-            guard lib.inUse(preset) else { throw Failure("The row of a preset in use is dark") }
-            undo.undo()
-            guard lib.photos.allSatisfy({ $0.edits.exposure == 0 }), !lib.inUse(preset) else { throw Failure("The row stays lit after Undo") }
-            undo.redo()
-            guard lib.inUse(preset) else { throw Failure("The row stays dark after Redo") }
-            undo.undo()
-            guard let photo = lib.active else { throw Failure("No photo") }
-            var edits = photo.edits
-            edits.exposure = 0.3
-            undo.beginUndoGrouping()
-            lib.commit(photo, edits)
-            undo.endUndoGrouping()
-            guard !lib.inUse(preset) else { throw Failure("A slider lights the row of an undone preset") }
-            undo.undo()
+    let personal = PersonalPresets(root: root.appending(path: "Presets"))
+    let other = try Catalogue(at: root.appending(path: "Author"))
+    var source = photos[0]
+    source.edits.exposure = 1
+    try other.save([source])
+    let editor = try Library(catalogue: other)
+    editor.personal = personal
+    editor.select(source)
+    editor.beginPreset()
+    _ = editor.savePreset(name: "Light", folder: "Studio", groups: [.exposure], replacing: nil)
+    guard let saved = personal.presets.first else { throw Failure("The second catalogue cannot see the saved preset") }
+    for preset in [preset, saved] {
+        for sync in [false, true] {
+            let lib = try Library(catalogue: catalogue)
+            lib.personal = personal
+            let undo = UndoManager()
+            undo.groupsByEvent = false
+            lib.undo = undo
+            lib.send(.develop)
+            lib.select(photos[0])
+            lib.selected = Set(photos[0...1].map(\.id))
+            lib.autoSync = sync
+            lib.preview(.preset(preset))
+            guard lib.previewEdits(for: photos[0])?.exposure == 1, lib.previewEdits(for: photos[1]) == nil,
+                  lib.previewPhoto(photos[0]).edits.exposure == 0, lib.active?.edits.exposure == 0, !undo.canUndo else {
+                throw Failure("Preset preview escaped the active picture")
+            }
+            lib.step(1)
+            guard lib.current == photos[1].id, lib.previewEdits(for: photos[1]) == nil else {
+                throw Failure("Stepping carried a preset preview to another photo")
+            }
+            lib.step(-1)
+            guard lib.previewEdits(for: photos[0]) == nil else { throw Failure("Stepping back revived a preview") }
+            lib.hover(.preset(preset))
+            lib.step(1)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+            guard lib.previewEdits(for: photos[1]) == nil else { throw Failure("A delayed preview followed the selection") }
+            lib.step(-1)
+            lib.selected = Set(photos[0...1].map(\.id))
+            func apply(_ targets: Set<Photo.ID>?, _ expected: [Double], _ name: String) throws {
+                undo.beginUndoGrouping()
+                lib.apply(preset, to: targets)
+                undo.endUndoGrouping()
+                guard lib.photos.map(\.edits.exposure) == expected else { throw Failure("\(name) with Auto Sync \(sync ? "on" : "off") changed \(lib.photos.map(\.edits.exposure))") }
+                guard lib.inUse(preset) else { throw Failure("The row of a preset in use is dark") }
+                undo.undo()
+                guard lib.photos.allSatisfy({ $0.edits.exposure == 0 }), !lib.inUse(preset) else { throw Failure("The row stays lit after Undo") }
+                undo.redo()
+                guard lib.inUse(preset) else { throw Failure("The row stays dark after Redo") }
+                undo.undo()
+                guard let photo = lib.active else { throw Failure("No photo") }
+                var edits = photo.edits
+                edits.exposure = 0.3
+                undo.beginUndoGrouping()
+                lib.commit(photo, edits)
+                undo.endUndoGrouping()
+                guard !lib.inUse(preset) else { throw Failure("A slider lights the row of an undone preset") }
+                undo.undo()
+            }
+            try apply([photos[0].id], [1, 0, 0], "Apply to This Photo")
+            try apply(lib.selected, [1, 1, 0], "Apply to 2 Photos")
+            try apply(nil, sync ? [1, 1, 0] : [1, 0, 0], "A click")
         }
-        try apply([photos[0].id], [1, 0, 0], "Apply to This Photo")
-        try apply(lib.selected, [1, 1, 0], "Apply to 2 Photos")
-        try apply(nil, sync ? [1, 1, 0] : [1, 0, 0], "A click")
     }
     return true
 }
@@ -2394,7 +2510,7 @@ private struct PanelHost: View {
 /// Holds a view in a window that is never shown, so VoiceOver's own calls can be made on it.
 @MainActor private final class SpokenView {
     private let window: NSWindow
-    private let host: NSView
+    let host: NSView
 
     init(_ view: some View, size: CGSize) throws {
         _ = NSApplication.shared

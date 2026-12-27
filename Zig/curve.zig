@@ -19,7 +19,7 @@ pub fn sample(points: []const Point, input: f64) f64 {
     while (right < points.len and !(points[right].x >= input)) right += 1;
     if (right == 0 or right == points.len) {
         if (points.len == 0) return if (input <= 0) 0 else 1;
-        return if (input <= 0) points[0].y else points[points.len - 1].y;
+        return if (right == 0) points[0].y else points[points.len - 1].y;
     }
     const a = points[right - 1];
     const b = points[right];

@@ -648,7 +648,7 @@ package actor Imaging {
 extension Imaging {
     // Resolve orientation while this photo owns the preview. The next
     // candidate may replace activePicture before the canvas sees the result.
-    private func nativeSize(_ photo: Photo) -> CGSize? {
+    package func nativeSize(_ photo: Photo) -> CGSize? {
         let size: CGSize
         if photo.isRaw {
             guard let camera = engine.frame(photo.digest) else { return nil }

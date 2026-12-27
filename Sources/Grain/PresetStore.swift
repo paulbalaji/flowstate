@@ -1,0 +1,159 @@
+import Foundation
+import GrainZig
+
+package struct PresetConflict: Swift.Error {
+    package let existing: Preset
+}
+
+package struct SavedSettings: Sendable {
+    package let edits: Edits
+    package let raw: Bool
+    package let groups: Set<EditGroup>
+    fileprivate let bytes: Data
+
+    func applicable(raw target: Bool) -> Set<EditGroup> {
+        target == raw && !(raw && edits.relativeBalance) ? groups : groups.subtracting([.whiteBalance])
+    }
+}
+
+package struct PresetStore: Sendable {
+    package enum Error: LocalizedError {
+        case changed, readOnly, damaged
+        package var errorDescription: String? {
+            switch self {
+            case .changed: "The preset has changed. Read presets again and retry."
+            case .readOnly: "The Presets folder is read-only."
+            case .damaged: "Incomplete or invalid preset settings."
+            }
+        }
+    }
+
+    private let root: URL
+    package init(root: URL) { self.root = root.standardizedFileURL }
+
+    private struct Request: Encodable {
+        let defaults = Edits.neutralGroups
+        var name, folder: String?
+        var raw = false
+        var source: Edits?
+        var selected = [String]()
+    }
+
+    private struct Contents: Decodable {
+        let name, folder: String
+        let raw: Bool
+        let edits: Edits
+        let selected: Set<EditGroup>
+        let skipped: [String]
+    }
+
+    private static func convert(_ request: Data, _ file: Data) throws -> Data {
+        var size = 0
+        let bytes = request.withUnsafeBytes { input in
+            file.withUnsafeBytes { data in
+                sg_edit_preset(input.bindMemory(to: UInt8.self).baseAddress, input.count,
+                               data.bindMemory(to: UInt8.self).baseAddress, data.count, &size)
+            }
+        }
+        guard let bytes else { throw Error.damaged }
+        defer { sg_bytes_free(bytes, size) }
+        return Data(bytes: bytes, count: size)
+    }
+
+    private static let read = Result { try JSONEncoder().encode(Request()) }
+
+    private func decode(_ file: URL, _ bytes: Data) throws -> Preset {
+        let json = try Self.convert(Self.read.get(), bytes)
+        guard let value = try? JSONDecoder().decode(Contents.self, from: json) else { throw Error.damaged }
+        let saved = SavedSettings(edits: value.edits, raw: value.raw, groups: value.selected, bytes: bytes)
+        return Preset(url: file.standardizedFileURL, name: value.name, folder: value.folder, saved: saved, skipped: value.skipped)
+    }
+
+    private func read(_ file: URL) throws -> Preset {
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard info.isRegularFile == true, let size = info.fileSize, size <= 8 * 1024 * 1024 else { throw Error.damaged }
+        return try decode(file, Data(contentsOf: file))
+    }
+
+    package func scan() -> PresetScan {
+        var result = PresetScan()
+        do {
+            let entries = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+                                                                      options: [.skipsHiddenFiles])
+            for file in entries where file.pathExtension == "fspreset" {
+                do { result.presets.append(try read(file)) }
+                catch { result.failures.append("\(file.lastPathComponent) · \(error.localizedDescription)") }
+            }
+        } catch CocoaError.fileReadNoSuchFile {} catch { result.failures.append(error.localizedDescription) }
+        return result
+    }
+
+    // Serialise the name check and write across windows and running copies.
+    // Names are display text only, never components of a path.
+    private func writing<T>(_ action: () throws -> T) throws -> T {
+        let files = FileManager.default
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard fd >= 0 else { throw Error.readOnly }
+        defer { close(fd) }
+        guard files.isWritableFile(atPath: root.path) else { throw Error.readOnly }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw Error.changed }
+        return try action()
+    }
+
+    private func verify(_ preset: Preset) throws {
+        guard let saved = preset.saved, preset.id.pathExtension == "fspreset",
+              preset.id.deletingLastPathComponent().path == root.path,
+              (try? Data(contentsOf: preset.id)) == saved.bytes else { throw Error.changed }
+    }
+
+    private func matching(_ name: String, _ folder: String, except: URL?) -> Preset? {
+        scan().presets.first {
+            $0.id != except && $0.group.caseInsensitiveCompare(folder) == .orderedSame &&
+            $0.name.caseInsensitiveCompare(name) == .orderedSame
+        }
+    }
+
+    package func save(name: String, folder: String, edits: Edits? = nil, raw: Bool = false,
+                      groups: Set<EditGroup> = [], original: Preset? = nil, replacing: Preset? = nil) throws -> Preset {
+        try writing {
+            if let original { try verify(original) }
+            if let replacing { try verify(replacing) }
+            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let folder = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, !folder.isEmpty, edits == nil ? original != nil : !groups.isEmpty else { throw Error.damaged }
+            if let match = matching(name, folder, except: original?.id) {
+                guard match.id == replacing?.id else { throw PresetConflict(existing: match) }
+            } else if replacing != nil { throw Error.changed }
+            let prior = original ?? replacing
+            let url = prior?.id ?? root.appending(path: UUID().uuidString + ".fspreset")
+            let request = Request(name: name, folder: folder, raw: raw, source: edits, selected: groups.map(\.rawValue))
+            let bytes = try Self.convert(JSONEncoder().encode(request), prior?.saved?.bytes ?? Data())
+            let result = try decode(url, bytes)
+            try bytes.write(to: url, options: .atomic)
+            if let replacing, let original {
+                do { try FileManager.default.trashItem(at: replacing.id, resultingItemURL: nil) }
+                catch {
+                    try original.saved?.bytes.write(to: url, options: .atomic)
+                    throw error
+                }
+            }
+            return result
+        }
+    }
+
+    package func trash(_ preset: Preset) throws {
+        try writing {
+            try verify(preset)
+            try FileManager.default.trashItem(at: preset.id, resultingItemURL: nil)
+        }
+    }
+
+    package func restore(_ preset: Preset) throws {
+        try writing {
+            guard let saved = preset.saved, preset.id.deletingLastPathComponent().path == root.path,
+                  matching(preset.name, preset.group, except: nil) == nil else { throw Error.changed }
+            try saved.bytes.write(to: preset.id, options: .withoutOverwriting)
+        }
+    }
+}

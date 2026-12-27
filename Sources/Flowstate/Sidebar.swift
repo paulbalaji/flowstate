@@ -13,21 +13,23 @@ struct Sidebar: View {
                     .help("Search names, keywords, collections, cameras, lenses, dates and photographers")
                     .padding(.horizontal, Style.edge).padding(.bottom, Style.groupGap)
             }
-            ScrollView {
-                VStack(spacing: Style.groupGap) {
-                    if lib.develop {
-                        PresetPanel(lib: lib)
-                        SnapshotPanel(lib: lib)
-                        EditHistory(lib: lib)
-                        CollectionPanel(lib: lib)
-                    } else {
-                        places
-                        FolderPanel(lib: lib)
-                        CollectionPanel(lib: lib)
-                        if !lib.photos.isEmpty { FilterPanel(lib: lib) }
-                    }
-                }.padding(.bottom, Style.groupGap)
-            }.clipped()
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(spacing: Style.groupGap) {
+                        if lib.develop {
+                            PresetPanel(lib: lib, scroll: scroll)
+                            SnapshotPanel(lib: lib)
+                            EditHistory(lib: lib)
+                            CollectionPanel(lib: lib)
+                        } else {
+                            places
+                            FolderPanel(lib: lib)
+                            CollectionPanel(lib: lib)
+                            if !lib.photos.isEmpty { FilterPanel(lib: lib) }
+                        }
+                    }.padding(.bottom, Style.groupGap)
+                }.clipped()
+            }
         }
     }
 
