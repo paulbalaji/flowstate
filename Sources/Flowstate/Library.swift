@@ -466,8 +466,11 @@ final class Library {
     var sheet: Sheet? {
         didSet {
             subsetAction = nil
-            // Export, Copy and the others work with the crop on screen.
-            if sheet != nil { keepCrop() }
+            // Export, Copy and the others work with the crop on screen, so they wait for one that cannot be saved.
+            if sheet != nil, !keepCrop() {
+                sheet = nil
+                return
+            }
             sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? try? catalogue.revision() : nil
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {

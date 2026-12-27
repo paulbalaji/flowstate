@@ -132,6 +132,7 @@ import os
         let walks = CropWalks(root: root)
         check("a turn with Auto Sync leaves the other crops alone") { try walks.turnWithAutoSync() }
         check("Esc puts a dragged angle back") { try walks.escapeInAngle() }
+        check("Export waits for a crop that could not be saved") { try walks.refusedCrop() }
         try checkExposureMatch(root)
         print("PASS Match Total Exposures in Library and Develop, mixed cameras, skips and one-step Undo")
         try checkRelink(library.catalogue, root: root)
