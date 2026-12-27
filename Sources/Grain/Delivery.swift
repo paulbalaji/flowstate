@@ -199,23 +199,8 @@ extension Imaging {
     // The same picture as Develop, at 16 bits. There is no second way to draw it.
     private func writeTIFF(_ photo: Photo, to destination: URL, options: ExportOptions) throws {
         guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
-        guard photo.isRaw else {
-            return try autoreleasepool {
-                let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, decoderExposure: false, outputSpace: space)
-                try Task.checkCancellation()
-                try writeRenderedTIFF(image, to: destination)
-            }
-        }
-        guard photo.edits.profile.usesEngine else {
-            guard photo.offersEngine, !engine.unsupported(photo.digest) else {
-                throw Failure("TIFF export isn’t available for this photo yet.")
-            }
-            throw Failure(lightroom == nil ? "TIFF export needs Lightroom Classic on this Mac."
-                                           : "Choose Adobe Color or Adobe Monochrome in Develop, then export again.")
-        }
         try autoreleasepool {
-            let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
-            let image = try develop(frame, edits: photo.edits, edge: options.longEdge, format: .RGBA16, outputSpace: space)
+            let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space)
             try Task.checkCancellation()
             try writeRenderedTIFF(image, to: destination)
         }

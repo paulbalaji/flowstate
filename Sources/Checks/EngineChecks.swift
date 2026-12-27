@@ -10,50 +10,48 @@ extension Checks {
         let folder = root.appending(path: "engine")
         try files.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: folder) }
-        let previews = folder.appending(path: "previews"), empty = folder.appending(path: "resources")
-        for url in [previews, empty] { try files.createDirectory(at: url, withIntermediateDirectories: false) }
-        // An empty folder stands in for missing Lightroom profiles.
-        let engine = Imaging(previews: previews, lightroom: empty)
+        let previews = folder.appending(path: "previews")
+        try files.createDirectory(at: previews, withIntermediateDirectories: false)
+        let engine = Imaging(previews: previews)
 
-        // Core Image can read this file, but the engine cannot.
         let input = folder.appending(path: "ricoh.dng")
         try syntheticDNG(model: "RICOH GR III", at: input)
-        let ricoh = try await engine.ingest(input)
-        try profileChecks(ricoh, jpeg: jpeg, folder: folder)
-
-        var adobe = ricoh
-        adobe.edits.profile = .adobeColor
-        _ = try await engine.preview(adobe, edge: 640)
-        try expect(engine.cachedPreview(adobe, edge: 640) == nil &&
-                   !engine.showsProfile(adobe),
-                   "Apple RAW pixels are never cached as an Adobe profile")
         let unsupported = UnsupportedByEngine().localizedDescription
-        try expect(try await engine.prepareEngine(adobe) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
-        try await checkRefused(adobe, reason: unsupported, engine: engine, folder: folder)
+        do {
+            _ = try await engine.ingest(input)
+            throw Failure("Accepted an unsupported RAW layout")
+        } catch { try expect(error.localizedDescription == unsupported, "import rejects an unsupported RAW layout") }
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(jpeg)) as? [String: Any] ?? [:]
+        fields["url"] = input.absoluteString
+        fields["digest"] = try SHA256.hash(data: Data(contentsOf: input)).map { String(format: "%02x", $0) }.joined()
+        let raw = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        try profileChecks(raw, jpeg: jpeg, folder: folder)
+        try expect(try await engine.prepareEngine(raw) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
+        try await checkRefused(raw, reason: unsupported, engine: engine, folder: folder)
 
-        var mono = adobe
-        mono.edits.profile = .adobeMonochrome
-        try expect(engine.engineKey(adobe) != engine.engineKey(mono), "each Adobe profile has its own saved preview")
+        var mono = raw
+        mono.edits.profile = .mono
+        try expect(engine.engineKey(raw) != engine.engineKey(mono), "each profile has its own saved preview")
 
         // The engine accepts this header, then fails. Apple RAW must not appear.
         let broken = folder.appending(path: "broken.dng")
         let header = try brokenRicoh()
         try header.write(to: broken)
-        var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(adobe)) as? [String: Any] ?? [:]
+        var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(raw)) as? [String: Any] ?? [:]
         record["url"] = broken.absoluteString
         record["digest"] = SHA256.hash(data: header).map { String(format: "%02x", $0) }.joined()
         let failed = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         let state = try await engine.prepareEngine(failed)
-        guard case .failed(let reason) = state, reason.contains("Lightroom Classic"),
+        guard case .failed(let reason) = state, reason.contains("damaged"),
               engine.engineFailure(failed) == reason else {
-            throw Failure("FAIL missing Lightroom profiles: \(state)")
+            throw Failure("FAIL damaged RAW files: \(state)")
         }
-        print("PASS missing Lightroom profiles are an error")
+        print("PASS damaged RAW files are an error")
         try await checkRefused(failed, reason: reason, engine: engine, folder: folder)
 
-        let cancelled = Task { [adobe] in
+        let cancelled = Task { [raw] in
             withUnsafeCurrentTask { $0?.cancel() }
-            return try await engine.prepareEngine(adobe)
+            return try await engine.prepareEngine(raw)
         }
         do {
             _ = try await cancelled.value
@@ -61,22 +59,16 @@ extension Checks {
         } catch is CancellationError { print("PASS a cancelled photo leaves the queue") }
 
         try files.removeItem(at: input)
-        try expect(try await engine.prepareEngine(adobe) == .failed(unsupported) && !engine.offersEngine(adobe),
+        try expect(try await engine.prepareEngine(raw) == .failed(unsupported),
                    "an unsupported file is remembered without reading it again")
-        try expect(try await Imaging(previews: previews, lightroom: empty).prepareEngine(adobe) == .offline,
+        try expect(try await Imaging(previews: previews).prepareEngine(raw) == .offline,
                    "an offline original is reported")
 
         let env = ProcessInfo.processInfo.environment
-        for (path, resources) in [("Q3_DNG", "Q3_PROFILE_RESOURCES"), ("GR3_DNG", "GR3_PROFILE_RESOURCES"),
-                                  ("A7IV_COMPRESSED_ARW", "A7IV_PROFILE_RESOURCES"), ("ZR_NEF", "ZR_PROFILE_RESOURCES"),
-                                  ("IPHONE_DNG", "IPHONE_PROFILE_RESOURCES"), ("CANON_CR2", "CANON_PROFILE_RESOURCES"),
-                                  ("Q3_NOISY_DNG", "Q3_PROFILE_RESOURCES"),
-                                  ("R6_CR3", "R6_PROFILE_RESOURCES"), ("R6_ORDINARY_CR3", "R6_PROFILE_RESOURCES")] {
-            guard let file = env[path], let resources = env[resources] else {
-                print("SKIPPED Adobe profiles on a real file. Set \(path) and \(resources).")
-                continue
-            }
-            try await checkEngine(URL(fileURLWithPath: file), resources: URL(fileURLWithPath: resources), folder: folder)
+        for path in ["Q3_DNG", "GR3_DNG", "A7IV_COMPRESSED_ARW", "ZR_NEF", "IPHONE_DNG", "CANON_CR2",
+                     "Q3_NOISY_DNG", "R6_CR3", "R6_ORDINARY_CR3"] {
+            guard let file = env[path] else { continue }
+            try await checkEngine(URL(fileURLWithPath: file), folder: folder)
         }
     }
 
@@ -97,9 +89,8 @@ extension Checks {
     }
 
     private static func profileChecks(_ ricoh: Photo, jpeg: Photo, folder: URL) throws {
-        try expect(ricoh.edits.profile == .standard, "imports keep the Standard profile")
-        try expect(ricoh.offersEngine && !jpeg.offersEngine, "Adobe profiles are offered only to supported cameras")
-        for (name, profile) in [("Standard", Profile.standard), ("Vivid", .vivid), ("Soft", .soft), ("Monochrome", .mono)] {
+        for (name, profile) in [("Standard", Profile.colour), ("Vivid", .colour), ("Soft", .colour),
+                                ("Monochrome", .mono), ("Adobe Color", .colour), ("Adobe Monochrome", .mono)] {
             var saved = Edits()
             saved.basic = BasicEdits()
             var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any] ?? [:]
@@ -107,48 +98,30 @@ extension Checks {
             basic["profile"] = name
             record["basic"] = basic
             let decoded = try JSONDecoder().decode(Edits.self, from: JSONSerialization.data(withJSONObject: record))
-            try expect(decoded.profile == profile && !decoded.profile.usesEngine, "a saved \(name) edit stays on Apple RAW")
-        }
-        for (profile, other) in [(Profile.standard, Profile.mono), (.adobeColor, .adobeMonochrome)] {
-            try expect(profile.treatment(monochrome: true) == other && other.treatment(monochrome: false) == profile &&
-                       profile.treatment(monochrome: false) == profile, "B&W keeps the renderer of \(profile.title)")
+            try expect(decoded.profile == profile, "saved \(name) edits open as \(profile.title)")
         }
 
         var photo = ricoh, copy = ricoh
-        photo.edits.profile = .adobeColor
+        photo.edits.profile = .colour
         photo.edits.white = WhiteBalance(4000, 12)
         copy.virtualCopy = "copy"
         copy.edits = photo.edits
-        copy.edits.profile = .adobeMonochrome
+        copy.edits.profile = .mono
         let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
         try catalogue.save([photo, copy])
         let loaded = try catalogue.load()
         try expect(loaded.first { $0.id == photo.id }?.edits == photo.edits &&
-                   loaded.first { $0.id == copy.id }?.edits == copy.edits, "Adobe profiles survive the catalogue and virtual copies")
+                   loaded.first { $0.id == copy.id }?.edits == copy.edits, "profiles survive the catalogue and virtual copies")
 
-        // Each kind of profile keeps its own white balance.
-        var target = Edits()
-        target.warmth = 500
-        target.apply(photo.edits, groups: [.whiteBalance])
-        try expect(target.warmth == 500 && target.white == photo.edits.white, "Paste copies absolute Temp and Tint and keeps the old shift")
-        var shifted = Edits()
-        shifted.white = WhiteBalance(9000, 0)
-        shifted.warmth = -300
-        target.apply(shifted, groups: [.whiteBalance])
-        try expect(target.warmth == -300 && target.white == photo.edits.white, "Paste leaves out a white balance that the source does not show")
-        var asShot = photo.edits
-        asShot.white = nil
-        target.sync(from: photo.edits, to: asShot)
-        try expect(target.white == nil && target.warmth == -300, "Auto Sync copies As Shot")
     }
 
-    private static func checkEngine(_ url: URL, resources: URL, folder: URL) async throws {
+    private static func checkEngine(_ url: URL, folder: URL) async throws {
         let previews = folder.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
         // ARC owns the frame and releases it once. A leak would keep it alive
         // after its project closes.
         weak var frame: EngineFrame?
-        frame = try await useEngine(Imaging(previews: previews, lightroom: resources), url: url, folder: folder)
+        frame = try await useEngine(Imaging(previews: previews), url: url, folder: folder)
         try expect(frame == nil, "\(url.lastPathComponent) releases its frame when the project closes")
     }
 
@@ -156,9 +129,9 @@ extension Checks {
         var photo = try await engine.ingest(url)
         let name = photo.camera.trimmingCharacters(in: .whitespaces)
         let standard = try await bytes(engine.preview(photo, edge: 640))
-        photo.edits.profile = .adobeColor
+        photo.edits.profile = .colour
         var mono = photo, other = photo
-        mono.edits.profile = .adobeMonochrome
+        mono.edits.profile = .mono
 
         // A quick step to another photo cancels this one while it waits.
         let first = Task { [other] in try await engine.prepareEngine(other) }
@@ -166,8 +139,8 @@ extension Checks {
         _ = try? await first.value
         try expect(!engine.hasEngineFrame(photo), "\(name) is not kept after a cancelled step")
         _ = try await engine.preview(photo, edge: 640)
-        try expect(engine.cachedPreview(photo, edge: 640) == nil,
-                   "\(name) does not cache its temporary preview")
+        try expect(engine.cachedPreview(photo, edge: 640) != nil,
+                   "\(name) caches its Colour thumbnail")
 
         let clock = ContinuousClock()
         var started = clock.now
@@ -209,7 +182,7 @@ extension Checks {
         try expect(try Data(contentsOf: first) != Data(contentsOf: second),
                    "\(name) saves each profile separately")
         other.edits = Edits()
-        try expect(try await bytes(engine.preview(other, edge: 640)) == standard, "\(name) keeps its Apple RAW preview")
+        try expect(try await bytes(engine.preview(other, edge: 640)) == standard, "\(name) keeps its Colour preview")
 
         guard let white = engine.engine.frame(photo.digest)?.asShotWhite else { throw Failure("FAIL \(name) frame") }
         print("As Shot \(name): \(white.temperature.rounded()) K, tint \(white.tint.rounded())")
@@ -262,9 +235,9 @@ extension Checks {
         // Export and preview take the same route at different sizes.
         let noisy = photo.camera == "LEICA Q3" && (photo.cameraSettings.iso ?? 0) > 5000
         let cases: [(Profile, Double, WhiteBalance?, Int)] = [
-            (.adobeColor, 0, nil, 0), (.adobeColor, 1, nil, 0), (.adobeColor, 0.5, WhiteBalance(4000, 20), 0),
-            (.adobeColor, 0, WhiteBalance(2000, 150), 0), (.adobeColor, 0.3, nil, 1), (.adobeColor, 0.3, nil, 2),
-            (.adobeColor, 0.3, nil, 3), (.adobeMonochrome, 0, nil, 0), (.adobeMonochrome, 1, nil, 0)
+            (.colour, 0, nil, 0), (.colour, 1, nil, 0), (.colour, 0.5, WhiteBalance(4000, 20), 0),
+            (.colour, 0, WhiteBalance(2000, 150), 0), (.colour, 0.3, nil, 1), (.colour, 0.3, nil, 2),
+            (.colour, 0.3, nil, 3), (.mono, 0, nil, 0), (.mono, 1, nil, 0)
         ]
         for (profile, exposure, white, stack) in cases {
             photo.edits = Edits()
@@ -369,7 +342,7 @@ extension Checks {
         let files = FileManager.default, name = photo.camera
         var master = photo
         master.edits = Edits()
-        master.edits.profile = .adobeColor
+        master.edits.profile = .colour
         var copy = master
         copy.virtualCopy = "copy"
         func show(_ photo: inout Photo, _ temperature: Double) async throws -> String {

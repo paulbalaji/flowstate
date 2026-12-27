@@ -8,17 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Adobe profiles for more RAW files, including full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
-- Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
-- Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
-- **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch. RAW files need an Adobe profile in Develop. JPEG, HEIC, PNG and TIFF originals work with any profile.
+- Support for full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
+- **Colour** and **Monochrome** for every photo, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
+- Temp in Kelvin and Tint for RAW photos.
+- **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch.
 
 ### Changed
 
 - **Silvergrain is now called flowstate.** It starts with a new catalogue. The old one stays where it was, and Silvergrain 0.1.0 can still open it.
-- Develop draws JPEG, HEIC, PNG and TIFF photos, and RAW files with an Adobe profile, with its own engine. RAW files with other profiles still use Apple's decoder.
+- Develop, previews and export use the same profiles. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
 - While an original is offline, its photo can show an older preview, marked as out of date.
-- **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
+- Lens corrections are automatic.
 - A photo that needs more memory than your Mac has shows an error instead of opening.
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
@@ -31,15 +31,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Removed
 
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
-- **Match Lightroom** in Export. Choose **Adobe Color** under Profile in Develop instead. You see the result before you export, and your edits are kept. Three things no longer come with it:
-  - Lightroom's default sharpening and colour noise reduction. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25 in Develop.
-  - Distortion and vignetting correction with an Adobe profile, for the R6 Mark III and α7 IV.
-  - The profile inside iPhone ProRAW files in JPEGs.
+- **Match Lightroom** in Export. Choose Colour or Monochrome in Develop before you export.
 
 ### Fixed
 
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
-- A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
+- A damaged or incomplete RAW file now says so instead of being reported as unsupported.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.
 

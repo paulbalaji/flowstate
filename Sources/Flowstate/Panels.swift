@@ -449,7 +449,7 @@ struct Inspector: View {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }
             section("Lens Corrections") {
-                LensPanel(value: staged(\.finishing, FinishingEdits()), lens: setting(\.lens), photo: displayed,
+                LensPanel(value: staged(\.finishing, FinishingEdits()), photo: displayed,
                           originalRevision: lib.originalRevision)
             }
             section("Transform") { TransformPanel(value: staged(\.finishing, FinishingEdits())) }
@@ -477,11 +477,9 @@ struct Inspector: View {
                     .foregroundStyle(values.wrappedValue.profile.isMonochrome ? .white : Color(white: 0.87))
             }.buttonStyle(DevelopPill()).frame(height: 26)
             rule
-            HStack(spacing: 18) {
-                Text("Profile").foregroundStyle(Color(white: 0.8))
-                StudioPicker("Profile", selection: setting(\.profile), options: lib.profiles(for: photo), inline: .leading) { $0.title }
-                    .foregroundStyle(Color(white: 0.88))
-            }.frame(height: 39)
+            named("Profile") {
+                StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, inline: .leading) { $0.title }
+            }
             rule
             HStack(spacing: 7) {
                 Button {
@@ -494,7 +492,7 @@ struct Inspector: View {
                 }.help("Pick a neutral area (W)")
                 Text("WB").foregroundStyle(Color(white: 0.8)).frame(width: 48, alignment: .trailing)
                 StudioPicker("White balance", selection: whiteBalance,
-                             options: ["As Shot", "Auto"] + (adobe ? WhiteBalance.presets.map(\.0) : ["Daylight", "Cloudy", "Tungsten"]), inline: .trailing) { $0 }
+                             options: ["As Shot", "Auto"] + (rawPhoto ? WhiteBalance.presets.map(\.0) : ["Daylight", "Cloudy", "Tungsten"]), inline: .trailing) { $0 }
                     .padding(.trailing, 28)
             }.frame(height: 36)
                 .overlay(alignment: .bottom) {
@@ -559,7 +557,7 @@ struct Inspector: View {
         Binding(get: {
             guard let current = lib.active else { return "As Shot" }
             let currentEdits = lib.previewPhoto(current).edits
-            if adobe {
+            if rawPhoto {
                 guard let white = currentEdits.white else { return "As Shot" }
                 return WhiteBalance.presets.first { $0.1 == white }?.0 ?? "Custom"
             }
@@ -573,7 +571,7 @@ struct Inspector: View {
             }
         }, set: { choice in
             guard let current = lib.active else { return }
-            if adobe, choice != "Auto" {
+            if rawPhoto, choice != "Auto" {
                 lib.setBalance(current, white: WhiteBalance.presets.first { $0.0 == choice }?.1)
                 return
             }
@@ -637,13 +635,13 @@ struct Inspector: View {
     var colourEdits: Binding<ColourEdits> { staged(\.colour, ColourEdits()) }
 
     // Whether Temp and Tint hold absolute values. As Shot in Kelvin is known
-    // once the photo has loaded. Other profiles show 6500 and 0 for As Shot.
-    private var adobe: Bool { lib.active.map { lib.previewPhoto($0).edits.profile.usesEngine } ?? false }
+    // once the photo has loaded. Finished pictures show 6500 and 0 for As Shot.
+    private var rawPhoto: Bool { photo.isRaw }
     private var loaded: EngineFrame? { lib.active.flatMap { lib.engineFrame(lib.previewPhoto($0)) } }
-    private var asShot: WhiteBalance? { adobe ? loaded?.asShotWhite : WhiteBalance(6500, 0) }
+    private var asShot: WhiteBalance? { rawPhoto ? loaded?.asShotWhite : WhiteBalance(6500, 0) }
 
     private func shownWhite(_ edits: Edits) -> WhiteBalance? {
-        adobe ? edits.white ?? loaded?.asShotWhite : WhiteBalance(edits.temperature, edits.tintAmount)
+        rawPhoto ? edits.white ?? loaded?.asShotWhite : WhiteBalance(edits.temperature, edits.tintAmount)
     }
 
     private func balance(_ key: WritableKeyPath<WhiteBalance, Double>) -> Binding<Double> {
@@ -651,7 +649,7 @@ struct Inspector: View {
         return Binding(get: { (shownWhite(stored.wrappedValue) ?? WhiteBalance(6000, 0))[keyPath: key] }, set: {
             guard var white = shownWhite(stored.wrappedValue) else { return }
             white[keyPath: key] = $0
-            if adobe {
+            if rawPhoto {
                 if let loaded { stored.wrappedValue.white = loaded.stored(white) } else { stored.wrappedValue.white = white }
             } else if key == \.temperature { stored.wrappedValue.temperature = $0 } else { stored.wrappedValue.tintAmount = $0 }
         })
@@ -679,6 +677,13 @@ struct Inspector: View {
     private func heading(_ title: String) -> some View {
         Text(title).font(.system(size: 14)).foregroundStyle(Color(white: 0.76))
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .trailing)
+    }
+
+    private func named(_ title: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack {
+            field(title)
+            control()
+        }
     }
 
     private func field(_ title: String) -> some View {

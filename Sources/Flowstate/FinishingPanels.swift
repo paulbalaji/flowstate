@@ -79,7 +79,6 @@ struct DetailPanel: View {
 
 struct LensPanel: View {
     @Binding var value: FinishingEdits
-    @Binding var lens: Bool
     let photo: Photo
     let originalRevision: Int
     @ViewState private var manual = false
@@ -107,17 +106,8 @@ struct LensPanel: View {
                 DevelopSlider("Midpoint", value: $value.lensMidpoint, range: 0...100, neutral: 50)
                     .available(when: value.lensAmount != 0)
             } else {
-                if photo.correctable, !photo.edits.profile.usesEngine {
-                    Toggle("Enable Profile Corrections", isOn: $lens).padding(.vertical, 9)
-                    PanelRule(soft: true)
-                    PanelTitle("Lens Profile")
-                    let lensName = photo.lens.isEmpty ? "Built-in" : photo.lens
-                    Text(lensName).lineLimit(2).truncationMode(.middle).help(lensName)
-                        .padding(.leading, 67).padding(.bottom, 7)
-                } else {
-                    Label(corrections?.summary(for: photo.edits.profile) ?? " ", systemImage: "info.circle")
-                        .fixedSize(horizontal: false, vertical: true).padding(.vertical, 9)
-                }
+                Label(corrections?.summary(for: photo.edits.profile) ?? " ", systemImage: "info.circle")
+                    .fixedSize(horizontal: false, vertical: true).padding(.vertical, 9)
             }
         }
         .task(id: Source(url: photo.url, revision: originalRevision)) {

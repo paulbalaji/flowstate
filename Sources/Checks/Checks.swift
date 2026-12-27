@@ -92,8 +92,6 @@ import UniformTypeIdentifiers
         try await previewIdentityChecks(root: root)
         try await renderingChecks(root: root)
         try await comparisonTIFFChecks(photo, engine: engine, root: root)
-        try await proRAWChecks(photo, engine: engine, root: root)
-        try await profileTIFFChecks(photo, engine: engine, root: root)
         try await exportFailureChecks(engine: engine, root: root)
         try await editSettingsChecks(root: root)
         try await engineChecks(photo, root: root)

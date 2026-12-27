@@ -29,15 +29,13 @@ struct PresetPanel: View {
                     if let chosen, labels[chosen] == nil { self.chosen = nil }
                 }
                 if let preset = lib.presets.first(where: { $0.id == chosen }) {
-                    let missingLens = preset.supported.contains("LensProfileEnable") &&
-                        lib.selection.contains { !$0.correctable || preset.conflictsWithWarp(on: $0) }
-                    let unavailable = preset.unsupported.map { $0 == "Look" ? "Profile" : $0 } + (missingLens ? ["Lens profile on some frames"] : [])
-                    if let warning = preset.profileWarning {
-                        Text(warning).foregroundStyle(Color.selectionInk).textSelection(.enabled)
+                    let skipped = Set(preset.unsupported.map { ["Look", "ProfileName", "CameraProfile", "CameraProfileDigest"].contains($0) ? "Profile" : $0 == "LensProfileEnable" ? "Lens profile" : $0 })
+                    if let adapted = preset.adaptedProfile {
+                        Text("Adapted · " + adapted).foregroundStyle(Color.selectionInk).textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !unavailable.isEmpty {
-                        Text("Not applied · " + unavailable.joined(separator: ", "))
+                    if !skipped.isEmpty {
+                        Text("Skipped · " + skipped.sorted().joined(separator: ", "))
                             .foregroundStyle(Color.selectionInk).textSelection(.enabled)
                     }
                     Button("Apply to \(lib.selected.count) selected") {
@@ -45,7 +43,10 @@ struct PresetPanel: View {
                         lib.before = false
                         lib.change { preset.apply(to: &$0) }
                     }.disabled(preset.supported.isEmpty || lib.current == nil)
-                    Text("Approximate · " + preset.supported.joined(separator: ", ")).foregroundStyle(.secondary)
+                    let applied = preset.supported.filter { $0 != "ConvertToGrayscale" || preset.adaptedProfile == nil }
+                    if !applied.isEmpty {
+                        Text("Settings · " + applied.joined(separator: ", ")).foregroundStyle(.secondary)
+                    }
                 }
             } else {
                 Text(lib.scanning ? "Reading presets…" : "No develop presets found").foregroundStyle(.secondary)

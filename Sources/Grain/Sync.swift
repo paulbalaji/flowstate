@@ -102,11 +102,9 @@ extension Edits {
             switch group {
             case .profile: sliders.profile = sourceBasic.profile
             case .whiteBalance:
-                // Copy only what the source shows. Its other pair is not in use.
-                if source.profile.usesEngine { white = source.white } else {
-                    warmth = source.warmth
-                    tint = source.tint
-                }
+                white = source.white
+                warmth = source.warmth
+                tint = source.tint
             case .exposure: exposure = source.exposure
             case .contrast: contrast = source.contrast
             case .highlights: sliders.highlights = sourceBasic.highlights

@@ -8,13 +8,8 @@ extension Checks {
         let folder = root.appending(path: "failures")
         try files.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: folder) }
-        // An empty folder stands in for missing Lightroom profiles.
-        let empty = folder.appending(path: "resources"), previews = folder.appending(path: "previews")
-        for url in [empty, previews] { try files.createDirectory(at: url, withIntermediateDirectories: false) }
-        let adobe = Imaging(previews: previews, lightroom: empty)
-
-        let input = folder.appending(path: "ricoh.dng")
-        try syntheticDNG(model: "RICOH GR III", at: input)
+        let input = folder.appending(path: "sample.jpg")
+        try fixture(at: input, stripes: true)
         let ricoh = try await engine.ingest(input)
         var options = ExportOptions()
         options.prefix = "cancelled"
@@ -29,27 +24,24 @@ extension Checks {
             try expect(!files.fileExists(atPath: folder.appending(path: "cancelled-0001.jpg").path), "a cancelled export leaves no JPEG")
         }
 
-        // The engine accepts this file, then its profile is missing.
+        // The RAW header is valid, but the strip is empty.
         let accepted = folder.appending(path: "accepted.dng"), layout = try acceptedDNG
         try layout.write(to: accepted)
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ricoh)) as? [String: Any] ?? [:]
         fields["url"] = accepted.absoluteString
         fields["digest"] = SHA256.hash(data: layout).map { String(format: "%02x", $0) }.joined()
-        var broken = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
-        broken.edits.profile = .adobeColor
+        let broken = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         // This file has other bytes than at import.
-        let replaced = folder.appending(path: "replaced.dng")
+        let replaced = folder.appending(path: "replaced.jpg")
         try files.copyItem(at: input, to: replaced)
         let changed = try await engine.ingest(replaced)
         try (Data(contentsOf: replaced) + [0]).write(to: replaced)
-        var changedAdobe = changed
-        changedAdobe.edits.profile = .adobeColor
 
         options.prefix = "batch"
-        let photos = [(broken, "Lightroom Classic"), (changed, "changed since import"), (ricoh, nil), (changedAdobe, "changed since import"), (ricoh, nil)]
+        let photos = [(broken, "damaged"), (changed, "changed since import"), (ricoh, nil)]
         for (index, (photo, reason)) in photos.enumerated() {
             options.startNumber = index + 1
-            let report = try await adobe.deliver(options.plan([photo])[0], folder: folder, options: options)
+            let report = try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)
             if let reason {
                 try expect(report.failed.count == 1 && report.failed[0].contains(reason) && report.written.isEmpty,
                            "photo \(index + 1) fails with its reason and leaves no JPEG")

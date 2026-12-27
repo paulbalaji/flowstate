@@ -1,13 +1,8 @@
 import CryptoKit
-import Darwin
 import Foundation
 
 // Which renderer a photo's edits were made with. Version numbers are saved in
 // catalogues, so never reuse one.
-// 1: Apple RAW with Core Image. Photos without a saved version have it too.
-// 2: Zig for JPEG, HEIC, PNG and TIFF originals and for Adobe profiles. Apple RAW
-//    and Core Image for every other RAW, with the same pixels as version 1.
-// Version 3 will drop Apple RAW.
 package struct Rendering: Codable, Hashable, Sendable {
     // The only version this build draws. Raising it moves every photo when its
     // catalogue opens. See Catalogue.loadUpdated. Older builds then refuse to open it.
@@ -32,56 +27,26 @@ extension Photo {
     }
 }
 
-// An external profile, known by its name and contents. A path says nothing
-// about what the file held when a preview was made.
-package struct ProfileIdentity: Hashable, Sendable {
-    let name: String
-    // Nil when any of the files is missing. Nothing then counts as up to date.
-    let hash: String?
-
-    package init(name: String, contents: [Data?]) {
-        self.name = PreviewKey.token(name)
-        var sha = SHA256()
-        for data in contents {
-            guard let data else { hash = nil; return }
-            // Hash each file on its own so moving bytes between them counts.
-            sha.update(data: Data(SHA256.hash(data: data)))
-        }
-        hash = String(PreviewKey.hex(sha.finalize()).prefix(16))
-    }
-}
-
 // Everything that decides the pixels of a saved picture. Previews, thumbnails
 // and frames in memory all use this one key.
 package struct PreviewKey: Hashable, Sendable {
     let digest: String
     let version: Int
-    // The macOS build for RAW files, since an update can change Apple's decoder.
     let decoder: String
-    let profile: ProfileIdentity?
     // The lens mode or correction of an unedited picture, or a hash of the edits
     // in a finished one.
     let picture: String
 
-    package init(digest: String, version: Int, decoder: String, profile: ProfileIdentity? = nil, picture: String) {
+    package init(digest: String, version: Int, decoder: String, picture: String) {
         self.digest = digest
         self.version = version
         self.decoder = Self.token(decoder)
-        self.profile = profile
         self.picture = picture
     }
 
-    // Nil when a profile is missing: no file can be this picture.
     package var file: String? {
-        // JPEG, HEIC, PNG and TIFF never go through the RAW decoder. Their first
-        // version keeps the names, and so the files, from before versions existed.
-        if decoder == "image", version == 1, profile == nil { return "\(digest)-\(picture).jpg" }
-        let look: String
-        if let profile {
-            guard let hash = profile.hash else { return nil }
-            look = "\(profile.name)_\(hash)"
-        } else { look = "none" }
-        return "\(digest)-v\(version).\(decoder).\(look).\(picture).jpg"
+        if decoder == "image", version == 1 { return "\(digest)-\(picture).jpg" }
+        return "\(digest)-v\(version).\(decoder).none.\(picture).jpg"
     }
 
     // The version of a file that shows this same picture from another decoder,
@@ -92,9 +57,9 @@ package struct PreviewKey: Hashable, Sendable {
         guard name.hasPrefix(digest + "-"), name.hasSuffix(".jpg") else { return nil }
         let parts = name.dropFirst(digest.count + 1).dropLast(4).split(separator: ".", omittingEmptySubsequences: false)
         guard let last = parts.last, last == picture else { return nil }
-        if parts.count == 1 { return profile == nil || version > 1 ? 1 : nil }
+        if parts.count == 1 { return 1 }
         guard parts.count == 4, parts[0].first == "v", let found = Int(parts[0].dropFirst()), found <= version,
-              found < version || parts[2].split(separator: "_").first.map(String.init) == profile?.name ?? "none"
+              parts[2] == "none"
         else { return nil }
         return found
     }
@@ -102,7 +67,7 @@ package struct PreviewKey: Hashable, Sendable {
     // Whether a new file for this key replaces the named one. Only the macOS build may differ.
     func replaces(_ name: String) -> Bool {
         // The build that wrote a name without one is unknown.
-        if name == "\(digest)-\(picture).jpg" { return version == 1 && profile == nil }
+        if name == "\(digest)-\(picture).jpg" { return version == 1 }
         func withoutDecoder(_ name: String) -> [Substring] {
             var parts = name.split(separator: ".")
             if parts.count == 5 { parts.remove(at: 1) }
@@ -162,12 +127,4 @@ package struct PreviewKey: Hashable, Sendable {
     }
 
     static func hex(_ digest: SHA256.Digest) -> String { digest.map { String(format: "%02x", $0) }.joined() }
-
-    package static let macOSBuild: String = {
-        var size = 0
-        guard sysctlbyname("kern.osversion", nil, &size, nil, 0) == 0, size > 0 else { return "unknown" }
-        var bytes = [UInt8](repeating: 0, count: size)
-        guard sysctlbyname("kern.osversion", &bytes, &size, nil, 0) == 0 else { return "unknown" }
-        return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
-    }()
 }

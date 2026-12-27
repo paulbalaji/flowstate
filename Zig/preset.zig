@@ -158,8 +158,11 @@ fn metadata(key: Str) bool {
     return std.mem.startsWith(u8, key, "Supports") or std.mem.startsWith(u8, key, "ShowIn") or std.mem.startsWith(u8, key, "rdf:");
 }
 
-fn body(n: *const Node) *const Node {
-    return n.child("rdf:Description") orelse n;
+// Nested profile hints must have one unambiguous source.
+fn body(n: *const Node) !*const Node {
+    const description = n.child("rdf:Description") orelse return n;
+    if (n.resource or n.first != description or description.next != null) return invalid;
+    return description;
 }
 
 fn label(parent: *const Node, key: Str) Str {
@@ -245,8 +248,12 @@ const Preset = struct {
         const standalone = is(root.value("PresetType"), "Look") or root.child("RGBTable") != null or root.child("LookTable") != null;
         const nested = root.child("Look");
         if (nested != null and standalone) return invalid;
-        const wrapper = if (nested) |n| body(n) else root;
-        const params = if (wrapper.child("Parameters")) |p| body(p) else wrapper;
+        const wrapper = if (nested) |n| try body(n) else root;
+        if (wrapper.child("Parameters")) |first| {
+            var sibling = first.next;
+            while (sibling) |item| : (sibling = item.next) if (is(item.key, "Parameters")) return invalid;
+        }
+        const params = if (wrapper.child("Parameters")) |p| try body(p) else wrapper;
         const has_profile = standalone or nested != null;
         var request = profiles.Request{
             .profile = label(root, "ProfileName"),

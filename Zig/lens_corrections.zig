@@ -2,7 +2,6 @@
 //! picture includes. Only the file counts, never an installed lens profile.
 const std = @import("std");
 const tiff = @import("dng_warp.zig");
-const support = @import("raw_support.zig");
 const word = tiff.word;
 const short = tiff.short;
 const region = tiff.region;
@@ -238,12 +237,11 @@ fn read(data: []const u8) !Corrections {
 
 // What sg_raw_prepare corrects in the camera pixels. Update both together.
 fn applies(data: []const u8) Set {
-    const name = std.mem.span(support.sg_raw_profile_name(data.ptr, data.len) orelse return .{});
     // Q3 warps each colour plane by the DNG's own polynomials.
-    if (std.mem.startsWith(u8, name, "LEICA Q3")) return .{ .distortion = true, .chromatic = true };
-    if (std.mem.startsWith(u8, name, "Nikon ZR")) return .{ .distortion = true, .vignetting = true, .chromatic = true };
+    if (tiff.sg_q3_profile_supported(data.ptr, data.len, false)) return .{ .distortion = true, .chromatic = true };
+    if (@import("zr_correct.zig").sg_zr_profile_supported(data.ptr, data.len, false)) return .{ .distortion = true, .vignetting = true, .chromatic = true };
     // The camera's own colour fringing table. Distortion and shading need a lens profile.
-    if (std.mem.startsWith(u8, name, "Sony ILCE-7M4")) return .{ .chromatic = true };
+    if (@import("arw2_input.zig").sg_a7iv_profile_supported(data.ptr, data.len, false)) return .{ .chromatic = true };
     return .{};
 }
 
