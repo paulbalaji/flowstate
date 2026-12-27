@@ -82,13 +82,27 @@ fn sceneKey(pic: *develop.Picture) Scene {
     };
 }
 
+pub const Strengths = struct { highlights: f32, shadows: f32 };
+
+pub fn strengths(s: develop.Settings) !Strengths {
+    if (!(@abs(s.highlights) <= 100 and @abs(s.shadows) <= 100)) return error.InvalidAmount;
+    // A large lift can turn a backlit silhouette grey. Ease the last
+    // half of positive Shadows while keeping the slope continuous.
+    const extra = @max(0, s.shadows - 50);
+    const shadows = s.shadows - extra * extra / (50 + extra);
+    return .{
+        .highlights = s.highlights * (if (s.highlights > 0) @as(f32, 0.0105) else 0.0095),
+        .shadows = shadows * (if (shadows > 0) @as(f32, 0.0106) else 0.0093),
+    };
+}
+
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     if (s.highlights == 0 and s.shadows == 0) return;
-    if (!(@abs(s.highlights) <= 100 and @abs(s.shadows) <= 100)) return error.InvalidAmount;
+    const gain = try strengths(s);
     try pyramid.filter(pic, scratch, Tone{
         .key = sceneKey(pic),
-        .highlights = s.highlights * (if (s.highlights > 0) @as(f32, 0.0105) else 0.0095),
-        .shadows = s.shadows * (if (s.shadows > 0) @as(f32, 0.0106) else 0.0093),
+        .highlights = gain.highlights,
+        .shadows = gain.shadows,
     });
 }
 
@@ -151,4 +165,17 @@ test "extreme tone adjustments leave both sides of an oblique step flat" {
             }
         }
     }
+}
+
+test "reducing fine texture elsewhere leaves a flat Shadows patch unchanged" {
+    const pattern = [_]f32{ 0.41, 0.09, 0.01, 0.49 };
+    var full: [512][3]f32 = undefined;
+    var half: [256][3]f32 = undefined;
+    for (&full, 0..) |*rgb, i| rgb.* = @splat(if (i < 128) 0.0625 else pattern[i % 4]);
+    for (&half, 0..) |*rgb, i| rgb.* = @splat((full[2 * i][0] + full[2 * i + 1][0]) / 2);
+    for ([_][][3]f32{ &full, &half }) |row| {
+        var pic = develop.Picture{ .pixels = @ptrCast(row), .width = row.len, .height = 1, .full_long_edge = full.len };
+        try apply(&pic, .{ .shadows = -100 }, std.testing.allocator);
+    }
+    try std.testing.expectApproxEqAbs(full[32][0], half[16][0], 0.0001);
 }

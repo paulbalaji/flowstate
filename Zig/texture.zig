@@ -31,10 +31,16 @@ const Texture = struct {
     }
 };
 
+// Compress both tails so doubling the setting near its limit adds
+// less fine contrast than doubling a small adjustment.
+pub fn strength(value: f32) f32 {
+    const slope: f32 = if (value > 0) 0.013 else 0.0105;
+    return value * slope / (1 + 0.005 * @abs(value));
+}
+
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     if (s.texture == 0) return;
-    const amount = s.texture * @as(f32, if (s.texture > 0) 0.0102 else 0.0084);
-    try local.window(pic, scratch, 21, Texture{ .amount = amount });
+    try local.window(pic, scratch, 21, Texture{ .amount = strength(s.texture) });
 }
 
 test "texture reveals or softens fine blue detail across a strong brightness edge" {

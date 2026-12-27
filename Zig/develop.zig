@@ -276,22 +276,155 @@ test "Develop preview and export agree on uniform patches including graded monoc
     for (full, 0..) |pixel, i| try std.testing.expectEqual(small[i % 512 / 256], pixel);
 }
 
-test "green curves crossing black and white keep displayed brightness continuous through detail controls" {
+// Compare each sample with the highest preceding value. A reversal
+// spread over several small steps must stay inside the same tolerance.
+fn expectOrderedRamp(ramp: []const [3]f32) !void {
     const local = @import("neighbourhood.zig");
-    var ramp: [2048][3]f32 = undefined;
-    var pic = Picture{ .pixels = @ptrCast(&ramp), .width = ramp.len, .height = 1, .full_long_edge = ramp.len };
-    for ([_]Settings{ .{ .luminance = 100 }, .{ .dehaze = -100 } }, [_]f64{ 0, 1 }) |edits, green| {
-        for (&ramp, 0..) |*rgb, i| rgb.* = @splat(std.math.pow(f32, @as(f32, @floatFromInt(i)) / 2047, 461.0 / 256.0));
-        const points = [_]@import("curve.zig").Point{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = green }, .{ .x = 1, .y = 1 } };
-        var settings = edits;
-        settings.curves[2] = .{ .points = &points, .count = points.len };
-        try apply(&pic, settings, std.testing.allocator);
-        var previous: f32 = 0;
-        for (ramp) |rgb| {
-            const clipped = @min(@as(local.RGB, @splat(1)), @max(@as(local.RGB, @splat(0)), @as(local.RGB, rgb)));
-            const light = local.light(clipped);
-            try std.testing.expect(light + 1.0 / 1024.0 >= previous);
-            previous = light;
+    var peak: f32 = 0;
+    for (ramp) |rgb| {
+        const clipped = @min(@as(local.RGB, @splat(1)), @max(@as(local.RGB, @splat(0)), @as(local.RGB, rgb)));
+        const y = local.luminance(clipped);
+        try std.testing.expect(@sqrt(y) + 1.0 / 1024.0 >= @sqrt(peak));
+        try std.testing.expect(std.math.pow(f32, y, 256.0 / 461.0) + 1.0 / 1024.0 >= std.math.pow(f32, peak, 256.0 / 461.0));
+        peak = @max(peak, y);
+    }
+}
+
+test "detail and colour controls keep rising grey ramps ordered near black and white" {
+    const Case = struct { channel: usize, middle: f64, edits: Settings };
+    const cases = [_]Case{
+        .{ .channel = 2, .middle = 0, .edits = .{ .luminance = 100 } },
+        .{ .channel = 2, .middle = 1, .edits = .{ .dehaze = -100 } },
+        .{ .channel = 2, .middle = 0, .edits = .{ .dehaze = -100 } },
+        .{ .channel = 3, .middle = 1, .edits = .{ .vibrance = 100 } },
+        .{ .channel = 0, .middle = 0.5, .edits = .{ .clarity = 100 } },
+    };
+    inline for (.{ 2048, 4096 }) |width| {
+        var ramp: [width][3]f32 = undefined;
+        var pic = Picture{ .pixels = @ptrCast(&ramp), .width = width, .height = 1, .full_long_edge = width };
+        for (cases) |case| {
+            for (&ramp, 0..) |*rgb, i| rgb.* = @splat(std.math.pow(f32, @as(f32, @floatFromInt(i)) / (width - 1), 461.0 / 256.0));
+            const points = [_]@import("curve.zig").Point{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = case.middle }, .{ .x = 1, .y = 1 } };
+            var settings = case.edits;
+            if (case.channel != 0) settings.curves[case.channel] = .{ .points = &points, .count = points.len };
+            try apply(&pic, settings, std.testing.allocator);
+            try expectOrderedRamp(&ramp);
         }
+    }
+}
+
+test "negative Clarity avoids a gradual reversal on a narrow ramp against white" {
+    var pixels: [4096][3]f32 = @splat(@splat(0.95));
+    const ramp = pixels[2040..2056];
+    for (ramp, 0..) |*rgb, i| {
+        const y = 0.54 + 0.004 * @as(f32, @floatFromInt(i));
+        rgb.* = @splat(y * y);
+    }
+    var pic = Picture{ .pixels = @ptrCast(&pixels), .width = pixels.len, .height = 1, .full_long_edge = pixels.len };
+    try apply(&pic, .{ .clarity = -100 }, std.testing.allocator);
+    try expectOrderedRamp(ramp);
+}
+
+test "strong Clarity and Dehaze keep fine fluctuations in a smooth sky subdued" {
+    var pixels: [256 * 3]f32 = undefined;
+    var pic = Picture{ .pixels = &pixels, .width = 256, .height = 1, .full_long_edge = 256 };
+    for ([_]Settings{ .{ .clarity = 100 }, .{ .dehaze = 100 } }) |settings| {
+        for ([_]f32{ 0.5, 0.93 }) |grey| {
+            for (pic.rows(0, 1), 0..) |*rgb, i| rgb.* = @splat(if (i % 2 == 0) grey - 0.004 else grey + 0.004);
+            try apply(&pic, settings, std.testing.allocator);
+            const step = pixels[129 * 3] - pixels[128 * 3];
+            try std.testing.expect(step > 0 and step < 0.01);
+        }
+    }
+}
+
+test "effects preserve the order of adjacent tones on ramps, steps, checks and fine texture" {
+    const w = 1024;
+    const h = 16;
+    const data = try std.testing.allocator.alloc([3]f32, w * h);
+    defer std.testing.allocator.free(data);
+    var pic = Picture{ .pixels = @ptrCast(data), .width = w, .height = h, .full_long_edge = w };
+    const Chart = enum { ramp, step, checks, texture, dark, bright };
+    for ([_]f32{ 0, 100 }) |end| {
+        const signed = 2 * end - 100;
+        for ([_]Settings{
+            .{},
+            .{ .clarity = signed },
+            .{ .texture = signed },
+            .{ .dehaze = signed },
+            .{ .luminance = 100, .luma_detail = end },
+            .{ .luminance = 100, .luma_contrast = end },
+            .{ .chroma = 100, .chroma_detail = end },
+            .{ .chroma = 100, .smoothness = end },
+            .{ .sharpen = 150, .radius = if (end == 0) 0.5 else 3 },
+            .{ .sharpen = 150, .detail = end },
+            .{ .sharpen = 150, .masking = end },
+            .{ .grain = 100, .size = end },
+            .{ .grain = 100, .roughness = end },
+            .{ .lens_amount = signed, .lens_midpoint = end },
+            .{ .vignette = signed, .midpoint = end },
+            .{ .vignette = signed, .roundness = signed, .vignette_style = 2 },
+            .{ .vignette = signed, .feather = end, .vignette_style = 3 },
+            .{ .vignette = -100, .vignette_highlights = end },
+        }) |settings| {
+            for (std.enums.values(Chart)) |chart| {
+                var grain: [h]f32 = undefined;
+                for ([_]bool{ false, true }) |mirror| {
+                    if (mirror and settings.grain == 0) break;
+                    for (data, 0..) |*rgb, i| {
+                        const x = if (mirror) w - 1 - i % w else i % w;
+                        const y = i / w;
+                        rgb.* = @splat(switch (chart) {
+                            .ramp => @as(f32, @floatFromInt(x)) / (w - 1),
+                            .step => if (x < w / 2) 0.16 else 0.49,
+                            .checks => if ((x / 4 + y / 4) % 2 == 0) 0.16 else 0.49,
+                            .texture => if (x % 2 == 0) 0.246 else 0.254,
+                            .dark, .bright => switch (x) {
+                                511 => 0.2916,
+                                512 => 0.36,
+                                else => if (chart == .dark) 0.01 else 0.95,
+                            },
+                        });
+                    }
+                    try apply(&pic, settings, std.testing.allocator);
+                    // Grain changes between sites. Subtract the same pair with
+                    // the chart mirrored under the identical grain field.
+                    for (0..h) |y| {
+                        const row = pic.rows(y, y + 1);
+                        const sign: f32 = if ((chart == .checks and y / 4 % 2 == 0) or chart == .texture) -1 else 1;
+                        const delta = sign * (row[512][0] - row[511][0]);
+                        if (settings.grain == 0) {
+                            try std.testing.expect(delta >= -1e-6);
+                        } else if (!mirror) {
+                            grain[y] = delta;
+                        } else {
+                            try std.testing.expect(grain[y] - delta >= -1e-6);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "isolated detail, broad colour noise and night lights survive spatial edits" {
+    const Case = struct { edits: Settings, background: f32, spot: [3]f32, radius: usize = 0, channel: usize = 0, min: f32, max: f32 };
+    // Small luminance fluctuations should soften even on a clean frame.
+    // Maximum Masking should leave them alone. A broad blue blotch should
+    // lose at least a third of its excess, including at its centre.
+    const cases = [_]Case{
+        .{ .edits = .{ .luminance = 25 }, .background = 0.25, .spot = @splat(0.28), .min = 0.25, .max = 0.279 },
+        .{ .edits = .{ .sharpen = 50, .masking = 100 }, .background = 0.25, .spot = @splat(0.28), .min = 0.28, .max = 0.2801 },
+        .{ .edits = .{ .chroma = 25, .smoothness = 100 }, .background = 0.25, .spot = .{ 0.25, 0.25, 0.27 }, .radius = 4, .channel = 2, .min = 0.25, .max = 0.26333 },
+        .{ .edits = .{ .dehaze = 100 }, .background = 0, .spot = @splat(0.25), .min = 0.1, .max = 0.25 },
+    };
+    var pixels: [1024][3]f32 = undefined;
+    var pic = Picture{ .pixels = @ptrCast(&pixels), .width = pixels.len, .height = 1, .full_long_edge = pixels.len };
+    for (cases) |case| {
+        @memset(&pixels, @splat(case.background));
+        @memset(pixels[512 - case.radius .. 513 + case.radius], case.spot);
+        try apply(&pic, case.edits, std.testing.allocator);
+        const value = pixels[512][case.channel];
+        try std.testing.expect(value >= case.min and value <= case.max);
     }
 }

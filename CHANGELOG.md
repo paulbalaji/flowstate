@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
 - **Lens Corrections** says which corrections a file carries and which are applied, or why there are none.
+- Highlights and Shadows keep flat areas even beside strong edges. Large Shadows lifts preserve more contrast in dark areas.
+- Texture, sharpening and noise reduction have revised strengths. Dehaze preserves detail near white without darkening clear scenes as much.
+- Positive Clarity brings out detail without shifting the brightness of a plain grey image.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 
 ### Removed
@@ -33,7 +36,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
 - A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
+- Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
+- Strong Dehaze now fades smoothly into white.
 
 ### Known limitations
 
