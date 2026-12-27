@@ -7,6 +7,10 @@ extension Checks {
         let root = folder.appending(path: "Receipts")
         let catalogue = try Catalogue(at: root)
         let journal = Catalogue.Journal(catalogue)
+        func receipts(_ url: URL, in library: Catalogue) async throws -> [ExportRecord] {
+            let result = try await Catalogue.Journal(library).findOriginal(url, in: library.load(), engine: engine)
+            return result.matches.compactMap { $0.exact ? $0.record : nil }
+        }
         var copy = original.copyVersion()
         copy.edits.exposure = 1.234567890123456
         copy.edits.crop = .square
@@ -26,17 +30,14 @@ extension Checks {
             guard let url = report.written.first else { throw Failure("Missing delivery. \(report.failed)") }
             let renamed = root.appending(path: UUID().uuidString)
             try FileManager.default.moveItem(at: url, to: renamed)
-            let records = try Catalogue(at: root).exports(of: renamed)
+            let records = try await receipts(renamed, in: Catalogue(at: root))
             guard let record = records.first else { throw Failure("Missing export record") }
             try expect(records.count == 1 && record.photo.url == copy.url && record.photo.virtualCopy == copy.virtualCopy &&
                        record.photo.digest == copy.digest && record.edits == delivered && record.settings == options &&
                        record.rendering == Rendering.current && record.finished >= start,
                        "\(format) fingerprint recovers exact copy and frozen edits after rename and reopen")
-            try Data([0, 1]).write(to: renamed)
-            do {
-                _ = try catalogue.exports(of: renamed)
-                throw Failure("Changed file matched by name")
-            } catch let failure as Failure where failure.errorDescription == "This file is not from this catalogue." {}
+            try fixture(at: renamed, stripes: false)
+            try expect(try await receipts(renamed, in: catalogue).isEmpty, "changed pixels cannot match an exact receipt by name")
         }
 
         // An external change before the final check must roll back the receipt.
@@ -44,14 +45,15 @@ extension Checks {
         options.conflict = .replace
         let success = try await engine.deliver(options.plan([copy])[0], folder: root, options: options, journal: journal)
         guard let file = success.written.first else { throw Failure("Missing replacement fixture") }
-        let prior = try catalogue.exports(of: file).count
+        let prior = try await receipts(file, in: catalogue).count
         let saved = root.appending(path: "Old.jpg")
         let batch = try await engine.prepareExport([copy], catalogue: [original], folder: root, options: options) { url in
             try FileManager.default.moveItem(at: url, to: saved)
             try Data([5]).write(to: file, options: .atomic)
         }
         let failed = try await engine.export(batch, journal: journal)[0]
-        try expect(try failed.failed.count == 1 && failed.written.isEmpty && catalogue.exports(of: saved).count == prior &&
+        let after = try await receipts(saved, in: catalogue)
+        try expect(try failed.failed.count == 1 && failed.written.isEmpty && after.count == prior &&
                    Data(contentsOf: file) == Data([5]), "failed publication leaves no export record")
         let stale = try await engine.prepareExport([copy], catalogue: [original], folder: root, options: options) { _ in
             throw POSIXError(.ENOTSUP)
@@ -61,6 +63,11 @@ extension Checks {
         let refused = try await engine.export(stale, journal: other)[0]
         try expect(try refused.failed == ["\(file.lastPathComponent) · The catalogue changed elsewhere. Reopen it before saving."] &&
                    refused.replaced.isEmpty && Data(contentsOf: file) == Data([5]), "a stale catalogue leaves the previous export in place")
+        // A missing original added since planning still owns its recovery name.
+        let reserved = root.appending(path: file.deletingPathExtension().lastPathComponent + "-2.jpg")
+        try fixture(at: reserved, stripes: true)
+        try catalogue.save([try await engine.ingest(reserved)])
+        try FileManager.default.removeItem(at: reserved)
         // A reader allows BEGIN IMMEDIATE but prevents COMMIT after the rename.
         do {
             var reader: OpaquePointer?
@@ -70,7 +77,8 @@ extension Checks {
             let reports = try await engine.export(stale, journal: journal)
             let report = reports[0]
             try expect(try report.written == [file] && report.replaced[file] != nil && stale.retry(reports) == nil &&
-                       report.recordFailures.count == 1 && Data(contentsOf: file) != Data([5]),
+                       report.recordFailures.count == 1 && Data(contentsOf: file) != Data([5]) &&
+                       !FileManager.default.fileExists(atPath: reserved.path),
                        "a failed receipt keeps the finished replacement and recovery location out of retry")
         }
 
@@ -91,21 +99,21 @@ extension Checks {
         options.format = .raw
         let copies = try await engine.prepareExport([raw, alternate], catalogue: [raw, alternate], folder: root, options: options)
         let results = try await engine.export(copies, journal: journal)
-        let matches = try catalogue.exports(of: raw.url)
+        let matches = try await receipts(raw.url, in: catalogue)
         // The two workers can publish in either order. Undo must restore that order below.
         try expect(results.flatMap(\.written).count == 2 && matches.count == 2 &&
                    matches.contains { $0.photo.virtualCopy == alternate.virtualCopy && $0.edits == alternate.edits } &&
                    matches.contains { $0.photo.virtualCopy == nil && $0.edits == raw.edits },
                    "identical exported bytes retain both source versions")
         let removed = try catalogue.remove([alternate])
-        let remaining = try catalogue.exports(of: raw.url)
+        let remaining = try await receipts(raw.url, in: catalogue)
         try catalogue.restore(removed, as: [alternate])
-        let restored = try catalogue.exports(of: raw.url)
+        let restored = try await receipts(raw.url, in: catalogue)
         try expect(remaining.map(\.photo.virtualCopy) == [nil] && restored.map(\.edits) == matches.map(\.edits) &&
                    restored.map(\.finished) == matches.map(\.finished), "removing a copy preserves shared exports and Undo restores delivery order")
         let backup = root.appending(path: "Proofs.flowstate")
         try await catalogue.backup(to: backup)
-        try expect(try Catalogue.project(backup, cache: root).exports(of: saved).first?.edits == delivered,
+        try expect(try await receipts(saved, in: Catalogue.project(backup, cache: root)).first?.edits == delivered,
                    "catalogue backup includes the delivered state")
     }
 }

@@ -12,7 +12,7 @@ package enum LensCorrections: Equatable, Sendable {
 
     package init(_ url: URL) {
         guard Imaging.raw.contains(url.pathExtension.lowercased()) else { self = .notRAW; return }
-        guard let data = Self.map(url) else { self = .offline; return }
+        guard let data = Self.original(url) else { self = .offline; return }
         guard let result = Self.read(data) else { self = .unreadable; return }
         func names(_ set: sg_lens_set) -> [String] {
             [(set.distortion, "distortion"), (set.vignetting, "vignetting"), (set.chromatic, "chromatic aberration")]
@@ -43,9 +43,10 @@ package enum LensCorrections: Equatable, Sendable {
         names.count < 2 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
     }
 
-    fileprivate static func map(_ url: URL) -> Data? {
+    package static func original(_ url: URL) -> Data? {
         guard let stamp = try? FileStamp(url), !stamp.placeholder else { return nil }
-        return try? Data(contentsOf: url, options: .alwaysMapped)
+        // Never map it. The drive can go away, and then a look at a missing page ends the app.
+        return try? Imaging.readCameraFile(url, limit: Imaging.originalLimit)
     }
 
     static func read(_ data: Data) -> sg_lens_corrections? {
@@ -60,7 +61,7 @@ package enum LensCorrections: Equatable, Sendable {
 extension Imaging {
     // Whether the original carries an adjustable correction.
     package static func supportsLensCorrection(_ url: URL) -> Bool {
-        guard raw.contains(url.pathExtension.lowercased()), let data = LensCorrections.map(url) else { return false }
+        guard raw.contains(url.pathExtension.lowercased()), let data = LensCorrections.original(url) else { return false }
         return LensCorrections.read(data)?.adjustable == true
     }
 
@@ -68,7 +69,7 @@ extension Imaging {
     // the result unknown.
     static func requiredLensWarp(_ url: URL, expected: String?) -> Bool? {
         guard ["dng", "nef"].contains(url.pathExtension.lowercased()) else { return false }
-        guard let data = LensCorrections.map(url) else { return nil }
+        guard let data = LensCorrections.original(url) else { return nil }
         // Only cache metadata for a legacy record if these are still its original bytes.
         if let expected {
             let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()

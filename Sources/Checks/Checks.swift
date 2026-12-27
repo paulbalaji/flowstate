@@ -17,23 +17,24 @@ import UniformTypeIdentifiers
         throw Failure("FAIL \(label)")
     }
 
-    static func fixture(at url: URL, stripes: Bool) throws {
-        let context = CGContext(data: nil, width: 900, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
+    static func fixture(at url: URL, stripes: Bool, width: Int = 900, height: Int = 600, progressive: Bool = false) throws {
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.setFillColor(red: 0.5, green: 0.3, blue: 0.1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         if stripes {
             context.setFillColor(gray: 0.1, alpha: 1)
-            for x in stride(from: 0, to: 900, by: 20) {
-                context.fill(CGRect(x: x, y: 0, width: 10, height: 600))
+            for x in stride(from: 0, to: width, by: 20) {
+                context.fill(CGRect(x: x, y: 0, width: 10, height: height))
             }
         }
         let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
-        let metadata: [CFString: Any] = [
+        var metadata: [CFString: Any] = [
             kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test Camera"],
             kCGImagePropertyExifDictionary: [kCGImagePropertyExifFNumber: 2.8, kCGImagePropertyExifExposureTime: 0.01,
                                             kCGImagePropertyExifDateTimeOriginal: "2026:04:20 05:12:09"]
         ]
+        if progressive { metadata[kCGImagePropertyJFIFDictionary] = [kCGImagePropertyJFIFIsProgressive: true] }
         CGImageDestinationAddImage(destination, context.makeImage()!, metadata as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure("Fixture creation failed") }
     }
@@ -76,6 +77,7 @@ import UniformTypeIdentifiers
         let files = try await engine.files(in: [root, input])
         try expect(files.count == 2, "recursive scan ignores unrelated files and overlapping paths")
         var photo = try await engine.ingest(input)
+        try await stampChecks(photo, engine: engine, root: root)
         try timeChecks(photo)
         try await cardChecks()
         try await filterChecks(photo, engine: engine)
@@ -86,7 +88,8 @@ import UniformTypeIdentifiers
         try await colourChecks(engine: engine)
         try await grayMixerPixelChecks(engine: engine)
         try await finishingChecks(engine: engine)
-        try syncChecks()
+        try savedRepairChecks(photo, root)
+        try syncChecks(photo)
         try sliderChecks()
         try layoutChecks()
         try await shortcutChecks()
@@ -238,6 +241,30 @@ import UniformTypeIdentifiers
         var options = ExportOptions()
         options.format = .raw
         let rawPlan = try options.plan([plain, dng, cr3])
+        for format in ExportFormat.allCases {
+            for selected in [[jpeg, plain, cr3, dng], [plain, jpeg, dng, cr3, dng.copyVersion()], [plain]] {
+                var settings = ExportOptions()
+                settings.format = format
+                let sample = try await settings.example(selected)
+                for prefix in ["", "Cafe\u{301}"] {
+                    settings.prefix = prefix
+                    settings.startNumber = 9999
+                    let actual = try settings.plan(selected).flatMap(\.filenames)
+                    guard try sample.filenames(settings) == Array(actual.prefix(2)), sample.count == actual.count else {
+                        throw Failure("Wrong export example or file count for \(format.rawValue)")
+                    }
+                }
+            }
+        }
+        print("PASS filename examples match complete deliveries across formats, pairs and copies")
+        var last = ExportOptions()
+        last.prefix = "Proof"
+        last.startNumber = .max - 1
+        let sample = try await last.example([plain, jpeg, cr3])
+        do {
+            _ = try sample.filenames(last)
+            throw Failure("Example missed an overflow after the second file")
+        } catch let error as Failure where error.errorDescription == "Choose a positive start number that fits the whole sequence." {}
         try expect(rawPlan.map(\.filenames) == [[], ["sample.DNG"], ["sample-2.CR3"]], "duplicate stems on two cards")
         let numbered = try standIn(plain, at: other.appending(path: "Sample-2.DNG"))
         let repeatedStem = try standIn(plain, at: other.appending(path: "sample.NEF"))
@@ -303,10 +330,8 @@ import UniformTypeIdentifiers
         try Data(xml.utf8).write(to: xmp)
         guard let preset = Preset.discover(in: [xmp]).presets.first else { throw Failure("Missing paired preset.") }
         var negative = dng, renderedSibling = jpeg
-        negative.edits = Edits()
-        renderedSibling.edits = Edits()
-        preset.apply(to: &negative)
-        preset.apply(to: &renderedSibling)
+        negative.edits = negative.initialEdits
+        renderedSibling.edits = renderedSibling.initialEdits
         var paired = ExportOptions()
         func checkJPEGPreference(_ label: String) async throws {
             for (index, pair) in [[negative, renderedSibling], [renderedSibling, negative]].enumerated() {
@@ -317,6 +342,9 @@ import UniformTypeIdentifiers
                            "\(label) keeps the JPEG when the RAW has no visible edits")
             }
         }
+        try await checkJPEGPreference("default")
+        preset.apply(to: &negative)
+        preset.apply(to: &renderedSibling)
         try await checkJPEGPreference("detail")
         // Presets often retain subordinate controls even when the effect is off.
         let inactive = """
@@ -504,8 +532,33 @@ import UniformTypeIdentifiers
                    "paired RAW copy remains byte-identical when JPEG cannot fit")
     }
 
+    /// These take as long as all of `run` and share nothing with it, so both run at once.
+    static func pictureChecks() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let engine = Imaging(previews: try Catalogue(at: root.appending(path: ".library")).previews)
+        try await CropChecks.run(root, engine: engine)
+        try await EditToolChecks.run(root, engine: engine)
+    }
+
     static func main() async {
-        do { try await run() }
+        reportCrashesHere()
+        setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time.
+        do {
+            if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
+            if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
+            try await subjectChecks()
+            if CommandLine.arguments.dropFirst().first == "--subject-only" { return try await subjectFiles() }
+            try await brushChecks()
+            if CommandLine.arguments.dropFirst().first == "--brush-only" { return }
+            async let pictures: Void = pictureChecks()
+            try await run()
+            try await pictures
+            try await maskPlaceCheck()
+            try await maskTurnCheck()
+            try await maskGuardOnPicture()
+        }
         catch { print(error.localizedDescription); exit(1) }
     }
 }

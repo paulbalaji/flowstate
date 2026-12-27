@@ -115,13 +115,6 @@ pub export fn sg_render_crop(extent: ?*const Rect, ratio: f64, center_x: f64, ce
     return 0;
 }
 
-pub export fn sg_crop_position(start: f64, delta: f64, travel: f64) f64 {
-    if (!std.math.isFinite(start)) return 0.5;
-    // A rounded preview can leave a sliver on a dimension that already fits.
-    if (!std.math.isFinite(delta) or !std.math.isFinite(travel) or travel < 1) return start;
-    return std.math.clamp(start + delta / travel, 0, 1);
-}
-
 const testing = std.testing;
 
 test "crop honours origin, centre and downward vertical axis" {
@@ -137,33 +130,6 @@ test "crop honours origin, centre and downward vertical axis" {
     try testing.expectEqual(@as(i32, 0), sg_render_crop(&extent, 2, 0.5, 0.25, &crop));
     try testing.expectEqual(@as(f64, 18), crop.y); // 37.5 rounds to 38
     try testing.expectEqual(@as(i32, 1), sg_render_crop(&extent, 0, 0.5, 0.5, &crop));
-}
-
-test "drag moves a preset within its spare width or height and stops at either edge" {
-    const extent = Rect{ .x = 0, .y = 0, .width = 300, .height = 200 };
-    var crop: Rect = undefined;
-    try testing.expectEqual(@as(i32, 0), sg_render_crop(&extent, 1, 0.5, 0.5, &crop));
-    const x = sg_crop_position(0.5, 25, extent.width - crop.width);
-    try testing.expectEqual(@as(i32, 0), sg_render_crop(&extent, 1, x, 0.5, &crop));
-    try testing.expectEqual(@as(f64, 75), crop.x);
-    try testing.expectEqual(@as(f64, 0.5), sg_crop_position(0.5, 25, extent.height - crop.height));
-
-    try testing.expectEqual(@as(i32, 0), sg_render_crop(&extent, 2, 0.5, 0.5, &crop));
-    const y = sg_crop_position(0.5, 10, extent.height - crop.height);
-    try testing.expectEqual(@as(i32, 0), sg_render_crop(&extent, 2, 0.5, y, &crop));
-    try testing.expectEqual(@as(f64, 15), crop.y);
-    try testing.expectEqual(@as(f64, 0), sg_crop_position(y, -100, 50));
-    try testing.expectEqual(@as(f64, 1), sg_crop_position(y, 100, 50));
-}
-
-test "invalid drag inputs never produce nonfinite crop positions" {
-    try testing.expectEqual(@as(f64, 0.25), sg_crop_position(0.25, 10, -1));
-    try testing.expectEqual(@as(f64, 0.25), sg_crop_position(0.25, 10, 0.5));
-    for ([_]f64{ std.math.nan(f64), std.math.inf(f64), -std.math.inf(f64) }) |bad| {
-        try testing.expectEqual(@as(f64, 0.5), sg_crop_position(bad, 10, 50));
-        try testing.expectEqual(@as(f64, 0.25), sg_crop_position(0.25, bad, 50));
-        try testing.expectEqual(@as(f64, 0.25), sg_crop_position(0.25, 10, bad));
-    }
 }
 
 test "crop floors its size and rounds its offset" {
@@ -250,42 +216,4 @@ test "invalid sensor framing leaves output untouched" {
         try testing.expectEqual(@as(i32, 1), sg_render_framing(&invalid, 0, 900, 600, 1, &frame));
     }
     try testing.expectEqual(full, frame);
-}
-
-// Inverse of sg_render_framing. A free crop precedes the user's turns,
-// whereas a ratio crop is positioned on the already turned picture.
-pub fn sensorCrop(settings: *@import("develop.zig").Settings, width: i64, height: i64, orientation: u32) !u32 {
-    const Rotation = @import("raw_rotation.zig").Rotation;
-    const initial: usize = @backingInt(try Rotation.fromTag(std.math.cast(u16, orientation) orelse return error.InvalidOrientation));
-    const final = (initial + settings.turns % 4) % 4;
-    const w: f64 = @floatFromInt(width);
-    const h: f64 = @floatFromInt(height);
-    if (width <= 0 or height <= 0) return error.InvalidCrop;
-    var turns = initial;
-    if (settings.crop_ratio > 0) {
-        turns = final;
-        const sideways = initial % 2 == 1;
-        const plan = try @import("geometry.zig").Plan.init(@intCast(if (sideways) height else width), @intCast(if (sideways) width else height), settings.*);
-        const cols = if (turns % 2 == 0) w else h;
-        const rows = if (turns % 2 == 0) h else w;
-        const far = plan.origin + plan.size;
-        settings.crop = .{ plan.origin[0] / cols, plan.origin[1] / rows, far[0] / cols, far[1] / rows };
-    }
-    while (turns > 0) : (turns -= 1) {
-        const l, const t, const r, const b = settings.crop;
-        settings.crop = .{ t, 1 - r, b, 1 - l };
-    }
-    const l, const t, const r, const b = settings.crop;
-    const radians = settings.straighten * std.math.pi / 180;
-    const x = ((r - l) * @cos(radians) - (b - t) * (h / w) * @sin(radians)) / 2;
-    const y = ((b - t) * @cos(radians) + (r - l) * (w / h) * @sin(radians)) / 2;
-    const cx = (l + r) / 2;
-    const cy = (t + b) / 2;
-    const diagonal = Bounds{ .left = @max(0, cx - x), .top = @max(0, cy - y), .right = @min(1, cx + x), .bottom = @min(1, cy + y) };
-    var check: Bounds = undefined;
-    if (sg_render_framing(&diagonal, settings.straighten, width, height, 1, &check) != 0 or
-        @abs(check.left - l) * w > 0.5 or @abs(check.top - t) * h > 0.5 or
-        @abs(check.right - r) * w > 0.5 or @abs(check.bottom - b) * h > 0.5) return error.InvalidCrop;
-    settings.crop = .{ diagonal.left, diagonal.top, diagonal.right, diagonal.bottom };
-    return @as(Rotation, @fromBackingInt(@intCast(final))).tag();
 }

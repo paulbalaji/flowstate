@@ -8,14 +8,21 @@ comptime {
     _ = @import("sdr_profile.zig");
     _ = @import("raw_develop.zig");
     _ = @import("rgb_develop.zig");
+    _ = @import("pages.zig");
+    _ = @import("spots.zig");
+    _ = @import("spot_edit.zig");
     _ = @import("raw_support.zig");
+    _ = @import("dng_digest.zig");
     _ = @import("lens_corrections.zig");
     _ = @import("meter.zig");
     _ = @import("raw_meter.zig");
     _ = @import("region.zig");
     _ = @import("preview.zig");
+    _ = @import("auto_perspective.zig");
     _ = @import("preset.zig");
+    _ = @import("mask_edit.zig");
     _ = @import("dng_xmp.zig");
+    _ = @import("lightroom_xmp.zig");
     _ = @import("r6_render.zig");
 }
 

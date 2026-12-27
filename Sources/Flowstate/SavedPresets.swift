@@ -6,12 +6,17 @@ import SwiftUI
 @MainActor @Observable
 final class PersonalPresets {
     static let shared = PersonalPresets(root: Projects.home.appending(path: "Presets"))
-    let store: PresetStore
+    private let root: URL
+    var store: PresetStore {
+        PresetStore(root: root) { [weak self] message in self?.retained.append(message) }
+    }
+    private var retained = [String]()
     private(set) var presets = [Preset]()
-    private(set) var failures = [String]()
+    private var unreadable = [String]()
+    var failures: [String] { unreadable + retained }
     private var scan: Task<Void, Never>?
 
-    init(root: URL) { store = PresetStore(root: root) }
+    init(root: URL) { self.root = root }
 
     func reload() {
         scan?.cancel()
@@ -19,7 +24,7 @@ final class PersonalPresets {
             let result = await Task.detached(priority: .userInitiated) { [store] in store.scan() }.value
             guard !Task.isCancelled else { return }
             presets = result.presets
-            failures = result.failures
+            unreadable = result.failures
         }
     }
 
@@ -32,23 +37,34 @@ final class PersonalPresets {
 
 extension Library {
     func beginPreset(_ original: Preset? = nil, rename: Bool = false) {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, rename || active != nil,
+        guard !presenting, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, rename || active != nil,
               original == nil || original?.saved != nil else { return }
         editingPreset = original
         sheet = rename ? .renamePreset : .savePreset
     }
 
+    /// The settings that Copy, Sync and Save Preset tick to begin with.
+    var startingGroups: Set<EditGroup> {
+        if let groups = editingPreset?.saved?.groups { return groups }
+        return (sheet == .savePreset ? sheetSource?.presetGroups : sheetSource?.copyGroups) ?? []
+    }
+
     func savePreset(name: String, folder: String, groups: Set<EditGroup>, replacing: Preset?) -> Preset? {
         guard sheet == .savePreset || sheet == .renamePreset, error == nil else { return nil }
         let source = sheet == .savePreset ? sheetSource : nil
-        if let source, active?.id != source.id || active?.edits != source.edits {
+        if let source, active?.id != source.id {
             sheet = nil
-            error = "The photo or its settings changed. Review the photo and try again."
+            error = "Another photo is open now. Review it and try again."
+            return nil
+        }
+        if let source, source.needsOrientation, source.edits.framing != nil, groups.contains(.crop) {
+            readOrientation(of: [source])
+            error = "The original of \(source.name) hasn’t been read yet. Connect its drive or try again in a moment."
             return nil
         }
         do {
             let saved = try personal.store.save(name: name, folder: folder, edits: source?.edits, raw: source?.isRaw ?? false,
-                                                groups: groups, original: editingPreset, replacing: replacing)
+                                                groups: groups, cropSize: source?.cropSize, original: editingPreset, replacing: replacing)
             if let prior = editingPreset ?? replacing {
                 undoPreset(saved, previous: prior, restoring: editingPreset == nil ? nil : replacing, removing: nil)
             }

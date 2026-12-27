@@ -40,8 +40,6 @@ extension Checks {
         """
         let preset = try Preset(url: url, data: Data(xmp.utf8), source: SG_XMP)
         let photo = try Preset(url: url, data: Data(settings.utf8), source: SG_CATALOGUE)
-        try checkReexport(preset)
-        try checkReexport(photo)
         var a = Edits(), b = Edits()
         preset.apply(to: &a, raw: true)
         photo.apply(to: &b, raw: true)
@@ -54,6 +52,7 @@ extension Checks {
 
     static func presetChecks(_ photo: Photo, engine: Imaging) async throws {
         try legacyChecks()
+        try maskPresetChecks()
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let folder = root.appending(path: "Collection")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -77,7 +76,7 @@ extension Checks {
         </x:xmpmeta>
         """
         try pairedSettings(fixture)
-        try lightroomRoundTrips(fixture)
+        try lightroomRoundTrips(fixture, photo: photo)
         try Data(xml.utf8).write(to: fixture)
         try Data("ignored".utf8).write(to: folder.appending(path: "notes.txt"))
         let scan = Preset.discover(in: [root, fixture])
@@ -135,6 +134,68 @@ extension Checks {
         try expect(failed.presets.isEmpty && failed.failures.count == 1, "reject XML document types before parsing")
     }
 
+    private static func maskPresetChecks() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".xmp")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let linear = #"<r:li c:What="Mask/Gradient" c:ZeroX="0.5" c:ZeroY="0.6" c:FullX="0.5" c:FullY="0.1"/>"#
+        let radial = #"<r:li c:What="Mask/CircularGradient" c:MaskBlendMode="1" c:MaskInverted="true" c:Left="0.25" c:Right="0.75" c:Top="0.3" c:Bottom="0.7" c:Feather="40" c:Version="2"/>"#
+        func correction(_ name: String, _ sliders: String, _ parts: String) -> String {
+            #"<r:li c:What="Correction" c:CorrectionName="\#(name)" \#(sliders)><c:CorrectionMasks><r:Seq>\#(parts)</r:Seq></c:CorrectionMasks></r:li>"#
+        }
+        func read(_ corrections: String) throws -> Preset {
+            let xml = """
+            <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"
+              c:Exposure2012="0.5"><c:MaskGroupBasedCorrections><r:Seq>\(corrections)</r:Seq></c:MaskGroupBasedCorrections></r:Description></r:RDF>
+            """
+            try Data(xml.utf8).write(to: file)
+            guard let preset = Preset.discover(in: [file]).presets.first else { throw Failure("Missing mask preset") }
+            return preset
+        }
+        let sky = correction("Sky", #"c:LocalExposure2012="-0.25" c:LocalHighlights2012="-0.4""#, linear + radial)
+        let leaves = correction("Leaves", #"c:LocalExposure2012="0.1""#, #"<r:li c:What="Mask/RangeMask"><c:CorrectionRangeMask c:Type="1"/></r:li>"#)
+        let own = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"mine","components":[{"id":"b","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.8]}}}]}]}"#)
+        let newer = MaskRecord(json: #"{"version":9,"kept":true}"#)
+
+        let whole = try read(sky)
+        var edits = Edits()
+        whole.apply(to: &edits)
+        let items = try edits.masks.map { try MaskSet($0).items(width: 600, height: 400) } ?? []
+        func value(_ name: String) -> Double? { MaskSlider.all.first { $0.name == name }.map { items[0].values[$0.id] } }
+        try expect(items.map(\.name) == ["Sky"] && items[0].parts.map(\.combine) == [.add, .subtract] && items[0].parts.map(\.invert) == [false, true] &&
+                   items[0].parts.map { $0.gradient?.radial } == [false, true] && abs((items[0].parts[1].gradient?.feather ?? 0) - 40) < 0.01 &&
+                   value("Exposure").map { abs($0 + 1) < 1e-5 } == true && value("Highlights").map { abs($0 + 40) < 1e-4 } == true,
+                   "a preset's gradients keep their sliders, inversion and how they combine")
+        try expect(whole.supported.contains(Preset.maskField) && whole.unsupported.isEmpty && whole.lockedMasks.isEmpty, "a preset whose masks all apply reports nothing missing")
+        func names() throws -> [String] { try edits.masks.map { try MaskSet($0).items(width: 600, height: 400).map(\.name) } ?? [] }
+        edits.masks = own
+        whole.apply(to: &edits)
+        whole.apply(to: &edits)
+        try expect(try names() == ["", "Sky"] && MaskSet(edits.masks!).items(width: 600, height: 400)[0].id == "mine",
+                   "a preset's masks join the photo's own, once")
+        edits.masks = MaskRecord(json: own.json.replacingOccurrences(of: #""orientation":1"#, with: #""orientation":6"#))
+        whole.apply(to: &edits)
+        try expect(try names() == ["", "Sky"], "a preset's masks also join those of a turned photo")
+        edits.masks = newer
+        whole.apply(to: &edits)
+        try expect(edits.masks == newer, "a preset leaves masks from a newer version alone")
+
+        let mixed = try read(sky + leaves)
+        edits.masks = own
+        mixed.apply(to: &edits)
+        try expect(mixed.lockedMasks.map(\.name) == ["Leaves"] && mixed.unsupported == [Preset.maskField] && mixed.supported.contains(Preset.maskField) &&
+                   edits.masks?.json.contains("CorrectionRangeMask") == true, "a mask that cannot be drawn yet is named and kept whole")
+        edits.masks = nil
+        mixed.apply(to: &edits)
+        edits.masks = edits.masks.flatMap { MaskSet.stored($0, orientation: 6) }
+        try expect(try names() == ["Sky"], "a mask that cannot be drawn yet stays out of an imported catalogue")
+        try expect(try read("").unsupported.isEmpty, "an empty list of masks is not reported")
+        let none = try read(leaves)
+        edits.masks = own
+        none.apply(to: &edits)
+        try expect(edits.masks == own && edits.exposure == 0.5 && none.unsupported == [Preset.maskField] && none.lockedMasks.count == 1,
+                   "a preset without a usable mask leaves the photo's own masks in place")
+    }
+
     private static func profilePresetChecks(_ photo: Photo, engine: Imaging, folder: URL) async throws {
         func read(_ attributes: String, _ elements: String = "") throws -> Preset {
             let xml = """
@@ -147,7 +208,6 @@ extension Checks {
             let file = folder.appending(path: "Profile.xmp")
             try Data(xml.utf8).write(to: file)
             guard let preset = Preset.discover(in: [file]).presets.first else { throw Failure("Missing profile preset") }
-            try checkReexport(preset)
             return preset
         }
 
@@ -170,6 +230,16 @@ extension Checks {
             }
             return bytes
         }
+        let glow = try read(#"c:Glow="45" c:GlowStyle="3" c:GlowDirection="-90""#)
+        var lit = photo
+        glow.apply(to: &lit)
+        let trail = lit.edits.glow?.value.entries.0
+        try expect(trail?.style == 3 && trail?.direction == -90 && trail?.amount == 45 &&
+                   glow.unsupported.isEmpty, "A Motion preset keeps its direction and amount")
+        try read(#"c:GlowStyle="1" c:Exposure2012="1""#).apply(to: &lit)
+        try expect(lit.edits.glow != nil, "A preset without a Glow amount leaves the glows alone")
+        try read(#"c:Glow="0" c:GlowStyle="1""#).apply(to: &lit)
+        try expect(lit.edits.glow == nil && !lit.edits.modifiedGroups.contains(.glow), "A Glow amount of zero turns the glows off")
         let lens = try read(#"c:LensProfileEnable="1" c:LensProfileName="Private lens" c:LensProfileDigest="secret" c:EmbeddedLensProfileName="Private embedded" c:Exposure2012="1""#)
         var frame = photo
         frame.edits.lens = false
@@ -181,6 +251,12 @@ extension Checks {
         let offline = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fixture))
         let detail = try read(#"c:Sharpness="40" c:LuminanceSmoothing="10" c:ColorNoiseReduction="25""#)
         let zero = try read(#"c:Sharpness="0" c:LuminanceSmoothing="0" c:ColorNoiseReduction="0""#)
+        var imported = offline
+        imported.edits = imported.initialEdits
+        try read(#"c:Sharpness="40""#).apply(to: &imported)
+        try expect(imported.edits.finishing?.chroma == 25 && imported.presetGroups == [.sharpening], "sharpening alone preserves the RAW noise setting")
+        zero.apply(to: &imported)
+        try expect(imported.presetGroups == [.colorNoise], "a preset can explicitly turn RAW colour noise reduction off")
         for var target in [photo, offline] {
             detail.apply(to: &target)
             let manual = target.edits
@@ -396,7 +472,6 @@ extension Checks {
             """
             try Data(xml.utf8).write(to: fixture)
             guard let preset = Preset.discover(in: [fixture]).presets.first else { throw Failure("Missing curve preset") }
-            try checkReexport(preset)
             return preset
         }
         func curve(_ suffix: String, _ middle: String) -> String {

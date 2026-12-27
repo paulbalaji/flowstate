@@ -23,12 +23,22 @@ pub fn moments(rgb: RGB) @Vector(2, f32) {
 // Keep the vertical sums starting on exactly the same worker boundaries.
 // A rolling plane retains the two overlapping radii of unedited samples.
 fn bands(width: usize, height: usize) usize {
-    return if (width * height > 8 * 1024 * 1024 and develop.stripCount(width, height) % 8 == 0) 8 else 1;
+    return if (width * height > 8 * 1024 * 1024 and develop.stripCount(width, height) % 12 == 0) 12 else 1;
 }
 
 pub fn windowRows(width: usize, height: usize, radius: usize) usize {
     const count = bands(width, height);
     return @min(height, (height + count - 1) / count + 2 * radius);
+}
+
+// The guide is always measured on the whole input, including pixels
+// outside the mask. Only the final adjustment sees the local controls.
+pub inline fn adjust(op: anytype, pic: *const Picture, i: usize, rgb: RGB, mean: anytype) RGB {
+    if (comptime @hasDecl(@TypeOf(op), "at")) {
+        const selected = op.at(pic, i) orelse return rgb;
+        return selected.adjust(rgb, mean);
+    }
+    return op.adjust(rgb, mean);
 }
 
 pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op: anytype) !void {
@@ -48,8 +58,8 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
 
         fn replay(self: @This(), picture: *Picture, first: usize, end: usize) void {
             const start = first * picture.width;
-            for (picture.rows(first, end), self.saved.?[start .. end * picture.width]) |*rgb, mean|
-                rgb.* = self.filter.adjust(rgb.*, mean);
+            for (picture.rows(first, end), self.saved.?[start .. end * picture.width], start..) |*rgb, mean, i|
+                rgb.* = adjust(self.filter, picture, i, rgb.*, mean);
         }
 
         fn sample(pixels: []const f32, x: usize) Sum {
@@ -103,10 +113,10 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
                         s.* -= outgoing;
                         if (self.saved) |saved| {
                             saved[i] = mean;
-                            if (comptime @hasDecl(Op, "guide_name")) if (self.filter.amount == 0) continue;
+                            if (comptime @hasDecl(Op, "guide_name")) if (self.filter.amount == 0 and picture.local.layers.len == 0) continue;
                         }
                         const rgb = picture.pixels[i * 3 ..][0..3];
-                        rgb.* = self.filter.adjust(rgb.*, mean);
+                        rgb.* = adjust(self.filter, picture, i, rgb.*, mean);
                     }
                 }
             }

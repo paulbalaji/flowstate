@@ -34,15 +34,19 @@ struct SettingsPicker: View {
             if !renaming {
                 settings.disabled(lib.subsetAction != nil || conflict != nil)
                 if saving, let source = lib.sheetSource {
-                    let omitted = source.edits.modifiedGroups.subtracting(groups)
+                    let omitted = source.modifiedGroups.subtracting(groups)
+                    // Heal belongs to the original, so no preset can hold it.
+                    let addable = omitted.subtracting([.heal])
                     HStack {
                         if !omitted.isEmpty {
                             let names = EditGroup.allCases.filter(omitted.contains).map(\.title).joined(separator: ", ")
                             Text(names + " changed but not included").lineLimit(1).truncationMode(.middle).help(names)
                             Spacer()
-                            Button(omitted.count == 1 ? "Include" : "Include changes") { groups.formUnion(omitted) }
-                                .disabled(conflict != nil)
-                        } else if !source.edits.modifiedGroups.isEmpty {
+                            if !addable.isEmpty {
+                                Button(addable.count == 1 ? "Include" : "Include changes") { groups.formUnion(addable) }
+                                    .disabled(conflict != nil)
+                            }
+                        } else if !source.modifiedGroups.isEmpty {
                             Text("All changes included").foregroundStyle(Color.quietInk)
                         }
                     }
@@ -55,6 +59,8 @@ struct SettingsPicker: View {
         .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).frame(width: renaming ? 540 : 676)
         .dialogueSurface()
+        // Ticks nobody has changed yet follow an edit that lands behind the dialogue.
+        .onChange(of: lib.startingGroups) { old, new in if groups == old { groups = new } }
     }
 
     private var header: some View {
@@ -80,12 +86,13 @@ struct SettingsPicker: View {
             }
             .lineLimit(1).padding(.horizontal, Style.margin).padding(.vertical, 9)
             if syncing, groups.contains(.whiteBalance), let source = lib.sheetSource {
+                let pending = lib.sheetPendingBalance
                 let skipped = lib.sheetSelection.filter {
-                    $0.id != source.id && (source.pendingBalance || $0.pendingBalance || $0.isRaw != source.isRaw)
+                    $0.id != source.id && (source.pendingBalance || pending.contains($0.id) || $0.isRaw != source.isRaw)
                 }.count
                 if skipped > 0 {
                     Text("White Balance will skip \(photoCountLabel(skipped)).")
-                        .foregroundStyle(.secondary).padding(.bottom, 8)
+                        .foregroundStyle(Color.quietInk).padding(.bottom, 8)
                 }
             }
         }
@@ -103,8 +110,6 @@ struct SettingsPicker: View {
                 ForEach(folders, id: \.self) { title in
                     Button(title) { folder = title }
                 }
-                Divider()
-                Button("New Folder…") { folder = "" }
             } label: { Image(systemName: "folder") }
                 .fixedSize().accessibilityLabel("Choose preset folder").help("Choose a folder or type a new name")
         }
@@ -123,6 +128,7 @@ struct SettingsPicker: View {
                 field(.mixer)
                 field(.grayMixer)
                 field(.grading)
+                field(.glow)
                 field(.grain)
                 field(.calibration)
                 section("Detail", [.sharpening, .luminanceNoise, .colorNoise])
@@ -133,6 +139,9 @@ struct SettingsPicker: View {
                 field(.rotation)
                 field(.vignette)
                 field(.crop)
+                if !saving { field(.heal) }
+                field(.masks)
+                if groups.contains(.masks) || groups.contains(.heal) { Text("Adds to existing masks and repairs").foregroundStyle(.secondary) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -176,13 +185,14 @@ struct SettingsPicker: View {
     }
 
     @ViewBuilder private var selectionButtons: some View {
-        Button("Check all") { groups = Set(EditGroup.allCases) }
+        Button("Check all") { groups = Set(EditGroup.allCases).subtracting(saving ? [.heal] : []) }
         Button("Check none") { groups.removeAll() }
-        Button("Modified") { groups = lib.sheetSource?.edits.modifiedGroups ?? [] }
-            .help("Select only settings that differ from the original defaults")
-        Button("Default") { groups = saving ? lib.sheetSource?.edits.presetGroups ?? [] : EditGroup.standard }
-            .help(saving ? "Modified settings except White Balance, Exposure, crop and rotation" :
-                  "Exclude lens corrections, transform, crop and rotation")
+        Button("Modified") { groups = lib.sheetSource?.copyGroups ?? [] }
+            .help("Select changed settings except Crop & Rotation, Heal and Masking")
+        if saving {
+            Button("Default") { groups = lib.sheetSource?.presetGroups ?? [] }
+                .help("Changed settings except White Balance, Exposure, rotation, crop, Heal and Masking")
+        }
     }
 
     private func save(replacing: Preset?) {

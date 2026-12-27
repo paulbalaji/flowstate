@@ -17,9 +17,9 @@ struct Sidebar: View {
                 ScrollView {
                     VStack(spacing: Style.groupGap) {
                         if lib.develop {
-                            PresetPanel(lib: lib, scroll: scroll)
+                            PresetPanel(lib: lib, scroll: scroll).disabled(lib.originalOffline)
                             SnapshotPanel(lib: lib)
-                            EditHistory(lib: lib)
+                            EditHistory(lib: lib).disabled(lib.originalOffline)
                             CollectionPanel(lib: lib)
                         } else {
                             places
@@ -94,12 +94,13 @@ struct SidebarGroup<Actions: View, Content: View>: View {
                     HStack(spacing: 0) {
                         SectionTitle(title, quiet: empty)
                         Spacer(minLength: 0)
+                        if !empty && Actions.self == EmptyView.self { DisclosureMark(open: open) }
                     }.frame(height: Style.headerHeight)
                 }
                 .buttonStyle(BareButtonStyle()).allowsHitTesting(!empty).focusable(!empty)
-                .accessibilityAddTraits(.isHeader).accessibilityValue(empty ? "Empty" : open ? "Open" : "Closed")
+                .accessibilityLabel(title).accessibilityAddTraits(.isHeader).accessibilityValue(empty ? "Empty" : open ? "Open" : "Closed")
                 actions(hovering || empty)
-                if !empty {
+                if !empty && Actions.self != EmptyView.self {
                     Button { open.toggle() } label: { DisclosureMark(open: open).frame(height: Style.headerHeight) }
                         .buttonStyle(BareButtonStyle()).focusable(false).accessibilityHidden(true)
                 }
@@ -264,7 +265,7 @@ private struct EditHistory: View {
         if let photo = lib.active, let steps = lib.history(photo.id), !steps.isEmpty {
             SidebarGroup("History", open: false) {
                 ForEach(steps.indices, id: \.self) { i in
-                    Button { lib.commit(photo, steps[i]) } label: {
+                    Button { if lib.keepTool(), let photo = lib.active { lib.restoreStep(steps[i], on: photo) } } label: {
                         HStack {
                             Text("Step \(steps.count - i)")
                             Spacer()

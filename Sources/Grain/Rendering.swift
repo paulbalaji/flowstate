@@ -1,16 +1,17 @@
 import CryptoKit
 import Foundation
+import GrainZig
 
 // Which renderer a photo's edits were made with. Version numbers are saved in
 // catalogues, so never reuse one.
 package struct Rendering: Codable, Hashable, Sendable {
     // The only version this build draws. Raising it moves every photo when its
     // catalogue opens. See Catalogue.loadUpdated. Older builds then refuse to open it.
-    package static let current = 4
+    package static let current = Int(sg_brush_version())
 
     package struct Earlier: Codable, Hashable, Sendable {
         package let version: Int
-        package let edits: Edits
+        package var edits: Edits
         package let profile: String?
 
         var relativeBalance: Bool {
@@ -28,7 +29,7 @@ package struct Rendering: Codable, Hashable, Sendable {
 
 extension Photo {
     package var pendingBalance: Bool {
-        isRaw && edits.relativeBalance
+        edits.relativeBalance && isRaw
     }
 
     package mutating func resolveBalance(_ asShot: WhiteBalance) {

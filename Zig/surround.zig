@@ -89,7 +89,7 @@ pub fn apply(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
                     const x = Axis.init(i + p.origin[0], m.step, m.w);
                     const top = m.sample(y.lo, x);
                     const bottom = m.sample(y.hi, x);
-                    rgb.* = m.filter.adjust(rgb.*, top + (bottom - top) * @as(Field, @splat(y.weight)));
+                    rgb.* = local.adjust(m.filter, p, j * p.width + i, rgb.*, top + (bottom - top) * @as(Field, @splat(y.weight)));
                 }
             }
         }

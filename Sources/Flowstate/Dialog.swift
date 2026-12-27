@@ -54,7 +54,7 @@ struct Dialog: View {
 
     var title: String {
         switch sheet {
-        case .ingest, .classicImport, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: ""
+        case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: ""
         case .smart: "New smart collection"
         case .snapshot: lib.editingSnapshot == nil ? "New snapshot" : "Rename snapshot"
         case .removePhoto: lib.sheetSource?.virtualCopy == nil ? "Remove photo from catalogue?" : "Remove virtual copy?"
@@ -77,6 +77,12 @@ struct Dialog: View {
                     ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory },
                                                   set: { destination = $0 }), title: "Destination")
                         .frame(width: 225)
+                        .task {
+                            guard lib.exportNotice == nil, let previous = lib.previousExport,
+                                  let folder = await previous.availableFolder(),
+                                  !Task.isCancelled, destination == nil else { return }
+                            destination = folder
+                        }
                     ExportPanel(lib: lib, destination: destination)
                         .frame(width: min(580, max(1, space.width - 226)))
                 } else {
@@ -130,7 +136,7 @@ struct Dialog: View {
                                    seconds / 3600, seconds / 60 % 60, seconds % 60)
                 Text("\(shift)  ·  \(suggestion.support) supporting events  ·  \(suggestion.residual) s max. drift")
                     .font(.figures(Style.body)).foregroundStyle(Color.ink)
-                Text("Adjust \(plan?.targets.count ?? 0) selected frames from \(suggestion.targetSerial) only.")
+                Text("Adjust \(photoCountLabel(plan?.targets.count ?? 0)) from \(suggestion.targetSerial) only.")
                     .lineLimit(1).truncationMode(.middle)
             } else if mode == .events {
                 Text("Match at least two distinct events. Only the camera under Adjust will change.")
@@ -147,14 +153,16 @@ struct Dialog: View {
     private var fields: some View {
         VStack(alignment: .leading, spacing: Style.groupGap) {
             switch sheet {
-            case .ingest, .classicImport, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: EmptyView()
+            case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: EmptyView()
             case .snapshot:
                 StudioField("Snapshot name", text: $name).onAppear { name = lib.snapshotName }
             case .removePhoto:
                 if lib.sheetSource?.virtualCopy != nil {
                     Text("This removes only this copy, its snapshots and its export history.")
                 } else {
-                    Text("This removes the photo, its virtual copies (\(max(0, lib.sheetSelection.count - 1))), snapshots and export history from the catalogue but keeps the original file on disk.")
+                    let copies = max(0, lib.sheetSelection.count - 1)
+                    let detail = copies == 0 ? "" : copies == 1 ? "its virtual copy, " : "its \(copies) virtual copies, "
+                    Text("This removes the photo, \(detail)snapshots and export history from the catalogue but keeps the original file on disk.")
                 }
             case .album, .rename:
                 StudioField("Collection name", text: $name)
@@ -176,7 +184,7 @@ struct Dialog: View {
                 }
                 if mode == .reference {
                     Text("Set the active photo’s time. The same shift applies to all selected photos.")
-                    StudioField("yyyy:MM:dd HH:mm:ss", text: $target).onAppear { target = lib.sheetSource?.displayCapture ?? "" }
+                    StudioField("yyyy:MM:dd HH:mm:ss", text: $target).accessibilityLabel("Reference date and time").onAppear { target = lib.sheetSource?.displayCapture ?? "" }
                 }
                 if mode == .events {
                     SharedEventFields(selection: lib.sheetSelection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
@@ -198,7 +206,7 @@ struct Dialog: View {
 
     private func valid(_ plan: TimePlan?) -> Bool {
         switch sheet {
-        case .ingest, .classicImport, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: false
+        case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: false
         case .time: plan != nil
         case .smart: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !smartNameTaken
         case .rename: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !lib.albums.contains(name.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -211,7 +219,7 @@ struct Dialog: View {
         defer { lib.sheet = nil }
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch sheet {
-        case .ingest, .classicImport, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: break
+        case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: break
         case .smart: lib.saveFilter(named: value)
         case .snapshot: lib.saveSnapshot(value)
         case .removePhoto: lib.confirmRemoval()
@@ -238,11 +246,13 @@ private struct ExportPanel: View {
     @ViewState private var jpegminiAvailable = false
     @ViewState private var checking: Task<Void, Never>?
     @ViewState private var managingPresets = false
+    @ViewState private var sample: Result<ExportOptions.Example, Error>?
+    @ViewState private var includeCredit = false
 
     private var defaults: ExportOptions {
         var settings = ExportOptions()
-        settings.includeCredit = lib.sheetSelection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
-        settings.jpegmini = jpegminiAvailable && rememberJPEGmini
+        settings.includeCredit = includeCredit
+        settings.jpegmini = rememberJPEGmini
         return settings
     }
 
@@ -277,9 +287,10 @@ private struct ExportPanel: View {
             }
         }
         do {
-            let names = try export.filenames(lib.sheetSelection)
+            guard let example = try sample?.get(), example.format == export.format else { return ("Preparing filenames…", nil) }
+            let names = try example.filenames(export)
             guard let first = names.first else { return ("Nothing to export in this format", nil) }
-            let label = names.count == 1 ? first : "\(names.count) files  ·  " + names.prefix(2).joined(separator: ", ")
+            let label = example.count == 1 ? first : "\(example.count) files  ·  " + names.joined(separator: ", ")
             return (label, export)
         } catch {
             return (error.localizedDescription, nil)
@@ -293,7 +304,7 @@ private struct ExportPanel: View {
         VStack(alignment: .leading, spacing: Style.groupGap) {
             HStack(spacing: Style.margin) {
                 Text("Export").font(.system(size: Style.title, weight: .medium))
-                ExportPresets(settings: plan.options, defaults: defaults, managing: $managingPresets, apply: apply)
+                ExportPresets(settings: plan.options, defaults: defaults, managing: $managingPresets, apply: apply).disabled(checking != nil)
             }
             ScrollView {
                 VStack(spacing: Style.groupGap) {
@@ -302,8 +313,9 @@ private struct ExportPanel: View {
                             Text(destination?.path ?? "None selected")
                                 .font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(destination?.path ?? "Choose a folder")
                         }
-                        row("If present") {
-                            StudioPicker("Existing files", selection: $options.conflict, options: options.writesLightroomEdits ? [.skip, .number] : ExportConflict.allCases) { $0.rawValue }
+                        row("Existing files") {
+                            StudioPicker("Existing files", selection: $options.conflict,
+                                         options: options.writesLightroomEdits ? [.skip, .number] : ExportConflict.allCases) { $0 == .number ? "Number" : $0.rawValue }
                         }
                     }
                     section("File naming") {
@@ -327,7 +339,7 @@ private struct ExportPanel: View {
                     postProcessing
                 }.fixedSize(horizontal: false, vertical: true)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .scrollBounceBehavior(.basedOnSize).disabled(checking != nil)
             if sendJPEGs {
                 Text("JPEGmini Pro may replace exported JPEGs depending on its settings.")
                     .font(.system(size: Style.small, weight: .medium)).foregroundStyle(Color.active)
@@ -343,7 +355,7 @@ private struct ExportPanel: View {
                 if let reason {
                     Text(reason).foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
                 }
-                Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { checking?.cancel(); lib.sheet = nil }.keyboardShortcut(.cancelAction)
                 Button(checking == nil ? photoCountLabel(lib.sheetSelection.count, verb: "Export") : "Checking…") {
                     guard let destination, var export = plan.options else { return }
                     export.jpegmini = sendJPEGs
@@ -353,22 +365,34 @@ private struct ExportPanel: View {
                             let batch = try await lib.worker.prepareExport(lib.sheetSelection, catalogue: lib.photos,
                                                                           folder: destination, options: export)
                             try Task.checkCancellation()
-                            lib.export(batch)
-                        } catch is CancellationError { }
-                        catch { lib.error = error.localizedDescription }
+                            if lib.sheet == .export { lib.export(batch) }
+                        } catch {
+                            if !Task.isCancelled, lib.sheet == .export { lib.error = error.localizedDescription }
+                        }
                     }
                 }
                 .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
-                .fixedSize().disabled(reason != nil)
+                .fixedSize().disabled(reason != nil || checking != nil)
             }
         }
         .padding(Style.margin)
         .foregroundStyle(Color.ink)
-        .disabled(checking != nil)
+        .task {
+            let available = await JPEGmini.application() != nil
+            if !Task.isCancelled { jpegminiAvailable = available }
+        }
+        .task(id: options.format) {
+            do {
+                let result = try await options.example(lib.sheetSelection)
+                if !Task.isCancelled { sample = .success(result) }
+            } catch {
+                if !Task.isCancelled { sample = .failure(error) }
+            }
+        }
         .onDisappear { checking?.cancel() }
         .onAppear {
-            jpegminiAvailable = JPEGmini.application != nil
-            if lib.exportNotice != nil, let previous = lib.previousExport { apply(previous.options) }
+            includeCredit = lib.sheetSelection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
+            if let previous = lib.previousExport { apply(previous.options) }
             else { options = defaults }
         }
     }
@@ -398,8 +422,8 @@ private struct ExportPanel: View {
             if includesJPEG {
                 row(limitSize ? "Maximum" : "Quality") {
                     DevelopRail(limitSize ? "Maximum quality" : "Quality", value: $options.quality,
-                                range: 0.1...1, neutral: 0.92, digits: 2, setting: true)
-                    Text(options.quality, format: .percent.precision(.fractionLength(0)))
+                                range: 0.1...1, neutral: 0.92, digits: 2, setting: true, unit: "%")
+                    Text(options.quality, format: .percent.precision(.fractionLength(0))).accessibilityHidden(true)
                         .font(.figures(Style.body)).frame(width: 40, alignment: .trailing)
                 }
                 row("File size") {
@@ -441,7 +465,7 @@ private struct ExportPanel: View {
                     Toggle("Include credit, copyright and keywords", isOn: $options.includeCredit)
                 }
                 row("") {
-                    Text("Location, camera serial numbers and Develop settings stay private.")
+                    Text("Includes the capture time if known. Location, camera details and Develop settings stay private.")
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                 }
             }
@@ -471,7 +495,7 @@ private struct ExportPanel: View {
             row("Action") {
                 StudioPicker("After export", selection: available ? $options.jpegmini : .constant(false),
                              options: [false, true]) { $0 ? "Open in JPEGmini Pro" : "Do nothing" }
-                    .disabled(!available).opacity(available ? 1 : 0.6)
+                    .disabled(!available)
                 if !available {
                     Text(includesJPEG ? "JPEGmini Pro was not found." : "JPEGmini Pro requires JPEGs.")
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk).fixedSize()

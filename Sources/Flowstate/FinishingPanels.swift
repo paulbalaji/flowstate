@@ -12,14 +12,15 @@ struct DetailPanel: View {
 
     func amount(_ title: String, _ key: WritableKeyPath<FinishingEdits, Double>,
                 maximum: Double = 100, colors: [Color] = []) -> DevelopSlider {
-        DevelopSlider(title, value: $value[dynamicMember: key], range: 0...maximum, colors: colors)
+        DevelopSlider(title, value: $value[dynamicMember: key], range: 0...maximum,
+                      neutral: key == \.chroma ? photo.initialEdits.finishing?.chroma ?? 0 : 0, colors: colors)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { zoom.toggle() } label: {
                 subtitle("Close-up", open: zoom)
-            }.help("Show or hide the close-up")
+            }.help("Show or hide the close-up").accessibilityValue(zoom ? "Expanded" : "Collapsed")
             if zoom {
                 Color.well.aspectRatio(1, contentMode: .fit)
                     .overlay {
@@ -32,7 +33,7 @@ struct DetailPanel: View {
                 amount("Amount", \.sharpen, maximum: 150,
                        colors: [Color(white: 0.45), Color(white: 0.5), Color(red: 0.70, green: 0.34, blue: 0.32)])
             } more: {
-                DevelopSlider("Radius", value: $value.radius, range: 0.5...3, neutral: 1, digits: 1)
+                DevelopSlider("Radius", value: $value.radius, range: 0.5...3, neutral: 1, digits: 1, unit: "pixels")
                     .available(when: value.sharpen > 0)
                 DevelopSlider("Detail", value: $value.detail, range: 0...100, neutral: 25)
                     .available(when: value.sharpen > 0)
@@ -111,26 +112,68 @@ struct LensPanel: View {
             }
         }
         .task(id: Source(url: photo.url, revision: originalRevision)) {
-            let url = photo.url
-            // A network drive can stall. Never read the original on the main thread.
-            let result = await Task.detached { LensCorrections(url) }.value
+            let result = await Self.read(photo.url)
             if !Task.isCancelled { corrections = result }
         }
     }
+
+    // A network drive can stall. Never read the original on the main thread, and stop when the photo changes.
+    @concurrent private static func read(_ url: URL) async -> LensCorrections { LensCorrections(url) }
 }
 
 struct TransformPanel: View {
     @Binding var value: FinishingEdits
+    let lib: Library
+    let photo: Photo
+    @ViewState private var finding = false
+    @ViewState private var message = ""
+
+    private var saved: String {
+        var parts = [String]()
+        if value.perspective?.source == .lightroom { parts.append("Upright") }
+        if value.rotation != 0 { parts.append(String(format: "Rotate %.1f°", value.rotation)) }
+        if value.aspect != 0 { parts.append(String(format: "Aspect %.0f", value.aspect)) }
+        if value.scale != 100 { parts.append(String(format: "Scale %.0f%%", value.scale)) }
+        if value.offsetX != 0 || value.offsetY != 0 {
+            parts.append(String(format: "Offset %.1f, %.1f", value.offsetX, value.offsetY))
+        }
+        return parts.joined(separator: " · ")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Button(finding ? "Finding…" : "Auto") { finding = true }
+                    .buttonStyle(StudioButtonStyle(active: value.perspective?.source == .auto))
+                Button("Guides…") { lib.sheet = .perspective }
+                    .buttonStyle(StudioButtonStyle(active: value.perspective?.source == .guides))
+                Spacer()
+                if withoutPanel("Transform", photo.edits) != photo.edits {
+                    Button("Reset") {
+                        var updated = photo.edits
+                        updated.apply(Edits(), groups: [.transform, .rotation])
+                        lib.commit(photo, updated)
+                    }.buttonStyle(StudioButtonStyle())
+                }
+            }.disabled(finding).padding(.vertical, 6)
+            if !message.isEmpty { Text(message).foregroundStyle(Color.ink) }
+            if !saved.isEmpty { Text(saved).foregroundStyle(Color.quietInk) }
             DevelopSlider("Vertical", value: $value.vertical)
             DevelopSlider("Horizontal", value: $value.horizontal)
-            DevelopSlider("Rotate", value: $value.rotation, range: -10...10, digits: 1)
-            DevelopSlider("Aspect", value: $value.aspect)
-            DevelopSlider("Scale", value: $value.scale, range: 50...150, neutral: 100)
-            DevelopSlider("X Offset", value: $value.offsetX, digits: 1)
-            DevelopSlider("Y Offset", value: $value.offsetY, digits: 1)
+        }
+        .onChange(of: photo.edits) { message = "" }
+        .task(id: finding) {
+            guard finding else { return }
+            defer { finding = false }
+            message = ""
+            do {
+                let selection = lib.selected
+                let result = try await lib.viewer.autoPerspective(photo)
+                guard !Task.isCancelled, !lib.presenting, lib.draft == nil, lib.selected == selection,
+                      lib.active?.id == photo.id, lib.active?.edits == photo.edits else { return }
+                guard let result else { message = "No clear lines found. Try Guides."; return }
+                lib.applyPerspective(result, to: photo)
+            } catch { if !Task.isCancelled { message = error.localizedDescription } }
         }
     }
 }
@@ -148,18 +191,6 @@ extension Edits {
     }
 }
 
-private extension GrainType {
-    var title: String {
-        switch self {
-        case .standard: "Standard"
-        case .speckled: "Speckled"
-        case .coarse: "Coarse"
-        case .softColour: "Soft Colour"
-        case .nightColour: "Night Colour"
-        }
-    }
-}
-
 struct GrainPanel: View {
     let lib: Library
     @Binding var type: GrainType
@@ -172,9 +203,9 @@ struct GrainPanel: View {
                 Text("Type").foregroundStyle(edited ? Color.active : .restInk)
                     .frame(width: Style.axis - 7, alignment: .trailing).contentShape(Rectangle())
                     .onTapGesture(count: 2) { type = .standard }
-                    .help("Double-click to return to Standard.\nSoft Colour and Night Colour stay neutral in Monochrome.")
+                    .help("Double-click to return to Standard.\nNight Colour stays neutral in Monochrome.")
                 StudioPicker("Grain type", selection: $type, options: GrainType.allCases,
-                             inline: .leading, edited: edited, hover: { lib.hover(.grain($0), inside: $1) }) { $0.title }
+                             inline: .leading, edited: edited, hover: { lib.hover(.grain($0), inside: $1) }) { $0.rawValue }
             }.frame(height: 24)
             DevelopSlider("Amount", value: $value.grain, range: 0...100)
             DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)

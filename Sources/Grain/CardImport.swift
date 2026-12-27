@@ -3,6 +3,111 @@ import Foundation
 import IOKit
 
 package enum CardImport {
+    @concurrent package static func mountedCard(_ volume: URL) async -> URL? {
+        Self.volume(containing: volume)
+    }
+
+    @concurrent package static func sources(_ folders: Set<URL>) async -> Set<URL> {
+        Set(folders.compactMap { Task.isCancelled ? nil : removable(containing: $0) })
+    }
+
+    package struct Destination: Codable, Sendable, Equatable {
+        package let folder: URL
+        package let subfolder: Bool
+        private let volume: String?
+
+        init(_ url: URL, subfolder: Bool) {
+            folder = url.standardizedFileURL.resolvingSymlinksInPath()
+            self.subfolder = subfolder
+            volume = WriteLocation(folder).uuid
+        }
+
+        // A folder with the same path can be on a different drive after a remount.
+        @concurrent package func available() async -> Bool {
+            guard folder.isFileURL, let volume else { return false }
+            let fresh = URL(fileURLWithPath: folder.path, isDirectory: true)
+            let values = try? fresh.resourceValues(forKeys: [.isDirectoryKey, .volumeUUIDStringKey])
+            return values?.isDirectory == true && values?.volumeUUIDString == volume &&
+                fresh.resolvingSymlinksInPath().path == folder.path
+        }
+    }
+
+    /// What the volume could take, including what macOS can clear for it.
+    package static func freeSpace(_ folder: URL) -> Int64? {
+        let disk = URL(fileURLWithPath: folder.path, isDirectory: true)
+        guard let values = try? disk.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey]),
+              values.volumeTotalCapacity ?? 0 > 0, let free = values.volumeAvailableCapacity else { return nil }
+        return max(Int64(free), values.volumeAvailableCapacityForImportantUsage ?? 0)
+    }
+
+    /// Says so if the copies don't fit. A file with the same name and size counts as copied, so that a full card can be continued.
+    @concurrent package static func shortage(_ files: [URL], in shoot: URL, photographer: String?) async -> String? {
+        guard let free = freeSpace(shoot), let folder = try? destination(in: shoot, photographer: photographer) else { return nil }
+        func size(_ file: URL) -> Int64 {
+            var info = stat()
+            return stat(file.path, &info) == 0 ? info.st_size : -1
+        }
+        var needed: Int64 = 0
+        for file in files {
+            if Task.isCancelled { return nil }
+            let bytes = size(file)
+            if bytes > 0, size(folder.appending(component: file.lastPathComponent)) != bytes { needed += bytes }
+        }
+        guard needed > free else { return nil }
+        func text(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+        return "Not enough space in \(shoot.lastPathComponent): \(text(needed)) needed, \(text(free)) free"
+    }
+
+    package struct Copies: Sendable {
+        package let folder: URL
+        package let second: URL?
+        package let sources: Set<URL>
+        package let parent: Destination
+        /// Photographer folders that did not exist before.
+        package let made: [URL]
+    }
+
+    /// Takes away the folders in which nothing arrived.
+    @concurrent package static func removeEmpty(_ folders: [URL]) async {
+        for folder in folders { _ = rmdir(folder.path) }
+    }
+
+    @concurrent package static func prepareCopies(_ first: URL, second: URL?, photographer: String?, saved: Destination?,
+                                                   cards: Set<URL>, files: [URL]) async throws -> Copies {
+        if let saved {
+            guard saved.folder == first, await saved.available() else {
+                throw Failure("The saved destination is unavailable. Choose the folder again.")
+            }
+        }
+        let parent = Destination(first, subfolder: photographer != nil)
+        try Task.checkCancellation()
+        var sources = Set<URL>()
+        if second != nil {
+            for folder in Set(files.map({ $0.deletingLastPathComponent() })) {
+                try Task.checkCancellation()
+                sources.insert((try? folder.resourceValues(forKeys: [.volumeURLKey]).volume) ?? folder)
+            }
+        }
+        _ = try checkDrives(first, second, cards: cards, sources: sources)
+        for folder in [first, second].compactMap({ $0 }) {
+            if let shortage = await shortage(files, in: folder, photographer: photographer) { throw Failure(shortage + ".") }
+        }
+        var made = [URL]()
+        func folder(in shoot: URL) throws -> URL {
+            let new = try photographer != nil && !FileManager.default.fileExists(atPath: destination(in: shoot, photographer: photographer).path)
+            let folder = try prepare(in: shoot, photographer: photographer, cards: cards)
+            if new { made.append(folder) }
+            return folder
+        }
+        do {
+            let backup = try second.map(folder)
+            return try Copies(folder: folder(in: first), second: backup, sources: sources, parent: parent, made: made)
+        } catch {
+            await removeEmpty(made)
+            throw error
+        }
+    }
+
     // Mounted camera media gets a prompt. Other volumes remain available via the manual picker.
     package static func volume(containing source: URL) -> URL? {
         guard let values = try? source.resourceValues(forKeys: [
@@ -81,6 +186,8 @@ package enum CardImport {
     }
 
     package static func checkDrives(_ first: URL, _ second: URL?, cards: Set<URL>, sources: Set<URL> = []) throws -> Bool {
+        try Task.checkCancellation()
+        if cards.isEmpty && second == nil { return true }
         let session = DASessionCreate(nil)
         func drive(_ url: URL) -> Drive {
             var drive = Drive()
@@ -92,6 +199,7 @@ package enum CardImport {
             let target = drive(folder)
             var separate = target.complete && !target.devices.isEmpty
             for other in others {
+                try Task.checkCancellation()
                 let source = drive(other)
                 var a = stat(), b = stat()
                 let sameVolume = stat(other.path, &a) == 0 && stat(folder.path, &b) == 0 && a.st_dev == b.st_dev
@@ -119,6 +227,7 @@ package enum CardImport {
     }
 
     package static func prepare(in shoot: URL, photographer: String?, cards: Set<URL>) throws -> URL {
+        try Task.checkCancellation()
         let root = shoot.standardizedFileURL.resolvingSymlinksInPath()
         let dest = try destination(in: root, photographer: photographer)
         let manager = FileManager.default
@@ -139,6 +248,7 @@ package enum CardImport {
                     throw Failure("The photographer folder must be a directory inside the shoot.")
                 }
             } else {
+                try Task.checkCancellation()
                 try manager.createDirectory(at: dest, withIntermediateDirectories: false)
             }
         }

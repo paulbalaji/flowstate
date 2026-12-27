@@ -51,6 +51,8 @@ const Inspector = extern struct {
     detail_magnified: f64,
 };
 
+const Floating = extern struct { right: f64, top: f64, height: f64, tight: u32 };
+
 fn dimension(value: f64) f64 {
     return if (std.math.isFinite(value)) @max(0, value) else 0;
 }
@@ -98,6 +100,21 @@ pub export fn sg_workspace_layout(width: f64, height: f64, show_left: u32, show_
         .strip_cell = .{ .width = tile, .height = tile },
         .compact_toolbar = @intFromBool(compact),
     };
+}
+
+pub export fn sg_floating_layout(width: f64, height: f64, panel_width: f64, panel_height: f64, right: f64, top: f64) Floating {
+    const margin = 10;
+    const snap = 24;
+    const stage_width = dimension(width);
+    const tallest = @max(0, dimension(height) - 2 * margin);
+    var x = std.math.clamp(dimension(right), margin, @max(margin, stage_width - dimension(panel_width) - margin));
+    var y = std.math.clamp(dimension(top), margin, @max(margin, margin + tallest - dimension(panel_height)));
+    if (x <= margin + snap and y <= margin + snap) {
+        x = margin;
+        y = margin;
+    }
+    // The open panel would cover almost half of a stage this narrow.
+    return .{ .right = x, .top = y, .height = tallest, .tight = @intFromBool(stage_width < 528) };
 }
 
 fn preference(value: f64) f64 {
@@ -157,20 +174,18 @@ pub export fn sg_viewport_pixels(w: f64, h: f64, screen_w: f64, screen_h: f64, x
     };
 }
 
-pub export fn sg_inspector_layout(width: f64, height: f64, cropping: u32, measured_panel_width: f64) Inspector {
+pub export fn sg_inspector_layout(width: f64, height: f64, measured_panel_width: f64) Inspector {
     // The same on both sides. The scrollbar only shows while scrolling and may pass over the last letters.
     const inset = 10;
     const span = dimension(width);
     const h = dimension(height);
     const compact = h < 540;
-    const crop_reserve: f64 = if (cropping != 0) 20 else 0;
-    // SwiftUI can reserve space for a persistent scrollbar. Use the measured
-    // interior width once available, and the expected width on the first pass.
+    // The width inside a permanent scroll bar. Without one it is the whole width.
     const measured = dimension(measured_panel_width);
     const panel = (if (measured > 0) measured else span) - 2 * inset;
     const wheel = @max(60, @floor(panel / 2) - 26);
     return .{
-        .histogram = @round(@max(40, @min(span * 0.34, h * 0.16 - crop_reserve))),
+        .histogram = @round(@max(40, @min(span * 0.34, h * 0.16))),
         .toolbox = if (compact) 30 else 36,
         .footer = if (compact) 32 else 41,
         .panel_inset = inset,
@@ -252,13 +267,27 @@ test "comparison considers turns and defaults to horizontal at equal aspect" {
     try std.testing.expect(small.x == 0 and small.y == 160 and small.width == 320 and small.height == 180);
 }
 
-test "inspector reserves height for crop tools and accounts for a visible scrollbar" {
-    const narrow = sg_inspector_layout(268, 380, 1, 0);
-    try std.testing.expect(narrow.histogram == 41 and narrow.toolbox == 30 and narrow.footer == 32);
+test "inspector keeps the tools in one place and accounts for a visible scrollbar" {
+    const narrow = sg_inspector_layout(268, 380, 0);
+    try std.testing.expect(narrow.histogram == 61 and narrow.toolbox == 30 and narrow.footer == 32);
     try std.testing.expect(narrow.wheel == 98);
-    const normal = sg_inspector_layout(304, 540, 0, 0);
+    const normal = sg_inspector_layout(304, 540, 0);
     try std.testing.expect(normal.histogram == 86 and normal.toolbox == 36 and normal.footer == 41);
     try std.testing.expect(normal.wheel == 116);
-    const scrolled = sg_inspector_layout(304, 540, 0, 261);
+    const scrolled = sg_inspector_layout(304, 540, 261);
     try std.testing.expect(scrolled.wheel == 94);
+}
+
+test "a floating panel snaps to its corner and stays inside every stage" {
+    const home = sg_floating_layout(790, 640, 240, 300, 0, 0);
+    try std.testing.expectEqual(Floating{ .right = 10, .top = 10, .height = 620, .tight = 0 }, home);
+    try std.testing.expectEqual(home, sg_floating_layout(790, 640, 240, 300, 34, 30));
+    try std.testing.expectEqual(home, sg_floating_layout(790, 640, 240, 300, std.math.nan(f64), -50));
+    // Down the edge it stays where it was let go.
+    try std.testing.expectEqual(@as(f64, 200), sg_floating_layout(790, 640, 240, 300, 12, 200).top);
+    const far = sg_floating_layout(790, 640, 240, 300, 5000, 5000);
+    try std.testing.expectEqual(@as(f64, 540), far.right);
+    try std.testing.expectEqual(@as(f64, 330), far.top);
+    const small = sg_floating_layout(364, 380, 240, 900, 5000, 5000);
+    try std.testing.expectEqual(Floating{ .right = 114, .top = 10, .height = 360, .tight = 1 }, small);
 }

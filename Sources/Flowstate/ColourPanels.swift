@@ -19,9 +19,11 @@ extension Binding where Value == ColourEdits {
     }
 }
 
-private func swatch(_ degrees: Double, saturation: Double = 0.82, brightness: Double = 0.78) -> Color {
-    Color(hue: (degrees + 360).truncatingRemainder(dividingBy: 360) / 360,
-          saturation: saturation, brightness: brightness)
+private func swatch(_ degrees: Double, saturation: Double? = nil, brightness: Double = 0.78) -> Color {
+    let hue = (degrees + 360).truncatingRemainder(dividingBy: 360)
+    // Keep the blue end of a track visible against the panel. Wheels supply their own saturation.
+    let blue = max(0, 1 - abs(hue - 240) / 75)
+    return Color(hue: hue / 360, saturation: saturation ?? (0.82 - 0.27 * blue), brightness: brightness)
 }
 
 struct MixerPanel: View {
@@ -44,7 +46,7 @@ struct MixerPanel: View {
     }
 
     private func luminanceColors(_ hue: Double) -> [Color] {
-        [swatch(hue, brightness: 0.22), swatch(hue), swatch(hue, saturation: 0.24, brightness: 1)]
+        [swatch(hue, saturation: 0.30, brightness: 0.55), swatch(hue), swatch(hue, saturation: 0.24, brightness: 1)]
     }
 
     private var hsl: some View {
@@ -119,7 +121,7 @@ struct GradingPanel: View {
                 wheel(selected, single: true)
                 VStack(spacing: 0) {
                     DevelopSlider("Hue", value: band.hue, range: 0...360,
-                                  colors: stride(from: 0.0, through: 360, by: 60).map { swatch($0) })
+                                  colors: stride(from: 0.0, through: 360, by: 60).map { swatch($0) }, unit: "degrees")
                     DevelopSlider("Saturation", value: band.saturation, range: 0...100,
                                   colors: [Color(white: 0.5), swatch(band.wrappedValue.hue)])
                     DevelopSlider("Luminance", value: band.luminance)
@@ -162,7 +164,16 @@ struct GradeWheel: View {
     let showRail: Bool
     @Binding var control: ColourControl
     @Environment(\.finishEdit) private var finishEdit
-    @GestureState private var pressed = false
+    @Environment(\.focusPhoto) private var focusPhoto
+
+    private func wheelSlider(_ name: String, _ amount: Binding<Double>, maximum: Double) -> some View {
+        Slider(value: Binding(get: { amount.wrappedValue }, set: {
+            amount.wrappedValue = $0
+            finishEdit()
+        }), in: 0...maximum, step: 1) {
+            Text("Colour Grading \(label), \(name)")
+        }.accessibilityValue("\(Int(amount.wrappedValue))" + (maximum == 360 ? " degrees" : ""))
+    }
 
     private var radius: Double { size * 0.5 }
     private var radians: Double { control.hue * .pi / 180 }
@@ -189,23 +200,33 @@ struct GradeWheel: View {
                 }
             }
             .frame(width: size, height: size)
-            .contentShape(Circle())
-            .photoDrag($pressed) { drag in
-                let x = drag.location.x - radius
-                let y = radius - drag.location.y
+            .accessibilityRepresentation {
+                // The single wheel already has these sliders beneath it.
+                if showRail {
+                    VStack {
+                        wheelSlider("Hue", $control.hue, maximum: 360)
+                        wheelSlider("Saturation", $control.saturation, maximum: 100)
+                    }
+                }
+            }
+            .hold(.crosshair, dragging: .closedHand, round: true,
+                  help: "\(label) · Hue \(Int(control.hue))° · Saturation \(Int(control.saturation)) · Double-click to reset") { press in
+                let x = press.point.x - radius
+                let y = radius - press.point.y
                 var updated = control
                 updated.saturation = min(100, hypot(x, y) / radius * 100).rounded()
                 updated.hue = (atan2(y, x) * 180 / .pi + 360).rounded().truncatingRemainder(dividingBy: 360)
                 control = updated
-            } doubleClick: { control = ColourControl() }
-            .pointer(.crosshair, dragging: pressed ? .closedHand : nil, round: true)
-            .help("\(label) · Hue \(Int(control.hue))° · Saturation \(Int(control.saturation)) · Double-click to reset")
+            } ended: { press in
+                if press.double { control = ColourControl() }
+                finishEdit()
+                focusPhoto()
+            }
             .padding(.vertical, 8)
             if showRail {
                 DevelopRail("Luminance", value: $control.luminance, range: -100...100)
                     .adjustmentGroup("Colour Grading " + label)
                     .frame(width: size)
-                    .accessibilityLabel("\(label) luminance")
                     .help("Luminance \(Int(control.luminance))")
             }
         }

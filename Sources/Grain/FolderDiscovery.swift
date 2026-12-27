@@ -46,10 +46,11 @@ package actor FolderDiscovery {
 
     // Darwin's no-follow flag covers every component, including directories
     // replaced with links since enumeration. Expand the system aliases only.
-    static func openLocal(_ url: URL, directory: Bool = false) throws -> FileHandle {
+    static func openLocal(_ url: URL, directory: Bool = false, ejectable: Bool = false) throws -> FileHandle {
         let path = url.path
         let physical = path.hasPrefix("/var/") || path.hasPrefix("/tmp/") ? "/private" + path : path
-        let fd = open(physical, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY | (directory ? O_DIRECTORY : 0))
+        let fd = open(physical, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY | (directory ? O_DIRECTORY : 0) |
+                      (ejectable ? O_EVTONLY : 0))
         guard fd >= 0 else { throw Failure("Cannot open \(url.lastPathComponent) directly.") }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
@@ -103,7 +104,8 @@ package actor FolderDiscovery {
         return offline
     }
 
-    package func scan(roots: [URL], photos: [Photo]) throws -> FolderChanges {
+    /// `removed` holds the contents that were taken out of the catalogue. They are not new either.
+    package func scan(roots: [URL], photos: [Photo], removed: Set<String> = []) throws -> FolderChanges {
         try Task.checkCancellation()
         var known = Set<PathKey>(), formats = Set<String>()
         var masters = [Content: [Photo]]()
@@ -125,7 +127,7 @@ package actor FolderDiscovery {
             let registered = known.contains(PathKey(file.path))
             let stamp = registered ? nil : (try? FileStamp(file))
             let action = sg_discovery_file(registered, stamp?.placeholder ?? false, stamp?.size == 0,
-                                           previous[file] == stamp, formats.contains(file.pathExtension.uppercased()))
+                                           previous[file] == stamp, !removed.isEmpty || formats.contains(file.pathExtension.uppercased()))
             guard action != SG_DISCOVERY_SKIP, let stamp else { return }
             next[file] = stamp
             if action == SG_DISCOVERY_SETTLE { settling = true; return }
@@ -133,7 +135,7 @@ package actor FolderDiscovery {
         }
 
         // Retain only hashes used in this pass. No hash is needed for an
-        // existing path, or for a format absent from the catalogue.
+        // existing path, or for a format the catalogue never held.
         var verified = [FileStamp: String]()
         func digest(_ url: URL, _ stamp: FileStamp) throws -> String {
             if let cached = verified[stamp] ?? hashes[stamp] {
@@ -148,10 +150,11 @@ package actor FolderDiscovery {
         var additions = [URL]()
         for (url, stamp, compare) in candidates.sorted(by: { $0.url.path < $1.url.path }) {
             try Task.checkCancellation()
-            var possible = false, uncertain = false
+            var possible = false, skip = false
             if compare {
                 do {
                     let key = Content(format: url.pathExtension.uppercased(), digest: try digest(url, stamp))
+                    skip = removed.contains(key.digest)
                     let pending = (unfinished[url.lastPathComponent] ?? []).filter { $0.pendingMatch(url, stamp) }
                     for photo in (masters[key] ?? []) + pending {
                         try Task.checkCancellation()
@@ -160,17 +163,17 @@ package actor FolderDiscovery {
                         if let original, !original.placeholder { same = try digest(photo.url, original) == photo.digest }
                         switch sg_discovery_source(original == nil, original?.placeholder == true, same) {
                         case SG_DISCOVERY_MOVE: moves.insert(photo.url); possible = true
-                        case SG_DISCOVERY_SKIP: uncertain = true
+                        case SG_DISCOVERY_SKIP: skip = true
                         default: break
                         }
                     }
                 } catch {
                     try Task.checkCancellation()
                     if (try? FileStamp(url)) != stamp { settling = true; next[url] = nil }
-                    uncertain = true
+                    skip = true
                 }
             }
-            if !possible && !uncertain { additions.append(url) }
+            if !possible && !skip { additions.append(url) }
         }
         try Task.checkCancellation()
         previous = next
@@ -181,19 +184,25 @@ package actor FolderDiscovery {
                              offline: offline, settling: settling)
     }
 
+    // Reading a large batch can outlast a pause in the first file’s copy.
+    package func recheck(_ files: [URL]) throws {
+        for file in files {
+            try Task.checkCancellation()
+            guard reviewed.contains(file), let stamp = previous[file], try FileStamp(file) == stamp else {
+                throw Failure("File changed or is incomplete. Choose Library → Look for New Photos.")
+            }
+        }
+    }
+
     package func validateAddition(_ url: URL) throws {
         try Task.checkCancellation()
-        let changed = Failure("File changed or is incomplete. Scan the folder again.")
+        let changed = Failure("File changed or is incomplete. Choose Library → Look for New Photos.")
         guard reviewed.contains(url), let stamp = previous[url], !stamp.placeholder,
               try FileStamp(url) == stamp else { throw changed }
         let handle = try Self.openLocal(url)
         defer { try? handle.close() }
         if ["jpg", "jpeg"].contains(url.pathExtension.lowercased()) {
-            // ImageIO can report a truncated JPEG as complete. Require an
-            // end marker after the last scan, allowing appended metadata.
-            guard let data = try handle.readToEnd(),
-                  let scan = data.range(of: Data([0xff, 0xda]), options: .backwards),
-                  data.range(of: Data([0xff, 0xd9]), in: scan.upperBound..<data.endIndex) != nil,
+            guard let data = try handle.readToEnd(), Imaging.hasJPEGEnd(data),
                   let image = CGImageSourceCreateWithData(data as CFData, nil),
                   CGImageSourceGetStatus(image) == .statusComplete,
                   CGImageSourceGetStatusAtIndex(image, 0) == .statusComplete else { throw changed }

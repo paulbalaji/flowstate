@@ -22,6 +22,14 @@ extension Checks {
             throw Failure("Accepted an unsupported RAW layout")
         } catch { try expect(error.localizedDescription == unsupported, "import rejects an unsupported RAW layout") }
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(jpeg)) as? [String: Any] ?? [:]
+        // A drive that goes away takes the pages of a mapped file with it, and the next look at one ends the app.
+        guard let held = LensCorrections.original(input) else { throw Failure("Cannot read the DNG") }
+        let backing = held.withUnsafeBytes { memory in
+            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            _ = proc_regionfilename(getpid(), UInt64(UInt(bitPattern: memory.baseAddress)), &path, UInt32(path.count))
+            return String(cString: path)
+        }
+        try expect(!backing.hasSuffix("/ricoh.dng") && held == Data(contentsOf: input), "lens data is read and never mapped")
         fields["url"] = input.absoluteString
         fields["digest"] = try SHA256.hash(data: Data(contentsOf: input)).map { String(format: "%02x", $0) }.joined()
         let raw = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
@@ -68,10 +76,34 @@ extension Checks {
         guard let shared = viewer.engineProxy(copy), let own = viewer.engineProxy(warmer) else {
             throw Failure("Missing saved picture names")
         }
-        let picture = try await engine.preview(jpeg, edge: 640)
+        let picture = try await engine.preview(jpeg, edge: 2048)
         try await engine.writeRenderedJPEG(picture, to: shared, options: ExportOptions())
         try await engine.writeRenderedJPEG(picture, to: own, options: ExportOptions())
-        _ = try await viewer.preview(master, edge: 640)
+        guard let opening = try await viewer.openingPreview(master),
+              let source = CGImageSourceCreateWithURL(shared as CFURL, nil),
+              let saved = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("Missing saved preview") }
+        try expect(try difference(opening.image, saved).size == 0,
+                   "opening keeps the full saved picture without applying white balance twice")
+        var adjusted = copy
+        adjusted.edits.white = WhiteBalance(4100, 5.04)
+        try expect(try await viewer.openingPreview(adjusted) == nil,
+                   "a small Tint change cannot reuse another copy’s saved preview")
+        let plain = try await viewer.preview(master, edge: 640)
+        var drag = master
+        drag.edits.basic = BasicEdits()
+        drag.edits.basic?.shadows = 75
+        guard let draft = try await viewer.openingPreview(drag) else { throw Failure("Missing first drag") }
+        let edited = try await viewer.preview(drag, edge: 640)
+        try expect(try bytes(draft.image) != bytes(plain) && bytes(draft.image) == bytes(edited),
+                   "the first drag shows the edit on the saved picture with this white balance")
+        var noise = drag
+        noise.edits.finishing = FinishingEdits()
+        noise.edits.finishing?.chroma = 70
+        try expect(try await viewer.openingPreview(noise) == nil,
+                   "the first drag never borrows a preview with different RAW colour noise reduction")
+        drag.edits.profile = .mono
+        try expect(try await viewer.openingPreview(drag) == nil,
+                   "a missing Monochrome picture never borrows the Colour preview")
         master.edits = warmer.edits
         _ = try await viewer.preview(master, edge: 640)
         let reopened = try Catalogue.project(project, cache: folder).load()
@@ -107,8 +139,19 @@ extension Checks {
                    "an unsupported file is remembered without reading it again")
         try expect(try await Imaging(previews: previews).prepareEngine(raw) == .offline,
                    "an offline original is reported")
+        // Only the unedited picture is saved. An edit has to use it while the drive is away.
+        var away = raw
+        away.edits = raw.initialEdits
+        guard let unedited = viewer.engineProxy(away) else { throw Failure("Missing preview name") }
+        try await engine.writeRenderedJPEG(picture, to: unedited, options: ExportOptions())
+        away.edits.exposure = 0.5
+        for edge in [640, 2048] {
+            let shown = try await Imaging(previews: previews).load(away, edge: edge)
+            try expect(shown.outdated, "an edited offline RAW shows its unedited picture, marked, at \(edge)")
+        }
 
         let env = ProcessInfo.processInfo.environment
+        try await maskRAWChecks(env["MASK_RAWS"], folder: folder)
         for path in ["Q3_DNG", "GR3_DNG", "A7IV_COMPRESSED_ARW", "ZR_NEF", "IPHONE_DNG", "CANON_CR2",
                      "Q3_NOISY_DNG", "R6_CR3", "R6_ORDINARY_CR3"] {
             guard let file = env[path] else { continue }

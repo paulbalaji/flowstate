@@ -1,0 +1,190 @@
+//! A photo's edits as Lightroom writes them. Names, ranges and order come from
+//! the reader's own tables, so the two directions cannot drift apart.
+const std = @import("std");
+const preset = @import("preset.zig");
+const Raw = @import("raw_develop.zig").Settings;
+const Settings = @import("develop.zig").Settings;
+const Glow = @import("glow.zig").Glow;
+const Rotation = @import("raw_rotation.zig").Rotation;
+const Str = []const u8;
+const Allocator = std.mem.Allocator;
+const invalid = error.InvalidEdit;
+
+/// Lightroom writes most sliders as whole numbers.
+fn digits(key: Str) f64 {
+    if (std.mem.startsWith(u8, key, "Crop")) return 9;
+    for ([_]struct { Str, f64 }{
+        .{ "Exposure2012", 2 }, .{ "SharpenRadius", 1 }, .{ "PerspectiveRotate", 1 }, .{ "PerspectiveX", 2 }, .{ "PerspectiveY", 2 },
+    }) |entry| if (std.mem.eql(u8, entry[0], key)) return entry[1];
+    return 0;
+}
+
+pub const Writer = struct {
+    a: Allocator,
+    bytes: std.ArrayList(u8) = .empty,
+    context: ?*anyopaque,
+    report: *const fn (?*anyopaque, bool, [*:0]const u8) callconv(.c) void,
+
+    pub fn print(self: *Writer, comptime format: Str, args: anytype) !void {
+        try self.bytes.print(self.a, format, args);
+    }
+
+    pub fn number(self: *Writer, key: Str, value: f64, places: f64) !void {
+        const scale = std.math.pow(f64, 10, places);
+        // Adding zero turns -0 into 0.
+        try self.print(" crs:{s}=\"{d}\"", .{ key, @round(value * scale) / scale + 0 });
+    }
+
+    pub fn text(self: *Writer, key: Str, value: Str) !void {
+        try self.print(" crs:{s}=\"", .{key});
+        for (value) |ch| switch (ch) {
+            '&' => try self.print("&amp;", .{}),
+            '<' => try self.print("&lt;", .{}),
+            '>' => try self.print("&gt;", .{}),
+            '"' => try self.print("&quot;", .{}),
+            0...31 => try self.print(" ", .{}),
+            else => try self.bytes.append(self.a, ch),
+        };
+        try self.print("\"", .{});
+    }
+
+    pub fn switched(self: *Writer, key: Str, value: bool) !void {
+        try self.print(" crs:{s}=\"{s}\"", .{ key, if (value) "True" else "False" });
+    }
+
+    /// Something that has no place in Lightroom's settings.
+    pub fn left(self: *Writer, comptime format: Str, args: anytype) !void {
+        self.report(self.context, false, (try std.fmt.allocPrintSentinel(self.a, format, args, 0)).ptr);
+    }
+
+    /// Something that arrives, but not as it was.
+    pub fn changed(self: *Writer, comptime format: Str, args: anytype) !void {
+        self.report(self.context, true, (try std.fmt.allocPrintSentinel(self.a, format, args, 0)).ptr);
+    }
+};
+
+// The reader stops at its key. This one is handed every slider in turn.
+const Sliders = struct {
+    out: *Writer,
+    settings: *const Settings,
+    crop: bool,
+
+    fn unused(self: Sliders, key: Str) bool {
+        if (std.mem.startsWith(u8, key, "Crop")) return !self.crop;
+        if (std.mem.startsWith(u8, key, "Glow") and key.len > 4) return self.settings.glow.entries[0].amount == 0;
+        return self.settings.vignette == 0 and std.mem.eql(u8, key, "PostCropVignetteStyle");
+    }
+
+    pub fn field(self: Sliders, key: Str, value: anytype, low: f64, high: f64) !bool {
+        if (self.unused(key)) return false;
+        const n: f64 = switch (@typeInfo(@TypeOf(value.*))) {
+            .float => value.*,
+            .int => @floatFromInt(value.*),
+            else => @floatFromInt(@backingInt(value.*)),
+        };
+        if (!(n >= low and n <= high)) return invalid;
+        // Classic still writes five grading controls under their older names.
+        const name = for (preset.aliases) |alias| {
+            if (std.mem.eql(u8, alias.current, key)) break alias.old;
+        } else key;
+        try self.out.number(name, n, digits(key));
+        return false;
+    }
+};
+
+// Lightroom has one glow, and flowstate one of each style.
+fn oneGlow(out: *Writer, s: *Settings) !void {
+    var chosen: ?Glow = null;
+    for (s.glow.entries[0..@min(s.glow.count, s.glow.entries.len)]) |glow| {
+        if (!glow.enabled or glow.amount == 0) continue;
+        if (chosen == null) chosen = glow else try out.left("{s} glow", .{switch (glow.style) {
+            .diffusion => "Diffusion",
+            .bloom => "Bloom",
+            .halation => "Halation",
+            .motion => "Motion",
+            .streak => "Streak",
+            _ => return invalid,
+        }});
+    }
+    s.glow.entries[0] = chosen orelse .{};
+}
+
+fn curve(out: *Writer, key: Str, line: @import("develop.zig").Curve) !void {
+    try out.print("<crs:{s}><rdf:Seq>", .{key});
+    const straight = [_]@import("curve.zig").Point{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 1 } };
+    var previous: f64 = -1;
+    for (if (line.points) |points| points[0..line.count] else &straight) |point| {
+        const x = @round(point.x * 255);
+        // Two points closer than Lightroom can tell apart are one.
+        if (x == previous) continue;
+        if (!(x > previous and x <= 255 and point.y >= 0 and point.y <= 1)) return invalid;
+        try out.print("<rdf:li>{d}, {d}</rdf:li>", .{ x, @round(point.y * 255) });
+        previous = x;
+    }
+    try out.print("</rdf:Seq></crs:{s}>", .{key});
+}
+
+fn write(out: *Writer, raw: *const Raw, camera: Str, width: usize, height: usize, orientation: u16) !void {
+    if (!raw.valid()) return invalid;
+    var s = (raw.develop orelse return invalid).*;
+    const file = try Rotation.fromTag(orientation);
+    @import("crop_frame.zig").toSensor(&s, width, height, file) catch {
+        // Lightroom's two corners cannot describe a tall frame at a steep angle.
+        s.crop = .{ 0, 0, 1, 1 };
+        s.straighten = 0;
+        try out.left("Crop", .{});
+    };
+    const shown: Rotation = @fromBackingInt(@intCast((@backingInt(file) + s.turns) % 4));
+    const crop = s.straighten != 0 or !std.mem.eql(f64, &s.crop, &.{ 0, 0, 1, 1 });
+    try oneGlow(out, &s);
+    if (s.grain > 0 and s.grain_type != 0) try out.changed("Grain uses the Standard type", .{});
+
+    try out.print(
+        \\<x:xmpmeta xmlns:x="adobe:ns:meta/">
+        \\<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        \\<rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+        \\ xmlns:tiff="http://ns.adobe.com/tiff/1.0/" tiff:Orientation="{d}"
+    , .{shown.tag()});
+    try out.print(" crs:Version=\"{s}\" crs:ProcessVersion=\"{s}\"", .{ preset.process, preset.process });
+    try out.text("WhiteBalance", if (raw.custom_white) "Custom" else "As Shot");
+    if (raw.custom_white) {
+        try out.number("Temperature", raw.temperature, 0);
+        try out.number("Tint", raw.tint, 0);
+    }
+    try out.number("Exposure2012", raw.exposure_ev, digits("Exposure2012"));
+    _ = try preset.visitSliders(&s, Sliders{ .out = out, .settings = &s, .crop = crop });
+    const upright = !std.mem.eql(f64, &s.upright, &@import("perspective.zig").identity);
+    try out.print(" crs:PerspectiveUpright=\"{d}\"", .{@as(u32, if (upright) 5 else 0)});
+    if (upright) {
+        try out.print(" crs:UprightTransformCount=\"6\" crs:UprightTransform_5=\"", .{});
+        for (s.upright, 0..) |v, i| try out.print("{s}{d:.9}", .{ if (i == 0) "" else ",", v });
+        try out.print("\"", .{});
+        try out.changed("Check Transform, as Lightroom may straighten differently", .{});
+    }
+    try out.switched("ConvertToGrayscale", s.black_and_white);
+    try out.switched("AutoGrayscaleMix", false);
+    try out.text("ToneCurveName2012", if (s.curves[0].points == null) "Linear" else "Custom");
+    // The base that Lightroom Classic 16.1 lists for each required camera.
+    try out.text("CameraProfile", if (std.ascii.eqlIgnoreCase(camera, "LEICA Q3")) "Adobe Standard v2" else "Adobe Standard");
+    try out.switched("HasSettings", true);
+    try out.switched("HasCrop", crop);
+    try out.switched("AlreadyApplied", false);
+    try out.print(">\n<crs:Look><rdf:Description crs:Name=\"{s}\" crs:Amount=\"1\"/></crs:Look>", .{
+        if (s.black_and_white) @as(Str, "Adobe Monochrome") else "Adobe Color",
+    });
+    for (preset.channels, s.curves) |key, line| try curve(out, key, line);
+    if (s.masks) |set| try @import("mask_xmp.zig").write(out, set, file.size(width, height), @intCast(orientation));
+    try out.print("</rdf:Description></rdf:RDF></x:xmpmeta>", .{});
+}
+
+/// `width` and `height` are the sensor's, `orientation` the original's EXIF
+/// tag. The result belongs to the caller, the reported texts do not.
+pub export fn sg_lightroom_xmp(raw: *const Raw, camera: [*:0]const u8, width: usize, height: usize, orientation: u16, context: ?*anyopaque, report: *const fn (?*anyopaque, bool, [*:0]const u8) callconv(.c) void, length: *usize) ?[*]u8 {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    var out = Writer{ .a = arena.allocator(), .context = context, .report = report };
+    write(&out, raw, std.mem.span(camera), width, height, orientation) catch return null;
+    const xml = std.heap.c_allocator.dupe(u8, out.bytes.items) catch return null;
+    length.* = xml.len;
+    return xml.ptr;
+}

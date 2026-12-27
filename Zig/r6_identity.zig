@@ -113,14 +113,16 @@ fn asShot(color: []const u8) ![3]f64 {
 }
 
 pub fn read(boxes: cr3.Container) !Identity {
-    const root = boxes.cmt1;
+    // The public TIFF directory can move inside CMT1. Maker records
+    // keep their own fixed layout and offsets.
+    const root = try @import("dng_warp.zig").Ifd.root(boxes.cmt1);
     const exif = boxes.cmt2;
     const maker = boxes.cmt3;
     const dng = @import("dng_warp.zig");
     const iso = if (dng.Ifd.init(exif, .little, 8)) |directory| dng.exifSensitivity(directory) catch 0 else |_| 0;
     const model = "Canon EOS R6 Mark III\x00";
-    if (!std.mem.eql(u8, try cr3.field(root, 271, 2, 6), "Canon\x00") or
-        !std.mem.eql(u8, try cr3.field(root, 272, 2, model.len), model) or
+    if (!std.mem.eql(u8, try root.read(271, 2, 6), "Canon\x00") or
+        !std.mem.eql(u8, try root.read(272, 2, model.len), model) or
         try long(maker, 0x10) != model_id) return error.UnsupportedCamera;
 
     // CameraSettings quality must agree with the sensor track.
@@ -140,7 +142,7 @@ pub fn read(boxes: cr3.Container) !Identity {
         .prime = prime,
         .neutral = try asShot(boxes.color),
         .levels = levels,
-        .rotation = try Rotation.fromTag(try scalar(root, 274)),
+        .rotation = try Rotation.fromRoot(root),
     };
 }
 
@@ -187,4 +189,17 @@ test "R6 lossless conversions meter diffuse white like the original CR3" {
         try std.testing.expectEqual(original.headroom_ev, converted.headroom_ev);
     }
     try std.testing.expectEqual(0, (try Levels.parse(640, 2048, 13995)).headroom_ev);
+}
+
+test "R6 CMT1 cannot read the camera model from its own directory or beyond the box" {
+    const dng = @import("dng_warp.zig");
+    var bytes: [48]u8 = @splat(0);
+    @memcpy(bytes[0..8], "II*\x00\x1e\x00\x00\x00");
+    bytes[30] = 1;
+    dng.field(&bytes, 32, .little, 272, 2, 22, 8);
+    const root = try dng.Ifd.root(&bytes);
+    _ = try root.read(272, 2, 22);
+    try std.testing.expectError(error.InvalidOffset, dng.Ifd.root(bytes[0..47]));
+    bytes[40] = 9;
+    try std.testing.expectError(error.InvalidOffset, root.read(272, 2, 22));
 }

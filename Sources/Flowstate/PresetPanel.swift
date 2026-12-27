@@ -33,7 +33,7 @@ struct PresetPanel: View {
             LazyVStack(spacing: 0) {
                 // A click must never change more photos than people expect.
                 if lib.selected.count > 1, !empty {
-                    Text(lib.autoSync ? "Applies to all \(lib.selected.count) photos" : "Applies to this photo only")
+                    Text(lib.autoSync ? "Applies to the selection" : "Applies to this photo only")
                         .lineLimit(1).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
                         .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
                 }
@@ -104,7 +104,7 @@ struct PresetPanel: View {
                     else { opened.formSymmetricDifference([name]) }
                 }
                 SidebarRow(title: name, count: items.count, open: open, toggle: toggle, action: toggle)
-                    .help(name).accessibilityValue("\(items.count) presets, " + (open ? "open" : "closed"))
+                    .help(name).accessibilityValue((items.count == 1 ? "1 preset" : "\(items.count) presets") + (open ? ", open" : ", closed"))
                 if open { rows(items, inset: Style.indent) }
             }
         }
@@ -215,7 +215,7 @@ struct AppliedPreset {
 extension Library {
     /// Without targets it reaches the same photos as a slider, so this one, or the selection while Auto Sync is on.
     func apply(_ preset: Preset, to targets: Set<Photo.ID>? = nil) {
-        guard let photo = active else { return }
+        guard keepTool(), let photo = active else { return }
         endPreview()
         draft = nil
         before = false
@@ -223,7 +223,8 @@ extension Library {
         if !inUse(preset) { appliedPreset = AppliedPreset(preset: preset.id, photo: photo.id, before: photo.edits) }
         let ids = targets ?? (sync ? selected : [photo.id])
         if let saved = preset.saved {
-            apply(saved.edits, raw: saved.raw, to: ids, groups: saved.groups)
+            apply(saved.edits, raw: saved.raw, to: ids, groups: saved.groups, cropSize: saved.cropSize, preset: true)
+            if let warning = saved.edits.masks?.maskWarning { status = warning }
         } else {
             change(ids, editsOnly: true) { preset.apply(to: &$0) }
         }

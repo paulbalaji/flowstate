@@ -9,6 +9,8 @@ package struct SavedSettings: Sendable {
     package let edits: Edits
     package let raw: Bool
     package let groups: Set<EditGroup>
+    /// The photo a saved crop was made for, the right way up.
+    package let cropSize: CGSize?
     fileprivate let bytes: Data
 
     func applicable(raw target: Bool) -> Set<EditGroup> {
@@ -29,7 +31,11 @@ package struct PresetStore: Sendable {
     }
 
     private let root: URL
-    package init(root: URL) { self.root = root.standardizedFileURL }
+    private let retained: @MainActor @Sendable (String) -> Void
+    package init(root: URL, retained: @escaping @MainActor @Sendable (String) -> Void = { _ in }) {
+        self.root = root.standardizedFileURL
+        self.retained = retained
+    }
 
     private struct Request: Encodable {
         let defaults = Edits.neutralGroups
@@ -37,6 +43,8 @@ package struct PresetStore: Sendable {
         var raw = false
         var source: Edits?
         var selected = [String]()
+        var size: [Double]?
+        var brushes: Data?
     }
 
     private struct Contents: Decodable {
@@ -45,6 +53,8 @@ package struct PresetStore: Sendable {
         let edits: Edits
         let selected: Set<EditGroup>
         let skipped: [String]
+        let size: [Double]?
+        let brushes: String?
     }
 
     private static func convert(_ request: Data, _ file: Data) throws -> Data {
@@ -65,13 +75,19 @@ package struct PresetStore: Sendable {
     private func decode(_ file: URL, _ bytes: Data) throws -> Preset {
         let json = try Self.convert(Self.read.get(), bytes)
         guard let value = try? JSONDecoder().decode(Contents.self, from: json) else { throw Error.damaged }
-        let saved = SavedSettings(edits: value.edits, raw: value.raw, groups: value.selected, bytes: bytes)
+        var size: CGSize?
+        if value.selected.contains(.crop), let sides = value.size, sides.count == 2, sides.allSatisfy({ $0 > 0 }) {
+            size = CGSize(width: sides[0], height: sides[1])
+        }
+        var edits = value.edits
+        try edits.masks?.readBrushes(from: value.brushes.flatMap { Data(base64Encoded: $0) } ?? Data())
+        let saved = SavedSettings(edits: edits, raw: value.raw, groups: value.selected, cropSize: size, bytes: bytes)
         return Preset(url: file.standardizedFileURL, name: value.name, folder: value.folder, saved: saved, skipped: value.skipped)
     }
 
     private func read(_ file: URL) throws -> Preset {
         let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard info.isRegularFile == true, let size = info.fileSize, size <= 8 * 1024 * 1024 else { throw Error.damaged }
+        guard info.isRegularFile == true, let size = info.fileSize, size <= 120 * 1024 * 1024 else { throw Error.damaged }
         return try decode(file, Data(contentsOf: file))
     }
 
@@ -115,8 +131,10 @@ package struct PresetStore: Sendable {
     }
 
     package func save(name: String, folder: String, edits: Edits? = nil, raw: Bool = false,
-                      groups: Set<EditGroup> = [], original: Preset? = nil, replacing: Preset? = nil) throws -> Preset {
-        try writing {
+                      groups: Set<EditGroup> = [], cropSize: CGSize? = nil, original: Preset? = nil, replacing: Preset? = nil) throws -> Preset {
+        // A repair belongs to one original.
+        let groups = groups.subtracting([.heal])
+        return try writing {
             if let original { try verify(original) }
             if let replacing { try verify(replacing) }
             let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -127,7 +145,9 @@ package struct PresetStore: Sendable {
             } else if replacing != nil { throw Error.changed }
             let prior = original ?? replacing
             let url = prior?.id ?? root.appending(path: UUID().uuidString + ".fspreset")
-            let request = Request(name: name, folder: folder, raw: raw, source: edits, selected: groups.map(\.rawValue))
+            let size: [Double]? = groups.contains(.crop) ? cropSize.map { [Double($0.width), Double($0.height)] } : nil
+            var request = Request(name: name, folder: folder, raw: raw, source: edits, selected: groups.map(\.rawValue), size: size)
+            if groups.contains(.masks) { request.brushes = try edits?.masks?.book?.packed() }
             let bytes = try Self.convert(JSONEncoder().encode(request), prior?.saved?.bytes ?? Data())
             let result = try decode(url, bytes)
             if let prior { try replace(prior, with: result, removing: original == nil ? nil : replacing) }
@@ -152,7 +172,7 @@ package struct PresetStore: Sendable {
         guard current.id == preset.id, let saved = preset.saved, let previous = current.saved else { throw Error.changed }
         try saved.bytes.write(to: current.id, options: .atomic)
         do {
-            if let removing { try FileManager.default.trashItem(at: removing.id, resultingItemURL: nil) }
+            if let removing { try moveToTrash(removing) }
             if let restoring {
                 guard let old = restoring.saved, restoring.id.deletingLastPathComponent().path == root.path else { throw Error.changed }
                 try old.bytes.write(to: restoring.id, options: .withoutOverwriting)
@@ -163,10 +183,23 @@ package struct PresetStore: Sendable {
         }
     }
 
+    // Vacate the local name under the preset lock so Undo can restore it
+    // immediately. Trash must never see a newer preset at the original path.
+    private func moveToTrash(_ preset: Preset) throws {
+        let removed = root.appending(path: "Removed", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: removed, withIntermediateDirectories: true)
+        let file = removed.appending(path: UUID().uuidString + ".fspreset", directoryHint: .notDirectory)
+        try Imaging.publishExclusive(preset.id.path, to: file.path)
+        Task.detached(priority: .utility) {
+            do { try FileManager.default.trashItem(at: file, resultingItemURL: nil) }
+            catch { await retained("Could not move “\(preset.name)” to the Trash. Kept at \(file.path).") }
+        }
+    }
+
     package func trash(_ preset: Preset) throws {
         try writing {
             try verify(preset)
-            try FileManager.default.trashItem(at: preset.id, resultingItemURL: nil)
+            try moveToTrash(preset)
         }
     }
 

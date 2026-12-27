@@ -49,7 +49,7 @@ extension Imaging {
     // left. Reads the photo as shot in its displayed crop, then draws each value
     // before accepting it.
     package func meter(_ photo: Photo, point: CGPoint? = nil, whiteBalance: Bool = true) throws -> MeterReading {
-        let engineFrame = engine.frame(photo.digest)
+        let engineFrame = engine.frame(photo)
         let raw = photo.isRaw
         guard !raw || engineFrame != nil else {
             throw Failure(engine.failure(photo.digest) ?? "Wait until \(photo.edits.profile.title) has loaded, then try again.")

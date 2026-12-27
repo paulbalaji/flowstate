@@ -1,0 +1,263 @@
+import Foundation
+import ImageIO
+import Grain
+import Metal
+
+extension BrushSession {
+    @discardableResult func lift(in catalogue: Catalogue) throws -> Photo {
+        let photo = try lift()
+        try catalogue.save([photo])
+        return photo
+    }
+}
+
+extension Checks {
+    private static let tip = BrushTip(radius: 0.04, feather: 0.5, flow: 0.7, followEdges: true)
+    private static let size = CGSize(width: 900, height: 600)
+
+    // Run only in the child. The parent kills it inside the UPDATE trigger.
+    @MainActor static func brushCrash() async throws {
+        let folder = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+        let library = try Catalogue.project(folder.appending(path: "Paint.flowstate"), cache: folder)
+        let photo = try library.load()[0]
+        let brush = try await Imaging(previews: folder).brush(photo, target: .paint(0, 0))
+        try brush.down(tip)
+        try brush.input(CGPoint(x: 24, y: 25), in: size)
+        try brush.lift(in: library)
+        throw Failure("The crash hook did not run.")
+    }
+
+    @MainActor static func brushChecks() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { print("SKIP brush checks without Metal"); return }
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "Paint.flowstate")
+        let source = folder.appending(path: "photo.jpg")
+        let engine = Imaging(previews: folder)
+        try fixture(at: source, stripes: false)
+        let original = try await engine.ingest(source)
+        try Catalogue.project(file, cache: folder, create: true, rendering: 4).save([original])
+        try run(file, #"UPDATE photos SET rendering='{"version":4}'"#)
+        let library = try Catalogue.project(file, cache: folder)
+        var photo = try library.loadUpdated()[0]
+        let backup = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .first { $0.lastPathComponent.hasPrefix("Paint before v") }!
+        let schema = "SELECT count(*) FROM sqlite_schema WHERE name='brush_nodes'"
+        try expect(try text(backup, schema) == "0" && text(file, schema) == "1", "brush upgrade leaves the version 4 backup unchanged")
+        do {
+            _ = try Catalogue.project(file, cache: folder, rendering: 4)
+            throw Failure("Older build opened the brush catalogue")
+        } catch let error as Failure where error.localizedDescription == "A newer version of flowstate updated this catalogue. Open it with that version." {}
+
+        let brush = try await engine.brush(photo, target: .new)
+        try brush.down(tip)
+        try brush.input(CGPoint(x: 150, y: 120), in: size)
+        try brush.input(CGPoint(x: -1, y: 120), in: size)
+        try brush.input(CGPoint(x: 750, y: 120), in: size)
+        photo = try brush.lift(in: library)
+        let exposure = MaskSlider.all.first { $0.name == "Exposure" }!
+        photo.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, -1.5), to: photo.edits.masks).record
+        try library.save([photo])
+        let count = "SELECT count(*) FROM brush_nodes"
+        // Force a spill to disk only after both writes. The file grows while
+        // the rollback journal is hot. A bounded query holds COMMIT back.
+        try run(file, """
+            CREATE TABLE spill(data BLOB);
+            CREATE TRIGGER pause AFTER UPDATE ON photos WHEN (SELECT count(*) FROM brush_nodes)=2 BEGIN
+              INSERT INTO spill SELECT zeroblob(65536) FROM json_each('[' || replace(hex(zeroblob(256)), '0','0,') || '0]');
+              SELECT sum(i) FROM (WITH RECURSIVE stall(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM stall WHERE i<10000000) SELECT i FROM stall);
+            END;
+            """)
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        child.arguments = ["--brush-crash", folder.path]
+        try child.run()
+        while child.isRunning {
+            if let size = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber, size.intValue > 1 << 20 {
+                kill(child.processIdentifier, SIGKILL)
+                break
+            }
+            usleep(2000)
+        }
+        child.waitUntilExit()
+        try run(file, "DROP TRIGGER pause; DROP TABLE spill")
+        let reopened = try Catalogue.project(file, cache: folder)
+        try expect(try child.terminationReason == .uncaughtSignal && child.terminationStatus == SIGKILL &&
+                   reopened.load()[0].edits == photo.edits && text(file, count) == "1", "a killed lift rolls back both the node and the photo")
+        let prior = photo
+        // Force a complete render in the reference session by changing
+        // zoom before each draw. Also keep an older published frame alive.
+        for edge in [0, 315] {
+            let a = try await engine.brush(photo, target: .paint(0, 0))
+            let b = try await engine.brush(photo, target: .paint(0, 0))
+            for session in [a, b] {
+                try session.down(tip)
+                try session.input(CGPoint(x: 123, y: 250), in: size)
+            }
+            let held = try a.preview(edge: edge)
+            let original = try await pixels(held)
+            for x in [129, 270, 481, 898] {
+                for session in [a, b] {
+                    try session.input(CGPoint(x: x, y: 266), in: size)
+                    try session.input(CGPoint(x: x, y: 315), in: size)
+                }
+                _ = try b.preview(edge: edge == 0 ? 315 : 0)
+                let partial = try await pixels(a.preview(edge: edge))
+                let full = try await pixels(b.preview(edge: edge))
+                guard partial == full, partial != original else { throw Failure("Brush canvas diverged at \(x), edge \(edge)") }
+            }
+            let retained = try await pixels(held)
+            try expect(retained == original, "brush patches preserve published frames at edge \(edge)")
+        }
+        let painter = try await engine.brush(photo, target: .paint(0, 0))
+        try painter.down(tip, erase: true)
+        try painter.input(CGPoint(x: 150, y: 120), in: size)
+        let frame = try painter.preview(edge: 0), fit = try painter.preview(edge: 315)
+        photo = try painter.lift(in: reopened)
+        let after = try await engine.preview(photo, edge: 0)
+        let small = try await engine.preview(photo, edge: 315)
+        try await compareCanvas([(frame, after), (fit, small)], clipping: false)
+        print("PASS live brush agrees with saved Fit and native output within one sRGB code")
+        try reopened.save([prior])
+        let restored = try reopened.load()[0]
+        let levels = try await engine.preview(restored, edge: 0)
+        let before = try codes(levels), erased = try codes(after)
+        let a = (120 * 900 + 150) * 4, b = (120 * 900 + 450) * 4
+        try expect(restored.edits == prior.edits && before[a] < erased[a] && before[b] == erased[a],
+                   "Undo restores one lift and leaving the picture breaks the stroke")
+        // Paint in display coordinates, then compare the live stroke to the
+        // reopened export and verify the press hit the intended pixels.
+        for turn in [0, 1] {
+            var framed = original
+            framed.edits.turns = turn
+            if turn == 0 { framed.edits.framing = CropFraming(rect: [0.25, 0.1, 0.95, 0.75], angle: 6) }
+            let bounds = MaskFrame(framed).size
+            let plain = try await engine.preview(framed, edge: 0)
+            let seed = try await engine.brush(framed, target: .new)
+            try seed.down(tip)
+            try seed.input(CGPoint(x: bounds.width * 0.25, y: bounds.height * 0.75), in: bounds)
+            framed = try seed.lift()
+            framed.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, -1.5), to: framed.edits.masks).record
+            let live = try await engine.brush(framed, target: .paint(0, 0))
+            try live.down(tip)
+            try live.input(CGPoint(x: bounds.width * 0.75, y: bounds.height * 0.25), in: bounds)
+            let preview = try live.preview(edge: 0)
+            let project = folder.appending(path: "Framed-\(turn).flowstate")
+            try live.lift(in: Catalogue.project(project, cache: folder, create: true))
+            let saved = try Catalogue.project(project, cache: folder).load()[0]
+            let result = try await engine.preview(saved, edge: 0)
+            let before = try codes(plain), after = try codes(result)
+            for (x, y, hit) in [(1, 3, true), (3, 1, true), (1, 1, false), (3, 3, false)] {
+                let i = (result.width * (result.height * y / 4) + result.width * x / 4) * 4
+                guard (before[i] > after[i]) == hit else { throw Failure("Brush missed its displayed position") }
+            }
+            var options = ExportOptions()
+            options.format = .tiff
+            options.space = .sRGB
+            options.prefix = "Brush-\(turn)"
+            options.longEdge = 0
+            let report = try await engine.deliver(options.plan([saved])[0], folder: folder, options: options)
+            guard let url = report.written.first, let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let tiff = CGImageSourceCreateImageAtIndex(src, 0, nil) else { throw Failure("Brush TIFF export failed") }
+            try await compareCanvas([(preview, result), (preview, tiff)], clipping: false)
+        }
+        print("PASS painted masks land on the press across crop and turn, matching reopened previews and TIFFs")
+        var copy = prior
+        copy.virtualCopy = "copy"
+        let second = folder.appending(path: "second.jpg")
+        try fixture(at: second, stripes: false, width: 450, height: 300)
+        var pasted = try await engine.ingest(second)
+        pasted.edits.turns = 1
+        pasted.edits.apply(prior.edits, groups: [.masks])
+        try reopened.save([copy, pasted])
+        let turned = try await engine.preview(pasted, edge: 0)
+        let other = try codes(turned)
+        try expect(turned.width == 300 && turned.height == 450 && other[(75 * 300 + 239) * 4] < other[(225 * 300 + 239) * 4],
+                   "paste follows the upright picture through a change of size and turn")
+
+        for i in 2..<500 {
+            try painter.down(BrushTip(radius: 0.003, feather: 0.5, flow: 0.1))
+            try painter.input(CGPoint(x: 100 + i, y: 320), in: size)
+            try painter.lift(in: reopened)
+        }
+        let last = try Catalogue.project(file, cache: folder).load()[0]
+        let final = try await engine.preview(last, edge: 0)
+        try expect(try text(file, count) == "500" && last.edits == painter.photo.edits && codes(final)[(320 * 900 + 250) * 4] < before[b],
+                   "500 strokes reopen and replay while a virtual copy and paste share the parent")
+        let saved = folder.appending(path: "Backup.flowstate"), recovered = folder.appending(path: "Recovered.flowstate")
+        try await reopened.backup(to: saved)
+        try await Catalogue.restore(from: saved, to: recovered)
+        let archive = try Catalogue.project(recovered, cache: folder)
+        try expect(try archive.load().map(\.edits) == [last.edits, copy.edits, pasted.edits] && text(recovered, count) == "500",
+                   "backup and restore retain every shared brush head")
+        photo.edits = Edits()
+        try reopened.save([photo])
+        try expect(try reopened.load()[0].edits.masks == nil && text(file, count) == "500", "Reset removes the head and retains Undo data")
+        for sql in ["UPDATE brush_nodes SET stroke=zeroblob(32) WHERE parent IS NULL", "DELETE FROM brush_nodes WHERE parent IS NULL"] {
+            try run(recovered, sql)
+            let broken = try archive.load()[0]
+            guard let warning = broken.edits.masks?.maskWarning else { throw Failure("No warning for missing paint") }
+            _ = try await engine.preview(broken, edge: 315)
+            do { try await archive.backup(to: folder.appending(path: "Invalid.flowstate")); throw Failure("Copied invalid brush data") }
+            catch let failure as Failure where failure.localizedDescription == warning {}
+        }
+        print("PASS missing or damaged paint leaves other edits visible and prevents an incomplete backup")
+    }
+}
+
+extension Checks {
+    @MainActor static func brushTiming() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = try Catalogue(at: folder)
+        let source = folder.appending(path: "60MP.jpg")
+        let engine = Imaging(previews: folder)
+        try fixture(at: source, stripes: true, width: 9504, height: 6336)
+        var photo = try await engine.ingest(source)
+        guard photo.width == 9504, photo.height == 6336 else { throw Failure("Unexpected timing fixture") }
+        let first = try await engine.brush(photo, target: .new)
+        try first.down(tip)
+        try first.input(CGPoint(x: 100, y: 100), in: size)
+        photo = try first.lift(in: library)
+        let slider = MaskSlider.all.first { $0.name == "Exposure" }!
+        photo.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: slider.id, -1.5), to: photo.edits.masks).record
+        try library.save([photo])
+        // Vary stroke depth and mask count independently. Duplicates
+        // share the saved head but each contributes its own adjustment.
+        let seed = photo
+        for (strokes, masks) in [(1, 1), (5, 1), (20, 1), (1, 5), (1, 20)] {
+            photo = seed
+            for _ in 1..<masks {
+                photo.edits.masks = try MaskSet.apply(.duplicate(mask: 0), to: photo.edits.masks).record
+            }
+            let brush = try await engine.brush(photo, target: .paint(0, 0))
+            for i in 1..<strokes {
+                try brush.down(tip)
+                try brush.input(CGPoint(x: 100 + i, y: 100), in: size)
+                try brush.lift(in: library)
+            }
+            for (index, (edge, follow)) in [(0, false), (2048, false), (0, true), (2048, true)].enumerated() {
+                if (strokes > 1 || masks > 1) && (edge != 0 || follow) { continue }
+                try brush.down(BrushTip(radius: 0.012, feather: 0.5, flow: 0.7, followEdges: follow))
+                var times = [Double]()
+                for i in 0..<85 {
+                    let point = CGPoint(x: 100 + 8 * i, y: (follow ? 230 : 350) + i % 20)
+                    let start = DispatchTime.now().uptimeNanoseconds
+                    try autoreleasepool {
+                        try brush.input(point, in: size, pressure: 0.9)
+                        let frame = try brush.preview(edge: edge)
+                        guard frame.width == (edge == 0 ? 9504 : edge) else { throw Failure("Wrong brush frame") }
+                        if i >= 5 { times.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6) }
+                    }
+                }
+                let start = DispatchTime.now().uptimeNanoseconds
+                let saved = try brush.lift(in: library)
+                let save = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+                guard try library.load().first?.edits == saved.edits else { throw Failure("Brush did not save") }
+                print("9504x6336 strokes=\(strokes + index) masks=\(masks) edge=\(edge) follow=\(follow) frames=\(times.count) p50_ms=\(times.sorted()[39]) p95_ms=\(times.sorted()[75]) save_ms=\(save)")
+            }
+        }
+    }
+}

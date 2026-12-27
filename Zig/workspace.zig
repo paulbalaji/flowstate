@@ -10,6 +10,7 @@ pub const Workspace = extern struct {
     develop: bool = false,
     loupe: bool = false,
     crop: bool = false,
+    healing: bool = false,
     sampling: bool = false,
     clipping: bool = false,
     compare: bool = false,
@@ -23,6 +24,7 @@ pub const Workspace = extern struct {
     full: bool = false,
     zoom: u8 = 0,
     previous_zoom: u8 = 1,
+    masking: bool = false,
 
     fn magnify(self: *Workspace, value: u8) void {
         if (value != self.zoom) {
@@ -62,7 +64,9 @@ export fn sg_set_zoom(s: *Workspace, value: u8) void {
 
 export fn sg_end_tools(s: *Workspace) void {
     s.crop = false;
+    s.healing = false;
     s.sampling = false;
+    s.masking = false;
 }
 
 // Buttons and keys feed the same reducer. No catalogue or platform callbacks
@@ -73,23 +77,37 @@ export fn sg_workspace_send(s: *Workspace, cmd: shortcut.Command) bool {
 
 fn send(s: *Workspace, cmd: shortcut.Command) bool {
     switch (cmd.action) {
-        .grid, .loupe, .develop => s.open(cmd.action),
+        .grid, .loupe, .develop => {
+            // In Develop, D goes back from a tool to the photo.
+            sg_end_tools(s);
+            s.open(cmd.action);
+        },
         .grid_style => s.grid_style = (s.grid_style % 3 + 1) % 3,
         .info => s.info = (s.info % 3 + 1) % 3,
         .full => s.full = !s.full,
         .lights => s.lights = @intCast(@mod(@as(i16, s.lights) + cmd.value, 3)),
         .clipping => s.clipping = !s.clipping,
-        .crop, .balance => {
+        .crop, .balance, .heal => {
             s.open(.develop);
             s.before = false;
-            if (cmd.action == .crop) {
-                s.inspector = true;
-                s.crop = !s.crop;
-                s.sampling = false;
-            } else {
-                s.sampling = !s.sampling;
-                s.crop = false;
+            const prior = s.*;
+            sg_end_tools(s);
+            // The tool's own key closes it again.
+            switch (cmd.action) {
+                .crop => s.crop = !prior.crop,
+                .heal => s.healing = !prior.healing,
+                else => s.sampling = !prior.sampling,
             }
+            if (s.crop or s.healing) s.inspector = true;
+        },
+        // A new gradient opens Masking, the tool's own key also closes it.
+        .mask, .gradient => {
+            const open = !s.masking or cmd.action == .gradient;
+            s.open(.develop);
+            s.before = false;
+            s.inspector = true;
+            sg_end_tools(s);
+            s.masking = open;
         },
         .compare => {
             s.open(.develop);
@@ -123,12 +141,18 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             }
         },
         .escape => {
+            // First only the tool, so the zoom you work at stays.
+            if (s.crop or s.healing or s.masking) {
+                sg_end_tools(s);
+                return true;
+            }
             if (!s.full and s.zoom == 0 and !s.develop and !s.compare) s.loupe = false;
             s.full = false;
             s.compare = false;
             s.magnify(0);
             sg_end_tools(s);
         },
+        .finish_tool => sg_end_tools(s),
         .header => s.header = !s.header,
         .strip => s.strip = !s.strip,
         .sidebar => s.sidebar = !s.sidebar,
@@ -142,41 +166,6 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
 
 export fn sg_mark_selection(s: Workspace) bool {
     return !s.single() and !s.full;
-}
-
-const EditGroups = extern struct {
-    profile: bool,
-    white_balance: bool,
-    tone: bool,
-    presence: bool,
-    curves: bool,
-    mixer: bool,
-    grading: bool,
-    calibration: bool,
-    detail: bool,
-    lens: bool,
-    transform: bool,
-    effects: bool,
-    crop: bool,
-};
-
-// Keep optical corrections and framing specific to each photo unless requested.
-export fn sg_standard_edit_groups() EditGroups {
-    return .{
-        .profile = true,
-        .white_balance = true,
-        .tone = true,
-        .presence = true,
-        .curves = true,
-        .mixer = true,
-        .grading = true,
-        .calibration = true,
-        .detail = true,
-        .lens = false,
-        .transform = false,
-        .effects = true,
-        .crop = false,
-    };
 }
 
 export fn sg_sync_selection(s: Workspace, active_selected: bool) bool {
@@ -225,6 +214,22 @@ test "one reducer handles button and keyboard module changes" {
     try std.testing.expect(!send(&state, .{ .action = .paste }));
 }
 
+test "one tool at a time, and Escape and Return close it without losing the zoom" {
+    const tools = [_]shortcut.Action{ .crop, .heal };
+    for (tools) |tool| for ([_]shortcut.Action{ .escape, .finish_tool, tool }) |end| {
+        var state = Workspace{ .develop = true, .zoom = 1, .inspector = false };
+        _ = send(&state, .{ .action = .balance });
+        for (tools) |other| {
+            if (other != tool) _ = send(&state, .{ .action = other });
+        }
+        _ = send(&state, .{ .action = tool });
+        try std.testing.expect(state.inspector and !state.sampling);
+        try std.testing.expect(state.crop == (tool == .crop) and state.healing == (tool == .heal));
+        _ = send(&state, .{ .action = end });
+        try std.testing.expect(!state.crop and !state.healing and state.zoom == 1 and state.develop);
+    };
+}
+
 test "white balance samples only the edited frame" {
     var state = sg_workspace_init();
     try std.testing.expect(send(&state, shortcut.resolve('w', .{})));
@@ -269,4 +274,24 @@ test "dimmed lights take precedence over full screen and lights out stays black"
     try std.testing.expectEqual(0.0, sg_canvas_white(.{ .develop = true, .lights = 2 }, 0));
     try std.testing.expectEqual(0.0, sg_canvas_white(.{ .loupe = true, .full = true }, 0));
     try std.testing.expectEqual(0.0, sg_canvas_white(.{ .full = true }, 0));
+}
+
+test "Masking replaces the other tools, and Escape closes it without losing the zoom" {
+    var state = sg_workspace_init();
+    _ = send(&state, shortcut.resolve('r', .{}));
+    _ = send(&state, shortcut.resolve('W', .{ .shift = true }));
+    try std.testing.expect(state.develop and state.masking and !state.crop);
+    _ = send(&state, shortcut.resolve('m', .{ .develop = true, .single = true, .masking = true }));
+    _ = send(&state, .{ .action = .zoom });
+    try std.testing.expect(state.masking and state.zoom != 0);
+    _ = send(&state, .{ .action = .escape });
+    try std.testing.expect(!state.masking and state.zoom != 0 and state.develop);
+    _ = send(&state, shortcut.resolve('M', .{ .shift = true }));
+    _ = send(&state, shortcut.resolve('W', .{ .shift = true }));
+    try std.testing.expect(!state.masking);
+    for ([_]shortcut.Action{ .crop, .balance, .grid }) |tool| {
+        _ = send(&state, .{ .action = .gradient });
+        _ = send(&state, .{ .action = tool });
+        try std.testing.expect(!state.masking);
+    }
 }

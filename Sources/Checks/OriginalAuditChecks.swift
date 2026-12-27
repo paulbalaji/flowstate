@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Grain
 
@@ -19,6 +20,7 @@ extension Checks {
         var changed = bytes
         changed[0] ^= 1
         let master = try await viewer.ingest(source)
+        try await dngAuditChecks(master, folder: folder)
         var proof = master
         proof.virtualCopy = "proof"
         proof.edits.exposure = -1
@@ -26,7 +28,7 @@ extension Checks {
         let rows = [master, proof, duplicate]
         try catalogue.save(rows)
 
-        try expect(try await OriginalAudit(cache: cache).scan(rows).isEmpty,
+        try expect(try await OriginalAudit(cache: cache).review(rows).issues.isEmpty,
                    "uncached audit accepts identical originals at independent paths")
         let entries = try files.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
         guard entries.count == 1, let index = entries.first else { throw Failure("Missing audit cache") }
@@ -35,26 +37,26 @@ extension Checks {
                    "persistent verification cache omits original filenames")
         try changed.write(to: source, options: .atomic)
         let expected: [URL: OriginalIssue] = [source: .changed]
-        try expect(try await OriginalAudit(cache: cache).scan(rows) == expected,
+        try expect(try await OriginalAudit(cache: cache).review(rows).issues == expected,
                    "reopened audit detects a same-length replacement once for master and version")
-        try expect(try await OriginalAudit(cache: cache).scan(rows) == expected,
+        try expect(try await OriginalAudit(cache: cache).review(rows).issues == expected,
                    "a changed original stays flagged when the next launch uses the saved index")
         try Data("invalid JSON".utf8).write(to: index)
         let audit = OriginalAudit(cache: cache)
-        try expect(try await audit.scan(rows) == expected, "damaged audit cache falls back to verifying bytes")
+        try expect(try await audit.review(rows).issues == expected, "damaged audit cache falls back to verifying bytes")
         try bytes.write(to: source, options: .atomic)
-        try expect(try await audit.scan(rows).isEmpty, "returning the correct bytes clears the changed status")
+        try expect(try await audit.review(rows).issues.isEmpty, "returning the correct bytes clears the changed status")
 
         // Keep the inode, size and modification time fixed. A full verification
         // must read the original even if the quick scan can reuse a file stamp.
         let date = Date(timeIntervalSince1970: 1_700_000_000)
         try files.setAttributes([.modificationDate: date], ofItemAtPath: source.path)
-        _ = try await audit.scan(rows)
+        _ = try await audit.review(rows).issues
         let handle = try FileHandle(forWritingTo: source)
         try handle.write(contentsOf: changed.prefix(1))
         try handle.close()
         try files.setAttributes([.modificationDate: date], ofItemAtPath: source.path)
-        try expect(try await audit.scan(rows, verifyAll: true) == expected,
+        try expect(try await audit.review(rows, verifyAll: true).issues == expected,
                    "full verification catches an in-place edit with preserved size and modification date")
         try expect(try Data(contentsOf: source) == changed && Data(contentsOf: twin) == bytes,
                    "verification leaves both originals untouched")
@@ -64,25 +66,72 @@ extension Checks {
         try files.moveItem(at: source, to: moved)
         try files.removeItem(at: twin)
         try files.createDirectory(at: twin, withIntermediateDirectories: false)
-        try expect(try await audit.scan(rows) == [source: .offline, twin: .unreadable],
+        try expect(try await audit.review(rows).issues == [source: .offline, twin: .unreadable],
                    "missing and non-file originals have distinct issues even with identical digests")
         try files.removeItem(at: twin)
         try bytes.write(to: twin)
-        try expect(try await audit.scan(rows) == [source: .offline], "returning a file clears only its own issue")
+        try expect(try await audit.review(rows).issues == [source: .offline], "returning a file clears only its own issue")
 
         try catalogue.relink(proof, to: moved)
         try changed.write(to: source)
         let reopened = try Catalogue.project(project, cache: folder).load()
-        let current = try await audit.scan(reopened)
+        let current = try await audit.review(reopened).issues
         try expect(reopened.map(\.url) == [moved, moved, twin] && current.isEmpty,
                    "a reused path cannot keep a stale warning after the family reconnects")
         let cancelled = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            _ = try await audit.scan(reopened)
+            _ = try await audit.review(reopened).issues
         }
         do {
             try await cancelled.value
             throw Failure("Cancelled audit returned a result")
         } catch is CancellationError { print("PASS cancellation stops a warm original audit") }
+    }
+
+    @MainActor private static func dngAuditChecks(_ template: Photo, folder: URL) async throws {
+        let db = try Catalogue(at: folder.appending(path: "DNG"))
+        let audit = OriginalAudit(cache: db.previews)
+        let file = folder.appending(path: "legacy.dng")
+        let bytes = try acceptedDNG
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(template)) as? [String: Any] ?? [:]
+        fields["url"] = file.absoluteString
+        fields["digest"] = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let legacy = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        let family = [legacy, legacy.copyVersion()]
+        try db.save(family)
+        let padded = bytes + [0, 0]
+        try padded.write(to: file)
+        let unknown = try await audit.review(family)
+        try expect(unknown.issues == [file: .changed] && unknown.updates.isEmpty, "a changed DNG cannot supply its own baseline")
+
+        try bytes.write(to: file, options: .atomic)
+        let matched = try await audit.review(family)
+        var current = try db.acceptDNGUpdates(matched.updates, for: family)
+        let model = PhotoModel()
+        model.update(current, at: [0, 1])
+        var edit = current[1]
+        edit.edits.exposure = 1
+        let inverse = model.inverse(current, slots: [1], replacingWith: [edit], editsOnly: true)
+        current[1] = edit
+        try db.save([edit])
+        try padded.write(to: file, options: .atomic)
+        let stale = try await audit.review(current)
+        try padded.write(to: file, options: .atomic)
+        do {
+            _ = try db.acceptDNGUpdates(stale.updates, for: current)
+            throw Failure("Accepted a swapped DNG")
+        } catch let failure as Failure {
+            try expect(failure.errorDescription == "Original changed since import. Locate the original file in Library." &&
+                       (try db.load()).allSatisfy { $0.digest == legacy.digest }, "a swapped DNG rolls back every version")
+        }
+        let fresh = try await audit.review(current)
+        _ = try db.acceptDNGUpdates(fresh.updates, for: current)
+        let saved = try db.load()
+        model.update(saved, at: [0, 1])
+        let restored = try model.resolve(inverse, in: saved).1[0]
+        try expect(saved[0].digest != legacy.digest && saved[1].digest == saved[0].digest && saved[1].edits == edit.edits &&
+                   restored.digest == saved[0].digest && restored.edits == legacy.edits,
+                   "DNG metadata follows the virtual copy through Undo without changing the edit")
+        model.remove([0, 1])
     }
 }

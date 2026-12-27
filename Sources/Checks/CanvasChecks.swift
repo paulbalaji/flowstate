@@ -59,6 +59,52 @@ extension Checks {
         let tight = try await viewer.canvas(photo, revision: 0)
         let cropped = try await viewer.preview(photo, edge: 2048)
         try await compareCanvas([(tight, cropped)], clipping: false)
+        // The full photo needs reduction. The crop still has its own native
+        // pixels, including the single-pixel stripes lost in the first frame.
+        let stripes = CGContext(data: nil, width: 4096, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: colour, bitmapInfo: layout)!
+        stripes.setFillColor(gray: 1, alpha: 1)
+        stripes.fill(CGRect(x: 0, y: 0, width: 4096, height: 512))
+        stripes.setFillColor(gray: 0, alpha: 1)
+        for x in stride(from: 0, to: 4096, by: 2) {
+            stripes.fill(CGRect(x: x, y: 0, width: 1, height: 512))
+        }
+        let chart = stripes.makeImage()!
+        let url = root.appending(path: "stripes.png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let output = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(output, chart, nil)
+        guard CGImageDestinationFinalize(output) else { throw Failure("Cannot create the stripe chart.") }
+        var striped = try await viewer.ingest(url)
+        for fraction in [0.5, 0.125] {
+            striped.edits.framing = CropFraming(rect: [0, 0, fraction, fraction], angle: 0)
+            let first = try await viewer.canvas(striped, revision: 0)
+            let area = CGRect(x: 0, y: 0, width: 4096 * fraction, height: 512 * fraction)
+            guard viewer.needsFit(striped), let fit = try await viewer.settledCanvas(striped, over: first, main: true),
+                  fit.nativeSize == first.nativeSize, let expected = chart.cropping(to: area) else {
+                throw Failure("Missing crop detail at Fit")
+            }
+            try await compareCanvas([(fit, expected)], clipping: false)
+            var masked = striped
+            let subject = try [Float](repeating: 1, count: 6).withUnsafeBufferPointer {
+                try MaskSet.subject(nil, mask: nil, combine: .add, width: 3, height: 2, pixels: $0, stride: 3).record
+            }
+            let exposure = MaskSlider.all.first { $0.name == "Exposure" }!.id
+            masked.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure, -1), to: subject).record
+            let soft = try await viewer.canvas(masked, revision: 0)
+            guard viewer.needsFit(masked), let settled = try await viewer.settledCanvas(masked, over: soft, main: true) else {
+                throw Failure("Missing crop detail at Fit with a Subject mask")
+            }
+            try await compareCanvas([(settled, try await viewer.preview(masked, edge: 2048))], clipping: false)
+            try await viewer.keepPreview(striped)
+            let reopened = Imaging(previews: root)
+            guard let saved = try await reopened.openingPreview(striped), saved.size == area.size,
+                  saved.image.width == expected.width, saved.image.height == expected.height else {
+                throw Failure("The saved crop was resized or cropped twice")
+            }
+            try expect(try difference(saved.image, expected).size < 1,
+                       "opening a saved crop keeps the original stripes")
+        }
         // Read the first frame last to catch reuse of a published destination.
         try await compareCanvas(frames.reversed(), clipping: true)
         print("PASS Metal canvas colour, orientation, crop, clipping, histogram and retained frames")
@@ -121,16 +167,30 @@ extension Checks {
         print("PASS RAW canvas against both profiles on \(original.camera)")
     }
 
-    private static func compareCanvas(_ frames: [(CanvasFrame, CGImage)], clipping: Bool) async throws {
+    /// What the canvas shows, in rows of BGRA from the top.
+    static func pixels(_ frame: CanvasFrame, clipping: Bool = false) async throws -> [UInt8] {
+        let (w, h) = (frame.width, frame.height)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        descriptor.storageMode = .shared
+        descriptor.usage = .renderTarget
+        guard let target = frame.texture.device.makeTexture(descriptor: descriptor),
+              let command = frame.draw(to: target, clipping: clipping) else { throw Failure("Canvas draw failed") }
+        let status = await withCheckedContinuation { continuation in
+            command.addCompletedHandler { continuation.resume(returning: $0.status) }
+            command.commit()
+        }
+        guard status == .completed else { throw Failure("Canvas command failed") }
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        target.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        return bytes
+    }
+
+    static func compareCanvas(_ frames: [(CanvasFrame, CGImage)], clipping: Bool) async throws {
         let colour = CGColorSpace(name: CGColorSpace.sRGB)!
         let layout = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         for (frame, reference) in frames {
             let w = reference.width, h = reference.height
             guard frame.width == w, frame.height == h else { throw Failure("Canvas crop size") }
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
-            descriptor.storageMode = .shared
-            descriptor.usage = .renderTarget
-            guard let target = frame.texture.device.makeTexture(descriptor: descriptor) else { throw Failure("Canvas target") }
             var expected = [UInt8](repeating: 0, count: w * h * 4)
             expected.withUnsafeMutableBytes { bytes in
                 let context = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8,
@@ -138,14 +198,7 @@ extension Checks {
                 context.draw(reference, in: CGRect(x: 0, y: 0, width: w, height: h))
             }
             for clipping in clipping ? [false, true] : [false] {
-                guard let command = frame.draw(to: target, clipping: clipping) else { throw Failure("Canvas draw failed") }
-                let status = await withCheckedContinuation { continuation in
-                    command.addCompletedHandler { continuation.resume(returning: $0.status) }
-                    command.commit()
-                }
-                guard status == .completed else { throw Failure("Canvas command failed") }
-                var bytes = [UInt8](repeating: 0, count: expected.count)
-                target.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+                let bytes = try await pixels(frame, clipping: clipping)
                 if !clipping {
                     var bins = [UInt32](repeating: 0, count: 768)
                     for i in stride(from: 0, to: bytes.count, by: 4) {

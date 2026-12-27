@@ -10,6 +10,23 @@ struct CardMonitor: ViewModifier {
     private func resumeImport() {
         while lib.canUpdateOriginals, let volume = mounted.popFirst() { lib.resumeAdding(from: volume) }
     }
+    // The same mount path may now belong to a different drive. Discard
+    // pending reviews and cached file stamps, but keep the watch itself.
+    private func refreshFolders(on volume: URL) {
+        if lib.trackedFolders.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) {
+            // An open review lists files that a new check has yet to see.
+            if !lib.reviewAdditions.isEmpty {
+                lib.sheet = nil
+                lib.status = "A tracked drive changed. Review new photos again."
+            }
+            lib.startMonitoring()
+        } else {
+            lib.monitor?.watchFolders()
+            lib.monitor?.request()
+        }
+    }
+
+    @ViewState private var probes = [URL: Task<Void, Never>]()
     private let notifications = NSWorkspace.shared.notificationCenter
 
     func body(content: Content) -> some View {
@@ -30,36 +47,47 @@ struct CardMonitor: ViewModifier {
                 }
             }
             .onAppear { lib.startMonitoring() }
-            .onDisappear { lib.stopMonitoring() }
+            .onDisappear {
+                for task in probes.values { task.cancel() }
+                probes.removeAll()
+                mounted.removeAll()
+                lib.stopMonitoring()
+            }
             .onChange(of: lib.canUpdateOriginals) { resumeImport(); lib.monitor?.resume() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 lib.monitor?.request()
             }
             .onReceive(notifications.publisher(for: NSWorkspace.didMountNotification)) { event in
-                lib.monitor?.watchFolders()
-                lib.monitor?.request()
                 guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+                refreshFolders(on: volume)
                 mounted.insert(volume)
                 resumeImport()
-                guard let card = CardImport.volume(containing: volume), !offers.contains(card),
-                      !lib.importCards.contains(card) else { return }
-                offers.append(card)
+                probes[volume]?.cancel()
+                probes[volume] = Task {
+                    let card = await CardImport.mountedCard(volume)
+                    guard !Task.isCancelled else { return }
+                    probes[volume] = nil
+                    guard let card, !offers.contains(card), !lib.importCards.contains(card) else { return }
+                    offers.append(card)
+                }
             }
             .onReceive(notifications.publisher(for: NSWorkspace.didUnmountNotification)) { event in
-                lib.monitor?.request()
                 guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+                refreshFolders(on: volume)
+                probes.removeValue(forKey: volume)?.cancel()
                 func removed(_ card: URL) -> Bool { card.path.utf8.elementsEqual(volume.path.utf8) }
                 mounted.remove(volume)
                 offers.removeAll(where: removed)
                 guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else { return }
                 let notice = ImportReceipt.disconnected(volume, lib.incoming)
-                lib.job?.cancel()
+                lib.stopJob()
                 if lib.sheet == .ingest { lib.sheet = nil }
                 lib.offeredCard = nil
                 lib.importCards.removeAll()
                 // The import may have just finished and reported its failed photos.
                 lib.error = [notice, lib.error].compactMap { $0 }.joined(separator: "\n")
             }
+            .onChange(of: lib.importCards) { offers.removeAll(where: lib.importCards.contains) }
             .onChange(of: lib.sheet) {
                 if lib.sheet != .ingest {
                     lib.offeredCard = nil

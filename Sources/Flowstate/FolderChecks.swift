@@ -50,12 +50,18 @@ import Grain
     try catalogue.saveTrackedFolders([prior])
     let watches = try Library(catalogue: catalogue)
     watches.trackFolder(added)
+    try waitFor("Tracking did not finish") { watches.job == nil }
     watches.stopMonitoring()
     let roots = try catalogue.trackedFolders()
     guard roots.count == 2, roots[0].path.utf8.elementsEqual(prior.path.utf8),
           roots[1].path.utf8.elementsEqual(added.standardizedFileURL.resolvingSymlinksInPath().path.utf8) else {
         throw Failure("Tracking dropped a folder with an equivalent name")
     }
+
+    guard let target = watches.trackedFolder(at: roots[1].path) else { throw Failure("Missing tracked twin") }
+    watches.stopTracking(target)
+    watches.stopMonitoring()
+    guard try catalogue.trackedFolders() == [prior] else { throw Failure("Stopped tracking the wrong folder") }
 
     try catalogue.save([direct, master, proof, sibling] + volumes)
     try catalogue.saveTrackedFolders([shoot])

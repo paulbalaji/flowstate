@@ -137,24 +137,12 @@ fn long(ifd: Ifd, tag: u16) !u32 {
 }
 
 fn mosaic(data: []const u8, offset: usize) !Ifd {
-    // Sony places the strip descriptors after its curve and BitsPerSample
-    // last. Accept unsorted rows here only, still rejecting duplicate tags.
-    const count: usize = tiff.short(try tiff.region(data, offset, 2), .little);
+    const count = tiff.short(try tiff.region(data, offset, 2), .little);
     if (count == 0 or count > 128) return error.InvalidDirectory;
-    const dir = try tiff.region(data, offset, 6 + 12 * count);
-    if (tiff.word(dir[dir.len - 4 ..], .little) != 0) return error.InvalidDirectory;
-    const rows = std.mem.bytesAsSlice([12]u8, dir[2 .. dir.len - 4]);
-    for (rows, 0..) |*row, i| {
-        const tag = tiff.short(row, .little);
-        for (rows[0..i]) |*prior| {
-            if (tiff.short(prior, .little) == tag) return error.InvalidDirectory;
-        }
-        switch (tag) {
-            0, 274, 330 => return error.UnsupportedArw,
-            else => {},
-        }
-    }
-    return .{ .data = data, .order = .little, .rows = rows };
+    const raw = try Ifd.init(data, .little, offset);
+    if (tiff.word(data[offset + 2 + 12 * raw.rows.len ..], .little) != 0) return error.InvalidDirectory;
+    if (raw.find(274) != null or raw.find(330) != null) return error.UnsupportedArw;
+    return raw;
 }
 
 fn asShot(raw: Ifd) ![3]f64 {
@@ -216,7 +204,7 @@ pub fn parse(bytes: []const u8) !Input {
     const start: usize = try long(raw, 273);
     const length = try long(raw, 279);
     if (start < sub + 6 + 12 * raw.rows.len or
-        start < first + 6 + 12 * root.rows.len) return error.UnsupportedArw;
+        (start < first + 6 + 12 * root.rows.len and first < start + length)) return error.UnsupportedArw;
     root.data = bytes[0..@min(start, bytes.len)];
     raw.data = root.data;
 
@@ -271,6 +259,24 @@ pub fn parse(bytes: []const u8) !Input {
     return .{ .root = root, .raw = raw, .payload = payload, .layout = layout, .white_level = level, .aps = aps, .rotation = rotation, .neutral = try asShot(raw), .iso = tiff.sensitivity(root) catch 0 };
 }
 
+// ImageIO selects the small preview in the first directory. The third
+// directory carries the full JPEG, before the mosaic. Leave rotation to
+// ImageIO when the file needs its enclosing orientation tag.
+pub fn fullPreview(bytes: []const u8) ![]const u8 {
+    const input = try parse(bytes);
+    const data = input.root.data;
+    var offset: usize = tiff.word(data[4..], .little);
+    var directory = input.root;
+    for (0..2) |_| {
+        offset = tiff.word(try tiff.region(data, offset + 2 + 12 * directory.rows.len, 4), .little);
+        if (offset == 0) return error.MissingTag;
+        directory = try Ifd.init(data, .little, offset);
+    }
+    if (input.rotation != .none or try Rotation.fromRoot(directory) != .none or
+        try long(directory, 254) != 1 or !try directory.matches(259, &.{7})) return error.UnsupportedArw;
+    return tiff.region(data, try long(directory, 513), try long(directory, 514));
+}
+
 pub fn fixture() [416]u8 {
     var data: [416]u8 = @splat(0);
     @memcpy(data[0..8], "II*\x00\x08\x00\x00\x00");
@@ -314,6 +320,26 @@ pub fn fixture() [416]u8 {
     return data;
 }
 
+test "Sony focus preview stays inside the metadata prefix" {
+    const data = try std.testing.allocator.alloc(u8, 512 + strip_size);
+    defer std.testing.allocator.free(data);
+    @memset(data[0..512], 0);
+    @memcpy(data[0..416], &fixture());
+    tiff.field(data, 262, .little, 273, 4, 1, 512);
+    std.mem.writeInt(u32, data[82..86], 416, .little);
+    std.mem.writeInt(u32, data[418..422], 422, .little);
+    data[422] = 5;
+    tiff.field(data, 424, .little, 254, 4, 1, 1);
+    tiff.field(data, 436, .little, 259, 3, 1, 7);
+    tiff.field(data, 448, .little, 274, 3, 1, 1);
+    tiff.field(data, 460, .little, 513, 4, 1, 508);
+    tiff.field(data, 472, .little, 514, 4, 1, 4);
+    @memcpy(data[508..512], "\xff\xd8\xff\xd9");
+    try std.testing.expectEqualSlices(u8, data[508..512], try fullPreview(data));
+    data[480] = 5;
+    try std.testing.expectError(error.InvalidOffset, fullPreview(data));
+}
+
 test "ARW2 borrows one full strip and reads unsorted curve, white balance and ISO tags" {
     const header = fixture();
     const data = try std.testing.allocator.alloc(u8, header.len + strip_size);
@@ -355,6 +381,9 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
         if (parse(data)) |_| return error.ExpectedRejection else |_| {}
         data[i] ^= 1;
     }
+    tiff.field(data, 58, .little, 330, 4, 1, 8);
+    try std.testing.expectError(error.InvalidOffset, parse(data));
+    @memcpy(data[0..header.len], &header);
     // Duplicate tag, too many rows, wrong channel type, and an out-of-prefix curve.
     tiff.field(data, 358, .little, 256, 3, 1, 14);
     try std.testing.expectError(error.InvalidDirectory, parse(data));

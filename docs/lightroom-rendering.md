@@ -2,7 +2,7 @@
 
 Start with two separate questions. Do reset RAWs have the same colour and brightness? Given each engine’s own reset render, does one slider change the picture by the same amount? A difference in the camera profile can otherwise look like a failure in every preset.
 
-[The local comparison tool](#compare-with-lightroom-locally) measures decoded JPEGs and [lossless tone controls](#lossless-tone-controls). See [processing evidence](processing-evidence.md) for the papers, SDK code and independent experiments behind the tests. Keep all source files, external presets, photos, paths and measured camera parameters local.
+[The local comparison tool](#compare-with-lightroom-locally) measures decoded JPEGs. The [lossless tone comparisons](#lossless-tone-controls) used an earlier decoder. See [processing evidence](processing-evidence.md) for the papers, SDK code and independent experiments behind the tests. Keep all source files, external presets, photos, paths and measured camera parameters local.
 
 See the [camera profile probe, lens checks and synthetic RAW measurements](raw-profiles.md).
 
@@ -34,7 +34,7 @@ The [camera renderers](raw-profiles.md), [reference capture](reference-rendering
 
 ### Lens correction in the app
 
-When an imported preset disables lens correction, flowstate keeps correction on where supported for mandatory DNG warps and Nikon ZR NEFs that explicitly require distortion correction. You can still override this manually. The saved switch stays unchanged. On [tested 60 MP Leica Q3 DNG and lossless Nikon ZR NEF layouts](reference-rendering.md#embedded-lens-correction-in-the-app), the app now reads the file’s distortion and colour-channel corrections and applies them once to the uncorrected Apple decode. Other layouts keep the system correction. An older preview stays available offline and refreshes from the original on reconnection. Manual lens distortion and falloff use the original image centre before an imported crop.
+Check **Lens Corrections** on the original RAW. The app lists the corrections it finds and those it applies. A preset cannot choose a different lens profile. Manual distortion and falloff use the original image centre before the crop.
 
 ## Matched stage exports
 
@@ -84,43 +84,11 @@ Measure decoded pixels at full resolution with a lossless path on each side. Sav
 
 ## Lossless tone controls
 
-Use the [comparison environment](#compare-with-lightroom-locally) and a new directory. Generate these files with the same Python environment you will use to compare them. The runner checks their bytes and renders freshly generated copies.
-
-```sh
-mkdir -p .build/tone/refs
-python=.build/metrics-env/bin/python
-"$python" Scripts/synthetic_dng.py .build/tone/Chart.dng
-"$python" Scripts/synthetic_dng.py .build/tone/Left.dng --surround left-dark
-"$python" Scripts/synthetic_dng.py .build/tone/Right.dng --surround right-dark
-```
-
-Use a disposable Lightroom catalogue with automatic XMP writing off. Set process version 15.4, Embedded profile, no creative profile and As Shot WB. Reset the six tone controls to zero. Turn off sharpening, noise reduction, automatic chromatic aberration and lens correction. Keep the original framing and all other adjustments fixed. Record the settings read back from Lightroom separately. The comparison cannot verify slider positions from stripped TIFFs.
-
-For each row, start from that reset and export all three images to the named folder under `refs`. Use the original stems, for example `refs/start/Chart.tif`. Export uncompressed, full-size 16-bit sRGB TIFFs with the ICC profile, copyright only, no Develop XMP, output sharpening, watermark or post-processing.
-
-| Folder | Single change |
-| --- | --- |
-| start | Reset |
-| plus | Exposure +1 EV |
-| minus | Exposure −1 EV |
-| highlights | Highlights −50 |
-| shadows | Shadows +50 |
-| contrast | Contrast +50 |
-| whites | Whites −50 |
-| blacks | Blacks +50 |
-| end | Reset again |
-
-```sh
-"$python" Scripts/compare.py .build/tone .build/tone/refs --tone-sweep > .build/tone/report.json
-```
-
-The runner generates separate XMP controls and compares 24 pairs, reserving three more for exact reset checks. It checks dimensions, chart identity, orientation, depth, colour space and gross translation. It rejects the batch if either renderer changes any reset pixel. Review `unsupported` before interpreting differences. The app still uses the system profile and processing defaults. The diagnostic TIFF path renders directly to RGBA16 and bypasses JPEG compression.
-
-`native` measures log₂ luminance differences. `change` subtracts the same difference at reset. Stop metrics exclude any channel at either rail and linear luminance below 0.001 in the relevant images. The report includes counts, D65 Lab residuals, patch centres and a horizontal edge profile. `gain` tests two simple exposure models against each renderer’s own ramp.
+These tests used Apple RAW and a synthetic camera. The current app accepts only [the listed camera files](../README.md#required-raw-cameras). For synthetic slider checks use the [Develop sweep](develop-sweep.md). The old tone and exposure scripts request a second exposure path that RenderPairs no longer implements.
 
 ### Exposure and local tone findings
 
-The `exposure_order` trial compares the production RAW decoder (`decoder`) to the previous post-decode exposure step (`late`) on the Chart reset, ±1 EV and final reset. It requires identical reset pixels and compares both methods on the same usable pixels of the 1,916,928-pixel chart. A macOS 27.3 run measured the following mean absolute errors in the change from reset.
+The `exposure_order` trial compared the former Apple RAW decoder (`decoder`) to the previous post-decode exposure step (`late`) on the Chart reset, ±1 EV and final reset. It requires identical reset pixels and compares both methods on the same usable pixels of the 1,916,928-pixel chart. A macOS 27.3 run measured the following mean absolute errors in the change from reset.
 
 | Exposure | Late gain (stops) | Decoder (stops) | Common pixels |
 | --- | ---: | ---: | ---: |
@@ -133,13 +101,7 @@ Left and Right have identical RAW histograms. At the 5% patch, both Lightroom re
 
 ## Real-camera exposure
 
-For each uniquely named RAW, export Lightroom references to `start`, `plus`, `minus`, `plus2`, `minus2` and `end` beneath a reference directory. Use the original stem with a lowercase `.tif`. The two resets bracket +1, −1, +2 and −2 EV. Use the lossless settings above except for Adobe Standard with Adobe Color, As Shot and lens profile correction enabled. Verify settings independently. The comparison lists unsupported fields, including camera and creative profiles. Keep separate camera or profile groups for incompatible controls.
-
-```sh
-.build/metrics-env/bin/python Scripts/exposure_sweep.py RAW Refs > .build/exposure.json
-```
-
-Each source uses a temporary catalogue and twelve full-resolution renders. The anonymous source index follows case-insensitive filename order. Check rejected rows before comparing scores. The script rejects changed resets, dimension differences and failed translation checks. It does not correct local lens distortion or prove exact registration. `change_mae_stops` uses the same unclipped pixels across both exposure paths and both resets. `all_change_mae_stops` also counts clipped and dark pixels, flooring linear Y at 0.001 before taking logarithms. Per-channel disagreement counts include both missing and additional clipped samples.
+The same experiment used two resets bracketing ±1 and ±2 EV on real camera files. The common mask excluded clipped and dark pixels. The all-pixel comparison floored linear Y at 0.001 before taking logarithms.
 
 On macOS 27.3 four of eight public camera samples passed. The α7 IV and α7R V failed the Lightroom reset check twice. The α7 III at −2 EV and α7R VI at reset failed registration screening. The α7 V, α7R III, α7R IV and ZR lossless NEF passed, one scene each. All 16 accepted adjustments reduced both the common-mask error and the all-pixel error. These means give each image and exposure equal weight.
 

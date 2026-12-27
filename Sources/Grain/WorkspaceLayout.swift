@@ -58,6 +58,19 @@ package struct WorkspaceLayout {
         }
     }
 
+    /// A panel over the photo. Its place counts from the top right corner.
+    package struct Floating {
+        private let metrics: sg_floating_metrics
+        package var right: CGFloat { metrics.right }
+        package var top: CGFloat { metrics.top }
+        package var height: CGFloat { metrics.height }
+        package var tight: Bool { metrics.tight != 0 }
+
+        package init(stage: CGSize, panel: CGSize, right: CGFloat, top: CGFloat) {
+            metrics = sg_floating_layout(stage.width, stage.height, panel.width, panel.height, right, top)
+        }
+    }
+
     package struct Comparison {
         private let metrics: sg_comparison_metrics
         package var stacked: Bool { metrics.stacked != 0 }
@@ -89,8 +102,8 @@ package struct WorkspaceLayout {
         package var detailInset: CGFloat { metrics.detail_inset }
         package var detailMagnified: CGFloat { metrics.detail_magnified }
 
-        package init(size: CGSize, cropping: Bool, panelWidth: CGFloat = 0) {
-            metrics = sg_inspector_layout(size.width, size.height, cropping ? 1 : 0, panelWidth)
+        package init(size: CGSize, panelWidth: CGFloat = 0) {
+            metrics = sg_inspector_layout(size.width, size.height, panelWidth)
         }
     }
 }

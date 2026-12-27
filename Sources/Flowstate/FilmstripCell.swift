@@ -33,15 +33,15 @@ extension OriginalIssue {
 extension Photo {
     func frameDescription(issue: OriginalIssue?, export: ExportMark?) -> String {
         let mark = flag == .pick ? "Picked" : flag == .reject ? "Rejected" : ""
-        let crop = edits.framing != nil ? "Imported crop" : edits.crop != .original ? "Cropped" : ""
         return [name, issue?.badgeTitle ?? "", export?.title ?? "", virtualCopy == nil ? "" : "Virtual copy", copyName ?? "", mark,
-                rating > 0 ? "\(min(5, rating)) of 5 stars" : "", crop, developed ? "Developed" : ""]
+                rating > 0 ? "\(min(5, rating)) of 5 stars" : "", edits.cropped ? "Cropped" : "", developed ? "Developed" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Whether Develop changed anything besides the crop, which has its own mark.
     var developed: Bool {
         let edit = edits
+        if edit.glow != nil || edit.repairs != nil { return true }
         if edit.exposure != 0 || edit.contrast != 1 || edit.saturation != 1 ||
             (edit.vibrance ?? 0) != 0 { return true }
         if isRaw ? edit.white != nil : edit.warmth != 0 || (edit.tint ?? 0) != 0 { return true }
@@ -88,12 +88,11 @@ struct FilmstripCell: View {
     var body: some View {
         // The margin under each frame carries its number, flag, rating and edits, as on a contact sheet.
         // Nothing but a problem with the original sits on the photo.
-        let margin = min(18, max(12, (side * 0.21).rounded()))
-        let text = (margin * 0.6).rounded()
+        let margin = min(18, max(14, (side * 0.21).rounded()))
+        let mark = (margin * 0.6).rounded()
         let inset = Self.inset(side)
         let rating = min(5, max(0, photo.rating))
-        let imported = photo.edits.framing != nil
-        let cropped = imported || photo.edits.crop != .original
+        let cropped = photo.edits.cropped
         let adjusted = photo.developed
         let details = photo.frameDescription(issue: issue, export: export)
 
@@ -111,13 +110,13 @@ struct FilmstripCell: View {
                 }
                 .overlay(alignment: .topTrailing) {
                     if let issue {
-                        Image(systemName: issue.badgeSymbol).font(.system(size: text)).foregroundStyle(Color.warning).photoPlate(2)
+                        Image(systemName: issue.badgeSymbol).font(.system(size: mark)).foregroundStyle(Color.warning).photoPlate(2)
                     }
                 }
                 // A rejected photo is dim too, so waiting says so in the middle. What got no file keeps a mark.
                 .overlay(alignment: export == .unfinished ? .topLeading : .center) {
                     if let export {
-                        Image(systemName: export.symbol).font(.system(size: text)).photoPlate(3)
+                        Image(systemName: export.symbol).font(.system(size: mark)).photoPlate(3)
                             .foregroundStyle(export == .unfinished ? Color.warning : .ink)
                     }
                 }
@@ -125,10 +124,10 @@ struct FilmstripCell: View {
                 .frame(width: side, height: side - margin).clipped()
             // Flag, rating and edits say more than the number, so in a tiny frame that goes first.
             ViewThatFits(in: .horizontal) {
-                caption(text, number: true, rating: rating, cropped: cropped, adjusted: adjusted)
-                caption(text, number: true, rating: rating, cropped: cropped, adjusted: adjusted, gap: 2)
-                caption(text, number: false, rating: rating, cropped: cropped, adjusted: adjusted)
-                caption(text, number: false, rating: rating, cropped: false, adjusted: false)
+                caption(mark, number: true, rating: rating, cropped: cropped, adjusted: adjusted)
+                caption(mark, number: true, rating: rating, cropped: cropped, adjusted: adjusted, gap: 1)
+                caption(mark, number: false, rating: rating, cropped: cropped, adjusted: adjusted)
+                caption(mark, number: false, rating: rating, cropped: false, adjusted: false)
             }
             .padding(.horizontal, inset).frame(width: side, height: margin)
         }
@@ -145,15 +144,15 @@ struct FilmstripCell: View {
     private func caption(_ size: CGFloat, number shown: Bool, rating: Int, cropped: Bool, adjusted: Bool, gap: CGFloat = 4) -> some View {
         HStack(spacing: gap) {
             // The number only finds the frame. The rating is a judgement, so it reads first.
-            if shown { Text(verbatim: String(number)).font(.figures(size)).foregroundStyle(current ? Color.active : selected ? .ink : .quietInk) }
+            if shown { Text(verbatim: String(number)).font(.figures(Style.small)).foregroundStyle(current ? Color.active : selected ? .ink : .quietInk) }
             if photo.flag != .none { FlagMark(flag: photo.flag, size: size - 1, mounted: current || selected) }
             Spacer(minLength: gap - 1)
             if cropped { Glyph(.crop, size: size) }
             if adjusted { Glyph(.adjust, size: size) }
             if rating > 0 {
                 HStack(spacing: 1) {
-                    Text(verbatim: String(rating)).font(.figures(size))
-                    Text("★").font(.system(size: size - 2))
+                    Text(verbatim: String(rating)).font(.figures(Style.small))
+                    Text("★")
                 }
             }
         }.font(.system(size: size)).lineLimit(1)

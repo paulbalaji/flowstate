@@ -19,13 +19,19 @@ package struct Preset: Identifiable, Sendable {
     package let supported: [String]
     package let unsupported: [String]
     // Local UI only. Never include imported profile names or digests in diagnostics.
+    /// Masks that apply, and those kept without an effect. Their names belong to
+    /// the preset's author, so they too stay out of diagnostics.
+    package let masks, lockedMasks: [MaskItem]
+    private let maskRecord: MaskRecord?
     package let adaptedProfile: String?
     package let adaptedControls: [String: Double]
     private let requestedProfiles: [String]
     private let whiteMode: sg_white_mode
     package var automaticWhiteBalance: Bool { whiteMode == SG_WB_AUTO }
     private let controls: [String: Double]
+    private var perspective: Perspective?
     private var framing: CropFraming?
+    private let glow: GlowList?
     private let pointCurves: [Channel: PointCurve]
 
     init(url: URL, name: String, folder: String, saved: SavedSettings, skipped: [String]) {
@@ -33,6 +39,9 @@ package struct Preset: Identifiable, Sendable {
         self.name = name
         group = folder
         self.saved = saved
+        masks = []
+        lockedMasks = []
+        maskRecord = nil
         supported = EditGroup.allCases.filter(saved.groups.contains).map(\.title)
         unsupported = skipped.sorted()
         adaptedProfile = nil
@@ -40,6 +49,7 @@ package struct Preset: Identifiable, Sendable {
         requestedProfiles = []
         whiteMode = SG_WB_MANUAL
         controls = [:]
+        glow = nil
         pointCurves = [:]
     }
 
@@ -97,7 +107,10 @@ package struct Preset: Identifiable, Sendable {
             let skipped = saved.groups.subtracting(applied).map(\.title)
             return Effect(changes: supported.filter { !skipped.contains($0) }, adapted: [], skipped: skipped + unsupported)
         }
-        let used = Self.labels(supported), unused = Self.labels(unsupported)
+        let used = Self.labels(supported)
+        var unused = Self.labels(unsupported.filter { $0 != Self.maskField || lockedMasks.isEmpty })
+        unused += lockedMasks.map { "\($0.name) (\($0.lockedTitle) mask)" }
+        if let photo, !canAddMasks(to: photo) { unused.append("Masks") }
         let treatment = adaptedProfile != nil ? Self.labels([Self.grayscale] + Array(adaptedControls.keys)) : []
         let adapted = used.filter { unused.contains($0) || treatment.contains($0) }
         return Effect(changes: used.filter { !adapted.contains($0) }, adapted: adapted, skipped: unused.filter { !adapted.contains($0) })
@@ -109,7 +122,6 @@ package struct Preset: Identifiable, Sendable {
         let parts: [(String, [String])] = [
             ("", ["ProcessVersion", "Version", "ToneCurveName", "HasCrop", "AlreadyApplied"]),
             ("Vignette style", ["PostCropVignetteStyle"]),
-            ("Guided Upright", ["UprightTransform_"]),
             ("Remove Chromatic Aberration", ["AutoLateralCA"]),
             ("Lens Blur", ["LensBlur"]),
             ("Missing camera profile", ["MissingCameraProfile"]),
@@ -124,16 +136,17 @@ package struct Preset: Identifiable, Sendable {
             ("Lens corrections", ["LensProfile", "EmbeddedLens", "LensManual", "Vignette", "AutoLateralCA", "Defringe", "ChromaticAberration"]),
             ("Transform", ["Perspective", "Upright"]),
             ("Vignette", ["PostCropVignette"]),
+            ("Glow", ["Glow"]),
             ("Grain", ["Grain"]),
             ("Calibration", ["ShadowTint", "RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation"]),
             ("Crop", ["Crop"]),
             ("Healing", ["Retouch", "RedEye"]),
-            ("Masks", ["Mask", "PaintBased", "GradientBased", "CircularGradientBased"]),
+            ("Masks", ["Mask", "LocalCorrections", "PaintBased", "GradientBased", "CircularGradientBased"]),
         ]
         var result = [String]()
         for key in keys {
             let part = parts.first { $0.1.contains { key.hasPrefix($0) } }?.0
-            let label = part ?? plain(key)
+            let label = maskTitles[key] ?? part ?? plain(key)
             if !label.isEmpty, !result.contains(label) { result.append(label) }
         }
         return result
@@ -150,6 +163,10 @@ package struct Preset: Identifiable, Sendable {
     }
 
     private static let grayscale = "ConvertToGrayscale"
+    package static let maskField = "MaskGroupBasedCorrections"
+    /// Where Lightroom keeps masks, now and in presets from before its Masking panel.
+    package static let maskTitles = [maskField: "Masks", "LocalCorrections": "Masks", "PaintBasedCorrections": "Brush masks",
+                                     "GradientBasedCorrections": "Linear gradient masks", "CircularGradientBasedCorrections": "Radial gradient masks"]
 
     package func support(on photo: Photo) -> (supported: [String], unsupported: [String]) {
         (supported, unsupported)
@@ -244,12 +261,22 @@ package struct Preset: Identifiable, Sendable {
             let points = UnsafeBufferPointer(start: list.points, count: list.count)
             curves[channel] = points.isEmpty ? PointCurve() : PointCurve(points: points.map { CurvePoint($0.x, $0.y) })
         }
+        if used.contains("PerspectiveUpright") {
+            let matrix = withUnsafeBytes(of: edits.upright) { Array($0.bindMemory(to: Double.self)) }
+            if matrix != [1,0,0,0,1,0,0,0,1] { perspective = Perspective(.lightroom, matrix) }
+        }
         pointCurves = curves
+        glow = edits.glow.count > 0 ? GlowList(edits.glow) : nil
         if info.crop {
             framing = CropFraming.fromSensor(rect: [edits.crop.0, edits.crop.1, edits.crop.2, edits.crop.3],
                                              angle: edits.straighten, width: width, height: height, orientation: orientation)
             if framing != nil { used.append("Crop") } else { ignored.append("Crop") }
         }
+        let record = MaskSet.preset(handle)
+        let items = try record.map { try MaskSet($0).items(width: 3, height: 2) } ?? []
+        masks = items.filter { !$0.locked }
+        lockedMasks = items.filter(\.locked)
+        maskRecord = masks.isEmpty ? nil : record
         supported = used.sorted()
         unsupported = ignored.sorted()
     }
@@ -270,21 +297,43 @@ package struct Preset: Identifiable, Sendable {
         else if finishing.assign(key, value: value) { edits.finishing = finishing }
     }
 
+    /// False when the photo's own masks can't be combined with the preset's, which then stay away.
+    package func canAddMasks(to photo: Photo) -> Bool {
+        guard let maskRecord, let own = photo.edits.masks else { return true }
+        return MaskSet.add(maskRecord, to: own) != nil
+    }
+
     package func apply(to photo: inout Photo) {
         apply(to: &photo.edits, raw: photo.isRaw)
+        if let size = saved?.cropSize { photo.adoptCrop(from: size) }
         if saved == nil, photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
     }
 
     package func apply(to edits: inout Edits, raw: Bool = false) {
         if let saved {
-            edits.apply(saved.edits, groups: saved.applicable(raw: raw))
+            let groups = saved.applicable(raw: raw)
+            edits.apply(saved.edits, groups: groups.subtracting([.masks]))
+            if groups.contains(.masks), let masks = saved.edits.masks {
+                edits.masks = MaskSet.add(masks, to: edits.masks) ?? edits.masks
+            }
             return
         }
+        if supported.contains("PerspectiveUpright") {
+            var finish = edits.finishing ?? FinishingEdits()
+            finish.perspective = perspective
+            edits.finishing = finish == FinishingEdits() ? nil : finish
+        }
         if let framing { edits.framing = framing }
+        // An Amount of zero turns every glow off.
+        if controls["Glow"] != nil { edits.glow = glow }
         // Treatment may clear a neutral Basic record. Apply it first so
         // explicitly supplied zero sliders survive in either field order.
         if let mono = controls[Self.grayscale] { Self.assign(Self.grayscale, mono, to: &edits) }
         for (key, value) in controls where key != Self.grayscale { Self.assign(key, value, to: &edits) }
+        // Drawn masks are work, so the preset's join them.
+        if let maskRecord, let masked = MaskSet.add(maskRecord, to: edits.masks) {
+            edits.masks = masked
+        }
         if !pointCurves.isEmpty {
             var curves = edits.curves ?? CurveEdits()
             for (channel, curve) in pointCurves {
@@ -313,7 +362,8 @@ package struct Preset: Identifiable, Sendable {
             edits.warmth = 0
             edits.tint = nil
         } else {
-            if let value = controls["Temperature"] { edits.warmth = value }
+            // A finished picture has less room to warm than a RAW.
+            if let value = controls["Temperature"] { edits.warmth = min(value, 3500) }
             if let value = controls["Tint"] { edits.tint = value }
         }
     }

@@ -21,6 +21,7 @@ const Input = extern struct {
     signed_noise: bool = false,
     zoom: bool = false,
     srgb: bool = false,
+    built_in: bool = false,
     shading_rows: ?[*]const shading.Row = null,
     row_count: usize = 0,
 };
@@ -44,6 +45,7 @@ const Plane = struct {
 };
 
 const raw_noise = @import("raw_noise.zig");
+const pages = @import("pages.zig");
 const measured = @import("camera_profiles.zig");
 const Model = union(measured.Body) {
     r6: struct { cal: @import("r6_mosaic.zig").Calibration, geometry: @import("r6_geometry.zig").Geometry },
@@ -70,6 +72,7 @@ pub const Prepared = struct {
     white: u16 = 0,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     reduced: bool = false,
+    source: ?*const Prepared = null,
     meter: tone.Meter = .{},
     he_iso: u16 = 0,
     sony_detail: bool = false,
@@ -121,6 +124,12 @@ pub const Prepared = struct {
         return plane.storage[0 .. self.width * self.height];
     }
 
+    fn repair(self: *Prepared, set: *const @import("spot_record.zig").Set) !void {
+        self.noise_curve = try self.source.?.copyNoiseCurve();
+        const store = try Repairs.init(self);
+        try @import("spots.zig").apply(&store, self.width, self.height, @max(self.full_long_edge, self.width, self.height), set);
+    }
+
     // A conversion need not retain the gain calibration of the original.
     fn estimateConversionNoise(self: *Prepared) void {
         if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso)
@@ -142,12 +151,12 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
     const camera = if (frame.model == .gr3)
         try ricoh.cameraFrame(allocator, try gr3.parse(data), .edge_green)
     else blk: {
-        const geometry = (try dng.q3Geometry(data)).grid;
+        const geometry = try dng.q3SensorGeometry(data);
         const noise = sdr.q3Noise(if (mono) .monochrome else .prophoto, mono, frame.iso, true);
-        break :blk try sdr.corrected(allocator, data, geometry, frame.neutral, frame.width, frame.height, true, noise);
+        break :blk try sdr.corrected(allocator, data, geometry.grid, frame.neutral, geometry.crop[2], geometry.crop[3], true, noise);
     };
     errdefer allocator.free(camera);
-    return .{ .storage = camera, .floor = try sdr.estimateBlack(allocator, camera[0 .. frame.width * frame.height], frame.width, frame.neutral) };
+    return .{ .storage = camera, .floor = try sdr.estimateBlack(allocator, camera[0 .. frame.width * frame.height], frame.sensorWidth(), frame.neutral) };
 }
 
 // Keep only numbers. The caller may release the DNG immediately after prepare.
@@ -192,11 +201,12 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
         if (options.detail and (input.iso < 2500 or input.iso > 8000)) return 9;
         const w, const h = input.dimensions();
+        const pair = !options.built_in and input.uprightIso100();
         var shadows = canon.Shadows{};
-        const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (input.uprightIso100()) &shadows else null) catch |err| {
+        const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (pair) &shadows else null) catch |err| {
             return if (err == error.ExpectedHighPedestal) 9 else 5;
         };
-        const curve = input.uprightIso100() and !@import("canon_mono.zig").needsShoulder(source.pixels, w, input.neutral);
+        const curve = pair and !@import("canon_mono.zig").needsShoulder(source.pixels, w, input.neutral);
         frame.* = .{
             .model = .{ .canon5d4 = .{
                 .high_pedestal = source.high_pedestal,
@@ -332,13 +342,14 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (options.detail) return 8;
-        if (input.rotation != .none) return 1;
         const crop = input.area.active();
+        const w, const h = input.rotation.size(crop[2], crop[3]);
         const iso = dng.sensitivity(input.root) catch 0;
         frame.* = .{
             .model = .zr,
-            .width = crop[2],
-            .height = crop[3],
+            .rotation = input.rotation,
+            .width = w,
+            .height = h,
             .neutral = input.neutral,
             .baseline = sdr.zr_baseline,
             .iso = iso,
@@ -346,15 +357,14 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const directions = sdr.zrLosslessDirections(iso, true);
         frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise) catch return 5;
         if (options.imported) {
-            frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.width, input.neutral) catch return 6);
+            frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.sensorWidth(), input.neutral) catch return 6);
             return 0;
         }
     } else |err| {
         if (err == error.HighEfficiency) return 12;
-        const grid = dng.q3Geometry(data) catch return 1;
-        const geometry = grid.grid;
-        const w: usize = @intFromFloat(geometry[0]);
-        const h: usize = @intFromFloat(geometry[1]);
+        const grid = dng.q3SensorGeometry(data) catch return 1;
+        const rotation = @import("raw_rotation.zig").Rotation.fromTag(grid.orientation) catch return 1;
+        const w, const h = rotation.size(grid.crop[2], grid.crop[3]);
         const cal = dng.q3Calibration(data) catch return 3;
         const iso = dng.q3ImportIso(data) catch 0;
         if (options.detail and (!options.imported or (!(iso >= 100 and iso <= 500) and !@import("q3_import_noise.zig").supported(iso)))) return 9;
@@ -362,7 +372,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .model = .q3,
             .camera_profile = cal.profile,
             .noise = cal.noise,
-            .rotation = if (grid.reversed()) .half else .none,
+            .rotation = rotation,
             .width = w,
             .height = h,
             .neutral = cal.neutral,
@@ -370,11 +380,12 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = iso,
         };
         const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else iso, true);
-        frame.colour.storage = sdr.corrected(allocator, data, geometry, cal.neutral, w, h, !options.srgb, colour) catch return 5;
+        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour) catch return 5;
         if (options.imported or options.srgb) return 0;
         if (!colour.low_iso_colour and bayer.isoStrength(iso) == 0) return 0;
     }
-    frame.raw = allocator.dupe(u8, data) catch return 5;
+    // Only reference profiles can request another interpolation.
+    if (!options.built_in) frame.raw = allocator.dupe(u8, data) catch return 5;
     return 0;
 }
 
@@ -382,6 +393,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     if (bytes == null or out == null or w == null or h == null) return 1;
     const frame = allocator.create(Prepared) catch return 5;
     frame.model = .q3;
+    frame.source = null;
     frame.colour = .{};
     frame.raw = &.{};
     frame.cube = null;
@@ -466,8 +478,125 @@ pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {
     return @tagName(frame.model);
 }
 
+// Borrow the immutable native frame. The optional new plane is the only
+// extra storage. Both profiles and the preview reduce from this same grid.
+pub export fn sg_raw_colour(src: *const Prepared, amount: f32, detail: f32, smoothness: f32, out: *?*Prepared) c_int {
+    if (src.reduced or src.source != null or src.input.imported) return 2;
+    for ([_]f32{ amount, detail, smoothness }) |value| if (!(value >= 0 and value <= 100)) return 8;
+    const dst = allocator.create(Prepared) catch return 5;
+    dst.* = src.*;
+    dst.source = src;
+    if (amount > 0) {
+        const pixels = src.pixels(src.colour);
+        const w = src.sensorWidth();
+        if (src.noise orelse raw_noise.estimateCamera(pixels, w)) |model| {
+            const t = cameraTransform(src, .{}) catch {
+                allocator.destroy(dst);
+                return 4;
+            };
+            var weights: [3]f32 = undefined;
+            for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
+            const settings = stages.Settings{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness };
+            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, &settings) catch {
+                allocator.destroy(dst);
+                return 5;
+            };
+            if (plane) |data| dst.colour.storage = data;
+        }
+    }
+    out.* = dst;
+    return 0;
+}
+
+const Repairs = struct {
+    frame: *Prepared,
+    forward: [3]@Vector(3, f64),
+    inverse: [3]@Vector(3, f64),
+
+    // Judge a repair in the photo's own light at 0 EV, whatever the sliders say.
+    fn init(frame: *Prepared) !Repairs {
+        const t = try cameraTransform(frame, .{});
+        const gain = @exp2(frame.baseline) / 65535;
+        var result = Repairs{ .frame = frame, .forward = undefined, .inverse = undefined };
+        for (&result.forward, 0..) |*column, c| {
+            var unit = [3]f64{ 0, 0, 0 };
+            unit[c] = gain;
+            column.* = try @import("dcp_matrix.zig").applyForward(t.forward, t.neutral, unit);
+        }
+        const a, const b, const c = result.forward;
+        const det = @reduce(.Add, a * cross(b, c));
+        if (!(@abs(det) > 0)) return error.InvalidMatrix;
+        const rows = [3]@Vector(3, f64){ cross(b, c), cross(c, a), cross(a, b) };
+        inline for (&result.inverse, 0..) |*column, i| column.* = @as(@Vector(3, f64), .{ rows[0][i], rows[1][i], rows[2][i] }) / @as(@Vector(3, f64), @splat(det));
+        return result;
+    }
+
+    fn cross(a: @Vector(3, f64), b: @Vector(3, f64)) @Vector(3, f64) {
+        return .{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+    }
+
+    fn apply(columns: [3]@Vector(3, f64), v: [3]f64) @Vector(3, f64) {
+        var sum: @Vector(3, f64) = @splat(0);
+        for (columns, v) |column, x| sum += column * @as(@Vector(3, f64), @splat(x));
+        return sum;
+    }
+
+    pub fn read(self: *const Repairs, x: usize, y: usize) [3]f32 {
+        const i = self.frame.sensorIndex(x, y);
+        const plane = self.frame.colour;
+        const code: [3]f64 = if (plane.averages.len != 0) @as(@Vector(3, f32), plane.averages[i]) else blk: {
+            const pixel = plane.storage[i];
+            break :blk .{ @floatFromInt(pixel[0]), @floatFromInt(pixel[1]), @floatFromInt(pixel[2]) };
+        };
+        return @as(@Vector(3, f32), @floatCast(apply(self.forward, code)));
+    }
+
+    pub fn write(self: *const Repairs, x: usize, y: usize, value: [3]f32) void {
+        const i = self.frame.sensorIndex(x, y);
+        const code = @min(@as(@Vector(3, f64), @splat(65535)), @max(@as(@Vector(3, f64), @splat(0)), apply(self.inverse, @as(@Vector(3, f32), value))));
+        const plane = self.frame.colour;
+        if (plane.averages.len != 0) {
+            plane.averages[i] = @as(@Vector(3, f32), @floatCast(code));
+        } else for (&plane.storage[i], @as([3]f64, code)) |*v, c| v.* = @intFromFloat(@round(c));
+    }
+};
+
+// Every section, reduction and export reads this frame, so none of them can
+// disagree about a repair and no slider has to wait for one.
+pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_record.zig").Set, out: *?*Prepared) c_int {
+    if (src.input.imported) return 2;
+    const dst = allocator.create(Prepared) catch return 4;
+    dst.* = src.*;
+    dst.source = src;
+    dst.cube = null;
+    dst.spread = null;
+    dst.noise_curve = null;
+    dst.cache = null;
+    const reduced = src.colour.averages.len != 0;
+    if (reduced) dst.colour.averages = allocator.dupe(Linear, src.colour.averages) catch {
+        allocator.destroy(dst);
+        return 4;
+    } else dst.colour.storage = pages.copy(Camera, src.colour.storage) catch {
+        allocator.destroy(dst);
+        return 4;
+    };
+    dst.repair(set) catch |err| {
+        sg_raw_release(dst);
+        return @import("spots.zig").repairStatus(err);
+    };
+    out.* = dst;
+    return 0;
+}
+
 pub export fn sg_raw_release(frame: ?*Prepared) void {
     const f = frame orelse return;
+    if (f.source) |src| {
+        if (f.colour.storage.ptr != src.colour.storage.ptr) pages.release(Camera, f.colour.storage);
+        if (f.colour.averages.ptr != src.colour.averages.ptr) allocator.free(f.colour.averages);
+        if (f.noise_curve != src.noise_curve) if (f.noise_curve) |curve| allocator.destroy(curve);
+        allocator.destroy(f);
+        return;
+    }
     if (f.model == .canon5d4) {
         if (f.model.canon5d4.shadows.storage) |storage| allocator.free(storage);
     }
@@ -578,6 +707,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     dst.width = w;
     dst.height = h;
     dst.reduced = true;
+    dst.source = null;
     if (src.rotation != .half) dst.rotation = .none;
     dst.spread = null;
     dst.noise_curve = null;
@@ -2442,5 +2572,112 @@ test "only Q3 previews average noisy colours in linear light after the point cur
             const expected = sdr.proPhoto(mean);
             try t.expect(@max(expected, pair[1][c]) - @min(expected, pair[1][c]) < 257);
         }
+    }
+}
+
+test "changing RAW colour noise never accumulates and a reduced frame owns its result" {
+    const w = 48;
+    var pixels: [w * w]Camera = undefined;
+    for (&pixels, 0..) |*p, i| {
+        p.* = if (i % 2 == 0) .{ 7200, 12000, 6800 } else .{ 4800, 12000, 9200 };
+    }
+    const original = pixels;
+    const src = Prepared{
+        .model = .gr3,
+        .camera_profile = measured.eos5d4,
+        .colour = .{ .storage = &pixels },
+        .width = w,
+        .height = w,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+        .noise = .{ .a = @splat(0.001), .b = @splat(1e-6) },
+    };
+    var previous: u16 = 65535;
+    var first: [w * w]Camera = undefined;
+    for ([_]f32{ 0, 10, 25, 50, 100, 25, 0 }, 0..) |amount, i| {
+        var result: ?*Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_colour(&src, amount, 50, 50, &result));
+        const data = result.?.colour.storage;
+        const spread = data[0][0] - data[1][0];
+        if (i <= 4) try std.testing.expect(spread < previous);
+        previous = spread;
+        if (amount == 0) try std.testing.expectEqualSlices(Camera, &original, data);
+        if (i == 2) first = data[0..first.len].*;
+        if (i == 5) try std.testing.expectEqualSlices(Camera, &first, data);
+        var small: ?*Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_reduce(result, w / 2, w / 2, &small));
+        const expected = (@as(f32, @floatFromInt(data[0][0])) + @as(f32, @floatFromInt(data[1][0]))) / 2;
+        sg_raw_release(result);
+        defer sg_raw_release(small);
+        try std.testing.expectEqual(expected, small.?.colour.averages[0][0]);
+        try std.testing.expectEqualSlices(Camera, &original, &pixels);
+    }
+}
+
+test "a repair fixes the same upright spot on every camera rotation, in the original and in its reduction" {
+    const w = 400;
+    const h = 240;
+    const record = @import("spot_record.zig");
+    const json =
+        \\{"version":1,"orientation":1,"original":[400,240],"spots":[
+        \\{"id":"dust","mode":"clone","target":[0.25,0.25],"source":[0.75,0.25],"size":0.06}]}
+    ;
+    var set: ?*record.Set = null;
+    try std.testing.expectEqual(0, record.sg_spots_read(json, json.len, null, 0, &set));
+    defer record.sg_spots_release(set);
+    const codes = try std.testing.allocator.alloc(Camera, w * h);
+    defer std.testing.allocator.free(codes);
+    const saved = try std.testing.allocator.alloc(Camera, w * h);
+    defer std.testing.allocator.free(saved);
+    inline for (.{ .none, .half, .left, .right }) |rotation| {
+        const src = Prepared{
+            .model = .gr3,
+            .camera_profile = measured.eos5d4,
+            .colour = .{ .storage = codes },
+            .width = w,
+            .height = h,
+            .rotation = rotation,
+            .neutral = .{ 0.5, 1, 0.625 },
+            .baseline = 0,
+        };
+        for (0..h) |y| for (0..w) |x| {
+            const dx = @max(x, w / 4) - @min(x, w / 4);
+            const dy = @max(y, h / 4) - @min(y, h / 4);
+            const level: u16 = if (dx * dx + dy * dy < 25) 900 else 9000;
+            codes[src.sensorIndex(x, y)] = .{ level / 2, level, level / 2 + 700 };
+        };
+        @memcpy(saved, codes);
+        var fixed: ?*Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_repair(&src, set.?, &fixed));
+        defer sg_raw_release(fixed);
+        // The frame it borrows from stays as decoded, for Before and other copies.
+        try std.testing.expectEqualSlices(Camera, saved, codes);
+        const dust = src.sensorIndex(w / 4, h / 4);
+        const clean = src.sensorIndex(3 * w / 4, h / 4);
+        for (fixed.?.colour.storage[dust], codes[clean]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+        var touched: usize = 0;
+        for (fixed.?.colour.storage, codes, 0..) |a, b, i| if (!std.mem.eql(u16, &a, &b)) {
+            const near = for (0..41) |j| {
+                const y = h / 4 + j - 20;
+                const row = for (0..41) |k| {
+                    if (src.sensorIndex(w / 4 + k - 20, y) == i) break true;
+                } else false;
+                if (row) break true;
+            } else false;
+            try std.testing.expect(near);
+            touched += 1;
+        };
+        try std.testing.expect(touched >= 60);
+        // Fit repairs its own reduced frame. It must match the repaired original.
+        var before: ?*Prepared = null;
+        var small: ?*Prepared = null;
+        var after: ?*Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_reduce(&src, w / 4, h / 4, &before));
+        defer sg_raw_release(before);
+        try std.testing.expectEqual(0, sg_raw_repair(before.?, set.?, &small));
+        defer sg_raw_release(small);
+        try std.testing.expectEqual(0, sg_raw_reduce(fixed.?, w / 4, h / 4, &after));
+        defer sg_raw_release(after);
+        for (small.?.colour.averages, after.?.colour.averages) |a, b| for (a, b) |u, v| try std.testing.expectApproxEqAbs(v, u, 90);
     }
 }

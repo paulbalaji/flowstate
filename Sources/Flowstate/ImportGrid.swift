@@ -7,12 +7,34 @@ final class ImportSelection {
     private(set) var files = [URL]()
     private(set) var scanning = false
     private(set) var error: String?
-    private(set) var sourceCount = 0
+    private(set) var folderCount = 0
     fileprivate private(set) var previews = ImportPreviews()
+    var listing: ObjectIdentifier { ObjectIdentifier(previews) }
 
     // Check all / none stays constant time even on a full card. Only materialise
     // a filtered array when the import starts, in the scanner's stable order.
     private var included = true
+    private var sizes = [URL: Int64]()
+    private var totalBytes: Int64?
+    private var exceptionBytes: Int64 = 0
+
+    var selectedBytes: Int64? { totalBytes.map { included ? $0 - exceptionBytes : exceptionBytes } }
+
+    func measure() async {
+        guard totalBytes == nil, !files.isEmpty, let bytes = await Self.measure(files), !Task.isCancelled else { return }
+        sizes = bytes
+        totalBytes = bytes.values.reduce(0, +)
+        exceptionBytes = exceptions.reduce(0) { $0 + bytes[$1, default: 0] }
+    }
+
+    @concurrent private static func measure(_ files: [URL]) async -> [URL: Int64]? {
+        var sizes = [URL: Int64]()
+        for file in files {
+            guard !Task.isCancelled, let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
+            sizes[file] = Int64(size)
+        }
+        return sizes
+    }
     private var exceptions = Set<URL>()
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -25,12 +47,15 @@ final class ImportSelection {
     func isSelected(_ url: URL) -> Bool { included != exceptions.contains(url) }
 
     func toggle(_ url: URL) {
-        if !exceptions.insert(url).inserted { exceptions.remove(url) }
+        let bytes = sizes[url, default: 0]
+        if exceptions.insert(url).inserted { exceptionBytes += bytes }
+        else { exceptions.remove(url); exceptionBytes -= bytes }
     }
 
     func selectAll(_ enabled: Bool) {
         included = enabled
         exceptions.removeAll()
+        exceptionBytes = 0
     }
 
     func cancel() {
@@ -42,26 +67,27 @@ final class ImportSelection {
 
     deinit { task?.cancel() }
 
-    private func reset(sourceCount: Int) {
+    func reset(folderCount: Int = 0) {
         cancel()
         files = []
+        totalBytes = nil
+        sizes = [:]
         error = nil
         previews = ImportPreviews()
         selectAll(true)
-        self.sourceCount = sourceCount
+        self.folderCount = folderCount
     }
 
     // A tracked-folder review is a fixed list of files. Never expand a path
     // into new descendants if it has become a directory since the scan.
     func review(_ additions: [URL], folderCount: Int) {
-        reset(sourceCount: folderCount)
+        reset(folderCount: folderCount)
         var seen = Set<URL>()
         files = additions.filter { seen.insert($0).inserted }
     }
 
-    func scan(_ roots: [URL]) {
-        reset(sourceCount: roots.count)
-        guard !roots.isEmpty else { return }
+    func scan(_ roots: [URL], folderCount: Int) {
+        reset(folderCount: folderCount)
         guard roots.allSatisfy(\.isFileURL) else {
             error = "Choose local files or folders."
             return
@@ -81,17 +107,15 @@ final class ImportSelection {
     }
 
     // File discovery never writes a catalogue or builds developed previews.
-    private nonisolated static let scanner = Imaging(previews: .temporaryDirectory)
-
     private nonisolated static func discover(_ roots: [URL]) async throws -> [URL] {
         try Task.checkCancellation()
-        return try await scanner.files(in: roots)
+        return try await Imaging(previews: .temporaryDirectory).files(in: roots)
     }
 }
 
 // A single decoder bounds simultaneous reads from a card. A new scan gets a
 // new cache, since two cards can mount at exactly the same path.
-private actor ImportPreviews {
+actor ImportPreviews {
     private let images = NSCache<NSURL, CGImage>()
 
     init() {
@@ -103,7 +127,9 @@ private actor ImportPreviews {
         guard !Task.isCancelled else { return nil }
         if let image = images.object(forKey: url as NSURL) { return image }
         return autoreleasepool {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            // A damaged card can claim any size. ImageIO on macOS 15 crashes from 141 TB.
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 40,
+                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                     kCGImageSourceCreateThumbnailFromImageIfAbsent: CardImport.volume(containing: url) == nil,
                     kCGImageSourceCreateThumbnailWithTransform: true,
@@ -125,19 +151,17 @@ struct ImportGrid: View {
                 HStack(spacing: 6) {
                     Text("\(selection.selectedCount) of \(selection.files.count) selected")
                         .font(.figures(Style.body)).lineLimit(1)
-                    if selection.sourceCount > 1 {
+                    if selection.folderCount > 1 {
                         ViewThatFits {
-                            Text("·  \(selection.sourceCount) sources").foregroundStyle(Color.quietInk)
+                            Text("·  \(selection.folderCount) folders").foregroundStyle(Color.quietInk)
                             EmptyView()
                         }
                     }
                     Spacer(minLength: 0)
-                    Button("All") { selection.selectAll(true) }
-                        .disabled(selection.selectedCount == selection.files.count)
-                        .help("Select all photos")
-                    Button("None") { selection.selectAll(false) }
-                        .disabled(selection.selectedCount == 0)
-                        .help("Deselect all photos")
+                    let all = selection.selectedCount == selection.files.count
+                    Button(all ? "None" : "All") { selection.selectAll(!all) }
+                        .accessibilityLabel(all ? "Deselect all photos" : "Select all photos")
+                        .help(all ? "Deselect all photos" : "Select all photos")
                 }
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
             }
@@ -151,7 +175,7 @@ struct ImportGrid: View {
                 } else if let error = selection.error {
                     Text(error).lineLimit(4).help(error).padding()
                 } else if selection.files.isEmpty {
-                    Text(selection.sourceCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
+                    Text(selection.folderCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
                         .foregroundStyle(Color.quietInk).padding()
                 } else {
                     ScrollView {
@@ -191,9 +215,12 @@ private struct ImportTile: View {
                 // The tick belongs to the name, so it never covers the photo.
                 HStack(spacing: 5) {
                     Image(systemName: checked ? "checkmark.square" : "square").font(.system(size: 13))
-                    Text(url.lastPathComponent).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
+                    ViewThatFits(in: .vertical) {
+                        Text(url.lastPathComponent).fixedSize(horizontal: false, vertical: true)
+                        Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    }.font(.fileName(Style.body)).frame(maxHeight: 30)
                     Spacer(minLength: 0)
-                }.foregroundStyle(checked ? Color.active : .restInk).frame(height: 24)
+                }.foregroundStyle(checked ? Color.active : .restInk).frame(height: 36)
             }
             .padding(.horizontal, 6).padding(.top, 5)
             .background(checked ? Color.selected : .clear).contentShape(Rectangle())

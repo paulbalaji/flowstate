@@ -29,10 +29,11 @@ extension Library {
 
     @discardableResult
     func findOriginal(_ url: URL) -> Bool {
-        guard job == nil, !presenting, !cropTool, draft == nil, url.isFileURL, WorkspaceKeys.finishEntry() else { return false }
+        guard job == nil, !presenting, !toolOpen, draft == nil, url.isFileURL, WorkspaceKeys.finishEntry() else { return false }
         run { [self] in
             status = "Finding exported edit…"
-            let search = try await Catalogue.Journal(catalogue).findOriginal(url, in: photos, engine: worker)
+            let result = try await Catalogue.Journal(catalogue).findOriginal(url, in: photos, engine: worker)
+            guard let search = currentSearch(result) else { throw Failure("The catalogue changed. Check the photos and try again.") }
             if let first = search.matches.first, search.matches.count == 1, first.exact {
                 openMatch(first)
                 if !first.changed { return }
@@ -50,12 +51,13 @@ extension Library {
         select(match.photo)
         send(.develop)
         status = match.exact ? "Exported from this photo on \(match.date ?? "")" : "Possible match"
+        matchStatus = status
     }
 
     func recover(_ match: OriginalMatch, asCopy: Bool) {
         guard let record = match.record, let date = match.date else { return }
         openMatch(match)
-        guard let photo = active, photo.id == match.photo.id, photo.digest == record.photo.digest else { return }
+        guard let photo = active, photo.id == match.photo.id, photo.digest == match.photo.digest else { return }
         if asCopy {
             createCopy(edits: record.edits)
         } else {
@@ -89,7 +91,7 @@ struct FindOriginal: View {
     private var title: String {
         guard let hit = current else { return "No match in this catalogue" }
         if opened, let date = hit.date { return "Exported from this photo on \(date)" }
-        if hit.exact { return "\(results.count) matching exports" }
+        if hit.exact { return opened ? "Matching export" : "\(results.count) matching exports" }
         return results.count == 1 ? "Possible match" : "\(results.count) possible matches"
     }
 

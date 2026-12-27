@@ -9,12 +9,17 @@ struct PhotoCanvas: NSViewRepresentable {
     let revision: Int
     let clipping: Bool
     let main: Bool
+    let developing: Bool
     let scrubbing: Bool
     let previewing: Bool
+    let covered: Bool
+    /// The crop tool draws the photo itself.
+    let hidden: Bool
     let viewport: CGRect
     let canvas: CGSize
     let zoom: Int
-    let prepared: (CGSize, CGSize?) -> Void
+    var live: CanvasFrame?
+    let prepared: (CanvasFrame, CGSize?) -> Void
     let changed: (Result<(CanvasFrame, CGRect?), Error>) -> Void
 
     // One strip beyond the tile still contains enlarged preview pixels.
@@ -55,6 +60,7 @@ package final class PhotoSurface: NSView {
     private var view: PhotoCanvas?
     private var detail: Tile?
     private var requested: (rect: CGRect, edits: Edits)?
+    private var opening: Task<Void, Error>?
     private var warming: Task<Void, Never>?
     private var refining: Task<Void, Never>?
     private let generation = OSAllocatedUnfairLock(initialState: 0)
@@ -62,6 +68,7 @@ package final class PhotoSurface: NSView {
     private var presented = 0
     private var retries = 0
     private var clipping = false
+    private var live: CanvasFrame?
     private var edits: Edits?
     private var pending: (request: PhotoCanvas, fade: Bool)?
     private var fadingFit: CanvasFrame?
@@ -88,6 +95,7 @@ package final class PhotoSurface: NSView {
         generation.withLock { $0 += 1 }
         ready = nil
         saved = nil
+        opening?.cancel()
         warming?.cancel()
         rendering?.cancel()
         cancelRefinement()
@@ -102,8 +110,9 @@ package final class PhotoSurface: NSView {
         let leaving = view?.previewing == true && !request.previewing
         let settle = leaving || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
         if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
-        let changed = clipping != request.clipping || view?.viewport != request.viewport ||
-            view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
+        let changed = clipping != request.clipping || view?.live !== request.live || view?.viewport != request.viewport ||
+            view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing ||
+            view?.hidden != request.hidden
         #if TIMING
         if request.main, request.zoom > 0, view?.viewport != request.viewport, edits == request.picture.edits {
             answer = WindowTiming.Update(area: .canvas, photo: request.picture.id.value, input: WindowTiming.input,
@@ -121,6 +130,10 @@ package final class PhotoSurface: NSView {
                     await request.engine.engine.prepareGuides(request.picture, rect: request.viewport)
                 }
             }
+        }
+        if request.zoom == 0 || !request.developing {
+            opening?.cancel()
+            opening = nil
         }
         view = request
         clipping = request.clipping
@@ -145,7 +158,7 @@ package final class PhotoSurface: NSView {
                 let frame = saved.picture.frame
                 Task { [weak self] in
                     guard let self, ready?.frame === frame, view?.previewing == false else { return }
-                    request.prepared(CGSize(width: frame.width, height: frame.height), request.picture.needsDetails ? nil : frame.nativeSize)
+                    request.prepared(frame, request.picture.needsDetails ? nil : frame.nativeSize)
                 }
                 refine()
                 redraw()
@@ -172,7 +185,7 @@ package final class PhotoSurface: NSView {
                     // Reuse the slider path while the preview fits the same
                     // viewport. A new crop needs its own dimensions first.
                     let native = next.previewing && next.zoom > 0 ? await next.engine.nativeSize(next.picture) : nil
-                    if next.scrubbing || native == next.canvas, next.zoom > 0, let base = ready,
+                    if next.scrubbing || native == next.canvas, next.zoom > 0, opening == nil, let base = ready,
                        let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base.frame) {
                         guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
                         ready = (base.frame, next, false)
@@ -189,6 +202,9 @@ package final class PhotoSurface: NSView {
                     let frame = try await next.engine.canvas(next.picture, revision: next.revision)
                     try Task.checkCancellation()
                     guard generation.withLock({ $0 == batch }) else { continue }
+                    // A first drag may have changed the thumbnail during
+                    // decode. Don't flash the unedited RAW over that change.
+                    if ready == nil, !next.scrubbing, pending != nil { continue }
                     #if TIMING
                     if next.main {
                         answer = WindowTiming.Update(area: .canvas, photo: next.picture.id.value, input: next.input,
@@ -196,7 +212,7 @@ package final class PhotoSurface: NSView {
                     }
                     #endif
                     ready = (frame, next, false)
-                    next.prepared(CGSize(width: frame.width, height: frame.height), next.picture.needsDetails ? nil : frame.nativeSize)
+                    next.prepared(frame, next.picture.needsDetails ? nil : frame.nativeSize)
                     refine(fade: fade)
                     if surface.device == nil { surface.device = frame.texture.device }
                     redraw()
@@ -209,6 +225,7 @@ package final class PhotoSurface: NSView {
 
     private func cancelRefinement() {
         refining?.cancel()
+        refining = nil
         fadingFit = nil
         detailOpacity = 1
         requested = nil
@@ -224,18 +241,24 @@ package final class PhotoSurface: NSView {
         if view.zoom == 0 {
             cancelRefinement()
             detail = nil
-            guard !view.previewing, !ready.settled,
-                  view.engine.hasEngineFrame(view.picture), view.engine.needsFit(view.picture) else { return }
+            guard view.live == nil, !view.previewing, !ready.settled, ready.frame.source == .rendered,
+                  view.engine.needsFit(view.picture), !view.picture.isRaw || view.engine.hasEngineFrame(view.picture) else { return }
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
                     // Let navigation pass and give the main picture priority.
                     try await Task.sleep(for: .milliseconds(view.main ? (ready.request.scrubbing ? 40 : 120) : 600))
-                    guard let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main),
-                          let self, !Task.isCancelled else { return }
-                    fadingFit = frame
-                    try await blend()
-                    fadingFit = nil
-                    self.ready = (frame, view, true)
+                    let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main)
+                    guard let self, !Task.isCancelled else { return }
+                    // The opening image fades out on presentation. Only blend
+                    // here when the reduced frame was itself on screen.
+                    if let frame, self.view?.covered != true {
+                        fadingFit = frame
+                        try await blend()
+                        fadingFit = nil
+                    }
+                    refining = nil
+                    self.ready = (frame ?? ready.frame, view, true)
+                    if let frame { view.prepared(frame, view.picture.needsDetails ? nil : frame.nativeSize) }
                     redraw()
                 } catch {
                     if !Task.isCancelled { view.changed(.failure(error)) }
@@ -258,15 +281,26 @@ package final class PhotoSurface: NSView {
         if let detail, detail.exact, detail.edits == photo.edits, detail.rect.contains(ahead) { return }
         let rect = pixels.insetBy(dx: -160, dy: -160).intersection(bounds)
         requested = (rect, photo.edits)
+        // On returning from Grid only Fit is resident. A drag can draw
+        // from it immediately while the original opens on the detail queue.
+        if view.developing, photo.isRaw, opening == nil, detail == nil, view.engine.hasEngineFrame(photo) {
+            opening = Task(priority: .userInitiated) { [weak self] in
+                defer { if !Task.isCancelled { self?.opening = nil } }
+                try await view.engine.prepareOriginal(photo, rect: rect)
+            }
+        }
+        let loading = opening
         refining = Task(priority: .userInitiated) { [weak self] in
             do {
+                try await loading?.value
+                try Task.checkCancellation()
                 let frame = try await view.engine.detail(photo, rect: rect)
                 guard let self, !Task.isCancelled else { return }
                 requested = nil
                 guard let frame else {
                     // A transparent pixel may only survive at full resolution.
                     detail = nil
-                    view.prepared(CGSize(width: ready.frame.width, height: ready.frame.height), nil)
+                    view.prepared(ready.frame, nil)
                     return
                 }
                 detail = (frame, rect, photo.edits, true)
@@ -298,7 +332,7 @@ package final class PhotoSurface: NSView {
         guard let view, view.zoom > 0 else {
             return frame.draw(to: target, clipping: clipping, detail: fadingFit, detailOpacity: detailOpacity)
         }
-        let tile = detail?.edits == ready?.request.picture.edits ? detail : nil
+        let tile = view.live == nil && detail?.edits == ready?.request.picture.edits ? detail : nil
         return frame.draw(to: target, clipping: clipping, viewport: view.viewport, canvas: view.canvas,
                           detail: tile?.frame, region: tile?.rect ?? .zero, detailOpacity: detailOpacity)
     }
@@ -312,7 +346,10 @@ package final class PhotoSurface: NSView {
             redraw()
         }
     }
-    @objc private func visibilityChanged(_ notification: Notification) { redraw() }
+    @objc private func visibilityChanged(_ notification: Notification) {
+        retries = 0
+        redraw()
+    }
 
     package override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); redraw() }
     package override func setFrameSize(_ newSize: NSSize) {
@@ -324,17 +361,22 @@ package final class PhotoSurface: NSView {
     // Offscreen capture reads the prepared texture directly. There is no
     // display to present a drawable on until the window becomes visible.
     private func redraw() {
-        guard let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        // macOS drops every frame of a transparent layer.
+        guard view?.hidden != true, let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        if view?.zoom == 0, view?.covered == true, refining != nil { return }
         submission += 1
         let draw = submission, batch = generation.withLock { $0 }
         let size = convertToBacking(bounds).size
         // A zoomed drawable covers the viewport, never the whole original.
         let fit = view?.zoom == 0
-        let pixels = CGSize(width: min(fit ? CGFloat(frame.width) : .infinity, max(1, size.width.rounded())),
-                            height: min(fit ? CGFloat(frame.height) : .infinity, max(1, size.height.rounded())))
+        // Blend at the incoming resolution. Otherwise the sharper crop
+        // stays small until the very last frame of the fade.
+        let target = fadingFit ?? frame
+        let pixels = CGSize(width: min(fit ? CGFloat(target.width) : .infinity, max(1, size.width.rounded())),
+                            height: min(fit ? CGFloat(target.height) : .infinity, max(1, size.height.rounded())))
         if surface.drawableSize != pixels { surface.drawableSize = pixels }
         guard let drawable = surface.nextDrawable(),
-              let command = self.draw(frame, to: drawable.texture) else { retry(draw); return }
+              let command = self.draw(view?.live ?? frame, to: drawable.texture) else { retry(draw); return }
         #if TIMING
         if let answer {
             WindowTiming.submitted(answer, drawable)
@@ -380,17 +422,19 @@ package final class PhotoSurface: NSView {
     private func retry(_ draw: Int, error: Error? = nil) {
         guard submission == draw, presented < draw, ready != nil else { return }
         let batch = generation.withLock { $0 }
-        // A drawable can be temporarily unavailable. A rejected command
-        // will not improve by resubmitting the same work.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+        // macOS drops frames while a display wakes or a window comes back. Keep
+        // the finished picture and try again, less often the longer it takes.
+        // A rejected command will not improve by resubmitting the same work.
+        let pause: Double = retries < 2 ? 0.02 : min(5, 0.05 * Double(1 << min(retries, 8)))
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in
             guard let self, submission == draw, presented < draw, generation.withLock({ $0 == batch }),
                   let ready, ready.request.picture.edits == edits else { return }
-            if error == nil, retries < 2 {
+            guard let error else {
                 retries += 1
                 redraw()
                 return
             }
-            if let error { Logger().error("Presentation failed: \(error.localizedDescription)") }
+            Logger().error("Presentation failed: \(error.localizedDescription)")
             generation.withLock { $0 += 1 }
             self.ready = nil
             cancelRefinement()

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Lens Blur is on hold. In development it works well on people and hair, but cables can break up and backlit leaves can gain a false outline.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/lens-blur/">
+  <meta property="og:title" content="Lens Blur · flowstate">
+  <meta property="og:description" content="Lens Blur is on hold. In development it works well on people and hair, but cables can break up and backlit leaves can gain a false outline.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/features/lens-blur/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Blur the background later, Held back. A drawing of a person in sharp outline in front of blurred lights, each a pentagon with rounded corners">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Lens Blur · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/lens-blur/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when"><a href="/roadmap/">Held back</a>, no release date</p>
+        <h1 id="title">Blur the background later</h1>
+      </div>
+      <div>
+        <p>Lens Blur would let you choose what’s in focus after the shot. It works well on people and hair in development. A cable against the sky can still come out in pieces, so we’re holding it back.</p>
+      </div>
+    </section>
+
+    <figure>
+      <img src="/photos/blur-sketch.svg" width="824" height="250" alt="A drawing of a person in sharp outline in front of blurred lights, each a pentagon with rounded corners">
+      <figcaption>Sketch of the proposed blur. Each light has five rounded sides.</figcaption>
+    </figure>
+
+    <section class="prose" aria-labelledby="holding-title">
+      <h2 id="holding-title">What’s holding it up</h2>
+      <div>
+        <p>The same problem affects pylons. Backlit leaves can also pick up a false outline.</p>
+        <p>Hair, fur, grass and the spokes of a wheel have to survive as well. Lens Blur stays out of the app until these are better.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="controls-title">
+      <h2 id="controls-title">A focus point and an amount</h2>
+      <div>
+        <p>The plan is to focus on the subject automatically when it’s clear. Otherwise you’d click to set focus. Amount would control the blur in either case.</p>
+        <p>We’ve settled on one shape with five rounded blades. There are no other lens settings to choose.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="depth-title">
+      <h2 id="depth-title">When it gets the distance wrong</h2>
+      <div>
+        <p>flowstate has to judge distance from a single photo. You’d be able to see the estimated depth in Develop, correct mistakes by hand and save those corrections with the edit.</p>
+        <p>All of this runs on your Mac. Develop and the export have to show the same blur, and a full-size export has to stay fast.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="presets-title">
+      <h2 id="presets-title">Lightroom edits</h2>
+      <div>
+        <p>Catalogue import currently skips Lens Blur. The plan is to use the amount saved with imported settings.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

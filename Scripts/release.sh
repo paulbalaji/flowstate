@@ -31,14 +31,18 @@ app="$work/source/.build/flowstate.app"
 binary="$app/Contents/MacOS/flowstate"
 [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == "$version" ]] ||
     fail "The app does not report version $version"
-# Don't publish paths from the Mac that built it.
-if strings -a "$binary" | grep -F -e "$HOME" -e "$work"; then fail "The app contains a local path"; fi
+# Scan the entire executable, including the Mach-O symbol table.
+if LC_ALL=C grep -aFq -e "$HOME" -e "$work" "$binary"; then
+    fail "The app contains a local path"
+else
+    [[ $? == 1 ]] || fail "Could not check the app for local paths"
+fi
 
 zip="$work/flowstate-$version.zip"
 ditto -c -k --keepParent "$app" "$zip"
 ditto -x -k "$zip" "$work/test"
 codesign --verify --strict "$work/test/flowstate.app"
-"$work/test/flowstate.app/Contents/MacOS/flowstate" --check-workspace
+for check in workspace controls; do "$work/test/flowstate.app/Contents/MacOS/flowstate" "--check-$check"; done
 (cd "$work" && shasum -a 256 "flowstate-$version.zip" > "flowstate-$version.zip.sha256")
 gh release create "$1" --verify-tag --title "flowstate $version" --notes-file "$work/notes.md" \
     "$zip" "$zip.sha256"

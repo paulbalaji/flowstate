@@ -28,7 +28,7 @@ extension Checks {
 
         // Nobody can add a saved setting without a check here.
         let elsewhere: Set = ["white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "basic.profile",
-                              "finishing.roughness", "finishing.grainType"]
+                              "finishing.roughness", "finishing.grainType", "finishing.perspective", "masks", "repairs", "glow"]
         func fields(_ value: Any, _ prefix: String = "") -> [String] {
             Mirror(reflecting: value).children.compactMap { $0.label.map { prefix + $0 } }
         }
@@ -239,7 +239,10 @@ extension Checks {
         finishing("horizontal", \.horizontal, signed, geometry: true) { $0.squares.left / $0.squares.right }
         finishing("rotation", \.rotation, -10...10, geometry: true) { $0.squares.angle }
         finishing("aspect", \.aspect, signed, geometry: true) { $0.squares.width / $0.squares.height }
-        finishing("scale", \.scale, 50...150, neutral: 100, geometry: true) { $0.squares.width }
+        // With empty corners trimmed, only an inset frame has room to zoom out.
+        all.append(Control(name: "finishing.scale", range: 50...150, neutral: 100,
+                           set: on(\.finishing, .init(), \.scale), measure: { $0.squares.width }, geometry: true,
+                           before: { $0.framing = CropFraming(rect: [0.25, 0.25, 0.75, 0.75], angle: 0) }))
         // The ends move the picture out of the frame.
         finishing("offsetX", \.offsetX, -20...20, geometry: true) { $0.squares.x }
         finishing("offsetY", \.offsetY, -20...20, geometry: true) { $0.squares.y }
@@ -412,23 +415,25 @@ extension Checks {
             let gaps = zip(bytes(a), bytes(b)).map { abs(Int($0) - Int($1)) }
             return (Double(gaps.reduce(0, +)) / Double(gaps.count), gaps.max() ?? 255)
         }
-        for type in [UTType.png, .tiff] {
+        for type in [UTType.png, .tiff, .heic] {
             let url = folder.appending(path: "clear." + (type.preferredFilenameExtension ?? ""))
             guard let file = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else { throw Failure("Clear") }
             CGImageDestinationAddImage(file, source, nil)
             guard CGImageDestinationFinalize(file) else { throw Failure("Clear") }
+            // Include any loss from HEIC compression in the reference.
+            guard let decoded = CIImage(contentsOf: url) else { throw Failure("Clear reference") }
             var photo = try await engine.ingest(url)
             if MTLCreateSystemDefaultDevice() != nil {
                 let frame = try await engine.canvas(photo, revision: 0)
-                try expect(frame.nativeSize == nil && frame.width == 2048,
-                           "Transparent \(type.identifier) offers only the available preview pixels")
+                try expect(frame.nativeSize == CGSize(width: width, height: height) && frame.width == 2048,
+                           "Transparent \(type.identifier) offers the original at 100%")
             }
             for (label, change) in [("no edits", { _ in }), ("a turn and a crop", { $0.turns = 1; $0.crop = .square })] as [(String, (inout Edits) -> Void)] {
                 photo.edits = Edits()
                 change(&photo.edits)
                 // Independent reference for this chart's clockwise turn and centre square.
                 func before(_ image: CGImage) throws -> CGImage {
-                    var reference = CIImage(cgImage: source)
+                    var reference = decoded
                     if photo.edits.turns == 1 {
                         reference = reference.oriented(.right).cropped(to: CGRect(x: 0, y: 300, width: 1800, height: 1800))
                     }
@@ -437,19 +442,39 @@ extension Checks {
                     guard let frame = CIContext().createCGImage(scaled, from: scaled.extent) else { throw Failure("Clear reference") }
                     return frame
                 }
-                for (place, image) in [("Develop", try await engine.preview(photo, edge: 2048)),
-                                       ("the full picture", try await draw(url, on: engine, edits: photo.edits, edge: 2048))] {
-                    let gap = try gap(image, before(image))
-                    print("Transparent \(url.lastPathComponent), \(label), \(place): mean \(gap.mean), worst \(gap.worst)")
-                    try expect(gap.mean < 0.2, "\(url.lastPathComponent) keeps its transparency in \(place) with \(label)")
-                }
+                let picture = try await draw(url, on: engine, edits: photo.edits, edge: 2048)
+                try expect(try gap(picture, before(picture)).mean < 0.2,
+                           "\(url.lastPathComponent) keeps its transparency for TIFF with \(label)")
+                let preview = try await engine.preview(photo, edge: 2048)
+                let white = try await engine.flattened(before(preview))
+                try expect(try gap(preview, white).mean < 1,
+                           "\(url.lastPathComponent) shows the JPEG background in Develop with \(label)")
                 let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: 2048)
                 let flat = try await engine.flattened(before(exported))
                 try expect(try gap(exported, flat).mean < 1, "\(url.lastPathComponent) exports the same background with \(label)")
             }
             photo.edits = Edits()
-            let tile = try await engine.preview(photo, edge: 640), whole = try await engine.flattened(engine.preview(photo, edge: 2048))
-            try expect(try difference(tile, whole, scaled: true).size < 2, "\(url.lastPathComponent) has the same background in the grid as in an export")
+            photo.edits.exposure = -2
+            let rect = CGRect(x: 1460, y: 800, width: 160, height: 160)
+            guard let patch = try await engine.nativeImage(photo, rect: rect),
+                  let reference = try await draw(url, on: engine, edits: photo.edits, edge: 0).cropping(to: rect) else {
+                throw Failure("Missing full-size transparent section")
+            }
+            try expect(try gap(patch, reference).worst <= 1,
+                       "\(url.lastPathComponent) shows the same translucent edge at 100% as the edited TIFF")
+            let tile = try await engine.thumbnail(photo).image
+            let whole = try await engine.preview(photo, edge: 2048)
+            try expect(try difference(tile, whole, scaled: true).size < 2,
+                       "\(url.lastPathComponent) keeps the white background in the grid after an exposure edit")
+
+            let away = url.appendingPathExtension("away")
+            try FileManager.default.moveItem(at: url, to: away)
+            defer { try? FileManager.default.moveItem(at: away, to: url) }
+            let reopened = Imaging(previews: folder)
+            for preview in [try await reopened.load(photo, edge: 2048), try await reopened.thumbnail(photo)] {
+                try expect(preview.outdated && bytes(preview.image)[0] >= 250,
+                           "\(url.lastPathComponent) marks the offline approximation and keeps its clear corner white")
+            }
         }
     }
 
@@ -495,6 +520,8 @@ extension Checks {
                 print("Export against preview \(name), \(label): mean \(mean.size), shift \(mean.shift) of 255")
                 try expect(matches(mean, label == "every control" ? .maximum : .ordinary), "\(name) with \(label) exports its Develop preview")
             }
+            photo.edits = Edits()
+            try await maskChecks(photo, engine: engine, folder: folder, label: name)
         }
     }
 

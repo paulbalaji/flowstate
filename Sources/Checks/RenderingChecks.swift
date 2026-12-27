@@ -19,6 +19,72 @@ extension Checks {
         try await secondVersionChecks(folder)
         try await treatmentChecks(folder)
         try await upgradeChecks(folder)
+        try await thirdVersionChecks(folder)
+    }
+
+    private static func thirdVersionChecks(_ folder: URL) async throws {
+        let file = folder.appending(path: "Third.flowstate")
+        let source = folder.appending(path: "third.jpg")
+        try fixture(at: source, stripes: true)
+        let db = try Catalogue.project(file, cache: folder, create: true)
+        let viewer = Imaging(previews: db.previews)
+        let photo = try await viewer.ingest(source)
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
+        fields["url"] = folder.appending(path: "third.dng").absoluteString
+        fields["rendering"] = ["version": 3]
+        let raw = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        var copies = [raw]
+        for field in [\BasicEdits.highlights, \.shadows, \.whites, \.blacks] {
+            var copy = raw.copyVersion()
+            copy.edits.basic = BasicEdits()
+            copy.edits.basic?[keyPath: field] = -20
+            copies.append(copy)
+        }
+        var grain = raw.copyVersion(), other = raw.copyVersion()
+        grain.edits.finishing = FinishingEdits()
+        grain.edits.finishing?.grain = 30
+        other.edits.exposure = 1
+        other.edits.finishing = FinishingEdits()
+        other.edits.finishing?.size = 50
+        other.edits.finishing?.chroma = 25
+        // A crop now follows Transform. Either one alone looks the same.
+        var square = raw.copyVersion(), turned = raw.copyVersion(), leaning = raw.copyVersion()
+        square.edits.crop = .square
+        square.edits.finishing = FinishingEdits()
+        square.edits.finishing?.vertical = 40
+        turned.edits.framing = CropFraming(rect: [0.2, 0.1, 0.7, 0.8], angle: 7)
+        leaning.edits.finishing = square.edits.finishing
+        var both = turned.copyVersion()
+        both.edits.finishing = FinishingEdits()
+        both.edits.finishing?.scale = 110
+        try db.save(copies + [grain, other, square, turned, leaning, both])
+        let moved = try db.loadUpdated()
+        try expect(db.upgrade?.slots == Set(Array(1...5) + [7, 10]) && db.upgrade?.changedRAW[raw.displayCamera] == 7,
+                   "only active grain, the four changed RAW tone controls and crops with Transform need review")
+        let manager = FileManager.default
+        guard let saved = viewer.engineProxy(raw) else { throw Failure("Missing RAW preview name") }
+        try manager.copyItem(at: source, to: saved)
+        for item in [moved[0], moved[6]] {
+            let original = try await viewer.load(item, edge: 640)
+            try expect(original.outdated && original.image.width == 640 && viewer.cachedPreview(item, edge: 640) == nil,
+                       "a disconnected version 3 RAW keeps its import thumbnail without caching it as current")
+        }
+        try manager.removeItem(at: saved)
+        // Paste may change a copy before the first audit finds its original offline.
+        for (old, updated) in [(raw, moved[0]), (other, moved[6])] {
+            let picture = PreviewKey.picture(edits: try PreviewKey.json(old.edits), defaults: try PreviewKey.json(PreviewKey.defaults))
+            let finished = db.previews.appending(path: previewFile(old, picture))
+            try manager.copyItem(at: source, to: finished)
+            let offline = Imaging(previews: db.previews)
+            for exposure in [0.0, 2.0] {
+                var target = updated
+                target.edits = Edits()
+                target.edits.exposure = exposure
+                let last = try await offline.load(target, edge: 2048)
+                try expect(last.outdated && last.image.width > 0, "offline preview after Paste from \(old.edits.exposure) to \(exposure)")
+            }
+            try manager.removeItem(at: finished)
+        }
     }
 
     private static func upgradeChecks(_ folder: URL) async throws {
@@ -37,6 +103,7 @@ extension Checks {
             try run(file, """
                 DROP TABLE exports;
                 DROP TABLE export_values;
+                DROP TABLE brush_nodes;
                 VACUUM; -- remove sqlite_sequence, absent in the old catalogue
                 UPDATE photos SET rendering='{"version":\(version)}', record=json_remove(record,'$.picture','$.edits.finishing.grainType');
                 """)
@@ -138,15 +205,17 @@ extension Checks {
         photo.edits.basic = BasicEdits()
         photo.edits.basic?.shadows = 18
         photo.edits.tint = 7
+        photo.edits.masks = MaskRecord(json: #"{"version":1,"masks":[]}"#)
         try Catalogue.project(file, cache: folder, create: true).save([photo])
         try run(file, "UPDATE photos SET record=json_set(record,'$.future',42,'$.edits.basic.future',17)")
         photo.edits = Edits()
         try Catalogue.project(file, cache: folder).save([photo])
         let values = try text(file, """
             SELECT json_array(json_extract(record,'$.future'),json_extract(record,'$.edits.basic.future'),
-                              json_extract(record,'$.edits.basic.shadows'),json_extract(record,'$.edits.tint')) FROM photos
+                              json_extract(record,'$.edits.basic.shadows'),json_extract(record,'$.edits.tint'),
+                              json_extract(record,'$.edits.masks')) FROM photos
             """)
-        try expect(values == "[42,17,0,null]", "reset clears known fields and retains unknown controls")
+        try expect(values == "[42,17,0,null,null]", "reset clears known fields and retains unknown controls")
 
         let saved = SavedFilter(name: "Saved")
         try Catalogue.project(file, cache: folder).saveFilters([saved])
@@ -419,7 +488,7 @@ extension Checks {
         return bytes
     }
 
-    private static func run(_ file: URL, _ sql: String) throws {
+    static func run(_ file: URL, _ sql: String) throws {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         guard sqlite3_open(file.path, &db) == SQLITE_OK, sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
@@ -435,7 +504,7 @@ extension Checks {
         return try records.map { try String(decoding: JSONSerialization.data(withJSONObject: $0, options: .sortedKeys), as: UTF8.self) }
     }
 
-    private static func text(_ file: URL, _ sql: String) throws -> String {
+    static func text(_ file: URL, _ sql: String) throws -> String {
         var db: OpaquePointer?, row: OpaquePointer?
         defer { sqlite3_finalize(row); sqlite3_close(db) }
         guard sqlite3_open(file.path, &db) == SQLITE_OK, sqlite3_prepare_v2(db, sql, -1, &row, nil) == SQLITE_OK,

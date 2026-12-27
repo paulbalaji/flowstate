@@ -16,7 +16,7 @@ struct CollectionItem: Codable, Transferable {
     }
 }
 
-enum Scope: Hashable {
+enum Scope: Hashable, Codable {
     case all, picks, rejects, duplicates, unavailable, updated, rawReview, folder(String), album(String)
 
     var title: String {
@@ -34,13 +34,13 @@ enum Scope: Hashable {
     }
 }
 
-enum Ordering: String, CaseIterable {
+enum Ordering: String, CaseIterable, Codable {
     case added = "Import order", time = "Capture time", rating = "Highest rated"
 }
 
-enum Sheet: String, Identifiable {
+enum Sheet: String, CaseIterable, Identifiable {
     case ingest, classicImport, export, album, credit, time, rename, statistics, findOriginals
-    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto
+    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective
     var id: String { rawValue }
 }
 
@@ -48,23 +48,39 @@ enum Sheet: String, Identifiable {
 final class Library {
     let catalogue: Catalogue
     let viewer: Imaging
-    let worker: Imaging
-    private let model = PhotoModel()
+    private(set) var worker: Imaging
+    private let model: PhotoModel
     private(set) var photos: [Photo]
     private(set) var visible = VisiblePhotos()
     var selected = Set<Photo.ID>() { willSet { if newValue != selected { finishTyping() } } }
     @ObservationIgnored var appliedPreset: AppliedPreset?
+    @ObservationIgnored var gridPosition: Double?
     var current: Photo.ID? {
         willSet { if newValue != current { finishTyping() } }
         didSet {
             if oldValue != current {
+                if !develop { delayBuild() }
+                if develop || loupe || workspace.full || comparison != nil { gridPosition = nil }
+                if let current, incoming?.copied == false { capturePriority.insert(current) }
+                keepingCandidate = false
                 endPreview()
                 keyboard.drag = nil
+                if masking { masks.close() }
                 draft = nil
+                // A filter or rating can take the photo away. Its crop is saved once the list has settled.
+                if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true {
+                    DispatchQueue.main.async { [weak self] in self?.save(pendingCrop, to: oldValue) }
+                }
+                crop.cancelDrag()
                 pendingCrop = nil
+                if (toolOpen || sampling) && originalOffline { endTools() }
                 heldPanel = nil
                 opening = nil
+                if let matchStatus, status == matchStatus { status = "Ready" }
+                matchStatus = nil
                 if let current, develop || loupe || workspace.full { opened.insert(current) }
+                if let active { readOrientation(of: [active]) }
+                heal.clearSelection()
             }
             if develop { recordDevelopPhoto() }
         }
@@ -89,11 +105,16 @@ final class Library {
     private(set) var workspace = sg_workspace_init() { didSet { heldPanel = nil; endPreview() } }
     var develop: Bool { workspace.develop }
     var loupe: Bool { workspace.loupe }
+    let heal = HealTool()
+    var healing: Bool { workspace.healing }
     var cropTool: Bool { workspace.crop }
     var sampling: Bool { workspace.sampling }
     var clipping: Bool { workspace.clipping }
+    var masking: Bool { workspace.masking }
+    @ObservationIgnored private(set) lazy var masks = MaskSession(host: self)
     var compare: Bool { workspace.compare }
     var comparison: Compare?
+    var keepingCandidate = false
     var autoSync: Bool {
         get { workspace.auto_sync }
         set { workspace.auto_sync = newValue }
@@ -110,6 +131,12 @@ final class Library {
     @discardableResult
     func send(_ action: WorkspaceShortcut) -> Bool {
         if let comparison { return comparison.send(action, in: self) }
+        if originalOffline {
+            switch action {
+            case .crop, .heal, .balance, .mask, .gradient: return true
+            default: break
+            }
+        }
         if action == .comparePhotos {
             guard let session = Compare(self) else { return false }
             send(.grid)
@@ -117,26 +144,43 @@ final class Library {
             session.focus(1, in: self)
             return true
         }
+        if healing && heal.handle(action, in: self) { return true }
         if cropTool {
             switch action {
-            case .escape: cancelCrop(); return true
-            case .crop, .acceptCrop: acceptCrop(); return true
-            case .swapCropAspect: swapCropAspect(); return true
+            case .escape:
+                // Stop the drag first. Only then throw the crop away, with a number still being typed.
+                if !crop.escape() { endTools() }
+                return true
+            case .swapCropAspect: crop.swap(); return true
             case .rotate(let turns):
-                cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
+                rotateCrop(turns)
                 return true
             default: break
             }
         }
+        if masking, masks.handle(action) { return true }
         var next = workspace
         guard sg_workspace_send(&next, action.command) else { return false }
-        if !next.crop { pendingCrop = nil }
+        if cropTool && !next.crop || healing && !next.healing || masking && !next.masking {
+            guard keepTool() else { return true }
+            next = workspace
+            _ = sg_workspace_send(&next, action.command)
+        }
+        if !next.crop { crop.close() }
         if next.develop && !develop { recordDevelopPhoto() }
+        if healing && !next.healing { heal.clearSelection() }
         opening = nil
         if let current, next.develop || next.loupe || next.full {
             if opened.insert(current).inserted, action == .develop { opening = current }
         }
         workspace = next
+        if cropTool, let active { readOrientation(of: autoSync ? selection : [active]) }
+        if keepingCandidate && !develop && !loupe {
+            keepingCandidate = false
+            refresh()
+        }
+        if case .gradient(let radial) = action { masks.arm(radial: radial) }
+        else if !masking { masks.close() }
         return true
     }
 
@@ -146,42 +190,137 @@ final class Library {
 
     func endTools() {
         pendingCrop = nil
+        masks.close()
+        heal.clearSelection()
+        crop.close()
         sg_end_tools(&workspace)
     }
 
     // A tonal slider can be dragged while Crop is open. Keep its transient
     // preview separate and merge just the framing into the latest edits.
-    private var pendingCrop: Edits?
+    private var pendingCrop: Edits? { didSet { if pendingCrop == nil, oldValue != nil { forgetCropSteps() } } }
+    @ObservationIgnored private(set) lazy var crop = CropSession(library: self)
     var cropEdits: Edits {
         get { pendingCrop ?? active?.edits ?? Edits() }
         set {
-            guard cropTool, current != nil else { return }
-            pendingCrop = newValue
-            before = false
+            guard cropTool, current != nil, newValue != cropEdits else { return }
+            stepCrop(to: newValue)
         }
     }
 
-    var canSwapCropAspect: Bool {
-        cropTool && cropEdits.framing == nil && cropEdits.crop.swapped != cropEdits.crop
-    }
+    // Until Return, Undo goes back one drag at a time. Afterwards the whole crop is one step.
+    @ObservationIgnored private var cropSteps = NSObject()
+    @ObservationIgnored private var leaving = false
 
-    func swapCropAspect() {
-        if canSwapCropAspect { cropEdits.crop = cropEdits.crop.swapped }
-    }
-
-    func cancelCrop() {
-        if cropTool { endTools() }
-    }
-
-    func acceptCrop() {
-        guard cropTool, !presenting, WorkspaceKeys.finishEntry(), draft == nil else { return }
-        if let pendingCrop, let photo = active {
-            var updated = photo.edits
-            updated.apply(pendingCrop, groups: [.crop])
-            if updated != photo.edits { commit(photo, updated) }
-            if error != nil { return }
+    private func stepCrop(to edits: Edits) {
+        let prior = cropEdits, steps = cropSteps
+        pendingCrop = edits
+        before = false
+        guard !leaving else { return }
+        let alone = startUndoStep()
+        defer { if alone { endUndoStep() } }
+        undo?.registerUndo(withTarget: steps) { [weak self] steps in
+            MainActor.assumeIsolated {
+                guard let self, self.cropSteps === steps, self.cropTool else { return }
+                self.crop.cancelDrag()
+                self.stepCrop(to: prior)
+            }
         }
-        endTools()
+    }
+
+    private func forgetCropSteps() {
+        let old = cropSteps
+        cropSteps = NSObject()
+        guard let undo else { return }
+        // Undo of another edit can end the crop. Leave its list alone until it is done.
+        if undo.isUndoing || undo.isRedoing { DispatchQueue.main.async { undo.removeAllActions(withTarget: old) } }
+        else { undo.removeAllActions(withTarget: old) }
+    }
+
+    func rotateCrop(_ turns: Int) {
+        crop.cancelDrag()
+        cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
+    }
+
+    /// The style of the glow whose sliders Develop shows.
+    var selectedGlow: UInt32 = 0
+
+    var holdingDrag: Bool {
+        keyboard.drag != nil || cropTool && crop.drag != nil || masking && masks.dragging || healing && heal.drag != nil
+    }
+
+    func cancelHeldDrag() {
+        cancelSlider(holdingKeys: true)
+        if cropTool { crop.cancelDrag() }
+        if masking { masks.cancelDrag() }
+        if healing { heal.cancelDrag() }
+    }
+
+    @ObservationIgnored var stagedMasks: (id: Photo.ID, before: MaskRecord?, after: MaskRecord?)?
+
+    /// Crop and Heal each take the photo and the panels for themselves.
+    var toolOpen: Bool { cropTool || healing }
+
+    /// Saves what the open tool did so far. Only Escape and Cancel throw a crop away. False if it could not be saved.
+    @discardableResult
+    func keepTool() -> Bool {
+        let slider = keyboard.drag != nil && !presenting
+        guard slider || toolOpen || masking && (masks.dragging || masks.sliding) else { return true }
+        // A command such as Paste can finish a gesture in the same event.
+        // Register its edit separately before the command gets its turn.
+        let previous = ownUndoStep
+        ownUndoStep = true
+        defer { ownUndoStep = previous }
+        guard WorkspaceKeys.finishEntry() else { return false }
+        if slider {
+            keyboard.drag = nil
+            if stagedMasks == nil, heal.staged == nil, let active { finishAdjustment(on: active.id) }
+        }
+        if masking {
+            masks.finish()
+            return error == nil
+        }
+        if healing {
+            if let drag = heal.drag { drag.release() } else { heal.finish(self) }
+            return error == nil
+        }
+        guard cropTool else { return error == nil }
+        // Undo of single drags ends here, so the last one needs no step.
+        leaving = true
+        crop.release()
+        crop.finish()
+        leaving = false
+        guard let pending = pendingCrop, let current else { return true }
+        // The steps go before the saved crop takes their place in Undo.
+        pendingCrop = nil
+        if save(pending, to: current) { return true }
+        pendingCrop = pending
+        return false
+    }
+
+    @discardableResult
+    private func save(_ pending: Edits, to id: Photo.ID) -> Bool {
+        guard let photo = photos.first(where: { $0.id == id }) else { return true }
+        var updated = photo.edits
+        updated.apply(pending, groups: [.crop])
+        guard updated != photo.edits else { return true }
+        saveGesture(photo, updated)
+        return error == nil
+    }
+
+    func finishAdjustment(on id: Photo.ID) {
+        guard let active, active.id == id, let draft, draft.id == id else { return }
+        self.draft = nil
+        before = false
+        saveGesture(active, draft.edits)
+    }
+
+    // A gesture already in progress needs only the catalogue. A drive can
+    // disappear before release, even while a draft pauses the monitor.
+    func saveGesture(_ photo: Photo, _ edits: Edits) {
+        guard edits != photo.edits else { return }
+        if isGone(photo) { change([photo.id]) { $0.edits = edits } }
+        else { commit(photo, edits) }
     }
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
@@ -191,20 +330,17 @@ final class Library {
         }
         guard cropTool, photo.id == current else { return item }
         if let pendingCrop { item.edits.apply(pendingCrop, groups: [.crop]) }
-        if showFullFrame, item.edits.framing == nil {
-            item.edits.crop = .original
-            item.edits.centerX = 0.5
-            item.edits.centerY = 0.5
-        }
+        if showFullFrame { item.edits.showWholePhoto() }
         return item
     }
 
     var subsetAction: SettingsSubsets.Action?
-    private(set) var copyGroups = EditGroup.standard
-    private(set) var copied: (edits: Edits, groups: Set<EditGroup>, raw: Bool)?
+    private(set) var copied: (source: Photo, groups: Set<EditGroup>)?
     func history(_ key: Photo.ID) -> [Edits]? {
         _ = photos
-        return model.history(key)
+        guard var steps = model.history(key) else { return nil }
+        for i in steps.indices { catalogue.restoreMasks(in: &steps[i]) }
+        return steps
     }
     let keyboard = WorkspaceKeys.Focus()
     // Only the two pictures read this. A slider draft can become an edit when
@@ -223,7 +359,7 @@ final class Library {
     }
 
     @ObservationIgnored private var pointerChoice: Choice?
-    @ObservationIgnored private var dwell: Task<Void, Never>?
+    @ObservationIgnored private(set) var dwell: Task<Void, Never>?
     @ObservationIgnored private var resumeHover = ContinuousClock.now
     private var trial: Photo?
 
@@ -265,19 +401,23 @@ final class Library {
     }
 
     private func show(_ choice: Choice) {
-        guard develop, !cropTool, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
-              var photo = active, viewer.canEdit(photo) else { return }
+        guard develop, !before, !toolOpen, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
+              var photo = active, canEdit(photo) else { return }
         switch choice {
         case .profile(let profile): photo.edits.profile = profile
         case .grain(let type): photo.edits.grainType = type
-        case .preset(let preset): preset.apply(to: &photo)
+        case .preset(let preset):
+            let own = photo.edits
+            preset.apply(to: &photo)
+            // A crop fits only a photo that is known the right way up.
+            if photo.needsOrientation, preset.saved?.cropSize != nil { photo.edits.apply(own, groups: [.crop]) }
         }
         trial = photo
     }
 
     func previewEdits(for photo: Photo) -> Edits? {
         guard let trial, trial.id == photo.id, trial.digest == photo.digest, current == photo.id,
-              !presenting, !cropTool, draft == nil, heldPanel == nil else { return nil }
+              !presenting, !toolOpen, draft == nil, heldPanel == nil else { return nil }
         return trial.edits
     }
 
@@ -286,6 +426,7 @@ final class Library {
     var draft: Photo? {
         didSet {
             if (oldValue == nil) != (draft == nil) { drafting = draft != nil }
+            if draft == nil { heal.staged = nil }
         }
     }
 
@@ -293,14 +434,27 @@ final class Library {
         let id = UUID()
         let before: Bool
         let crop: Edits?
+        let repair: sg_repair, threshold: Double
+        let brush: (size: Double, feather: Double, flow: Double)
         var cancelled = false
+        /// Ends it like letting go of the button, for a release that never arrives.
+        let release: @MainActor () -> Void
     }
 
-    func beginSlider() -> UUID {
+    func beginSlider(release: @escaping @MainActor () -> Void = {}) -> UUID {
         endPreview()
-        let drag = SliderDrag(before: before, crop: pendingCrop)
+        let drag = SliderDrag(before: before, crop: pendingCrop, repair: heal.brush, threshold: heal.threshold,
+                              brush: (masks.brush.size, masks.brush.feather, masks.brush.flow), release: release)
         keyboard.drag = drag
         return drag.id
+    }
+
+    /// Whatever the same event does next is an Undo step of its own.
+    func releaseSlider() {
+        let previous = ownUndoStep
+        ownUndoStep = true
+        defer { ownUndoStep = previous }
+        keyboard.drag?.release()
     }
 
     /// A number typed into a slider belongs to the photo, or with Auto Sync the photos, it was typed for.
@@ -323,7 +477,13 @@ final class Library {
         if holdingKeys { keyboard.drag?.cancelled = true } else { keyboard.drag = nil }
         guard !drag.cancelled else { return }
         draft = nil
-        if cropTool { pendingCrop = drag.crop }
+        masks.cancelSlider()
+        (heal.brush, heal.threshold) = (drag.repair, drag.threshold)
+        (masks.brush.size, masks.brush.feather, masks.brush.flow) = drag.brush
+        if cropTool {
+            crop.cancelDrag()
+            pendingCrop = drag.crop
+        }
         before = drag.before
     }
 
@@ -372,6 +532,9 @@ final class Library {
     var classicDone = false
     var classicProgress = 0
     var originalSearch: OriginalSearch?
+    func currentSearch(_ search: OriginalSearch) -> OriginalSearch? {
+        search.current(in: photos, model: model)
+    }
     var presenting: Bool { upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil || replacement != nil }
 
     func cancelPresentation() {
@@ -389,27 +552,50 @@ final class Library {
         else { sheet = nil }
     }
 
-    /// What a dialogue acts on: the photos and the current photo it was opened with.
-    private(set) var sheetSelection = [Photo]()
-    private(set) var sheetSource: Photo?
-    var sheetTargets: Set<Photo.ID> { Set(sheetSelection.map(\.id)) }
+    /// The photos a dialogue was opened with. Subject can finish behind it, so their edits can be old.
+    private var whenOpened = (photos: [Photo](), source: Photo?.none)
+    /// What a dialogue acts on: those photos as they are now.
+    var sheetSelection: [Photo] { whenOpened.photos.map { latest($0) } }
+    var sheetSource: Photo? { whenOpened.source.map { latest($0) } }
+    /// Sync leaves these white balances alone, as the dialogue said when it opened.
+    var sheetPendingBalance: Set<Photo.ID> { Set(whenOpened.photos.filter(\.pendingBalance).map(\.id)) }
+
+    private func latest(_ photo: Photo) -> Photo { model.find(photo.id).map { photos[$0] } ?? photo }
+    private var sheetRevision: Int64?
+
+    func confirmCatalogueChange() -> Bool {
+        let revision = sheetRevision
+        sheet = nil
+        do {
+            guard try catalogue.revision() == revision else {
+                throw Failure("The catalogue changed. Check the photos and try again.")
+            }
+            return true
+        } catch { self.error = error.localizedDescription; return false }
+    }
+
+    var sheetTargets: Set<Photo.ID> { Set(whenOpened.photos.map(\.id)) }
 
     private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
         didSet {
             subsetAction = nil
+            // Capture the selection only after committing the active tool.
+            if sheet != nil, !keepTool() {
+                sheet = nil
+                return
+            }
+            sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? try? catalogue.revision() : nil
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
-                sheetSource = active
-                sheetSelection = active.map { [$0] } ?? []
-            case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings:
-                sheetSelection = selection
-                sheetSource = active
+                whenOpened = (active.map { [$0] } ?? [], active)
+            case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings, .perspective:
+                whenOpened = (selection, active)
             default:
-                sheetSelection = []
-                sheetSource = nil
+                whenOpened = ([], nil)
             }
+            if let sheetSource { readOrientation(of: [sheetSource]) }
             if sheet == nil { editingPreset = nil }
             if sheet != .export { exportNotice = nil }
             if sheet != .ingest { reviewAdditions = [] }
@@ -426,12 +612,14 @@ final class Library {
     var reviewingMoves = false
     var offeredCard: URL?
     var importCards = Set<URL>()
-    var lastCardDestination: URL?
     /// The photos of the last export that have no file yet.
     private(set) var exporting = [Photo.ID: ExportMark]()
     var status = "Ready" { didSet { exportedFolder = nil } }
+    /// Find Exported Edit says this about one photo only.
+    @ObservationIgnored var matchStatus: String?
     private(set) var upgrade: Catalogue.Upgrade?
     private var pendingBalances = [String: [Int]]()
+    @ObservationIgnored private var unorientedCopies = [URL: [Int]]()
 
     func showUpdated() {
         let show = upgrade?.count ?? 0
@@ -475,12 +663,45 @@ final class Library {
 
     func issue(for photo: Photo) -> OriginalIssue? { originalIssues[photo.url] }
 
+    var originalOffline: Bool { active.flatMap(issue(for:)) == .offline }
+
+    private func canEdit(_ photo: Photo) -> Bool { viewer.canEdit(photo, issue: issue(for: photo)) && !isGone(photo) }
+
+    private func isGone(_ photo: Photo) -> Bool {
+        // A drive can go away while an open dialogue or slider pauses the monitor.
+        issue(for: photo) == .offline || monitor != nil && !FileManager.default.fileExists(atPath: photo.url.path)
+    }
+
+    func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) throws -> Bool {
+        guard !updates.isEmpty else { return false }
+        let slots = photos.indices.filter { updates[photos[$0].url] != nil }
+        let changes = try catalogue.acceptDNGUpdates(updates, for: slots.map { photos[$0] })
+        guard !changes.isEmpty else { return false }
+        let changed = zip(slots, changes).contains { photos[$0].digest != $1.digest }
+        for (slot, photo) in zip(slots, changes) { photos[slot] = photo }
+        if changed {
+            pendingBalances = Dictionary(grouping: photos.indices.filter { photos[$0].pendingBalance }) { photos[$0].digest }
+            index(changed: slots)
+        }
+        return changed
+    }
+
     func showOriginalIssues(_ issues: [URL: OriginalIssue]) {
         // A drive can go offline and return during one edit, while the
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
         guard issues != originalIssues else { return }
+        // Finish while the tool still owns its source and can read the draft.
+        if let active, issues[active.url] == .offline, !originalOffline, keepTool() { endTools() }
         originalIssues = issues
+        // What was read from a file that is not the original doesn't count.
+        for slot in photos.indices where photos[slot].orientationRead != nil {
+            guard let issue = issues[photos[slot].url], issue != .offline else { continue }
+            photos[slot].forgetOrientation()
+            if copied?.source.id == photos[slot].id { copied?.source.forgetOrientation() }
+        }
+        // A drive that is back can answer now.
+        if monitor != nil { readOrientations() }
         indexAvailability()
         if scope == .unavailable { refresh() }
     }
@@ -504,20 +725,21 @@ final class Library {
         let photo: Photo.ID
         let digest: String
         let issue: OriginalIssue?
+        let colour: RawColour
     }
     var engineRequest: EngineRequest? {
-        guard comparison == nil, develop || loupe, let photo = active, photo.isRaw, !photo.needsDetails else { return nil }
-        return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo))
+        guard comparison == nil, develop || (loupe && !stepping), let photo = active, photo.isRaw, !photo.needsDetails else { return nil }
+        return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo), colour: photo.edits.rawColour)
     }
     // Nil while preparing.
-    private(set) var engineState: (request: EngineRequest, state: EngineState?)?
+    private(set) var engineState: (request: EngineRequest, state: EngineState?, savedProfile: Bool)?
 
     func prepareEngine() async {
         guard let request = engineRequest, let photo = active else {
             engineState = nil
             return
         }
-        engineState = (request, nil)
+        engineState = (request, nil, false)
         do {
             if viewer.hasEngineFrame(photo) {
                 try resolveBalances(for: photo.digest)
@@ -527,17 +749,19 @@ final class Library {
             // Let quick steps through the filmstrip pass without starting work.
             try await Task.sleep(for: .milliseconds(200))
             let state = try await viewer.prepareEngine(photo)
+            let saved = state == .offline ? await viewer.showsProfile(photo) : false
             try Task.checkCancellation()
             guard engineRequest == request else { return }
             if state == .ready { try resolveBalances(for: photo.digest) }
-            engineState = (request, state)
+            engineState = (request, state, saved)
             originalRevision &+= 1
         } catch is CancellationError { return }
         catch { self.error = error.localizedDescription }
     }
 
     var job: Task<Void, Never>?
-    @ObservationIgnored private var folders = FolderIndex()
+    @ObservationIgnored private var folders: FolderIndex
+    var originalFolders: Set<URL> { folders.originalFolders(photos) }
     private(set) var folderRows = [FolderRow]()
     var includeSubfolders = true {
         didSet {
@@ -582,19 +806,29 @@ final class Library {
     private var searchPending: Bool { !filter.search.isEmpty && model.search == nil }
     var filter = SavedFilter(name: "") {
         didSet {
+            if searchPending && !searchStarted { startSearch() }
             refresh()
-            guard searchPending, !searchStarted else { return }
-            searchStarted = true
-            model.beginSearch()
-            let snapshot = photos
-            Task { [weak self] in
-                let search = await Task.detached(priority: .userInitiated) { PhotoSearch(snapshot) }.value
-                guard let self, model.search == nil else { return }
-                model.search = search
-                if !filter.search.isEmpty { refresh() }
-            }
         }
     }
+
+    private func startSearch() {
+        searchStarted = true
+        model.beginSearch()
+        // On a small shoot, indexing takes less than a frame. Avoid laying
+        // out an empty grid and rebuilding it for the first keystroke.
+        if photos.count <= 1024 {
+            model.search = PhotoSearch(photos)
+            return
+        }
+        let snapshot = photos
+        Task { [weak self] in
+            let search = await Task.detached(priority: .userInitiated) { PhotoSearch(snapshot) }.value
+            guard let self, model.search == nil else { return }
+            model.search = search
+            if !filter.search.isEmpty { refresh() }
+        }
+    }
+
     var metadata: MetadataFilter {
         get { filter.metadata }
         set { filter.metadata = newValue }
@@ -616,35 +850,68 @@ final class Library {
     /// How the right panel was left. Crop and a closed panel both remove its views.
     var panels = PanelMemory()
     var active: Photo? {
-        if let comparison { return photos[comparison.active] }
-        return model.find(current, visible: true).map { visible[$0] }
+        model.find(current).map { photos[$0] }
     }
     var selection: [Photo] {
+        if selected.count == 1, let active, selected.contains(active.id) { return [active] }
         let items = visible
-        return model.positions(selected, visible: true).map { items[$0] }
+        return model.positions(selected, visible: true).map { photos[items.slots[$0]] }
     }
 
     private static let warmPreview = Task.detached(priority: .utility) { sg_metal_warm() }
 
     convenience init(catalogue: Catalogue) throws {
-        try self.init(catalogue: catalogue, loaded: catalogue.loadUpdated())
+        try self.init(catalogue: catalogue, loaded: catalogue.loadUpdated(), folders: catalogue.trackedFolders(), filters: catalogue.savedFilters())
     }
 
-    init(catalogue: Catalogue, loaded: [Photo]) throws {
+    // Prepare the parent folders and the rows that refer to them together,
+    // before Projects hands the catalogue to the main actor.
+    struct InitialIndex {
+        var folders = FolderIndex()
+        let model = PhotoModel()
+        let position: ProjectPosition?
+
+        init(_ catalogue: Catalogue, _ photos: [Photo]) {
+            position = ProjectPosition.read(catalogue)
+            if let change = catalogue.upgrade {
+                model.updated = IndexSet(change.slots)
+                model.rawReview = IndexSet(change.rawReview)
+            }
+            folders.update(photos)
+            let searching = position?.filter.search.isEmpty == false
+            if searching { model.search = PhotoSearch([]) }
+            model.update(photos, at: Array(photos.indices), searchable: searching, folder: folders.folder)
+        }
+    }
+
+    init(catalogue: Catalogue, loaded: [Photo], folders: [URL], filters: [SavedFilter], prepared: InitialIndex? = nil) {
         _ = Self.warmPreview
+        let initial = prepared ?? InitialIndex(catalogue, loaded)
+        self.folders = initial.folders
+        model = initial.model
         self.catalogue = catalogue
         viewer = Imaging(previews: catalogue.previews)
-        if let change = catalogue.upgrade {
-            model.updated = IndexSet(change.slots)
-            model.rawReview = IndexSet(change.rawReview)
-            upgrade = change
-        }
+        upgrade = catalogue.upgrade
         worker = Imaging(previews: catalogue.previews)
-        trackedFolders = try catalogue.trackedFolders()
-        savedFilters = try catalogue.savedFilters()
+        trackedFolders = folders
+        savedFilters = filters
+        let position = initial.position
+        if let position {
+            searchStarted = model.search != nil
+            includeSubfolders = position.includeSubfolders
+            scope = position.scope
+            ordering = position.ordering
+            filter = position.filter
+        }
         photos = loaded
-        index()
-        // Resume unfinished Add and Classic references before the original audit.
+        pressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.memoryChanged() }
+        }
+        pressure.activate()
+        index(initial: true)
+        if let position { resume(position) }
+        // Only edited, unfinished references survive an interrupted Add.
+        // Resume their checked read before the original audit starts.
         resumeAdding()
         #if TIMING
         WindowTiming.current = { [unowned self] in current?.value }
@@ -659,25 +926,56 @@ final class Library {
         let saved = UserDefaults.standard.stringArray(forKey: key) ?? []
         let locations = Set((saved + urls.map(\.path)).map(PathKey.init)).map(\.value).sorted()
         if !urls.isEmpty { UserDefaults.standard.set(locations, forKey: key) }
-        let roots = Preset.defaultLocations + locations.map { URL(fileURLWithPath: $0) }
         Task {
-            let scan = await Task.detached(priority: .utility) { Preset.discover(in: roots) }.value
+            let scan = await Task.detached(priority: .utility) {
+                Preset.discover(in: Preset.defaultLocations + locations.map { URL(fileURLWithPath: $0) })
+            }.value
             presets = scan.presets
             presetFailures = scan.failures
             scanning = false
         }
     }
 
-    func index(moved: Bool = false, changed: [Int] = [], restoring: [UInt64]? = nil) {
+    func visibleIndex(_ id: Photo.ID?) -> Int? {
+        model.find(id, visible: true)
+    }
+
+    private func resume(_ position: ProjectPosition) {
+        switch scope {
+        case .folder(let path) where folders.range(path, recursive: true).isEmpty,
+             .album(let path) where !albums.contains(path):
+            scope = .all
+        case .updated, .rawReview:
+            scope = .all
+        default: break
+        }
+        if scope == position.scope, let index = visibleIndex(position.photo),
+           visible[index].digest == position.digest {
+            select(visible[index])
+            gridPosition = position.scroll
+            if position.develop { send(.develop) }
+        } else {
+            let index = sg_nearest_visible(visible.count, position.index, visibleIndex(position.next) ?? -1,
+                                           visibleIndex(position.previous) ?? -1)
+            if index >= 0 { select(visible[index]) }
+        }
+    }
+
+    func index(initial: Bool = false, moved: Bool = false, changed: [Int] = [], restoring: [UInt64]? = nil) {
         // Compare keeps catalogue positions. Undo can remove a copy or insert it again.
-        if moved { comparison = nil }
-        let rebuild = moved || folders.indexedCount != photos.count
+        // Discarding unfinished additions only removes newly appended slots.
+        if moved && incoming == nil { comparison = nil }
+        let photos = self.photos
+        let rebuild = initial || moved || folders.indexedCount != photos.count
         if rebuild {
-            folders.update(photos, moved: moved)
+            if !initial { folders.update(photos, moved: moved) }
+            let copies = photos.indices.filter { photos[$0].virtualCopy != nil && photos[$0].needsVerifiedOrientation }
+            unorientedCopies = Dictionary(grouping: copies) { photos[$0].url }
             pendingBalances = Dictionary(grouping: photos.indices.filter { photos[$0].pendingBalance }) { photos[$0].digest }
         }
         model.update(photos, at: changed, searchable: searchStarted, restoring: restoring, folder: folders.folder)
         model.update(photos, at: Array(model.count..<photos.count), searchable: searchStarted, folder: folders.folder)
+        if let originalSearch { self.originalSearch = currentSearch(originalSearch) }
         if rebuild {
             if changed.isEmpty || restoring != nil, !originalIssues.isEmpty { indexAvailability() }
             if let path = selectedFolder { folders.reveal(path) }
@@ -777,16 +1075,20 @@ final class Library {
 
     func refresh() {
         // Never expose the previous grid to Select All while text is pending.
+        visible = searchPending ? VisiblePhotos() : VisiblePhotos(photos, slots: query().slots)
+        // Compare can keep judging a photo after a mark filters it out.
+        if comparison != nil || (keepingCandidate && selected.count == 1 && active != nil) { return }
         if searchPending {
-            visible = VisiblePhotos()
             selected.removeAll()
             current = nil
             return
         }
-        visible = VisiblePhotos(photos, slots: query().slots)
-        guard comparison == nil else { return }
         let retained = model.positions(selected, visible: true)
         if retained.count != selected.count, finishTyping() { refresh(); return }
+        // Finish on the old selection before a filter removes the active photo.
+        if retained.count != selected.count, heal.drag != nil || heal.staged != nil || masking && (masks.dragging || masks.sliding) {
+            guard keepTool() else { return }
+        }
         if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
         reconcileAnchor()
     }
@@ -807,9 +1109,20 @@ final class Library {
         }
     }
 
+    func selectAll() {
+        guard !visible.isEmpty else { return }
+        keepingCandidate = false
+        selected = Set(visible.map(\.id))
+        reconcileAnchor()
+    }
+
     func select(_ photo: Photo, modifiers: NSEvent.ModifierFlags = [], extending: Bool = false) {
         guard !searchPending else { return }
+        comparison = nil
+        if keepingCandidate, model.find(current, visible: true) == nil { selected.removeAll() }
         let id = photo.id
+        // With Auto Sync the crop belongs to the photos selected until now.
+        if id != current { guard keepTool() else { return } }
         let shift = modifiers.contains(.shift)
         // Resolve positions only for Shift-click. Ordinary clicks and keyboard
         // extension can update the ID set directly.
@@ -835,38 +1148,69 @@ final class Library {
         before = false
     }
 
-    private func reportSkipped(_ count: Int, after message: String = "") {
+    private func reportSkipped(_ count: Int, unread: Int = 0, after message: String = "") {
         guard error == nil else { return }
+        var parts = message.isEmpty ? [] : [message]
         if count > 0 {
-            status = (message.isEmpty ? "" : message + " ") + "Skipped \(photoCountLabel(count)) that flowstate couldn’t display."
-        } else if !message.isEmpty { status = message }
+            let subject = count == 1 ? "the original is" : "the originals are"
+            parts.append("Skipped \(photoCountLabel(count)) because \(subject) offline or couldn’t be read.")
+        }
+        if unread > 0 {
+            let reason = unread == 1 ? "Its original hasn’t" : "Their originals haven’t"
+            parts.append("Skipped \(photoCountLabel(unread)). \(reason) been read yet.")
+        }
+        if !parts.isEmpty { status = parts.joined(separator: " ") }
+    }
+
+    func restoreStep(_ edits: Edits, on photo: Photo) {
+        var snapshot = photo
+        snapshot.edits = edits
+        catalogue.restoreMasks(in: &snapshot)
+        commit(photo, snapshot.edits)
     }
 
     func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
+        guard !reset || keepTool() else { return }
         endPreview()
-        draft = nil
+        // A held pin still owns its staged position while an unrelated
+        // adjustment lands. A changed repair or frame cancels it on save.
+        if heal.drag == nil { draft = nil }
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         if sync && !reset {
             apply(edits, raw: photo.isRaw, to: selected, from: photo)
         } else {
-            updateEdits(sync ? selected : [photo.id]) { $0.edits = edits }
+            guard !sync || canEdit(photo) else { reportSkipped(1); return }
+            updateEdits(sync ? selected : [photo.id]) { item in
+                var result = reset ? item.initialEdits : edits
+                if item.id != photo.id { result.repairs = item.edits.repairs }
+                item.edits = result
+            }
         }
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
-               from source: Photo? = nil, confirmation: String = "") {
-        if let source, !viewer.canEdit(source) { reportSkipped(1); return }
-        let all = model.positions(targets)
-        let slots = all.filter { viewer.canEdit(photos[$0]) }
-        guard !slots.isEmpty else { reportSkipped(all.count); return }
+               from source: Photo? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "") {
+        if let source, !canEdit(source) { reportSkipped(1); return }
+        guard canChangeSelection else { return }
+        let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
+        // A crop has to fit each photo, so both have to be known the right way up.
+        let origin = source ?? copying, made = cropSize ?? origin?.cropSize
+        let fits = edits.framing != nil && made != nil && (source.map { $0.edits.framing != edits.framing } ?? groups.contains(.crop))
+        let unread = !fits ? [] : Set(online.filter { slot in
+            photos[slot].id != source?.id && (photos[slot].needsOrientation || origin?.needsOrientation == true)
+        })
+        if !unread.isEmpty { readOrientation(of: [origin].compactMap(\.self) + unread.map { photos[$0] }) }
+        let slots = online.filter { !unread.contains($0) }
+        guard !slots.isEmpty else { reportSkipped(all.count - online.count, unread: unread.count); return }
         do {
             let recipients = slots.filter { photos[$0].id != source?.id }
             // A drive may have reconnected while Sync was open. Keep the
             // white balances the dialogue promised to leave alone.
-            let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
+            let pending = sheet == .syncSettings ? sheetPendingBalance : []
             let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
-                                                       groups: groups, previous: source?.edits, preservingBalance: pending)
+                                                       groups: groups, previous: source?.edits, preservingBalance: pending,
+                                                       cropOf: made, preset: preset)
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             updateEdits(Set(replacements.keys)) { photo in
@@ -878,12 +1222,45 @@ final class Library {
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
                     : "White Balance skipped for \(photoCountLabel(skipped))."
             }
-            reportSkipped(all.count - slots.count, after: message)
+            let skipMasks = if let source {
+                source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)
+            } else { !preset && groups.contains(.masks) && edits.masks?.hasSubject == true }
+            if skipMasks && !recipients.isEmpty {
+                message = "Masks skipped because the selection includes Subject." + (message.isEmpty ? "" : " " + message)
+            }
+            reportSkipped(all.count - online.count, unread: unread.count, after: message)
         } catch { self.error = error.localizedDescription }
     }
 
+    @ObservationIgnored private(set) lazy var orientations = OrientationReader { [weak self] in self?.take($0) }
+
+    func applyOrientation(_ update: OriginalAudit.Orientation) throws {
+        var slots = unorientedCopies[update.url] ?? []
+        if let original = model.find(PathKey(update.url.path)) { slots.append(original) }
+        slots = slots.filter {
+            let photo = photos[$0]
+            return photo.url == update.url && photo.digest == update.digest && photo.needsVerifiedOrientation
+        }
+        guard !slots.isEmpty else { return }
+        let changes = try catalogue.acceptOrientation(update, for: slots.map { photos[$0] })
+        for (slot, photo) in zip(slots, changes) {
+            photos[slot] = photo
+            if let source = copied?.source, source.id == photo.id, source.digest == photo.digest {
+                copied?.source = photo.restoringChanges(from: source)
+            }
+        }
+    }
+
+    /// A header read without checking the original's digest stays in memory.
+    private func take(_ found: [Photo]) {
+        for photo in found where issue(for: photo).map({ $0 == .offline }) ?? true {
+            if let slot = model.find(photo.id), photos[slot].digest == photo.digest { photos[slot].takeOrientation(from: photo) }
+            if let source = copied?.source, source.id == photo.id, source.digest == photo.digest { copied?.source.takeOrientation(from: photo) }
+        }
+    }
+
     func resetBasic(_ group: BasicGroup) {
-        guard develop, draft == nil, let photo = active else { return }
+        guard develop, keepTool(), draft == nil, let photo = active, canEdit(photo) else { return }
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         // A control can be neutral on the active photo and adjusted on a sibling.
         // Reset the group independently instead of copying the active photo's changes.
@@ -925,9 +1302,13 @@ final class Library {
         commit(photo, edits)
     }
 
+    @ObservationIgnored private var balanceNotice: Task<Void, Never>?
+
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
-        guard viewer.canEdit(photo) else { reportSkipped(1); return }
+        guard canEdit(photo) else { reportSkipped(1); return }
+        guard keepTool() else { return }
         endTools()
+        let photo = photos.first { $0.id == photo.id } ?? photo
         run { [self, autoSync, selected] in
             let reading = try await viewer.meter(photo, point: point, whiteBalance: whiteBalance)
             try Task.checkCancellation()
@@ -942,16 +1323,75 @@ final class Library {
                 edits.exposure = (exposure * 100).rounded() / 100
                 commit(photo, edits)
             }
+            if point == nil, error == nil, self.active?.edits == photo.edits {
+                balanceNotice?.cancel()
+                status = "Already balanced"
+                balanceNotice = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    if self?.status == "Already balanced" { self?.status = "Ready" }
+                }
+            }
         }
     }
 
-    func mark(editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
-        guard let current else { return }
-        change(sg_mark_selection(workspace) ? selected : [current], editsOnly: editsOnly, update)
+    private var canChangeSelection: Bool { !searchPending || comparison != nil || keepingCandidate }
+
+    var markTargets: Set<Photo.ID> {
+        guard let current else { return [] }
+        return sg_mark_selection(workspace) ? selected : [current]
+    }
+
+    func mark(_ update: (inout Photo.Mark) -> Void, on targets: Set<Photo.ID>? = nil) {
+        guard canChangeSelection else { return }
+        let slots = model.positions(targets ?? markTargets)
+        guard !slots.isEmpty else { return }
+        // Unfinished Add rows may need inserting or withdrawing. Keep mixed
+        // selections in one transaction with their cancellable Undo targets.
+        if slots.contains(where: { photos[$0].needsDetails }) {
+            saveChanges(at: slots, updated(slots) { update(&$0.mark) })
+            return
+        }
+        let marks = slots.map { slot in
+            var value = photos[slot].mark
+            update(&value)
+            return value
+        }
+        saveMarks(marks, at: slots)
+    }
+
+    private func saveMarks(_ marks: [Photo.Mark], at slots: [Int]) {
+        do {
+            try catalogue.saveMarks(marks, in: photos, at: slots)
+        } catch {
+            status = "Ready"
+            self.error = "Changes weren’t saved. " + error.localizedDescription
+            return
+        }
+
+        var next = photos
+        var counts = tally
+        let previous = slots.map { next[$0].mark }
+        let ids = zip(slots, marks).map { slot, mark in
+            let old = next[slot].mark
+            if old.flag != mark.flag {
+                if old.flag != .none { counts[old.flag == .pick ? .picks : .rejects, default: 0] -= 1 }
+                if mark.flag != .none { counts[mark.flag == .pick ? .picks : .rejects, default: 0] += 1 }
+            }
+            next[slot].mark = mark
+            return model.mark(mark, at: slot)
+        }
+        registerUndo { library in
+            let resolved = ids.compactMap(library.model.slot)
+            guard resolved.count == ids.count else { throw Failure("A photo is no longer in this project.") }
+            library.saveMarks(previous, at: resolved)
+        }
+        photos = next
+        tally = counts
+        refresh()
     }
 
     var hasRecipients: Bool { selected.count > 1 && current.map(selected.contains) == true }
-    var canSync: Bool { develop && hasRecipients }
+    var canSync: Bool { develop && hasRecipients && !originalOffline }
 
     func matchTotalExposures() {
         guard hasRecipients, !presenting, job == nil, draft == nil else { return }
@@ -962,7 +1402,7 @@ final class Library {
                   WorkspaceKeys.finishEntry() else { return }
         }
         guard let source = active else { return }
-        guard viewer.canEdit(source) else { reportSkipped(1); return }
+        guard canEdit(source) else { reportSkipped(1); return }
         switch source.matchedExposure(to: source) {
         case .missingMetadata:
             status = "Active photo needs aperture, shutter speed and ISO"
@@ -972,7 +1412,7 @@ final class Library {
             return
         case .matched: break
         }
-        let unavailable = selection.filter { $0.id != source.id && !viewer.canEdit($0) }.count
+        let unavailable = selection.filter { $0.id != source.id && !canEdit($0) }.count
         var changed = 0, missing = 0, outside = 0
         updateEdits(selected.subtracting([source.id])) { photo in
             switch photo.matchedExposure(to: source) {
@@ -993,94 +1433,211 @@ final class Library {
     }
 
     func syncImmediately() {
-        guard !presenting, canSync, WorkspaceKeys.finishEntry(), draft == nil, let active else { return }
-        syncSettings(from: active, groups: copyGroups)
+        guard !presenting, canSync, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, let active else { return }
+        let groups = active.copyGroups
+        guard !groups.isEmpty else { status = "No changed settings to sync"; return }
+        syncSettings(from: active, groups: groups)
     }
 
     private func syncSettings(from source: Photo, groups: Set<EditGroup>) {
         let targets = selected.subtracting([source.id])
-        apply(source.edits, raw: source.isRaw, to: targets, groups: groups,
+        apply(source.edits, raw: source.isRaw, to: targets, groups: groups, copying: source,
               confirmation: "Synced settings to \(photoCountLabel(targets.count))")
     }
 
     func beginSettings(_ action: Sheet) {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, active != nil,
+        guard !presenting, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, active != nil,
               action == .copySettings || (action == .syncSettings && canSync) else { return }
         sheet = action
     }
 
     func confirmSettings(_ groups: Set<EditGroup>) {
         guard sheet == .copySettings || sheet == .syncSettings, let sheetSource, !groups.isEmpty, error == nil else { return }
-        guard draft == nil, let active, active.id == sheetSource.id,
-              active.edits == sheetSource.edits, selected == sheetTargets else {
+        guard draft == nil, let active, active.id == sheetSource.id, selected == sheetTargets else {
             sheet = nil
-            error = "The selection or source settings changed. Review the selection and try again."
+            error = "The selection changed. Review it and try again."
             return
         }
         if sheet == .copySettings {
-            copied = (active.edits, groups, active.isRaw)
+            copied = (active, groups)
             if job == nil { status = "Copied settings from \(active.name)" }
         } else {
             syncSettings(from: active, groups: groups)
             guard error == nil else { return }
         }
-        copyGroups = groups
         sheet = nil
     }
 
+    var canPaste: Bool {
+        copied != nil && current != nil && (!originalOffline || (sg_mark_selection(workspace) && hasRecipients))
+    }
+
     func paste() {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let copied, let current else { return }
+        guard !presenting, WorkspaceKeys.finishEntry(), canPaste, keepTool(), draft == nil, let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
         let targets = batch ? selected : [current]
-        apply(copied.edits, raw: copied.raw, to: targets, groups: copied.groups,
+        apply(copied.source.edits, raw: copied.source.isRaw, to: targets, groups: copied.groups, copying: copied.source,
               confirmation: "Pasted settings to \(photoCountLabel(targets.count))")
     }
 
     func applyPrevious() {
-        guard develop, !presenting, WorkspaceKeys.finishEntry(), draft == nil, let current, selected == [current],
+        guard develop, !presenting, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, let current, selected == [current],
               let previousPhoto else { return }
-        apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases))
+        apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases), copying: previousPhoto)
+    }
+
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: .main)
+    @ObservationIgnored private var conserveMemory = false
+    @ObservationIgnored private var direction = 1
+    @ObservationIgnored private var pause: Task<Void, Never>?
+    private(set) var stepping = false
+
+    private func memoryChanged() {
+        conserveMemory = !pressure.data.contains(.normal)
+        guard conserveMemory else { return }
+        for job in preparing.values { job.cancel() }
+        preparing.removeAll()
+        let photo = active
+        Task { [viewer, worker] in
+            await viewer.trimCaches(keeping: photo)
+            await worker.trimCaches(keeping: nil)
+        }
+    }
+
+    private func delayBuild(after preview: Task<Void, Never>? = nil) {
+        pause?.cancel()
+        stepping = true
+        pause = Task { [weak self] in
+            await preview?.value
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let self else { return }
+            // A started ImageIO decode cannot be interrupted. Drain it before
+            // the full draw starts allocating the original and its guides.
+            for (key, job) in preparing where key.native {
+                job.cancel()
+                preparing[key] = nil
+                await job.value
+            }
+            guard !Task.isCancelled else { return }
+            stepping = false
+            if !develop, loupe || workspace.full, let photo = active { try? await worker.renewThumbnail(photo) }
+        }
+    }
+
+    private struct Request: Hashable {
+        let digest: String
+        let version: Int
+        let edits: Edits
+        let native: Bool
+    }
+    @ObservationIgnored private var preparing = [Request: Task<Void, Never>]()
+
+    private func request(_ p: Photo, native: Bool) -> Request {
+        Request(digest: p.digest, version: p.renderingVersion, edits: p.edits, native: native)
+    }
+
+    private func prepare(_ photo: Photo, native: Bool) {
+        let key = request(photo, native: native)
+        guard preparing[key] == nil, viewer.loupePreview(photo, native: native) == nil else { return }
+        preparing[key] = Task(priority: photo.id == current ? .userInitiated : .utility) { [weak self, viewer] in
+            await viewer.prepareLoupe(photo, native: native)
+            if !Task.isCancelled { self?.preparing[key] = nil }
+        }
+    }
+
+    // Only the visible focus picture can start the next full-size read.
+    func focusVisible(_ photo: Photo) {
+        guard current == photo.id, stepping, !develop else { return }
+        delayBuild()
+        if !conserveMemory, let next = neighbor(direction) { prepare(next, native: true) }
+    }
+
+    // Keep a neighbour's in-flight read when it becomes the selected photo.
+    func prepareLoupe(_ photo: Photo, native: Bool) async -> Imaging.Preview? {
+        guard current == photo.id, !develop, !Task.isCancelled else { return nil }
+        var candidates = [photo]
+        if !native && !conserveMemory {
+            candidates += [neighbor(direction), neighbor(2 * direction), neighbor(-direction)].compactMap { $0 }
+        }
+        let selected = request(photo, native: native)
+        let wanted = candidates.map { request($0, native: native) }
+        for (key, job) in preparing {
+            if key.native {
+                if key == request(photo, native: true) { continue }
+            } else if native || wanted.contains(key) { continue }
+            job.cancel()
+            preparing[key] = nil
+        }
+        viewer.discardFocus(except: photo)
+        for candidate in candidates { prepare(candidate, native: native) }
+        let job = preparing[selected]
+        if native || stepping { delayBuild(after: job) }
+        await job?.value
+        return viewer.loupePreview(photo, native: native)
     }
 
     func neighbor(_ amount: Int) -> Photo? {
-        guard let index = model.find(current, visible: true) else { return nil }
+        guard let index = model.find(current, visible: true) else {
+            guard keepingCandidate else { return nil }
+            return amount < 0 ? visible.last : visible.first
+        }
         let next = sg_neighbor(index, visible.count, amount)
         return next < 0 ? nil : visible[next]
     }
 
     func step(_ amount: Int, extend: Bool = false) {
         guard let next = neighbor(amount) else { return }
+        direction = amount < 0 ? -1 : 1
         select(next, extending: extend)
     }
 
     func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
-        guard !searchPending else { return }
+        guard canChangeSelection else { return }
         let ids = targets ?? selected
         let all = model.positions(ids)
-        let indices = editsOnly ? all.filter { viewer.canEdit(photos[$0]) } : all
+        let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
         if editsOnly {
             reportSkipped(all.count - indices.count)
-            let edited = zip(indices, changed).filter { photos[$0].edits != $1.edits }
-            if !edited.isEmpty {
-                before = false
-                saveChanges(at: edited.map(\.0), edited.map(\.1))
-            }
+            saveEdits(at: indices, changed)
         } else { saveChanges(at: indices, changed) }
     }
 
-    private func saveChanges(at indices: [Int], _ changed: [Photo]) {
+    private func saveEdits(at indices: [Int], _ changed: [Photo]) {
+        let edited = zip(indices, changed).filter { photos[$0].edits != $1.edits }
+        guard !edited.isEmpty else { return }
+        before = false
+        saveChanges(at: edited.map(\.0), edited.map(\.1), editsOnly: true)
+    }
+
+    private func saveChanges(at indices: [Int], _ changed: [Photo], editsOnly: Bool = false) {
         guard !indices.isEmpty else { return }
         do {
-            let inverse = try undo.map { _ in try model.inverse(photos, slots: indices, replacingWith: changed) }
+            var changed = changed
+            for i in changed.indices {
+                guard let record = changed[i].edits.repairs, record != photos[indices[i]].edits.repairs else { continue }
+                let size = repairSize(changed[i])
+                changed[i].edits.repairs = try record.fitted(width: size.width, height: size.height)
+            }
+            let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
             try catalogue.save(changed)
             if let inverse {
-                registerUndo { library in
+                let pending = changed.contains(where: \.needsDetails) ? inverse : nil
+                if let pending { pendingUndo.add(pending) }
+                registerUndo(pending: pending) { library in
                     let (slots, records) = try library.model.resolve(inverse, in: library.photos)
-                    library.saveChanges(at: slots, records)
+                    library.saveChanges(at: slots, records, editsOnly: editsOnly)
                 }
             }
+            var next = photos
             for (i, p) in zip(indices, changed) {
+                if p.needsDetails, p.pendingCapture == nil, incoming?.copied == false { capturePriority.insert(p.id) }
+                if p.id == current, heal.drag != nil || heal.staged != nil {
+                    // The pin under the mouse belongs to the framing and the repairs it was picked up in.
+                    var geometry = p.edits
+                    geometry.apply(photos[i].edits, groups: [.crop, .transform, .rotation, .distortion, .profile, .heal])
+                    if geometry != p.edits { heal.cancelDrag() }
+                }
                 if photos[i].edits != p.edits, p.id == current {
                     endPreview()
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -1093,8 +1650,12 @@ final class Library {
                     model.remember(photos[i].edits, at: i)
                 }
                 if appliedPreset?.photo == p.id { appliedPreset?.follow(p.edits) }
-                photos[i] = p
+                next[i] = p
             }
+            photos = next
+            if healing, let selected = heal.selected, selected >= active?.edits.repairs?.count ?? 0 { heal.selected = nil }
+            // Edits do not change the search index, sort order or membership.
+            if editsOnly { visible = VisiblePhotos(next, slots: visible.slots); return }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
             index(changed: indices)
         } catch {
@@ -1105,6 +1666,7 @@ final class Library {
 
     private static let catalogueAction = "Catalogue Change"
     private var historyRevision = 0
+    @ObservationIgnored private var ownUndoStep = false
     var editingText = false
     private static let exportWait = "Finish exporting first"
     var catalogueWait: String? {
@@ -1120,18 +1682,47 @@ final class Library {
         return (redo ? undo?.redoActionName : undo?.undoActionName) == Self.catalogueAction
     }
 
-    func registerUndo(catalogueChange: Bool = false, _ action: @escaping @MainActor (Library) throws -> Void) {
-        undo?.registerUndo(withTarget: self) { library in
+    // Give provisional edits separate targets so UndoManager can drop
+    // empty actions from either stack without losing the rest of a group.
+    @ObservationIgnored private let pendingUndo = NSHashTable<PhotoModel.Inverse>.weakObjects()
+
+    func clearUndo() {
+        undo?.removeAllActions(withTarget: self)
+        for action in pendingUndo.allObjects { undo?.removeAllActions(withTarget: action) }
+    }
+
+    /// True if what is registered next is a step of its own, whatever else the same event does.
+    private func startUndoStep() -> Bool {
+        guard ownUndoStep, let undo, undo.groupsByEvent, undo.groupingLevel == 0 else { return false }
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        return true
+    }
+
+    private func endUndoStep() {
+        undo?.endUndoGrouping()
+        undo?.groupsByEvent = true
+    }
+
+    func registerUndo(catalogueChange: Bool = false, pending: PhotoModel.Inverse? = nil,
+                      _ action: @escaping @MainActor (Library) throws -> Void) {
+        let target: AnyObject = pending ?? self
+        let alone = startUndoStep()
+        defer { if alone { endUndoStep() } }
+        undo?.registerUndo(withTarget: target) { [weak self] target in
             MainActor.assumeIsolated {
+                guard let library = self else { return }
+                // Native Undo can also arrive through the responder chain.
+                if library.holdingDrag { library.cancelHeldDrag() }
                 do {
                     if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
                     try action(library)
                 } catch { library.error = error.localizedDescription }
                 guard library.error != nil, let undo = library.undo else { return }
                 // Dismissing the error moves the failed group back without writing.
-                undo.registerUndo(withTarget: library) { target in
+                undo.registerUndo(withTarget: target) { [weak library] _ in
                     MainActor.assumeIsolated {
-                        target.registerUndo(catalogueChange: catalogueChange, action)
+                        library?.registerUndo(catalogueChange: catalogueChange, pending: pending, action)
                     }
                 }
                 undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
@@ -1141,15 +1732,78 @@ final class Library {
         historyRevision &+= 1
     }
 
-    func run(wait: String? = nil, _ operation: @escaping @MainActor () async throws -> Void) {
+    @ObservationIgnored private var jobGeneration = 0
+    @ObservationIgnored private var journal: Catalogue.Journal?
+    @ObservationIgnored var workingFile: String?
+    /// Photos an export or a copy has yet to finish, for the question before quitting.
+    @ObservationIgnored var unfinished: UnfinishedWork?
+
+    /// `finally` runs however the operation ends, and still belongs to the job.
+    func run(wait: String? = nil, finally: @escaping @MainActor () async -> Void = {}, _ operation: @escaping @MainActor () async throws -> Void) {
         guard job == nil else { return }
         jobWait = wait
+        unfinished = nil
+        let generation = jobGeneration
         job = Task {
-            defer { job = nil; jobWait = nil }
-            do { try await operation() }
-            catch is CancellationError { status = "Cancelled" }
-            catch { self.error = error.localizedDescription; status = "Stopped" }
+            defer { if generation == jobGeneration { job = nil; jobWait = nil; workingFile = nil; journal = nil } }
+            do {
+                try Task.checkCancellation()
+                do { try await operation() } catch { await finally(); throw error }
+                await finally()
+            } catch {
+                guard generation == jobGeneration else { return }
+                if Task.isCancelled { status = "Cancelled" }
+                else { self.error = error.localizedDescription; status = "Stopped" }
+            }
         }
+    }
+
+    func stopJob() {
+        guard let job else { return }
+        job.cancel()
+        // Allow cooperative cancellation to report known results. Never wait
+        // for a blocked system call, or call an unverified file a failure.
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            if self.job == job { abandonJob() }
+        }
+    }
+
+    private func discardPending(_ discard: [Int]) {
+        guard let first = discard.first else { return }
+        // A timed-out job can also discard older unfinished rows.
+        if let comparison, comparison.slots.contains(where: { $0 >= first }) { self.comparison = nil }
+        for action in pendingUndo.allObjects where model.discard(discard, from: action) {
+            undo?.removeAllActions(withTarget: action)
+        }
+        model.remove(discard)
+        let dropped = Set(discard)
+        photos = photos.indices.compactMap { dropped.contains($0) ? nil : photos[$0] }
+    }
+
+    func abandonJob() {
+        guard let job else { return }
+        job.cancel()
+        jobGeneration += 1
+        self.job = nil
+        jobWait = nil
+        finishAdding()
+        worker = Imaging(previews: catalogue.previews)
+        exporting = [:]
+        if incoming != nil {
+            // Keep edited provisional rows for recovery, just as on a crash.
+            let discard = photos.indices.filter { photos[$0].needsDetails && !photos[$0].hasPendingEdits && photos[$0].id != draft?.id }
+            discardPending(discard)
+            index(moved: !discard.isEmpty, changed: Array(photos.indices.prefix(model.count)))
+            incoming = nil
+        }
+        journal?.close()
+        let names = journal?.pending.sorted().joined(separator: ", ") ?? workingFile ?? ""
+        journal = nil
+        workingFile = nil
+        status = "The drive isn’t responding. " + (names.isEmpty
+            ? "Check the files before trying again."
+            : "The state of \(names) is unknown. Check before trying again.")
     }
 
     func locateOriginal(_ photo: Photo) {
@@ -1165,6 +1819,7 @@ final class Library {
         if let type = UTType(filenameExtension: photo.url.pathExtension) { panel.allowedContentTypes = [type] }
         guard panel.runModal() == .OK, let file = panel.url else { return }
         run { [self] in
+            workingFile = file.lastPathComponent
             status = "Verifying \(file.lastPathComponent)…"
             let family = try await catalogue.relinkInWorkspace(photo, to: file)
             applyRelinks([photo.url: family])
@@ -1175,6 +1830,7 @@ final class Library {
     func reconnect(_ matches: [FolderMatch]) {
         guard !matches.isEmpty else { return }
         run { [self] in
+            workingFile = matches.count == 1 ? matches[0].photo.name : nil
             status = "Verifying originals…"
             let families = try await catalogue.relinkInWorkspace(matches)
             applyRelinks(families)
@@ -1191,7 +1847,12 @@ final class Library {
         var moved = [Int]()
         for i in photos.indices {
             let old = photos[i]
-            guard let updated = replacements[old.url]?[old.virtualCopy] else { continue }
+            guard var updated = replacements[old.url]?[old.virtualCopy] else { continue }
+            // The background read may have finished while the move was being checked.
+            if updated.needsOrientation, updated.digest == old.digest { updated.takeOrientation(from: old) }
+            if let source = copied?.source, source.id == old.id, source.digest == updated.digest {
+                copied?.source = updated.restoringChanges(from: source)
+            }
             if selected.remove(old.id) != nil { selected.insert(updated.id) }
             if lastDevelopID == old.id { lastDevelopID = updated.id }
             if previousDevelopID == old.id { previousDevelopID = updated.id }
@@ -1218,14 +1879,44 @@ final class Library {
 
     /// What the import under way has finished so far.
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
+    @ObservationIgnored private var capturePriority = Set<Photo.ID>()
 
-    private func addReferences(_ files: [URL], batch: ImportBatch, discovery: FolderDiscovery?,
+    private func finishAdding() {
+        catalogue.finishAdding()
+        capturePriority.removeAll()
+    }
+
+    // Read ahead of preview generation so a moved original can be identified
+    // even if Add stops before its fingerprint reaches the catalogue.
+    private func collectCaptureTimes(_ files: [URL], batch: ImportBatch) async -> [String] {
+        var remaining = files.makeIterator()
+        var failures = [String]()
+        while !Task.isCancelled, let id = capturePriority.popFirst() ?? remaining.next().map({ PathKey($0.path) }) {
+            guard let i = model.find(id) else { continue }
+            let pending = photos[i]
+            guard pending.needsDetails, pending.pendingCapture == nil,
+                  let capture = await batch.captureTime(for: pending), !Task.isCancelled,
+                  let live = model.find(id), photos[live].digest == pending.digest,
+                  photos[live].pendingStamp == pending.pendingStamp else { continue }
+            photos[live].pendingCapture = capture
+            if draft?.id == id { draft?.pendingCapture = capture }
+            if photos[live].hasPendingEdits {
+                do { try catalogue.save([photos[live]], admission: pending.digest) }
+                catch { failures.append("\(pending.url.path) · \(error.localizedDescription)") }
+            }
+        }
+        return failures
+    }
+
+    private func addReferences(_ files: [URL], batch: ImportBatch,
                                follow: () -> Bool) async throws {
         var queue = JobQueue(count: files.count)
+        let generation = jobGeneration
         let listed = try await batch.list(files)
+        try Task.checkCancellation()
         guard listed.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the catalogue.") }
         try catalogue.reserveOrder(listed)
-        defer { catalogue.finishAdding() }
+        defer { if generation == jobGeneration { finishAdding() } }
         photos.append(contentsOf: listed)
         if let first = listed.first {
             let show = follow()
@@ -1236,6 +1927,7 @@ final class Library {
             index()
             if show { select(first) }
         }
+        async let captureFailures = collectCaptureTimes(files, batch: batch)
         // Resolve one original once, then replace every provisional digest
         // in its family in the same transaction, keeping each version's edits.
         var copies = [Photo.ID: [Photo.ID]]()
@@ -1247,9 +1939,10 @@ final class Library {
         var failures = [String]()
         while let slot = queue.next() {
             let file = files[slot]
+            workingFile = file.lastPathComponent
             status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
             do {
-                try await discovery?.validateAddition(file)
+                try Task.checkCancellation()
                 guard let pending = model.find(PathKey(file.path)).map({ photos[$0] }), pending.needsDetails else {
                     guard try await batch.transfer(file) == nil else { throw Failure("The file became available after scanning. Add it again.") }
                     queue.finish(skipped: 1)
@@ -1261,7 +1954,6 @@ final class Library {
                     continue
                 }
                 let details = try await viewer.reference(pending)
-                try await discovery?.validateAddition(file)
                 try Task.checkCancellation()
                 guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
                       pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {
@@ -1290,15 +1982,13 @@ final class Library {
             catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
         }
         await viewer.finishAdding()
+        failures += await captureFailures
+        guard generation == jobGeneration else { return }
         model.update(photos, at: changed.compactMap { model.find($0) }, searchable: searchStarted, folder: folders.folder)
         let discard = listed.compactMap { model.find($0.id) }.filter { i in
             photos[i].needsDetails && !photos[i].hasPendingEdits && draft?.id != photos[i].id
         }
-        if !discard.isEmpty {
-            model.remove(discard)
-            let dropped = Set(discard)
-            photos = photos.indices.compactMap { dropped.contains($0) ? nil : photos[$0] }
-        }
+        discardPending(discard)
         index(moved: !discard.isEmpty)
         var issues = originalIssues
         for file in files {
@@ -1307,6 +1997,19 @@ final class Library {
         }
         if issues != originalIssues { showOriginalIssues(issues) }
         if !receipts.isEmpty || !issues.isEmpty { startMonitoring(receipts: receipts) }
+        if !receipts.isEmpty {
+            // Finish visible references first. Read the current edit just
+            // before each write, and let a closed project release its worker.
+            Task(priority: .background) { [weak self] in
+                for file in files where receipts[file] != nil {
+                    guard let self else { return }
+                    guard let i = model.find(PathKey(file.path)) else { continue }
+                    let photo = photos[i]
+                    try? await worker.saveLoupe(photo)
+                    viewer.discardLoupe(photo)
+                }
+            }
+        }
         status = ImportReceipt(added: queue.progress.written, skipped: queue.progress.skipped,
                                failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
         if !failures.isEmpty || error != nil {
@@ -1314,75 +2017,104 @@ final class Library {
         }
     }
 
-    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, omitted: Int = 0,
-                photographer: String, reviewing: Bool = false) {
+    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, omitted: Int = 0,
+                photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil,
+                tracking: URL? = nil) {
         let discovery = reviewing ? monitor?.discovery : nil
-        guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
+        guard !reviewing || discovery != nil else { error = "Choose Library → Look for New Photos before importing."; return }
         // A photographer can keep culling while the card copies or Add lists files.
         let anchor = current, selection = selected, place = scope, filters = filter
+        let canFollow = comparison == nil && !keepingCandidate && filters.search.isEmpty
         func follow() -> Bool {
-            filters.search.isEmpty && current == anchor && selected == selection && scope == place && filter == filters
+            canFollow && current == anchor && selected == selection && scope == place && filter == filters
         }
-        run(wait: "Finish importing first") { [self] in
+        final class Folders { var made = [URL]() }
+        let folders = Folders()
+        run(wait: "Finish importing first", finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
+            workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"
+            if destination != nil { unfinished = UnfinishedWork(importing: true, left: files.count, total: files.count) }
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
-            let batch: ImportBatch
-            do {
-                batch = try await ImportBatch(engine: worker, destination: destination, photographer: photographer, library: photos)
-            } catch is CancellationError {
-                status = ImportReceipt(folder: destination, cancelled: true).text
-                return
+            let generation = jobGeneration
+            var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?, waiting = 0
+            let cards = importCards
+            if let destination {
+                let copies = try await CardImport.prepareCopies(destination, second: second,
+                    photographer: subfolder, saved: saved, cards: cards, files: files)
+                folders.made = copies.made
+                (folder, other, sources, parent) = (copies.folder, copies.second, copies.sources, copies.parent)
+                try Task.checkCancellation()
             }
-            incoming = ([], destination != nil)
-            defer { incoming = nil }
-            guard let destination else {
-                try await addReferences(files, batch: batch, discovery: discovery, follow: follow)
+            let batch = try await ImportBatch(engine: worker, destination: folder, photographer: photographer, library: photos)
+            try Task.checkCancellation()
+            incoming = ([], folder != nil)
+            defer { if generation == jobGeneration { incoming = nil } }
+            if folder == nil && !reviewing {
+                try await addReferences(files, batch: batch, follow: follow)
+                // A file that could not be read comes back in the review.
+                if let tracking, generation == jobGeneration, !Task.isCancelled, !trackingIncludes(tracking) {
+                    includeTrackedFolder(tracking)
+                }
                 return
             }
             let backup: ImportBatch?
-            var volumes = Set<URL>()
-            if let second {
-                let sources = Set(files.map { $0.deletingLastPathComponent() })
-                volumes = Set(sources.map { (try? $0.resourceValues(forKeys: [.volumeURLKey]).volume) ?? $0 })
-                backup = try await ImportBatch(engine: worker, destination: second, photographer: photographer, library: photos)
+            if let other {
+                backup = try await ImportBatch(engine: worker, destination: other, photographer: photographer, library: photos)
             } else { backup = nil }
-            let separate = try CardImport.checkDrives(destination, second, cards: importCards, sources: volumes)
+            try Task.checkCancellation()
+            let separate = try await batch.checkDrives(second: backup, cards: cards, sources: sources)
+            try Task.checkCancellation()
             let plan = try await batch.plan(files, second: backup)
+            try Task.checkCancellation()
             var completed = 0
             var added = Set<URL>()
             var failures = plan.failures
             var first: Photo?
             defer {
-                index()
-                if let first {
-                    if follow() {
-                        clearFilters()
-                        scope = .all
-                        select(first)
+                if generation == jobGeneration {
+                    index()
+                    if let first {
+                        if follow() {
+                            clearFilters()
+                            scope = .all
+                            select(first)
+                        }
+                        startMonitoring()
                     }
-                    startMonitoring()
                 }
             }
-            // Finish the entire transfer before opening even the first photo.
-            // From this point on only the checked copies need to be available.
+            // Finish the entire transfer before opening even the first copy.
+            // A tracked Add also needs fully opened originals before any row
+            // can be rated. Publish a review together as one undoable change.
+            var reviewed = [Photo]()
             var ready = [ImportBatch.Original]()
             for planned in plan.items {
+                if Task.isCancelled { break }
                 let file = planned.url
-                status = "Copying \(completed + 1) of \(plan.items.count)  ·  \(file.lastPathComponent)"
+                workingFile = file.lastPathComponent
+                let verb = folder == nil ? "Checking" : "Copying"
+                status = "\(verb) \(completed + 1) of \(plan.items.count)  ·  \(file.lastPathComponent)"
                 do {
                     try Task.checkCancellation()
-                    try await discovery?.validateAddition(file)
-                    let result = try await batch.copy(planned, second: backup)
-                    if let item = result.item, !planned.sidecar { ready.append(item) }
-                    failures.append(contentsOf: result.failures)
+                    if !planned.sidecar { try await discovery?.validateAddition(file) }
+                    if folder == nil {
+                        if let item = try await batch.transfer(file) { ready.append(item) }
+                    } else {
+                        let result = try await batch.copy(planned, second: backup)
+                        if let item = result.item, !planned.sidecar { ready.append(item) }
+                        failures.append(contentsOf: result.failures)
+                    }
                 } catch is CancellationError { break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
                 completed += 1
             }
             let transferFailures = failures.count
             for (i, item) in ready.enumerated() {
-                if Task.isCancelled { break }
+                if Task.isCancelled { waiting = ready.count - i; break }
                 let file = item.source
+                // A review only counts once the whole batch is in the catalogue.
+                if !reviewing { unfinished?.left = ready.count - i }
+                workingFile = file.lastPathComponent
                 status = "Opening \(i+1) of \(ready.count)  ·  \(file.lastPathComponent)"
                 do {
                     let photo = try await batch.open(item) { [self] photo in
@@ -1395,36 +2127,70 @@ final class Library {
                             }
                             return false
                         }
-                        try catalogue.admit(photo)
-                        photos.append(photo)
+                        if !reviewing {
+                            try catalogue.admit(photo)
+                            photos.append(photo)
+                        }
                         return true
                     }
-                    guard let photo else { continue }
+                    guard generation == jobGeneration else { return }
+                    // Two reviewed sources can recover the same checked copy
+                    // before the batch has reached the catalogue.
+                    guard let photo, added.insert(photo.url).inserted else { continue }
+                    if reviewing { reviewed.append(photo); continue }
                     if first == nil { first = photo }
                     incoming?.added.append(file)
-                    added.insert(photo.url)
                     if added.count == 1 || added.count % 25 == 0 { index() }
-                } catch is CancellationError { break }
+                } catch is CancellationError { waiting = ready.count - i; break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
             }
+            guard generation == jobGeneration else { return }
+            if !reviewing { unfinished = nil }
             let notAdded = failures.count - transferFailures
+            workingFile = nil
             var changed = await batch.recheck()
+            if let discovery {
+                let invalid = Set(changed)
+                reviewed.removeAll { invalid.contains($0.url) }
+                // After Stop, an Add leaves every photo in the list, while checked copies stay as with any Copy.
+                // The file stamps notice another drive at the same path, also while the window is closed.
+                if folder == nil { try await discovery.recheck(reviewed.map(\.url)) }
+                guard generation == jobGeneration else { return }
+                if let initial = reviewed.first {
+                    try catalogue.save(reviewed, admission: "")
+                    photos.append(contentsOf: reviewed)
+                    first = initial
+                    index()
+                    let ids = try model.identities(reviewed.map(\.id))
+                    registerUndo(catalogueChange: true) { try $0.removeVersions(ids, review: true) }
+                }
+                unfinished = nil
+                if folder == nil {
+                    status = ImportReceipt(added: added.count, skipped: completed - added.count - failures.count,
+                                           failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
+                    if !failures.isEmpty { error = ([status] + failures).joined(separator: "\n") }
+                    return
+                }
+            }
             added.subtract(changed)
             if let backup { changed += await backup.recheck() }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let failed = transferFailures + changed.count
             let unchecked = plan.items.count - completed
             let total = await batch.copiedPhotos
+            guard generation == jobGeneration else { return }
             let qualifier = omitted == 0 ? "" : "selected "
             let drives = backup == nil ? "" : (separate ? " on both drives" : " in both folders")
+            let checks = failed == 1 ? "1 failed check" : "\(failed) failed checks"
             if Task.isCancelled || unchecked > 0 {
-                status = "Cancelled with \(unchecked) files unchecked and \(failed) failed checks."
+                status = "Cancelled with \(unchecked) unchecked and \(checks)."
+                if waiting > 0 { status += " \(photoCountLabel(waiting)) copied but not added. Import again to add \(waiting == 1 ? "it" : "them")." }
                 for file in plan.items.dropFirst(completed) {
                     failures.append("\(file.url.path) · Cancelled before verification.")
                 }
             } else if failed > 0 {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
-                status = "Copy incomplete (\(failed) failed checks, \(added.count) imported) · \(reason)"
+                status = "Copy incomplete (\(checks), \(added.count) imported) · \(reason)"
             } else {
                 let subject = total == 1 ? "1 \(qualifier)photo is" : "All \(total) \(qualifier)photos are"
                 var details = [String]()
@@ -1432,6 +2198,9 @@ final class Library {
                 if notAdded > 0 { details.append("\(notAdded) could not be added") }
                 let note = details.isEmpty ? "" : ", \(details.joined(separator: ", "))"
                 status = "\(subject) copied and checked\(drives)\(note)."
+                if failures.isEmpty, total > 0, let parent {
+                    try catalogue.remember(parent, for: photographer)
+                }
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
             if !failures.isEmpty || error != nil {
@@ -1453,13 +2222,24 @@ final class Library {
     var exportNotice: String?
     var replacement: DeliveryBatch?
 
+    // Read once. macOS may still return the old setting right after a change.
+    private static var savedExport: DeliveryBatch.Previous??
     var previousExport: DeliveryBatch.Previous? {
-        guard let data = UserDefaults.standard.data(forKey: "previousExport") else { return nil }
-        return try? JSONDecoder().decode(DeliveryBatch.Previous.self, from: data)
+        get {
+            if let known = Self.savedExport { return known }
+            let saved = UserDefaults.standard.data(forKey: "previousExport")
+                .flatMap { try? JSONDecoder().decode(DeliveryBatch.Previous.self, from: $0) }
+            Self.savedExport = .some(saved)
+            return saved
+        }
+        set {
+            Self.savedExport = .some(newValue)
+            UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "previousExport")
+        }
     }
 
     func exportAgain() {
-        guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), draft == nil else { return }
+        guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), keepTool(), draft == nil else { return }
         guard let previous = previousExport else {
             exportNotice = "No previous export. Choose a folder."
             sheet = .export
@@ -1468,6 +2248,7 @@ final class Library {
         let targets = selection
         run(wait: Self.exportWait) { [self] in
             status = "Checking export folder…"
+            unfinished = UnfinishedWork(left: targets.count, total: targets.count)
             let prepared = try await worker.prepareExport(targets, catalogue: photos, repeating: previous)
             try Task.checkCancellation()
             status = "Ready"
@@ -1519,37 +2300,51 @@ final class Library {
 
     private func startExport(_ batch: DeliveryBatch) {
         sheet = nil
+        // Export can have asked about existing files in the meantime.
+        let batch = batch.updating { latest($0) }
         run(wait: Self.exportWait) { [self] in try await deliver(batch) }
     }
 
     private func deliver(_ batch: DeliveryBatch) async throws {
-        UserDefaults.standard.set(try JSONEncoder().encode(batch.previous), forKey: "previousExport")
-        if batch.options.format.includesJPEG && JPEGmini.application != nil {
+        previousExport = batch.previous
+        if batch.options.format.includesJPEG, await JPEGmini.application() != nil {
             UserDefaults.standard.set(batch.options.jpegmini, forKey: "openExportsInJPEGmini")
         }
+        try Task.checkCancellation()
+        let generation = jobGeneration
+        journal = Catalogue.Journal(catalogue)
         exporting = Dictionary(batch.photoIDs.map { ($0, .waiting) }) { first, _ in first }
-        defer { exporting = exporting.mapValues { _ in .unfinished } }
+        defer { if generation == jobGeneration { exporting = exporting.mapValues { _ in .unfinished } } }
         status = "Exporting 0 of \(batch.count)"
-        let results = try await worker.export(batch, journal: Catalogue.Journal(catalogue)) { [self] finished, ids, failed in
+        unfinished = UnfinishedWork(left: batch.count, total: batch.count)
+        let results = try await worker.export(batch, journal: journal) { [self] finished, ids, failed in
+            guard generation == jobGeneration else { return }
             if !Task.isCancelled {
                 for id in ids { exporting[id] = failed.contains(id) ? .unfinished : nil }
             }
             status = "Exporting \(finished) of \(batch.count)"
+            unfinished?.left = batch.count - finished
         }
+        guard generation == jobGeneration else { return }
         let written = results.reduce(0) { $0 + $1.written.count }
         let skipped = results.flatMap(\.skipped)
         let missing = results.flatMap(\.missing)
         let stopped = missing.count { $0.reason == nil }
         let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
-        let warnings = results.flatMap(\.recordFailures) + results.flatMap(\.lightroomNotes)
-        var details = warnings + skipped
-        status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(missing.count - stopped) failed"
+        let warnings = results.flatMap(\.recordFailures)
+        let lightroom = LightroomNotes.summary(results.flatMap(\.lightroom))
+        var details = warnings + lightroom + skipped
+        let count = batch.options.format == .both ? (written == 1 ? "1 file" : "\(written) files") : photoCountLabel(written)
+        status = "\(count) exported"
+        if !skipped.isEmpty { status += "  ·  \(skipped.count) skipped" }
+        if missing.count > stopped { status += "  ·  \(missing.count - stopped) failed" }
         if stopped > 0 { status += "  ·  \(stopped) unfinished" }
         let rendered = results.compactMap(\.renderedJPEG)
         var handoffFailed = false
         if batch.options.jpegmini && !rendered.isEmpty && !Task.isCancelled {
             do {
                 try await JPEGmini.open(rendered)
+                try Task.checkCancellation()
                 status += "  ·  Sent \(rendered.count) to JPEGmini"
             } catch is CancellationError { }
             catch {
@@ -1557,6 +2352,7 @@ final class Library {
                 details.insert("JPEGmini handoff failed. \(error.localizedDescription)", at: 0)
             }
         }
+        guard generation == jobGeneration else { return }
         if Task.isCancelled { status = "Cancelled  ·  " + status }
         for report in results {
             for url in report.written {
@@ -1564,7 +2360,8 @@ final class Library {
                 else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
             }
         }
-        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, !handoffFailed, written > 0 {
+        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, !handoffFailed, written > 0,
+           !results.contains(where: \.retainedPrevious) {
             exportedFolder = batch.folder
             return
         }
@@ -1574,7 +2371,8 @@ final class Library {
         else if written == 0 {
             title = "Nothing exported"
             status = skipped.count == 1 ? "1 photo skipped" : "\(skipped.count) files skipped"
-        } else { title = skipped.isEmpty ? "Exported with warnings" : "Some files skipped" }
+        } else if !skipped.isEmpty { title = "Some files skipped" }
+        else { title = warnings.isEmpty ? "Exported for Lightroom" : "Exported with warnings" }
         exportSummary = ExportSummary(title: title, folder: batch.folder, counts: status,
                                       groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                                       details: details, retry: batch.retry(results))
@@ -1620,23 +2418,26 @@ struct ImportReceipt {
 
     /// A card pulled out part of the way.
     static func disconnected(_ card: URL, _ progress: (added: [URL], copied: Bool)?) -> String {
-        let label = "Card disconnected.", root = card.standardizedFileURL.pathComponents
+        let label = "Card disconnected.", root = card.pathComponents
         // Photos added from a disk in the same import still open.
         let count = progress.map { progress in
-            progress.copied ? progress.added.count : progress.added.filter { $0.standardizedFileURL.pathComponents.starts(with: root) }.count
+            progress.copied ? progress.added.count : progress.added.filter { $0.pathComponents.starts(with: root) }.count
         } ?? 0
         guard let progress, count > 0 else { return label + " Reconnect the card to import from it." }
         let photos = photoCountLabel(count)
         return label + (progress.copied ? " \(photos) copied so far. Reconnect the card to copy the rest."
-            : " \(photos) added so far. The files are still on the card, so flowstate can’t open them until you reconnect it.")
+            : " \(photos) added so far. \(count == 1 ? "The file is" : "The files are") still on the card. Reconnect it to continue.")
     }
 }
 
 extension Library {
-    var canVersion: Bool { comparison == nil && active?.needsDetails == false && !presenting && draft == nil && !cropTool && job == nil }
+    var canVersion: Bool {
+        let finishing = healing || masking && (masks.dragging || masks.sliding)
+        return comparison == nil && active?.needsDetails == false && !presenting && (draft == nil || finishing) && !cropTool && job == nil
+    }
 
     func createCopy(edits: Edits? = nil) {
-        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }
+        guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active else { return }
         var copy = photo.copyVersion()
         if let edits { copy.edits = edits }
         do {
@@ -1651,34 +2452,35 @@ extension Library {
     }
 
     func askToRemove() {
-        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }
+        guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active else { return }
         sheet = .removePhoto
-        sheetSelection = photo.virtualCopy == nil ? photos.filter { PathKey($0.url.path) == photo.id } : [photo]
+        whenOpened.photos = photo.virtualCopy == nil ? photos.filter { PathKey($0.url.path) == photo.id } : [photo]
     }
 
     func confirmRemoval() {
         guard sheet == .removePhoto else { return }
         let items = sheetSelection
-        sheet = nil
+        guard confirmCatalogueChange() else { return }
         do { try removeVersions(model.identities(items.map(\.id))) }
         catch { self.error = error.localizedDescription }
     }
 
-    private func removeVersions(_ ids: [UInt64]) throws {
+    private func removeVersions(_ ids: [UInt64], review: Bool = false) throws {
         let slots = ids.compactMap(model.slot)
         guard slots.count == ids.count, !slots.isEmpty else { throw Failure("The selection changed. Try again.") }
         let removed = slots.map { photos[$0] }
         let first = removed[0]
         let parentKey = PathKey(first.url.path)
         let copyOnly = removed.count == 1 && first.virtualCopy != nil
-        let parent = copyOnly ? try model.identities([parentKey]).first : nil
-        let saved = try catalogue.remove(removed)
+        let parent = copyOnly && model.find(parentKey) != nil ? try model.identities([parentKey]).first : nil
+        let histories = removed.map { model.history($0.id) ?? [] }
+        let saved = try catalogue.remove(removed, forgetting: review)
         let survivors = photos.count - removed.count
         let updated = model.updated.intersection(IndexSet(slots))
         let rawReview = model.rawReview.intersection(IndexSet(slots))
         model.remove(slots)
         for slot in slots.reversed() { photos.remove(at: slot) }
-        if copyOnly, selected.contains(first.id) {
+        if parent != nil, selected.contains(first.id) {
             current = parentKey
             selected.insert(parentKey)
         }
@@ -1687,13 +2489,19 @@ extension Library {
         registerUndo(catalogueChange: true) { library in
             var records = removed
             var existing = library.model.find(parentKey)
-            if let parent {
+            if review {
+                // A review contains independent originals, never one family to
+                // reunite with a matching reimport.
+                guard records.allSatisfy({ library.model.find($0.id) == nil }) else {
+                    throw Failure("A reviewed photo has already been imported again.")
+                }
+            } else if let parent {
                 guard let slot = library.model.slot(parent) ?? existing,
-                      library.photos[slot].digest == first.digest else {
+                      library.model.slot(parent) == slot || library.photos[slot].digest == first.digest else {
                     throw Failure("The original for this virtual copy is missing or has changed.")
                 }
                 records[0] = first.rejoining(library.photos[slot])
-            } else {
+            } else if !copyOnly {
                 // A renamed reimport is a match only among newly added originals.
                 // Never take over a duplicate that was already in the project.
                 if existing.map({ library.photos[$0].digest }) != first.digest {
@@ -1725,14 +2533,17 @@ extension Library {
             library.model.updated.formUnion(updated)
             library.model.rawReview.formUnion(rawReview)
             library.index(moved: true, changed: slots, restoring: ids)
+            for (slot, history) in zip(slots, histories) {
+                for edits in history.reversed() { library.model.remember(edits, at: slot) }
+            }
             if library.model.find(records[0].id, visible: true) != nil { library.select(records[0]) }
             library.monitor?.request()
-            library.registerUndo(catalogueChange: true) { try $0.removeVersions(ids) }
+            library.registerUndo(catalogueChange: true) { try $0.removeVersions(ids, review: review) }
         }
     }
 
     func beginSnapshot(_ snapshot: Photo.Snapshot? = nil) {
-        guard develop, canVersion, WorkspaceKeys.finishEntry() else { return }
+        guard develop, canVersion, WorkspaceKeys.finishEntry(), keepTool() else { return }
         editingSnapshot = snapshot
         sheet = .snapshot
     }
@@ -1772,13 +2583,10 @@ extension Library {
     }
 
     func applySnapshot(_ snapshot: Photo.Snapshot) {
-        guard canVersion, WorkspaceKeys.finishEntry(), var photo = active,
-              let i = model.find(photo.id), photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true,
-              photo.edits != snapshot.edits else { return }
-        // A saved state belongs to one version, even with Auto Sync on or the original offline.
-        before = false
-        photo.edits = snapshot.edits
-        saveChanges(at: [i], [photo])
+        guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active,
+              photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true else { return }
+        // A snapshot belongs to one version, even with Auto Sync on.
+        updateEdits([photo.id]) { $0.edits = snapshot.edits }
     }
 }
 

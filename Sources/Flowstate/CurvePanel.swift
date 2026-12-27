@@ -28,12 +28,11 @@ struct CurvePanel: View {
     let lib: Library
     let photo: Photo
     @Environment(\.finishEdit) private var finishEdit
+    @Environment(\.focusPhoto) private var focusPhoto
     @ViewState private var selected: Int?
     @ViewState private var dragging: Int?
     @ViewState private var startAmount = 0.0
     @ViewState private var splitter: Int?
-    @GestureState private var pressed = false
-    @GestureState private var splitting = false
 
     private var mode: CurveMode { lib.panels.curve }
     private var curve: PointCurve { mode == .region ? value.parametric : value[keyPath: mode.key] }
@@ -109,6 +108,7 @@ struct CurvePanel: View {
                         let x = Double(i) / 255
                         path.addLine(to: CGPoint(x: w * x, y: h * (1 - current.sample(x))))
                     }
+                    context.stroke(path, with: .color(.well), lineWidth: 3)
                     context.stroke(path, with: .color(mode.colour), lineWidth: 1.5)
                     if mode != .region {
                         for (index, point) in current.points.enumerated() {
@@ -120,17 +120,38 @@ struct CurvePanel: View {
                     }
                 }
             }
-            .contentShape(Rectangle())
-            .photoDrag($pressed) { dragCurve($0, size: geo.size) } reset: { dragging = nil }
-            .pointer(.crosshair, dragging: !pressed ? nil : mode == .region ? .resizeUpDown : .closedHand)
-            .help(mode == .region ? "Drag vertically in a tonal region" : "Click to add a point. Drag a point to move it.")
+            .accessibilityRepresentation {
+                if mode != .region {
+                    VStack {
+                        ForEach(curve.points.indices, id: \.self) { index in
+                            let point = curve.points[index]
+                            Slider(value: Binding(get: { point.y * 255 }, set: { output in
+                                guard curve.points.indices.contains(index) else { return }
+                                selected = value[keyPath: mode.key].place(CurvePoint(point.x, output / 255), at: index)
+                                finishEdit()
+                            }), in: 0...255, step: 1) {
+                                Text("\(mode.rawValue) curve, input \(Int((point.x * 255).rounded())), output")
+                            }.accessibilityValue("\(Int((point.y * 255).rounded()))")
+                        }
+                    }
+                }
+            }
+            .hold(.crosshair, dragging: mode == .region ? .resizeUpDown : .closedHand,
+                  help: mode == .region ? "Drag vertically in a tonal region" : "Click to add a point. Drag a point to move it.") {
+                dragCurve($0, size: geo.size)
+            } ended: { _ in keep() } reset: { dragging = nil }
         }.aspectRatio(1, contentMode: .fit)
     }
 
-    private func dragCurve(_ event: DragGesture.Value, size: CGSize) {
+    private func keep() {
+        finishEdit()
+        focusPhoto()
+    }
+
+    private func dragCurve(_ event: Press, size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
-        let x = event.location.x / size.width
-        let y = 1 - event.location.y / size.height
+        let x = event.point.x / size.width
+        let y = 1 - event.point.y / size.height
         if mode == .region {
             let fields = [\CurveEdits.shadows, \.darks, \.lights, \.highlights]
             let bounds = value.splits
@@ -161,6 +182,12 @@ struct CurvePanel: View {
         }
     }
 
+    private func moveSplit(_ index: Int, to x: Double) {
+        let bounds = value.splits
+        let keys = [\CurveEdits.shadowSplit, \.midtoneSplit, \.highlightSplit]
+        value[keyPath: keys[index-1]] = min(bounds[index+1] - 1, max(bounds[index-1] + 1, x.rounded()))
+    }
+
     private var crossovers: some View {
         GeometryReader { geo in
             let width = geo.size.width
@@ -170,21 +197,26 @@ struct CurvePanel: View {
                 ForEach(1...3, id: \.self) { index in
                     Image(systemName: "triangle.fill").font(.system(size: 10))
                         .foregroundStyle(splitter == index ? .active : Color.quietInk)
+                        .accessibilityRepresentation {
+                            Slider(value: Binding(get: { value.splits[index] }, set: {
+                                moveSplit(index, to: $0)
+                                finishEdit()
+                            }), in: 1...99, step: 1) {
+                                Text("Tone Curve, " + ["Shadows", "Midtones", "Highlights"][index - 1] + " boundary")
+                            }.accessibilityValue("\(Int(value.splits[index]))%")
+                        }
                         .position(x: value.splits[index] * width / 100, y: 10)
                 }
             }
-            .frame(width: width, height: 17).contentShape(Rectangle())
-            .photoDrag($splitting) { event in
+            .frame(width: width, height: 17)
+            .hold(.resizeLeftRight, help: "Drag the handles to change the tonal regions") { event in
                 guard width > 0 else { return }
-                let x = event.location.x * 100 / width
+                let x = event.point.x * 100 / width
                 let bounds = value.splits
                 guard let index = splitter ?? (1...3).min(by: { abs(bounds[$0] - x) < abs(bounds[$1] - x) }) else { return }
                 splitter = index
-                let keys = [\CurveEdits.shadowSplit, \.midtoneSplit, \.highlightSplit]
-                value[keyPath: keys[index-1]] = min(bounds[index+1] - 1, max(bounds[index-1] + 1, x.rounded()))
-            } reset: { splitter = nil }
-            .pointer(.resizeLeftRight, dragging: splitting ? .resizeLeftRight : nil)
-            .help("Drag the handles to change the tonal regions")
+                moveSplit(index, to: x)
+            } ended: { _ in keep() } reset: { splitter = nil }
         }.frame(height: 17)
     }
 
@@ -199,7 +231,7 @@ struct CurvePanel: View {
                     self.selected = nil
                     finishEdit()
                 } label: { Image(systemName: "minus.circle") }
-                    .disabled(selected == 0 || selected == curve.points.count - 1).help("Remove selected point")
+                    .disabled(selected == 0 || selected == curve.points.count - 1).help("Remove selected point").accessibilityLabel("Remove selected point")
             } else {
                 Text(mode.rawValue + " point curve").foregroundStyle(Color.quietInk)
             }

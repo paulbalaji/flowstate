@@ -173,7 +173,16 @@ extension Checks {
             }
             try bytesA.write(to: a, options: .atomic)
         }
-        guard let missing = try await resume.add(a) else { throw Failure("Retry skipped an uncatalogued card copy.") }
+        // A card may only reveal its rounded modification time after a flush.
+        guard let missing = try await resume.add(a, flush: { fd in
+            try Imaging.flush(fd)
+            var info = stat()
+            guard fstat(fd, &info) == 0 else { throw Failure("Missing copy") }
+            if info.st_mode & S_IFMT == S_IFREG {
+                let rounded = timespec(tv_sec: info.st_mtimespec.tv_sec & ~1, tv_nsec: 0)
+                guard futimens(fd, [info.st_atimespec, rounded]) == 0 else { throw Failure("Cannot round copy time") }
+            }
+        }) else { throw Failure("Retry skipped an uncatalogued card copy.") }
         try expect(try missing.url == photo.url && missing.digest == photo.digest && missing.photographer == "Alex" &&
                    Data(contentsOf: a) == bytesA && Data(contentsOf: missing.url) == bytesA,
                    "retry recovers the matching copy in place with photographer credit")

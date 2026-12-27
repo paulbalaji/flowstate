@@ -7,6 +7,10 @@ private struct TargetKey: EnvironmentKey {
     static let defaultValue: TargetAdjustment = { _, _, _, _ in }
 }
 
+private struct SectionKey: EnvironmentKey {
+    static let defaultValue = ""
+}
+
 private struct ActiveKey: EnvironmentKey {
     static let defaultValue: String? = nil
 }
@@ -15,6 +19,11 @@ extension EnvironmentValues {
     var targetAdjustment: TargetAdjustment {
         get { self[TargetKey.self] }
         set { self[TargetKey.self] = newValue }
+    }
+
+    var adjustmentSection: String {
+        get { self[SectionKey.self] }
+        set { self[SectionKey.self] = newValue }
     }
 
     var activeAdjustment: String? {
@@ -33,6 +42,7 @@ private struct AdjustmentGroup: ViewModifier {
     func body(content: Content) -> some View {
         let prefix = name + "/"
         content
+            .environment(\.adjustmentSection, name)
             .environment(\.targetAdjustment, { title, value, range, digits in
                 target(prefix + title, value, range, digits)
             })
@@ -57,8 +67,23 @@ struct AdjustmentTarget {
 
     // Keep the target across profile and photo changes, but pause hidden controls.
     @MainActor func available(in lib: Library) -> AdjustmentTarget? {
-        guard let photo = lib.active else { return nil }
-        let profile = lib.previewPhoto(photo).edits.profile
+        guard let photo = lib.active, !lib.originalOffline else { return nil }
+        // Only sliders on show move. A tool hides the panels, and the panels its sliders.
+        let tools = [("Crop/", lib.cropTool), ("Heal/", lib.healing), (MaskPanel.group + "/", lib.masking)]
+        for (group, open) in tools where name.hasPrefix(group) != open { return nil }
+        let edits = lib.previewPhoto(photo).edits
+        if name.hasPrefix("Glow/") {
+            guard let glow = edits.glow?.shown(lib.selectedGlow),
+                  glow.directional || name != "Glow/Softness" && name != "Glow/Direction" else { return nil }
+        }
+        if lib.masking {
+            guard let mask = lib.masks.selected, !mask.locked, !lib.masks.newBrush else { return nil }
+            if name == MaskPanel.group + "/Feather" {
+                guard let part = lib.masks.selectedPartIndex, mask.parts[part].gradient?.radial == true else { return nil }
+            }
+        }
+        if name == "Heal/Threshold" && !lib.heal.showSpots { return nil }
+        let profile = edits.profile
         if name.hasPrefix(EditGroup.grayMixer.title + "/") { return profile.isMonochrome ? self : nil }
         if profile.isMonochrome {
             if name == "Basic/Vibrance" || name == "Basic/Saturation" || name.hasPrefix(EditGroup.mixer.title + "/") {
@@ -70,18 +95,16 @@ struct AdjustmentTarget {
 
     @MainActor func step(_ direction: Int, coarse: Bool, fine: Bool, in lib: Library) {
         guard let photo = lib.active, lib.draft == nil else { return }
-        // The target can outlive the crop panel or its selected aspect.
+        // The target can outlive the crop panel.
         let crop = name.hasPrefix("Crop/")
-        if crop {
-            guard lib.cropTool, lib.cropEdits.framing == nil, lib.cropEdits.crop != .original else { return }
-        }
+        guard !crop || lib.cropTool else { return }
         let current = value.wrappedValue
         let currentScale = name == "Basic/Temp" ? SliderScale(photo.temperatureRange, digits: scale.digits) : scale
         let next = currentScale.stepped(current, direction: direction, coarse: coarse, fine: fine)
         guard next != current else { return }
         value.wrappedValue = next
-        if !crop, let draft = lib.draft, draft.id == photo.id {
-            lib.commit(photo, draft.edits)
-        }
+        if lib.masking { return lib.masks.finishSlider() }
+        if crop { lib.crop.finish() }
+        else { lib.finishAdjustment(on: photo.id) }
     }
 }

@@ -12,7 +12,7 @@ flowstate develops [supported RAW files](../README.md#required-raw-cameras) with
 
 ## Historical comparison notes
 
-The measurements and replay commands below include retired Apple RAW and Adobe profile workflows. They describe the builds under test. For current camera data see [camera profiles](camera-profiles.md).
+The measurements and replay commands below include retired Apple RAW and Adobe profile workflows. They describe the builds under test. The [older comparison tools](https://github.com/paulbalaji/flowstate/tree/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Scripts) include the retired detail, preview and residual scripts. Use that revision for those commands. For current camera data see [camera profiles](camera-profiles.md).
 
 The comparison report counts requests, available Apple switches, mapped switches, required warps, applied profiles and verified pixel effects separately. A decoder capability flag cannot establish which coefficients ran. The DNG reader inspects classic TIFF IFD0 and immediate SubIFDs. It recognises the original version 1.3 rectilinear opcode. It does not resample an already corrected image.
 
@@ -22,7 +22,7 @@ For Nikon ZR, check the full-resolution NEF subdirectory for [NEFInfo distortion
 
 Across 198 full-size exports, the average frame mean ΔE00 from Lightroom Classic was **0.644**, down from 0.677. The average frame p95 was 1.689 and average linear Y SSIM was 0.99669. **177 of 198 passed**, including all 173 previous passes. Each pass requires nine aligned tiles, mean ΔE00 below 1, p95 below 3 and linear Y SSIM above 0.99. Six exports with ambiguous alignment remain in the denominator. We measured the whole frame without shifting or resizing.
 
-Above ISO 1600, results match Lightroom Classic less closely. Adobe Color passed 0 of 11, with frame means averaging 2.006 ΔE00. Adobe Monochrome passed 7 of 11. At ISO 1600 and below, 170 of 176 exports passed. The worst frame mean was 3.048 on an R6 Mark III Adobe Color export at ISO 6400. On very noisy Leica Q3 photos, the exported JPEG is slightly brighter than Develop, mostly with lighter, greyer shadows. On one photo at ISO 12500 the export is on average up to 3.4 codes of 255 brighter with ordinary edits, 4.2 with Sharpening and 8.5 with every control near its maximum. This is [planned for a fix](lightroom-coverage.md#develop-and-batch-edit). Individual results vary. On the Sony α7 IV at ISO 3200 and 6400, shadow brightness improved but Adobe Color mean ΔE00 increased from 1.174 to 1.359 and from 1.863 to 1.935 respectively.
+Above ISO 1600, results match Lightroom Classic less closely. Adobe Color passed 0 of 11, with frame means averaging 2.006 ΔE00. Adobe Monochrome passed 7 of 11. At ISO 1600 and below, 170 of 176 exports passed. The worst frame mean was 3.048 on an R6 Mark III Adobe Color export at ISO 6400. On very noisy Leica Q3 photos, the exported JPEG is slightly brighter than Develop, mostly with lighter, greyer shadows. On one photo at ISO 12500 the export is on average up to 3.4 codes of 255 brighter with ordinary edits, 4.2 with Sharpening and 8.5 with every control near its maximum. Individual results vary. On the Sony α7 IV at ISO 3200 and 6400, shadow brightness improved but Adobe Color mean ΔE00 increased from 1.174 to 1.359 and from 1.863 to 1.935 respectively.
 
 | Original format | Exports | Previous passes | Current passes | Previous mean ΔE00 | Current mean ΔE00 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -45,7 +45,7 @@ High noise can push the lowest single samples to zero. The 5D Mark IV, R6 Mark I
 
 ## Render a Q3 from the sensor mosaic
 
-This offline experiment compares a complete Zig render with the app's Apple decoder. It needs Zig 0.17.1 and the [comparison environment](lightroom-rendering.md#compare-with-lightroom-locally). Use an original 60 MP Leica Q3 DNG and its two [neutral exports](reference-rendering.md). Use new output paths. Keep sensor dumps as private as the original.
+This offline experiment compares a complete Zig render with the former Apple decoder. It needs Zig 0.17.1 and the [comparison environment](lightroom-rendering.md#compare-with-lightroom-locally). Use an original 60 MP Leica Q3 DNG and its two [neutral exports](reference-rendering.md). Use new output paths. Keep sensor dumps as private as the original.
 
 ```sh
 .build/toolchain/bin/python-zig run Zig/q3_mosaic.zig -OReleaseSafe -- "$raw" .build/q3.u16
@@ -65,15 +65,16 @@ red and blue use the four axial neighbours two pixels away. Ignore
 positions outside the mosaic. Round to the nearest integer, with ties
 up. If all four neighbours are missing, try the square ring two pixels
 away, then four pixels away. Average the unmarked sites on the same
-Bayer phase in the first usable ring. Require the whole ring to fit
-inside the mosaic. Reject the site if neither ring supplies a sample.
+Bayer phase in the first usable ring, on whichever sides lie inside the
+mosaic. Reject the file if neither ring supplies a sample.
 One ISO 50000 original had 16 such clusters among 777,622 zero samples.
 
 In the final eight columns of the 9,536-column mosaic, outside the
-default crop, use the existing margin rule instead of those rings.
+default crop, first use the existing margin rule.
 Check the original row two, four, six and eight columns to the left,
 in that order. Copy the first unmarked sample. These offsets preserve
-the Bayer phase. Reject the site if all four are marked.
+the Bayer phase. If all four are marked, use the rings two, four, six
+and eight pixels away. Reject the file if none supplies a sample.
 
 Seven of nine ISO 100 originals from
 [Photolari’s Barcelona shoot](https://photolari.com/leica-q3-que-tiene-de-especial-esta-compacta-de-6000-euros/)
@@ -104,11 +105,11 @@ Lightroom Classic 16.1, process 15.4, Adobe Standard v2, as shot. Compare the ap
 | C | 6.173 | 3.169 | 12.070 | 5.915 | 0.96245 | 0.98745 |
 | D | 5.476 | 2.965 | 14.131 | 7.541 | 0.97547 | 0.98917 |
 
-The DNG-only mean fell from 3.793 at `b81c564` to 3.013 at `1c25877` and 2.956 at `c34a11a`. Using the local colour slope along resolved edges reduced it to 2.932. All four still miss the colour targets. The app uses a separate decoder.
+The DNG-only mean fell from 3.793 at `b81c564` to 3.013 at `1c25877` and 2.956 at `c34a11a`. Using the local colour slope along resolved edges reduced it to 2.932. All four still miss the colour targets.
 
 ### Compare the Q3 sensor path with a local profile
 
-The [Zig renderer](../Zig/q3_render.zig) can also stop after demosaicing. It writes a new private directory containing full sensor-order RGB16 in `camera.bin` and the matching crop, orientation, levels and camera neutral in `meta.json`. Keep both files local. Unlike the DNG-only test above, this comparison uses a matching local Adobe Standard v2 DCP, the [synthetic Lightroom ramp](#isolate-an-enhanced-look) from the same process version and the [camera-space renderer](#render-camera-profile-stages). No LibRaw build is required. Develop and JPEG export use Apple RAW unless the photo has an Adobe profile.
+The [Zig renderer](../Zig/q3_render.zig) can also stop after demosaicing. It writes a new private directory containing full sensor-order RGB16 in `camera.bin` and the matching crop, orientation, levels and camera neutral in `meta.json`. Keep both files local. Unlike the DNG-only test above, this comparison uses a matching local Adobe Standard v2 DCP, the [synthetic Lightroom ramp](#isolate-an-enhanced-look) from the same process version and the [camera-space renderer](#render-camera-profile-stages). No LibRaw build is required.
 
 Set `raw` to the original supported Q3 DNG, `dcp` to the matching local profile and `neutral` and `repeat` to the two controlled exports. Use a new directory and TIFF for each frame.
 
@@ -161,7 +162,7 @@ Scripts/zig.sh render -- --q3-profile "$raw" "$dcp" .build/neutral.jpg
 
 This opt-in as-shot test reads the original once. It accepts only zero user exposure, built-in lens correction and the [fitted SDR response](#render-without-a-lightroom-capture). Use a profile with matching model and forward matrices, default black rendering and no explicit tone curve. Unsupported data, a mismatched profile or an occupied destination fails the command. It never substitutes an Apple render. There are no edits, presets, extra Adobe Color Look, export resizing or import detail filters.
 
-Zig interpolates the mosaic before rotation and applies the bicubic lens correction over the active margins. Eight workers read the same corrected crop, including adjacent rows across strip boundaries. The resulting opaque sRGB16 pixels go directly to the shared ImageIO encoders and exclusive publication step. The TIFF retains 16-bit channels. JPEG uses the standard quality of 0.92. The desktop app and normal RenderPairs batches continue to use their existing decoder.
+Zig interpolates the mosaic before rotation and applies the bicubic lens correction over the active margins. Eight workers read the same corrected crop, including adjacent rows across strip boundaries. The resulting opaque sRGB16 pixels go directly to the shared ImageIO encoders and exclusive publication step. The TIFF retains 16-bit channels. JPEG uses the standard quality of 0.92.
 
 All seven tested TIFFs matched the decoded RGB16 values from the [offline fitted renderer](#render-without-a-lightroom-capture) exactly, including the portrait frame. That is 1,266,693,120 channel values. The files differ in container and ICC version. Each JPEG declared sRGB through EXIF and preserved the upright crop. The 95th percentile of absolute channel differences from the quantised reference ranged from 3 to 8 RGB8 codes per frame. The portrait and one landscape scene repeated exactly within each format. These checks establish export fidelity to flowstate’s renderer. Use registered wide-gamut comparisons for Lightroom colour scores.
 
@@ -1850,7 +1851,7 @@ windows per export. The same positions are used at both exposures.
 Training used Lightroom Classic 16.1 build 202612111216, process 15.4,
 As Shot, Adobe Standard and the Adobe Color Look.
 
-The [Zig reader](../Zig/r6_samples.zig) extracts the 6960 × 4640 mosaic
+The [Zig reader](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Zig/r6_samples.zig) extracts the 6960 × 4640 mosaic
 at sensor column 172 and row 108. Compare each site with pairs two
 pixels away on the same colour plane. Divide the local difference and
 the vertical versus horizontal difference by an estimate of sensor
@@ -1998,7 +1999,7 @@ errors remain. In the reverse run, the top-right 512 × 512 box on
 #### Calibrate R6 detail after lens correction
 
 Use the two full-size TIFFs from the preceding `--r6-lens` commands.
-This [offline MLX experiment](../Scripts/r6_lens_residual.py) adjusts
+This [offline MLX experiment](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Scripts/r6_lens_residual.py) adjusts
 the edited Adobe Color TIFF at 0 EV. It uses detail from the matching
 neutral TIFF. Both must come from the same upright ISO 100 original.
 Keep automatic lateral CA off. Untouched import, Monochrome, exposure
@@ -2415,7 +2416,7 @@ Take centred differences, one-sided at the ends, and clamp to [0, 2].
 Interpolate the slope at B L* and multiply the complete 0 EV Lab
 update after quantisation by that slope. Add to the native +1 EV
 Lab and protect endpoints. Finally apply the
-[range protection](../Scripts/r6_residual.py) within 8 L* of black
+[range protection](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Scripts/r6_residual.py) within 8 L* of black
 and white independently to both results.
 
 | Sample | Response RMS L* before | Response RMS L* after | Pixels with error ≥ 3 L* before | Pixels with error ≥ 3 L* after |
@@ -3272,7 +3273,7 @@ For a direct lossless NEF comparison use [the native SDR command](#render-a-niko
 LIBRAW_ROOT="$PWD/.build/LibRaw" Scripts/zr-probe.sh Sample.NEF .build/Probe.tif
 ```
 
-Two public NEFs produced 6048 × 4032 frames from 6064 × 4040 mosaics. The HE★ crop aligned with the lens-disabled Lightroom reference in all 25 checked tiles. The lossless file still showed position-dependent shifts. Colour differed on both files. The app continues to use Core Image. See [#108](https://github.com/paulbalaji/flowstate/issues/108) for sample links and outstanding checks.
+Two public NEFs produced 6048 × 4032 frames from 6064 × 4040 mosaics. The HE★ crop aligned with the lens-disabled Lightroom reference in all 25 checked tiles. The lossless file still showed position-dependent shifts. Colour differed on both files. See [#108](https://github.com/paulbalaji/flowstate/issues/108) for sample links and outstanding checks.
 
 ## Render Nikon ZR High Efficiency★ comparisons
 
@@ -5971,14 +5972,14 @@ The controlled profiles are separate.
 
 ### Compare a reduced Nikon ZR import preview
 
-[The offline ZR comparison](../Scripts/zr_preview.py) measures upright
+[The offline ZR comparison](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Scripts/zr_preview.py) measures upright
 ISO 100 lossless NEFs at 2048 × 1366. It leaves Develop, cached previews
 and exports unchanged. Use the local Nikon ZR Adobe Standard DCP, the
 Adobe Color XMP and two independent full-size ProPhoto RGB16 TIFFs from
 the same untouched Lightroom import. Verify the treatment and As Shot
 white balance in the [capture readback](reference-rendering.md).
 
-The [renderer](../Zig/zr_preview.zig) reconstructs camera RGB and applies
+The [renderer](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Zig/zr_preview.zig) reconstructs camera RGB and applies
 the lens correction at full resolution. It averages the corrected camera
 samples over each preview pixel before highlight recovery and the profile.
 This avoids full-size profile processing. It retains the import black
@@ -5999,7 +6000,7 @@ python Scripts/zr_preview.py train "$dcp" "$color" "$weights" \
 python Scripts/zr_preview.py score "$dcp" "$color" "$nef" "$ref" "$repeat" --weights "$weights"
 ```
 
-The [optional correction](../Scripts/zr_residual.py) estimates a local
+The [optional correction](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Scripts/zr_residual.py) estimates a local
 D50 Lab change from lightness, colour and detail at two scales. It
 preserves channel endpoints. The reference averages full-size Lightroom
 pixels in linear ProPhoto RGB. Scoring checks both the control and the
@@ -6052,7 +6053,7 @@ The same frame passed neutral (0.99859 mean ΔE00) and untouched import (0.94619
 
 ### Directional interpolation on lossless ZR files
 
-Use the same inputs as [the projected ZR comparison](#replay-the-projected-zr-lens-map) and new output paths. This experiment changes the offline decoder only. Develop and JPEG export use Apple RAW unless the photo has an Adobe profile.
+Use the same inputs as [the projected ZR comparison](#replay-the-projected-zr-lens-map) and new output paths. This experiment changes the offline decoder only.
 
 ```sh
 LIBRAW_ROOT="$PWD/.build/LibRaw" Scripts/profile-probe.sh "$raw" "$dcp" auto --output "$frame" --zr-directional
@@ -6097,7 +6098,7 @@ The next test kept the measured response and changed only the green interpolatio
 
 ### Directional interpolation on the Ricoh GR III
 
-Use an upright, full-size GR III mosaic DNG and a matching local profile. Set the paths as in [the camera comparison](#compare-the-additional-cameras). Develop and JPEG export use Apple RAW unless the photo has an Adobe profile.
+Use an upright, full-size GR III mosaic DNG and a matching local profile. Set the paths as in [the camera comparison](#compare-the-additional-cameras).
 
 ```sh
 LIBRAW_ROOT="$PWD/.build/LibRaw" Scripts/profile-probe.sh "$raw" "$dcp" auto --output "$frame" --gr3-directional
@@ -6947,7 +6948,7 @@ have missed this regression.
 Import requires a valid EXIF ISO, filters colour
 noise before Adobe Color and sharpens all three channels at unit
 BaselineSharpness. The Q3 import restores the original chroma after
-sharpening. Develop and JPEG export use Apple RAW unless the photo has an Adobe profile.
+sharpening.
 
 With the original directional interpolation on one public ISO 100
 scene, all 24,839,168 decoded sensor samples
@@ -7796,7 +7797,7 @@ separate. Use `--gr3-import` with `--replay-source` after the Adobe Color
 XMP. Using the original directional Adobe Color input, applying replay to the
 detail output raised the count of pixels at ΔE00 ≥ 3 on sample 02 by 5,361 compared
 with replay on the default import. It also worsened one colour gradient
-check per frame. Develop and JPEG export use Apple RAW unless the photo has an Adobe profile.
+check per frame.
 
 #### Compare default GR III detail on 26 scenes
 
@@ -7851,7 +7852,7 @@ with the optional detail mode, sample 44 had 8,164 more pixels at
 Controlled neutral, Adobe Color and Adobe Monochrome each passed
 26/26 at 0 EV and 26/26 at +1 EV. All 156 controlled renders and
 both optional detail renders kept identical RGB16 pixels. These
-results cover native RenderPairs. Develop and JPEG export use Apple RAW unless the photo has an Adobe profile.
+results cover native RenderPairs.
 
 #### Refine GR III imports at ISO 500
 
@@ -7943,7 +7944,7 @@ Across all 34 files, untouched import passed 34/34. Neutral, Adobe
 Color and Adobe Monochrome each passed 34/34 at 0 and +1 EV. We
 count each file once per treatment, including development files and
 similar scenes.
-Develop and JPEG export use Apple RAW unless the photo has an Adobe profile.
+
 
 ### Check Q3 detail transfer on the GR III
 
@@ -8064,7 +8065,7 @@ mean ΔE00 from 0.874479 to 0.830381. Linear Y RMSE rose from 0.008404
 to 0.008449. Spurious colour changes among the 11,284,230 brightest-band
 pairs rose from 11,048 to 11,223. Both renders repeated exactly.
 Keep the native import at ISO 320. Across all ten scenes the native
-import passed 8/10. Develop and JPEG export use Apple RAW unless the photo has an Adobe profile.
+import passed 8/10.
 
 ### Six-camera offline comparison
 
@@ -8974,7 +8975,7 @@ TIFF. All three profiles are local inputs. [Match
 Lightroom](#export-adobe-color-with-import-detail) uses the same renderer
 at ISO 250 on the prime and ISO 100 on the zoom. It reads the lens name
 and ISO from the catalogue and rechecks the original’s layout,
-lens and correction data before rendering. [SonyShading](../Sources/Grain/SonyShading.swift)
+lens and correction data before rendering. [SonyShading](https://github.com/paulbalaji/flowstate/blob/cccf4e1c8d67629bcfff607f5ce3904164e1f924/Sources/Grain/SonyShading.swift)
 reads the corresponding RAW lens profile from Lightroom Classic’s
 `LensProfiles/1.0/Sony` directory. Missing or incompatible calibration
 stops the export. The controlled choices need no lens profile.
@@ -11453,4 +11454,4 @@ Camera samples are checked before the profile and any comparison with Lightroom.
 
 Two full-size R6 Mark III C-RAW mosaics matched LibRaw 0.22.1 on all 64,588,800 active sites. Compare the inclusive Canon crop, since the visible rectangle reported by the reference library omits its last row and column. The sample probes reject rotated originals. Profile rendering applies lens and detail corrections before rotating. CR3 lateral corrections use the recorded tables without a focal length allowlist. The separate shading and distortion calibration remains limited.
 
-The Q3 digital zoom crop and the GR III crop modes remain unverified for export. The existing Q3 correction in Develop and JPEG export still requires orientation 1 or 8. A synthetic half-turn test covers detail phase, and clockwise originals are available for the shared pipeline. Nikon ZR crops with distortion correction and 5D Mark IV composites remain unverified. The reduced 5D Mark IV baseline of +0.20 EV was chosen on two development frames and still needs independent validation.
+For centred Q3 digital zoom crops, see [current camera support](../README.md#required-raw-cameras). GR III crop modes and Nikon ZR crops with distortion correction remain unverified. Multiple-exposure 5D Mark IV files are unsupported. The reduced 5D Mark IV baseline of +0.20 EV was chosen on two development frames and still needs independent validation.

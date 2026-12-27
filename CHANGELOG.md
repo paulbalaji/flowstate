@@ -8,65 +8,158 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- In Export, choose Original RAW and tick **Include edits for Lightroom** to send stars, colour labels, credit, keywords, crop and supported edits with copies. The summary names what changed or stayed behind. Reading the copies in Lightroom still needs checking.
-
-- Import Lightroom virtual copies with their own names, ratings and edits. Reconnecting the original brings its copies back too.
-- Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place. Undo the whole import in one step.
-- Bring supported Lightroom edits across, including crop and straighten. Unedited RAWs start with Colour noise reduction at 25, just as they do with Add. In Develop, open Presets to see what changed or stayed in Lightroom. Import again to pick up missing edits without replacing your own.
-- Choose **Second copy** in Import to check two destinations independently against the card. The report tells you which copy failed.
-- Drop an exported photo on the window or choose File → Find Exported Edit to open the original and save the exported edit as a snapshot or virtual copy. If several exports match, flowstate selects the one with the same filename first. Use the arrow keys to compare possible matches. The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
-- Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N creates a collection from the selection. New Project moves to ⌥⌘N.
-- Preview presets, profiles and grain types on the photo and in Navigator before you click. In Presets, use ↑ and ↓ to preview, Return to apply or Escape to go back.
-- Press ⇧⌘N in Develop or use the + beside Presets to save chosen settings as a preset. Organise presets in folders and reuse them in any catalogue. Undo restores the previous settings if you replace a preset. Choose Rotate (Transform) separately from Crop & 90° Turns when saving, copying or syncing.
-- Save export settings as presets. **Export Again** (⌥⇧⌘E) uses the previous folder and settings for the current selection. Successful exports offer **Show in Finder** without a dialogue.
-- Skip, number or confirm replacement of existing exports. Replace asks each time and keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
-- After a failed or cancelled export, see what was written, replaced or skipped. If a catalogue record could not be saved, the finished file stays out of retries. Select the missing photos in Library or try just those files again.
-- Set and search credit, copyright and keywords for a selection. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
-- Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain. The two colour types stay neutral in Monochrome.
-- Check focus at 100% or 200% in Loupe and Develop. Click to zoom, drag to pan and keep the same area in view as you step through photos.
-- Press C in Library to compare two to six photos. Check focus at 100% and pan together or press K to move one photo. Use Left and Right to change the candidate and Return to put it first.
+- Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
+- Import remembers each photographer’s destination and subfolder choice in the project. Type a credit or choose one in the same field.
+- Experimental: take edits to Lightroom Classic. In Export, choose **Original RAW** and tick **Include edits for Lightroom**. Copies get an XMP file with stars, credit, keywords, crop, gradients and the Develop settings both apps have. DNG copies carry them inside. A list shows what was left out. We haven’t checked the results in Lightroom yet.
 
 ### Changed
 
-- The grid shows how many photos are selected, even when only one is selected. The Export button calls out a single selection among several photos. Copy, Paste and Sync confirm what they did.
-- Save Preset lists changes left out of your preset. Include them in one click. Saving your first preset keeps the presets you were browsing in view.
-- Import and Export make it clearer how to use the current folder. An empty catalogue no longer numbers blank spaces or offers photo navigation.
-- On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
-- Grid and the filmstrip mark camera previews until your RAW colours are ready. Loupe, Compare and Develop can show a saved preview when a drive is offline.
-- **Add** lists photos straight away. You can rate and edit while the details load, without copying originals. If you stop Add or disconnect a card, photos you rated or edited keep their place. Reopen the catalogue or reconnect the card to finish adding them.
-- When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together. Retrying skips identical copies and clears unfinished transfers.
-- Copy verifies every selected original before opening the photos. Even a photo that cannot be opened is copied. The report distinguishes missing files from photos that could not be opened.
-- During import and export, Undo and Redo wait before adding or removing photos and virtual copies. You can still undo edits, stars and flags.
-- Removing a photo clears its copies, snapshots and export history. Undo restores them in order, even after you import the same photo again.
-- RAW photos export faster, and Develop stays responsive during JPEG and TIFF exports.
-- RAW photos open faster, especially on the Leica Q3, Nikon ZR and Sony α7 IV.
-- Large RAW photos use less memory at 100% zoom and release full-size previews when you return to Grid. Panning brings the next area into focus sooner at 100% and 200%.
-- At 100%, Highlights, Shadows, Texture, Clarity, Dehaze, sharpening and noise reduction respond faster on RAW photos, including at high ISO and after cropping or straightening. If you see a softer preview, fine detail fades in when you release the slider, unless Reduce Motion is on.
-- The histogram and Secondary Display follow preset, profile and grain previews.
-- Grain looks finer in smaller previews and exports. Grain spacing follows the long edge of the finished photo, even after cropping. Existing edits with grain can look different.
-
-### Removed
-
-- Automatic subject labels during import. Searches and smart collections still match filenames, collections and photo details.
+- Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
+- Eject a card from the list of sources in Import.
+- Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again.
 
 ### Fixed
 
+- In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
+- Presets and Lightroom catalogues with a Temp above 10,000 keep it on RAW photos. It used to be skipped.
+
+## [0.5.2] - 2026-12-27
+
+### Fixed
+
+- An edited RAW photo whose drive is disconnected shows a preview with most of its edits again, marked **Preview out of date**, instead of **Preview unavailable**. Exposure, white balance, noise reduction and repairs come back with the drive.
+- In rare cases, flowstate quit when a drive with RAW photos went away at the wrong moment: while opening a photo with **Profile** showing in the Lens panel, while copying to that drive, or while using **Locate Original…** for a photo that was never fully added.
+- On macOS 15, a file on a damaged card that claimed an impossible size could make flowstate quit in Import. It now has no thumbnail.
+
+## [0.5.1] - 2026-12-27
+
+### Fixed
+
+- On macOS 27, Esc and ⌘Z now cancel a drag on a slider, the tone curve or a colour wheel, and ⌘Q saves it and quits. In 0.5.0, keys did nothing until you let go.
+- On macOS 27, keys work as soon as you press in the photo with Crop, Heal, a brush or a gradient. In 0.5.0, they did nothing for about half a second.
+- With scroll bars that always show, as with a mouse, **Tone Curve** and **Detail** no longer make flowstate hang at certain heights of a tall window. In 0.5.0, one processor core stayed busy and sliders stopped responding.
+- When you type a number and then drag another slider, ⌘Z undoes one at a time.
+- In Heal, switching apps while you hold **Threshold** brings back its earlier value.
+
+## [0.5.0] - 2026-12-27
+
+### Before you update
+
+- In 0.4.0, choose **File → Back Up Catalogue…** and back up your originals separately. Export any versions you want to keep.
+- Opening a catalogue in 0.5.0 updates it, and 0.4.0 can’t open it afterwards. flowstate first saves a dated backup beside it. To go back, open a copy of that backup in [flowstate 0.4.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0). It won’t include edits made since the update.
+- Photos with **Distortion** above 0 now crop in slightly, where 0.4.0 left empty edges. Rotate, offsets and Scale below 100 in **Transform** can also crop differently. Check these photos yourself, because **After update** doesn’t list RAW photos for this change.
+- If you skipped 0.4.0, read [its notes](#040---2026-12-27) too.
+
+### Added
+
+- Masks with linear and radial gradients. Draw them on the photo, add, subtract or intersect them, and give each mask its own sliders. Open Masking with ⇧W, or start a gradient with M or ⇧M. The list floats over the photo, where you can move it or fold it into a strip.
+- Paint masks with Brush. Change Size, Feather and Flow, follow clear edges or hold Option to erase. Undo removes one stroke at a time.
+- Linear and radial gradient masks in Lightroom XMP presets now apply, next to the masks already on the photo. The preset panel names any mask it cannot draw yet.
+- Select the subject in one click on your Mac. The selection follows crops, rotation and export. Sync and Paste skip masks when the source includes Subject.
+- Press Q in Develop to heal or clone small spots. Paint over dust, adjust the source or use Show Spots to find marks. A repair stays in place when you crop, turn, straighten or use Transform.
+- Straighten buildings in Develop with **Transform → Auto** or draw two to four guides. Adjust Vertical and Horizontal by hand. The crop trims empty corners. Lightroom imports now use the selected Upright correction when the result is saved.
+- Import Lightroom virtual copies with their own names, ratings and edits. Reconnecting the original brings its copies back too.
+- Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place. Undo the whole import in one step.
+- Bring supported Lightroom edits across, including crop and straighten. Unedited RAWs start with Colour noise reduction at 25, just as they do with Add. In Develop, open Presets to see what changed or stayed in Lightroom. Import again to pick up missing edits without replacing your own.
+- Combine up to five glows in Develop: Diffusion, Bloom, Halation, Motion and Streak. Each has its own controls and can be switched off without losing its settings. Presets, Copy and Sync include them. Auto Sync changes only the same glow on each photo.
+- On the website, a Features page shows Compare, masks, Heal, Glow, grain, presets and the Lightroom import on real photos.
+
+### Changed
+
+- An unfinished repair is kept when you go to another photo, tool or project, or quit, as a crop already is.
+- Compare finished photos while Add continues. Export reuses your last settings and folder when available.
+- JPEGs and TIFFs now include the capture time shown in Library, including any correction. Photos without a capture time stay undated.
+- At 100%, a cropped, turned or transformed RAW photo now stays sharp while you drag Exposure, white balance, curves, colour, Texture, Sharpening, lens, Transform or vignette sliders. With Highlights, Shadows, Clarity, Dehaze, noise reduction or grain in use, most of these still show a softer picture until you let go, with or without a crop.
+- Auto tells you when the photo is already balanced. Empty folder lists disappear and counts use the singular for one item.
+- Copy and Sync start with changed settings except Heal, Masking and Crop & Rotation. Tick Heal or Masking to add repairs or masks once without replacing existing work. Auto Sync leaves repairs alone.
+- On large selections, it’s faster to apply stars, flags and presets, paste or sync settings, and undo these changes.
+- Large catalogues and projects open faster, especially with many folders and collections.
+- The grid responds faster to stars and flags after scrolling through a large catalogue.
+- Transform still honours saved Rotate, Aspect, Scale and Offset values. It shows these values only when used and removes their sliders.
+- Add saves thumbnails and larger previews in the background so Grid scrolls faster. Loupe uses less memory at 100%, prepares nearby photos as you browse and says **Camera preview** when it shows the camera’s colours.
+- The first search in a small catalogue shows results without briefly clearing the grid. Clearing the search is faster too.
+- On the website, releases, the roadmap and the install steps now have their own pages.
+- Choosing another photo while you hold a slider keeps the adjustment as its own Undo step. Switching to another app still cancels it.
+
+### Fixed
+
+- Quitting while photos export or copy from a card asks first and says how many are left. If you quit anyway, finished photos stay and flowstate takes up to ten seconds to remove the half-written one. After a crash, the next export to the same folder clears half-written files, except on network drives. An empty hidden file can stay behind. Closing the window no longer cancels an export or import.
+- **Help → flowstate Help** opens the guide on GitHub.
+- A number you typed into a slider is kept when you quit before pressing Return.
+- Undo after Paste, Sync, a preset, Auto or Reset keeps the edit you were making. Undo again to remove that edit.
+- If a drive disconnects while you are editing, the catalogue keeps the adjustment you started.
+- Leica Q3 photos taken at high ISO no longer fail to open as damaged when a few dead pixels sit at the edge of the sensor.
+- A few original CR3 photos from the EOS R6 Mark III no longer fail to open as unsupported.
+- Healed and cloned spots stay repaired while you paint a mask.
+- Pasting or syncing the same Heal spots again no longer adds them twice.
+- Undo while you drag a crop, a mask or a repair cancels just that drag. Releasing the pointer keeps other edits that arrived while you were drawing. On macOS 27, keys do nothing until you let go of a slider, the tone curve or a colour wheel. Undo then takes back the whole drag.
+- Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.
+- Export, Copy, Sync and Save Preset use the settings you see when you confirm, even if Subject finishes after the dialogue opens.
+- Snapshots and recovered exports keep painted and Subject masks. Personal presets carry them between catalogues. If a mask is missing, its name appears and the other adjustments still apply.
+- Older catalogues remember which way up a photo goes once Develop or Export has checked the original.
+- Pasting a crop no longer skips photos just after reconnecting them or moving their folder. Export uses the known orientation when choosing between a RAW and its JPEG.
+- Export tells you to start again if a drive returns without a usable destination folder.
+- A single click in the filmstrip or grid selects the photo immediately. Double-clicking in the grid still opens Loupe.
+- On macOS 15, a click on a slider’s name chooses it for + and − again, and a double-click resets it.
+- Quick clicks on different sliders no longer reset one of them. ⌘Q works while you type a number.
+- VoiceOver in Compare skips photos and loading messages outside the visible selection.
+- Lightroom catalogue imports no longer report a skipped correction when Upright was off.
 - Lightroom import counts edits without a photo and photos without a matching original. It warns about damaged catalogues and skips mismatched and duplicate files.
 - Lightroom presets and catalogue imports keep the original tone curve between the first and last points.
-- Develop reports persistent display failures and marks transparent PNG and TIFF photos as previews when full-size detail is unavailable.
-- The grid toolbar fits the smallest window. In narrow windows, open Shooting Statistics from the Library menu.
-- When every file is skipped, Export says nothing was exported.
-- VoiceOver identifies selected grid photos, star ratings and snapshot actions. Saving a snapshot shows when you are editing a virtual copy.
-- If you move to another photo while importing, the next flag or rating stays on the photo you chose.
-- An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
-- Offline RAW photos keep their saved previews and earlier edits across successive catalogue updates.
-- When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
-- Export protects originals, including photos restored to the catalogue after you confirmed a replacement. It keeps missing originals’ filenames free and ignores unavailable originals elsewhere.
-- Background searches no longer redirect actions to different photos.
-- Supported RAW photos now open even if the ISO is missing or unreadable. The ISO 8000 limit on Canon EOS 5D Mark IV CR2 files is gone.
-- Develop keeps the thumbnail visible while a photo opens, shows the last edit after a drag or Undo, and waits for the right photo before you can crop or sample white balance.
-- Fit updates when you stop moving a slider to match noisy shadows more closely to the export, including on Canon EOS 5D Mark IV photos converted to DNG.
-- Grain no longer forms a woven pattern in dark areas.
+
+## [0.4.0] - 2026-12-27
+
+### Before you update
+
+- In 0.3.1, choose **File → Back Up Catalogue…** and back up your originals separately. Export any versions you want to keep.
+- RAW photos can look different if they have grain, changes to Highlights, Shadows, Whites or Blacks, or a crop together with Transform. Choose **After update** to see which ones. Edited JPEGs, HEICs, PNGs and TIFFs with a crop and Transform can change too.
+- When 0.4.0 updates your catalogue, it saves a dated backup beside it. To go back, open a copy of that backup in [flowstate 0.3.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1). It won’t include edits made since the update.
+
+### Added
+
+- Press **C** in Library to compare two to six photos side by side and pan them together at 100%.
+- Press **R** to crop freely, turn the photo or draw along the horizon to straighten it.
+- Drop a JPEG or TIFF on the window or choose **File → Find Exported Edit…** to recover the settings saved with that export in your catalogue.
+- Press ⌘' to make a virtual copy with its own edits and no second file.
+- Save your own presets and preview presets, profiles and grain before applying them.
+- Choose Standard, Speckled, Coarse or Night Colour for film grain.
+- Reopen a project at the same photo with your filters, sort order and place in the grid.
+- Choose **Second copy…** during import to check each copy against the card.
+- Save export presets, repeat the last export settings with **Export Again** or retry just the unfinished files.
+
+### Changed
+
+- Supported RAW files from all seven cameras open at any ISO, even when the camera didn’t record it.
+- RAW photos open and export faster, and tight crops show more detail at Fit when you finish dragging.
+- New RAW photos start with **Noise Reduction → Colour** at 25 while existing photos keep their settings.
+- A crop now stays in place when you use Transform, as in Lightroom.
+- VoiceOver can adjust Develop sliders, colour wheels and tone curves, and the controls are easier to see.
+- Press ⌘N for a collection in Library or a snapshot in Develop, and ⌥⌘N for a new project.
+
+### Removed
+
+- Import no longer adds automatic subject labels.
+
+### Fixed
+
+- Keep editing and exporting a supported DNG after a metadata change if flowstate can verify that the picture is unchanged.
+- Transparent areas in HEIC, PNG and TIFF photos stay white in previews.
+- **Add** flags incomplete progressive JPEGs before you try to export them.
+- When you import, export or reconnect photos, flowstate recognises unchanged files even if an exFAT or FAT32 drive rounds the file times.
+- If flowstate can’t tell whether you reconnected the same drive, it asks you to start the export again.
+- If a full, disconnected or read-only drive stops you saving a rating or edit, flowstate names the drive and keeps the last saved values.
+- An interrupted catalogue update leaves the previous catalogue intact.
+- Develop waits for the original before accepting edits you can’t see on an offline preview.
+
+## [0.3.1] - 2026-12-27
+
+### Fixed
+
+- You can import Ricoh GR III DNGs and iPhone 18 Pro ProRAW photos after Lightroom or another app has saved ratings, keywords or copyright details in them.
+- You can import Canon EOS 5D Mark IV CR2s and supported Canon DNG conversions after another app has rewritten their metadata or replaced a preview.
+- Nikon ZR photos marked as portrait no longer fail to open. flowstate follows the orientation saved in the file, including rotations made in other apps. This was checked on rotated copies of landscape photos, not yet on a portrait photo straight from the camera.
+- Retrying an import can recover a complete copy when the destination drive rounds the file’s modification time.
+- On macOS 15, a click on a slider’s number could send what you typed to the photo as a star rating. The number now always gets it.
 
 ## [0.3.0] - 2026-12-27
 
@@ -237,7 +330,12 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.3.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...v0.5.2
+[0.5.1]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/paulbalaji/flowstate/compare/v0.3.1...v0.4.0
+[0.3.1]: https://github.com/paulbalaji/flowstate/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/paulbalaji/flowstate/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/paulbalaji/flowstate/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0

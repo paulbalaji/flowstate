@@ -239,7 +239,6 @@ const Item = extern struct {
     length: usize,
     master: ?[*:0]const u8,
     name: ?[*:0]const u8,
-    label: [*:0]const u8,
 };
 
 const Visit = *const fn (?*anyopaque, *const Item) callconv(.c) c_int;
@@ -289,7 +288,7 @@ const rows =
     \\ CASE i.orientation WHEN 'AB' THEN 1 WHEN 'BC' THEN 6 WHEN 'CD' THEN 3 WHEN 'DA' THEN 8 ELSE 0 END,
     \\ CASE WHEN d.image IS NOT NULL AND (coalesce(d.hasDevelopAdjustmentsEx,d.hasDevelopAdjustments,1) NOT IN (-1,0)
     \\   OR d.hasMasks OR d.hasBigData OR d.hasRetouch IS NOT NULL) THEN coalesce(d.text,'') END,
-    \\ i.masterImage,m.id_global,i.copyName,coalesce(i.colorLabels,'')
+    \\ i.masterImage,m.id_global,i.copyName
     \\ FROM Adobe_images i LEFT JOIN AgLibraryFile f ON i.rootFile=f.id_local
     \\ LEFT JOIN AgLibraryFolder g ON f.folder=g.id_local LEFT JOIN AgLibraryRootFolder r ON g.rootFolder=r.id_local
     \\ LEFT JOIN Adobe_imageDevelopSettings d ON d.image=i.id_local
@@ -404,7 +403,6 @@ const Plan = struct {
                 .id = id.ptr,
                 .master = master,
                 .name = name,
-                .label = (try text(items, 17)).ptr,
                 .path = absolute.ptr,
                 .albums = (try text(items, 5)).ptr,
                 .capture = (try text(items, 6)).ptr,

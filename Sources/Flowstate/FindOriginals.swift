@@ -251,12 +251,12 @@ struct FindOriginals: View {
         let matches = results.filter { $0.canReconnect && checked.contains($0.photo.url) }
         if locating {
             guard let relocation, relocation.matches.isEmpty || !matches.isEmpty else { return }
-            lib.sheet = nil
+            guard lib.confirmCatalogueChange() else { return }
             lib.relocateFolder(relocation, selected: matches)
             return
         }
         guard !matches.isEmpty else { return }
-        lib.sheet = nil
+        guard lib.confirmCatalogueChange() else { return }
         lib.reconnect(matches)
     }
 }

@@ -46,8 +46,6 @@ extension Checks {
         try expect(scan.failures.isEmpty && scan.presets.count == 2, "mixed catalogue folders deduplicate overlapping paths")
         guard let old = scan.presets.first(where: { $0.id == legacy }),
               let modern = scan.presets.first(where: { $0.id == xmp }) else { throw Failure("Missing preset") }
-        try checkReexport(old)
-        try checkReexport(modern)
         try expect(old.name == "Café \"Studio\" \\ 1" && old.name == modern.name,
                    "legacy escaped UTF-8 and punctuation retain distinct same-name presets")
         try expect(old.supported == modern.supported && old.supported.count == 7 &&
@@ -68,6 +66,9 @@ extension Checks {
             try Data(source.utf8).write(to: legacy)
             return Preset.discover(in: [legacy])
         }
+        let local = try load("Tint=4, GradientBasedCorrections={{What='Correction'}}, PaintBasedCorrections={}, MaskGroupBasedCorrections={}").presets.first
+        try expect(local?.unsupported == ["GradientBasedCorrections"] && Preset.maskTitles["GradientBasedCorrections"] == "Linear gradient masks",
+                   "legacy masks are named, and only when there are some")
         let partial = try load("Exposure2012=42, ToneCurvePV2012Blue={0,0,255,10,128,0}, Saturation=-10")
         try expect(partial.presets.first?.name == "Fallback" && partial.presets.first?.supported == ["Saturation"] &&
                    partial.presets.first?.unsupported == ["Exposure2012", "ToneCurvePV2012Blue"],

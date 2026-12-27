@@ -21,10 +21,32 @@ struct WorkspaceKeys: NSViewRepresentable {
     @MainActor final class Focus {
         weak var view: KeyView?
         var drag: Library.SliderDrag?
+        var buttonDown = { NSEvent.pressedMouseButtons & 1 != 0 }
         /// The slider number being typed.
-        weak var entry: NSTextField?
+        weak var entry: EntryField?
         /// Keyboard navigation in System Settings, which Control-F7 also changes.
         var reachesAll = { NSApp.isFullKeyboardAccessEnabled }
+
+        /// Every slider on screen. macOS versions disagree about the next one, so Tab follows this list.
+        let rows = NSHashTable<SliderRow.Place>.weakObjects()
+
+        /// Where the keyboard goes next, until SwiftUI has moved it there. No row means the photo.
+        private(set) var asked: (row: SliderRow.Place?, until: Date)?
+        func ask(_ row: SliderRow.Place?) { asked = (row, Date(timeIntervalSinceNow: 1)) }
+        func arrived() { asked = nil }
+        private var pending: (row: SliderRow.Place?, until: Date)? { asked.flatMap { $0.until > Date() ? $0 : nil } }
+        var pendingRow: SliderRow.Place? { pending?.row }
+
+        /// The sliders in the same panel as the focused one, from top to bottom.
+        func panelRows() -> (rows: [SliderRow.Place], focused: Int)? {
+            let current = pending.map(\.row) ?? rows.allObjects.first { $0.focused && $0.window != nil }
+            guard let focused = current else { return nil }
+            func place(_ row: NSView) -> CGPoint { row.convert(CGPoint(x: row.bounds.minX, y: row.bounds.midY), to: nil) }
+            let panel = rows.allObjects.filter {
+                $0.enabled && $0.window === focused.window && $0.enclosingScrollView === focused.enclosingScrollView && !$0.isHiddenOrHasHiddenAncestor
+            }.map { (row: $0, at: place($0)) }.sorted { ($1.at.y, $0.at.x) < ($0.at.y, $1.at.x) }.map(\.row)
+            return panel.firstIndex { $0 === focused }.map { (panel, $0) }
+        }
 
         enum Owner { case drag, slider, photo, control, external }
 
@@ -32,6 +54,7 @@ struct WorkspaceKeys: NSViewRepresentable {
             guard let view, view.acceptsKeys, !view.presenting,
                   !(view.window?.firstResponder is NSTextView) else { return .external }
             if drag != nil { return .drag }
+            if let pending { return pending.row == nil ? .photo : .slider }
             if slider { return .slider }
             return browsing ? .photo : .control
         }
@@ -80,5 +103,32 @@ struct WorkspaceKeys: NSViewRepresentable {
     static func dismantleNSView(_ view: KeyView, coordinator: ()) {
         if let monitor = view.monitor { NSEvent.removeMonitor(monitor) }
         view.handle = nil
+    }
+}
+
+/// Marks where a slider is and how to give it the keyboard.
+struct SliderRow: NSViewRepresentable {
+    let keyboard: WorkspaceKeys.Focus
+    let enabled, focused: Bool
+    let focus: () -> Void
+    let step: (_ direction: Int, _ coarse: Bool, _ fine: Bool) -> Void
+
+    final class Place: NSView {
+        var enabled = false, focused = false
+        var focus = {}
+        var step: (Int, Bool, Bool) -> Void = { _, _, _ in }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Place {
+        let view = Place()
+        keyboard.rows.add(view)
+        return view
+    }
+
+    func updateNSView(_ view: Place, context: Context) {
+        // The slider asked for has it, or another one was clicked meanwhile.
+        if focused, !view.focused || keyboard.asked?.row === view { keyboard.arrived() }
+        (view.enabled, view.focused, view.focus, view.step) = (enabled, focused, focus, step)
     }
 }

@@ -56,7 +56,7 @@ extension Checks {
         try expect(try files.map { try Data(contentsOf: $0) } == before && plan.photos.count == 2 &&
                    plan.photos.map(\.rating) == [5, 0] && plan.photos.map(\.flag) == [.pick, .reject] &&
                    plan.photos.map(\.albums) == [["Coast"], []] && report.offline == 1 && report.broken_links == 1 && report.copies == 0 &&
-                   report.labels == 1 && plan.photos.map(\.colourLabel) == ["Red", nil] && report.edits == 1 && report.rules == 1 && plan.left == 1 &&
+                   report.labels == 1 && report.edits == 1 && report.rules == 1 && plan.left == 1 &&
                    plan.photos.allSatisfy { $0.edits == Edits() } && plan.photos[0].classicNote?.skipped.isEmpty == false,
                    "Classic reads committed WAL ratings and separates folders, copies and unsupported edits without touching source files")
 

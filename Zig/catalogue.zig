@@ -4,6 +4,8 @@
 // touches the rendering column, so that copy is the one to trust.
 const std = @import("std");
 const c = @import("sqlite");
+const brushes = @import("brush_store.zig");
+const Book = @import("brush_stroke.zig").Book;
 
 const application_id = 0x5347524E; // SGRN
 const photos_schema = "CREATE TABLE IF NOT EXISTS photos(path TEXT PRIMARY KEY, record TEXT NOT NULL, rendering TEXT)";
@@ -83,8 +85,8 @@ const Catalogue = struct {
         _ = c.sqlite3_finalize(try self.prepare("SELECT path, record FROM photos LIMIT 0"));
     }
 
-    fn hasRendering(self: *Catalogue) Error!bool {
-        const query = try self.prepare("SELECT 1 FROM pragma_table_info('photos') WHERE name='rendering'");
+    fn hasColumn(self: *Catalogue, comptime name: []const u8) Error!bool {
+        const query = try self.prepare("SELECT 1 FROM pragma_table_info('photos') WHERE name='" ++ name ++ "'");
         defer _ = c.sqlite3_finalize(query);
         return switch (c.sqlite3_step(query)) {
             c.SQLITE_ROW => true,
@@ -95,7 +97,7 @@ const Catalogue = struct {
 
     // A newer build can save edits that this one would drop. Leave its catalogue alone.
     fn refuseNewer(self: *Catalogue) Error!void {
-        if (!try self.hasRendering()) return;
+        if (!try self.hasColumn("rendering")) return;
         const query = try self.prepare("SELECT 1 FROM photos WHERE json_extract(rendering,'$.version') > ? LIMIT 1");
         defer _ = c.sqlite3_finalize(query);
         if (c.sqlite3_bind_int64(query, 1, self.newest) != c.SQLITE_OK) return self.sqliteFail();
@@ -107,7 +109,7 @@ const Catalogue = struct {
     }
 
     fn hasSchema(self: *Catalogue) Error!bool {
-        return try self.hasRendering() and scalarEquals(self.db,
+        return try self.hasColumn("rendering") and try self.hasColumn("dng") and scalarEquals(self.db,
             \\SELECT count(*) FROM sqlite_schema WHERE type='table'
             \\AND name IN ('saved_filters','catalogue_metadata','exports','export_values')
         , "4");
@@ -144,13 +146,30 @@ const Catalogue = struct {
                 try self.commit();
             } else {
                 if (create) try self.exec(if (project) project_schema else photos_schema);
-                try self.exec(settings_schema);
-                try addExports(self);
-                if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
+                try self.completeSchema();
                 if (!existing) try self.commit();
             }
         }
         self.version = try self.dataVersion();
+    }
+
+    fn completeSchema(self: *Catalogue) Error!void {
+        try self.exec(settings_schema);
+        try addExports(self);
+        if (!try self.hasColumn("rendering")) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
+        if (!try self.hasColumn("dng")) try self.exec("ALTER TABLE photos ADD COLUMN dng BLOB");
+    }
+
+    fn resumeSchema(self: *Catalogue) Error!void {
+        try self.exec("BEGIN IMMEDIATE");
+        self.writing = .schema;
+        errdefer self.rollback();
+        try self.checkCurrent();
+        try self.completeSchema();
+    }
+
+    fn checkCurrent(self: *Catalogue) Error!void {
+        if (try self.dataVersion() != self.version) return self.fail("The catalogue changed elsewhere. Reopen it before saving.");
     }
 
     fn beginWrite(self: *Catalogue) Error!void {
@@ -158,8 +177,7 @@ const Catalogue = struct {
         self.writing = .normal;
         errdefer self.rollback();
         // Only commits from *other* connections advance this connection's data_version.
-        const version = try self.dataVersion();
-        if (version != self.version) return self.fail("The catalogue changed elsewhere. Reopen it before saving.");
+        try self.checkCurrent();
     }
 
     fn begin(self: *Catalogue, sql: [*:0]const u8) Error!void {
@@ -247,6 +265,10 @@ pub export fn sg_catalogue_open(path: [*:0]const u8, project: bool, create: bool
     self.* = .{ .newest = newest };
     out.* = self;
     return status(self.connect(path, project, create));
+}
+
+pub export fn sg_catalogue_resume_schema(self: *Catalogue) i32 {
+    return status(self.resumeSchema());
 }
 
 pub export fn sg_catalogue_pending(self: *const Catalogue) bool {
@@ -372,7 +394,8 @@ pub export fn sg_catalogue_query_photos(self: *Catalogue) ?*Rows {
     // A newer build can update the catalogue after it opens here. One statement
     // sees one snapshot, so check the version again with the photos.
     const rows = self.prepare(
-        \\SELECT CASE WHEN rendering IS NULL THEN record
+        \\SELECT CASE WHEN dng IS NOT NULL THEN json_set(record,'$.dngDigest',lower(hex(dng)),'$.rendering',json(rendering))
+        \\ WHEN rendering IS NULL THEN record
         \\  ELSE json_set(record,'$.rendering',json(rendering)) END, path,
         \\  (SELECT max(json_extract(rendering,'$.version')) FROM photos) > ?
         \\FROM photos ORDER BY rowid
@@ -383,6 +406,37 @@ pub export fn sg_catalogue_query_photos(self: *Catalogue) ?*Rows {
 
 pub export fn sg_catalogue_query_filters(self: *Catalogue) ?*Rows {
     return self.prepare("SELECT record FROM saved_filters WHERE id = 1") catch null;
+}
+
+// An empty suffix is the last folder used, where a new photographer starts.
+// Changing one photographer's destination must never redirect the others.
+pub export fn sg_catalogue_import_destinations(self: *Catalogue) ?*Rows {
+    return self.prepare(
+        \\SELECT json_group_object(substr(key,8),json(record)) FROM catalogue_metadata WHERE key GLOB 'import/*'
+    ) catch null;
+}
+
+pub export fn sg_catalogue_save_destination(self: *Catalogue, credit: [*:0]const u8, record: [*:0]const u8) i32 {
+    self.begin(
+        \\INSERT INTO catalogue_metadata(key,record) VALUES('import/',?2),('import/'||?1,?2)
+        \\ON CONFLICT(key) DO UPDATE SET record=excluded.record
+    ) catch return -1;
+    defer self.rollback();
+    self.put(&.{ credit, record }) catch return -1;
+    return status(self.commit());
+}
+
+// Contents the photographer removed. A tracked folder must not offer them again.
+pub export fn sg_catalogue_removed(self: *Catalogue) ?*Rows {
+    return self.prepare("SELECT json_group_array(substr(key,9)) FROM catalogue_metadata WHERE key GLOB 'removed/*'") catch null;
+}
+
+// Only inside the transaction that removes or restores the photos.
+pub export fn sg_catalogue_set_removed(self: *Catalogue, digests: [*:0]const u8, removed: bool) i32 {
+    return status(write(self, if (removed)
+        "INSERT OR IGNORE INTO catalogue_metadata(key,record) SELECT 'removed/'||value,'' FROM json_each(?)"
+    else
+        "DELETE FROM catalogue_metadata WHERE key IN (SELECT 'removed/'||value FROM json_each(?))", &.{digests}));
 }
 
 pub export fn sg_catalogue_query_tracked_folders(self: *Catalogue) ?*Rows {
@@ -468,9 +522,41 @@ pub export fn sg_catalogue_classic_edits(self: *Catalogue, key: [*:0]const u8, s
 
 fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
     return status(self.begin(
-        \\INSERT INTO photos(path,record,rendering,rowid) VALUES(?1,?2,json_extract(?2,'$.rendering'),?3)
-        \\ON CONFLICT(path) DO UPDATE SET record=excluded.record, rendering=excluded.rendering
+        \\INSERT INTO photos(path,record,rendering,rowid,dng)
+        \\VALUES(?1,CASE WHEN json_type(?2,'$.dngDigest') IS NULL THEN ?2 ELSE json_remove(?2,'$.dngDigest') END,
+        \\ json_extract(?2,'$.rendering'),?3,unhex(json_extract(?2,'$.dngDigest')))
+        \\ON CONFLICT(path) DO UPDATE SET record=excluded.record, rendering=excluded.rendering, dng=excluded.dng
     ));
+}
+
+pub export fn sg_catalogue_changes(self: *Catalogue) i64 {
+    return c.sqlite3_total_changes64(self.db);
+}
+
+// Only the header field belongs to this write. A Develop or export snapshot
+// can be older than the user's latest edits.
+pub export fn sg_catalogue_orientation(self: *Catalogue, keys: [*:0]const u8, digest: [*:0]const u8, value: [*:0]const u8) i32 {
+    self.begin(
+        \\UPDATE photos SET record=json_set(record,'$.exifOrientation',CAST(?3 AS INTEGER))
+        \\WHERE path IN (SELECT value FROM json_each(?1)) AND record->>'digest'=?2
+        \\AND record->>'exifOrientation' IS NULL AND CAST(?3 AS INTEGER) BETWEEN 1 AND 8
+    ) catch return -1;
+    defer self.rollback();
+    self.put(&.{ keys, digest, value }) catch return -1;
+    return status(self.commit());
+}
+
+pub export fn sg_catalogue_begin_dng(self: *Catalogue) i32 {
+    return status(self.begin(
+        \\UPDATE photos SET record=json_replace(record,'$.digest',?3),dng=unhex(?4)
+        \\WHERE path=?1 AND record->>'digest'=?2 AND (dng=unhex(?4) OR (dng IS NULL AND ?2=?3))
+    ));
+}
+
+pub export fn sg_catalogue_update_dng(self: *Catalogue, key: [*:0]const u8, old: [*:0]const u8, new: [*:0]const u8, picture_hash: [*:0]const u8) i32 {
+    self.put(&.{ key, old, new, picture_hash }) catch return -1;
+    if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The original changed during verification."));
+    return 0;
 }
 
 // Never upsert a move. A collision or a missing source invalidates the entire
@@ -495,6 +581,17 @@ pub export fn sg_catalogue_relink_photo(self: *Catalogue, old: [*:0]const u8, ne
 
 pub export fn sg_catalogue_relink_folders(self: *Catalogue, record: [*:0]const u8) i32 {
     return status(self.relinkFolders(record));
+}
+
+pub export fn sg_catalogue_begin_marks(self: *Catalogue) i32 {
+    return status(self.begin("UPDATE photos SET record=json_set(record,'$.rating',?3,'$.flag',?2) WHERE path=?1"));
+}
+
+pub export fn sg_catalogue_put_mark(self: *Catalogue, path: [*:0]const u8, rating: i64, flag: [*:0]const u8) i32 {
+    if (c.sqlite3_bind_int64(self.writer, 3, rating) != c.SQLITE_OK) return status(self.sqliteFail());
+    self.put(&.{ path, flag }) catch return -1;
+    if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The selection changed. Try again."));
+    return 0;
 }
 
 pub export fn sg_catalogue_begin_filters(self: *Catalogue) i32 {
@@ -617,7 +714,7 @@ fn preserve(a: std.mem.Allocator, old: Json, new: *Json, parent: []const u8, def
             // This profile belongs to the edit that just moved into history.
             continue;
         } else if (!listed(parent, "mixer grading primaries grayMixer") and
-            !listed(key, "pending focus virtualCopy snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer"))
+            !listed(key, "pending focus virtualCopy snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing glow repairs masks sensorOrientation grayMixer perspective"))
         {
             try new.object.put(a, key, prior);
             changed = true;
@@ -657,7 +754,7 @@ pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: 
         \\ (SELECT max(rowid) FROM photos)
         \\FROM json_each(?) k CROSS JOIN photos p WHERE p.path=k.value
     ;
-    const classic_prefix = "SELECT json_group_array(json_object('path',p.path,'edited',(SELECT edited FROM classic_imports WHERE id=p.record->>'classicID'),";
+    const classic_prefix = "SELECT json_group_array(json_object('path',p.path,'dng',hex(p.dng),'edited',(SELECT edited FROM classic_imports WHERE id=p.record->>'classicID'),";
     const ordinary_prefix = "SELECT json_group_array(json_object(";
     self.finishWriter();
     self.writer = self.prepare(if (classic) classic_prefix ++ selection else ordinary_prefix ++ selection) catch return null;
@@ -707,19 +804,36 @@ fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8, c
     if (classic) {
         // Restore the exact paths. Never replace a photo added after Undo.
         try write(self, "INSERT INTO classic_imports(id,edited) SELECT json_extract(value,'$.record') ->> 'classicID',value->>'edited' FROM json_each(?)", &.{saved});
-        try write(self, "INSERT INTO photos(rowid,path,record,rendering) SELECT value->>'id',value->>'path',value->>'record',value->>'rendering' FROM json_each(?)", &.{saved});
+        try write(self, "INSERT INTO photos(rowid,path,record,rendering,dng) SELECT value->>'id',value->>'path',value->>'record',value->>'rendering',unhex(nullif(value->>'dng','')) FROM json_each(?)", &.{saved});
     } else {
         // A matching reimport can already have deliveries of its own.
         try write(self,
             \\UPDATE exports SET owner=json_extract(?1,'$[0].id')
             \\WHERE owner=(SELECT rowid FROM photos WHERE path=json_extract(?2,'$[0][0]'))
         , &.{ saved, targets });
-        try write(self,
-            \\INSERT INTO photos(rowid,path,record,rendering)
-            \\SELECT r.value->>'id', t.value->>0, json_replace(r.value->>'record','$.url',t.value->>1), r.value->>'rendering'
-            \\FROM json_each(?1) r JOIN json_each(?2) t ON t.key=r.key WHERE true
-            \\ON CONFLICT(path) DO UPDATE SET rowid=excluded.rowid,record=excluded.record,rendering=excluded.rendering
-        , &.{ saved, targets });
+        // Both arrays follow removal order. A join on json_each.key rescans all
+        // targets per photo, so advance the two cursors together instead.
+        const rows = try self.prepare("SELECT value FROM json_each(?)");
+        defer _ = c.sqlite3_finalize(rows);
+        const paths = try self.prepare("SELECT value FROM json_each(?)");
+        defer _ = c.sqlite3_finalize(paths);
+        if (c.sqlite3_bind_text(rows, 1, saved, -1, null) != c.SQLITE_OK or
+            c.sqlite3_bind_text(paths, 1, targets, -1, null) != c.SQLITE_OK) return self.sqliteFail();
+        self.finishWriter();
+        self.writer = try self.prepare(
+            \\INSERT INTO photos(rowid,path,record,rendering,dng)
+            \\VALUES(?1->>'id', ?2->>0, json_replace(?1->>'record','$.url',?2->>1,'$.digest',?2->>2), ?1->>'rendering',unhex(?2->>3))
+            \\ON CONFLICT(path) DO UPDATE SET rowid=excluded.rowid,record=excluded.record,rendering=excluded.rendering,dng=excluded.dng
+        );
+        while (true) {
+            var row: [*c]const u8 = null;
+            var path: [*c]const u8 = null;
+            var length: usize = 0;
+            const more = try self.next(rows, &row, &length);
+            if (more != try self.next(paths, &path, &length)) return self.fail("The selection changed. Try again.");
+            if (!more) break;
+            try self.put(&.{ row, path });
+        }
     }
     const deliveries = " FROM json_each(?) r, json_each(r.value,'$.exports') x ";
     try write(self,
@@ -735,9 +849,24 @@ fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8, c
     , &.{saved});
 }
 
-pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64, edited: ?[*:0]const u8) i32 {
+pub export fn sg_catalogue_brushes(self: *Catalogue, set: *const @import("masks.zig").Set, out: *?*Book) i32 {
+    var reader = brushes.Reader{ .db = self.db };
+    defer reader.deinit();
+    out.* = Book.collect(set, &reader) catch |err| return status(self.fail(switch (err) {
+        error.MissingBrush => "A saved brush stroke is missing.",
+        error.DamagedBrush => "A saved brush stroke is damaged.",
+        error.BrushLimit => "The saved brush strokes exceed the size limit.",
+        else => "Could not read the saved brush strokes.",
+    }));
+    return 0;
+}
+
+pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64, books: [*]const *const Book, count: usize, edited: ?[*:0]const u8) i32 {
     if (sg_catalogue_begin_photos(self) != 0) return -1;
     defer self.rollback();
+    if (self.newest >= brushes.version) {
+        brushes.save(self.db, books[0..count]) catch return status(self.fail("Could not save the brush strokes."));
+    } else if (count != 0) return status(self.fail(newer_failure));
     const prior = self.prepare(
         \\SELECT CASE WHEN rendering IS NULL THEN record
         \\  ELSE json_set(record,'$.rendering',json(rendering)) END,
@@ -816,27 +945,24 @@ fn addExports(self: *Catalogue) Error!void {
     );
 }
 
-// Called inside the export transaction, including for numbered recovery files.
-pub export fn sg_catalogue_original(self: *Catalogue, path: [*:0]const u8) i32 {
-    const row = self.prepare("SELECT 1 FROM photos WHERE path=?") catch return -1;
-    defer _ = c.sqlite3_finalize(row);
-    if (c.sqlite3_bind_text(row, 1, path, -1, null) != c.SQLITE_OK) return status(self.sqliteFail());
-    return switch (c.sqlite3_step(row)) {
-        c.SQLITE_ROW => 1,
-        c.SQLITE_DONE => 0,
-        else => status(self.sqliteFail()),
-    };
+// A second connection changes data_version, local writes change total_changes.
+pub export fn sg_catalogue_revision(self: *Catalogue) i64 {
+    self.checkCurrent() catch return -1;
+    return sg_catalogue_changes(self);
 }
 
-// The native host publishes the checked temporary file between begin and
-// commit. A failed publication rolls back the record and any new values.
-pub export fn sg_catalogue_begin_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
+pub export fn sg_catalogue_query_originals(self: *Catalogue) ?*Rows {
+    // Snapshot just the keys in index order. A rating cannot change this
+    // byte string. Catalogue keys never contain NUL, including virtual copies.
+    return self.prepare("SELECT coalesce(group_concat(path,char(0)),'') FROM (SELECT path FROM photos ORDER BY path)") catch null;
+}
+
+pub export fn sg_catalogue_record_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8, book: ?*const Book) i32 {
     self.begin("INSERT INTO export_values(value) VALUES(?),(?),(?) ON CONFLICT(value) DO NOTHING") catch return -1;
-    recordExport(self, key, photo, edits, settings, rendering, digest) catch {
-        self.rollback();
-        return -1;
-    };
-    return 0;
+    defer self.rollback();
+    if (book) |nodes| brushes.save(self.db, &.{nodes}) catch return status(self.fail("Could not save the exported masks."));
+    recordExport(self, key, photo, edits, settings, rendering, digest) catch return -1;
+    return status(self.commit());
 }
 
 fn recordExport(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) Error!void {
@@ -876,7 +1002,8 @@ pub export fn sg_catalogue_exports(self: *Catalogue, hex: ?[*:0]const u8, query:
     var digest: [32]u8 = undefined;
     const needle: []const u8 = if (hex) |key| std.fmt.hexToBytes(&digest, std.mem.span(key)) catch return null else query orelse return null;
     const select =
-        \\SELECT json_object('owner',original.path,'photo',json(p.value),'edits',json(e.value),'settings',json(s.value),
+        \\SELECT json_object('owner',original.path,'ownerDigest',CASE WHEN original.dng IS NOT NULL THEN original.record->>'digest' END,
+        \\                   'photo',json(p.value),'edits',json(e.value),'settings',json(s.value),
         \\                   'rendering',x.rendering,'finished',x.finished)
         \\FROM exports x JOIN export_values p ON x.photo=p.id JOIN export_values e ON x.edits=e.id
         \\JOIN export_values s ON x.settings=s.id JOIN photos original ON original.rowid=x.owner
@@ -932,6 +1059,31 @@ fn expectRecords(rows: ?*Rows, self: *Catalogue, expected: []const []const u8) !
 
 fn expectMessage(expected: []const u8, self: ?*Catalogue) !void {
     try testing.expectEqualStrings(expected, std.mem.span(sg_catalogue_error(self)));
+}
+
+test "Undo pairs each saved photo with its new path without scanning all targets per row" {
+    const self = try testOpen(":memory:", false, true);
+    defer sg_catalogue_close(self);
+    const inputs = try self.prepare(
+        \\WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<512)
+        \\SELECT json_group_array(json_object('id',i,'record',printf('{"url":"old","future":%d}',i),'exports',json_array())),
+        \\       json_group_array(json_array('path'||i,'url'||i)) FROM ids
+    );
+    defer _ = c.sqlite3_finalize(inputs);
+    try testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(inputs));
+    // Give a linear plan nearly 1,000 VM instructions per photo, independent of machine speed.
+    const budget = struct {
+        fn stop(_: ?*anyopaque) callconv(.c) c_int {
+            return 1;
+        }
+    };
+    c.sqlite3_progress_handler(self.db, 500_000, budget.stop, null);
+    try restoreRows(self, c.sqlite3_column_text(inputs, 0), c.sqlite3_column_text(inputs, 1), false);
+    c.sqlite3_progress_handler(self.db, 0, null, null);
+    try testing.expect(scalarEquals(self.db,
+        \\SELECT count(*) FROM photos WHERE path='path'||rowid
+        \\AND record->>'url'='url'||rowid AND record->>'future'=rowid
+    , "512"));
 }
 
 test "records round trip in insertion order and updates keep their place" {
@@ -1217,7 +1369,7 @@ test "an older build saves a photo without losing its rendering version or earli
     defer sg_catalogue_close(self);
     try expectRecords(sg_catalogue_query_photos(self), self, &.{ untouched, "{\"rating\":5," ++ rendering ++ "}" });
     // A newer build updates another photo while this one has the catalogue open.
-    try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, "INSERT INTO photos VALUES('/c','{}','{\"version\":3}')", null, null, null));
+    try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, "INSERT INTO photos(path,record,rendering) VALUES('/c','{}','{\"version\":3}')", null, null, null));
     const rows = sg_catalogue_query_photos(self).?;
     var record: [*c]const u8 = null;
     var length: usize = 0;
@@ -1281,4 +1433,24 @@ test "a read-only catalogue without the version column says so" {
     try testing.expectEqual(-1, sg_catalogue_open(path, false, true, 2, &handle));
     defer sg_catalogue_close(handle);
     try expectMessage("This catalogue is read-only. Make it writable to open it.", handle);
+}
+
+test "a changed original cannot set its own DNG baseline or update only part of a family" {
+    const db = try testOpen(":memory:", false, true);
+    defer sg_catalogue_close(db);
+    try db.exec(
+        \\INSERT INTO photos(path,record) VALUES('original','{"digest":"old"}'),('copy','{"digest":"old"}');
+    );
+    const hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    for ([_]bool{ false, true }) |baseline| {
+        try testing.expectEqual(0, sg_catalogue_begin_dng(db));
+        if (baseline) {
+            try testing.expectEqual(0, sg_catalogue_update_dng(db, "original", "old", "old", hash));
+            try testing.expectEqual(0, sg_catalogue_update_dng(db, "original", "old", "new", hash));
+        }
+        try testing.expectEqual(-1, sg_catalogue_update_dng(db, "copy", "old", "new", hash));
+        try expectMessage("The original changed during verification.", db);
+        sg_catalogue_rollback(db);
+        try testing.expect(scalarEquals(db.db, "SELECT count(*) FROM photos WHERE dng IS NULL AND record->>'digest'='old'", "2"));
+    }
 }

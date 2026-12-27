@@ -8,6 +8,8 @@ const pyramid = @import("local_tone_pyramid.zig");
 
 const Tone = struct {
     key: Scene,
+    meter: ?Meter,
+    masks: @import("masks.zig").Frame,
     highlights: f32,
     shadows: f32,
 
@@ -35,7 +37,14 @@ const Tone = struct {
         return x * gain * gain;
     }
 
-    pub fn adjust(self: Tone, rgb: local.RGB, y: f32, base: f32) local.RGB {
+    pub fn adjust(global: Tone, rgb: local.RGB, y: f32, base: f32, i: usize) local.RGB {
+        var self = global;
+        const highlights = self.masks.amount("highlights", i, self.highlights);
+        const shadows = self.masks.amount("shadows", i, self.shadows);
+        if (highlights == 0 and shadows == 0) return rgb;
+        const gain = scaled(highlights, shadows, self.meter);
+        self.highlights = gain.highlights;
+        self.shadows = gain.shadows;
         // Fade the local part at either end. High-contrast steps should
         // retain their plateaux even at the limits of the sliders.
         const weight = @min(0.85, 2 * y, @max(0, 3 - 4 * y));
@@ -55,7 +64,7 @@ pub const Scene = struct { mean: f32, shadow: f32, floor: f32 };
 // Estimate occupancy of both ends with soft thresholds. A bright tail
 // broadens Shadows, while a large near-black field narrows it.
 fn sceneKey(pic: *develop.Picture) Scene {
-    const step = @max(1, @max(pic.width, pic.height) / 256);
+    const step = spacing(pic);
     var total: f64 = 0;
     var dark: f64 = 0;
     var bright: f64 = 0;
@@ -95,38 +104,78 @@ fn sceneKey(pic: *develop.Picture) Scene {
     };
 }
 
+fn spacing(pic: *const develop.Picture) usize {
+    return @max(1, @max(pic.width, pic.height) / 256);
+}
+
+// A mask must not change Highlights or Shadows outside its own area.
+// Measure the scene as it is without masks, from the same samples.
+pub fn unmasked(pic: *const develop.Picture, settings: develop.Settings, scratch: std.mem.Allocator) error{ OutOfMemory, InvalidAmount }!Scene {
+    const step = spacing(pic);
+    const left = @min(pic.width - 1, step / 2);
+    const top = @min(pic.height - 1, step / 2);
+    const w = (pic.width - 1 - left) / step + 1;
+    const h = (pic.height - 1 - top) / step + 1;
+    const pixels = try scratch.alloc(f32, w * h * 3);
+    defer scratch.free(pixels);
+    var small = pic.*;
+    small.pixels = pixels;
+    small.width = w;
+    small.height = h;
+    small.local = .{};
+    for (0..h) |y| {
+        const row = pic.rows(top + y * step, top + y * step + 1);
+        for (small.rows(y, y + 1), 0..) |*rgb, x| rgb.* = row[left + x * step];
+    }
+    try @import("develop_tone.zig").apply(&small, settings, scratch);
+    return sceneKey(&small);
+}
+
 pub const Strengths = struct { highlights: f32, shadows: f32 };
 
 pub fn strengths(s: develop.Settings, meter: ?Meter) !Strengths {
     if (!(@abs(s.highlights) <= 100 and @abs(s.shadows) <= 100)) return error.InvalidAmount;
-    // A large lift can turn a backlit silhouette grey. Ease the last
-    // half of positive Shadows while keeping the slope continuous.
-    const extra = @max(0, s.shadows - 50);
-    const easing: f32 = if (meter != null) 0.4 else 1;
-    const shadows = s.shadows - easing * extra * extra / (50 + extra);
+    return scaled(s.highlights, s.shadows, meter);
+}
+
+pub const Factors = extern struct { highlights: f32 = 1, shadows: f32 = 1, easing: f32 = 1 };
+
+pub fn factors(meter: ?Meter) Factors {
     // A short tonal range needs less compression. Use the full photo's
     // span in stops so zooming or cropping cannot change the gain.
     const span: f32 = if (meter) |m| @floatCast(@log2(m.bright / @max(m.dark, 1.0 / 65535.0))) else 8;
     const highlight_gain = std.math.clamp(0.1 * span + 0.3, 0.65, 1);
     const shadow_gain = std.math.clamp(0.13 * span + 0.05, 0.5, 1);
+    return .{ .highlights = highlight_gain, .shadows = shadow_gain, .easing = if (meter != null) 0.4 else 1 };
+}
+
+fn scaled(highlights: f32, shadow: f32, meter: ?Meter) Strengths {
+    // A large lift can turn a backlit silhouette grey. Ease the last
+    // half of positive Shadows while keeping the slope continuous.
+    const extra = @max(0, shadow - 50);
+    const gain = factors(meter);
+    const shadows = shadow - gain.easing * extra * extra / (50 + extra);
     return .{
-        .highlights = highlight_gain * s.highlights * (if (s.highlights > 0) @as(f32, 0.0105) else 0.0095),
-        .shadows = shadow_gain * shadows * (if (shadows > 0) @as(f32, 0.0106) else 0.0093),
+        .highlights = gain.highlights * highlights * (if (highlights > 0) @as(f32, 0.0105) else 0.0095),
+        .shadows = gain.shadows * shadows * (if (shadows > 0) @as(f32, 0.0106) else 0.0093),
     };
 }
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     const build = if (pic.guides) |g| g.phase == .scene else false;
-    if (!build and s.highlights == 0 and s.shadows == 0) return;
+    if (!build and s.highlights == 0 and s.shadows == 0 and !pic.local.has("highlights") and !pic.local.has("shadows")) return;
     const key = if (pic.guides) |g| blk: {
-        if (build) g.scene = sceneKey(pic);
+        if (build) g.scene = pic.scene orelse sceneKey(pic);
         break :blk g.scene;
-    } else sceneKey(pic);
-    const gain = try strengths(s, if (pic.camera) |c| c.meter else null);
+    } else pic.scene orelse sceneKey(pic);
+    const meter = if (pic.camera) |c| c.meter else null;
+    _ = try strengths(s, meter);
     try pyramid.filter(pic, scratch, Tone{
         .key = key,
-        .highlights = gain.highlights,
-        .shadows = gain.shadows,
+        .meter = meter,
+        .masks = pic.local,
+        .highlights = s.highlights,
+        .shadows = s.shadows,
     });
 }
 
