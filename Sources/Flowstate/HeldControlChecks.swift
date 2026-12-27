@@ -129,7 +129,10 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: repeating, keyCode: code) else { throw Failure("No key event") }
-        if try !window.handles(event, in: lib) { menu() }
+        if try !window.handles(event, in: lib) {
+            menu()
+            window.sendEvent(event)
+        }
         try update()
     }
     func undoKey(repeating: Bool = false) throws { try key(6, "z", .command, repeating: repeating) { undo.undo() } }
@@ -526,6 +529,17 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
                     if control.value() == before { trail.failures.append("\(name) does not move with VoiceOver") }
                     if found != "tool" { try undoKey() }
                     try edit()
+                    // The keyboard goes to the slider with a click on its name, and there is no menu for an arrow.
+                    if let row = control.row {
+                        let start = control.value()
+                        try window.clickName(row, name, in: lib)
+                        for (code, text) in [(UInt16(126), "\u{f700}"), (125, "\u{f701}")] where control.value() == start {
+                            try key(code, text)
+                        }
+                        if control.value() == start { trail.failures.append("\(name) does not move with the arrow keys after a click on its name") }
+                        if found != "tool" { try undoKey() }
+                        try edit()
+                    }
                 }
                 for ending in Ending.allCases where ![.sync, .escape].contains(ending) {
                     // The tools on the photo keep what is drawn whatever comes next.
