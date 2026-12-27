@@ -42,10 +42,52 @@ extension Checks {
             let frame = try await viewer.canvas(photo, revision: 0)
             let reference = try await viewer.preview(photo, edge: 2048)
             frames.append((frame, reference))
+            // The section crosses both colour boundaries. Give the sampler a
+            // different base frame so a dropped section cannot pass as Fit.
+            if turn == 2 {
+                let rect = CGRect(x: 16, y: 17, width: 34, height: 35)
+                guard let tile = try await viewer.detail(photo, rect: rect),
+                      let expected = reference.cropping(to: rect) else { throw Failure("Missing native section") }
+                try await compareCanvas([(tile, expected)], clipping: false)
+                try await checkViewport(frames[0].0, tile, rect)
+            }
         }
         // Read the first frame last to catch reuse of a published destination.
         try await compareCanvas(frames.reversed(), clipping: true)
         print("PASS Metal canvas colour, orientation, crop, clipping, histogram and retained frames")
+    }
+
+    private static func checkViewport(_ base: CanvasFrame, _ tile: CanvasFrame, _ rect: CGRect) async throws {
+        let view = rect.insetBy(dx: 4, dy: 6)
+        func pixels(_ frame: CanvasFrame, scale: Int) async throws -> [UInt8] {
+            let w = scale == 0 ? tile.width : Int(view.width) * scale
+            let h = scale == 0 ? tile.height : Int(view.height) * scale
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+            descriptor.storageMode = .shared
+            descriptor.usage = .renderTarget
+            guard let target = frame.texture.device.makeTexture(descriptor: descriptor) else { throw Failure("No viewport target") }
+            let draw = scale == 0 ? frame.draw(to: target, clipping: false) :
+                frame.draw(to: target, clipping: false, viewport: view, canvas: CGSize(width: 65, height: 65), detail: tile, region: rect)
+            guard let draw else { throw Failure("No viewport command") }
+            draw.commit()
+            await draw.completed()
+            guard draw.status == .completed else { throw Failure("Viewport draw failed") }
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            target.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            return bytes
+        }
+        let original = try await pixels(tile, scale: 0)
+        for scale in 1...2 {
+            let shown = try await pixels(base, scale: scale)
+            for i in 0..<(shown.count / 4) {
+                let x = i % (Int(view.width) * scale) / scale + 4
+                let y = i / (Int(view.width) * scale) / scale + 6
+                let from = (y * tile.width + x) * 4
+                guard shown[i * 4 ..< i * 4 + 4].elementsEqual(original[from ..< from + 4]) else {
+                    throw Failure("Wrong photo pixel at \(x), \(y) at \(scale * 100)%")
+                }
+            }
+        }
     }
 
     static func checkRawCanvas(_ original: Photo, viewer: Imaging) async throws {

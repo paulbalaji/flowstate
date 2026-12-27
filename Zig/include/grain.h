@@ -197,6 +197,9 @@ typedef struct { size_t x, y, width, height; } sg_region;
 int32_t sg_native_region(const sg_raw_frame *camera, const sg_raw_settings *raw,
                          const uint16_t *picture, const sg_rgb_settings *rgb,
                          size_t width, size_t height, sg_region region, uint16_t *output);
+// A live section borrows the original for the lifetime of the preview.
+bool sg_preview_local(size_t width, size_t height, const sg_develop_settings *edits);
+sg_preview *sg_preview_region(const sg_raw_frame *frame, sg_region rect);
 
 // Decode opaque ProPhoto samples once into the prepared input. False for
 // transparency. Draw into a caller-owned, writable RGBA16Unorm MTLTexture

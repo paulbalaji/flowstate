@@ -2,6 +2,7 @@ import CoreImage
 import Foundation
 import GrainZig
 import ImageIO
+import Metal
 import os
 
 package enum EngineState: Equatable, Sendable {
@@ -138,8 +139,20 @@ package actor EngineQueue {
     private var original: (digest: String, frame: EngineFrame)?
     private var finished: (digest: String, size: CGSize, samples: [UInt16])?
 
+    private var section: (rect: CGRect, preview: PicturePreview)?
+
+    func drag(_ photo: Photo, rect: CGRect, device: MTLDevice) throws -> CIImage? {
+        guard let original, original.digest == photo.digest, max(rect.width, rect.height) <= 4096,
+              photo.edits.withEngineSettings(edge: 0, { sg_preview_local(original.frame.width, original.frame.height, $0) })
+        else { return nil }
+        if section?.rect != rect {
+            section = (rect, try PicturePreview(original.frame, region: rect))
+        }
+        return try section?.preview.render(photo.edits, device: device)
+    }
+
     package func retainOnly(_ digest: String?) {
-        if original?.digest != digest { original = nil }
+        if original?.digest != digest { section = nil; original = nil }
         if finished?.digest != digest { finished = nil }
     }
 

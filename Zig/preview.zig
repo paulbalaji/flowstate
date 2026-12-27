@@ -364,7 +364,7 @@ const Preview = struct {
         if (self.frame) |frame| {
             flags |= 2;
             sensor = .{ .pivot_ev = frame.pivot_ev };
-            if (frame.rotation == .half) flags |= 1 << 26;
+            if (frame.reduced and frame.rotation == .half) flags |= 1 << 26;
             try self.camera(frame, options);
         } else if (options.custom_white) {
             const light = try rgb_source.lighting(.{ .exposure_ev = options.exposure_ev, .temperature = options.temperature, .tint = options.tint });
@@ -585,10 +585,7 @@ const Preview = struct {
             self.cells = .{ 0, 0 };
         }
         // With no later controls, specialise away the intermediate.
-        if (s.texture == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and
-            s.sharpen == 0 and s.lens_amount == 0 and s.vignette == 0 and s.grain == 0 and
-            geometry.unchanged(w, h, s))
-        {
+        if (colourOnly(w, h, s)) {
             self.previous = null;
             try self.colour(&plan, options, s, 1, true);
             try self.submit(&plan, seconds, target);
@@ -604,6 +601,33 @@ const Preview = struct {
         self.previous = camera_settings;
     }
 };
+
+fn colourOnly(w: usize, h: usize, s: d.Settings) bool {
+    return s.texture == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and
+        s.sharpen == 0 and s.lens_amount == 0 and s.vignette == 0 and s.grain == 0 and geometry.unchanged(w, h, s);
+}
+
+// Direct camera samples can use the same fused colour pass at any position.
+// A scene key, pyramid or neighbourhood must never be measured on a section.
+pub export fn sg_preview_local(w: usize, h: usize, s: *const d.Settings) bool {
+    return s.highlights == 0 and s.shadows == 0 and colourOnly(w, h, s.*);
+}
+
+pub export fn sg_preview_region(frame: *const raw.Prepared, rect: @import("region.zig").Rect) ?*Preview {
+    if (frame.reduced or frame.colour.storage.len < frame.width * frame.height or
+        rect.x +| rect.width > frame.width or rect.y +| rect.height > frame.height) return null;
+    var input: [*]f32 = undefined;
+    const preview = sg_preview_prepare(rect.width, rect.height, @max(rect.width, rect.height), null, &input) orelse return null;
+    preview.frame = frame;
+    for (0..rect.height) |y| {
+        for (0..rect.width) |x| {
+            const pixel = frame.colour.storage[frame.sensorIndex(x + rect.x, y + rect.y)];
+            const dest = input[3 * (y * rect.width + x) ..][0..3];
+            inline for (pixel, dest) |v, *c| c.* = @floatFromInt(v);
+        }
+    }
+    return preview;
+}
 
 pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*const Source, input: *[*]f32) ?*Preview {
     if (w == 0 or h == 0 or edge > std.math.maxInt(u32) or @max(w, h) > @min(edge, 4096)) return null;

@@ -84,17 +84,27 @@ package final class PhotoSurface: NSView {
     // One request in flight. Keep only the newest edit while it renders.
     // SwiftUI replaces this view when the source or revision changes.
     func request(_ request: PhotoCanvas) {
+        let settle = view?.scrubbing == true && !request.scrubbing && request.zoom > 0
         let changed = clipping != request.clipping || view?.viewport != request.viewport ||
             view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
+        #if TIMING
+        if request.main, request.zoom > 0, view?.viewport != request.viewport, edits == request.picture.edits {
+            answer = WindowTiming.Update(area: .canvas, photo: request.picture.id.value, input: WindowTiming.input,
+                                         requested: CACurrentMediaTime(), complete: true)
+        }
+        #endif
         view = request
         clipping = request.clipping
-        guard edits != request.picture.edits else {
+        guard settle || edits != request.picture.edits else {
             if changed { refine(); redraw() }
             return
         }
         // An Undo, paste or reset supersedes even work already on the GPU.
         // During a drag keep feeding the display between pointer samples.
+        refining?.cancel()
+        requested = nil
         if !request.scrubbing {
+            detail = nil
             generation.withLock { $0 += 1 }
             ready = nil
         }
@@ -111,6 +121,22 @@ package final class PhotoSurface: NSView {
                 defer { if next.main { WindowTiming.waited(.canvas, start, CACurrentMediaTime()) } }
                 #endif
                 do {
+                    // During a drag only the visible pixels need to answer
+                    // the input. Keep Fit underneath for any newly exposed area.
+                    if next.scrubbing, next.zoom > 0, let base = ready?.frame,
+                       let live = try await next.engine.dragDetail(next.picture, rect: next.viewport) {
+                        guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
+                        ready = (base, next)
+                        detail = (live, next.viewport, next.picture.edits)
+                        #if TIMING
+                        if next.main {
+                            answer = WindowTiming.Update(area: .canvas, photo: next.picture.id.value, input: next.input,
+                                                         requested: start, complete: true)
+                        }
+                        #endif
+                        redraw()
+                        continue
+                    }
                     let frame = try await next.engine.canvas(next.picture, revision: next.revision)
                     try Task.checkCancellation()
                     guard generation.withLock({ $0 == batch }) else { continue }
@@ -135,7 +161,7 @@ package final class PhotoSurface: NSView {
     }
 
     private func refine() {
-        guard let view, view.zoom > 0, view.canvas.width > 1, let ready,
+        guard let view, view.zoom > 0, !view.scrubbing, view.canvas.width > 1, let ready,
               ready.request.picture.edits == view.picture.edits else {
             refining?.cancel()
             requested = nil

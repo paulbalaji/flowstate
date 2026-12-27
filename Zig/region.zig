@@ -11,7 +11,7 @@ const allocator = std.heap.page_allocator;
 const Pixel = [4]u16;
 const Size = [2]usize;
 
-const Rect = extern struct {
+pub const Rect = extern struct {
     x: usize = 0,
     y: usize = 0,
     width: usize,

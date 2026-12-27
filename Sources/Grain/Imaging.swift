@@ -549,6 +549,13 @@ extension Imaging {
         return try convert(image, format: .RGBA16, space: space)
     }
 
+    package func dragDetail(_ photo: Photo, rect: CGRect) async throws -> CanvasFrame? {
+        guard let renderer = canvasRenderer,
+              let image = try await engine.drag(photo, rect: rect, device: renderer.queue.device) else { return nil }
+        try Task.checkCancellation()
+        return try CanvasFrame(renderer: renderer, context: context, image: image, outdated: false)
+    }
+
     package func detail(_ photo: Photo, rect: CGRect) async throws -> CanvasFrame? {
         guard let image = try await nativeImage(photo, rect: rect) else { return nil }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()

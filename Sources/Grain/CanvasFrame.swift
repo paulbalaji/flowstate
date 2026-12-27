@@ -105,6 +105,18 @@ final class PicturePreview {
     private let width, height: Int
     let opaque: Bool
 
+    init(_ camera: EngineFrame, region: CGRect) throws {
+        self.camera = camera
+        source = nil
+        (width, height) = (Int(region.width), Int(region.height))
+        let rect = sg_region(x: Int(region.minX), y: Int(region.minY), width: width, height: height)
+        guard let prepared = sg_preview_region(camera.handle, rect) else {
+            throw Failure("Could not prepare the full-size preview.")
+        }
+        handle = prepared
+        opaque = true
+    }
+
     init(_ camera: EngineFrame) throws {
         self.camera = camera
         source = nil
@@ -134,7 +146,7 @@ final class PicturePreview {
     deinit { sg_preview_release(handle) }
 
     func render(_ edits: Edits, device: MTLDevice) throws -> CIImage {
-        try edits.withEngineSettings(edge: 2048) { develop in
+        try edits.withEngineSettings(edge: 0) { develop in
             var w = 0, h = 0
             guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Unorm, width: w, height: h, mipmapped: false)
