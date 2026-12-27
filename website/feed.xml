@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>flowstate</title>
+  <link href="https://flowstate.rocks/blog/"/>
+  <link rel="self" href="https://flowstate.rocks/feed.xml"/>
+  <id>https://flowstate.rocks/blog/</id>
+  <updated>2026-12-27T16:55:34Z</updated>
+  <author><name>flowstate</name></author>
+  <entry>
+    <title>flowstate 0.5.0: edit part of a photo</title>
+    <link href="https://flowstate.rocks/blog/0-5-0/"/>
+    <id>https://flowstate.rocks/blog/0-5-0/</id>
+    <updated>2026-12-27T16:55:34Z</updated>
+    <summary>flowstate 0.5.0 adds masks, Heal, Glow and Transform, and imports Lightroom Classic catalogues. What changed, why, and what to know before you update.</summary>
+  </entry>
+</feed>

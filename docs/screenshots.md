@@ -86,8 +86,9 @@ The other pictures show the workspace at 1080 × 720 points, captured offscreen 
 | `grain` | Golden Valley at 100% in Develop. Grain is Speckled, Amount 45, Size 25, Roughness 50. The left panel and filmstrip are hidden. | 1040 × 1300 at (1120, 72) |
 | `presets` | Many Glacier in Develop with four saved presets and Black and White applied. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
 | `lightroom` | Library after importing a made-up Lightroom catalogue with eleven samples and one virtual copy. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
+| `heal-tool` | Grinnell at 100% in Develop with Heal open, centred on (84%, 65.5%), after the eleven clicks above. The first repair is selected. The left panel and filmstrip are hidden. | 944 × 1180 at (380, 104) |
 
-Save the phone crops 1040 pixels wide as `-tall.avif`. Use `sips` as above at quality 55 for AVIF, and 70 at 1000 pixels wide for JPEG.
+Save the phone crops as `-tall.avif`, with an even width and height. Use `sips` as above at quality 55 for AVIF, and 70 at 1000 pixels wide for JPEG.
 
 ## Roadmap pictures
 
@@ -108,7 +109,30 @@ Save each crop as a PNG outside the site, then use `sips` as above, at quality 6
 
 ## Preview and publish the website
 
-[flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`: the home page, Features, Releases, Roadmap and Install. The header and footer are written out in all five pages, so change them together. At a release, move the version from Roadmap to Releases and update it on the home page and under Install. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
+[flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`: the home page, Features, Blog, Releases, Roadmap, Install and a page for each feature or plan. They need no build step.
+
+Each page has its own title, description and `<main>`. [`Scripts/website.py`](../Scripts/website.py) writes everything around that, plus the sitemap and the blog feed. Change the header, menu or footer there, then run `python3 Scripts/website.py`. To add a page, create `website/NAME/index.html` with these parts and run it again. A preview picture is optional.
+
+```html
+<title>Heal and clone small spots · flowstate</title>
+<meta name="description" content="One or two sentences for search results and shared links.">
+<meta property="og:image" content="/photos/heal-after.jpg">
+<meta property="og:image:alt" content="What the picture shows">
+<main>
+</main>
+```
+
+CI runs it with `--check`. It fails if a shared part is out of date, a link or picture is missing, nothing links to a page, two pages share a title or a page sends readers to a GitHub issue or the README instead of a page here.
+
+A page for a feature or a plan goes in `website/features/NAME/` and keeps that address when the feature ships. Put the state on top: **In 0.5.0** or **Planned for 0.6.0**. A planned page says what is decided and what is open, with a sketch at most.
+
+At a release:
+
+1. Write the post in `website/blog/0-6-0/`, with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos, why, and what to know before updating. Link to the feature pages. Leave the full list to the changelog.
+2. Move the version from Roadmap to Releases and update it on the home page and under Install.
+3. Change **Planned for** to **In** on the pages of the features it adds.
+
+Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
 
 ## Link preview
 

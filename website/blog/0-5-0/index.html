@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="flowstate 0.5.0 adds masks, Heal, Glow and Transform, and imports Lightroom Classic catalogues. What changed, why, and what to know before you update.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T16:55:34Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-5-0/">
+  <meta property="og:title" content="flowstate 0.5.0: edit part of a photo · flowstate">
+  <meta property="og:description" content="flowstate 0.5.0 adds masks, Heal, Glow and Transform, and imports Lightroom Classic catalogues. What changed, why, and what to know before you update.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/masks-after.jpg">
+  <meta property="og:image:alt" content="Snowy mountains with a sky darkened by a gradient mask in flowstate">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>flowstate 0.5.0: edit part of a photo · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-5-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">flowstate 0.5.0, 27 December 2026</p>
+        <h1 id="title">Edit part of a photo</h1>
+      </div>
+      <div>
+        <p>Until now, every slider changed the whole photo. 0.5.0 adds masks for one part of it, Heal for small spots and Glow for bright light. It can also bring your photos and supported edits from Lightroom Classic.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.5.0/flowstate-0.5.0.zip">Download 0.5.0</a> <span>Free and open source. <a href="#before">Before you update</a></span></p>
+      </div>
+    </section>
+
+    <section class="pick photo" role="radiogroup" aria-labelledby="masks-title">
+      <input id="masks-before" name="masks" type="radio">
+      <input id="masks-after" name="masks" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/masks-before.avif"><img src="/photos/masks-before.jpg" width="1800" height="1200" alt="Snowy mountains under a bright sky, with dark hills in front"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/masks-after.avif"><img src="/photos/masks-after.jpg" fetchpriority="high" width="1800" height="1200" alt="The same mountains with a darker sky and detail in the hills"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="masks-title">Masks</h2>
+        <p class="bar">
+          <label for="masks-before">Before</label>
+          <label for="masks-after">After</label>
+        </p>
+        <p>This sky needs less light and the hills need more. One Exposure slider can’t do both. Two gradients can, each with its own sliders.</p>
+        <p>You can also paint a mask with Brush, or click Subject to select the foreground. That runs on your Mac.</p>
+        <p class="note">Chief Mountain, exported in 0.5.0</p>
+      </div>
+    </section>
+
+    <section class="pick photo" role="radiogroup" aria-labelledby="heal-title">
+      <input id="heal-before" name="heal" type="radio">
+      <input id="heal-after" name="heal" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/heal-before.avif"><img src="/photos/heal-before.jpg" loading="lazy" width="1500" height="1000" alt="Glacier ice with dark stones scattered on it"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" loading="lazy" width="1500" height="1000" alt="The same ice without the larger stones"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="heal-title">Heal</h2>
+        <p class="bar">
+          <label for="heal-before">Before</label>
+          <label for="heal-after">After</label>
+        </p>
+        <p>Press Q and click a spot to cover it from a clean part of the photo. It’s for dust and small marks. A person or a sign is too large for now.</p>
+        <p><a href="/features/heal/">How Heal works</a></p>
+        <p class="note">Grinnell Glacier, exported in 0.5.0</p>
+      </div>
+    </section>
+
+    <section class="pick photo" role="radiogroup" aria-labelledby="glow-title">
+      <input id="glow-before" name="glow" type="radio">
+      <input id="glow-after" name="glow" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/glow-before.avif"><img src="/photos/glow-before.jpg" loading="lazy" width="1800" height="1200" alt="The sun behind a mountain above a lake"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/glow-after.avif"><img src="/photos/glow-after.jpg" loading="lazy" width="1800" height="1200" alt="The same view with a soft red edge around the sun and its reflection"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="glow-title">Glow</h2>
+        <p class="bar">
+          <label for="glow-before">Before</label>
+          <label for="glow-after">After</label>
+        </p>
+        <p>There are five styles, from Diffusion to Streak. Here Halation puts a red edge on the sun.</p>
+        <p>You can combine all five, but only one of each. With two of the same style, Auto Sync couldn’t tell which one you’d changed.</p>
+        <p class="note">Sun Point, exported in 0.5.0</p>
+      </div>
+    </section>
+
+    <section class="facts" aria-labelledby="lightroom-title">
+      <h2 id="lightroom-title">Bring your Lightroom Classic catalogue</h2>
+      <ul>
+        <li><strong>What comes across</strong> Folders, stars, flags, ordinary collections, virtual copies and the edits flowstate supports, including crops. You see the numbers before you import.</li>
+        <li><strong>What stays behind</strong> Masks, healing, history, snapshots, smart collections and keywords. Keep your Lightroom catalogue for those.</li>
+        <li><strong>Nothing moves.</strong> flowstate leaves the Lightroom catalogue and your originals alone. One Undo takes the whole import back.</li>
+        <li><strong>Tested with one version.</strong> We’ve checked catalogues from Lightroom Classic 16.1. Others may be refused.</li>
+      </ul>
+    </section>
+
+    <figure>
+      <picture>
+        <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/lightroom-tall.avif">
+        <source type="image/avif" srcset="/photos/lightroom.avif">
+        <img src="/photos/lightroom.jpg" loading="lazy" width="2160" height="1440" alt="Library after an import: twelve photographs with stars and flags, their folders and a collection on the left">
+      </picture>
+      <figcaption>Library after importing a made-up catalogue with public photos.</figcaption>
+    </figure>
+
+    <section class="facts" aria-labelledby="also-title">
+      <h2 id="also-title">Also new</h2>
+      <ul>
+        <li><strong>Straight buildings</strong> Try Auto in Transform, or draw two to four guides along walls and windows. The crop trims the empty corners.</li>
+        <li><strong>Less waiting while you cull</strong> Loupe prepares nearby photos as you browse, and one click in the filmstrip selects a photo at once.</li>
+        <li><strong>The right time on exports</strong> JPEGs and TIFFs carry the capture time shown in Library, including your corrections. Before, other apps sorted them by file date.</li>
+        <li><strong>Files that wouldn’t open</strong> A few RAWs from the Leica Q3 and EOS R6 Mark III were refused by mistake. They open now.</li>
+      </ul>
+    </section>
+
+    <section class="facts" id="before" aria-labelledby="before-title">
+      <h2 id="before-title">Before you update</h2>
+      <ul>
+        <li><strong>The catalogue changes.</strong> 0.4.0 can’t open it once 0.5.0 has updated it. flowstate saves a dated backup first, so you can go back, but without the edits you make afterwards.</li>
+        <li><strong>Some crops change.</strong> Photos with Distortion above 0, or with Rotate, offsets or Scale below 100 in Transform, can crop differently. Check them, and export any versions you want to keep first.</li>
+        <li><strong>Keys while you drag</strong> On macOS 27, Esc and ⌘Z do nothing until you let go of a slider. ⌘Z then takes back the whole drag. We’re working on it for 0.5.1.</li>
+      </ul>
+    </section>
+
+    <section class="facts" aria-labelledby="more-title">
+      <h2 id="more-title">Every change</h2>
+      <ul>
+        <li><strong><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0">0.5.0 on GitHub</a></strong> The full list, with every fix.</li>
+        <li><strong><a href="/roadmap/">What’s next</a></strong> Plans for 0.6.0 and later.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs of Glacier National Park by the <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">National Park Service</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

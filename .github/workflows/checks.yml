@@ -32,6 +32,8 @@ jobs:
             grep -qF "screenshots/$scene.jpg" website/index.html
             grep -qF "website/screenshots/$scene.jpg" README.md
           done
+      - name: Check the pages, links and sitemap of the website
+        run: python3 Scripts/website.py --check
       - name: Look for changes outside the documentation and website
         id: changes
         shell: bash

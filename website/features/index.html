@@ -10,15 +10,13 @@
   <meta property="og:description" content="Cull, mask, heal, add glow and grain, use your Lightroom presets and move your catalogue. Each shown on a real photo.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
-  <meta property="og:image:type" content="image/jpeg">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="A mountain in Glacier National Park at sunrise above the flowstate name and mark">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>Features · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/features/">
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -26,6 +24,7 @@
     <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
     <nav aria-label="Site">
       <a href="/features/" aria-current="page">Features</a>
+      <a href="/blog/">Blog</a>
       <a href="/releases/">Releases</a>
       <a href="/roadmap/">Roadmap</a>
       <a href="/install/">Install</a>
@@ -93,7 +92,7 @@
               <label for="heal-before">Before</label>
               <label for="heal-after">After</label>
             </p>
-            <p><a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#heal-masks-glow-and-transform">More about Heal</a></p>
+            <p><a href="/features/heal/">More about Heal</a></p>
           </div>
         </section>
         <section class="slide pick" id="glow" role="radiogroup" aria-labelledby="glow-title">
@@ -151,51 +150,51 @@
         </section>
       </div>
     </div>
+    <script>
+      // Marks the current feature and drives the buttons and arrow keys. The page works without it.
+      const track = document.querySelector('.slides'), slides = [...track.children]
+      const names = document.querySelectorAll('.tour nav a'), step = document.querySelector('.step')
+      const [back, next] = step.children
+      let now, aim, rest
+      const start = slide => slide.offsetLeft - slides[0].offsetLeft
+      function mark() {
+        const gaps = slides.map(slide => Math.abs(start(slide) - track.scrollLeft))
+        now = gaps.indexOf(Math.min(...gaps))
+        names.forEach((name, i) => i === now ? name.setAttribute('aria-current', 'true') : name.removeAttribute('aria-current'))
+        back.setAttribute('aria-disabled', now === 0)
+        next.setAttribute('aria-disabled', now === slides.length - 1)
+      }
+      function move(by) {
+        aim = Math.max(0, Math.min(slides.length - 1, (aim ?? now) + by))
+        track.scrollTo({ left: start(slides[aim]) })
+      }
+      track.addEventListener('scroll', () => {
+        mark()
+        clearTimeout(rest)
+        rest = setTimeout(() => aim = undefined, 150)
+      }, { passive: true })
+      addEventListener('resize', mark)
+      back.onclick = () => move(-1)
+      next.onclick = () => move(1)
+      addEventListener('keydown', event => {
+        const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
+        // Before and After use the arrow keys themselves.
+        if (!by || event.target.matches('input') || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+        event.preventDefault()
+        move(by)
+      })
+      // A link to a slide jumps there, also on reload. Only later moves glide.
+      const linked = slides.find(slide => '#' + slide.id === location.hash)
+      if (linked) track.scrollLeft = start(linked)
+      step.hidden = false
+      mark()
+      addEventListener('load', () => requestAnimationFrame(() => track.classList.add('loaded')))
+    </script>
   </main>
 
   <footer>
     <p>Photographs of Glacier National Park by the <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">National Park Service</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
-  <script>
-    // Marks the current feature and drives the buttons and arrow keys. The page works without it.
-    const track = document.querySelector('.slides'), slides = [...track.children]
-    const names = document.querySelectorAll('.tour nav a'), step = document.querySelector('.step')
-    const [back, next] = step.children
-    let now, aim, rest
-    const start = slide => slide.offsetLeft - slides[0].offsetLeft
-    function mark() {
-      const gaps = slides.map(slide => Math.abs(start(slide) - track.scrollLeft))
-      now = gaps.indexOf(Math.min(...gaps))
-      names.forEach((name, i) => i === now ? name.setAttribute('aria-current', 'true') : name.removeAttribute('aria-current'))
-      back.setAttribute('aria-disabled', now === 0)
-      next.setAttribute('aria-disabled', now === slides.length - 1)
-    }
-    function move(by) {
-      aim = Math.max(0, Math.min(slides.length - 1, (aim ?? now) + by))
-      track.scrollTo({ left: start(slides[aim]) })
-    }
-    track.addEventListener('scroll', () => {
-      mark()
-      clearTimeout(rest)
-      rest = setTimeout(() => aim = undefined, 150)
-    }, { passive: true })
-    addEventListener('resize', mark)
-    back.onclick = () => move(-1)
-    next.onclick = () => move(1)
-    addEventListener('keydown', event => {
-      const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
-      // Before and After use the arrow keys themselves.
-      if (!by || event.target.matches('input') || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-      event.preventDefault()
-      move(by)
-    })
-    // A link to a slide jumps there, also on reload. Only later moves glide.
-    const linked = slides.find(slide => '#' + slide.id === location.hash)
-    if (linked) track.scrollLeft = start(linked)
-    step.hidden = false
-    mark()
-    addEventListener('load', () => requestAnimationFrame(() => track.classList.add('loaded')))
-  </script>
 </body>
 </html>

@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Write the parts that all pages in website/ share, then check every page.
+
+A page has its own <title>, description and <main>. It can also name a preview picture and, for a post, the time it
+was published. Run this after changing a page. It fills in the rest of the head, the header, the footer, the sitemap
+and the feed. With --check it changes nothing and fails if a page is out of date."""
+import re
+import sys
+from html import escape, unescape
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urldefrag, urljoin, urlsplit
+
+ROOT = Path(__file__).resolve().parent.parent / "website"
+SITE, HUB = "https://flowstate.rocks", "https://github.com/paulbalaji/flowstate"
+MENU = [("/features/", "Features"), ("/blog/", "Blog"), ("/releases/", "Releases"), ("/roadmap/", "Roadmap"), ("/install/", "Install")]
+PREVIEW = ("/preview.jpg", "A mountain in Glacier National Park at sunrise above the flowstate name and mark")
+# How things work belongs on a page here, so nothing else on GitHub is linked.
+ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md)|/issues/new)?")
+
+
+class Page:
+    def __init__(self, file):
+        self.file, self.text = file, file.read_text()
+        folder = file.parent.relative_to(ROOT).as_posix()
+        self.path = "/" if folder == "." else f"/{folder}/"
+        self.title = self.find(r"<title>(.*?)</title>")
+        self.description = self.find(r'<meta name="description" content="(.*?)">')
+        self.main = self.find(r"(<main>.*</main>)")
+        self.published = self.find(r'<meta property="article:published_time" content="(.*?)">')
+        image = self.find(r'<meta property="og:image" content="(.*?)">').removeprefix(SITE)
+        self.image = (image, self.find(r'<meta property="og:image:alt" content="(.*?)">')) if image else PREVIEW
+
+    def find(self, pattern):
+        found = re.search(pattern, self.text, re.S)
+        return found[1] if found else ""
+
+    def shared(self):
+        menu = "\n".join(f'      <a href="{path}"{self.current(path)}>{name}</a>' for path, name in MENU)
+        published = f'\n  <meta property="article:published_time" content="{self.published}">' if self.published else ""
+        return f"""<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{self.description}">
+  <meta property="og:type" content="{'article' if self.published else 'website'}">{published}
+  <meta property="og:url" content="{SITE}{self.path}">
+  <meta property="og:title" content="{self.title}">
+  <meta property="og:description" content="{self.description}">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="{SITE}{self.image[0]}">
+  <meta property="og:image:alt" content="{self.image[1]}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>{self.title}</title>
+  <link rel="canonical" href="{SITE}{self.path}">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"{self.current("/")}><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+{menu}
+      <a class="hub" href="{HUB}">GitHub</a>
+    </nav>
+  </header>
+
+  {self.main}
+
+  <footer>
+    <p>Photographs of Glacier National Park by the <a href="{HUB}/blob/main/docs/screenshots.md">National Park Service</a></p>
+    <p><a href="{HUB}/issues/new">Report a problem or suggest something</a> <a href="{HUB}">GitHub</a> <a href="{HUB}/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>
+"""
+
+    def current(self, path):
+        if self.path == path:
+            return ' aria-current="page"'
+        return ' aria-current="true"' if path != "/" and self.path.startswith(path) else ""
+
+
+class Links(HTMLParser):
+    def __init__(self, text):
+        super().__init__()
+        self.ids, self.links = [], []
+        self.feed(text)
+
+    def handle_starttag(self, tag, attributes):
+        for name, value in attributes:
+            if name == "id":
+                self.ids.append(value)
+            elif name in ("href", "src"):
+                self.links.append(value)
+            elif name == "srcset":
+                self.links += [part.split()[0] for part in value.split(",")]
+            elif name == "content" and value.startswith(SITE):
+                self.links.append(value)
+
+
+def sitemap(pages):
+    places = "\n".join(f"  <url><loc>{SITE}{page.path}</loc></url>" for page in pages)
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+{places}
+</urlset>
+"""
+
+
+def feed(pages):
+    posts = sorted((page for page in pages if page.published), key=lambda page: page.published, reverse=True)
+    entries = "\n".join(f"""  <entry>
+    <title>{escape(unescape(post.title.removesuffix(' · flowstate')))}</title>
+    <link href="{SITE}{post.path}"/>
+    <id>{SITE}{post.path}</id>
+    <updated>{post.published}</updated>
+    <summary>{escape(unescape(post.description))}</summary>
+  </entry>""" for post in posts)
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>flowstate</title>
+  <link href="{SITE}/blog/"/>
+  <link rel="self" href="{SITE}/feed.xml"/>
+  <id>{SITE}/blog/</id>
+  <updated>{posts[0].published}</updated>
+  <author><name>flowstate</name></author>
+{entries}
+</feed>
+"""
+
+
+def problems(pages):
+    parsed = {page.path: Links(page.shared()) for page in pages}
+    linked = {"/"}
+    for page in pages:
+        found = parsed[page.path]
+        for name in ("title", "description", "main"):
+            if not getattr(page, name):
+                yield f"{page.path} has no {name}"
+        for name in ("title", "description"):
+            if any(getattr(page, name) == getattr(other, name) for other in pages if other is not page):
+                yield f"{page.path} has the same {name} as another page"
+        for name in {name for name in found.ids if found.ids.count(name) > 1}:
+            yield f"{page.path} uses the id {name} twice"
+        if re.search("[–—]|&[mn]dash;", page.main):
+            yield f"{page.path} has a dash that should be a comma or a full stop"
+        # The menu is on every page, so only <main> shows whether something leads to a page.
+        own = Links(page.main).links
+        for link in dict.fromkeys(found.links):
+            if link.startswith(HUB):
+                if not ON_GITHUB.fullmatch(link):
+                    yield f"{page.path} links to {link}. Give it a page here"
+                continue
+            target, anchor = urldefrag(urljoin(SITE + page.path, link))
+            if not target.startswith(SITE + "/"):
+                continue
+            path = urlsplit(target).path
+            file = ROOT / path.lstrip("/")
+            if not (file / "index.html" if path.endswith("/") else file).is_file():
+                yield f"{page.path} links to {link}, which is missing"
+            elif anchor and path in parsed and anchor not in parsed[path].ids:
+                yield f"{page.path} links to {link}, but there is no such place on that page"
+            if path != page.path and (link in own or path in dict(MENU)):
+                linked.add(path)
+    for page in pages:
+        if page.path not in linked:
+            yield f"No page links to {page.path}"
+
+
+def main():
+    check = sys.argv[1:] == ["--check"]
+    if sys.argv[1:] and not check:
+        sys.exit(__doc__)
+    pages = sorted(map(Page, ROOT.rglob("index.html")), key=lambda page: page.path)
+    wrong = []
+    wanted = {page.file: page.shared() for page in pages if page.main}
+    wanted |= {ROOT / "sitemap.xml": sitemap(pages), ROOT / "feed.xml": feed(pages)}
+    for file, text in wanted.items():
+        if not file.exists() or file.read_text() != text:
+            if check:
+                wrong.append(f"website/{file.relative_to(ROOT)} is out of date. Run Scripts/website.py")
+            else:
+                file.write_text(text)
+    wrong += problems(pages)
+    print("\n".join(wrong) or f"{len(pages)} pages are fine")
+    sys.exit(bool(wrong))
+
+
+if __name__ == "__main__":
+    main()
