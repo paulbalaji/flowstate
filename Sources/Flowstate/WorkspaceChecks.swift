@@ -137,6 +137,7 @@ import os
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
         check("a crop outlives its original going away") { try walks.driveGone() }
         check("Paste, Reset, Previous and presets keep an unfinished crop in Undo") { try walks.replacedCrop() }
+        check("a preset crops like Paste") { try walks.presetShape() }
         try checkExposureMatch(root)
         print("PASS Match Total Exposures in Library and Develop, mixed cameras, skips and one-step Undo")
         try checkRelink(library.catalogue, root: root)

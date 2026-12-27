@@ -203,6 +203,7 @@ const SavedPreset = struct {
     folder: Json,
     raw: bool,
     settings: Json,
+    size: ?Json = null, // of the photo a crop was made for
 };
 
 const PresetRequest = struct {
@@ -212,6 +213,7 @@ const PresetRequest = struct {
     raw: bool = false,
     source: ?Json = null,
     selected: []const Json = &.{},
+    size: ?Json = null,
 };
 
 fn preset(a: Allocator, request: Text, file: Text) ![]u8 {
@@ -231,6 +233,7 @@ fn preset(a: Allocator, request: Text, file: Text) ![]u8 {
         saved.folder = r.folder orelse return error.Missing;
         if (r.source) |source| {
             saved.raw = r.raw;
+            saved.size = r.size;
             for (groups) |g| {
                 var fields = try mutable(a, get(saved.settings, g.name));
                 const selected = for (r.selected) |choice| {
@@ -244,7 +247,7 @@ fn preset(a: Allocator, request: Text, file: Text) ![]u8 {
                 try set(a, &saved.settings, g.name, if (fields.object.count() == 0) .null else fields);
             }
         }
-        return std.json.Stringify.valueAlloc(std.heap.c_allocator, saved, .{});
+        return std.json.Stringify.valueAlloc(std.heap.c_allocator, saved, .{ .emit_null_optional_fields = false });
     }
 
     if (saved.name != .string or saved.name.string.len == 0 or saved.folder != .string or saved.folder.string.len == 0 or saved.settings.object.count() == 0) return error.Missing;
@@ -291,6 +294,7 @@ fn preset(a: Allocator, request: Text, file: Text) ![]u8 {
         .edits = edits,
         .selected = selected.items,
         .skipped = skipped.items,
+        .size = saved.size,
     }, .{});
 }
 

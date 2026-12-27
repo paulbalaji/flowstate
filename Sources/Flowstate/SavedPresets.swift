@@ -51,9 +51,16 @@ extension Library {
             error = "The photo or its settings changed. Review the photo and try again."
             return nil
         }
+        // The orientation can arrive after the dialogue opened.
+        let photo = source == nil ? nil : active
+        if let photo, photo.needsOrientation, photo.edits.framing != nil, groups.contains(.crop) {
+            learnOrientation(of: [photo])
+            error = "The crop needs the original of \(photo.name). Connect it and try again."
+            return nil
+        }
         do {
             let saved = try personal.store.save(name: name, folder: folder, edits: source?.edits, raw: source?.isRaw ?? false,
-                                                groups: groups, original: editingPreset, replacing: replacing)
+                                                groups: groups, cropSize: photo?.cropSize, original: editingPreset, replacing: replacing)
             if let prior = editingPreset ?? replacing {
                 undoPreset(saved, previous: prior, restoring: editingPreset == nil ? nil : replacing, removing: nil)
             }

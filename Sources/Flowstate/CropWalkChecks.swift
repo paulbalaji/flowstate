@@ -163,6 +163,9 @@ import SQLite3
         turn()
         lib.beginSettings(.copySettings)
         lib.confirmSettings([.crop])
+        lib.beginPreset()
+        _ = lib.savePreset(name: "Square", folder: "Studio", groups: [.crop], replacing: nil)
+        guard let preset = lib.personal.presets.first else { throw Failure(lib.error ?? "Preset not saved") }
         lib.selected = [photos[0].id, photos[2].id]
         lib.syncImmediately()
         try settled("Sync")
@@ -170,6 +173,8 @@ import SQLite3
         turn()
         lib.paste()
         try settled("Paste")
+        lib.apply(preset)
+        try settled("a preset")
         lib.select(photos[0])
         lib.select(photos[2])
         lib.applyPrevious()
@@ -268,6 +273,32 @@ import SQLite3
             undo.undo()
             guard !undo.canUndo, lib.photos[2].edits == photos[2].edits else { throw Failure("Undo the crop before \(name)") }
         }
+        return true
+    }
+
+    func presetShape() throws -> Bool {
+        let (lib, undo, photos) = try open("preset")
+        try crop(lib, angle: 3)
+        lib.beginPreset()
+        _ = lib.savePreset(name: "Square", folder: "Studio", groups: [.crop], replacing: nil)
+        guard let preset = lib.personal.presets.first else { throw Failure(lib.error ?? "Preset not saved") }
+        lib.send(.finishTool)
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.crop])
+        lib.select(photos[1])
+        turn()
+        lib.paste()
+        turn()
+        let pasted = lib.photos[1].edits
+        undo.undo()
+        turn()
+        lib.preview(.preset(preset))
+        let shown = lib.previewEdits(for: photos[1])
+        lib.apply(preset)
+        turn()
+        guard square(lib, 1), lib.photos[1].edits == pasted, shown == pasted else { throw Failure("A preset crops to \(shape(lib, 1)), unlike Paste") }
+        undo.undo()
+        guard lib.photos[1].edits == photos[1].edits else { throw Failure("Undo a preset with a crop") }
         return true
     }
 }

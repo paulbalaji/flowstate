@@ -216,7 +216,7 @@ extension Library {
         if !inUse(preset) { appliedPreset = AppliedPreset(preset: preset.id, photo: photo.id, before: photo.edits) }
         let ids = targets ?? (sync ? selected : [photo.id])
         if let saved = preset.saved {
-            apply(saved.edits, raw: saved.raw, to: ids, groups: saved.groups)
+            apply(saved.edits, raw: saved.raw, to: ids, groups: saved.groups, cropSize: saved.cropSize)
         } else {
             change(ids, editsOnly: true) { preset.apply(to: &$0) }
         }

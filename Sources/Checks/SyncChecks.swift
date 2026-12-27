@@ -179,6 +179,14 @@ extension Checks {
         try files.moveItem(at: replacement.id, to: root.appending(path: "Removed"))
         try second.restore(replacement)
         guard let restored = first.scan().presets.first(where: { $0.id == replacement.id }) else { throw Failure("Missing restored preset") }
+        // The photo a crop was made for stays with it, and only with it.
+        let made = CGSize(width: 6000, height: 4000)
+        let cropped = try first.save(name: "Square", folder: "Studio", edits: source, groups: [.crop], cropSize: made)
+        let retitled = try second.save(name: "Quadrat", folder: "Studio", original: cropped)
+        let toned = try first.save(name: "Tone", folder: "Studio", edits: source, groups: [.contrast], cropSize: made, original: retitled)
+        try expect(cropped.saved?.cropSize == made && retitled.saved?.cropSize == made && toned.saved?.cropSize == nil,
+                   "a preset with a crop remembers the size it was made for")
+        try files.removeItem(at: toned.id)
         try expect(restored.name == "First light" && restored.group == "Studio" && restored.saved?.groups == [.grain] &&
                    restored.unsupported == ["future"], "rename, confirmed replacement and restore retain future settings")
         try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root.path)

@@ -1047,7 +1047,7 @@ final class Library {
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
-               from source: Photo? = nil, copying: Photo? = nil, confirmation: String = "") {
+               from source: Photo? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, confirmation: String = "") {
         if let source, !canEdit(source) { reportSkipped(1); return }
         // A drive may have reconnected while Sync was open. Keep the
         // white balances the dialogue promised to leave alone.
@@ -1056,9 +1056,10 @@ final class Library {
         let editable = model.positions(targets).map { photos[$0] }.filter(canEdit)
         // A crop has to fit each photo, so it matters which way up they are.
         let fits = edits.framing != nil && (source.map { $0.edits.framing != edits.framing } ?? groups.contains(.crop))
-        let unread = fits ? ([origin].compactMap(\.self) + editable).filter(\.needsOrientation) : []
+        let sized = origin != nil || cropSize != nil
+        let unread = fits && sized ? ([origin].compactMap(\.self) + editable).filter(\.needsOrientation) : []
         guard !unread.isEmpty, !editable.isEmpty else {
-            place(edits, raw: raw, to: targets, groups: groups, from: source, previous: source?.edits, cropOf: origin,
+            place(edits, raw: raw, to: targets, groups: groups, from: source, previous: source?.edits, cropOf: cropSize ?? origin?.cropSize,
                   preserving: pending, confirmation: confirmation)
             return
         }
@@ -1075,13 +1076,13 @@ final class Library {
             let silent = origin?.needsOrientation == true ? others : others.filter { id in
                 model.find(id).map { photos[$0].needsOrientation } ?? true
             }
-            place(edits, raw: raw, to: others.subtracting(silent), groups: groups, previous: source?.edits, cropOf: origin,
+            place(edits, raw: raw, to: others.subtracting(silent), groups: groups, previous: source?.edits, cropOf: cropSize ?? origin?.cropSize,
                   preserving: pending, skipping: silent.count, confirmation: confirmation)
         }
     }
 
     private func place(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup>, from source: Photo? = nil,
-                       previous: Edits?, cropOf origin: Photo?, preserving pending: Set<Photo.ID>, skipping: Int = 0, confirmation: String) {
+                       previous: Edits?, cropOf origin: CGSize?, preserving pending: Set<Photo.ID>, skipping: Int = 0, confirmation: String) {
         let all = model.positions(targets)
         let slots = all.filter { canEdit(photos[$0]) }
         let left = all.count - slots.count + skipping
@@ -1111,7 +1112,7 @@ final class Library {
 
     /// Asks the originals which way up they are without holding up the window. A drive that never
     /// answers holds back only its own photos.
-    private func learnOrientation(of items: [Photo], then: (([URL: Photo]) -> Void)? = nil) {
+    func learnOrientation(of items: [Photo], then: (([URL: Photo]) -> Void)? = nil) {
         let files = Dictionary(items.filter(\.needsOrientation).map { ($0.url, $0) }) { first, _ in first }
         guard !files.isEmpty else { return }
         let (answers, reader) = AsyncStream.makeStream(of: Photo?.self)
