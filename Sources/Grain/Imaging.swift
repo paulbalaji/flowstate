@@ -137,7 +137,7 @@ package actor Imaging {
         let image: CGImage
     }
     private nonisolated let frames: OSAllocatedUnfairLock<[Int: [Frame]]>
-    static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
+    package static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
     package init(previews: URL, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {

@@ -8,33 +8,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- **Second copy** in Import checks a second drive independently and tells you which destination failed.
-- Drop an exported photo on the window or choose File → Find Original to find the original and save its exported edit as a snapshot or virtual copy. Use the arrow keys to compare possible matches with your file.
-- The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
-- Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N still creates a project.
+- Choose **Second copy** in Import to check two destinations independently against the card. The report tells you which copy failed.
+- Drop an exported photo on the window or choose File → Find Original to find the original and save the exported edit as a snapshot or virtual copy. Use the arrow keys to compare possible matches. The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
+- Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N creates a collection from the selection. New Project moves to ⌥⌘N.
 - Preview presets, profiles and grain types on the photo and in Navigator before you click. In Presets, use ↑ and ↓ to preview, Return to apply or Escape to go back.
-- Save chosen Develop settings as presets, organise them in folders and reuse them in any catalogue. Use the + beside Presets to save or add one. Choose Rotate (Transform) separately from Crop & 90° Turns when saving, copying or syncing.
-- Save, reuse and manage export presets.
-- Skip, number or confirm replacement of existing exports. Check the results for the whole batch and open the folder in Finder.
-- Set and search credit, copyright and keywords for a selection. Suggestions keep finished keywords. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
+- Press ⇧⌘N in Develop or use the + beside Presets to save chosen settings as a preset. Organise presets in folders and reuse them in any catalogue. Choose Rotate (Transform) separately from Crop & 90° Turns when saving, copying or syncing.
+- Save export settings as presets. **Export Again** (⌥⇧⌘E) uses the previous folder and settings for the current selection. Successful exports offer **Show in Finder** without a dialogue.
+- Skip, number or confirm replacement of existing exports. Replace asks each time and keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
+- After a failed or cancelled export, see what was written, replaced or skipped. Select the missing photos in Library or try just those files again.
+- Set and search credit, copyright and keywords for a selection. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
 - Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain. The two colour types stay neutral in Monochrome.
 - Check focus at 100% or 200% in Loupe and Develop. Click to zoom, drag to pan and keep the same area in view as you step through photos.
 - Press C in Library to compare two to six photos. Check focus at 100% and pan together or press K to move one photo. Use Left and Right to change the candidate and Return to put it first.
 
 ### Changed
 
-- Import returns to Add when you switch from a card to a folder, unless you chose Copy for folders.
-- **Add** lists photos straight away. You can rate and edit while the details load, without copying originals.
-- When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together.
-- The import report distinguishes missing copies from photos that were copied but could not be opened.
-- Copy checks every selected original before opening the photos. Even a photo that cannot be opened is copied, with the reason shown in the report.
+- **Add** lists photos straight away. You can rate and edit while the details load, without copying originals. Reopening the catalogue resumes interrupted imports for photos you edited.
+- When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together. Retrying skips identical copies and clears unfinished transfers.
+- Copy verifies every selected original before opening the photos. Even a photo that cannot be opened is copied. The report distinguishes missing files from photos that could not be opened.
+- Removing a photo clears its copies, snapshots and export history. Undo restores them in order, even after you import the same photo again.
 - RAW photos export faster, and Develop stays responsive during JPEG and TIFF exports.
 - RAW photos open faster, especially on the Leica Q3, Nikon ZR and Sony α7 IV.
-- Opening an older catalogue shows progress while flowstate saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Show the backup in Finder, continue where you were or review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
-- Large RAW photos are ready to edit sooner at 100% zoom. Sliders respond faster on high ISO photos and after cropping or straightening.
-- At 100%, Highlights, Shadows, Texture, Clarity, Dehaze, sharpening and noise reduction respond faster on RAW photos and can stay sharp as you drag. If you see a softer preview, fine detail fades in when you release the slider, unless Reduce Motion is on.
-- At 100% and 200%, panning brings the next area into focus sooner. Loading filmstrip thumbnails no longer holds up the first slider drag.
-- Sliders respond faster in Develop. The photo, Navigator, histogram and clipping warnings share the same preview.
+- Large RAW photos are ready to edit sooner at 100% zoom. Panning brings the next area into focus sooner at 100% and 200%.
+- At 100%, Highlights, Shadows, Texture, Clarity, Dehaze, sharpening and noise reduction respond faster on RAW photos, including at high ISO and after cropping or straightening. If you see a softer preview, fine detail fades in when you release the slider, unless Reduce Motion is on.
+- The photo, Navigator, histogram and clipping warnings share the same preview.
 - Grain looks finer in smaller previews and exports. Cropping keeps the same grain size and strength at a given output size. Existing edits with grain can look different.
 
 ### Removed
@@ -43,26 +40,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
 - Offline RAW photos keep their saved previews and earlier edits across successive catalogue updates.
-- Import checks both destinations against the card, including when reviewing a tracked folder. It counts each verified copy once on retry.
-- Add resumes reading photos you edited before an interruption when you reopen the catalogue. If a photo moved first, you can confirm its new location.
-- Copy checks that the file you receive is the one it verified. It recognises separate volumes on the same drive, skips identical copies on retry and clears unfinished transfers.
-- Cancelling Add removes unfinished photos. Edits made while details load survive reopening a completed import.
-- If an export fails or you cancel it, review every missing file by reason, select the photos in Library or try just those files again.
 - When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
-- You can replace existing exports on exFAT, FAT32 and Mac OS Extended drives.
-- Removing a photo clears its copies, snapshots and export history. Undo restores them in order, even after you import the same photo again.
-- Replacing an export keeps the previous file in place until the new one is ready and the catalogue can save its details.
-- Export keeps missing originals’ filenames free, checks files again before replacement and ignores unavailable originals elsewhere.
-- Stopping an export still lists the files written and replaced. Large RAW and JPEG pairs export one at a time when only the RAW has edits.
-- Replacing an export keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
-- Export numbers saved presets with matching names and prevents new duplicates.
-- Background searches no longer redirect credit, collection, capture time, export or Find Originals actions to different photos.
-- Develop now matches exports more closely on noisy Canon EOS 5D Mark IV photos converted to DNG.
+- Export keeps missing originals’ filenames free and ignores unavailable originals elsewhere.
+- Background searches no longer redirect actions to different photos.
 - Supported RAW photos now open even if the ISO is missing or unreadable. The ISO 8000 limit on Canon EOS 5D Mark IV CR2 files is gone.
 - Develop keeps the thumbnail visible while a photo opens, shows the last edit after a drag or Undo, and waits for the right photo before you can crop or sample white balance.
-- On noisy RAW photos, shadows in Develop could look lighter than in the export. Fit now updates when you stop moving a slider.
+- Fit updates when you stop moving a slider to match noisy shadows more closely to the export, including on Canon EOS 5D Mark IV photos converted to DNG.
 - Grain no longer forms a woven pattern in dark areas.
 
 ## [0.3.0] - 2026-12-27

@@ -94,9 +94,13 @@ struct Flowstate: App {
                     .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
+                Button("Export Again") { library?.exportAgain() }
+                    .keyboardShortcut("e", modifiers: [.option, .shift, .command])
+                    .disabled(projects.busy || library?.current == nil)
             }
             CommandMenu("Library") {
                 Button("New Collection from Selection…") { library?.sheet = .album }
+                    .keyboardShortcut(library?.develop == false ? KeyboardShortcut("n") : nil)
                     .disabled(projects.busy || library?.current == nil || library?.presenting == true)
                 Button("New Smart Collection from Filters…") { library?.sheet = .smart }
                     .disabled(projects.busy || library?.presenting != false || library?.filter == SavedFilter(name: ""))
@@ -126,6 +130,7 @@ struct Flowstate: App {
             }
             CommandMenu("Settings") {
                 Button("Save Preset…") { library?.beginPreset() }
+                    .keyboardShortcut(library?.develop == true ? KeyboardShortcut("n", modifiers: [.shift, .command]) : nil)
                     .disabled(projects.busy || library?.current == nil)
                 Button("Add Presets…") { library?.choosePresets() }.disabled(library?.scanning != false)
                 Button("Read Presets Again") { library?.loadPresets() }.disabled(library?.scanning != false)
@@ -310,6 +315,23 @@ struct Workspace: View {
                     default: Dialog(lib: lib, sheet: sheet)
                     }
                 }.id(sheet)
+            }
+        }
+        .studioOverlay(presented: lib.replacement != nil, cancel: lib.cancelPresentation) {
+            if let batch = lib.replacement {
+                let names = batch.replacements
+                VStack(alignment: .leading, spacing: Style.margin) {
+                    Text("Replace existing files?").font(.system(size: Style.title, weight: .medium))
+                    StudioForm {
+                        Text("\(names.count) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
+                             (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Cancel") { lib.replacement = nil }.keyboardShortcut(.cancelAction)
+                        Button("Replace", role: .destructive) { lib.confirmReplacement() }
+                    }
+                }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
             }
         }
         .studioOverlay(presented: lib.exportSummary != nil, cancel: lib.cancelPresentation) {
@@ -546,6 +568,9 @@ struct Workspace: View {
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
             }
             if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
+            if let folder = lib.exportedFolder {
+                Button("Show in Finder") { NSWorkspace.shared.open(folder) }
+            }
             if lib.develop, let adjustment {
                 Text("±  " + adjustment.name.replacingOccurrences(of: "/", with: " › "))
                     .lineLimit(1).truncationMode(.middle)
