@@ -142,12 +142,12 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
     const camera = if (frame.model == .gr3)
         try ricoh.cameraFrame(allocator, try gr3.parse(data), .edge_green)
     else blk: {
-        const geometry = (try dng.q3Geometry(data)).grid;
+        const geometry = try dng.q3SensorGeometry(data);
         const noise = sdr.q3Noise(if (mono) .monochrome else .prophoto, mono, frame.iso, true);
-        break :blk try sdr.corrected(allocator, data, geometry, frame.neutral, frame.width, frame.height, true, noise);
+        break :blk try sdr.corrected(allocator, data, geometry.grid, frame.neutral, geometry.crop[2], geometry.crop[3], true, noise);
     };
     errdefer allocator.free(camera);
-    return .{ .storage = camera, .floor = try sdr.estimateBlack(allocator, camera[0 .. frame.width * frame.height], frame.width, frame.neutral) };
+    return .{ .storage = camera, .floor = try sdr.estimateBlack(allocator, camera[0 .. frame.width * frame.height], frame.sensorWidth(), frame.neutral) };
 }
 
 // Keep only numbers. The caller may release the DNG immediately after prepare.
@@ -351,10 +351,9 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         }
     } else |err| {
         if (err == error.HighEfficiency) return 12;
-        const grid = dng.q3Geometry(data) catch return 1;
-        const geometry = grid.grid;
-        const w: usize = @intFromFloat(geometry[0]);
-        const h: usize = @intFromFloat(geometry[1]);
+        const grid = dng.q3SensorGeometry(data) catch return 1;
+        const rotation = @import("raw_rotation.zig").Rotation.fromTag(grid.orientation) catch return 1;
+        const w, const h = rotation.size(grid.crop[2], grid.crop[3]);
         const cal = dng.q3Calibration(data) catch return 3;
         const iso = dng.q3ImportIso(data) catch 0;
         if (options.detail and (!options.imported or (!(iso >= 100 and iso <= 500) and !@import("q3_import_noise.zig").supported(iso)))) return 9;
@@ -362,7 +361,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .model = .q3,
             .camera_profile = cal.profile,
             .noise = cal.noise,
-            .rotation = if (grid.reversed()) .half else .none,
+            .rotation = rotation,
             .width = w,
             .height = h,
             .neutral = cal.neutral,
@@ -370,7 +369,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = iso,
         };
         const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else iso, true);
-        frame.colour.storage = sdr.corrected(allocator, data, geometry, cal.neutral, w, h, !options.srgb, colour) catch return 5;
+        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour) catch return 5;
         if (options.imported or options.srgb) return 0;
         if (!colour.low_iso_colour and bayer.isoStrength(iso) == 0) return 0;
     }

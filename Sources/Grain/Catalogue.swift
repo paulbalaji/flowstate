@@ -1,5 +1,6 @@
 import Foundation
 import GrainZig
+import ImageIO
 import os
 
 package struct Failure: LocalizedError {
@@ -363,6 +364,21 @@ package final class Catalogue {
         return photos
     }
 
+    // Version 3 stores the sensor dimensions even for a portrait. Only the
+    // unedited import preview records the turn without visiting the drive.
+    // Include missing or unreadable previews so offline edits get reviewed.
+    private func reviewQ3Turn(_ photo: Photo) -> Bool {
+        guard photo.format == "DNG", photo.camera.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "LEICA Q3" else { return false }
+        var original = photo
+        original.edits = Edits()
+        guard photo.digest.allSatisfy(\.isHexDigit), let name = Imaging.engineKey(original).file,
+              let source = CGImageSourceCreateWithURL(previews.appending(path: name) as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return true }
+        return height >= width
+    }
+
     // Keep the unmapped treatment in the snapshot. Two of the old profiles
     // now decode to Monochrome but used different white balance controls.
     package func loadUpdated() throws -> [Photo] {
@@ -400,6 +416,10 @@ package final class Catalogue {
                         if photo.virtualCopy == nil { formerPairs.insert(PathKey(photo.url.deletingPathExtension().path)) }
                     }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
+                }
+                if photo.renderingVersion == 3, reviewQ3Turn(photo) {
+                    affected.insert(photos.count)
+                    changedRAW[photo.displayCamera, default: 0] += 1
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
                 let changedProfile = profile.map { $0 != "Standard" && $0 != Profile.colour.rawValue } ?? false
