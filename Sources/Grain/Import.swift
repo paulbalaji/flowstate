@@ -216,14 +216,14 @@ extension Imaging {
                 image = try develop(frame, edits: Edits(), edge: 2048)
             } else {
                 guard let frame = Self.thumbnail(source, edge: 2048) else { throw Failure("Cannot decode \(input.lastPathComponent) on this Mac.") }
-                image = try thumbnail(CIImage(cgImage: frame), edge: 2048)
+                image = try context.convert(frame, format: .RGBA8, space: Self.rgb)
             }
         }
         let corrections = bytes.flatMap { Self.raw.contains(input.pathExtension.lowercased()) ? LensCorrections.read($0) : nil }
         let correctable = bytes == nil ? Self.supportsLensCorrection(input) : corrections?.adjustable == true
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: correctable,
                                  width: image.width, height: image.height)
-        photo.picture = Picture(try thumbnail(CIImage(cgImage: image), edge: 512))?.signature
+        photo.picture = Picture(image)?.signature
         let preview = bytes == nil ? (photo.isRaw ? Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
             try jpeg(image, quality: 0.94).write(to: file, options: .atomic)

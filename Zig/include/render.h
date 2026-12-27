@@ -26,14 +26,6 @@ typedef struct {
     double bottom;
 } sg_render_bounds;
 
-typedef struct {
-    double translate_x;
-    double translate_y;
-    double scale; // 1 unless resize is set
-    uint32_t resize;
-    uint32_t reserved; // always 0
-} sg_render_fit;
-
 // Normalised top-left sensor corners to straightened, display-oriented bounds.
 // Width and height are sensor pixels. Supported EXIF orientations are 1, 3, 6 and 8.
 int32_t sg_render_framing(const sg_render_bounds *sensor, double degrees, int64_t width,
@@ -52,12 +44,6 @@ int32_t sg_render_crop(const sg_render_rect *extent, double ratio, double center
 // Normalised position from a drag translation in display points. Travel is
 // image length minus guide length on the same axis, positive right or down.
 double sg_crop_position(double start, double delta, double travel);
-
-// extent follows every filter. edge <= 0 keeps the full size.
-int32_t sg_render_fit_edge(const sg_render_rect *extent, int64_t edge, sg_render_fit *result);
-
-// Output pixels for the final extent, after translation and any resize.
-int32_t sg_render_output(double width, double height, sg_render_rect *result);
 
 #ifdef __cplusplus
 }

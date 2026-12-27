@@ -44,12 +44,6 @@ extension Photo {
 
 extension Edits {
     var needsDetail: Bool { framing != nil || crop.ratio != nil || (finishing?.grain ?? 0) > 0 }
-    // The saved neutral picture already has the lens correction.
-    fileprivate var isNeutral: Bool {
-        var neutral = Edits()
-        neutral.lens = lens
-        return self == neutral
-    }
 }
 
 package actor Imaging {
@@ -266,42 +260,6 @@ package actor Imaging {
         guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
         activePicture = (digest, stamp, photo.url, frame)
         return frame
-    }
-
-    private static func planned(_ status: Int32) throws {
-        guard status == 0 else { throw Failure("Could not apply these settings.") }
-    }
-
-    private static func extent(_ image: CIImage) -> sg_render_rect {
-        let rect = image.extent
-        return sg_render_rect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
-    }
-
-    // Unedited thumbnails for import and saved previews.
-    func thumbnail(_ source: CIImage, edge: Int) throws -> CGImage {
-        var image = source
-        var bounds = Self.extent(image), fit = sg_render_fit()
-        try Self.planned(sg_render_fit_edge(&bounds, Int64(edge), &fit))
-        image = image.transformed(by: CGAffineTransform(translationX: fit.translate_x, y: fit.translate_y))
-        if fit.resize == 1 {
-            func scaled(_ input: CIImage) -> CIImage {
-                input.applyingFilter("CILanczosScaleTransform", parameters: [
-                    kCIInputScaleKey: fit.scale, kCIInputAspectRatioKey: 1
-                ])
-            }
-            // Ask Core Image for its rounded bounds, then extend edge pixels so
-            // the Lanczos kernel doesn't mix transparency into the JPEG border.
-            let extent = scaled(image).extent
-            image = scaled(image.clampedToExtent()).cropped(to: extent)
-        }
-        let size = image.extent.size
-        var output = sg_render_rect()
-        try Self.planned(sg_render_output(size.width, size.height, &output))
-        let rect = CGRect(x: output.x, y: output.y, width: output.width, height: output.height)
-        guard let result = context.createCGImage(image, from: rect, format: .RGBA8, colorSpace: Self.rgb) else {
-            throw Failure("Could not create the image.")
-        }
-        return result
     }
 
     // A picture as its JPEG shows it, on the same background.
@@ -532,7 +490,9 @@ package actor Imaging {
         }
         let decoded = try decodePicture(photo.url, edge: 2048)
         try Task.checkCancellation()
-        let frame = try thumbnail(decoded, edge: 2048)
+        guard let frame = context.createCGImage(decoded, from: decoded.extent, format: .RGBA8, colorSpace: Self.rgb) else {
+            throw Failure("Could not create the image.")
+        }
         try Task.checkCancellation()
         // Apply edits to the same thumbnail on the first request and after a cache hit.
         guard let data = try? jpeg(frame, quality: 0.94),

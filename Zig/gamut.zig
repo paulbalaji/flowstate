@@ -121,13 +121,6 @@ fn rows(matrix: Matrix, picture: *stages.Picture, first: usize, end: usize) void
 
 const spaces = [_]Matrix{ srgb, display_p3, adobe_rgb, prophoto };
 
-pub export fn sg_delivery_matrix(space: c_int, matrix: ?*Matrix) c_int {
-    const output = matrix orelse return 1;
-    if (space < 0 or space >= spaces.len) return 2;
-    output.* = spaces[@intCast(space)];
-    return 0;
-}
-
 pub export fn sg_deliver(pixels: ?[*]f32, count: usize, width: usize, height: usize, matrix: ?*const Matrix) c_int {
     const data = pixels orelse return 1;
     const m = (matrix orelse return 1).*;
