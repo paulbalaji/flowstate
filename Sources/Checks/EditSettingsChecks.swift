@@ -453,8 +453,12 @@ extension Checks {
             CGImageDestinationAddImage(file, source, [kCGImageDestinationLossyCompressionQuality: 1] as CFDictionary)
             guard CGImageDestinationFinalize(file) else { throw Failure(name) }
             var photo = try await engine.ingest(url)
-            let plain = try await engine.preview(photo, edge: 2048), untouched = try difference(source, plain, scaled: true)
-            print("Picture \(name): unedited mean \(untouched.size) of 255")
+            // Compare with the file, not the chart. Encoders lose different amounts from Mac to Mac.
+            guard let reader = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let decoded = CGImageSourceCreateImageAtIndex(reader, 0, nil) else { throw Failure(name) }
+            let plain = try await engine.preview(photo, edge: 2048), untouched = try difference(decoded, plain, scaled: true)
+            let encoder = try difference(source, decoded).size
+            print("Picture \(name): unedited mean \(untouched.size) of 255, encoder \(encoder)")
             try expect(untouched.size < 1, "\(name) keeps its colours without edits")
             for (label, change) in [("exposure and white", { $0.exposure = 0.5; $0.warmth = 900; $0.tint = 12 }),
                                     ("several controls", { edited(&$0) }), ("every control", { edited(&$0); costly(&$0) }),
