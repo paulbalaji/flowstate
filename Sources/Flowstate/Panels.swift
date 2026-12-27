@@ -10,6 +10,13 @@ struct SectionTitle: View {
     }
 }
 
+/// What stays as it was when Crop or a closed panel takes the views away.
+struct PanelMemory {
+    var open = [String: Bool]()
+    var curve = CurveMode.region
+    var mixer = "Hue", grading = "Three-way"
+}
+
 private struct InspectorLayoutKey: EnvironmentKey {
     static let defaultValue = WorkspaceLayout.Inspector(size: .zero, cropping: false)
 }
@@ -199,9 +206,9 @@ struct Inspector: View {
             }
             let monochrome = edits.profile.isMonochrome
             section(monochrome ? EditGroup.grayMixer.title : EditGroup.mixer.title) {
-                MixerPanel(value: colourEdits, monochrome: monochrome)
+                MixerPanel(value: colourEdits, monochrome: monochrome, tab: $lib.panels.mixer)
             }
-            section("Colour Grading") { GradingPanel(value: colourEdits) }
+            section("Colour Grading") { GradingPanel(value: colourEdits, selected: $lib.panels.grading) }
             section("Grain", open: true) { GrainPanel(value: staged(\.finishing, FinishingEdits())) }
             section("Detail") {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
@@ -594,7 +601,7 @@ private struct Fold<Content: View>: View {
     let title: String
     let lib: Library
     let photo: Photo
-    @ViewState private var open: Bool
+    let initiallyOpen: Bool
     @GestureState private var peeking = false
     @ViewState private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -605,16 +612,16 @@ private struct Fold<Content: View>: View {
         self.lib = lib
         self.photo = photo
         self.content = content
-        _open = State(initialValue: initiallyOpen)
+        self.initiallyOpen = initiallyOpen
     }
 
     var body: some View {
-        let edits = lib.previewPhoto(photo).edits
+        let edits = lib.previewPhoto(photo).edits, open = lib.panels.open[title] ?? initiallyOpen
         let inUse = withoutPanel(title, edits, correctable: photo.correctable) != edits
         PanelSection {
             Button {
                 // The panel below moves, so show where it went.
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { open.toggle() }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { lib.panels.open[title] = !open }
             } label: {
                 SectionHeader(title: title, hovering: hovering, open: open)
             }.buttonStyle(BareButtonStyle()).onHover { hovering = $0 }
@@ -626,7 +633,10 @@ private struct Fold<Content: View>: View {
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.active)
                         .frame(width: 28, height: Style.headerHeight, alignment: .trailing).contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0).updating($peeking) { _, pressed, _ in pressed = true })
-                        .help("Hold to see the photo without \(title)").accessibilityLabel("Preview without \(title)")
+                        .help("Hold to see the photo without \(title)")
+                        .accessibilityElement().accessibilityLabel("Preview without \(title)")
+                        .accessibilityValue(lib.heldPanel == title ? "On" : "Off").accessibilityAddTraits(.isButton)
+                        .accessibilityAction { lib.toggleEye(title) }
                         .padding(.leading, layout.panelInset + Style.axis - 7 - 28)
                 }
             }

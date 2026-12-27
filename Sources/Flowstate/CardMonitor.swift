@@ -42,12 +42,12 @@ struct CardMonitor: ViewModifier {
                 guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
                 offers.removeAll { $0.path == volume.path }
                 guard lib.importCards.contains(where: { $0.path == volume.path }) || lib.offeredCard?.path == volume.path else { return }
+                let notice = ImportReceipt.disconnected(lib.incoming)
                 lib.job?.cancel()
                 if lib.sheet == .ingest { lib.sheet = nil }
                 lib.offeredCard = nil
                 lib.importCards.removeAll()
                 // The import may have just finished and reported its failed photos.
-                let notice = "Card disconnected. Completed imports were kept. Reconnect the card to retry."
                 lib.error = [notice, lib.error].compactMap { $0 }.joined(separator: "\n")
             }
             .onChange(of: lib.sheet) {

@@ -15,7 +15,7 @@ struct FilterPanel: View {
                     close()
                 }
             }
-            if lib.credits.count > 1 || !lib.filter.credit.isEmpty {
+            if lib.creditsDiffer || !lib.filter.credit.isEmpty {
                 FilterRow(title: "Photographer", value: lib.filter.credit) { lib.filter.credit = "" } choices: { _, close in
                     ChoiceList(choices: [""] + lib.credits, title: { $0.isEmpty ? "Any" : $0 }, selected: lib.filter.credit) {
                         lib.filter.credit = $0

@@ -1,7 +1,7 @@
 import SwiftUI
 import Grain
 
-private enum CurveMode: String, CaseIterable {
+enum CurveMode: String, CaseIterable {
     case region = "Parametric", composite = "RGB", red = "Red", green = "Green", blue = "Blue"
 
     @MainActor var colour: Color {
@@ -28,7 +28,6 @@ struct CurvePanel: View {
     let lib: Library
     let photo: Photo
     @Environment(\.finishEdit) private var finishEdit
-    @ViewState private var mode = CurveMode.region
     @ViewState private var selected: Int?
     @ViewState private var dragging: Int?
     @ViewState private var startAmount = 0.0
@@ -36,6 +35,7 @@ struct CurvePanel: View {
     @GestureState private var pressed = false
     @GestureState private var splitting = false
 
+    private var mode: CurveMode { lib.panels.curve }
     private var curve: PointCurve { mode == .region ? value.parametric : value[keyPath: mode.key] }
 
     var body: some View {
@@ -43,7 +43,7 @@ struct CurvePanel: View {
             HStack(spacing: 2) {
                 ForEach(CurveMode.allCases, id: \.self) { item in
                     Button {
-                        mode = item
+                        lib.panels.curve = item
                         selected = nil
                     } label: {
                         Group {

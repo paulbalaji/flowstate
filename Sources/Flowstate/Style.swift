@@ -92,7 +92,8 @@ extension NSFont {
     // Lines.
     static var rule: Color { grey(40, 110) }            // Edge of a scrolling area, or a real change of subject.
     static var controlEdge: Color { grey(70, 160) }     // Outline of a field or checkbox.
-    static var rail: Color { grey(76, 130) }            // Slider track.
+    static var rail: Color { grey(100, 130) }           // Slider track.
+    static var railHover: Color { grey(116, 160) }
     // Text, symbols and handles.
     static var disabledInk: Color { grey(84, 120) }     // Cannot be used now.
     static var quietInk: Color { grey(140, 190) }       // Labels, captions and default values.
@@ -104,6 +105,10 @@ extension NSFont {
     // Meaning. Each one comes with its own symbol or word, never colour alone.
     static let warning = Color(red: 0.80, green: 0.64, blue: 0.27)
     static let danger = Color(red: 0.86, green: 0.43, blue: 0.39)
+    /// The same red where it lies on the mount of a selected or the current photo.
+    static var mountedDanger: Color {
+        Contrast.shared.increased ? Color(red: 1, green: 0.67, blue: 0.63) : Color(red: 0.90, green: 0.51, blue: 0.47)
+    }
 }
 
 // MARK: Shared pieces
@@ -189,6 +194,8 @@ struct ToolButtonStyle: ButtonStyle {
     var word = false
     var width: CGFloat? = 28
     var height: CGFloat = 24
+    /// Room around a small key that also takes the click.
+    var reach: CGFloat = 0
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
     @ViewState private var hovering = false
@@ -196,6 +203,7 @@ struct ToolButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         ToolLook(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, focused: focused, enabled: enabled, active: active),
                  word: word, width: width, height: height) { configuration.label }
+            .padding(reach).contentShape(Rectangle())
             .onHover { hovering = $0 }
             .accessibilityAddTraits(active ? .isSelected : [])
     }

@@ -20,6 +20,8 @@ struct WorkspaceKeys: NSViewRepresentable {
     @MainActor final class Focus {
         weak var view: KeyView?
         var drag: Library.SliderDrag?
+        /// The slider number being typed.
+        weak var entry: NSTextField?
 
         enum Owner { case drag, slider, photo, control, external }
 

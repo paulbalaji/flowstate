@@ -13,7 +13,7 @@ struct SettingsPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                if let source = lib.active {
+                if let source = lib.sheetSource {
                     FrameView(engine: lib.viewer, photo: source, edge: 640, originalRevision: lib.revision(for: source))
                         .frame(width: 72, height: 48).background(Color.well)
                         .accessibilityHidden(true)
@@ -25,7 +25,7 @@ struct SettingsPicker: View {
                 }
                 Spacer(minLength: 8)
                 if syncing {
-                    let count = lib.selected.count - 1
+                    let count = lib.sheetSelection.count - 1
                     Text(count == 1 ? "To 1 other photo" : "To \(count) other photos")
                         .fixedSize().foregroundStyle(Color.ink)
                 }
@@ -74,7 +74,7 @@ struct SettingsPicker: View {
                 case nil:
                     Button("Check all") { groups = Set(EditGroup.allCases) }
                     Button("Check none") { groups.removeAll() }
-                    Button("Modified") { groups = lib.active?.edits.modifiedGroups ?? [] }
+                    Button("Modified") { groups = lib.sheetSource?.edits.modifiedGroups ?? [] }
                         .help("Select only settings that differ from the original defaults")
                     Button("Default") { groups = EditGroup.standard }
                         .help("Exclude lens corrections, transform, crop and rotation")

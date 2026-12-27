@@ -198,7 +198,7 @@ struct SidebarRow: View {
                 Button(action: toggle) {
                     Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .bold))
                 }
-                .buttonStyle(ChevronStyle(shown: !quiet || open || hovering)).padding(.leading, inset - Style.bleed)
+                .buttonStyle(ChevronStyle(shown: !quiet || open || hovering)).padding(.leading, inset - Style.edge)
                 .help((open ? "Close " : "Open ") + title).accessibilityLabel((open ? "Close " : "Open ") + title)
             }
         }
@@ -212,7 +212,9 @@ private struct ChevronStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.foregroundStyle(shown || focused ? Color.quietInk : .clear)
-            .frame(width: Style.indent + Style.bleed, height: Style.row).contentShape(Rectangle()).focusRing(focused)
+            .frame(width: Style.indent + Style.bleed, height: Style.row).focusRing(focused)
+            // The empty margin in front makes it easier to hit.
+            .padding(.leading, Style.edge - Style.bleed).contentShape(Rectangle())
     }
 }
 

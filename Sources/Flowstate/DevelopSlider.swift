@@ -173,7 +173,7 @@ struct DevelopSlider: View {
             if !compact {
                 Group {
                     if editing {
-                        SliderEntry(label: label, scale: scale) { amount in
+                        SliderEntry(label: label, scale: scale, keyboard: lib.keyboard) { amount in
                             editing = false
                             if let amount { commit(amount) }
                             // Let AppKit finish moving to the next responder first.
@@ -260,6 +260,7 @@ struct DevelopSlider: View {
 private struct SliderEntry: NSViewRepresentable {
     let label: String
     let scale: SliderScale
+    let keyboard: WorkspaceKeys.Focus
     let end: (Double?) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
@@ -271,6 +272,7 @@ private struct SliderEntry: NSViewRepresentable {
         field.backgroundColor = NSColor(Color.well)
         field.textColor = NSColor(Color.ink)
         field.focusRingType = .none
+        keyboard.entry = field
         DispatchQueue.main.async { field.selectText(nil) }
         return field
     }

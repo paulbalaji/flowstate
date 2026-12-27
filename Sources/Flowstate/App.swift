@@ -112,8 +112,8 @@ struct Flowstate: App {
                 }.disabled(library?.presenting != false || collection == nil && library?.smartCollection == nil)
                 Divider()
                 Toggle("Show Photos in Subfolders", isOn: Binding(get: { library?.includeSubfolders ?? true },
-                                                                  set: { library?.includeSubfolders = $0 }))
-                    .disabled(library == nil)
+                                                                  set: { library?.showSubfolders($0) }))
+                    .disabled(library?.presenting != false)
                 Button("Look for New Photos") { library?.scanFolders() }
                     .disabled(library?.trackedFolders.isEmpty != false || library?.canUpdateOriginals != true || library?.scanningFolders == true)
                 Menu("Tracked Folders") {
@@ -492,7 +492,7 @@ struct Workspace: View {
                             FilmstripCell(engine: lib.viewer, photo: photo, issue: lib.issue(for: photo), number: index + 1,
                                           current: lib.current == photo.id, selected: lib.selected.contains(photo.id),
                                           side: layout.stripCell.width, originalRevision: lib.revision(for: photo),
-                                          waiting: lib.awaitingExport.contains(photo.id))
+                                          export: lib.exporting[photo.id])
                         }
                     }
                 }.padding(.horizontal, Style.edge - FilmstripCell.inset(layout.stripCell.width))
@@ -640,7 +640,7 @@ struct Workspace: View {
                         Text(stars ? String(repeating: "★", count: item.rating) : "\(item.rating)★").font(.figures(Style.caption)).fixedSize()
                     }
                     // Its own column, so names, stars and flags each line up down the grid.
-                    ZStack { FlagMark(flag: item.flag, size: 11) }.frame(width: 11)
+                    ZStack { FlagMark(flag: item.flag, size: 11, mounted: current || selected) }.frame(width: 11)
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
                     Text(item.settings.isEmpty ? item.camera : item.settings)

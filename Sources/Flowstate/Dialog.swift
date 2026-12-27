@@ -5,6 +5,8 @@ struct Dialog: View {
     let lib: Library
     let sheet: Sheet
     @ViewState private var name = ""
+    /// The collection to rename. The place on show can change behind the dialogue.
+    @ViewState private var collection = ""
     @ViewState private var destination: URL?
 
     private enum ClockMode: String, CaseIterable {
@@ -25,7 +27,7 @@ struct Dialog: View {
 
     private var timePlan: TimePlan? {
         guard sheet == .time else { return nil }
-        let selection = lib.selection
+        let selection = lib.sheetSelection
         let correction: TimeCorrection
         var review: ClockSuggestion?
         switch mode {
@@ -34,7 +36,7 @@ struct Dialog: View {
                   (-5256000...5256000).contains(minutes) else { return nil }
             correction = .shift(seconds: minutes * 60)
         case .reference:
-            guard let shift = TimeCorrection.align(from: lib.active?.displayCapture ?? "", to: target) else { return nil }
+            guard let shift = TimeCorrection.align(from: lib.sheetSource?.displayCapture ?? "", to: target) else { return nil }
             correction = shift
         case .events:
             guard let suggestion = events.suggestion(in: selection) else { return nil }
@@ -94,7 +96,7 @@ struct Dialog: View {
 
     private func actions(_ plan: TimePlan?) -> some View {
         HStack {
-            if sheet != .smart, sheet != .time { Text(photoCountLabel(lib.selected.count)).foregroundStyle(Color.quietInk) }
+            if sheet != .smart, sheet != .time { Text(photoCountLabel(lib.sheetSelection.count)).foregroundStyle(Color.quietInk) }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button("Save") {
@@ -105,7 +107,7 @@ struct Dialog: View {
 
     /// Photos without a time are left out, so say how many of the selection that leaves.
     private func affected(_ plan: TimePlan?) -> String {
-        let count = plan?.targets.count ?? 0, all = lib.selected.count
+        let count = plan?.targets.count ?? 0, all = lib.sheetSelection.count
         return count == all ? photoCountLabel(count) : "\(count) of \(photoCountLabel(all))"
     }
 
@@ -137,7 +139,7 @@ struct Dialog: View {
             case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: EmptyView()
             case .album, .rename:
                 StudioField("Collection name", text: $name)
-                    .onAppear { if sheet == .rename { name = lib.scope.title } }
+                    .onAppear { if sheet == .rename { collection = lib.scope.title; name = collection } }
             case .smart:
                 StudioField("Collection name", text: $name)
                 Text(smartNameTaken ? "This name is already in use." : "Keeps the current search and filters, and always looks through all photos.")
@@ -155,14 +157,14 @@ struct Dialog: View {
                 }
                 if mode == .reference {
                     Text("Set the active photo’s time. The same shift applies to all selected photos.")
-                    StudioField("yyyy:MM:dd HH:mm:ss", text: $target).onAppear { target = lib.active?.displayCapture ?? "" }
+                    StudioField("yyyy:MM:dd HH:mm:ss", text: $target).onAppear { target = lib.sheetSource?.displayCapture ?? "" }
                 }
                 if mode == .events {
-                    SharedEventFields(selection: lib.selection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
+                    SharedEventFields(selection: lib.sheetSelection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
                 }
             case .credit:
                 StudioField("Photographer", text: $name).help("Leave it empty to remove the credit")
-                    .onAppear { name = lib.active?.photographer ?? "" }
+                    .onAppear { name = lib.sheetSource?.photographer ?? "" }
             }
         }
     }
@@ -184,16 +186,16 @@ struct Dialog: View {
     }
 
     private func submit(_ plan: TimePlan?) {
-        lib.sheet = nil
+        defer { lib.sheet = nil }
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: break
-        case .album: lib.change { $0.albums.insert(value) }
+        case .album: lib.change(lib.sheetTargets) { $0.albums.insert(value) }
         case .smart: lib.saveFilter(named: value)
         case .time:
             if let plan { lib.change(plan.targets) { plan.correction.apply(to: &$0) } }
-        case .rename: lib.replaceCollection(lib.scope.title, with: value)
-        case .credit: lib.change { $0.photographer = value }
+        case .rename: lib.replaceCollection(collection, with: value)
+        case .credit: lib.change(lib.sheetTargets) { $0.photographer = value }
         }
     }
 }

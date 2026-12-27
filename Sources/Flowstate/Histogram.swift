@@ -95,7 +95,7 @@ private extension Histogram {
             .stroke(lost ? colour : Color.quietInk, lineWidth: 1)
             .frame(width: 9, height: 8)
         }
-        .buttonStyle(ToolButtonStyle(active: lib.clipping, width: 19, height: 18)).padding(2)
+        .buttonStyle(ToolButtonStyle(active: lib.clipping, width: 19, height: 18, reach: 3))
         .help(state + "\nShow clipping on the photo (J)").accessibilityLabel("Show clipping").accessibilityValue(state)
     }
 }

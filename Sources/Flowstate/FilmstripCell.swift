@@ -45,6 +45,15 @@ extension Photo {
     }
 }
 
+enum ExportMark {
+    case waiting
+    /// Failed, or cancelled before its turn.
+    case unfinished
+
+    var symbol: String { self == .waiting ? "square.and.arrow.up" : "square.and.arrow.up.trianglebadge.exclamationmark" }
+    var title: String { self == .waiting ? "Waiting for export" : "Not exported" }
+}
+
 struct FilmstripCell: View {
     /// The space around the frame, which the mount of the current photo fills.
     static func inset(_ side: CGFloat) -> CGFloat { max(3, (side * 0.06).rounded()) }
@@ -56,11 +65,11 @@ struct FilmstripCell: View {
     let selected: Bool
     let side: CGFloat
     let originalRevision: Int
-    var waiting = false
+    var export: ExportMark?
     @ViewState private var hovering = false
 
     private var photoOpacity: Double {
-        if waiting { return 0.32 }
+        if export == .waiting { return 0.32 }
         if current || hovering { return 1 }
         return photo.flag == .reject ? 0.4 : 1
     }
@@ -77,7 +86,7 @@ struct FilmstripCell: View {
         let adjusted = photo.developed
         let flag = photo.flag == .pick ? "Picked" : photo.flag == .reject ? "Rejected" : ""
         let crop = imported ? "Imported crop" : cropped ? "Cropped" : ""
-        let details = [photo.name, issue?.badgeTitle ?? "", photo.virtualCopy == nil ? "" : "Virtual copy", flag,
+        let details = [photo.name, issue?.badgeTitle ?? "", export?.title ?? "", photo.virtualCopy == nil ? "" : "Virtual copy", flag,
                        rating > 0 ? "\(rating) of 5 stars" : "", crop, adjusted ? "Developed" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
 
@@ -96,6 +105,13 @@ struct FilmstripCell: View {
                 .overlay(alignment: .topTrailing) {
                     if let issue {
                         Image(systemName: issue.badgeSymbol).font(.system(size: text)).foregroundStyle(Color.warning).photoPlate(2)
+                    }
+                }
+                // A rejected photo is dim too, so waiting says so in the middle. What got no file keeps a mark.
+                .overlay(alignment: export == .unfinished ? .topLeading : .center) {
+                    if let export {
+                        Image(systemName: export.symbol).font(.system(size: text)).photoPlate(3)
+                            .foregroundStyle(export == .unfinished ? Color.warning : .ink)
                     }
                 }
                 .padding(.horizontal, inset).padding(.top, inset)
@@ -123,7 +139,7 @@ struct FilmstripCell: View {
         HStack(spacing: gap) {
             // The number only finds the frame. The rating is a judgement, so it reads first.
             if shown { Text(verbatim: String(number)).font(.figures(size)).foregroundStyle(current ? Color.active : selected ? .ink : .quietInk) }
-            if photo.flag != .none { FlagMark(flag: photo.flag, size: size - 1) }
+            if photo.flag != .none { FlagMark(flag: photo.flag, size: size - 1, mounted: current || selected) }
             Spacer(minLength: gap - 1)
             if cropped { Glyph(.crop, size: size) }
             if adjusted { Glyph(.adjust, size: size) }
@@ -141,9 +157,10 @@ struct FilmstripCell: View {
 struct FlagMark: View {
     let flag: Flag
     var size: CGFloat = 12
+    var mounted = false
 
     var body: some View {
-        if flag == .reject { Glyph(.reject, size: size, label: "Rejected").foregroundStyle(Color.danger) }
+        if flag == .reject { Glyph(.reject, size: size, label: "Rejected").foregroundStyle(mounted ? Color.mountedDanger : .danger) }
         else if flag == .pick { Glyph(.pick, size: size, label: "Picked") }
     }
 }

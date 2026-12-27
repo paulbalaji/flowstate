@@ -7,7 +7,6 @@ import UniformTypeIdentifiers
 /// The arrow in front of a preset opens what it changes, adapts and skips, before or after using it.
 struct PresetPanel: View {
     let lib: Library
-    @ViewState private var applied: URL?
     @ViewState private var opened = Set<String>()
     @ViewState private var explained = Set<URL>()
 
@@ -44,7 +43,6 @@ struct PresetPanel: View {
                 Button("Read Presets Again") { close(); lib.loadPresets() }.disabled(lib.scanning)
             }
         }
-        .onChange(of: lib.current) { applied = nil }
     }
 
     private func flip(_ group: String) {
@@ -55,18 +53,17 @@ struct PresetPanel: View {
         ForEach(presets.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { preset in
             let usable = !preset.supported.isEmpty, open = explained.contains(preset.id), several = lib.selected.count
             SidebarRow(title: preset.name, open: open, quiet: true, toggle: { explain(preset, !open) }, inset: inset,
-                       selected: applied == preset.id) {
+                       selected: lib.inUse(preset)) {
                 // Nothing here can be applied, so a click can only say why.
                 guard usable, lib.current != nil else { explain(preset, true); return }
                 lib.apply(preset)
-                applied = preset.id
                 let effect = preset.effect(on: lib.active)
                 if !effect.adapted.isEmpty || !effect.skipped.isEmpty { explain(preset, true) }
             }
             .help(preset.name + (several > 1 && !lib.autoSync ? "\nChanges this photo only. Control-click to apply it to all \(several)." : ""))
             .contextMenu {
-                Button(several > 1 ? "Apply to This Photo" : "Apply") { lib.apply(preset); applied = preset.id }.disabled(!usable || lib.current == nil)
-                if several > 1 { Button("Apply to \(several) Photos") { lib.apply(preset, everywhere: true); applied = preset.id }.disabled(!usable) }
+                Button(several > 1 ? "Apply to This Photo" : "Apply") { if let id = lib.current { lib.apply(preset, to: [id]) } }.disabled(!usable || lib.current == nil)
+                if several > 1 { Button("Apply to \(several) Photos") { lib.apply(preset, to: lib.selected) }.disabled(!usable) }
                 Button(open ? "Hide What It Changes" : "Show What It Changes") { explain(preset, !open) }
             }
             if open { PresetEffect(preset: preset, photo: lib.active).padding(.leading, Style.indent * 2 + inset).padding(.top, 2).padding(.bottom, 8) }
@@ -102,13 +99,20 @@ private struct PresetEffect: View {
 }
 
 extension Library {
-    /// Reaches the same photos as a slider: this one, or the selection while Auto Sync is on.
-    func apply(_ preset: Preset, everywhere: Bool = false) {
+    /// Without targets it reaches the same photos as a slider, so this one, or the selection while Auto Sync is on.
+    func apply(_ preset: Preset, to targets: Set<String>? = nil) {
         guard let photo = active else { return }
         draft = nil
         before = false
-        let sync = everywhere || sg_sync_selection(workspace, selected.contains(photo.id))
-        change(sync ? selected : [photo.id]) { preset.apply(to: &$0) }
+        let sync = sg_sync_selection(workspace, selected.contains(photo.id))
+        if !inUse(preset) { appliedPreset = (preset.id, photo.id, photo.edits) }
+        change(targets ?? (sync ? selected : [photo.id])) { preset.apply(to: &$0) }
+    }
+
+    /// The last preset used on this photo, until Undo takes it back.
+    func inUse(_ preset: Preset) -> Bool {
+        guard let appliedPreset, let active else { return false }
+        return appliedPreset.preset == preset.id && appliedPreset.photo == active.id && appliedPreset.before != active.edits
     }
 
     func choosePresets() {

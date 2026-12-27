@@ -16,7 +16,7 @@ struct FindOriginals: View {
     private var locating: Bool { lib.locatingFolder != nil }
     private var canSearch: Bool {
         if locating { return choseDestination }
-        return lib.reviewingMoves || !lib.selected.isEmpty
+        return lib.reviewingMoves || !lib.sheetSelection.isEmpty
     }
 
     private var canConfirm: Bool {
@@ -43,7 +43,7 @@ struct FindOriginals: View {
                     } else if lib.reviewingMoves {
                         Text("Originals  \(lib.possibleMoves.count)").font(.figures(Style.body))
                     } else {
-                        Text("\(lib.selected.count) selected").foregroundStyle(Color.quietInk).font(.figures(Style.body))
+                        Text("\(lib.sheetSelection.count) selected").foregroundStyle(Color.quietInk).font(.figures(Style.body))
                     }
                 }.padding(.horizontal, Style.margin).frame(height: 46).background(Color.panel)
                 HStack(spacing: 1) {
@@ -227,7 +227,7 @@ struct FindOriginals: View {
                     matches = try await FolderRecovery.reviewMoves(lib.possibleMoves, roots: lib.trackedFolders,
                                                                    catalogue: lib.photos, viewer: lib.worker)
                 } else {
-                    matches = try await FolderRecovery.scan(lib.selection, in: folder, catalogue: lib.photos,
+                    matches = try await FolderRecovery.scan(lib.sheetSelection, in: folder, catalogue: lib.photos,
                                                             viewer: lib.worker)
                 }
                 try Task.checkCancellation()

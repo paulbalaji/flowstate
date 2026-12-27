@@ -27,7 +27,7 @@ private func swatch(_ degrees: Double, saturation: Double = 0.82, brightness: Do
 struct MixerPanel: View {
     @Binding var value: ColourEdits
     let monochrome: Bool
-    @ViewState private var tab = "Hue"
+    @Binding var tab: String
     private let sections = ["Hue", "Saturation", "Luminance"]
 
     var body: some View {
@@ -96,7 +96,7 @@ struct CalibrationPanel: View {
 
 struct GradingPanel: View {
     @Binding var value: ColourEdits
-    @ViewState private var selected = "Three-way"
+    @Binding var selected: String
     @Environment(\.inspectorLayout) private var layout
 
     var body: some View {

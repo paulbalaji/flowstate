@@ -11,11 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Presets are a list in folders. Each one shows what it changes, adapts and skips on the current photo.
 - All photos, Picked, Rejected, Duplicates and collections show how many photos they hold.
 - A Library menu for collections, folders and shooting statistics.
+- Hold the eye on a Develop panel to see the photo without that panel. Only panels that change the photo have one.
 
 ### Changed
 
 - Tab and Shift-Tab move between controls. Use the arrows to adjust a focused slider. Hold Option with Tab or Shift-Tab to hide the side panels or all panels.
-- An empty library shows where the first photos will go. Photos waiting for export dim in the filmstrip until written.
+- An empty library shows where the first photos will go. Photos waiting for export dim in the filmstrip and carry an arrow until written. A photo that failed, or was still waiting when you cancelled, keeps a **Not exported** mark until the next export.
 - The first time you open a photo directly from the grid in Develop, it brightens over a fifth of a second. Reduce Motion turns this off.
 - A new wordmark, clearer numbers and file names, and a photograph of Howe Ridge in About flowstate.
 - A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
@@ -28,8 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Compare marks both pictures, Before and After, on the photos themselves. Its symbol shows whether they will stand side by side or above each other.
 - Photos in the filmstrip keep their brightness in Develop. Narrow grid frames show 5★ instead of five stars.
 - Import says that Add leaves your files where they are and writes no second file. It goes back to Add when you move from a card to a folder, unless you chose Copy for a folder yourself.
+- Import starts on Copy for every memory card and USB stick, also when you review a tracked folder. Choose Add there and it says that your photos stay on the card. When it is done, it says whether the photos were added where they are or copied, and to which folder.
 - Import, Export, Find Originals and the other dialogues share one layout. Paths show where they end, and empty views say what to do in one line.
-- Metadata folds. It starts closed in Develop. While you crop, only the crop controls show.
+- Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 
 ### Removed
 
@@ -37,6 +39,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A number typed into a slider goes to the photo you typed it for, also when you click another photo before Return, and with Auto Sync on.
+- A dialogue changes the photos it was opened with, even if the selection changes behind it. **Show Photos in Subfolders** waits until it closes.
+- The Photographer filter shows with one photographer when other photos have none.
+- Slider tracks and the reject mark on a selected photo are easier to see. VoiceOver can use the eye on a panel.
 - You can keep typing in Search when the results change without flagging or rating photos.
 - Press Esc to cancel a drag on a slider, the tone curve or a colour wheel. If the photo changes or you switch apps, the drag stops without saving, even with Auto Sync on. Clicking the handle without moving it keeps the arrow keys on the slider.
 - After dragging a slider or switching photos, Left and Right move between photos again. Space zooms even when a slider has focus.

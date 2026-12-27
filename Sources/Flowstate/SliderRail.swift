@@ -40,9 +40,9 @@ struct SliderRail: View {
 
     var body: some View {
         let live = edited && look.enabled, near = (look.hovering || look.pressed) && look.enabled
-        let rail = !look.enabled ? Color.control : near ? .disabledInk : .rail
-        let ink = !look.enabled ? Color.rail : live ? .activeFill : .quietInk
-        let fill = Color.activeFill, ring = Color.active, ground = Color.panel, mark = look.enabled ? Color.quietInk : .rail
+        let rail = !look.enabled ? Color.control : near ? .railHover : .rail
+        let ink = !look.enabled ? Color.disabledInk : live ? .activeFill : .quietInk
+        let fill = Color.activeFill, ring = Color.active, ground = Color.panel, mark = look.enabled ? Color.quietInk : .disabledInk
         Canvas { context, bounds in
             context.translateBy(x: Self.bleed, y: Self.bleed)
             let size = CGSize(width: bounds.width - 2 * Self.bleed, height: bounds.height - 2 * Self.bleed)
