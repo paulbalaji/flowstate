@@ -21,8 +21,15 @@ const Guide = struct {
     strength: f32,
     tolerance: f32,
     radius: f32,
-    /// From ISO 1600 up, what black did to each channel.
-    clips: ?[3]noise.Clip,
+    /// The rest is only used from ISO 1600 up. What black did to each channel.
+    high: bool,
+    clips: [3]noise.Clip,
+    /// What a cell's own colour leaves over, and the noise in that.
+    rest: []@Vector(4, f32),
+    /// One over the light of a cell.
+    gains: []f32,
+    /// Standard errors that a colour must stand out by.
+    margin: f32,
     w: usize,
     cols: usize,
     cells: []RGB,
@@ -75,10 +82,6 @@ const Guide = struct {
                 // zero-mean Gaussian clipped at zero averages 0.399σ.
                 // Approximate the falling bias up to two standard deviations.
                 const mean = pooled / all(total);
-                if (self.clips) |*clips| {
-                    self.ratios[pos] = self.measured(clips, mean, total);
-                    continue;
-                }
                 // Only read noise is present at black. Counting the
                 // signal-dependent term here clips real shadow colours.
                 const sigma = @sqrt(self.read + all(1));
@@ -97,18 +100,57 @@ const Guide = struct {
         }
     }
 
-    // The colour of a pooled mean. Undo what black added, then divide by
-    // the light. The mean is made of many samples, so only their joint
-    // noise may pull it towards the As Shot white.
-    fn measured(self: *const Guide, clips: *const [3]noise.Clip, mean: RGB, cells: f32) RGB {
+    // From ISO 1600 up, average the cells that noise alone could make
+    // differ. Each channel counts by its own noise, so the clean ones tell
+    // a lip or a fold from skin where the noisy ones cannot.
+    fn gather(self: *const Guide, first: usize, end: usize) void {
+        const rows = self.cells.len / self.cols;
+        const r: usize = @intFromFloat(@ceil(self.radius));
+        const edge = self.radius + 1 - @as(f32, @floatFromInt(r));
+        // Mean and spread of three squared standard errors.
+        const limit = 3 * (1 + self.margin * @sqrt(2.0 / 3.0));
+        for (first..end) |y| {
+            for (0..self.cols) |x| {
+                const pos = y * self.cols + x;
+                const centre = self.cells[pos];
+                const precision = all(0.5 / limit) / self.noiseOf(centre);
+                var pooled: RGB = @splat(0);
+                var total: f32 = 0;
+                for (y -| r..@min(rows, y + r + 1)) |j| {
+                    for (x -| r..@min(self.cols, x + r + 1)) |i| {
+                        const p = self.cells[j * self.cols + i];
+                        const d = p - centre;
+                        const distance = sum(d * d * precision);
+                        const outer = i + r == x or i == x + r or j + r == y or j == y + r;
+                        const weight = (if (outer) edge else 1) / (1 + distance * distance);
+                        pooled += p * all(weight);
+                        total += weight;
+                    }
+                }
+                // The mean is made of many samples. Only their joint
+                // noise may pull it towards the As Shot white.
+                const colour = self.undo(pooled / all(total));
+                const light = sum(colour * self.weights);
+                const spread = sum(self.noiseOf(colour) * self.weights * self.weights) / total;
+                const doubt = spread / @max(light, @sqrt(spread));
+                self.ratios[pos] = (colour + self.neutral * all(doubt)) / all(@max(0, light) + doubt);
+            }
+        }
+    }
+
+    // Of the mean of a cell. One red or blue site in four and one green
+    // in two are independent.
+    fn noiseOf(self: *const Guide, mean: RGB) RGB {
+        return (self.shot * mean + self.read + all(1)) / (RGB{ 0.25, 0.5, 0.25 } * all(side * side));
+    }
+
+    // Take back what black added to a mean.
+    fn undo(self: *const Guide, mean: RGB) RGB {
         var colour: [3]f32 = mean;
-        for (&colour, clips) |*v, *clip| {
+        for (&colour, &self.clips) |*v, *clip| {
             if (clip.at(v.*)) |dark| v.* = @floatCast(@max(0, dark.mean));
         }
-        const light = sum(@as(RGB, colour) * self.weights);
-        const spread = sum((self.shot * colour + self.read) * self.weights * self.weights) / (16 * cells);
-        const doubt = spread / @max(light, @sqrt(spread));
-        return (colour + self.neutral * all(doubt)) / all(@max(0, light) + doubt);
+        return colour;
     }
 
     // Each near estimate covers five cells across. Sample it on a
@@ -142,6 +184,58 @@ const Guide = struct {
                 }
                 const mix = variance / @max(1, variance + 0.5 * sum(centre * centre));
                 self.cells[pos] = near + all(mix) * (pooled / all(total) - near);
+            }
+        }
+    }
+
+    // Set each cell against its pooled colour in the cell's own light.
+    fn compare(self: *const Guide, first: usize, end: usize) void {
+        for (first * self.cols..end * self.cols) |pos| {
+            const colour = self.ratios[pos];
+            const noisy = self.noiseOf(self.cells[pos]);
+            const mean = self.undo(self.cells[pos]);
+            const light = sum(mean * self.weights);
+            const left: [3]f32 = mean - colour * all(light);
+            const own = self.weights * self.weights * all(sum(colour * colour));
+            const spread = sum(noisy * (all(1) - all(2) * colour * self.weights + own));
+            self.rest[pos] = .{ left[0], left[1], left[2], spread };
+            // Dividing by the light fades out as it sinks into its noise.
+            const doubt = sum(noisy * self.weights * self.weights);
+            self.gains[pos] = @max(0, light) / (light * light + doubt);
+        }
+    }
+
+    // Smoothing costs freckles, lips and blush more than it saves in good
+    // light. Give back what the cells around leave over in common, and
+    // what sets this one apart, each by the share noise cannot explain.
+    fn detail(self: *const Guide, first: usize, end: usize) void {
+        const rows = self.cells.len / self.cols;
+        const taps = [3]f32{ 0.25, 0.5, 0.25 };
+        // Sum of the squared weights. A mean of noise varies by all of
+        // itself, a mean square over the cells by its root.
+        const share = 0.375 * 0.375;
+        const common = (1 + self.margin) * share;
+        const single = (1 + self.margin * 0.375) * (1 - share);
+        for (first..end) |y| {
+            for (0..self.cols) |x| {
+                var mean: @Vector(4, f32) = @splat(0);
+                var power: f32 = 0;
+                for (taps, 0..) |wy, j| {
+                    const from = self.rest[@min(rows - 1, y + j -| 1) * self.cols ..][0..self.cols];
+                    for (taps, 0..) |wx, i| {
+                        const p = from[@min(self.cols - 1, x + i -| 1)];
+                        mean += p * @as(@Vector(4, f32), @splat(wy * wx));
+                        power += wy * wx * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+                    }
+                }
+                const pos = y * self.cols + x;
+                const own = self.rest[pos];
+                const middle = RGB{ mean[0], mean[1], mean[2] };
+                const shared = sum(middle * middle);
+                const a = @max(0, 1 - common * mean[3] / @max(1e-9, shared));
+                const b = @max(0, 1 - single * mean[3] / @max(1e-9, power - shared));
+                const back = middle * all(a) + (RGB{ own[0], own[1], own[2] } - middle) * all(b);
+                self.cells[pos] = @max(all(0), self.ratios[pos] + back * all(self.gains[pos]));
             }
         }
     }
@@ -205,7 +299,7 @@ const Guide = struct {
         // Under deep blue or red light the weights nearly cancel. The
         // light is then noisier than the colours it would scale. Lean on
         // the photon count instead, which every channel adds to.
-        if (self.clips != null) {
+        if (self.high) {
             var spread = zero;
             var ratios = zero;
             var count = zero;
@@ -265,6 +359,11 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
     if (strength == 0) return null;
     const cells = try allocator.alloc(RGB, 2 * rows * cols);
     defer allocator.free(cells);
+    const high = iso >= noise.minimum_measured_iso;
+    const rest = try allocator.alloc(@Vector(4, f32), if (high) rows * cols else 0);
+    defer allocator.free(rest);
+    const gains = try allocator.alloc(f32, rest.len);
+    defer allocator.free(gains);
     const pixels = try allocator.alloc(Pixel, source.len);
     var clips: [3]noise.Clip = undefined;
     for (&clips, scaled.a, scaled.b, scaled.lift) |*clip, a, b, lift| clip.* = .init(a, b, lift);
@@ -273,8 +372,14 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
         .pixels = pixels,
         .strength = strength,
         .tolerance = 16 * (1.5 - settings.chroma_detail / 100) * (0.75 + settings.chroma / 100),
-        .radius = 1 + settings.smoothness / 50 + extra,
-        .clips = if (iso >= noise.minimum_measured_iso) clips else null,
+        .radius = 1 + settings.smoothness / 50 + extra + @as(f32, if (high) 1 else 0),
+        .high = high,
+        .clips = clips,
+        .rest = rest,
+        .gains = gains,
+        // Two at the default Smoothness. One would leave single cells of
+        // noise standing as coloured spots.
+        .margin = settings.smoothness / 25 + extra,
         .w = w,
         .cols = cols,
         .cells = cells[0 .. rows * cols],
@@ -286,8 +391,14 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
     };
     const n = @min(48, rows);
     strips(&guide, rows, n, Guide.means);
-    strips(&guide, rows, n, Guide.pool);
-    strips(&guide, rows, n, Guide.coarse);
+    if (high) {
+        strips(&guide, rows, n, Guide.gather);
+        strips(&guide, rows, n, Guide.compare);
+        strips(&guide, rows, n, Guide.detail);
+    } else {
+        strips(&guide, rows, n, Guide.pool);
+        strips(&guide, rows, n, Guide.coarse);
+    }
     strips(&guide, h, n, Guide.restore);
     return pixels;
 }
@@ -399,4 +510,39 @@ test "dark skin cut off at black keeps its colour under warm light" {
     try std.testing.expect(before[2] / before[1] > 1.08 * skin[2] / skin[1]);
     try std.testing.expectApproxEqRel(skin[2] / skin[1], after[2] / after[1], 0.03);
     try std.testing.expectApproxEqRel(skin[0] / skin[1], after[0] / after[1], 0.03);
+}
+
+test "a freckle stands out from noise that leaves no spots on the skin around it" {
+    const w = 512;
+    const original = try std.testing.allocator.alloc(Pixel, w * w);
+    defer std.testing.allocator.free(original);
+    var gen = std.Random.DefaultPrng.init(8);
+    const skin = [3]f64{ 9000, 8000, 4500 };
+    const freckle = [3]f64{ 8000, 5600, 2700 };
+    const model = noise.Model{ .a = @splat(0.0012), .b = @splat(3e-6) };
+    for (original, 0..) |*p, i| {
+        const inside = i % w % 128 >= 56 and i % w % 128 < 72 and i / w % 128 >= 56 and i / w % 128 < 72;
+        for (p, if (inside) freckle else skin) |*v, x|
+            v.* = @intFromFloat(@max(0, x + 65535 * @sqrt(0.0012 * x / 65535 + 3e-6) * gen.random().floatNorm(f64)));
+    }
+    const pixels = (try filter(std.testing.allocator, original, w, model, .{ 0.25, 0.5, 0.25 }, .{ 0.6, 1, 0.7 }, 6400, &.{ .chroma = 25 })).?;
+    defer std.testing.allocator.free(pixels);
+    var spots: usize = 0;
+    var kept: f64 = 0;
+    for (0..w / side) |y| {
+        for (0..w / side) |x| {
+            var s: @Vector(3, f64) = @splat(0);
+            for (0..side) |j| for (pixels[(y * side + j) * w + x * side ..][0..side]) |p| {
+                s += @floatFromInt(@as(@Vector(3, u16), p));
+            };
+            const change = (s[0] / s[1]) / (skin[0] / skin[1]) - 1;
+            const u = x % 16;
+            const v = y % 16;
+            if (u >= 7 and u < 9 and v >= 7 and v < 9) {
+                kept += change / ((freckle[0] / freckle[1]) / (skin[0] / skin[1]) - 1) / 64;
+            } else if (@max(u, 15 - u) > 10 or @max(v, 15 - v) > 10) spots += @intFromBool(@abs(change) > 0.03);
+        }
+    }
+    try std.testing.expect(kept > 0.75);
+    try std.testing.expect(spots < 20);
 }
