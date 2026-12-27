@@ -181,10 +181,10 @@ struct SettingsPicker: View {
         Button("Check all") { groups = Set(EditGroup.allCases).subtracting(saving ? [.heal] : []) }
         Button("Check none") { groups.removeAll() }
         Button("Modified") { groups = lib.sheetSource?.copyGroups ?? [] }
-            .help("Select changed settings except crop and 90° turns")
+            .help("Select changed settings except Crop & Rotation, Heal and Masking")
         if saving {
             Button("Default") { groups = lib.sheetSource?.presetGroups ?? [] }
-                .help("Modified settings except White Balance, Exposure, crop and rotation")
+                .help("Changed settings except White Balance, Exposure, rotation, crop, Heal and Masking")
         }
     }
 
