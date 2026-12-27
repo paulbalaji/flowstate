@@ -127,8 +127,11 @@ extension Checks {
 
         let missing = folder.appending(path: "missing.jpg")
         try files.removeItem(at: first)
+        let directory = open(folder.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard directory >= 0 else { throw Failure("Could not open the export folder") }
+        defer { close(directory) }
         do {
-            try Imaging.publishOrRestore(missing, to: first, backup: backup) {}
+            try Imaging.publishOrRestore(missing, to: first, backup: backup, in: directory) {}
             throw Failure("Published a missing export")
         } catch POSIXError.ENOENT {}
         try expect(try Data(contentsOf: first) == previous && !files.fileExists(atPath: backup.path),
@@ -137,7 +140,7 @@ extension Checks {
         try previous.write(to: backup)
         try changed.write(to: first)
         do {
-            try Imaging.publishOrRestore(next, to: first, backup: backup) {}
+            try Imaging.publishOrRestore(next, to: first, backup: backup, in: directory) {}
             throw Failure("Replaced a competing file")
         } catch let error as Failure where error.errorDescription ==
             "Could not restore the previous file. Check \(backup.lastPathComponent) and \(next.lastPathComponent)." {}

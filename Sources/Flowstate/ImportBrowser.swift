@@ -77,8 +77,18 @@ struct ImportBrowser: View {
         }
         .frame(idealWidth: 220, maxHeight: .infinity).background(Color.panel)
         .task(id: revision) {
-            let mounted = await BrowserPlace.mounted()
-            if !Task.isCancelled { volumes = mounted }
+            let roots = await BrowserPlace.mounted()
+            guard !Task.isCancelled else { return }
+            volumes = roots.map { BrowserPlace(url: $0, name: $0.lastPathComponent, icon: "externaldrive") }
+            await withTaskGroup(of: BrowserPlace?.self) { group in
+                for url in roots { group.addTask { BrowserPlace.describe(url) } }
+                for await place in group {
+                    guard !Task.isCancelled else { return }
+                    if let place, let index = volumes.firstIndex(where: { $0.url == place.url }) {
+                        volumes[index] = place
+                    }
+                }
+            }
         }
         .onChange(of: folder, initial: true) {
             if folder != displayed { browse(folder, .refresh) }
@@ -127,7 +137,7 @@ struct ImportBrowser: View {
     private func go() {
         guard !location.isEmpty else { return }
         let path = (location as NSString).expandingTildeInPath
-        browse(URL(fileURLWithPath: path, isDirectory: true, relativeTo: folder).absoluteURL.standardizedFileURL)
+        browse(URL(fileURLWithPath: path, isDirectory: true, relativeTo: folder).absoluteURL.standardized)
     }
 
     private enum Navigation { case select, back, refresh }
@@ -163,7 +173,6 @@ struct ImportBrowser: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.directoryURL = folder
         panel.begin { response in
             if response == .OK, let url = panel.url { browse(url) }
         }
@@ -183,16 +192,29 @@ private struct BrowserPlace: Identifiable, Sendable {
         BrowserPlace(url: .downloadsDirectory, name: "Downloads")
     ]
 
-    static func mounted() async -> [BrowserPlace] {
-        let keys: Set<URLResourceKey> = [.volumeLocalizedNameKey, .volumeIsRemovableKey, .volumeIsEjectableKey]
-        let roots = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys),
-                                                         options: .skipHiddenVolumes) ?? []
-        return roots.map { url in
-            let info = try? url.resourceValues(forKeys: keys)
-            let removable = info?.volumeIsRemovable == true || info?.volumeIsEjectable == true
-            return BrowserPlace(url: url, name: info?.volumeLocalizedName ?? url.lastPathComponent,
-                                icon: removable ? "sdcard" : "externaldrive")
+    // Ask the kernel for cached mount points only. Foundation's volume
+    // listing can wait for an unrelated drive before returning even one URL.
+    @concurrent static func mounted() async -> [URL] {
+        let count = getfsstat(nil, 0, MNT_NOWAIT)
+        guard count > 0 else { return [] }
+        var mounts = Array(repeating: statfs(), count: Int(count) + 8)
+        let bytes = Int32(mounts.count * MemoryLayout<Darwin.statfs>.stride)
+        let loaded = getfsstat(&mounts, bytes, MNT_NOWAIT)
+        guard loaded > 0 else { return [] }
+        return mounts.prefix(Int(loaded)).compactMap { entry in
+            guard entry.f_flags & UInt32(MNT_DONTBROWSE) == 0 else { return nil }
+            var name = entry.f_mntonname
+            let path = withUnsafeBytes(of: &name) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+            return URL(fileURLWithPath: path, isDirectory: true)
         }
+    }
+
+    static func describe(_ url: URL) -> BrowserPlace? {
+        guard !Task.isCancelled,
+              let info = try? url.resourceValues(forKeys: [.volumeLocalizedNameKey, .volumeIsRemovableKey, .volumeIsEjectableKey]) else { return nil }
+        let removable = info.volumeIsRemovable == true || info.volumeIsEjectable == true
+        return BrowserPlace(url: url, name: info.volumeLocalizedName ?? url.lastPathComponent,
+                            icon: removable ? "sdcard" : "externaldrive")
     }
 
     static func folders(in url: URL) async throws -> [BrowserPlace] {

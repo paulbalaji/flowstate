@@ -50,9 +50,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The grid toolbar fits the smallest window. In narrow windows, open Shooting Statistics from the Library menu.
 - When every file is skipped, Export says nothing was exported.
 - VoiceOver identifies selected grid photos, star ratings and snapshot actions. Saving a snapshot shows when you are editing a virtual copy.
+- Export stops if its folder is moved or replaced. If the previous file cannot go to the Trash, the result shows its new name.
+- You can stop opening a project on an unresponsive drive. Moving a preset to the Trash no longer holds up editing.
+- A slow card or drive no longer stops you editing or cancelling during import, export or reconnection.
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
-- Offline RAW photos keep their saved previews and earlier edits across successive catalogue updates.
+- Offline photos keep their saved previews and earlier edits across catalogue updates. Older previews are marked out of date.
+- After an update, you can paste settings across a RAW shoot without waiting for the drive or scrolling through the photos. flowstate reports how many photos it skipped and why.
+- **After update** includes RAW photos from 0.3.0 with grain or changes to Highlights, Shadows, Whites or Blacks.
 - When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
 - Export protects originals, including photos restored to the catalogue after you confirmed a replacement. It keeps missing originals’ filenames free and ignores unavailable originals elsewhere.
 - Background searches no longer redirect actions to different photos.

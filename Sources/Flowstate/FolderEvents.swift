@@ -2,15 +2,14 @@ import CoreServices
 import Foundation
 import Grain
 
-@MainActor final class FolderEvents {
+actor FolderEvents {
     private var stream: Stream?
 
-    init?(folders: Set<URL>, trees: [URL] = [], changed: @escaping @MainActor @Sendable () -> Void) {
+    func watch(folders: Set<URL>, trees: [URL] = [], changed: @escaping @MainActor @Sendable () -> Void) {
         let paths = Set(folders.filter(\.isFileURL).map { PathKey($0.standardizedFileURL.path) })
         let roots = Set(trees.filter(\.isFileURL).map { PathKey($0.standardizedFileURL.path) })
-        guard !paths.isEmpty || !roots.isEmpty,
-              let stream = Stream(paths: paths, roots: roots, changed: changed) else { return nil }
-        self.stream = stream
+        guard !Task.isCancelled else { return }
+        stream = paths.isEmpty && roots.isEmpty ? nil : Stream(paths: paths, roots: roots, changed: changed)
     }
 
     func stop() {
@@ -18,27 +17,32 @@ import Grain
     }
 
     // Keep the non-Sendable CoreServices handle and its teardown together.
-    // The stream borrows the callback until it is stopped and invalidated.
+    // CoreServices retains the callback while its queue drains.
     private final class Stream {
         let ref: FSEventStreamRef
-        let callback: Callback
 
         init?(paths: Set<PathKey>, roots: Set<PathKey>, changed: @escaping @MainActor @Sendable () -> Void) {
-            callback = Callback(paths: paths, roots: roots, changed: changed)
+            let callback = Callback(paths: paths, roots: roots, changed: changed)
+            defer { withExtendedLifetime(callback) {} }
             var context = FSEventStreamContext()
             context.info = Unmanaged.passUnretained(callback).toOpaque()
+            context.retain = { pointer in
+                _ = Unmanaged<Callback>.fromOpaque(pointer!).retain()
+                return pointer
+            }
+            context.release = { pointer in Unmanaged<Callback>.fromOpaque(pointer!).release() }
             let options = kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagFileEvents
             guard let stream = FSEventStreamCreate(nil, { _, info, count, rawPaths, flags, _ in
                 guard let info else { return }
                 let callback = Unmanaged<Callback>.fromOpaque(info).takeUnretainedValue()
                 let paths = rawPaths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
                 for index in 0..<count where callback.matches(paths[index], flags[index]) {
-                    MainActor.assumeIsolated { callback.changed() }
+                    Task { @MainActor in callback.changed() }
                     return
                 }
             }, &context, paths.union(roots).map(\.value) as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
                0.35, FSEventStreamCreateFlags(options)) else { return nil }
-            FSEventStreamSetDispatchQueue(stream, .main)
+            FSEventStreamSetDispatchQueue(stream, DispatchQueue(label: "flowstate.folder-events", qos: .utility))
             guard FSEventStreamStart(stream) else {
                 FSEventStreamInvalidate(stream)
                 FSEventStreamRelease(stream)

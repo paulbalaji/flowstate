@@ -58,7 +58,10 @@ struct Flowstate: App {
                 if MTLCreateSystemDefaultDevice() == nil {
                     ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
                 } else if projects.opening {
-                    ProgressView("Opening catalogue…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack {
+                        ProgressView("Opening catalogue…")
+                        Button("Stop", action: projects.stopOpening)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let library {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                         .modifier(CardMonitor(lib: library))
@@ -69,6 +72,7 @@ struct Flowstate: App {
                                                description: Text(projects.startupError ?? "")) }
             }
             .onOpenURL { projects.open($0) }
+            .onDisappear { projects.stopOpening() }
             .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
             .preferredColorScheme(.dark).tint(.quietInk).focusEffectDisabled()
             .onAppear {
@@ -313,7 +317,7 @@ struct Workspace: View {
                         }
                     }
                     HStack {
-                        Button("Show backup in Finder") { NSWorkspace.shared.activateFileViewerSelecting([change.backup]) }
+                        Button("Show backup in Finder") { Finder.reveal(change.backup) }
                         Spacer()
                         Button("Done", action: lib.cancelPresentation)
                             .keyboardShortcut(change.count == 0 ? .defaultAction : .cancelAction)
@@ -594,9 +598,9 @@ struct Workspace: View {
                 }
             }
             Spacer(minLength: 2)
-            if let job = lib.job {
+            if lib.job != nil {
                 ProgressView().controlSize(.small)
-                Button("Stop") { job.cancel() }.buttonStyle(StudioButtonStyle(height: 20))
+                Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
             } else if lib.checkingOriginals {
                 Button { lib.monitor?.cancel() } label: {
                     Label("Checking originals…", systemImage: "stop.circle")
@@ -604,7 +608,7 @@ struct Workspace: View {
             }
             if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
             if let folder = lib.exportedFolder {
-                Button("Show in Finder") { NSWorkspace.shared.open(folder) }
+                Button("Show in Finder") { Finder.show(folder) }
             }
             if lib.develop, let adjustment {
                 Text("±  " + adjustment.name.replacingOccurrences(of: "/", with: " › "))
@@ -816,7 +820,7 @@ struct Workspace: View {
             }.disabled(!lib.canVersion)
             Divider()
             Button("Adjust Capture Time…") { if !lib.selected.contains(item.id) { lib.select(item) }; lib.sheet = .time }
-            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+            Button("Reveal in Finder") { Finder.reveal(item.url) }
             Button("Locate Original…") { lib.locateOriginal(item) }.disabled(projects.busy)
             if case .album(let name) = lib.scope {
                 Button("Remove from Collection") { lib.change([item.id]) { $0.albums.remove(name) } }
@@ -882,7 +886,7 @@ struct Workspace: View {
         case .paste: lib.paste()
         case .reset: lib.commit(photo, Edits(), reset: true)
         case .auto(let balance): if lib.job == nil { lib.autoAdjust(photo, whiteBalance: balance) }
-        case .reveal: NSWorkspace.shared.activateFileViewerSelecting([photo.url])
+        case .reveal: Finder.reveal(photo.url)
         case .selectAll: lib.selected = Set(lib.visible.map(\.id))
         case .rotate(let turn): lib.mark(editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)

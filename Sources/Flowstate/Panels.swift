@@ -140,7 +140,7 @@ struct Inspector: View {
                     let folder = photo.url.deletingLastPathComponent().path
                     HStack(spacing: 7) {
                         field("Folder")
-                        Button { NSWorkspace.shared.activateFileViewerSelecting([photo.url]) } label: {
+                        Button { Finder.reveal(photo.url) } label: {
                             Text(folder).lineLimit(1).truncationMode(.head)
                         }.buttonStyle(ValueButtonStyle()).help(folder + "\nShow the original in Finder")
                     }

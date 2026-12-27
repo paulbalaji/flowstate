@@ -55,9 +55,12 @@ struct WriteLocation: Codable, Sendable {
         let problem: String
         // SQLite may omit errno for a failed journal open.
         var space = statfs()
-        if code == ENODEV || disconnected {
+        // A catalogue write can fail on the workspace actor. Use its saved
+        // volume name and SQLite errno there, never probe the drive again.
+        let probe = !Thread.isMainThread
+        if code == ENODEV || code == ENXIO || (probe && disconnected) {
             problem = "“\(name)” is disconnected. Reconnect it and try again."
-        } else if code == ENOSPC || code == EDQUOT || (catalogue && statfs(folder.path, &space) == 0 && space.f_bavail == 0) {
+        } else if code == ENOSPC || code == EDQUOT || (probe && catalogue && statfs(folder.path, &space) == 0 && space.f_bavail == 0) {
             problem = "“\(name)” is full. Free up space and try again."
         } else if code == EACCES || code == EPERM || code == EROFS {
             problem = "Can’t write to “\(folder.lastPathComponent)” on “\(name)”. Check write permissions or choose another folder."

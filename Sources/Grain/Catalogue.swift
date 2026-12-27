@@ -281,10 +281,12 @@ package struct RelinkIndex {
 package final class Catalogue {
     private let db: OpaquePointer
     private let location: WriteLocation
+    private var closeInBackground = false
     var atOriginalPath: Bool { sg_catalogue_at_path(db) }
     package let previews: URL
 
     let file: URL
+    private(set) var openedIdentity: FileStamp.Identity?
     package let projectURL: URL?
     private let rendering: Int
     private var schemaBackup: URL?
@@ -312,6 +314,7 @@ package final class Catalogue {
             let temporary = file.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: temporary) }
             _ = try Catalogue(file: temporary, cache: cache, project: true, create: true, rendering: rendering)
+            try Task.checkCancellation()
             try publishProject(temporary, to: file)
         }
         return try Catalogue(file: file, cache: cache, project: true, create: false, rendering: rendering)
@@ -332,15 +335,31 @@ package final class Catalogue {
             throw location.catalogueFailure(handle)
         }
         db = handle
-        if sg_catalogue_pending(db) {
-            let updatingPhotos = try verifyBackupRecords()
+        let pending = sg_catalogue_pending(db)
+        let updatingPhotos = pending ? try verifyBackupRecords() : false
+        // The provisional schema makes old rows readable for validation.
+        // Drop the write lock for the backup, then reject intervening edits.
+        if pending { sg_catalogue_rollback(db) }
+        guard let identity = try FileStamp(file)?.identity, atOriginalPath else {
+            throw Failure("The catalogue moved while opening.")
+        }
+        openedIdentity = identity
+        if pending {
             schemaBackup = try backupBeforeUpdate(to: rendering)
+            try check(sg_catalogue_resume_schema(db))
             // Keep the schema in the same transaction as loadUpdated's photo writes.
             if !updatingPhotos { try check(sg_catalogue_commit(db)) }
         }
     }
 
-    deinit { sg_catalogue_close(db) }
+    deinit {
+        // A project can live on a removable drive. Transfer sole ownership
+        // of its final close so a stalled filesystem cannot hold the window.
+        if closeInBackground && Thread.isMainThread {
+            nonisolated(unsafe) let handle = db
+            DispatchQueue.global(qos: .utility).async { sg_catalogue_close(handle) }
+        } else { sg_catalogue_close(db) }
+    }
 
     private func failure() -> Failure { location.catalogueFailure(db) }
 
@@ -372,6 +391,7 @@ package final class Catalogue {
         }
         upgrade = nil
         var photos = [Photo](), changes = [Photo]()
+        var checkCrops = [Int]()
         var affected = Set<Int>(), formerPairs = Set<PathKey>(), rawReview = Set<Int>()
         var changedRAW = [String: Int](), uncertainRAW = [String: Int]()
         try readPhotos { original, record in
@@ -401,10 +421,19 @@ package final class Catalogue {
                     }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
                 }
+                if photo.isRaw, photo.renderingVersion == 3 {
+                    let tone = photo.edits.basic ?? BasicEdits()
+                    if tone.highlights != 0 || tone.shadows != 0 || tone.whites != 0 || tone.blacks != 0 ||
+                        (photo.edits.finishing?.grain ?? 0) > 0 {
+                        affected.insert(photos.count)
+                        changedRAW[photo.displayCamera, default: 0] += 1
+                    }
+                }
                 photo.updateRendering(to: rendering, previousProfile: profile)
                 let changedProfile = profile.map { $0 != "Standard" && $0 != Profile.colour.rawValue } ?? false
-                if !photo.isRaw && (changedProfile || (photo.edits != Edits() && photo.hasDeliveryEdits)) {
-                    affected.insert(photos.count)
+                if !photo.isRaw {
+                    if changedProfile { affected.insert(photos.count) }
+                    else if photo.edits != Edits() { checkCrops.append(photos.count) }
                 }
                 changes.append(photo)
             }
@@ -419,9 +448,12 @@ package final class Catalogue {
             }
             let backup = try schemaBackup ?? backupBeforeUpdate(to: rendering)
             try save(changes)
+            // Checking orientation can open an original. Finish the schema write first.
+            for slot in checkCrops where photos[slot].hasDeliveryEdits { affected.insert(slot) }
             upgrade = Upgrade(slots: affected, rawReview: rawReview, changedRAW: changedRAW,
                               uncertainRAW: uncertainRAW, backup: backup)
         }
+        closeInBackground = projectURL != nil
         return photos
     }
 
@@ -590,19 +622,40 @@ package final class Catalogue {
     // the file reads are in progress are included in the transaction below.
     @MainActor private func reconnect(_ requests: [(Photo, URL)], relocation: FolderRelocation? = nil,
                                       requireDirect: Bool = true) async throws -> RelinkResult {
-        let check = Task.detached(priority: .userInitiated) { @Sendable () throws -> [VerifiedMove] in
-            try relocation?.checkDestination()
-            if relocation?.matches.isEmpty == true { return [] }
-            return try VerifiedMove.verify(requests, requireDirect: requireDirect)
+        let moves = try await Self.verify(requests, relocation: relocation, requireDirect: requireDirect)
+        // An edit may save during the final stats. In that case collect the
+        // latest families and recheck, without keeping a transaction open.
+        while true {
+            try Task.checkCancellation()
+            let revision = sg_catalogue_changes(db)
+            let records = try relinkRecords(moves, relocation: relocation)
+            try await Self.checkFiles(moves, relocation: relocation)
+            try Task.checkCancellation()
+            if revision == sg_catalogue_changes(db) {
+                return try writeRelinks(moves, records: records, relocation: relocation)
+            }
         }
-        let moves = try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
-        try Task.checkCancellation()
-        return try commitRelinks(moves, relocation: relocation)
     }
 
-    package func commitRelinks(_ moves: [VerifiedMove], relocation: FolderRelocation? = nil) throws -> RelinkResult {
-        try check(sg_catalogue_begin_relink(db))
-        defer { sg_catalogue_rollback(db) }
+    @concurrent private static func verify(_ requests: [(Photo, URL)], relocation: FolderRelocation?,
+                                            requireDirect: Bool) async throws -> [VerifiedMove] {
+        try relocation?.checkDestination()
+        if relocation?.matches.isEmpty == true { return [] }
+        return try VerifiedMove.verify(requests, requireDirect: requireDirect)
+    }
+
+    @concurrent private static func checkFiles(_ moves: [VerifiedMove], relocation: FolderRelocation?) async throws {
+        try relocation?.checkDestination()
+        for move in moves { try move.checkUnchanged() }
+    }
+
+    package func commitRelinks(_ moves: [VerifiedMove]) throws -> RelinkResult {
+        let records = try relinkRecords(moves, relocation: nil)
+        for move in moves { try move.checkUnchanged() }
+        return try writeRelinks(moves, records: records, relocation: nil)
+    }
+
+    private func relinkRecords(_ moves: [VerifiedMove], relocation: FolderRelocation?) throws -> RelinkResult {
         let sources = Set(moves.map { $0.photo.url })
         // An explicitly confirmed, unfinished original can be back at its own path.
         let destinations = Set(moves.filter { $0.destination != $0.photo.url }.map(\.destination))
@@ -629,6 +682,14 @@ package final class Catalogue {
             folders = try relocation.updatedFolders(trackedFolders())
             try validateFolders(folders)
         }
+        return (families, folders)
+    }
+
+    private func writeRelinks(_ moves: [VerifiedMove], records: RelinkResult, relocation: FolderRelocation?) throws -> RelinkResult {
+        var families = records.families
+        let folders = records.folders
+        try check(sg_catalogue_begin_relink(db))
+        defer { sg_catalogue_rollback(db) }
         for move in moves {
             let original = move.photo
             guard var family = families[original.url],
@@ -655,8 +716,6 @@ package final class Catalogue {
             let json = String(decoding: try JSONEncoder().encode(folders), as: UTF8.self)
             try check(sg_catalogue_relink_folders(db, json))
         }
-        for move in moves { try move.checkUnchanged() }
-        try relocation?.checkDestination()
         try Task.checkCancellation()
         try check(sg_catalogue_commit(db))
         return (families, folders)
@@ -724,15 +783,27 @@ package struct ExportRecord: Decodable, Sendable {
 }
 
 extension Catalogue {
-    // Only the workspace owns the live connection. Hold its transaction for
-    // the final rename and stamp check, never for rendering or hashing.
     @MainActor package final class Journal {
         let catalogue: Catalogue
+        package private(set) var pending = Set<String>()
+        private var closed = false
         package init(_ catalogue: Catalogue) { self.catalogue = catalogue }
 
-        func finish(_ source: Photo, options: ExportOptions, digest: Data,
-                    filename: String, bytes: Int, picture: Data?,
-                    publish: @Sendable ((URL) throws -> Bool) throws -> (FileStamp, String?)) throws -> (publication: (FileStamp, String?), warning: String?) {
+        func started(_ name: String) { pending.insert(name) }
+        func finished(_ name: String) { pending.remove(name) }
+        package func close() { closed = true }
+
+        func isOriginal(_ url: URL) throws -> Bool {
+            guard !closed else { throw CancellationError() }
+            try catalogue.check(sg_catalogue_check_current(catalogue.db))
+            let found = sg_catalogue_original(catalogue.db, url.path)
+            guard found >= 0 else { throw catalogue.failure() }
+            return found == 1
+        }
+
+        func record(_ source: Photo, options: ExportOptions, digest: Data,
+                    filename: String, bytes: Int, picture: Data?) throws {
+            guard !closed else { throw CancellationError() }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             func json(_ value: some Encodable) throws -> String {
@@ -742,18 +813,9 @@ extension Catalogue {
                                             filename: filename, bytes: bytes, picture: picture)
             let db = catalogue.db
             try digest.withUnsafeBytes { raw in
-                try catalogue.check(sg_catalogue_begin_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
+                try catalogue.check(sg_catalogue_record_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
                                                              Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress))
             }
-            defer { sg_catalogue_rollback(db) }
-            let result = try publish { url in
-                let found = sg_catalogue_original(db, url.path)
-                guard found >= 0 else { throw catalogue.failure() }
-                return found == 1
-            }
-            do { try catalogue.check(sg_catalogue_commit(db)) }
-            catch { return (result, "\(filename) · Exported, but its catalogue record could not be saved. \(error.localizedDescription)") }
-            return (result, nil)
         }
     }
 
