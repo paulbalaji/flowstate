@@ -31,7 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - In Develop, moving a slider while a RAW photo opens updates the saved preview straight away when it matches your profile and settings. At 100%, fine detail follows.
 - On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
 - Grid and the filmstrip mark camera previews until your RAW colours are ready. Loupe, Compare and Develop can show a saved preview when a drive is offline.
-- **Add** lists photos straight away. You can rate and edit while the details load, without copying originals. If you stop Add or disconnect a card, photos you rated or edited keep their place. Reopen the catalogue or reconnect the card to finish adding them.
+- **Add** lists photos straight away, even on slow drives. You can rate and edit while the details load, without copying originals. If you stop Add or disconnect a card, photos you rated or edited keep their place. Reopen the catalogue or reconnect the card to finish adding them.
 - When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together. Retrying skips identical copies and clears unfinished transfers.
 - Copy verifies every selected original before opening the photos. Even a photo that cannot be opened is copied. The report distinguishes missing files from photos that could not be opened.
 - During import and export, Undo and Redo wait before adding or removing photos and virtual copies. You can still undo edits, stars and flags.
@@ -58,7 +58,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A slow card or drive no longer stops you editing or cancelling during import, export or reconnection.
 - Edits and exports in Compare stay on the highlighted photo when an import finishes. Develop and Loupe open that photo even if its new rating hides it from the grid.
 - Stopping Add no longer blocks Undo. If you rated several photos together, Undo still restores the ratings of those you kept.
-- Locate Original recognises a photo moved during Add without reopening the catalogue.
+- Once Add has read the capture time, Locate Original recognises a moved photo without reopening the catalogue.
 - Undo restores Develop History when you remove a photo or virtual copy.
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.

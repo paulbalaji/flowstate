@@ -848,10 +848,13 @@ private enum Interruption { case cancel, abandon, move }
     guard let pending = lib.photos.last, pending.needsDetails else { throw Failure("Expected an unfinished photo") }
     rate([first.id, pending.id], 5)
     if interruption == .move {
+        try waitFor("Add did not collect the rated photo’s capture time") { lib.photos.last?.pendingCapture != nil || lib.job == nil }
+        guard lib.photos.last?.pendingCapture != nil else { throw Failure("Missing evidence on the unfinished row") }
         try FileManager.default.moveItem(at: last, to: moved)
         defer { try? FileManager.default.moveItem(at: moved, to: last) }
         try waitFor("Add did not report the missing file") { lib.job == nil }
-        guard let live = lib.photos.last, live.id == pending.id, live.needsDetails, live.rating == 5,
+        guard lib.error?.contains(last.path) == true,
+              let live = lib.photos.last, live.id == pending.id, live.needsDetails, live.rating == 5,
               let saved = try db.load().last, saved.id == live.id else { throw Failure("Lost an unfinished rating") }
         _ = try VerifiedMove.verify([(saved, moved)])
         _ = try VerifiedMove.verify([(live, moved)])
