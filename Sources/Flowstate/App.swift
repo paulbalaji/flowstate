@@ -710,6 +710,8 @@ struct Workspace: View {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
         }
+        // A number opens a moment before it has the keyboard. Digits typed meanwhile must not rate the photo.
+        if lib.keyboard.entry != nil { return true }
         let owner = keyOwner
         if owner == .drag {
             if event.keyCode == 53 {

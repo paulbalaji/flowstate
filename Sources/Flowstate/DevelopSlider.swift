@@ -255,6 +255,15 @@ struct DevelopSlider: View {
     }
 }
 
+/// Takes the keyboard once it is in the window. SwiftUI may put it there later than the next update on macOS 15.
+final class EntryField: NSTextField {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { return }
+        DispatchQueue.main.async { [weak self] in self?.selectText(nil) }
+    }
+}
+
 /// AppKit provides explicit select-all on first activation on macOS 14.
 private struct SliderEntry: NSViewRepresentable {
     let label: String
@@ -263,7 +272,7 @@ private struct SliderEntry: NSViewRepresentable {
     let end: (Double?) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField(string: label)
+        let field = EntryField(string: label)
         field.delegate = context.coordinator
         field.font = .figures(Style.body)
         field.alignment = .right
@@ -272,11 +281,12 @@ private struct SliderEntry: NSViewRepresentable {
         field.textColor = NSColor(Color.ink)
         field.focusRingType = .none
         keyboard.entry = field
-        DispatchQueue.main.async { field.selectText(nil) }
         return field
     }
 
     func updateNSView(_ field: NSTextField, context: Context) {}
+    static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) { coordinator.entry.release(field) }
+    func release(_ field: NSTextField) { if keyboard.entry === field { keyboard.entry = nil } }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
@@ -286,6 +296,7 @@ private struct SliderEntry: NSViewRepresentable {
 
         func controlTextDidEndEditing(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
+            entry.release(field)
             entry.end(cancelled ? nil : entry.scale.parse(field.stringValue))
         }
 

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS 15, a click on a slider’s number could send what you typed to the photo as a star rating. The number now always gets it.
+
 ## [0.3.0] - 2026-12-27
 
 ### Before you update
