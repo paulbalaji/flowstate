@@ -1,0 +1,196 @@
+//! Estimate chromaticity on the native camera grid, once before reduction.
+//! A Bayer cell has one red and one blue measurement. Average 4×4 such
+//! cells before comparing their colours, then restore each site's own Y.
+const std = @import("std");
+const noise = @import("raw_noise.zig");
+const strips = @import("develop.zig").strips;
+const Pixel = [3]u16;
+const RGB = @Vector(3, f32);
+const side = 8;
+
+fn all(x: f32) RGB {
+    return @splat(x);
+}
+fn sum(x: RGB) f32 {
+    return @reduce(.Add, x);
+}
+
+const Guide = struct {
+    source: []const Pixel,
+    pixels: []Pixel,
+    strength: f32,
+    tolerance: f32,
+    radius: f32,
+    w: usize,
+    cols: usize,
+    cells: []RGB,
+    ratios: []RGB,
+    weights: RGB,
+    neutral: RGB,
+    shot: RGB,
+    read: RGB,
+
+    fn means(self: *const Guide, first: usize, end: usize) void {
+        for (first..end) |y| {
+            const bottom = @min((y + 1) * side, self.pixels.len / self.w);
+            for (0..self.cols) |x| {
+                const right = @min((x + 1) * side, self.w);
+                var s: @Vector(3, u32) = @splat(0);
+                for (y * side..bottom) |j| {
+                    for (self.source[j * self.w + x * side .. j * self.w + right]) |p| s += @as(@Vector(3, u16), p);
+                }
+                self.cells[y * self.cols + x] = @as(RGB, @floatFromInt(s)) / all(@floatFromInt((bottom - y * side) * (right - x * side)));
+            }
+        }
+    }
+
+    fn pool(self: *const Guide, first: usize, end: usize) void {
+        const rows = self.cells.len / self.cols;
+        for (first..end) |y| {
+            for (0..self.cols) |x| {
+                const pos = y * self.cols + x;
+                const centre = self.cells[pos];
+                const variance = sum(self.shot * centre + self.read);
+                // Two means each have sixteen independent observations
+                // per colour. Keep neighbours within three standard errors.
+                const limit = 1 + (2.0 * 9 / 16.0) * variance;
+                var pooled: RGB = @splat(0);
+                var total: f32 = 0;
+                const r: usize = @intFromFloat(@ceil(self.radius));
+                const edge = self.radius + 1 - @as(f32, @floatFromInt(r));
+                for (y -| r..@min(rows, y + r + 1)) |j| {
+                    for (x -| r..@min(self.cols, x + r + 1)) |i| {
+                        const p = self.cells[j * self.cols + i];
+                        const d = p - centre;
+                        const distance = sum(d * d) / limit;
+                        const outer = i + r == x or i == x + r or j + r == y or j == y + r;
+                        const weight = (if (outer) edge else 1) / (1 + distance * distance);
+                        pooled += p * all(weight);
+                        total += weight;
+                    }
+                }
+                // Invert the black clip on the neighbourhood mean. A
+                // zero-mean Gaussian clipped at zero averages 0.399σ.
+                // Approximate the falling bias up to two standard deviations.
+                const mean = pooled / all(total);
+                // Only read noise is present at black. Counting the
+                // signal-dependent term here clips real shadow colours.
+                const sigma = @sqrt(self.read + all(1));
+                const tail = @max(all(0), all(2) - mean / sigma);
+                const colour = @max(all(0), mean - all(0.15625) * sigma * tail * tail);
+                const light = sum(colour * self.weights);
+                // Bound division by a noisy estimate of light. The uncertainty
+                // falls as the surrounding signal rises. A black surround
+                // with no recoverable colour has only the As Shot white.
+                const uncertainty = sum(self.read) / @max(1, sum(mean));
+                self.ratios[pos] = if (light > 0)
+                    (colour + self.neutral * all(uncertainty)) / all(light + uncertainty)
+                else
+                    self.neutral;
+            }
+        }
+    }
+
+    fn row(self: *const Guide, y: usize) []const RGB {
+        const offset = @min(y * self.cols, self.ratios.len - self.cols);
+        return self.ratios[offset..][0..self.cols];
+    }
+
+    fn restore(self: *const Guide, first: usize, end: usize) void {
+        for (first..end) |y| {
+            const j = (y + side / 2) / side;
+            const a = self.row(j -| 1);
+            const b = self.row(j);
+            const fy = all((@as(f32, @floatFromInt((y + side / 2) % side)) + 0.5) / side);
+            var left = a[0] + fy * (b[0] - a[0]);
+            var start: usize = 0;
+            for (0..self.cols + 1) |i| {
+                const k = @min(i, self.cols - 1);
+                const right = a[k] + fy * (b[k] - a[k]);
+                const stop = @min(self.w, i * side + side / 2);
+                const step = (right - left) / all(side);
+                for (self.pixels[y * self.w + start .. y * self.w + stop], 0..) |*p, x| {
+                    const ratio = left + step * all(@as(f32, @floatFromInt(x)) + 0.5);
+                    const v: RGB = @floatFromInt(@as(@Vector(3, u16), self.source[y * self.w + start + x]));
+                    const predicted = ratio * all(@max(0, sum(v * self.weights)));
+                    const delta = predicted - v;
+                    // An isolated saturated line or lamp may be much
+                    // narrower than a cell. Retain statistically distinct sites.
+                    const power = sum(delta * delta);
+                    const limit = 1 + self.tolerance * sum(self.shot * v + self.read);
+                    const amount = @min(1, limit / @max(1, power));
+                    const out = v + delta * all(self.strength * amount * amount);
+                    p.* = @as(@Vector(3, u16), @intFromFloat(@min(all(65535), @max(all(0), out + all(0.5)))));
+                }
+                start = stop;
+                left = right;
+            }
+        }
+    }
+};
+
+pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, model: noise.Model, weights: [3]f32, neutral: [3]f64, settings: *const @import("develop.zig").Settings) !?[]Pixel {
+    const h = source.len / w;
+    const cols = (w + side - 1) / side;
+    const rows = (h + side - 1) / side;
+    const scaled = model.scaled(@splat(65535), 1);
+    // Ignore a profile that claims more than full-scale noise at white.
+    for (model.variance(@splat(1))) |v| if (!(v > 0 and v <= 1)) return null;
+    const white: RGB = @floatCast(@as(@Vector(3, f64), neutral));
+    const light = sum(white * weights);
+    if (!(light > 0 and std.math.isFinite(light))) return null;
+    // Shot noise at middle grey in 8-bit linear codes. Fade in above
+    // the quantisation floor. Higher manual amounts reach quieter files.
+    const shot: RGB = @floatCast(@as(@Vector(3, f64), scaled.a));
+    const grey = 255 * @sqrt(0.18 * sum(shot) / (3 * 65535));
+    const extra = @max(0, (settings.chroma - 25) / 75);
+    const visible = std.math.clamp((grey - 1.5) * 4, 0, 1);
+    const strength = std.math.lerp(visible * 0.97, 1, extra) * @min(1, settings.chroma / 25);
+    if (strength == 0) return null;
+    const cells = try allocator.alloc(RGB, 2 * rows * cols);
+    defer allocator.free(cells);
+    const pixels = try allocator.alloc(Pixel, source.len);
+    const guide = Guide{
+        .source = source,
+        .pixels = pixels,
+        .strength = strength,
+        .tolerance = 16 * (1.5 - settings.chroma_detail / 100) * (0.75 + settings.chroma / 100),
+        .radius = 1 + settings.smoothness / 50 + extra,
+        .w = w,
+        .cols = cols,
+        .cells = cells[0 .. rows * cols],
+        .ratios = cells[rows * cols ..],
+        .weights = weights,
+        .neutral = white / all(light),
+        .shot = shot,
+        .read = @floatCast(@as(@Vector(3, f64), scaled.b)),
+    };
+    const n = @min(48, rows);
+    strips(&guide, rows, n, Guide.means);
+    strips(&guide, rows, n, Guide.pool);
+    strips(&guide, h, n, Guide.restore);
+    return pixels;
+}
+
+test "native colour noise reduction keeps luminance grain and a one-pixel coloured line" {
+    const w = 73;
+    var original: [w * 39]Pixel = undefined;
+    var gen = std.Random.DefaultPrng.init(121);
+    for (&original, 0..) |*p, i| {
+        const grey: u16 = gen.random().intRangeAtMost(u16, 12000, 14000);
+        const red: u16 = gen.random().intRangeAtMost(u16, 0, 1600);
+        p.* = if (i % w == 34) .{ 38000, 5500, 3000 } else .{ grey + red - 800, grey, grey + 800 - red };
+    }
+    const pixels = (try filter(std.testing.allocator, &original, w, .{ .a = @splat(0.0003), .b = @splat(0) }, .{ 0.25, 0.5, 0.25 }, @splat(1), &.{ .chroma = 25 })).?;
+    defer std.testing.allocator.free(pixels);
+    for (pixels, original, 0..) |p, before, i| {
+        const y = @as(u32, p[0]) + 2 * @as(u32, p[1]) + p[2];
+        const old = @as(u32, before[0]) + 2 * @as(u32, before[1]) + before[2];
+        try std.testing.expect(@max(y, old) - @min(y, old) <= 2);
+        if (i % w == 34) {
+            try std.testing.expect(p[0] > 37000 and p[2] < 4000);
+        } else if (i % w < 20 or i % w > 50) {
+            try std.testing.expect(@max(p[0], p[2]) - @min(p[0], p[2]) < 500);
+        }
+    }
+}

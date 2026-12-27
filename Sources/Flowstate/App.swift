@@ -281,6 +281,7 @@ struct Workspace: View {
                             if change.count > 0 {
                                 Text("Review affected photos in **After update** until you close this catalogue or quit flowstate.")
                             }
+                            Text("Existing photos keep their noise settings. New RAW photos start with Colour at 25.")
                             Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
                             Text("To go back, open the backup with your previous version of flowstate.")
                         }

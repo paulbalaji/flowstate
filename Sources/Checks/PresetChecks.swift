@@ -129,6 +129,10 @@ extension Checks {
         let offline = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fixture))
         let detail = try read(#"c:Sharpness="40" c:LuminanceSmoothing="10" c:ColorNoiseReduction="25""#)
         let zero = try read(#"c:Sharpness="0" c:LuminanceSmoothing="0" c:ColorNoiseReduction="0""#)
+        var imported = offline
+        imported.edits = imported.initialEdits
+        try read(#"c:Sharpness="40""#).apply(to: &imported)
+        try expect(imported.edits.finishing?.chroma == 25, "sharpening alone preserves the RAW noise setting")
         for var target in [photo, offline] {
             detail.apply(to: &target)
             let manual = target.edits

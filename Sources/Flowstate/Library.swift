@@ -847,7 +847,7 @@ final class Library {
         if sync && !reset {
             apply(edits, raw: photo.isRaw, to: selected, from: photo)
         } else {
-            updateEdits(sync ? selected : [photo.id]) { $0.edits = edits }
+            updateEdits(sync ? selected : [photo.id]) { $0.edits = reset ? $0.initialEdits : edits }
         }
     }
 

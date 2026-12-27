@@ -50,7 +50,7 @@ struct DetailPanel: View {
             // Colour noise in use never hides behind a closed heading.
             if noise || (lib.active?.edits.finishing?.chroma ?? 0) != 0 {
                 VStack(spacing: 0) {
-                    amount("Colour", \.chroma)
+                    DevelopSlider("Colour", value: $value.chroma, range: 0...100, neutral: photo.initialEdits.finishing?.chroma ?? 0)
                     if noise {
                         DevelopSlider("Detail", value: $value.chromaDetail, range: 0...100, neutral: 50)
                             .available(when: value.chroma > 0)

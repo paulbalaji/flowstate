@@ -236,7 +236,8 @@ extension Photo {
             case .grading: edits.colour?.hasGrading == true
             case .sharpening: finish.sharpen > 0
             case .luminanceNoise: finish.luminance > 0
-            case .colorNoise: finish.chroma > 0
+            case .colorNoise:
+                finish.chroma > 0 && (!isRaw || edits.rawColour != Edits.rawDefaults.rawColour)
             case .lensVignette: finish.lensAmount != 0
             case .vignette: finish.amount != 0
             case .grain: finish.grain > 0

@@ -196,7 +196,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var needsDetails: Bool { pending != nil }
     package var hasPendingEdits: Bool {
         guard let pending else { return false }
-        return edits != Edits() || flag != .none || rating != 0 || !albums.isEmpty
+        return edits != initialEdits || flag != .none || rating != 0 || !albums.isEmpty
             || correctedCapture != nil || photographer != pending.credit || copyright != nil || !keywords.isEmpty
     }
     package let digest: String

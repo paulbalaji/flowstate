@@ -93,7 +93,7 @@ struct Inspector: View {
                     DraftContent {
                         Button { lib.commit(photo, Edits(), reset: true) } label: {
                             Text("Reset").frame(maxWidth: .infinity)
-                        }.disabled(edits == Edits())
+                        }.disabled(edits == photo.initialEdits)
                     }
                 }
                 .buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)
