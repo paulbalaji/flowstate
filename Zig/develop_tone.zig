@@ -126,7 +126,7 @@ fn contrastRows(table: *const Table, picture: *develop.Picture, first: usize, en
 
 // Preserve hue by mapping only the extrema and interpolating the
 // middle channel. The scale is shared even when two channels coincide.
-fn endpointRows(table: *const Table, picture: *develop.Picture, first: usize, end: usize) void {
+pub fn endpointRows(table: *const Table, picture: *develop.Picture, first: usize, end: usize) void {
     for (first * picture.width..end * picture.width) |i| {
         const rgb = picture.pixels[3 * i ..][0..3];
         const lo = @min(rgb[0], rgb[1], rgb[2]);

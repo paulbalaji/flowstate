@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
 - **Lens Corrections** says which corrections a file carries and which are applied, or why there are none.
 - Highlights and Shadows keep flat areas even beside strong edges. Large Shadows lifts preserve more contrast in dark areas.
-- Texture, sharpening and noise reduction have revised strengths. Dehaze preserves detail near white without darkening clear scenes as much.
+- Texture, sharpening and noise reduction have revised strengths. Dehaze preserves more detail in dark branches against bright skies and adds less haze to strong colours at negative settings.
 - Positive Clarity brings out detail without shifting the brightness of a plain grey image.
 - Lowering Vibrance keeps more colour in vivid areas, even at −100. Vibrance now acts before the Colour Mixer and curves.
 - The Colour Mixer targets yellows and neighbouring colours more precisely.
@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Paste and Sync keep your Adobe profile and white balance if the original is offline or another photo has replaced it.
 - A damaged or incomplete RAW file with an Adobe profile now says so even when a Canon CR3 ends just before the picture data.
 - Adobe profiles now work on Ricoh GR III photos that record an ISO above 65535 in the extended EXIF fields.
+- Raising Exposure on a JPEG, HEIC, PNG or TIFF keeps more sky colour and highlight detail. Auto uses the same adjustment.
 
 ## [0.2.0] - 2026-12-27
 
