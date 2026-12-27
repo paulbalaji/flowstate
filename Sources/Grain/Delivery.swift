@@ -169,11 +169,14 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
             throw Failure("File changed during export.")
         }
         ready = current
+        // FAT32 can report a successful swap while overwriting the old file.
+        let folder = URL(filePath: url.deletingLastPathComponent().path, directoryHint: .isDirectory)
+        let swaps = try folder.resourceValues(forKeys: [.volumeSupportsSwapRenamingKey]).volumeSupportsSwapRenaming == true
         // A same-size rewrite can share both timestamps on a coarse clock.
         try await checkConfirmed(requireDigest: confirmed.nanos % 1_000_000 == 0 && confirmed.changeNanos % 1_000_000 == 0)
         try Task.checkCancellation()
-        if renameatx_np(directory, staged.lastPathComponent, directory, url.lastPathComponent, UInt32(RENAME_SWAP)) != 0 {
-            guard errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        if !swaps || renameatx_np(directory, staged.lastPathComponent, directory, url.lastPathComponent, UInt32(RENAME_SWAP)) != 0 {
+            guard !swaps || errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             backup = try await moveAside(url)
             try Imaging.publishOrRestore(staged, to: url, backup: backup, in: directory) {
                 guard let old = try prior.refreshed(backup, digest: previousDigest, file: previous, afterRename: true),
