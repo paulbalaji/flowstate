@@ -72,6 +72,7 @@ fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index:
     // Read the entire donor before the first write, including for overlapping
     // manual clones. Only earlier repairs can contribute to this one.
     var samples: std.ArrayList(RGB) = .empty;
+    var base = scalar(0);
     var low = scalar(std.math.inf(f32));
     var high = scalar(-std.math.inf(f32));
     for (donor, 0..) |*value, i| {
@@ -84,6 +85,7 @@ fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index:
                 const target: RGB = image.pixels[pos];
                 diff[i] = target - value.*;
                 try samples.append(a, diff[i]);
+                base += value.*;
                 const y = luminance(target);
                 const colour = if (y > 0) target / scalar(y) else scalar(1);
                 low = @min(low, colour);
@@ -102,6 +104,9 @@ fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index:
         }
         try fill(a, diff, mask.alpha, mask.box.width, mask.box.height);
     }
+    // The donor's own light at its rim. Darkening scales by it, so that the
+    // darkest grain and gaps never fall below black.
+    base = @max(base / scalar(@floatFromInt(@max(1, samples.items.len))), scalar(1e-6));
     // On a single coloured surface, keep the donor's texture but bound
     // its tint by the rim. Leave mixed edges and neutral rims alone.
     const consistent_tint = field != null and @reduce(.And, (low - scalar(1)) * (high - scalar(1)) > scalar(0));
@@ -109,7 +114,7 @@ fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index:
         if (alpha == 0) continue;
         const pos = mask.index(i, image.width);
         const before: RGB = image.pixels[pos];
-        var after = if (field) |diff| donor[i] + diff[i] else donor[i];
+        var after = if (field) |diff| @select(f32, diff[i] < scalar(0), donor[i] * @max(scalar(0), scalar(1) + diff[i] / base), donor[i] + diff[i]) else donor[i];
         if (consistent_tint) {
             const y = luminance(after);
             if (y > 0) after = @min(high * scalar(y), @max(low * scalar(y), after));
@@ -229,6 +234,7 @@ pub fn repairStatus(err: anyerror) c_int {
     return switch (err) {
         error.NoSource => 5,
         error.SpotTooLarge => 8,
+        error.NoRoom => 9,
         else => 4,
     };
 }
@@ -412,7 +418,7 @@ test "repair choices survive reopening at 1024, 2048 and full size without chang
     }
 }
 
-test "repair search refuses clean collars around hidden specks and preserves skin texture on a gradient" {
+test "repair search avoids clean collars around hidden specks, else takes the closest match, and preserves skin texture on a gradient" {
     const json =
         \\{"version":1,"orientation":1,"spots":[{"id":"freckle","mode":"heal","target":[0.25,0.25],"size":0.09375}]}
     ;
@@ -429,7 +435,11 @@ test "repair search refuses clean collars around hidden specks and preserves ski
         const tone = @as(f32, @floatFromInt(x)) / 1024 + grain;
         rgb.* = if ((x % 12 == 0 and y % 12 == 0 and dx * dx + dy * dy > 225) or dx * dx + dy * dy < 16) @splat(0) else .{ 0.45 + tone, 0.24 + tone, 0.18 + tone };
     }
-    try std.testing.expectEqual(5, sg_spots_choose(set, 0, &pixels, 256 * 256 * 3, 256, 256, 256, null));
+    // Every place has a speck. The source still keeps clear of the target and the edge.
+    try std.testing.expectEqual(0, sg_spots_choose(set, 0, &pixels, 256 * 256 * 3, 256, 256, 256, null));
+    const crowded: @Vector(2, f64) = set.?.record.spots[0].source.?;
+    try std.testing.expect(@reduce(.Max, @abs(crowded - @as(@Vector(2, f64), .{ 0.25, 0.25 }))) >= 24.0 / 256.0);
+    try std.testing.expect(@reduce(.And, crowded > @as(@Vector(2, f64), @splat(12.0 / 256.0))));
     for (48..80) |y| for (88..120) |x| {
         const grain: f32 = if ((x + y) % 2 == 0) 0.006 else -0.006;
         const tone = @as(f32, @floatFromInt(x)) / 1024 + grain;
@@ -441,6 +451,56 @@ test "repair search refuses clean collars around hidden specks and preserves ski
     try std.testing.expectApproxEqAbs(0.5185, centre[0], 0.001);
     try std.testing.expectApproxEqAbs(0.21, centre[0] - centre[1], 0.001);
     try std.testing.expect(@abs(centre[0] - pixels[64 * 256 + 65][0]) > 0.009);
+}
+
+test "a crowded sky lends its dimmest place, and a brighter donor never leaves holes" {
+    // Spaced so that no source of this size misses every star.
+    var pixels: [256 * 256][3]f32 = undefined;
+    for (&pixels, 0..) |*rgb, i| {
+        const x = i % 256;
+        const y = i / 256;
+        const star = x % 10 < 2 and y % 10 < 2;
+        const dim = x >= 80 and x < 120 and y >= 40 and y < 88;
+        rgb.* = @splat(if (star) if (dim) @as(f32, 0.35) else 1 else 0.05);
+    }
+    var set: ?*r.Set = null;
+    const sky =
+        \\{"version":1,"orientation":1,"spots":[{"id":"star","mode":"heal","target":[0.25,0.25],"size":0.08}]}
+    ;
+    try std.testing.expectEqual(0, r.sg_spots_read(sky, sky.len, null, 0, &set));
+    defer r.sg_spots_release(set);
+    try std.testing.expectEqual(0, sg_spots_choose(set, 0, &pixels, 256 * 256 * 3, 256, 256, 256, null));
+    try process(&pixels, 256, 256, 256, set.?);
+    for (60..69) |y| for (60..69) |x| try std.testing.expect(pixels[y * 256 + x][0] < 0.5);
+
+    // Gaps at a quarter of the light, once the donor is darkened to a third.
+    for (&pixels, 0..) |*rgb, i| {
+        const level: f32 = if (i % 256 < 128) 0.2 else 0.6;
+        rgb.* = @splat(if (i % 256 > 128 and (i % 5 == 0 and (i / 256) % 5 == 0)) level / 4 else level);
+    }
+    var wall: ?*r.Set = null;
+    const patched =
+        \\{"version":1,"orientation":1,"spots":[{"id":"wall","mode":"heal","target":[0.25,0.5],"source":[0.75,0.5],"size":0.08}]}
+    ;
+    try std.testing.expectEqual(0, r.sg_spots_read(patched, patched.len, null, 0, &wall));
+    defer r.sg_spots_release(wall);
+    try process(&pixels, 256, 256, 256, wall.?);
+    for (120..136) |y| for (56..72) |x| try std.testing.expect(pixels[y * 256 + x][0] > 0.02 and pixels[y * 256 + x][0] < 0.3);
+}
+
+test "only a photo without room for a second spot has no source" {
+    const pixels: [4096][3]f32 = @splat(@splat(0.4));
+    for ([_]struct { f64, usize, c_int }{ .{ 0.1, 2, 9 }, .{ 0.001, 64, 0 }, .{ 0.1, 64, 0 } }) |case| {
+        const size, const edge, const status = case;
+        for ([_]f64{ 0, 0.5, 1 }) |at| {
+            var buf: [256]u8 = undefined;
+            const json = try std.fmt.bufPrint(&buf, "{{\"version\":1,\"orientation\":1,\"spots\":[{{\"id\":\"a\",\"mode\":\"heal\",\"target\":[{d},{d}],\"size\":{d}}}]}}", .{ at, at, size });
+            var set: ?*r.Set = null;
+            try std.testing.expectEqual(0, r.sg_spots_read(json.ptr, json.len, null, 0, &set));
+            defer r.sg_spots_release(set);
+            try std.testing.expectEqual(status, sg_spots_choose(set, 0, &pixels, 3 * edge * edge, edge, edge, edge, null));
+        }
+    }
 }
 
 test "repair continues stripes through a hole despite identical seams on a nearer rotated patch" {

@@ -92,8 +92,9 @@ package struct RepairRecord: Codable, Hashable, Sendable {
     package static func check(_ code: Int32) throws {
         switch code {
         case 0: return
-        case 5: throw Failure("No suitable source here. Try a smaller brush or move the source inside the photo.")
+        case 5: throw Failure("Move the source inside the photo.")
         case Int32(SG_SPOT_TOO_LARGE): throw Failure("Use a shorter stroke or a smaller brush. Each repair can cover up to 1% of the photo.")
+        case 9: throw Failure("The stroke is too large for this photo. Paint shorter strokes.")
         default: throw Failure("Could not apply this repair.")
         }
     }
