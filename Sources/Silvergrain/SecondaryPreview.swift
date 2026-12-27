@@ -6,6 +6,7 @@ final class SecondaryPreview: NSObject, NSWindowDelegate {
     private(set) var panel: NSPanel?
 
     func toggle(_ lib: Library) {
+        lib.heldPanel = nil
         if let panel { panel.close(); return }
         guard let main = NSApp.mainWindow else { return }
         let other = NSScreen.screens.first { $0 != main.screen }

@@ -61,8 +61,7 @@ import SwiftUI
         print("PASS text contrast on every surface, also with Increase Contrast")
         try checkPanelPreview()
         print("PASS panel eyes that always change the photo, and none where nothing would")
-        try checkHeldPanel(root)
-        print("PASS held panel eyes through rotate, slider steps, Paste, Undo, Redo and another photo")
+        print(try checkHeldPanel(root) ? "PASS held panel eyes through edits, Undo, view changes, other photos, windows and release" : "SKIP held panel eyes · no macOS GUI session")
         print(try checkMarkLabels() ? "PASS spoken labels for picks, rejects, imported crops and edits" : "SKIP spoken labels · no macOS GUI session")
         return 0
     } catch {
@@ -140,15 +139,17 @@ import SwiftUI
     guard withoutPanel("Lens Corrections", edits, correctable: false).finishing?.distortion == 0 else { throw Failure("Manual lens preview") }
 }
 
-/// Whatever happens while an eye is held, the picture leaves the panel out, the saved edits stay
-/// whole, and letting go shows them again.
-@MainActor private func checkHeldPanel(_ root: URL) throws {
+/// Whatever happens while an eye is held, the saved edits stay whole. Only the picture leaves the
+/// panel out, and it ends by itself with the workspace, the photo, the window or the mouse button.
+@MainActor private func checkHeldPanel(_ root: URL) throws -> Bool {
     let catalogue = try Catalogue(at: root.appending(path: "Held"))
     var first = try workspacePhoto(root.appending(path: "held-a.CR2"), bytes: Data([1]), correctable: true)
     first.edits.exposure = 0.5
     var second = try workspacePhoto(root.appending(path: "held-b.CR2"), bytes: Data([2]), correctable: true)
     second.edits.exposure = -1
     try catalogue.save([first, second])
+    guard hasSession else { return false }
+    _ = NSApplication.shared
     for panel in ["Lens Corrections", "Basic"] {
         let lib = try Library(catalogue: catalogue)
         let undo = UndoManager()
@@ -161,42 +162,72 @@ import SwiftUI
         lib.cancelPresentation()
         lib.select(first)
         let original = lib.photos.map(\.edits)
-        func step(_ name: String, _ action: () -> Void) throws {
+
+        func hold(_ name: String) throws {
             lib.heldPanel = panel
+            guard let active = lib.active, lib.heldPanel == panel, lib.previewPhoto(active).edits == active.edits,
+                  lib.cropPreview(active).edits == withoutPanel(panel, active.edits, correctable: true),
+                  lib.cropPreview(active).edits != active.edits else { throw Failure("Held eye before \(name)") }
+        }
+        /// Never clears the state by hand. The step has to.
+        func ends(_ name: String, _ action: () throws -> Void) throws {
+            try hold(name)
+            try action()
+            guard lib.heldPanel == nil, lib.photos.allSatisfy({ lib.cropPreview($0).edits == $0.edits }) else { throw Failure("Held eye after \(name)") }
+        }
+        func edit(_ name: String, _ action: () -> Void) throws {
+            try hold(name)
             undo.beginUndoGrouping()
             action()
             undo.endUndoGrouping()
-            guard let active = lib.active, lib.error == nil else { throw Failure("Held eye, \(name)") }
-            let saved = active.edits, hidden = withoutPanel(panel, saved, correctable: true)
-            guard lib.cropPreview(active).edits == hidden, hidden != saved, lib.previewPhoto(active).edits == saved, lib.draft == nil,
-                  saved.lens, try catalogue.load().first(where: { $0.id == active.id })?.edits == saved else { throw Failure("Held eye during \(name)") }
-            lib.heldPanel = nil
-            guard lib.cropPreview(active).edits == saved else { throw Failure("Held eye after \(name)") }
+            guard let active = lib.active, lib.error == nil, lib.draft == nil, active.edits.lens,
+                  lib.previewPhoto(active).edits == active.edits,
+                  try catalogue.load().first(where: { $0.id == active.id })?.edits == active.edits else { throw Failure("Saved edits during \(name)") }
         }
-        try step("rotate") { lib.mark { $0.edits.turns = 1 } }
-        guard lib.active?.edits.turns == 1 else { throw Failure("Rotation while an eye is held") }
-        try step("a slider step") {
+        func release() throws {
+            guard let up = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 0) else { throw Failure("No mouse event") }
+            NSApp.sendEvent(up)
+        }
+
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        for (name, key) in [("E", WorkspaceShortcut.loupe), ("F", .full), ("Tab", .panels(all: false)), ("G", .grid)] {
+            try ends(name) { guard lib.send(key) else { throw Failure("Key \(name)") } }
+            lib.send(.develop)
+        }
+        try ends("the mouse button", release)
+        try ends("a second window") { SecondaryPreview().toggle(lib) }
+        try ends("losing focus") { NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window) }
+        try ends("closing the window") { window.close() }
+        try ends("choosing another photo") { lib.select(second) }
+        try ends("stepping to another photo") { lib.step(-1) }
+        guard lib.current == first.id, lib.photos.map(\.edits) == original else { throw Failure("Edits after an eye was held") }
+
+        try edit("rotate") { lib.mark { $0.edits.turns = 1 } }
+        guard lib.heldPanel == panel, lib.active?.edits.turns == 1 else { throw Failure("Rotation while an eye is held") }
+        try ends("rotate and release", release)
+        try edit("a slider step") {
             guard let active = lib.active else { return }
             var edits = lib.previewPhoto(active).edits
             edits.contrast = 1.2
             lib.commit(active, edits)
         }
-        guard lib.active?.edits.turns == 1, lib.active?.edits.exposure == 0.5, lib.active?.edits.lens == true else { throw Failure("Slider step after an eye was held") }
-        try step("Paste") { lib.paste() }
+        guard lib.active?.edits.turns == 1, lib.active?.edits.exposure == 0.5 else { throw Failure("Slider step while an eye is held") }
+        try edit("Paste") { lib.paste() }
         guard lib.active?.edits.exposure == -1 else { throw Failure("Paste while an eye is held") }
         for _ in 0..<3 {
-            lib.heldPanel = panel
+            try hold("Undo")
             undo.undo()
-            lib.heldPanel = nil
         }
-        guard lib.photos.map(\.edits) == original, try catalogue.load().map(\.edits) == original else { throw Failure("Undo while an eye is held") }
-        lib.heldPanel = panel
+        guard try catalogue.load().map(\.edits) == original else { throw Failure("Undo while an eye is held") }
+        try hold("Redo")
         undo.redo()
         guard lib.active?.edits.turns == 1 else { throw Failure("Redo while an eye is held") }
         undo.undo()
-        try step("another photo") { lib.select(second) }
-        guard lib.photos.map(\.edits) == original, lib.cropPreview(first).edits == first.edits else { throw Failure("Another photo while an eye is held") }
+        try ends("Undo and release", release)
     }
+    return true
 }
 
 /// What VoiceOver finds in the marks around a photo.

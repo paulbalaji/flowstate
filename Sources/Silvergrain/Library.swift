@@ -54,7 +54,7 @@ final class Library {
     var selected = Set<String>()
     var current: String? {
         didSet {
-            if oldValue != current { pendingCrop = nil }
+            if oldValue != current { pendingCrop = nil; heldPanel = nil }
             if develop { recordDevelopPhoto() }
         }
     }
@@ -71,7 +71,7 @@ final class Library {
         lastDevelopID = current
     }
 
-    private(set) var workspace = sg_workspace_init()
+    private(set) var workspace = sg_workspace_init() { didSet { heldPanel = nil } }
     var develop: Bool { workspace.develop }
     var loupe: Bool { workspace.loupe }
     var cropTool: Bool { workspace.crop }
@@ -174,8 +174,31 @@ final class Library {
     var history = [String: [Edits]]()
     var draft: Photo?
     /// The Develop panel whose eye is held down. Only the pictures leave it out. Sliders and saving
-    /// never see it, so nothing that changes meanwhile can keep it or save it.
-    var heldPanel: String?
+    /// never see it. The panel that started it can disappear before the button comes up, so it ends
+    /// here: with the button, the photo, the workspace or the window, whichever goes first.
+    var heldPanel: String? { didSet { watchRelease() } }
+    @ObservationIgnored private var releaseMonitor: Any?
+    @ObservationIgnored private var releaseObservers = [any NSObjectProtocol]()
+
+    private func watchRelease() {
+        if heldPanel == nil {
+            if let releaseMonitor { NSEvent.removeMonitor(releaseMonitor) }
+            releaseMonitor = nil
+            releaseObservers.forEach { NotificationCenter.default.removeObserver($0) }
+            releaseObservers = []
+        } else if releaseMonitor == nil {
+            releaseMonitor = NSEvent.addLocalMonitorForEvents(matching: .any) { [weak self] event in
+                // Any later event will do, should the release itself go missing.
+                if event.type == .leftMouseUp || NSEvent.pressedMouseButtons & 1 == 0 { self?.heldPanel = nil }
+                return event
+            }
+            releaseObservers = [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification].map { name in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.heldPanel = nil }
+                }
+            }
+        }
+    }
 
     func previewPhoto(_ item: Photo) -> Photo {
         if let draft, draft.id == item.id { return draft }

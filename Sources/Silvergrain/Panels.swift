@@ -355,8 +355,8 @@ struct Inspector: View {
         .toggleStyle(StudioToggleStyle())
         .environment(\.inspectorLayout, layout)
         .foregroundStyle(Color.ink).background(Color.panel)
-        .onChange(of: photo.id) { lib.draft = nil; lib.heldPanel = nil }
-        .onDisappear { lib.draft = nil; lib.heldPanel = nil }
+        .onChange(of: photo.id) { lib.draft = nil }
+        .onDisappear { lib.draft = nil }
     }
 
     @ViewState private var histogramOpen = true
@@ -845,7 +845,7 @@ private struct Fold<Content: View>: View {
             .overlay(alignment: .leading) {
                 // Only a panel that changes the photo has something to switch off, so the eye also says which do.
                 if inUse || peeking {
-                    Image(systemName: peeking ? "eye.slash" : "eye")
+                    Image(systemName: lib.heldPanel == title ? "eye.slash" : "eye")
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.active)
                         .frame(width: 28, height: Style.headerHeight, alignment: .trailing).contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0).updating($peeking) { _, pressed, _ in pressed = true })
