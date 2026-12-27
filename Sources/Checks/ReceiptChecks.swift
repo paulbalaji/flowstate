@@ -1,5 +1,6 @@
 import Foundation
 import Grain
+import SQLite3
 
 extension Checks {
     @MainActor static func receiptChecks(_ original: Photo, raw: Photo, engine: Imaging, folder: URL) async throws {
@@ -60,6 +61,19 @@ extension Checks {
         let refused = try await engine.export(stale, journal: other)[0]
         try expect(try refused.failed == ["\(file.lastPathComponent) · The catalogue changed elsewhere. Reopen it before saving."] &&
                    refused.replaced.isEmpty && Data(contentsOf: file) == Data([5]), "a stale catalogue leaves the previous export in place")
+        // A reader allows BEGIN IMMEDIATE but prevents COMMIT after the rename.
+        do {
+            var reader: OpaquePointer?
+            defer { sqlite3_close(reader) }
+            guard sqlite3_open(root.appending(path: "Catalogue.sqlite").path, &reader) == SQLITE_OK,
+                  sqlite3_exec(reader, "BEGIN; SELECT * FROM photos", nil, nil, nil) == SQLITE_OK else { throw Failure("Missing reader") }
+            let reports = try await engine.export(stale, journal: journal)
+            let report = reports[0]
+            try expect(try report.written == [file] && report.replaced[file] != nil && stale.retry(reports) == nil &&
+                       report.recordFailures.count == 1 && Data(contentsOf: file) != Data([5]),
+                       "a failed receipt keeps the finished replacement and recovery location out of retry")
+        }
+
         // A previously removed original returns after replacement was confirmed.
         try fixture(at: file, stripes: true)
         let protected = try await engine.ingest(file)

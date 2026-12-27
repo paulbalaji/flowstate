@@ -157,6 +157,7 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var replaced = [URL: String]()
     package fileprivate(set) var skipped = [String]()
+    package fileprivate(set) var recordFailures = [String]()
     package struct Missing: Sendable {
         fileprivate let output: Delivery.Output
         package let reason: String? // nil when the batch stopped before publication
@@ -215,8 +216,10 @@ package struct DeliveryReport: Sendable {
         }
         let result: (FileStamp, String?)
         if let journal {
-            result = try await journal.finish(output.source, options: options, digest: digest,
-                                              filename: url.lastPathComponent, bytes: data.count, picture: picture, publish: publish)
+            let receipt = try await journal.finish(output.source, options: options, digest: digest,
+                filename: url.lastPathComponent, bytes: data.count, picture: picture, publish: publish)
+            result = receipt.publication
+            if let warning = receipt.warning { recordFailures.append(warning) }
         } else {
             result = try publish { _ in false }
         }

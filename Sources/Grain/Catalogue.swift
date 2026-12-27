@@ -722,7 +722,7 @@ extension Catalogue {
 
         func finish(_ source: Photo, options: ExportOptions, digest: Data,
                     filename: String, bytes: Int, picture: Data?,
-                    publish: @Sendable ((URL) throws -> Bool) throws -> (FileStamp, String?)) throws -> (FileStamp, String?) {
+                    publish: @Sendable ((URL) throws -> Bool) throws -> (FileStamp, String?)) throws -> (publication: (FileStamp, String?), warning: String?) {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             func json(_ value: some Encodable) throws -> String {
@@ -742,8 +742,8 @@ extension Catalogue {
                 return found == 1
             }
             do { try catalogue.check(sg_catalogue_commit(db)) }
-            catch { throw Failure("File exported, but its record could not be saved. \(error.localizedDescription)") }
-            return result
+            catch { return (result, "\(filename) · Exported, but its catalogue record could not be saved. \(error.localizedDescription)") }
+            return (result, nil)
         }
     }
 
