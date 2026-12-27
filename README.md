@@ -40,7 +40,7 @@ The same RAW files work in Develop, JPEG export and [TIFF export](#export-tiffs)
 | Ricoh GR III | Any that the file records. Tested from 100 to 51200 | Original DNG. Not the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | Any | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
-On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. Front camera files and colour accuracy on the newer file types remain unverified.
+On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. If a Bayer DNG needs a lens correction that flowstate cannot apply, it still opens with the earlier corrections. Later corrections are skipped. Front camera files and colour accuracy on the newer file types remain unverified.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 

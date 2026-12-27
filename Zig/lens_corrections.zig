@@ -6,7 +6,7 @@ const word = tiff.word;
 const short = tiff.short;
 const region = tiff.region;
 
-const Set = extern struct {
+pub const Set = extern struct {
     distortion: bool = false,
     vignetting: bool = false,
     chromatic: bool = false,
@@ -237,6 +237,7 @@ fn read(data: []const u8) !Corrections {
 
 // What sg_raw_prepare corrects in the camera pixels. Update both together.
 fn applies(data: []const u8) Set {
+    if (@import("iphone_mosaic.zig").parse(data)) |input| return input.applied else |_| {}
     // Q3 warps each colour plane by the DNG's own polynomials.
     if (tiff.q3Geometry(data)) |grid| {
         return .{ .distortion = grid.corrected, .chromatic = grid.corrected };

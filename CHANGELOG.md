@@ -43,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Leica Q3 photos with odd-sized digital zoom crops and more high ISO photos from the Leica Q3 and Canon EOS R6 Mark III now open. This includes ISO 100000 on the Q3.
 - Full-size Canon EOS 5D Mark IV photos converted to lossless DNG can now open.
 - More Nikon ZR, Sony α7 IV and Ricoh GR III photos open, including those with missing lens corrections. Lens Corrections shows which corrections were applied.
+- iPhone Bayer photos keep their shading corrections when an optional lens correction is unavailable.
 - High Efficiency Nikon files and Canon multiple exposures now say why they cannot open.
 - You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives.
 - Sync and Paste skip white balance if an older RAW adjustment still needs its offline original.
