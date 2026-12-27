@@ -36,7 +36,7 @@ The floor also lifts single noisy pixels in near-black shadows. In dark crops of
 
 Saved RAW previews get a new name, so they are drawn again once. An original that is offline or can’t be read keeps the picture it had. Only the RAW itself tells whether a photo has such light, and opening it costs as much as drawing the preview. So this covers every RAW photo, not only those with lamps.
 
-Three limits remain. The lamps are still about 14 L* darker than the JPEG and bluer. The brightest lamp areas look flat, because blue reaches white before the other channels. After tone, a made-up blue with next to no red (up to 5% of blue after white balance) dips by up to 15 L* in its fade to violet. No photo here had that colour.
+Three limits remain. The lamps are still about 14 L* darker than the JPEG and bluer. The brightest lamp areas look flat, because blue reaches white before the other channels. Strong blue light also stays pure blue where the JPEG turns paler, so haze and clothes meet at almost the same blue. In five stage photos these areas span 4 to 13 L*, against 16 to 41 in the JPEG, and keep 40 to 58% of its local contrast. After tone, a made-up blue with next to no red (up to 5% of blue after white balance) dips by up to 15 L* in its fade to violet. No photo here had that colour.
 
 The reference matrices in `Zig/gamut.zig` cover sRGB, Display P3, Adobe RGB and ProPhoto. The app uses ICC colour management for displays and exports. For a matrix display, solve the screen profile’s D50 colourant columns against the ProPhoto columns and normalise each row to sum to one. The native caller must update this matrix when the screen changes. This stage does not read ICC files or implement LUT display profiles.
 
