@@ -31,7 +31,7 @@ package struct Delivery: Sendable {
         var source: Photo
         var name: String
         let kind: Kind
-        var replacing: (@Sendable (URL, FileStamp, Int32) throws -> String)?
+        var replacing: (@Sendable (URL, FileStamp, Int32, (URL) throws -> Bool) throws -> String)?
         var previous: (stamp: FileStamp, digest: String)?
         var skip: String?
         var problem: String?
@@ -82,7 +82,7 @@ extension Imaging {
 }
 
 private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stamp: FileStamp, fd: Int32,
-                     reserved: Set<String>, trash: (URL) throws -> Void) throws -> String {
+                     reserved: Set<String>, original: (URL) throws -> Bool, trash: (URL) throws -> Void) throws -> String {
     let stem = url.deletingPathExtension().lastPathComponent
     var number = 2
     let previous = try FolderDiscovery.openLocal(url)
@@ -99,6 +99,7 @@ private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stam
             number += 1
             if reserved.contains(name.lowercased()) { continue }
             let destination = url.deletingLastPathComponent().appending(path: name)
+            if try original(destination) { continue }
             if source == url { try checkConfirmed() }
             do { try Imaging.publishExclusive(source.path, to: destination.path) }
             catch POSIXError.EEXIST { continue }
@@ -156,6 +157,7 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var replaced = [URL: String]()
     package fileprivate(set) var skipped = [String]()
+    package fileprivate(set) var recordFailures = [String]()
     package struct Missing: Sendable {
         fileprivate let output: Delivery.Output
         package let reason: String? // nil when the batch stopped before publication
@@ -201,10 +203,11 @@ package struct DeliveryReport: Sendable {
             guard try FileStamp(url) == previous.stamp,
                   try previous.stamp.verifiedDigest(url) == previous.digest else { throw Failure("File changed since confirmation.") }
         }
-        @Sendable func publish() throws -> (FileStamp, String?) {
+        @Sendable func publish(original: (URL) throws -> Bool) throws -> (FileStamp, String?) {
             try Task.checkCancellation()
             guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
-            let previous = try output.replacing?(temporary, stamp, fd)
+            guard try !original(url) else { throw Failure("Original photo protected.") }
+            let previous = try output.replacing?(temporary, stamp, fd, original)
             if previous == nil { try Imaging.publishExclusive(temporary.path, to: url.path) }
             guard let published = try FileStamp(url), stamp.matchesMovedFile(published, descriptor: fd) else {
                 throw Failure("File changed after export." + (previous.map { " " + $0 } ?? ""))
@@ -213,10 +216,12 @@ package struct DeliveryReport: Sendable {
         }
         let result: (FileStamp, String?)
         if let journal {
-            result = try await journal.finish(output.source, options: options, digest: digest,
-                                              filename: url.lastPathComponent, bytes: data.count, picture: picture, publish: publish)
+            let receipt = try await journal.finish(output.source, options: options, digest: digest,
+                filename: url.lastPathComponent, bytes: data.count, picture: picture, publish: publish)
+            result = receipt.publication
+            if let warning = receipt.warning { recordFailures.append(warning) }
         } else {
-            result = try publish()
+            result = try publish { _ in false }
         }
         replaced[url] = result.1
         if output.kind == .jpeg { renderedJPEG = RenderedJPEG(url, stamp: result.0) }
@@ -468,8 +473,8 @@ extension Imaging {
                             }
                             output.previous = (stamp, digest)
                         }
-                        output.replacing = { [reserved] temporary, finished, fd in
-                            try replace(url, confirmed: stamp, with: temporary, stamp: finished, fd: fd, reserved: reserved, trash: trash)
+                        output.replacing = { [reserved] temporary, finished, fd, original in
+                            try replace(url, confirmed: stamp, with: temporary, stamp: finished, fd: fd, reserved: reserved, original: original, trash: trash)
                         }
                     default: break
                     }

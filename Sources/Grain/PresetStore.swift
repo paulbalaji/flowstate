@@ -130,15 +130,36 @@ package struct PresetStore: Sendable {
             let request = Request(name: name, folder: folder, raw: raw, source: edits, selected: groups.map(\.rawValue))
             let bytes = try Self.convert(JSONEncoder().encode(request), prior?.saved?.bytes ?? Data())
             let result = try decode(url, bytes)
-            try bytes.write(to: url, options: .atomic)
-            if let replacing, let original {
-                do { try FileManager.default.trashItem(at: replacing.id, resultingItemURL: nil) }
-                catch {
-                    try original.saved?.bytes.write(to: url, options: .atomic)
-                    throw error
-                }
-            }
+            if let prior { try replace(prior, with: result, removing: original == nil ? nil : replacing) }
+            else { try bytes.write(to: url, options: .withoutOverwriting) }
             return result
+        }
+    }
+
+    // Restore the exact bytes, including any settings this build cannot read.
+    // A rename over another preset also has a second file to put back.
+    package func restore(_ preset: Preset, over current: Preset, restoring: Preset?, removing: Preset?) throws {
+        try writing {
+            try verify(current)
+            if let removing { try verify(removing) }
+            guard matching(preset.name, preset.group, except: current.id)?.id == removing?.id else { throw Error.changed }
+            if let restoring, matching(restoring.name, restoring.group, except: current.id) != nil { throw Error.changed }
+            try replace(current, with: preset, restoring: restoring, removing: removing)
+        }
+    }
+
+    private func replace(_ current: Preset, with preset: Preset, restoring: Preset? = nil, removing: Preset?) throws {
+        guard current.id == preset.id, let saved = preset.saved, let previous = current.saved else { throw Error.changed }
+        try saved.bytes.write(to: current.id, options: .atomic)
+        do {
+            if let removing { try FileManager.default.trashItem(at: removing.id, resultingItemURL: nil) }
+            if let restoring {
+                guard let old = restoring.saved, restoring.id.deletingLastPathComponent().path == root.path else { throw Error.changed }
+                try old.bytes.write(to: restoring.id, options: .withoutOverwriting)
+            }
+        } catch {
+            try previous.bytes.write(to: current.id, options: .atomic)
+            throw error
         }
     }
 

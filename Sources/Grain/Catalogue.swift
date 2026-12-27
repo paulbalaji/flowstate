@@ -518,7 +518,22 @@ package final class Catalogue {
         try check(sg_catalogue_restore(db, removal.rows, String(decoding: targets, as: UTF8.self)))
     }
 
-    package func save(_ photos: [Photo], discardingPending: Bool = false) throws {
+    private var importOrder = [Photo.ID: Int64]()
+
+    package func reserveOrder(_ listed: [Photo]) throws {
+        guard !listed.isEmpty else { return }
+        let first = sg_catalogue_reserve(db, Int64(listed.count))
+        guard first > 0 else { throw failure() }
+        for (i, photo) in listed.enumerated() { importOrder[photo.id] = first + Int64(i) }
+    }
+
+    package func finishAdding() { importOrder.removeAll() }
+
+    package func admit(_ photo: Photo, completing pending: Photo? = nil) throws {
+        try save([photo], admission: pending?.digest ?? "")
+    }
+
+    package func save(_ photos: [Photo], admission pending: String? = nil) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         for photo in photos {
@@ -528,7 +543,7 @@ package final class Catalogue {
             data.append(0)
             // An unedited provisional row lives only in the grid. Undo
             // withdraws its earlier edit without losing the in-flight read.
-            if !photo.needsDetails || (!discardingPending && photo.hasPendingEdits) {
+            if !photo.needsDetails || photo.hasPendingEdits {
                 var record = photo
                 // Read the capture time only for an edit saved before Add has
                 // finished. Listing a shoot must not open every original.
@@ -540,7 +555,10 @@ package final class Catalogue {
             data.append(0)
         }
         let defaults = Array(try encoder.encode(Edits.neutralGroups))
-        try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count))
+        let order = importOrder.isEmpty ? [] : photos.map { importOrder[$0.id] ?? 0 }
+        try order.withUnsafeBufferPointer { rows in
+            try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending, rows.isEmpty ? nil : rows.baseAddress))
+        }
     }
 
     @discardableResult
@@ -586,7 +604,8 @@ package final class Catalogue {
         try check(sg_catalogue_begin_relink(db))
         defer { sg_catalogue_rollback(db) }
         let sources = Set(moves.map { $0.photo.url })
-        let destinations = Set(moves.map(\.destination))
+        // An explicitly confirmed, unfinished original can be back at its own path.
+        let destinations = Set(moves.filter { $0.destination != $0.photo.url }.map(\.destination))
         var families = [URL: [Photo]]()
         var linked = Set<URL>()
         let root = relocation?.source.path
@@ -713,7 +732,7 @@ extension Catalogue {
 
         func finish(_ source: Photo, options: ExportOptions, digest: Data,
                     filename: String, bytes: Int, picture: Data?,
-                    publish: @Sendable () throws -> (FileStamp, String?)) throws -> (FileStamp, String?) {
+                    publish: @Sendable ((URL) throws -> Bool) throws -> (FileStamp, String?)) throws -> (publication: (FileStamp, String?), warning: String?) {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             func json(_ value: some Encodable) throws -> String {
@@ -727,10 +746,14 @@ extension Catalogue {
                                                              Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress))
             }
             defer { sg_catalogue_rollback(db) }
-            let result = try publish()
+            let result = try publish { url in
+                let found = sg_catalogue_original(db, url.path)
+                guard found >= 0 else { throw catalogue.failure() }
+                return found == 1
+            }
             do { try catalogue.check(sg_catalogue_commit(db)) }
-            catch { throw Failure("File exported, but its record could not be saved. \(error.localizedDescription)") }
-            return result
+            catch { return (result, "\(filename) · Exported, but its catalogue record could not be saved. \(error.localizedDescription)") }
+            return (result, nil)
         }
     }
 
