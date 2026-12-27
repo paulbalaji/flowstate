@@ -37,14 +37,24 @@ extension Checks {
             try run(file, """
                 DROP TABLE exports;
                 DROP TABLE export_values;
+                VACUUM; -- remove sqlite_sequence, absent in the old catalogue
                 UPDATE photos SET rendering='{"version":\(version)}', record=json_remove(record,'$.picture','$.edits.finishing.grainType');
                 """)
+            // The process exits after publishing the backup, before loadUpdated.
+            _ = try Catalogue.project(file, cache: folder)
+            // An edit made in the older app before retrying needs a fresh backup.
+            if version == 3 { try run(file, "UPDATE photos SET record=json_set(record,'$.rating',5)") }
+            let original = try storedPhotos(file)
             let opened = try Catalogue.project(file, cache: folder)
             let updated = try opened.loadUpdated()
             let reopened = try Catalogue.project(file, cache: folder).loadUpdated()
             let backups = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { $0.lastPathComponent.hasPrefix(name + " before ") }
-            guard backups.count == 1, let backup = backups.first else { throw Failure("Expected a single backup for \(name)") }
+            guard backups.count == (version == 3 ? 2 : 1), let backup = opened.upgrade?.backup else {
+                throw Failure("Missing or redundant backup for \(name)")
+            }
+            try expect(try storedPhotos(backup) == original,
+                       "the backup used for v\(version) still matches the photos at the start of the update")
             let prior = try text(backup, "SELECT count(*) FROM photos WHERE json_extract(rendering,'$.version')=\(version)")
             try expect(prior == "2" && updated.map(\.id) == photos.map(\.id) && reopened.map(\.edits) == photos.map(\.edits) &&
                        reopened.allSatisfy { $0.renderingVersion == Rendering.current && $0.rendering?.earlier?.version == version },
@@ -274,12 +284,19 @@ extension Checks {
 
         let stored = "SELECT group_concat(record || ifnull(rendering, ''), '|') FROM photos"
         let before = try text(file, stored)
-        try run(file, "CREATE TRIGGER fail BEFORE UPDATE ON photos WHEN NEW.path LIKE 'version:%' BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+        try run(file, """
+            DROP TABLE exports;
+            DROP TABLE export_values;
+            CREATE TRIGGER fail BEFORE UPDATE ON photos WHEN NEW.path LIKE 'version:%'
+            BEGIN SELECT RAISE(ABORT, 'injected failure'); END
+            """)
         do {
             _ = try Catalogue.project(file, cache: cache, rendering: nextVersion).loadUpdated()
             throw Failure("A failed update was ignored")
         } catch let error as Failure where error.localizedDescription.contains("injected failure") {}
-        try expect(try text(file, stored) == before, "a failed update reaches the caller and changes no photo")
+        let schema = "SELECT count(*) FROM sqlite_schema WHERE name IN ('exports','export_values')"
+        try expect(try text(file, stored) == before && text(file, schema) == "0",
+                   "a failed update rolls back the new tables and every photo together")
         try run(file, "DROP TRIGGER fail")
 
         let moved = try Catalogue.project(file, cache: cache, rendering: nextVersion).loadUpdated()

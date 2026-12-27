@@ -27,7 +27,7 @@ const Catalogue = struct {
     version: c_int = 0,
     newest: i64,
     next_photo: i64 = 0,
-    writing: enum { none, normal, relink } = .none,
+    writing: enum { none, schema, normal, relink } = .none,
     message: [*c]const u8 = "",
     owned: [*c]u8 = null,
     system_error: c_int = 0,
@@ -105,6 +105,13 @@ const Catalogue = struct {
         }
     }
 
+    fn hasSchema(self: *Catalogue) Error!bool {
+        return try self.hasRendering() and scalarEquals(self.db,
+            \\SELECT count(*) FROM sqlite_schema WHERE type='table'
+            \\AND name IN ('saved_filters','catalogue_metadata','exports','export_values')
+        , "4");
+    }
+
     fn connect(self: *Catalogue, path: [*:0]const u8, project: bool, create: bool) Error!void {
         const creation: c_int = if (create) c.SQLITE_OPEN_CREATE else 0;
         const flags = @as(c_int, c.SQLITE_OPEN_READWRITE) | creation;
@@ -124,25 +131,29 @@ const Catalogue = struct {
         // Existing catalogues that need schema work stay transactional until
         // the native decoder has validated the entire snapshot, including settings.
         const existing = scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='photos'", "1");
-        if (!existing or !try self.hasRendering() or
-            !scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('saved_filters','catalogue_metadata','exports','export_values')", "4"))
-        {
+        if (!existing or !try self.hasSchema()) {
             if (c.sqlite3_db_readonly(self.db, "main") != 0)
                 return self.fail("This catalogue is read-only. Make it writable to open it.");
             try self.exec("BEGIN IMMEDIATE");
-            self.writing = .normal;
+            self.writing = .schema;
             errdefer self.rollback();
-            if (create) try self.exec(if (project) project_schema else photos_schema);
-            try self.exec(settings_schema);
-            try addExports(self);
-            if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
-            if (!existing) try self.commit();
+            // Another opener may have finished while BEGIN waited for its lock.
+            try self.refuseNewer();
+            if (try self.hasSchema()) {
+                try self.commit();
+            } else {
+                if (create) try self.exec(if (project) project_schema else photos_schema);
+                try self.exec(settings_schema);
+                try addExports(self);
+                if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
+                if (!existing) try self.commit();
+            }
         }
         self.version = try self.dataVersion();
     }
 
     fn begin(self: *Catalogue, sql: [*:0]const u8) Error!void {
-        try self.exec("BEGIN IMMEDIATE");
+        if (self.writing != .schema) try self.exec("BEGIN IMMEDIATE");
         self.writing = .normal;
         errdefer self.rollback();
         // Only commits from *other* connections advance this connection's data_version.
@@ -258,6 +269,41 @@ fn stillAtPath(db: ?*c.sqlite3) bool {
 
 pub export fn sg_catalogue_at_path(self: *Catalogue) bool {
     return stillAtPath(self.db);
+}
+
+// A crash after publishing the backup can leave it next to the unchanged
+// catalogue. Never trust the filename alone. Compare both committed snapshots,
+// including import order, without writing a second copy to a nearly full disk.
+pub export fn sg_catalogue_matches_backup(source: [*:0]const u8, backup: [*:0]const u8) bool {
+    var db: ?*c.sqlite3 = null;
+    defer _ = c.sqlite3_close(db);
+    if (c.sqlite3_open_v2(source, &db, c.SQLITE_OPEN_READONLY, null) != c.SQLITE_OK) return false;
+    var attach: ?*Rows = null;
+    defer _ = c.sqlite3_finalize(attach);
+    if (c.sqlite3_prepare_v2(db, "ATTACH DATABASE ? AS saved", -1, &attach, null) != c.SQLITE_OK or
+        c.sqlite3_bind_text(attach, 1, backup, -1, null) != c.SQLITE_OK or
+        c.sqlite3_step(attach) != c.SQLITE_DONE or
+        c.sqlite3_exec(db, "BEGIN", null, null, null) != c.SQLITE_OK) return false;
+
+    // Only the three-table catalogues from before export records qualify.
+    if (!scalarEquals(db, "PRAGMA saved.application_id", std.fmt.comptimePrint("{d}", .{application_id})) or
+        !scalarEquals(db, "PRAGMA saved.integrity_check", "ok") or
+        !scalarEquals(db,
+            \\SELECT (SELECT count(*) FROM main.sqlite_schema WHERE type='table')=3
+            \\ AND NOT EXISTS (SELECT * FROM main.sqlite_schema EXCEPT SELECT * FROM saved.sqlite_schema)
+            \\ AND NOT EXISTS (SELECT * FROM saved.sqlite_schema EXCEPT SELECT * FROM main.sqlite_schema)
+        , "1")) return false;
+    inline for (.{
+        .{ "photos", "a.path IS b.path AND a.record IS b.record AND a.rendering IS b.rendering" },
+        .{ "saved_filters", "a.record IS b.record" },
+        .{ "catalogue_metadata", "a.key IS b.key AND a.record IS b.record" },
+    }) |table| {
+        const name, const fields = table;
+        if (!scalarEquals(db, "SELECT count(*)=(SELECT count(*) FROM main." ++ name ++ ")" ++
+            " AND count(*)=(SELECT count(*) FROM saved." ++ name ++ ")" ++
+            " FROM main." ++ name ++ " a JOIN saved." ++ name ++ " b ON a.rowid=b.rowid WHERE " ++ fields, "1")) return false;
+    }
+    return stillAtPath(db);
 }
 
 pub export fn sg_catalogue_backup(source: ?[*:0]const u8, project: bool, temporary: ?[*:0]const u8) i32 {

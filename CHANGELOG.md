@@ -89,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
 - Offline RAW photos keep their saved previews and earlier edits across successive catalogue updates.
 - Import checks both destinations against the card, including when reviewing a tracked folder. It counts each verified copy once on retry.
 - Add resumes reading photos you edited before an interruption when you reopen the catalogue. If a photo moved first, you can confirm its new location.
