@@ -352,7 +352,17 @@ pub export fn sg_catalogue_relink_folders(self: *Catalogue, record: [*:0]const u
 }
 
 pub export fn sg_catalogue_begin_filters(self: *Catalogue) i32 {
-    return status(self.begin("INSERT OR REPLACE INTO saved_filters(id,record) VALUES(1,?)"));
+    // Filter names are unique in a project. Preserve unknown options when
+    // another collection is added or removed, without reviving deleted rows.
+    return status(self.begin(
+        \\INSERT INTO saved_filters(id,record) VALUES(1,?1)
+        \\ON CONFLICT(id) DO UPDATE SET record=(
+        \\  SELECT json_group_array(json(CASE WHEN item.type='object' THEN
+        \\    json_patch(coalesce((SELECT old.value FROM json_each(saved_filters.record) old
+        \\      WHERE old.value->>'name'=item.value->>'name' LIMIT 1),'{}'),item.value)
+        \\    ELSE item.value END))
+        \\  FROM json_each(excluded.record) item)
+    ));
 }
 
 fn sg_catalogue_put_photo(self: *Catalogue, path: [*:0]const u8, record: [*:0]const u8) i32 {
@@ -457,7 +467,10 @@ fn mergeRecord(a: std.mem.Allocator, prior: []const u8, record: [:0]const u8, de
 pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize) i32 {
     if (sg_catalogue_begin_photos(self) != 0) return -1;
     defer self.rollback();
-    const prior = self.prepare("SELECT record FROM photos WHERE path=?") catch return -1;
+    const prior = self.prepare(
+        \\SELECT CASE WHEN rendering IS NULL THEN record
+        \\  ELSE json_set(record,'$.rendering',json(rendering)) END FROM photos WHERE path=?
+    ) catch return -1;
     defer _ = c.sqlite3_finalize(prior);
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();

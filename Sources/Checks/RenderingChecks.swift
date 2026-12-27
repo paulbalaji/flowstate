@@ -42,6 +42,13 @@ extension Checks {
             """)
         try expect(values == "[42,17,0,null]", "reset clears known fields and retains unknown controls")
 
+        let saved = SavedFilter(name: "Saved")
+        try Catalogue.project(file, cache: folder).saveFilters([saved])
+        try run(file, "UPDATE saved_filters SET record=json_set(record,'$[0].metadata.future',19)")
+        try Catalogue.project(file, cache: folder).saveFilters([SavedFilter(name: "Another"), saved])
+        try expect(try text(file, "SELECT json_extract(record,'$[1].metadata.future') FROM saved_filters") == "19",
+                   "adding another smart collection preserves unknown filter options")
+
         try run(file, "DROP TABLE saved_filters; UPDATE photos SET path='wrong'")
         let before = try Data(contentsOf: file)
         do {

@@ -102,16 +102,6 @@ extension Photo {
 }
 
 extension ExportOptions {
-    private struct Input: Encodable {
-        let id, family, camera, capture, stem, folded: String
-        let raw, jpeg: Bool
-    }
-    private struct Batch: Encodable {
-        let photos: [Input]
-        let prefix: String
-        let first: Int
-        let padded, jpeg: Bool
-    }
     private struct Output: Decodable {
         let id: String
         let jpeg, raw: String?
@@ -124,20 +114,21 @@ extension ExportOptions {
             throw Failure("Choose a prefix without path separators.")
         }
         var records = [String: Photo]()
+        var fields = Fields()
         let inputs = selection.map { photo in
             let root = photo.url.deletingPathExtension()
             let stem = root.lastPathComponent
-            let key = photo.id.precomposedStringWithCanonicalMapping
+            let key = photo.id
             records[key] = photo
-            return Input(id: key, family: root.path.precomposedStringWithCanonicalMapping,
-                         camera: photo.camera.precomposedStringWithCanonicalMapping,
-                         capture: photo.capture, stem: stem, folded: stem.lowercased().precomposedStringWithCanonicalMapping,
-                         raw: photo.isRaw, jpeg: photo.isJPEG)
+            return sg_delivery_source(id: fields.put(key), family: fields.put(root.path),
+                                      camera: fields.put(photo.camera), capture: fields.put(photo.capture),
+                                      stem: fields.put(stem), folded: fields.put(stem.lowercased()),
+                                      raw: photo.isRaw, jpeg: photo.isJPEG)
         }
-        let batch = Batch(photos: inputs, prefix: prefix, first: startNumber, padded: padSequence, jpeg: format != .raw)
-        let data = Array(try JSONEncoder().encode(batch))
+        let batch = sg_delivery_batch(prefix: fields.put(prefix), first: Int64(startNumber),
+                                      padded: padSequence, jpeg: format != .raw)
         var size = 0
-        guard let result = sg_delivery_plan(data, data.count, &size) else {
+        guard let result = sg_delivery_plan(fields.bytes, inputs, inputs.count, batch, &size) else {
             if size == 1 { throw Failure("Choose a positive start number that fits the whole sequence.") }
             throw Failure("Could not prepare the export.")
         }

@@ -104,8 +104,17 @@ extension Edits {
     }
 
     package func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil) throws -> [Edits] {
-        try Request(targets: targets, source: self, previous: previous, selected: groups.map(\.rawValue),
-                    engine: profile.usesEngine, modified: false).run()
+        // Bound the transient JSON arena even for Select All on a large shoot.
+        let selected = groups.map(\.rawValue)
+        var results = [Edits]()
+        results.reserveCapacity(targets.count)
+        for start in stride(from: 0, to: targets.count, by: 256) {
+            let batch = Array(targets[start..<min(start + 256, targets.count)])
+            let values: [Edits] = try Request(targets: batch, source: self, previous: previous, selected: selected,
+                                              engine: profile.usesEngine, modified: false).run()
+            results.append(contentsOf: values)
+        }
+        return results
     }
 
     package mutating func apply(_ source: Edits, groups: Set<EditGroup>) {

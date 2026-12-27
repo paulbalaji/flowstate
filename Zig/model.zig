@@ -8,11 +8,11 @@ fn equal(a: Text, b: Text) bool {
 }
 const absent = std.math.maxInt(usize);
 
-const Span = extern struct {
+pub const Span = extern struct {
     start: usize,
     length: usize,
 
-    fn read(s: Span, bytes: [*]const u8) Text {
+    pub fn read(s: Span, bytes: [*]const u8) Text {
         return bytes[s.start..][0..s.length];
     }
 };

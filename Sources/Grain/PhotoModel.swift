@@ -15,7 +15,7 @@ package struct VisiblePhotos: RandomAccessCollection {
     }
 }
 
-private struct Fields {
+struct Fields {
     var bytes = [UInt8]()
     mutating func put(_ value: String) -> sg_span {
         let start = bytes.count

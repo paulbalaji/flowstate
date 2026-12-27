@@ -117,12 +117,12 @@ const Request = struct {
     targets: []Json,
     source: Json,
     previous: ?Json = null,
-    selected: []const Text,
+    selected: []const Json,
     engine: bool,
     modified: bool,
 
     fn enabled(r: Request, name: Text) bool {
-        for (r.selected) |key| if (eq(name, key)) return true;
+        for (r.selected) |key| if (key == .string and eq(name, key.string)) return true;
         return false;
     }
 

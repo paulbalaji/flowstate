@@ -74,6 +74,31 @@ test "a failed import leaves the next source runnable and does not count as a sa
 // Pair only the two selected siblings. The first selected item determines
 // numbering even when its partner supplies the rendered image.
 const Text = []const u8;
+const Span = @import("model.zig").Span;
+const Input = extern struct {
+    id: Span,
+    family: Span,
+    camera: Span,
+    capture: Span,
+    stem: Span,
+    folded: Span,
+    raw: bool,
+    jpeg: bool,
+
+    fn read(input: Input, bytes: [*]const u8) Source {
+        return .{
+            .id = input.id.read(bytes),
+            .family = input.family.read(bytes),
+            .camera = input.camera.read(bytes),
+            .capture = input.capture.read(bytes),
+            .stem = input.stem.read(bytes),
+            .folded = input.folded.read(bytes),
+            .raw = input.raw,
+            .jpeg = input.jpeg,
+        };
+    }
+};
+
 const Source = struct {
     id: Text,
     family: Text,
@@ -85,9 +110,8 @@ const Source = struct {
     jpeg: bool,
 };
 
-const Batch = struct {
-    photos: []const Source,
-    prefix: Text,
+const Batch = extern struct {
+    prefix: Span,
     first: i64,
     padded: bool,
     jpeg: bool,
@@ -104,14 +128,15 @@ fn compatible(x: Text, y: Text) bool {
     return x.len == 0 or y.len == 0 or std.mem.eql(u8, x, y);
 }
 
-fn plan(bytes: Text) ![]u8 {
+fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch) ![]u8 {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const a = arena.allocator();
-    const batch = try std.json.parseFromSliceLeaky(Batch, a, bytes, .{});
+    const prefix = batch.prefix.read(bytes);
     const Family = struct { count: usize = 0, raw: ?Source = null, jpeg: ?Source = null };
     var families: std.StringHashMapUnmanaged(Family) = .empty;
-    for (batch.photos) |p| {
+    for (photos) |input| {
+        const p = input.read(bytes);
         const entry = try families.getOrPut(a, p.family);
         if (!entry.found_existing) entry.value_ptr.* = .{};
         const group = entry.value_ptr;
@@ -123,7 +148,8 @@ fn plan(bytes: Text) ![]u8 {
     var used: std.StringHashMapUnmanaged(void) = .empty;
     var result: std.ArrayList(Delivery) = .empty;
     var index: usize = 0;
-    for (batch.photos) |p| {
+    for (photos) |input| {
+        const p = input.read(bytes);
         if ((try seen.getOrPut(a, p.id)).found_existing) continue;
         var item = Delivery{ .id = p.id, .jpeg = if (batch.jpeg) p.id else null, .raw = if (p.raw) p.id else null };
         const group = families.get(p.family).?;
@@ -138,11 +164,11 @@ fn plan(bytes: Text) ![]u8 {
             }
         }
         if (batch.jpeg or item.raw != null) {
-            if (batch.prefix.len != 0) {
+            if (prefix.len != 0) {
                 var digits: [19]u8 = undefined;
                 const n = @import("delivery.zig").sequence(batch.first, index, batch.padded, &digits, digits.len);
                 if (n == 0) return error.Sequence;
-                item.name = try std.mem.concat(a, u8, &.{ batch.prefix, "-", digits[0..n] });
+                item.name = try std.mem.concat(a, u8, &.{ prefix, "-", digits[0..n] });
             } else {
                 item.name = p.stem;
                 var key = p.folded;
@@ -159,8 +185,8 @@ fn plan(bytes: Text) ![]u8 {
     return std.json.Stringify.valueAlloc(alloc, result.items, .{});
 }
 
-export fn sg_delivery_plan(data: [*]const u8, count: usize, size: *usize) ?[*]u8 {
-    const output = plan(data[0..count]) catch |err| {
+export fn sg_delivery_plan(data: [*]const u8, photos: [*]const Input, count: usize, batch: Batch, size: *usize) ?[*]u8 {
+    const output = plan(data, photos[0..count], batch) catch |err| {
         size.* = if (err == error.Sequence) 1 else 0;
         return null;
     };
