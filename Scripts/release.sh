@@ -31,8 +31,12 @@ app="$work/source/.build/flowstate.app"
 binary="$app/Contents/MacOS/flowstate"
 [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == "$version" ]] ||
     fail "The app does not report version $version"
-# Don't publish paths from the Mac that built it.
-if strings -a "$binary" | grep -F -e "$HOME" -e "$work"; then fail "The app contains a local path"; fi
+# Scan the entire executable, including the Mach-O symbol table.
+if LC_ALL=C grep -aFq -e "$HOME" -e "$work" "$binary"; then
+    fail "The app contains a local path"
+else
+    [[ $? == 1 ]] || fail "Could not check the app for local paths"
+fi
 
 zip="$work/flowstate-$version.zip"
 ditto -c -k --keepParent "$app" "$zip"
