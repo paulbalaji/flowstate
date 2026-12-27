@@ -401,6 +401,14 @@ package final class Catalogue {
                     }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
                 }
+                if photo.isRaw, photo.renderingVersion == 3 {
+                    let tone = photo.edits.basic ?? BasicEdits()
+                    if tone.highlights != 0 || tone.shadows != 0 || tone.whites != 0 || tone.blacks != 0 ||
+                        (photo.edits.finishing?.grain ?? 0) > 0 {
+                        affected.insert(photos.count)
+                        changedRAW[photo.displayCamera, default: 0] += 1
+                    }
+                }
                 photo.updateRendering(to: rendering, previousProfile: profile)
                 let changedProfile = profile.map { $0 != "Standard" && $0 != Profile.colour.rawValue } ?? false
                 if !photo.isRaw && (changedProfile || (photo.edits != Edits() && photo.hasDeliveryEdits)) {

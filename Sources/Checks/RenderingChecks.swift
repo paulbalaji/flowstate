@@ -19,6 +19,51 @@ extension Checks {
         try await secondVersionChecks(folder)
         try await treatmentChecks(folder)
         try await upgradeChecks(folder)
+        try await thirdVersionChecks(folder)
+    }
+
+    private static func thirdVersionChecks(_ folder: URL) async throws {
+        let file = folder.appending(path: "Third.flowstate")
+        let source = folder.appending(path: "third.jpg")
+        try fixture(at: source, stripes: true)
+        let db = try Catalogue.project(file, cache: folder, create: true)
+        let viewer = Imaging(previews: db.previews)
+        let photo = try await viewer.ingest(source)
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
+        fields["url"] = folder.appending(path: "third.dng").absoluteString
+        fields["rendering"] = ["version": 3]
+        let raw = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        var copies = [raw]
+        for field in [\BasicEdits.highlights, \.shadows, \.whites, \.blacks] {
+            var copy = raw.copyVersion()
+            copy.edits.basic = BasicEdits()
+            copy.edits.basic?[keyPath: field] = -20
+            copies.append(copy)
+        }
+        var grain = raw.copyVersion(), other = raw.copyVersion()
+        grain.edits.finishing = FinishingEdits()
+        grain.edits.finishing?.grain = 30
+        other.edits.exposure = 1
+        other.edits.finishing = FinishingEdits()
+        other.edits.finishing?.size = 50
+        other.edits.finishing?.chroma = 25
+        try db.save(copies + [grain, other])
+        let moved = try db.loadUpdated()
+        try expect(db.upgrade?.slots == Set(1...5) && db.upgrade?.changedRAW[raw.displayCamera] == 5,
+                   "only active grain and the four changed RAW tone controls need review")
+        let manager = FileManager.default
+        guard let saved = viewer.engineProxy(raw) else { throw Failure("Missing RAW preview name") }
+        try manager.copyItem(at: source, to: saved)
+        for item in [moved[0], moved[6]] {
+            let original = try await viewer.load(item, edge: 640)
+            try expect(original.outdated && original.image.width == 640 && viewer.cachedPreview(item, edge: 640) == nil,
+                       "a disconnected version 3 RAW keeps its import thumbnail without caching it as current")
+        }
+        try manager.removeItem(at: saved)
+        let picture = PreviewKey.picture(edits: try PreviewKey.json(raw.edits), defaults: try PreviewKey.json(PreviewKey.defaults))
+        try manager.copyItem(at: source, to: db.previews.appending(path: previewFile(raw, picture)))
+        let last = try await Imaging(previews: db.previews).load(moved[0], edge: 2048)
+        try expect(last.outdated && last.image.width > 0, "a neutral finished picture alone still shows offline")
     }
 
     private static func upgradeChecks(_ folder: URL) async throws {

@@ -573,7 +573,9 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         try workspacePhoto(root.appending(path: "untouched-\(index).\(camera.1)"), bytes: Data([UInt8(3 + index)]),
                            camera: camera.0, version: 2)
     }
-    try db.save([negative, original, copy, lens] + untouched)
+    let online = try workspacePhoto(root.appending(path: "unseen.dng"), bytes: Data([11]), version: 3)
+    try Data([11]).write(to: online.url)
+    try db.save([negative, original, copy, lens] + untouched + [online])
     let lib = try Library(catalogue: db)
     guard let upgrade = lib.upgrade, upgrade.count == 10, upgrade.changedRAW.count == 7,
           upgrade.rawReview.count == 2, FileManager.default.fileExists(atPath: upgrade.backup.path)
@@ -582,6 +584,13 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard Set(lib.visible.map(\.id)) == Set([negative.id, copy.id, lens.id] + untouched.map(\.id)) else { throw Failure("Incorrect update selection") }
     lib.scope = .rawReview
     guard Set(lib.visible.map(\.id)) == [negative.id, lens.id] else { throw Failure("Wrong camera review") }
+    lib.scope = .all
+    var settings = Edits()
+    settings.exposure = 2
+    lib.apply(settings, raw: true, to: [negative.id, online.id], groups: [.exposure])
+    guard try db.load().last?.edits.exposure == 2, lib.photos[0].edits.exposure == 1 else {
+        throw Failure("Paste missed a connected RAW before its first thumbnail or changed an offline RAW")
+    }
     lib.scope = .updated
     lib.select(negative)
     lib.commit(negative, Edits(), reset: true)

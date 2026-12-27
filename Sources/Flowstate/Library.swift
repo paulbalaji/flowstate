@@ -835,7 +835,7 @@ final class Library {
     private func reportSkipped(_ count: Int, after message: String = "") {
         guard error == nil else { return }
         if count > 0 {
-            status = (message.isEmpty ? "" : message + " ") + "Skipped \(photoCountLabel(count)) that flowstate couldn’t display."
+            status = (message.isEmpty ? "" : message + " ") + "Skipped \(photoCountLabel(count)) because the originals are offline or couldn’t be read."
         } else if !message.isEmpty { status = message }
     }
 
