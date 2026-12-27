@@ -1,3 +1,17 @@
+extension Edits {
+    package static let rawDefaults: Edits = {
+        var edits = Edits()
+        var detail = FinishingEdits()
+        detail.chroma = 25
+        edits.finishing = detail
+        return edits
+    }()
+}
+
+extension Photo {
+    package var initialEdits: Edits { isRaw ? .rawDefaults : Edits() }
+}
+
 package enum GrainType: UInt32, Codable, CaseIterable, Sendable {
     case standard, speckled, coarse, softColour, nightColour
 }

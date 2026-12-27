@@ -55,22 +55,10 @@ extension Checks {
         let report = plan.report
         try expect(try files.map { try Data(contentsOf: $0) } == before && plan.photos.count == 2 &&
                    plan.photos.map(\.rating) == [5, 0] && plan.photos.map(\.flag) == [.pick, .reject] &&
-                   plan.photos.map(\.albums) == [["Coast"], []] && report.offline == 1 && report.copies == 1 &&
+                   plan.photos.map(\.albums) == [["Coast"], []] && report.offline == 1 && report.broken_links == 0 && report.copies == 1 &&
                    report.labels == 1 && report.edits == 1 && report.rules == 1 && plan.left == 1 &&
                    plan.photos.allSatisfy { $0.edits == Edits() } && plan.photos[0].classicNote?.skipped.isEmpty == false,
                    "Classic reads committed WAL ratings and separates folders, copies and unsupported edits without touching source files")
-
-        func expectUnreadable(_ url: URL, _ label: String, wal: Bool = false) async throws {
-            var refusal: String?
-            do {
-                _ = try await destination.reviewClassic(url, existing: [])
-            } catch let error as Failure {
-                refusal = error.errorDescription
-            }
-            let reason = wal ? "Open this catalogue in Lightroom, close it and try again." :
-                "Couldn’t read the Lightroom catalogue. Choose a complete catalogue or backup. Nothing was imported."
-            try expect(refusal == reason, label)
-        }
 
         // The only five-star rating lives in the WAL. Damage the first
         // frame's checksum without changing the frame length or WAL header.
@@ -84,7 +72,13 @@ extension Checks {
             // current salts proves this is damage within the active log.
             if byte == 32 + 8 { log.append(before[1].dropFirst(32)) }
             try log.write(to: wal)
-            try await expectUnreadable(damaged, "Classic refuses a damaged log at byte \(byte) instead of importing stale ratings", wal: true)
+            do {
+                _ = try await destination.reviewClassic(damaged, existing: [])
+                throw Failure("Accepted a damaged log.")
+            } catch let error as Failure {
+                try expect(error.errorDescription == "Open this catalogue in Lightroom, close it and try again.",
+                           "Classic refuses a damaged log at byte \(byte) instead of importing stale ratings")
+            }
         }
         var tail = Data(before[1].dropFirst(32))
         tail[8] ^= 1
@@ -93,11 +87,15 @@ extension Checks {
         try expect(reused.photos.first?.rating == 5, "Classic keeps committed ratings before a previous log’s tail")
 
         try sql("UPDATE Adobe_imageDevelopSettings SET image='broken' WHERE image=1")
-        try await expectUnreadable(source, "Classic refuses orphaned settings instead of silently dropping the edit")
+        let orphan = try await destination.reviewClassic(source, existing: [])
+        try expect(orphan.report.orphan_edits == 1 && orphan.report.edits == 0 && orphan.photos.count == 2,
+                   "Classic counts unlinked edits without applying them to another photo")
         try sql("UPDATE Adobe_imageDevelopSettings SET image=1 WHERE image='broken'")
 
         try sql("UPDATE Adobe_images SET masterImage='broken' WHERE id_local=1")
-        try await expectUnreadable(source, "Classic does not drop an original as a virtual copy of a missing photo")
+        let broken = try await destination.reviewClassic(source, existing: [])
+        try expect(broken.report.broken_links == 2 && broken.report.copies == 0 && broken.photos.count == 1,
+                   "Classic counts broken parent links separately from virtual copies")
         try sql("UPDATE Adobe_images SET masterImage=NULL WHERE id_local=1")
 
         // Another shoot occupies the exact same path before review.
@@ -160,19 +158,22 @@ extension Checks {
         let inset = try await destination.reviewClassic(source, existing: []).photos[0]
         try sql("UPDATE Adobe_imageDevelopSettings SET text='s={ProcessVersion=\"11.0\", Exposure2012=5}' WHERE image=1")
         let tone = inset.edits.curves?.composite.sample(70.0 / 255) ?? 0
-        let disclosed = (inset.classicNote?.skipped ?? []) + (inset.classicNote?.adapted ?? [])
-        try expect(abs(tone * 255 - 65) < 0.001 || disclosed.contains(where: { $0.lowercased().contains("curve") }),
-                   "Classic preserves the inset curve or discloses its change")
+        try expect(abs(tone * 255 - 65) < 0.001 && inset.edits.curves?.composite.sample(0) == 10.0 / 255,
+                   "Classic holds the first output until the first knot, then follows the original slope")
 
         try sql("""
+          UPDATE AgLibraryFile SET extension='DNG' WHERE id_local=2;
           UPDATE Adobe_imageDevelopSettings SET hasDevelopAdjustmentsEx=-1,
             text='s={ProcessVersion="15.4", Sharpness=40, ColorNoiseReduction=25}' WHERE image=2
           """)
         let defaults = try await destination.reviewClassic(source, existing: []).photos[1]
-        try sql("UPDATE Adobe_imageDevelopSettings SET text='s={ProcessVersion=\"15.4\", Exposure2012=3}' WHERE image=2")
-        try expect((defaults.edits.finishing?.sharpen == 40 && defaults.edits.finishing?.chroma == 25) ||
-                   defaults.classicNote?.skipped.isEmpty == false,
-                   "Classic preserves or discloses non-zero detail settings even when Lightroom calls them defaults")
+        try sql("UPDATE Adobe_imageDevelopSettings SET hasDevelopAdjustmentsEx=1, text='s={ProcessVersion=\"15.4\", Exposure2012=3}' WHERE image=2")
+        let edited = try await destination.reviewClassic(source, existing: []).photos[1]
+        try sql("UPDATE Adobe_imageDevelopSettings SET hasDevelopAdjustmentsEx=-1 WHERE image=2; UPDATE AgLibraryFile SET extension='JPG' WHERE id_local=2")
+        try expect(defaults.edits == defaults.initialEdits && defaults.edits.finishing?.chroma == 25 &&
+                   defaults.edits.finishing?.sharpen == 0 && defaults.classicNote == nil &&
+                   edited.edits.exposure == 3 && (edited.edits.finishing?.chroma ?? 0) == 0,
+                   "Untouched RAWs use Add defaults while edited RAWs preserve zero colour noise reduction")
 
         // Another addition occupied the second path after review. The first
         // insert and its ledger entry must disappear when the second fails.

@@ -131,7 +131,7 @@ typedef enum { SG_STRICT, SG_XMP, SG_TEMPLATE, SG_CATALOGUE } sg_preset_source;
 typedef struct {
     const char *title, *group;
     sg_white_mode mode;
-    bool treatment, crop, extended_curve;
+    bool treatment, crop;
 } sg_preset_details;
 typedef struct { const char *key; double value; bool adapted; } sg_preset_slider;
 int32_t sg_preset_translate(sg_preset_source source, const uint8_t *bytes, size_t len, sg_preset **out);

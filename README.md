@@ -199,9 +199,9 @@ The app finds your installed Lightroom presets, both XMP and older `.lrtemplate`
 
 Folders, stars, picks, rejects and ordinary collection memberships come across. Photos with the same name in different folders stay separate. Offline photos keep their place. Reconnect the drive to see them and export.
 
-The review counts files whose size in pixels or capture time conflicts with the catalogue. These stay out. If two entries point to the same file on a connected drive, flowstate keeps the later entry. An original already in the project stays in place.
+The review counts edits without a photo, photos without a matching original and files whose dimensions or capture time conflict with the catalogue. These stay out. If two entries point to the same file on a connected drive, flowstate keeps the later entry. An original already in the project stays in place.
 
-New photos join existing collections with the same name. If several collections in Lightroom share a name, their memberships stay in Lightroom. Supported Develop settings come across, including crop and straighten. Photos may look different with flowstate’s Colour and Monochrome profiles. Unedited photos use flowstate’s defaults for sharpening and noise reduction. In Develop, open **Presets** to see what was imported, adapted or skipped for the current photo.
+New photos join existing collections with the same name. If several collections in Lightroom share a name, their memberships stay in Lightroom. Supported Develop settings come across, including crop and straighten. Photos may look different with flowstate’s Colour and Monochrome profiles. Unedited photos start as they do with Add. In Develop, open **Presets** to see what was imported, adapted or skipped for the current photo.
 
 Keep your Lightroom catalogue for masks, healing, Lens Blur, Glow, unrecognised edits, virtual copies, snapshots, history, stacks, smart collections, collection sets, colour labels, titles, captions, keywords and credits.
 

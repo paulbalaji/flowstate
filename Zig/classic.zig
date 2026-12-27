@@ -220,7 +220,8 @@ const Report = extern struct {
     ambiguous: usize = 0,
     mismatched: usize = 0,
     duplicates: usize = 0,
-    defaults: usize = 0,
+    orphan_edits: usize = 0,
+    broken_links: usize = 0,
 };
 
 const Item = extern struct {
@@ -235,7 +236,6 @@ const Item = extern struct {
     orientation: i32,
     settings: ?[*:0]const u8,
     length: usize,
-    defaults: bool,
 };
 
 const Visit = *const fn (?*anyopaque, *const Item) callconv(.c) c_int;
@@ -262,10 +262,14 @@ const summary =
     \\ (SELECT count(*) FROM AgLibraryFolderStack)+(SELECT count(*) FROM AgLibraryCollectionStack)+(SELECT count(*) FROM AgLibraryDuplicateStack),
     \\ (SELECT count(*) FROM AgLibraryKeywordImage),
     \\ (SELECT count(*) FROM AgLibraryIPTC WHERE length(caption)>0),
-    \\ (SELECT count(*)-count(DISTINCT i.id_local) FROM Adobe_imageDevelopSettings d LEFT JOIN Adobe_images i ON i.id_local=d.image),
+    \\ (SELECT count(i.id_local)-count(DISTINCT i.id_local) FROM Adobe_imageDevelopSettings d LEFT JOIN Adobe_images i ON i.id_local=d.image),
     \\ count(DISTINCT id_global),
-    \\ count(CASE WHEN typeof(masterImage) NOT IN ('null','integer') OR rating NOT IN (0,1,2,3,4,5) OR pick NOT IN (-1,0,1) THEN 1 END)
-    \\ FROM Adobe_images
+    \\ count(CASE WHEN rating NOT IN (0,1,2,3,4,5) OR pick NOT IN (-1,0,1) THEN 1 END)
+    \\ ,(SELECT count(*) FROM Adobe_imageDevelopSettings d LEFT JOIN Adobe_images i ON d.image=i.id_local WHERE i.id_local IS NULL)
+    \\ ,count(CASE WHEN masterImage IS NOT NULL AND NOT EXISTS (
+    \\   SELECT 1 FROM Adobe_images m WHERE m.id_local=i.masterImage AND m.masterImage IS NULL AND m.rootFile=i.rootFile
+    \\ ) THEN 1 END)
+    \\ FROM Adobe_images i
 ;
 
 // Keep collection identity until we know whether a flat name is unambiguous.
@@ -283,7 +287,7 @@ const rows =
     \\ coalesce(i.captureTime,''),i.rating,i.pick,i.fileWidth,i.fileHeight,a.memberships,
     \\ CASE i.orientation WHEN 'AB' THEN 1 WHEN 'BC' THEN 6 WHEN 'CD' THEN 3 WHEN 'DA' THEN 8 ELSE 0 END,
     \\ CASE WHEN d.image IS NOT NULL AND (coalesce(d.hasDevelopAdjustmentsEx,d.hasDevelopAdjustments,1) NOT IN (-1,0)
-    \\   OR d.hasMasks OR d.hasBigData OR d.hasRetouch IS NOT NULL) THEN 1 ELSE 0 END,d.text
+    \\   OR d.hasMasks OR d.hasBigData OR d.hasRetouch IS NOT NULL) THEN coalesce(d.text,'') END
     \\ FROM Adobe_images i LEFT JOIN AgLibraryFile f ON i.rootFile=f.id_local
     \\ LEFT JOIN AgLibraryFolder g ON f.folder=g.id_local LEFT JOIN AgLibraryRootFolder r ON g.rootFolder=r.id_local
     \\ LEFT JOIN Adobe_imageDevelopSettings d ON d.image=i.id_local
@@ -351,6 +355,9 @@ const Plan = struct {
         report.captions = total(counts, 9);
         if (total(counts, 10) != 0) return error.InvalidCatalogue;
         if (total(counts, 11) != report.originals + report.copies or total(counts, 12) != 0) return error.InvalidCatalogue;
+        report.orphan_edits = total(counts, 13);
+        report.broken_links = total(counts, 14);
+        report.copies -= report.broken_links;
         try metadata(db, report);
 
         const items = try prepare(db, rows);
@@ -369,9 +376,7 @@ const Plan = struct {
                 continue;
             }
             const absolute = std.fmt.bufPrintSentinel(&buf, "{s}{s}{s}.{s}", .{ root, folder, base, ext }, 0) catch return error.InvalidCatalogue;
-            const edited = c.sqlite3_column_int(items, 13) != 0;
-            const current = if (c.sqlite3_column_type(items, 14) == c.SQLITE_NULL) "" else try text(items, 14);
-            const settings = if (edited) current else null;
+            const settings = if (c.sqlite3_column_type(items, 13) == c.SQLITE_NULL) null else try text(items, 13);
             const item = Item{
                 .id = id.ptr,
                 .path = absolute.ptr,
@@ -384,7 +389,6 @@ const Plan = struct {
                 .orientation = c.sqlite3_column_int(items, 12),
                 .settings = if (settings) |s| s.ptr else null,
                 .length = if (settings) |s| s.len else 0,
-                .defaults = !edited and current.len > 0 and @import("preset.zig").hasDetailDefaults(current),
             };
             const accepted = self.visit(self.context, &item);
             if (settings != null and (accepted >= 0 or accepted == -4)) report.edits += 1;
@@ -419,7 +423,6 @@ const Plan = struct {
             report.ambiguous += total(items, 11) - links;
             report.offline += @intCast(accepted & 1);
             report.added += 1;
-            if (item.defaults) report.defaults += 1;
             if (item.rating != 0) report.ratings += 1;
             if (item.pick != 0) report.flags += 1;
         }

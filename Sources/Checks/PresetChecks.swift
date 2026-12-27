@@ -45,7 +45,7 @@ extension Checks {
         photo.apply(to: &b, raw: true)
         try expect(a == b && b.exposure == 0.123456789 && b.white == WhiteBalance(7200, -7) &&
                    b.profile == .mono && b.contrast == 1.2 && b.colour?.grading["Shadows"]?.saturation == 49 &&
-                   b.curves?.composite.points.count == 4 && preset.supported == photo.supported &&
+                   b.curves?.composite.points.count == 2 && preset.supported == photo.supported &&
                    preset.unsupported == photo.unsupported && preset.adaptedProfile == photo.adaptedProfile,
                    "XMP and catalogue settings yield identical global edits and omissions")
     }
@@ -427,8 +427,8 @@ extension Checks {
         clipped.apply(to: &imported)
         let restored = try JSONDecoder().decode(CurveEdits.self, from: JSONEncoder().encode(imported.curves))
         try expect(restored.red.sample(0.1) == 0 && restored.red.sample(0.9) == 1 &&
-                   abs(restored.red.sample(0.35) - 0.25) < 1e-10 && restored.composite.sample(0.35) < 0.2,
-                   "clipped channel stays straight while the composite keeps its toe after reopening")
+                   abs(restored.red.sample(0.35) - 0.25) < 1e-10 && restored.composite == restored.red,
+                   "clipped composite and channel curves hold their ends without bending after reopening")
         let invalid = [red + red, red.replacingOccurrences(of: "r:Seq", with: "r:Bag"),
                        red.replacingOccurrences(of: "0, 8", with: "127, 8"),
                        red.replacingOccurrences(of: "255, 247", with: "128, 247"),

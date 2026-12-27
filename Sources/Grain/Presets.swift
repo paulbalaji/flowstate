@@ -25,7 +25,6 @@ package struct Preset: Identifiable, Sendable {
     private let whiteMode: sg_white_mode
     package var automaticWhiteBalance: Bool { whiteMode == SG_WB_AUTO }
     private let controls: [String: Double]
-    private(set) var extendedCurve = false
     private var framing: CropFraming?
     private let pointCurves: [Channel: PointCurve]
 
@@ -245,7 +244,6 @@ package struct Preset: Identifiable, Sendable {
             let points = UnsafeBufferPointer(start: list.points, count: list.count)
             curves[channel] = points.isEmpty ? PointCurve() : PointCurve(points: points.map { CurvePoint($0.x, $0.y) })
         }
-        extendedCurve = info.extended_curve
         pointCurves = curves
         if info.crop {
             framing = CropFraming.fromSensor(rect: [edits.crop.0, edits.crop.1, edits.crop.2, edits.crop.3],

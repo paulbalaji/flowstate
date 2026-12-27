@@ -302,6 +302,7 @@ extension Imaging {
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
                      settings: settings.joined(separator: "  ·  "),
                      correctable: correctable)
+        photo.edits = photo.initialEdits
         photo.exif = metadata
         photo.rendering = Rendering()
         let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -383,6 +384,7 @@ package actor ImportBatch {
             guard let stamp = try? FileStamp(url), !stamp.placeholder else { continue }
             var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
                               camera: "", lens: "", capture: "", settings: "", correctable: false)
+            photo.edits = photo.initialEdits
             photo.pending = Photo.Pending(stamp: stamp, credit: credit)
             photo.photographer = credit
             photo.rendering = Rendering()

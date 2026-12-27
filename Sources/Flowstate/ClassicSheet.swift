@@ -38,7 +38,8 @@ struct ClassicSheet: View {
                              count(r.flags, "flag"), count(r.memberships, "collection membership")])
         let left = list([
             count(r.copies, "virtual copy", plural: "virtual copies"), count(r.snapshots, "snapshot"),
-            r.defaults > 0 ? "default Detail settings on \(count(r.defaults, "photo"))" : "",
+            count(r.orphan_edits, "set of edits without a photo", plural: "sets of edits without a photo"),
+            count(r.broken_links, "photo without a matching original", plural: "photos without a matching original"),
             count(r.history, "history step"), count(r.stacks, "stack"), count(r.sets, "collection set"),
             count(r.rules, "smart collection"), count(r.ambiguous, "ambiguous collection membership"),
             count(r.labels, "colour label"), count(r.keywords, "keyword assignment"),
@@ -46,11 +47,13 @@ struct ClassicSheet: View {
             count(r.unread, "unreadable metadata record"), count(r.unsupported, "unsupported file or path", plural: "unsupported files or paths")
         ])
         let complete = r.edits - plan.partial - plan.left
-        let edits = list([
+        let applied = list([
             complete > 0 ? "\(count(complete, "photo")) with flowstate’s profiles" : "",
-            plan.partial > 0 ? "\(complete > 0 ? plan.partial.formatted() : count(plan.partial, "photo")) with some settings left out" : "",
-            plan.left > 0 ? "\(plan.left.formatted()) \(plan.left == 1 ? "stays" : "stay") in Lightroom" : ""
+            plan.partial > 0 ? "\(count(plan.partial, "photo")) with some settings left out" : ""
         ])
+        let edits = [applied.isEmpty ? "" : applied + ".",
+                     plan.left > 0 ? "The edits on \(count(plan.left, "photo")) stay in Lightroom." : ""]
+            .filter { !$0.isEmpty }.joined(separator: " ")
         let offline = plan.offline.keys.sorted().map { "\($0) · \(count(plan.offline[$0] ?? 0, "photo"))" }
         let skipped = count(r.skipped, "previously added photo")
         let unchanged = skipped.isEmpty ? "" : " \(skipped) left unchanged."
@@ -71,7 +74,8 @@ struct ClassicSheet: View {
             }
             row("Offline", offline.joined(separator: "\n"), warning: true)
             if r.offline > 0 {
-                Text("You can rate offline photos. Reconnect the originals to view or export them.")
+                Text(r.offline == 1 ? "You can rate the offline photo. Reconnect the original to view or export it." :
+                         "You can rate offline photos. Reconnect the originals to view or export them.")
                     .foregroundStyle(Color.quietInk)
             }
         }

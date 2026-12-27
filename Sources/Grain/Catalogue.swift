@@ -199,7 +199,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var needsDetails: Bool { pending != nil }
     package var hasPendingEdits: Bool {
         guard let pending else { return false }
-        return classicID != nil || edits != Edits() || flag != .none || rating != 0 || !albums.isEmpty
+        return classicID != nil || edits != initialEdits || flag != .none || rating != 0 || !albums.isEmpty
             || correctedCapture != nil || photographer != pending.credit || copyright != nil || !keywords.isEmpty
     }
     package let digest: String
@@ -580,7 +580,7 @@ package final class Catalogue {
         }
         let defaults = Array(try encoder.encode(Edits.neutralGroups))
         let order = importOrder.isEmpty ? [] : photos.map { importOrder[$0.id] ?? 0 }
-        let edited = photos.compactMap { $0.classicID != nil && $0.edits != Edits() ? $0.classicID : nil }
+        let edited = photos.compactMap { $0.classicID != nil && $0.edits != $0.initialEdits ? $0.classicID : nil }
         let ids = edited.isEmpty ? nil : String(decoding: try encoder.encode(edited), as: UTF8.self)
         try order.withUnsafeBufferPointer { rows in
             try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending, rows.isEmpty ? nil : rows.baseAddress, ids))
