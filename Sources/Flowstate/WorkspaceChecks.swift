@@ -168,20 +168,24 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     var copy = original
     copy.virtualCopy = "Proof"
     copy.edits.exposure = 0.5
-    try db.save([negative, original, copy])
+    var lens = negative
+    lens.virtualCopy = "Uncorrected"
+    lens.edits = Edits()
+    lens.edits.lens = false
+    try db.save([negative, original, copy, lens])
     let lib = try Library(catalogue: db)
-    guard let upgrade = lib.upgrade, upgrade.count == 2, FileManager.default.fileExists(atPath: upgrade.backup.path)
+    guard let upgrade = lib.upgrade, upgrade.count == 3, FileManager.default.fileExists(atPath: upgrade.backup.path)
     else { throw Failure("Missing backup or affected photos") }
     lib.showUpdated()
-    guard Set(lib.visible.map(\.id)) == [negative.id, copy.id] else { throw Failure("Incorrect update selection") }
+    guard Set(lib.visible.map(\.id)) == [negative.id, copy.id, lens.id] else { throw Failure("Incorrect update selection") }
     lib.select(negative)
     lib.commit(negative, Edits(), reset: true)
     lib.selected = [negative.id, copy.id]
     lib.change(editsOnly: true) { $0.edits.exposure = -1 }
     lib.change { $0.rating = 4 }
     let next = try Library(catalogue: db)
-    guard next.upgrade == nil, next.photos.map(\.edits.exposure) == [1, 0, -1],
-          next.photos.map(\.rating) == [4, 0, 4] else { throw Failure("An unreadable original lost its edits") }
+    guard next.upgrade == nil, next.photos.map(\.edits.exposure) == [1, 0, -1, 0],
+          next.photos.map(\.rating) == [4, 0, 4, 0] else { throw Failure("An unreadable original lost its edits") }
 }
 
 @MainActor func checkPendingSearch(_ root: URL) throws {

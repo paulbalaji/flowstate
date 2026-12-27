@@ -26,7 +26,7 @@ package struct Rendering: Codable, Hashable, Sendable {
 
 extension Photo {
     package var pendingBalance: Bool {
-        isRaw && edits.white == nil && (edits.warmth != 0 || (edits.tint ?? 0) != 0)
+        isRaw && edits.relativeBalance
     }
 
     package mutating func resolveBalance(_ asShot: WhiteBalance) {
@@ -60,6 +60,10 @@ extension Photo {
 }
 
 extension Edits {
+    package var relativeBalance: Bool {
+        white == nil && (warmth != 0 || (tint ?? 0) != 0)
+    }
+
     // Used for export too, even if the photo has never been opened in Develop.
     func rawWhite(_ asShot: WhiteBalance) -> WhiteBalance? {
         if let white { return white }

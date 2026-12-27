@@ -36,6 +36,13 @@ extension Checks {
             try expect(batch.skipped == 1 && batch.edits[0].white == nil && batch.edits[0].warmth == 300 &&
                        batch.edits[0].tint == -12 && batch.edits[0].exposure == 1 && batch.edits[1].white == negative.edits.white,
                        "mixed sync keeps the JPEG balance while transferring compatible edits")
+            var offline = Edits()
+            offline.tint = 12
+            offline.exposure = 0.5
+            let pending = try offline.applying(to: [negative], fromRaw: true, groups: [.whiteBalance, .exposure], previous: previous)
+            try expect(pending.skipped == 1 && pending.edits[0].white == negative.edits.white &&
+                       pending.edits[0].tint == nil && pending.edits[0].exposure == 0.5,
+                       "sync and paste leave unresolved RAW white balance on its original")
             let reverse = try finished.edits.applying(to: [negative], fromRaw: false, groups: [.whiteBalance], previous: previous)
             try expect(reverse.skipped == 1 && reverse.edits[0].white == negative.edits.white,
                        "mixed sync leaves the RAW balance alone")
