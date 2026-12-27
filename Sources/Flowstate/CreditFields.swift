@@ -76,6 +76,7 @@ struct CreditFields: View {
                 edit.type(text, selection: editor?.selectedRange() ?? NSRange(location: NSNotFound, length: 0),
                           suggestions: suggestions)
             }))
+            .accessibilityLabel(edit.mixed ? "Shared keywords" : "Keywords").accessibilityHint("Separate with commas")
             .focused($typing)
             .onChange(of: typing) { if !typing { edit.moveCaret(nil) } }
             .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { event in
@@ -100,6 +101,8 @@ struct CreditFields: View {
             HStack {
                 StudioField(value.wrappedValue == nil ? "Multiple values · leave unchanged" : "Leave blank to remove",
                           text: Binding(get: { value.wrappedValue ?? "" }, set: { value.wrappedValue = $0 }))
+                    .accessibilityLabel(label)
+                    .accessibilityHint(value.wrappedValue == nil ? "Multiple values, leave unchanged" : "Leave blank to remove")
                 if value.wrappedValue == nil {
                     Button("Clear all") { value.wrappedValue = "" }
                 }

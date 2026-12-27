@@ -470,10 +470,11 @@ private func checkImportMode() throws {
             (.quietInk, [.well, .panel, .control]),
             (.restInk, [.well, .panel, .control, .controlHover, .selected]),
             (.ink, [.well, .panel, .control, .controlHover, .selected]),
-            (.active, [.panel, .selected, .mount]), (.warning, [.well, .panel]), (.danger, [.well, .panel])
+            (.active, [.panel, .selected, .mount]), (.warning, [.well, .panel, .selected]), (.danger, [.well, .panel])
         ]
         // Marks and lines that carry meaning need three to one. The reject mark lies on the mount of a selected photo.
         for (name, mark, surface) in [("Reject mark on the current photo", Color.mountedDanger, Color.mount), ("Reject mark on a selected photo", .mountedDanger, .selected),
+                                      ("Checkbox and field", .controlEdge, .panel), ("Focus ring", .active, .well),
                                       ("Slider track", .rail, .panel), ("Slider track under the pointer", .railHover, .panel)] where ratio(mark, surface) < 3 {
             throw Failure("\(name) below 3 to 1")
         }
@@ -2208,8 +2209,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.photos[0].rating == 5 else { throw Failure("Digits no longer rate the photo") }
     try press(29, "0")
 
-    let rail = window.convertFromScreen(spoken.frame("Exposure")), row = SliderScale.row
-    let number = CGPoint(x: rail.maxX + row.gap + row.field_width - 18, y: rail.midY)
+    let slider = window.convertFromScreen(spoken.frame("Exposure"))
+    let number = CGPoint(x: slider.maxX - 18, y: slider.midY)
     window.mouse = number
     func open() throws {
         // The last number leaves in the next update.
@@ -3214,7 +3215,7 @@ private func checkImportSafety() throws -> Bool {
     defer { panel.close() }
     func sees(_ label: String) -> Bool { panel.contains(label) }
     try panel.press("Colour Mixer")
-    try waitFor("Colour Mixer did not open") { sees("Hue") && sees("Aqua") }
+    try waitFor("Colour Mixer did not open") { sees("Hue") && sees("Colour Mixer Hue, Aqua") }
     try panel.press("Luminance")
     try waitFor("Luminance was not chosen") { panel.isSelected("Luminance") }
     try panel.press("Colour Grading")
@@ -3234,7 +3235,7 @@ private func checkImportSafety() throws -> Bool {
     lib.send(.crop)
     try waitFor("Crop did not close") { sees("Colour Mixer") }
     try remembered("Crop")
-    for (title, control) in [("Colour Mixer", "Aqua"), ("Colour Grading", "Three-way")] {
+    for (title, control) in [("Colour Mixer", "Colour Mixer Luminance, Aqua"), ("Colour Grading", "Three-way")] {
         try panel.press(title)
         try waitFor("\(title) did not close") { !sees(control) }
         try panel.press(title)

@@ -19,9 +19,11 @@ extension Binding where Value == ColourEdits {
     }
 }
 
-private func swatch(_ degrees: Double, saturation: Double = 0.82, brightness: Double = 0.78) -> Color {
-    Color(hue: (degrees + 360).truncatingRemainder(dividingBy: 360) / 360,
-          saturation: saturation, brightness: brightness)
+private func swatch(_ degrees: Double, saturation: Double? = nil, brightness: Double = 0.78) -> Color {
+    let hue = (degrees + 360).truncatingRemainder(dividingBy: 360)
+    // Keep the blue end of a track visible against the panel. Wheels supply their own saturation.
+    let blue = max(0, 1 - abs(hue - 240) / 75)
+    return Color(hue: hue / 360, saturation: saturation ?? (0.82 - 0.27 * blue), brightness: brightness)
 }
 
 struct MixerPanel: View {
@@ -44,7 +46,7 @@ struct MixerPanel: View {
     }
 
     private func luminanceColors(_ hue: Double) -> [Color] {
-        [swatch(hue, brightness: 0.22), swatch(hue), swatch(hue, saturation: 0.24, brightness: 1)]
+        [swatch(hue, saturation: 0.30, brightness: 0.55), swatch(hue), swatch(hue, saturation: 0.24, brightness: 1)]
     }
 
     private var hsl: some View {
@@ -119,7 +121,7 @@ struct GradingPanel: View {
                 wheel(selected, single: true)
                 VStack(spacing: 0) {
                     DevelopSlider("Hue", value: band.hue, range: 0...360,
-                                  colors: stride(from: 0.0, through: 360, by: 60).map { swatch($0) })
+                                  colors: stride(from: 0.0, through: 360, by: 60).map { swatch($0) }, unit: "degrees")
                     DevelopSlider("Saturation", value: band.saturation, range: 0...100,
                                   colors: [Color(white: 0.5), swatch(band.wrappedValue.hue)])
                     DevelopSlider("Luminance", value: band.luminance)
@@ -164,6 +166,15 @@ struct GradeWheel: View {
     @Environment(\.finishEdit) private var finishEdit
     @GestureState private var pressed = false
 
+    private func wheelSlider(_ name: String, _ amount: Binding<Double>, maximum: Double) -> some View {
+        Slider(value: Binding(get: { amount.wrappedValue }, set: {
+            amount.wrappedValue = $0
+            finishEdit()
+        }), in: 0...maximum, step: 1) {
+            Text("Colour Grading \(label), \(name)")
+        }.accessibilityValue("\(Int(amount.wrappedValue))" + (maximum == 360 ? " degrees" : ""))
+    }
+
     private var radius: Double { size * 0.5 }
     private var radians: Double { control.hue * .pi / 180 }
     private var colours: [Color] {
@@ -189,6 +200,15 @@ struct GradeWheel: View {
                 }
             }
             .frame(width: size, height: size)
+            .accessibilityRepresentation {
+                // The single wheel already has these sliders beneath it.
+                if showRail {
+                    VStack {
+                        wheelSlider("Hue", $control.hue, maximum: 360)
+                        wheelSlider("Saturation", $control.saturation, maximum: 100)
+                    }
+                }
+            }
             .contentShape(Circle())
             .photoDrag($pressed) { drag in
                 let x = drag.location.x - radius
@@ -205,7 +225,6 @@ struct GradeWheel: View {
                 DevelopRail("Luminance", value: $control.luminance, range: -100...100)
                     .adjustmentGroup("Colour Grading " + label)
                     .frame(width: size)
-                    .accessibilityLabel("\(label) luminance")
                     .help("Luminance \(Int(control.luminance))")
             }
         }

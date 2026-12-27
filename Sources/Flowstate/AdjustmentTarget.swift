@@ -7,6 +7,10 @@ private struct TargetKey: EnvironmentKey {
     static let defaultValue: TargetAdjustment = { _, _, _, _ in }
 }
 
+private struct SectionKey: EnvironmentKey {
+    static let defaultValue = ""
+}
+
 private struct ActiveKey: EnvironmentKey {
     static let defaultValue: String? = nil
 }
@@ -15,6 +19,11 @@ extension EnvironmentValues {
     var targetAdjustment: TargetAdjustment {
         get { self[TargetKey.self] }
         set { self[TargetKey.self] = newValue }
+    }
+
+    var adjustmentSection: String {
+        get { self[SectionKey.self] }
+        set { self[SectionKey.self] = newValue }
     }
 
     var activeAdjustment: String? {
@@ -33,6 +42,7 @@ private struct AdjustmentGroup: ViewModifier {
     func body(content: Content) -> some View {
         let prefix = name + "/"
         content
+            .environment(\.adjustmentSection, name)
             .environment(\.targetAdjustment, { title, value, range, digits in
                 target(prefix + title, value, range, digits)
             })

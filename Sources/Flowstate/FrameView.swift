@@ -124,7 +124,7 @@ private struct DevelopPhoto: View {
             // The first drawable must be visible as soon as Metal presents it.
             if broken == nil, failure == nil, !shown, zoom == 0 {
                 if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) {
-                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
+                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit().accessibilityHidden(true)
                 } else {
                     Color.clear.overlay { if loading && !previewing { ProgressView().controlSize(.small) } }
                         .task {
@@ -225,6 +225,8 @@ private struct DevelopPhoto: View {
             case .failure(let error): failure = error.localizedDescription
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(photo.name).accessibilityAddTraits(.isImage)
         .opacity(failure == nil ? 1 : 0)
         .modifier(FirstOpening(library: openingIn, id: photo.id))
         .overlay {
