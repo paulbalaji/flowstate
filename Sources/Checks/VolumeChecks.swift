@@ -3,7 +3,7 @@ import Foundation
 import Grain
 
 extension Checks {
-    static func volumeChecks(_ photo: Photo, engine: Imaging) async throws {
+    @MainActor static func volumeChecks(_ photo: Photo, engine: Imaging) async throws {
         let manager = FileManager.default
         let tool = "/usr/bin/hdiutil"
         guard manager.isExecutableFile(atPath: tool) else {
@@ -27,7 +27,12 @@ extension Checks {
             try disk("create", "-quiet", "-size", "192m", "-fs", format, "-volname", "FSTEST", image.path)
             try disk("attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
             var failure: Error?
-            do { try await deliveryOnVolume(photo, engine: engine, volume: volume, format: format) }
+            do {
+                try await deliveryOnVolume(photo, engine: engine, volume: volume, format: format)
+                let library = try Catalogue(at: root.appending(path: "Publication"))
+                try library.save([photo])
+                try await publishFiles(photo, library: library, volume: volume, format: format)
+            }
             catch { failure = error }
             try disk("detach", volume.path)
             try manager.removeItem(at: image)
@@ -118,5 +123,38 @@ extension Checks {
             "Could not restore the previous file. Check \(backup.lastPathComponent) and \(next.lastPathComponent)." {}
         try expect(try Data(contentsOf: first) == changed && Data(contentsOf: backup) == previous &&
                    Data(contentsOf: next) == bytes, "\(format) preserves all three files when another writer wins")
+    }
+
+    @MainActor private static func publishFiles(_ photo: Photo, library: Catalogue, volume: URL, format: String) async throws {
+        let files = FileManager.default
+        let folder = volume.appending(path: "Café day", directoryHint: .isDirectory)
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+        let copy = folder.appending(path: "Card.jpg")
+        try Imaging.copyVerified(photo.url, to: copy, expected: photo.digest)
+        try expect(try Data(contentsOf: copy) == Data(contentsOf: photo.url), "\(format) copies the complete original")
+        let empty = folder.appending(path: "Empty.jpg")
+        try Data().write(to: empty)
+        do {
+            try Imaging.copyVerified(photo.url, to: format == "Case-sensitive APFS" ? empty : folder.appending(path: "EMPTY.JPG"), expected: photo.digest)
+            throw Failure("An existing empty file was overwritten")
+        } catch POSIXError.EEXIST {}
+        try expect(try Data(contentsOf: empty).isEmpty, "\(format) respects an existing empty file")
+
+        let backup = folder.appending(path: "Shoot.flowstate")
+        try await library.backup(to: backup)
+        let cache = library.previews
+        let restored = try Catalogue.project(backup, cache: cache)
+        try expect(try restored.load().first?.digest == photo.digest, "\(format) opens the catalogue backup")
+        var edited = photo
+        edited.rating = 4
+        try restored.save([edited])
+        try expect(try Catalogue.project(backup, cache: cache).load().first?.rating == 4,
+                   "\(format) saves and reopens a project")
+        do {
+            try await library.backup(to: backup)
+            throw Failure("An existing project was overwritten")
+        } catch let error as Failure where error.errorDescription == "This file already exists. Choose a new name." {}
+        try expect(try Catalogue.project(backup, cache: cache).load().first?.rating == 4,
+                   "\(format) preserves an existing project on a backup collision")
     }
 }

@@ -74,7 +74,7 @@ extension Imaging {
         defer { try? FileManager.default.removeItem(at: temporary) }
         try write(temporary)
         try Task.checkCancellation()
-        try publishExclusive(temporary, to: destination)
+        try publishExclusive(temporary.path, to: destination.path)
     }
 
     package static func flush(_ fd: Int32) throws {

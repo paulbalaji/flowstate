@@ -76,36 +76,14 @@ package struct RenderedJPEG: Sendable {
 }
 
 extension Imaging {
-    // Some drives support exclusive creation but not exclusive rename. Only
-    // rename over our own empty reservation, never over a file we just found.
-    static func publishExclusive(_ source: URL, to destination: URL) throws {
-        if renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 { return }
-        guard errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        let fd = open(destination.path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        defer { close(fd) }
-        func reserved() -> Bool {
-            var opened = stat(), named = stat()
-            return fstat(fd, &opened) == 0 && lstat(destination.path, &named) == 0 &&
-                opened.st_dev == named.st_dev && opened.st_ino == named.st_ino &&
-                named.st_size == 0 && named.st_nlink == 1 && named.st_mode & S_IFMT == S_IFREG
-        }
-        guard reserved() else { throw Failure("The destination changed.") }
-        if rename(source.path, destination.path) != 0 {
-            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            if reserved() { unlink(destination.path) }
-            throw error
-        }
-    }
-
     // Once the old file has moved, finish or restore it even on cancellation.
     package static func publishOrRestore(_ staged: URL, to destination: URL, backup: URL,
                                          verify: () throws -> Void) throws {
         do {
             try verify()
-            try publishExclusive(staged, to: destination)
+            try publishExclusive(staged.path, to: destination.path)
         } catch {
-            do { try publishExclusive(backup, to: destination) }
+            do { try publishExclusive(backup.path, to: destination.path) }
             catch {
                 throw Failure("Could not restore the previous file. Check \(backup.lastPathComponent) and \(staged.lastPathComponent).")
             }
@@ -133,7 +111,7 @@ private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stam
             if reserved.contains(name.lowercased()) { continue }
             let destination = url.deletingLastPathComponent().appending(path: name)
             if source == url { try checkConfirmed() }
-            do { try Imaging.publishExclusive(source, to: destination) }
+            do { try Imaging.publishExclusive(source.path, to: destination.path) }
             catch POSIXError.EEXIST { continue }
             return destination
         }
@@ -228,7 +206,7 @@ package struct DeliveryReport: Sendable {
             try Task.checkCancellation()
             guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
             let previous = try output.replacing?(temporary, stamp, fd)
-            if previous == nil { try Imaging.publishExclusive(temporary, to: url) }
+            if previous == nil { try Imaging.publishExclusive(temporary.path, to: url.path) }
             guard let published = try FileStamp(url), stamp.matchesMovedFile(published, descriptor: fd) else {
                 throw Failure("File changed after export." + (previous.map { " " + $0 } ?? ""))
             }

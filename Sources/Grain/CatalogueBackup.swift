@@ -67,9 +67,8 @@ extension Catalogue {
                 throw Failure("A catalogue recovery file already exists here. Choose a new name.")
             }
         }
-        guard renamex_np(staged.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
-            if errno == EEXIST { throw Failure("This file already exists. Choose a new name.") }
-            throw Failure("Could not save the project. Choose a different location.")
-        }
+        do { try Imaging.publishExclusive(staged.path, to: destination.path) }
+        catch POSIXError.EEXIST { throw Failure("This file already exists. Choose a new name.") }
+        catch { throw Failure("Could not save the project. Choose a different location.") }
     }
 }

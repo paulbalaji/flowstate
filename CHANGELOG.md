@@ -38,7 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Export now works on exFAT and FAT32 drives. You can also replace existing exports on those drives and on Mac OS Extended drives.
+- You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives. You can also replace existing exports on those drives and on Mac OS Extended drives.
 - Removing a photo clears its copies, snapshots and export history. Undo restores them in order, even after you import the same photo again.
 - Replacing an export keeps the previous file in place until the new one is ready and the catalogue can save its details.
 - Export keeps missing originals’ filenames free, checks files again before replacement and ignores unavailable originals elsewhere.
