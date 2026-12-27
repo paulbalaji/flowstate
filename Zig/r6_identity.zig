@@ -26,10 +26,24 @@ pub const Levels = struct {
     headroom_ev: f64 = 0,
 
     pub fn parse(iso: u32, black: u16, white: u16) !Levels {
+        // Lossless DNGs retain specular white only. Recover normal white
+        // for level pairs measured in the original version 66 files.
+        const normal: u16 = if (black == 512 and white == 13995)
+            13200
+        else if ((black == 512 or black == 2048) and white == 14351)
+            13535
+        else
+            white;
+        return init(iso, black, white, normal);
+    }
+
+    fn init(iso: u32, black: u16, white: u16, normal: u16) !Levels {
         if (iso == 0 or iso == 65535 or iso == 0xffffffff) return error.UnsupportedCamera;
         if (black < 256 or black > 4096 or white > 16383 or white < black + 10000 or
             (iso <= 100 and black >= 1024)) return error.UnsupportedLevels;
-        return .{ .iso = iso, .black = black, .white = white };
+        // Meter diffuse tones against normal white after removing the pedestal.
+        const headroom = @log2(@as(f64, @floatFromInt(white - black)) / @as(f64, @floatFromInt(normal - black)));
+        return .{ .iso = iso, .black = black, .white = white, .headroom_ev = headroom };
     }
 
     pub fn baseline(self: Levels) f64 {
@@ -89,11 +103,7 @@ fn sensorLevels(color: []const u8, iso: u32) !Levels {
     const white = short(color, 661);
     // Version 66 reserves about 6% above normal white for speculars.
     if (@abs(@as(i32, white) * 1000 - @as(i32, normal) * 1060) > normal) return error.UnsupportedLevels;
-    var levels = try Levels.parse(iso, black, white);
-    // The mosaic retains speculars. Meter diffuse tones against the
-    // recorded normal white, with the pedestal removed from both spans.
-    levels.headroom_ev = @log2(@as(f64, @floatFromInt(white - black)) / @as(f64, @floatFromInt(normal - black)));
-    return levels;
+    return Levels.init(iso, black, white, normal);
 }
 
 fn asShot(color: []const u8) ![3]f64 {
@@ -163,4 +173,23 @@ test "R6 version 66 retains As Shot integer gain precision and requires all four
     }
     for ([_]u32{ 0, 65535, 0xffffffff }) |iso|
         try std.testing.expectError(error.UnsupportedCamera, sensorLevels(&bytes, iso));
+}
+
+test "R6 lossless conversions meter diffuse white like the original CR3" {
+    var bytes: [3778 * 2]u8 = @splat(0);
+    bytes[0] = 66;
+    for ([_][4]u16{
+        .{ 100, 512, 13200, 13995 },
+        .{ 160, 512, 13535, 14351 },
+        .{ 640, 2048, 13535, 14351 },
+    }) |row| {
+        const iso, const black, const normal, const white = row;
+        for ([_]u16{ black, black, black, black, normal, white }, 656..) |v, i|
+            std.mem.writeInt(u16, bytes[i * 2 ..][0..2], v, .little);
+        const original = try sensorLevels(&bytes, iso);
+        const converted = try Levels.parse(iso, black, white);
+        try std.testing.expect(original.headroom_ev > 0);
+        try std.testing.expectEqual(original.headroom_ev, converted.headroom_ev);
+    }
+    try std.testing.expectEqual(0, (try Levels.parse(640, 2048, 13995)).headroom_ev);
 }
