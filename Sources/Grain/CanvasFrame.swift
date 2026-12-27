@@ -9,7 +9,7 @@ package final class CanvasFrame: @unchecked Sendable {
     let renderer: Renderer
     let context: CIContext
     private var queue: MTLCommandQueue { renderer.queue }
-    package let outdated: Bool
+    package let source: Imaging.Preview.Source
     package let nativeSize: CGSize?
     package var width: Int { texture.width }
     package var height: Int { texture.height }
@@ -34,9 +34,9 @@ package final class CanvasFrame: @unchecked Sendable {
         }
     }
 
-    init(renderer: Renderer, context: CIContext, image: CIImage, outdated: Bool, nativeSize: CGSize? = nil) throws {
+    init(renderer: Renderer, context: CIContext, image: CIImage, source: Imaging.Preview.Source = .rendered, nativeSize: CGSize? = nil) throws {
         self.nativeSize = nativeSize
-        self.outdated = outdated
+        self.source = source
         self.renderer = renderer
         self.context = context
         let queue = renderer.queue

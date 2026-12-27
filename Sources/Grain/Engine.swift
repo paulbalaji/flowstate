@@ -252,7 +252,7 @@ package actor EngineQueue {
             image = CIImage(cgImage: tile)
         } else { return nil }
         try Task.checkCancellation()
-        return try CanvasFrame(renderer: base.renderer, context: base.context, image: image, outdated: false)
+        return try CanvasFrame(renderer: base.renderer, context: base.context, image: image)
     }
 
     package func retainOnly(_ digest: String?) {

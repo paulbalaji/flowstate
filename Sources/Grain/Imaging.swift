@@ -93,13 +93,14 @@ package actor Imaging {
             }
             if let livePicture, livePicture.opaque {
                 let image = try livePicture.render(photo.edits, device: renderer.queue.device)
-                return try CanvasFrame(renderer: renderer, context: context, image: image, outdated: false, nativeSize: nativeSize(photo))
+                unreadable.withLock { _ = $0.remove(photo.id) }
+                return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo))
             }
             // Saved proxies and transparent pixels need their
             // export stages. Never retry a failed live edit with different pixels.
             let picture = try load(photo, edge: 2048)
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
-                                   outdated: picture.outdated, nativeSize: nativeSize(photo))
+                                   source: picture.source, nativeSize: nativeSize(photo))
         }
         lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
         return frame
@@ -353,7 +354,7 @@ package actor Imaging {
     }
 
     package struct Preview: Sendable {
-        package enum Source: Sendable { case rendered, camera, outdated }
+        package enum Source: Sendable { case rendered, camera, outdated, offline }
         package let image: CGImage
         package let source: Source
         package var outdated: Bool { source == .outdated }
@@ -422,6 +423,13 @@ package actor Imaging {
                 // Keep its last picture for browsing only, never for editing or export.
                 if photo.isRaw, !geometryOnly, let saved = previousRAW(photo, edge: edge) {
                     return Preview(saved, source: .outdated)
+                }
+                // Add may have saved only the embedded thumbnail. It cannot
+                // stand in for edited pixels, metering or a failed online decode.
+                if !geometryOnly, original || photo.edits == Edits(), edge == 2048 || edge == 512,
+                   engineFailure(photo) == nil, (try? FileStamp(photo.url))?.placeholder ?? true,
+                   let url = file(Self.key(photo, "embedded")), let image = Self.read(url, edge: edge) {
+                    return Preview(image, source: .offline)
                 }
             }
             throw error
@@ -672,6 +680,6 @@ extension Imaging {
         guard let image = try await nativeImage(photo, rect: rect) else { return nil }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
-        return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: image), outdated: false)
+        return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: image))
     }
 }

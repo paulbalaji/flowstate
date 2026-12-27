@@ -16,6 +16,17 @@ extension Checks {
         let source = folder.appending(path: "frame.jpg")
         try fixture(at: source, stripes: true)
         let bytes = try Data(contentsOf: source)
+        let batch = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        let added = try await engine.reference(batch.list([source])[0])
+        try manager.removeItem(at: source)
+        let disconnected = Imaging(previews: cache)
+        let grid = try await disconnected.thumbnail(added)
+        let saved = try await disconnected.load(added, edge: 2048)
+        try expect(try saved.source == .offline && matches(grid.image, saved.image) &&
+                   disconnected.cachedPreview(added, edge: 2048) == nil,
+                   "Add keeps its thumbnail available offline without caching it as a finished edit")
+        try bytes.write(to: source)
+        try manager.removeItem(at: cache.appending(path: previewFile(added, "embedded")))
         var photo = try await engine.ingest(source)
         let tile = try await engine.preview(photo, edge: 640)
         try expect(engine.cachedPreview(photo, edge: 640) === tile &&

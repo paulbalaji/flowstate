@@ -87,6 +87,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Loupe, Compare and Develop show a labelled preview when a drive goes offline after Add.
 - Grid and the filmstrip mark camera previews and replace them with your RAW colours when ready.
 
 - Import checks both destinations against the card, including when reviewing a tracked folder. It counts each verified copy once on retry.

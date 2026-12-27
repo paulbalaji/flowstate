@@ -108,7 +108,7 @@ private struct DevelopPhoto: View {
     @ViewState private var display = Display()
     @ViewState private var shown = false
     @ViewState private var size: CGSize?
-    @ViewState private var outdated = false
+    @ViewState private var source = Imaging.Preview.Source.rendered
     @ViewState private var failure: String?
     @ViewState private var loading = false
 
@@ -155,7 +155,12 @@ private struct DevelopPhoto: View {
             if let reason = broken ?? failure {
                 Label(reason, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.warning).photoPlate().help(reason)
-            } else if shown && outdated {
+            } else if shown && source == .offline {
+                Label(photo.isRaw ? "Offline · Camera preview" : "Offline · Saved preview", systemImage: "externaldrive.badge.xmark")
+                    .font(.system(size: Style.small)).photoPlate()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(4)
+                    .allowsHitTesting(false)
+            } else if shown && source == .outdated {
                 let reason = engine.engineFailure(photo)
                 Label(reason.map { "Preview out of date. " + $0 } ?? "Preview out of date", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
@@ -178,7 +183,7 @@ private struct DevelopPhoto: View {
                 if sharp != area { sharp = area }
                 display.edits = photo.edits
                 if !shown { shown = true }
-                if outdated != frame.outdated { outdated = frame.outdated }
+                if source != frame.source { source = frame.source }
                 if failure != nil { failure = nil }
             case .failure(let error): failure = error.localizedDescription
             }
