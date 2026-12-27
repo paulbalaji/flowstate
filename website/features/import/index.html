@@ -75,15 +75,16 @@
     <section class="prose" id="next" aria-labelledby="next-title">
       <h2 id="next-title">Planned: fewer decisions</h2>
       <div>
-        <p>Two photographers told us what they want from a replacement for Lightroom. Most of it was already in the app, but it has to be easier to find and use.</p>
-        <p>For 0.6.0 we want flowstate to remember where each photographer’s photos go, so the second card needs no setup. Adding a folder should offer to track it. And we’ll count every click between card and first rating, then remove what isn’t needed.</p>
+        <p>flowstate remembers one folder for all cards, and only until you quit. With two photographers on a job, you enter the name and check the folder for every card. And if you add a folder that’s still filling up, you have to know that Track Folder… exists.</p>
+        <p>In 0.6.0 a project should remember where each photographer’s photos go. When you add a folder, you can tick Track this folder right there. The destination, the number of photos and the free space appear together before you import.</p>
+        <p>This is built and we’re testing it. It isn’t in the app yet and can still change.</p>
       </div>
     </section>
 
     <section class="prose" id="originals" aria-labelledby="originals-title">
       <h2 id="originals-title">Planned: fix the time in the original</h2>
       <div>
-        <p>Other apps still see the wrong time, because it’s in the original file. In 0.6.0 you should be able to correct it there as well. It will be off every time, and it will say how many files it’s about to change.</p>
+        <p>Other apps still see the wrong time, because it’s in the original file. In 0.6.0 you should be able to correct it there as well. It will be off every time, and it will say how many files it’s about to change. We haven’t started on it.</p>
         <p>The date has a fixed length, so only those characters need to change. In our tests on copies, every other byte stayed the same in 27 of 27 files. Canon CR3 and Ricoh GR III files are left out, because they store the time in a second place that would then disagree.</p>
         <p>This is the only case where flowstate would write to an original, and only if you ask.</p>
       </div>

@@ -17,6 +17,8 @@ MENU = [("/features/", "Features"), ("/blog/", "Blog"), ("/releases/", "Releases
 PREVIEW = ("/preview.jpg", "A mountain in Glacier National Park at sunrise above the flowstate name and mark")
 # Words that praise without saying anything.
 FILLER = re.compile(r"\b(leverag\w+|seamless\w*|robust\w*|holistic\w*|comprehensive\w*|effortless\w*|powerful\w*|best practices?|tl;dr)\b", re.I)
+# Give the reason itself, not who asked for it.
+FEEDBACK = re.compile(r"\b(?:told|asked|wrote to|suggested to) us\b", re.I)
 # How things work belongs on a page here, so nothing else on GitHub is linked.
 ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md)|/issues/new)?")
 
@@ -175,6 +177,8 @@ def problems(pages):
             yield f"{page.path} has two full stops in a row"
         for word in FILLER.findall(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} says “{word}”. Say what it does instead"
+        if FEEDBACK.search(re.sub("<[^>]+>", " ", text)):
+            yield f"{page.path} mentions someone’s feedback. Give the reason itself"
         if not jpeg_size(ROOT / page.image[0].lstrip("/")):
             yield f"{page.path} needs a JPEG as its preview picture"
         # A page about a feature or a plan shows something no other one does.
