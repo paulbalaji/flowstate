@@ -72,6 +72,10 @@ pub fn build(b: *std.Build) void {
     checks.has_side_effects = true;
     checks.step.dependOn(&library.step);
 
+    // For CI's cache.
+    const objects = b.step("objects", "Compile the engine");
+    for ([_]std.Build.LazyPath{ engine.getEmittedBin(), main.getEmittedBin(), preview }) |file| file.addStepDependencies(objects);
+
     const app = b.addSystemCommand(&.{ "Scripts/host.sh", "app" });
     app.step.dependOn(&host.step);
     app.step.dependOn(&icon.step);

@@ -1,5 +1,8 @@
 name: Toolchain
 description: Choose Xcode, then install Zig and the Python packages, with Zig's own build tool ready to use
+inputs:
+  compiled:
+    description: Keep what Zig compiles here under this name
 runs:
   using: composite
   steps:
@@ -15,13 +18,19 @@ runs:
         cpu=$(sysctl -n machdep.cpu.brand_string 2> /dev/null || lscpu | grep -E '^(Model name|Flags)')
         cpu=$(cksum <<< "$cpu" | cut -d ' ' -f 1)
         echo "key=zig-0.17.1-$RUNNER_OS-$RUNNER_ARCH-$cpu-$ImageOS-$ImageVersion-$xcode" | tee -a "$GITHUB_OUTPUT"
-    # `zig build` first compiles its own build tool, which takes longer than our engine.
-    # Our code compiles into .zig-cache, which is never cached.
+    # `zig build` first compiles its own build tool, which takes as long as our engine.
     - uses: actions/cache@v6
       continue-on-error: true
       with:
         path: ~/.cache/zig
         key: ${{ steps.image.outputs.key }}
+    # Only the same sources find this. Zig also compares the content of every file before it reuses an object.
+    - if: inputs.compiled
+      uses: actions/cache@v6
+      continue-on-error: true
+      with:
+        path: .zig-cache
+        key: ${{ steps.image.outputs.key }}-${{ inputs.compiled }}-${{ hashFiles('build.zig', 'Zig/**') }}
     - shell: bash
       run: |
         python3 -m venv .build/toolchain

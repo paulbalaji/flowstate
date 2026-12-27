@@ -536,7 +536,7 @@ import UniformTypeIdentifiers
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let engine = Imaging(previews: root.appending(path: "Previews"))
+        let engine = Imaging(previews: try Catalogue(at: root.appending(path: ".library")).previews)
         try await CropChecks.run(root, engine: engine)
         try await EditToolChecks.run(root, engine: engine)
     }

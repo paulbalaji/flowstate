@@ -48,7 +48,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     strategy:
       matrix:
-        os: [macos-15, ubuntu-24.04-arm]
+        include:
+          - { os: macos-15, compiled: app }
+          - { os: ubuntu-24.04-arm }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
@@ -56,6 +58,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          compiled: ${{ matrix.compiled }}
+      - if: matrix.compiled
+        run: Scripts/zig.sh objects
 
   portable:
     needs: site
@@ -83,6 +89,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          compiled: kernels
       - name: Check comparison metrics on synthetic data
         run: .build/toolchain/bin/python -W error Scripts/run_tests.py
 
@@ -97,6 +105,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          compiled: tests
       - name: Test the Zig engine
         run: Scripts/zig.sh test-core
 
@@ -110,6 +120,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          compiled: app
       - name: Test rendering parity and the Swift integration
         run: |
           .build/toolchain/bin/python Scripts/synthetic_dng.py "$RUNNER_TEMP/Chart.dng"
@@ -125,6 +137,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          compiled: app
       - name: Package the app and build the tools that go with it
         run: |
           Scripts/package.sh tools
