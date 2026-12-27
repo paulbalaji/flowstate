@@ -9,11 +9,18 @@ extension Library {
         updated.finishing = finishing
         if updated != photo.edits { commit(photo, updated) }
     }
+
+    func confirmGuides(_ correction: Perspective) {
+        guard sheet == .perspective, let photo = sheetSource else { return }
+        sheet = nil
+        applyPerspective(correction, to: photo)
+    }
 }
 
 struct PerspectiveGuides: View {
     let lib: Library
-    let photo: Photo
+    /// The photo under the lines. Only its masks may change before Apply.
+    @ViewState var drawn: Photo
     @ViewState private var image: CGImage?
     @ViewState private var failure = ""
     @ViewState private var lines: [Perspective.Guide] = []
@@ -26,14 +33,16 @@ struct PerspectiveGuides: View {
 
     var body: some View {
         let result = correction
-        let changed = lib.active?.id != photo.id || lib.active?.edits != photo.edits
+        var edits = drawn.edits
+        edits.masks = lib.active?.edits.masks
+        let changed = lib.active?.id != drawn.id || lib.active?.edits != edits
             || lib.draft != nil || lib.selected != lib.sheetTargets
-        VStack(alignment: .leading, spacing: Style.margin) {
+        return VStack(alignment: .leading, spacing: Style.margin) {
             Text("Guides").font(.system(size: Style.title, weight: .medium))
             Text("Draw along two to four edges. Choose up to two verticals and two horizontals.")
             Color.well.overlay {
                 if let image {
-                    Image(image, scale: 1, label: Text(photo.name)).resizable().aspectRatio(contentMode: .fit)
+                    Image(image, scale: 1, label: Text(drawn.name)).resizable().aspectRatio(contentMode: .fit)
                         .overlay { GeometryReader { proxy in guides(size: proxy.size) } }
                 } else if failure.isEmpty {
                     ProgressView().controlSize(.small)
@@ -52,8 +61,7 @@ struct PerspectiveGuides: View {
                 Button("Cancel", action: lib.cancelPresentation)
                 Button("Apply") {
                     guard let result, !changed else { return }
-                    lib.sheet = nil
-                    lib.applyPerspective(result, to: photo)
+                    lib.confirmGuides(result)
                 }
                 .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
                 .disabled(result == nil || changed || drawing != nil)
@@ -62,8 +70,8 @@ struct PerspectiveGuides: View {
         .font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())
         .padding(Style.margin).frame(maxWidth: 1200, maxHeight: 900).dialogueSurface().padding(16)
         .task {
-            lines = photo.edits.finishing?.perspective?.guides ?? []
-            do { image = try await lib.viewer.perspectiveImage(photo, edge: 2048) }
+            lines = drawn.edits.finishing?.perspective?.guides ?? []
+            do { image = try await lib.viewer.perspectiveImage(drawn, edge: 2048) }
             catch { failure = error.localizedDescription }
         }
     }

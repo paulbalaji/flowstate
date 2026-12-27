@@ -654,7 +654,7 @@ private final class PointerWindow: NSWindow {
 
 // The window is never shown. It only says where the mouse is and whether it is active.
 /// Windows need somebody logged in at the screen.
-private var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
+var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
 
 @MainActor private func checkPointer() throws -> Bool {
     guard hasSession else { return false }
@@ -4188,7 +4188,7 @@ private struct PanelHost: View {
 }
 
 /// Holds a view in a window that is never shown, so VoiceOver's own calls can be made on it.
-@MainActor private final class SpokenView {
+@MainActor final class SpokenView {
     private let window: NSWindow
     let host: NSView
 

@@ -579,6 +579,17 @@ package struct DeliveryBatch: Sendable {
         return remaining.isEmpty ? nil : DeliveryBatch(plans: remaining, location: location, parent: parent, options: options)
     }
 
+    /// The same files, drawn with the edits their photos have now.
+    package func updating(_ current: (Photo) -> Photo) -> DeliveryBatch {
+        var batch = self
+        for plan in batch.plans.indices {
+            for output in batch.plans[plan].outputs.indices {
+                batch.plans[plan].outputs[output].source = current(plans[plan].outputs[output].source)
+            }
+        }
+        return batch
+    }
+
     package var replacements: [String] {
         plans.flatMap { $0.outputs.compactMap { $0.replacing == nil ? nil : $0.name } }
     }

@@ -35,13 +35,17 @@ struct SettingsPicker: View {
                 settings.disabled(lib.subsetAction != nil || conflict != nil)
                 if saving, let source = lib.sheetSource {
                     let omitted = source.modifiedGroups.subtracting(groups)
+                    // Heal belongs to the original, so no preset can hold it.
+                    let addable = omitted.subtracting([.heal])
                     HStack {
                         if !omitted.isEmpty {
                             let names = EditGroup.allCases.filter(omitted.contains).map(\.title).joined(separator: ", ")
                             Text(names + " changed but not included").lineLimit(1).truncationMode(.middle).help(names)
                             Spacer()
-                            Button(omitted.count == 1 ? "Include" : "Include changes") { groups.formUnion(omitted) }
-                                .disabled(conflict != nil)
+                            if !addable.isEmpty {
+                                Button(addable.count == 1 ? "Include" : "Include changes") { groups.formUnion(addable) }
+                                    .disabled(conflict != nil)
+                            }
                         } else if !source.modifiedGroups.isEmpty {
                             Text("All changes included").foregroundStyle(Color.quietInk)
                         }
@@ -55,6 +59,8 @@ struct SettingsPicker: View {
         .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).frame(width: renaming ? 540 : 676)
         .dialogueSurface()
+        // Ticks nobody has changed yet follow an edit that lands behind the dialogue.
+        .onChange(of: lib.startingGroups) { old, new in if groups == old { groups = new } }
     }
 
     private var header: some View {
@@ -80,8 +86,9 @@ struct SettingsPicker: View {
             }
             .lineLimit(1).padding(.horizontal, Style.margin).padding(.vertical, 9)
             if syncing, groups.contains(.whiteBalance), let source = lib.sheetSource {
+                let pending = lib.sheetPendingBalance
                 let skipped = lib.sheetSelection.filter {
-                    $0.id != source.id && (source.pendingBalance || $0.pendingBalance || $0.isRaw != source.isRaw)
+                    $0.id != source.id && (source.pendingBalance || pending.contains($0.id) || $0.isRaw != source.isRaw)
                 }.count
                 if skipped > 0 {
                     Text("White Balance will skip \(photoCountLabel(skipped)).")

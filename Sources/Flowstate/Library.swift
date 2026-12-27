@@ -38,7 +38,7 @@ enum Ordering: String, CaseIterable, Codable {
     case added = "Import order", time = "Capture time", rating = "Highest rated"
 }
 
-enum Sheet: String, Identifiable {
+enum Sheet: String, CaseIterable, Identifiable {
     case ingest, classicImport, export, album, credit, time, rename, statistics, findOriginals
     case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective
     var id: String { rawValue }
@@ -541,8 +541,15 @@ final class Library {
         else { sheet = nil }
     }
 
-    /// What a dialogue acts on: the photos and the current photo it was opened with.
-    private(set) var sheetSelection = [Photo]()
+    /// The photos a dialogue was opened with. Subject can finish behind it, so their edits can be old.
+    private var whenOpened = (photos: [Photo](), source: Photo?.none)
+    /// What a dialogue acts on: those photos as they are now.
+    var sheetSelection: [Photo] { whenOpened.photos.map(latest) }
+    var sheetSource: Photo? { whenOpened.source.map(latest) }
+    /// Sync leaves these white balances alone, as the dialogue said when it opened.
+    var sheetPendingBalance: Set<Photo.ID> { Set(whenOpened.photos.filter(\.pendingBalance).map(\.id)) }
+
+    private func latest(_ photo: Photo) -> Photo { model.find(photo.id).map { photos[$0] } ?? photo }
     private var sheetRevision: Int64?
 
     func confirmCatalogueChange() -> Bool {
@@ -556,10 +563,7 @@ final class Library {
         } catch { self.error = error.localizedDescription; return false }
     }
 
-    private(set) var sheetSource: Photo?
-    var sheetTargets: Set<Photo.ID> { Set(sheetSelection.map(\.id)) }
-    /// The same photos with the edits they show now. Subject can finish behind the dialogue.
-    var sheetPhotos: [Photo] { sheetSelection.map { photo in model.find(photo.id).map { photos[$0] } ?? photo } }
+    var sheetTargets: Set<Photo.ID> { Set(whenOpened.photos.map(\.id)) }
 
     private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
@@ -574,14 +578,11 @@ final class Library {
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
-                sheetSource = active
-                sheetSelection = active.map { [$0] } ?? []
+                whenOpened = (active.map { [$0] } ?? [], active)
             case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings, .perspective:
-                sheetSelection = selection
-                sheetSource = active
+                whenOpened = (selection, active)
             default:
-                sheetSelection = []
-                sheetSource = nil
+                whenOpened = ([], nil)
             }
             if let sheetSource { readOrientation(of: [sheetSource]) }
             if sheet == nil { editingPreset = nil }
@@ -1196,7 +1197,7 @@ final class Library {
             let recipients = slots.filter { photos[$0].id != source?.id }
             // A drive may have reconnected while Sync was open. Keep the
             // white balances the dialogue promised to leave alone.
-            let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
+            let pending = sheet == .syncSettings ? sheetPendingBalance : []
             let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
                                                        groups: groups, previous: source?.edits, preservingBalance: pending,
                                                        cropOf: made, preset: preset)
@@ -2238,6 +2239,8 @@ final class Library {
 
     private func startExport(_ batch: DeliveryBatch) {
         sheet = nil
+        // Export can have asked about existing files in the meantime.
+        let batch = batch.updating(latest)
         run(wait: Self.exportWait) { [self] in try await deliver(batch) }
     }
 
@@ -2388,7 +2391,7 @@ extension Library {
     func askToRemove() {
         guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active else { return }
         sheet = .removePhoto
-        sheetSelection = photo.virtualCopy == nil ? photos.filter { PathKey($0.url.path) == photo.id } : [photo]
+        whenOpened.photos = photo.virtualCopy == nil ? photos.filter { PathKey($0.url.path) == photo.id } : [photo]
     }
 
     func confirmRemoval() {
