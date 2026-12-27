@@ -245,7 +245,7 @@ struct Inspector: View {
                     lib.send(.balance)
                 } label: {
                     Image(systemName: "eyedropper").font(.system(size: 13))
-                }.buttonStyle(ToolButtonStyle(active: lib.sampling, width: 26, height: 20)).help("Click a neutral area in the photo (W)").accessibilityLabel("Pick white balance")
+                }.buttonStyle(ToolButtonStyle(active: lib.sampling, width: 26, height: 20)).padding(.trailing, -Style.bleed).help("Click a neutral area in the photo (W)").accessibilityLabel("Pick white balance")
             }
             // Without the photo there is no As Shot number to show or to start from.
             let white = shownWhite(edits), neutral = asShot ?? white ?? WhiteBalance(6000, 0)

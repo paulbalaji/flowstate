@@ -59,12 +59,12 @@ struct CurvePanel: View {
                     selected = nil
                     finishEdit()
                 } label: { Text("Reset").fixedSize().padding(.horizontal, 5) }
-                    .buttonStyle(ToolButtonStyle(width: nil)).disabled(value == CurveEdits()).help("Reset all curves")
+                    .buttonStyle(ToolButtonStyle(width: nil)).padding(.trailing, -5).disabled(value == CurveEdits()).help("Reset all curves")
             }.buttonStyle(BareButtonStyle())
             VStack(spacing: 0) {
                 graph
                 if mode == .region { crossovers }
-            }.padding(.horizontal, layout.curveInset)
+            }
             if mode == .region {
                 VStack(spacing: 0) {
                     DevelopSlider("Highlights", value: $value.highlights)

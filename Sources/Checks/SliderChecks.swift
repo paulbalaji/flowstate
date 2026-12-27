@@ -42,7 +42,8 @@ extension Checks {
         let layout = temp.layout(6500, width: 172)
         try expect(temp.neutral == 6500 && layout.thumb_x == 91 && temp.stepped(9990, direction: 1) == 10000,
                    "temperature reset, thumb position and upper bound")
-        try expect(SliderScale.row.label_height == 20 && SliderScale.row.rail_height == 16,
-                   "full and compact slider metrics cross the Swift ABI")
+        try expect(SliderScale.row.label_height == 19 && SliderScale.row.rail_height == 16 &&
+                   SliderScale.row.label_width == 60 && SliderScale.row.field_width == 44,
+                   "slider row metrics cross the Swift ABI")
     }
 }

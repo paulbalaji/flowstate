@@ -49,7 +49,6 @@ const Inspector = extern struct {
     panel_inset: f64,
     wheel: f64,
     single_wheel: f64,
-    curve_inset: f64,
     detail_inset: f64,
     detail_magnified: f64,
 };
@@ -170,7 +169,6 @@ pub export fn sg_inspector_layout(width: f64, height: f64, cropping: u32, measur
         .panel_inset = inset,
         .wheel = wheel,
         .single_wheel = wheel * 1.7,
-        .curve_inset = 6,
         .detail_inset = 34,
         .detail_magnified = 810,
     };

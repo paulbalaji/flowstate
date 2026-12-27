@@ -242,7 +242,7 @@ struct Workspace: View {
                     Button("OK", action: lib.cancelPresentation).keyboardShortcut(.defaultAction)
                         .buttonStyle(StudioButtonStyle(primary: true)).frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .padding(20).frame(width: 420).dialogueSurface()
+                .padding(Style.margin).frame(width: 420).dialogueSurface()
             }
         }
         .onChange(of: lib.presenting) { browsing = !lib.presenting }
@@ -353,8 +353,11 @@ struct Workspace: View {
             if single {
                 Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }
                     .buttonStyle(ToolButtonStyle(active: lib.compare)).help("Before and after (Y)").accessibilityLabel("Before and after")
-                Button { lib.send(.before) } label: { Text("Before").padding(.horizontal, 7) }
-                    .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
+                // Compare shows both already.
+                if !lib.compare {
+                    Button { lib.send(.before) } label: { Text("Before").padding(.horizontal, 7) }
+                        .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
+                }
                 Spacer()
                 if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(Color.quietInk) }
                 // Both choices, so the lit one says how the photo is shown. Works with the side panels closed.
@@ -548,19 +551,20 @@ struct Workspace: View {
                 }
             }
         } else if let folder = lib.selectedFolder {
-            EmptyMessage(title: "No matching photos in " + FolderRow.label(folder)) {
+            let filtered = lib.filter != SavedFilter(name: "")
+            EmptyMessage(title: (filtered ? "No matching photos in " : "No photos in ") + FolderRow.label(folder)) {
                 if !lib.includeSubfolders && lib.hasNestedPhotos {
-                    Button("Include subfolders") { lib.includeSubfolders = true }
+                    Button("Show photos in subfolders") { lib.includeSubfolders = true }
                 }
-                if lib.filter != SavedFilter(name: "") {
+                if filtered {
                     Button("Clear filters") { lib.clearFilters() }
                 }
-                Button("All photos") { lib.scope = .all }
+                Button("Show all photos") { lib.scope = .all }
             }
         } else {
             let checked = lib.scope == .unavailable && lib.unavailableCount == 0
             EmptyMessage(title: !checked ? "No matching photos" : lib.checkingOriginals ? "Checking originals…" : "Every original is available") {
-                Button("Show all") { lib.clearFilters(); lib.scope = .all }
+                Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
         }
     }

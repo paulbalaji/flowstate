@@ -38,7 +38,7 @@ struct FindOriginals: View {
                     if locating {
                         if let relocation {
                             Text("Originals  \(results.count)  ·  Folders  \(relocation.folderCount)").font(.figures(Style.body))
-                                .help("Distinct folders containing catalogued originals, including nested folders")
+                                .help("Folders with photos from your catalogue, nested ones included")
                         }
                     } else if lib.reviewingMoves {
                         Text("Originals  \(lib.possibleMoves.count)").font(.figures(Style.body))
@@ -90,11 +90,7 @@ struct FindOriginals: View {
                     path("Proposed", choseDestination ? (relocation?.destination ?? folder).path : "Choose a new folder")
                 }
             } else if lib.reviewingMoves {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Possible moves in tracked folders")
-                    Text("Select new or changed matches after each rescan.")
-                        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
-                }
+                Text("Possible moves in tracked folders")
             } else {
                 Text(folder.path).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(folder.path)
             }
@@ -119,10 +115,8 @@ struct FindOriginals: View {
     private var actions: some View {
         HStack {
             if locating {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Only this folder’s tracking changes. Files stay in place.").fontWeight(.medium)
-                    Text("Unchecked and unresolved originals keep their old paths.").foregroundStyle(Color.quietInk)
-                }
+                Text("Files stay in place. Originals without a tick keep their old paths.")
+                    .foregroundStyle(Color.quietInk).lineLimit(2)
             } else {
                 Text("Reconnecting updates all virtual copies. Files stay in place.")
                     .foregroundStyle(Color.quietInk).lineLimit(2)
@@ -131,7 +125,7 @@ struct FindOriginals: View {
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button(locating ? "Update folder" : results.isEmpty || checked.isEmpty ? "Reconnect" : photoCountLabel(checked.count, verb: "Reconnect"), action: confirm)
                 .buttonStyle(StudioButtonStyle(primary: true)).disabled(!canConfirm)
-        }.padding(.horizontal, Style.margin).frame(height: locating ? 54 : 46).background(Color.panel)
+        }.padding(.horizontal, Style.margin).frame(height: 46).background(Color.panel)
     }
 
     @ViewBuilder private var review: some View {

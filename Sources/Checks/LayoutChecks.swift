@@ -72,7 +72,7 @@ extension Checks {
         try expect(narrow.histogram == 41 && narrow.toolbox == 30 && narrow.footer == 32 &&
                    wide.histogram == 119 && wide.toolbox == 36 && wide.footer == 41 &&
                    wide.leading == 10 && wide.trailing == 0 && wide.panelInset == 10 &&
-                   wide.detailMagnified == 810 && wide.curveInset == 6 && wide.detailInset == 34,
+                   wide.detailMagnified == 810 && wide.detailInset == 34,
                    "compact crop tools preserve vertical room for the adjustment panels")
         try expect(narrow.wheel == 93 && wide.wheel == 134 && wide.singleWheel == 134 * 1.7 &&
                    scrolled.wheel == 117 && scrolled.singleWheel < wide.singleWheel,

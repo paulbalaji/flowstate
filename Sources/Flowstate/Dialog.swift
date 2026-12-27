@@ -94,13 +94,19 @@ struct Dialog: View {
 
     private func actions(_ plan: TimePlan?) -> some View {
         HStack {
-            if sheet != .smart { Text(photoCountLabel(lib.selected.count)).foregroundStyle(Color.quietInk) }
+            if sheet != .smart, sheet != .time { Text(photoCountLabel(lib.selected.count)).foregroundStyle(Color.quietInk) }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button("Save") {
                 submit(plan)
             }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction).disabled(!valid(plan))
         }
+    }
+
+    /// Photos without a time are left out, so say how many of the selection that leaves.
+    private func affected(_ plan: TimePlan?) -> String {
+        let count = plan?.targets.count ?? 0, all = lib.selected.count
+        return count == all ? photoCountLabel(count) : "\(count) of \(photoCountLabel(all))"
     }
 
     private func timeSummary(_ plan: TimePlan?) -> some View {
@@ -117,7 +123,7 @@ struct Dialog: View {
                 Text("Match at least two distinct events. Only the camera under Adjust will change.")
                     .foregroundStyle(Color.quietInk)
             } else {
-                Text("\(plan?.targets.count ?? 0) will change. Original EXIF stays intact.").foregroundStyle(Color.quietInk)
+                Text(affected(plan) + " will change. The original files stay as they are.").foregroundStyle(Color.quietInk)
             }
             if let plan {
                 Text(CaptureLabel.text(plan.before) + " → " + CaptureLabel.text(plan.after)).font(.figures(Style.body)).foregroundStyle(Color.active)
@@ -142,8 +148,10 @@ struct Dialog: View {
                     StudioPicker("Change", selection: $mode, options: ClockMode.allCases) { $0.rawValue }
                 }
                 if mode == .offset {
-                    StudioField("Signed minutes", text: $offset)
-                    Text("Minutes to add or subtract, e.g. -330").font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                    HStack {
+                        Text("Minutes")
+                        StudioField("Minutes", text: $offset).frame(width: 90).help("A minus sign moves the time back")
+                    }
                 }
                 if mode == .reference {
                     Text("Set the active photo’s time. The same shift applies to all selected photos.")
@@ -153,7 +161,7 @@ struct Dialog: View {
                     SharedEventFields(selection: lib.selection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
                 }
             case .credit:
-                StudioField("Photographer · leave blank to remove", text: $name)
+                StudioField("Photographer", text: $name).help("Leave it empty to remove the credit")
                     .onAppear { name = lib.active?.photographer ?? "" }
             }
         }

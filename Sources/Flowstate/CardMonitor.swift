@@ -20,7 +20,7 @@ struct CardMonitor: ViewModifier {
                             lib.offeredCard = card
                             lib.sheet = .ingest
                         }.disabled(lib.job != nil).buttonStyle(StudioButtonStyle(primary: true))
-                    }.buttonStyle(StudioButtonStyle()).font(.system(size: 12)).padding(.horizontal, 16).frame(height: 36).background(Color.panel)
+                    }.buttonStyle(StudioButtonStyle()).font(.system(size: 12)).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
                 }
             }
             .onAppear { lib.startMonitoring() }

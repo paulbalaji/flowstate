@@ -71,7 +71,7 @@ struct StatisticsSheet: View {
     }
 
     private func percent(_ rate: Double?) -> String {
-        rate?.formatted(.percent.precision(.fractionLength(1))) ?? "N/A"
+        rate?.formatted(.percent.precision(.fractionLength(0))) ?? "N/A"
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
@@ -90,7 +90,8 @@ struct StatisticsSheet: View {
     }
 
     private func table(_ report: ShootingStats, width: CGFloat) -> some View {
-        let keys = report.counts.keys.sorted()
+        // Photos without the detail come last, below the ones that say something.
+        let keys = report.counts.keys.sorted { ($0 == .missing ? 1 : 0, $0) < ($1 == .missing ? 1 : 0, $1) }
         let peak = report.counts.values.map(\.total).max() ?? 1
         return ScrollView {
             LazyVStack(spacing: 0) {

@@ -36,7 +36,7 @@ typedef struct {
 typedef struct {
     double histogram, toolbox, footer;
     double leading, trailing, panel_inset;
-    double wheel, single_wheel, curve_inset, detail_inset, detail_magnified;
+    double wheel, single_wheel, detail_inset, detail_magnified;
 } sg_inspector_metrics;
 
 sg_layout_defaults sg_layout_config(void);
