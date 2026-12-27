@@ -632,11 +632,14 @@ private final class PointerWindow: NSWindow {
         mouse = point
         guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
-        // By way of the app's own queue, which makes it the current event as in the app.
+        // The app's own queue makes it the current event, as in the app. On macOS 26 the queue can turn
+        // the place in the window into the one on the screen, so the window gets the original.
         NSApp.postEvent(event, atStart: true)
-        guard let next = NSApp.nextEvent(matching: NSEvent.EventTypeMask(rawValue: 1 << type.rawValue), until: nil, inMode: .default, dequeue: true),
-              next.windowNumber == windowNumber else { throw Failure("The mouse event got lost") }
-        sendEvent(next)
+        _ = NSApp.nextEvent(matching: NSEvent.EventTypeMask(rawValue: 1 << type.rawValue), until: nil, inMode: .default, dequeue: true)
+        guard let current = NSApp.currentEvent, current.type == type, current.windowNumber == windowNumber, current.clickCount == count else {
+            throw Failure("The mouse event got lost")
+        }
+        sendEvent(event)
     }
 
     func click(_ point: CGPoint, count: Int = 1) throws {
@@ -2633,7 +2636,8 @@ func checkMixedDeliveries(_ root: URL) throws {
         let untouched = value()
         try mouse(.leftMouseDown, 0, 0, 1)
         try mouse(.leftMouseDragged, 14, -14, 1)
-        guard lib.keyboard.drag != nil, value() != untouched else { throw Failure("\(name) drag does not hold the keyboard") }
+        guard lib.keyboard.drag != nil else { throw Failure("\(name) drag does not hold the keyboard") }
+        guard value() != untouched else { throw Failure("\(name) drag changes nothing") }
         try mouse(.leftMouseUp, 14, -14, 1)
         guard lib.keyboard.drag == nil, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag keeps the keyboard") }
         // What a change of photo does while the button is still down.
