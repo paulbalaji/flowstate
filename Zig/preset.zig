@@ -195,7 +195,6 @@ fn metadata(key: Str) bool {
 // cached legacy controls and metadata. Only report actual omissions.
 fn inactive(node: *const Node) bool {
     const k = node.key;
-    if (node.table and node.first == null) return true;
     if (oneOf(k, &.{
         "ProcessVersion",       "CompatibleVersion",          "ToneCurveName2012",
         "Brightness",           "Contrast",                   "Exposure",
@@ -455,7 +454,9 @@ const Preset = struct {
                     }
                 }
                 try self.set(key, v, false);
-            } else if (!catalogue or !inactive(node)) try self.record(key, false);
+            } else if ((!node.table or node.first != null) and (!catalogue or !inactive(node))) {
+                try self.record(key, false);
+            }
         }
         if (catalogue) {
             if (!bad_crop and crop_fields == 4) {
