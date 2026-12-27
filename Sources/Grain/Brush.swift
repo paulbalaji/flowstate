@@ -8,10 +8,28 @@ final class BrushBook: @unchecked Sendable {
     let handle: OpaquePointer
     init(_ handle: OpaquePointer) { self.handle = handle }
     deinit { sg_brush_release(handle) }
+    func packed() throws -> Data {
+        var length = 0
+        guard let bytes = sg_brush_pack(handle, &length) else { throw Failure("Could not save the masks.") }
+        defer { sg_bytes_free(bytes, length) }
+        return Data(bytes: bytes, count: length)
+    }
     var guided: Bool { sg_brush_guided(handle) }
 }
 
 extension MaskRecord {
+    mutating func readBrushes(from data: Data) throws {
+        let set = try MaskSet(self)
+        guard !set.newer else { return }
+        var restored: OpaquePointer?
+        defer { withExtendedLifetime(set) {} }
+        let status = data.withUnsafeBytes { bytes in
+            sg_brush_unpack(set.handle, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &restored)
+        }
+        guard status == 0 else { throw Failure("Could not read the saved masks.") }
+        book = restored.map(BrushBook.init)
+    }
+
     mutating func readBrushes(_ db: OpaquePointer) {
         guard let set = try? MaskSet(self), !set.newer else { return }
         var restored: OpaquePointer?
@@ -82,7 +100,14 @@ package final class BrushSession {
     package private(set) var mask = 0
     package private(set) var part = 0
 
-    fileprivate init(_ photo: Photo, guide: BrushGuide, target: BrushTarget) throws {
+    private let recording: Bool
+
+    package convenience init(recording photo: Photo, width: Int, height: Int, target: BrushTarget) throws {
+        try self.init(photo, guide: BrushGuide(width: width, height: height, rgba: nil), target: target, recording: true)
+    }
+
+    fileprivate init(_ photo: Photo, guide: BrushGuide, target: BrushTarget, recording: Bool = false) throws {
+        self.recording = recording
         self.photo = photo
         self.guide = guide
         self.target = target
@@ -96,7 +121,7 @@ package final class BrushSession {
             }
             parent = head
         }
-        guard let opened = sg_brush_open(UInt32(guide.width), UInt32(guide.height), guide.rgba, parent) else {
+        guard let opened = recording ? sg_brush_recorder() : sg_brush_open(UInt32(guide.width), UInt32(guide.height), guide.rgba, parent) else {
             throw Failure("Could not prepare this brush.")
         }
         drag = opened
@@ -134,7 +159,7 @@ package final class BrushSession {
         // the other brushes just once for this selection.
         if let prepared { active = prepared; return }
         let set = try changed(nil)
-        try guide.bind(set.handle, book: photo.edits.masks?.book, live: drag)
+        if !recording { try guide.bind(set.handle, book: photo.edits.masks?.book, live: drag) }
         prepared = set
         active = set
     }
@@ -228,8 +253,10 @@ extension Imaging {
                 CIImage(cgImage: try camera.image(Edits(), edge: 0, geometryOnly: false))
             }
             session = try BrushSession(photo, guide: guide, target: target)
+            // Follow Edges uses the original. Paint over the same repairs as export.
+            let repaired = try camera.applying(photo.edits)
             session.draw = { edits, set, edge in
-                let image = try camera.image(edits, edge: edge, geometryOnly: false, prepared: set)
+                let image = try repaired.image(edits, edge: edge, geometryOnly: false, prepared: set)
                 return try CanvasFrame(renderer: renderer, context: display, image: CIImage(cgImage: image))
             }
         } else {
@@ -239,10 +266,12 @@ extension Imaging {
             let w = Int(source.extent.width), h = Int(source.extent.height)
             try checkMemory(w, h)
             let guide = try brushGuide(w, h, guided: true) { source }
-            let pixels = try proPhoto(source, w, h)
+            var samples = try proPhoto(source, w, h)
+            try photo.edits.repairs?.apply(to: &samples, width: w, height: h, nativeEdge: max(w, h))
+            let pixels = samples
             guard try FileStamp(photo.url) == stamp else { throw Failure("The original has changed since import.") }
             session = try BrushSession(photo, guide: guide, target: target)
-            let picture = try PicturePreview(source, samples: pixels, nativeEdge: max(w, h))
+            let picture = try PicturePreview(source, samples: pixels, nativeEdge: max(w, h), repairs: photo.edits.repairs)
             if picture.opaque {
                 var last: (edge: Int, frame: CanvasFrame)?
                 session.draw = { edits, set, edge in

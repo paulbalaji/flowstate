@@ -5,7 +5,7 @@ import GrainZig
 /// Only the render or source search needs the whole ordered set.
 package struct RepairRecord: Codable, Hashable, Sendable {
     private struct Entry: Codable, Hashable, Sendable {
-        let json: String
+        var json: String
         let strokes: [Data]
 
         init(_ set: OpaquePointer, _ index: Int, sharing prior: Entry? = nil) throws {
@@ -34,6 +34,35 @@ package struct RepairRecord: Codable, Hashable, Sendable {
 
     package init(copying set: OpaquePointer) throws {
         entries = try (0..<sg_spots_count(set)).map { try Entry(set, $0) }
+    }
+
+    // Pin identifiers are local to a photo. Two users can edit the same
+    // copied pin independently. Compare the settings and stroke hashes.
+    func adding(to target: Self?) throws -> Self {
+        guard let target else { return self }
+        var result = target
+        var ids = Set<String>(), seen = Set<NSDictionary>()
+        for (index, entry) in try (target.written() + written()).enumerated() {
+            guard var pin = try JSONSerialization.jsonObject(with: Data(entry.json.utf8)) as? [String: Any],
+                  let id = pin.removeValue(forKey: "id") as? String else { throw Failure("Could not read this repair.") }
+            let unique = seen.insert(pin as NSDictionary).inserted
+            let used = !ids.insert(id).inserted
+            guard index >= target.count, unique else { continue }
+            var copy = entry
+            if used {
+                pin["id"] = UUID().uuidString
+                copy.json = String(decoding: try JSONSerialization.data(withJSONObject: pin, options: [.sortedKeys]), as: UTF8.self)
+            }
+            result.entries.append(copy)
+        }
+        result.entries = try target.entries + result.written().dropFirst(target.count)
+        return result
+    }
+
+    /// Zig writes each number one way only. JSONSerialization writes some of them with
+    /// more digits, and then reads those as another number.
+    private func written() throws -> [Entry] {
+        try withSpots { set in try entries.indices.map { try Entry(set, $0, sharing: entries[$0]) } }
     }
 
     func read(_ handle: inout OpaquePointer?) -> Int32 {
@@ -92,8 +121,9 @@ package struct RepairRecord: Codable, Hashable, Sendable {
     package static func check(_ code: Int32) throws {
         switch code {
         case 0: return
-        case 5: throw Failure("No suitable source here. Try a smaller brush or move the source inside the photo.")
+        case 5: throw Failure("Move the source inside the photo.")
         case Int32(SG_SPOT_TOO_LARGE): throw Failure("Use a shorter stroke or a smaller brush. Each repair can cover up to 1% of the photo.")
+        case 9: throw Failure("The stroke is too large for this photo. Paint shorter strokes.")
         default: throw Failure("Could not apply this repair.")
         }
     }

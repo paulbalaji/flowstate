@@ -74,7 +74,15 @@ const Template = struct {
             if (mask.collar(i))
                 try ring.append(a, .{ .pos = pos, .value = image.pixels[pos] });
         }
-        if (ring.items.len < 4 or inside.items.len == 0) return error.NoSource;
+        // A dab can fall between the pixels of this small guide.
+        if (inside.items.len == 0) {
+            const middle = mask.alpha.len / 2;
+            for (0..mask.alpha.len) |i| {
+                const pos = mask.index(i, image.width);
+                if (i == middle) try inside.append(a, pos) else try ring.append(a, .{ .pos = pos, .value = image.pixels[pos] });
+            }
+        }
+        if (ring.items.len == 0) return error.NoRoom;
         if (mode != .clone) {
             const colours = try a.alloc(RGB, ring.items.len);
             for (ring.items, colours) |sample, *colour| colour.* = sample.value;
@@ -131,7 +139,7 @@ const Template = struct {
         };
     }
 
-    fn score(t: Template, image: p.Image, delta: isize, mode: r.Mode, best: f32) ?f32 {
+    fn score(t: Template, image: p.Image, delta: isize, mode: r.Mode, clean: bool, best: f32) ?f32 {
         const count: f32 = @floatFromInt(t.ring.len);
         // At a crossing, a donor can agree on the roof and sky but miss
         // a wall beside them. Bound that loss in both colour and gradient.
@@ -146,7 +154,7 @@ const Template = struct {
             if (i == 7 and square * 0.08 > best * count) return null;
         }
         const offset = sum / scalar(count);
-        const penalty: f32 = if (mode == .clone or crossing) 1 else 0.08;
+        const penalty: f32 = if (mode == .clone or crossing or !clean) 1 else 0.08;
         const seam = @max(0, square / count - (1 - penalty) * norm(offset));
         if (!(seam < best)) return null;
         var edges: f32 = 0;
@@ -157,19 +165,22 @@ const Template = struct {
         const centre = t.mean + offset;
         const limit = 0.025 + 0.10 * @sqrt(norm(t.mean)) + t.spread * 5;
         var energy: f32 = 0;
+        var mark: f32 = 0;
         for (t.inside) |pos| {
             const power = norm(@as(RGB, image.pixels[p.shifted(pos, delta)]) - centre);
-            if (!(power <= limit * limit)) return null;
+            // Without a clean place, the one whose worst mark stands out least wins.
+            if (!(power <= limit * limit)) mark = @max(mark, power - limit * limit);
+            if (clean and mark > 0 or !(seam + mark < best)) return null;
             energy += power;
         }
         const texture = @sqrt(energy / @as(f32, @floatFromInt(t.inside.len))) - t.spread;
         // A strong step dominates directional averages. Use its actual
         // position above in preference to the texture statistic.
         if (crossing) {
-            const cost = seam + edges / count + 0.03 * texture * texture;
+            const cost = seam + mark + edges / count + 0.03 * texture * texture;
             return if (cost < best) cost else null;
         }
-        var value = seam + 0.4 * texture * texture;
+        var value = seam + mark + 0.4 * texture * texture;
         if (value < best and t.cells.len > 0) {
             var amount: Direction = @splat(0);
             for (t.cells) |pos| amount += gradients(image, p.shifted(pos, delta));
@@ -189,8 +200,6 @@ pub fn choose(a: Allocator, image: p.Image, set: *const r.Set, index: usize) !r.
     const mask = try p.Patch.init(a, image, set, index, false);
     const b = mask.box;
     const span = @max(24, @min(128, 2 * @max(b.width, b.height)));
-    // No disjoint translation can fit in the search window.
-    if (b.width > span and b.height > span) return error.NoSource;
     const t = try Template.init(a, mask, image, s.mode);
     const x0: isize = @intCast(b.x);
     const y0: isize = @intCast(b.y);
@@ -199,22 +208,28 @@ pub fn choose(a: Allocator, image: p.Image, set: *const r.Set, index: usize) !r.
     const height: isize = @intCast(b.height);
     const target = map.upright(s.target, orientation);
     const tolerance = 0.012 + 0.07 * @sqrt(norm(t.mean)) + 1.65 * t.spread;
-    var best = tolerance * tolerance;
     var result: ?r.Point = null;
-    for (b.y -| span..@min(image.height - b.height, b.y + span) + 1) |y| {
-        const dy = @as(isize, @intCast(y)) - y0;
-        for (b.x -| span..@min(image.width - b.width, b.x + span) + 1) |x| {
-            const dx = @as(isize, @intCast(x)) - x0;
-            if (@abs(dx) < width and @abs(dy) < height) continue;
-            const distance: f32 = @floatFromInt(dx * dx + dy * dy);
-            const priority = distance * 1e-10;
-            if (priority >= best) continue;
-            const score = t.score(image, dy * stride + dx, s.mode, best - priority) orelse continue;
-            const candidate = map.original(target + map.V{ @floatFromInt(dx), @floatFromInt(dy) } / image.size(), orientation);
-            if (!r.validPoint(candidate)) continue;
-            best = score + priority;
-            result = candidate;
+    // Without a clean place nearby take the closest match, first there and then
+    // anywhere. Dragging a poor source costs less than painting again.
+    const steps = [_]struct { clean: bool, span: usize }{ .{ .clean = true, .span = span }, .{ .clean = false, .span = span }, .{ .clean = false, .span = @max(image.width, image.height) } };
+    for (steps) |step| {
+        var best = if (step.clean) tolerance * tolerance else std.math.inf(f32);
+        for (b.y -| step.span..@min(image.height - b.height, b.y + step.span) + 1) |y| {
+            const dy = @as(isize, @intCast(y)) - y0;
+            for (b.x -| step.span..@min(image.width - b.width, b.x + step.span) + 1) |x| {
+                const dx = @as(isize, @intCast(x)) - x0;
+                if (@abs(dx) < width and @abs(dy) < height) continue;
+                const distance: f32 = @floatFromInt(dx * dx + dy * dy);
+                const priority = distance * 1e-10;
+                if (priority >= best) continue;
+                const score = t.score(image, dy * stride + dx, s.mode, step.clean, best - priority) orelse continue;
+                const candidate = map.original(target + map.V{ @floatFromInt(dx), @floatFromInt(dy) } / image.size(), orientation);
+                if (!r.validPoint(candidate)) continue;
+                best = score + priority;
+                result = candidate;
+            }
         }
+        if (result != null) break;
     }
-    return result orelse error.NoSource;
+    return result orelse error.NoRoom;
 }

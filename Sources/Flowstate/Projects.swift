@@ -33,7 +33,11 @@ final class Projects {
         else { open(nil) }
         // Closing the window ends the app too.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.library?.keepTool() }
+            MainActor.assumeIsolated {
+                // A number typed without Return counts too, even if another app is in front.
+                if let entry = self?.library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
+                _ = self?.library?.keepTool()
+            }
         }
     }
 

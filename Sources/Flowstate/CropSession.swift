@@ -13,6 +13,7 @@ final class CropSession {
     /// The next drag draws a line that should be level or upright.
     private(set) var levelling = false
     private(set) var drag: Drag?
+    @ObservationIgnored var levelLine: CGSize?
     /// The frame under the pointer or slider. The photo's edits follow on release.
     private var live: CropFrame?
     private var start: CropFrame?
@@ -127,10 +128,11 @@ final class CropSession {
         }
     }
 
-    func release(line: CGSize? = nil) {
+    func release() {
         guard let drag, let start else { return }
-        let next = drag == .level ? line.map(start.levelled) : live
-        if line != nil { levelling = false }
+        let next = drag == .level ? levelLine.map(start.levelled) : live
+        if levelLine != nil { levelling = false }
+        levelLine = nil
         (self.drag, self.start, live) = (nil, nil, nil)
         save(next)
     }
@@ -139,6 +141,7 @@ final class CropSession {
     @discardableResult
     func cancelDrag() -> Bool {
         let busy = drag != nil || live != nil
+        levelLine = nil
         (drag, start, live) = (nil, nil, nil)
         return busy
     }

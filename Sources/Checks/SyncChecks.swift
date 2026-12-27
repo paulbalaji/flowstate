@@ -1,5 +1,6 @@
 import Foundation
 import Grain
+import GrainZig
 
 extension Checks {
     private static func groupChecks(_ photo: Photo) throws {
@@ -71,6 +72,11 @@ extension Checks {
             if groups.contains(.vignette) {
                 finish.amount = 11; finish.midpoint = 30; finish.roundness = 4; finish.feather = 40
                 finish.highlights = 7
+            }
+            if groups.contains(.glow) {
+                var list = sg_glow_list()
+                _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 2)
+                value.glow = GlowList(list)
             }
             if groups.contains(.grain) {
                 finish.grainType = .nightColour; finish.grain = 18; finish.size = 15; finish.roughness = 34

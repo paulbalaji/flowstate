@@ -80,13 +80,17 @@ int32_t sg_brush_select(const struct sg_masks *, const sg_brush_book *, const sg
                         sg_brush_node *lift, sg_brush_book **out);
 sg_brush_node *sg_subject_create(size_t w, size_t h, const float *pixels, size_t stride);
 bool sg_has_subject(const sg_brush_book *);
-bool sg_subject_missing(const sg_brush_book *);
+bool sg_brush_incomplete(const sg_brush_book *);
+bool sg_mask_missing(const sg_brush_book *, const struct sg_masks *, size_t index);
+uint8_t *sg_brush_pack(const sg_brush_book *, size_t *len);
+int32_t sg_brush_unpack(const struct sg_masks *, const uint8_t *, size_t len, sg_brush_book **out);
 void sg_brush_release(sg_brush_book *);
 bool sg_brush_guided(const sg_brush_book *);
 // Borrowed from the book until it is released.
 sg_brush_node *sg_brush_parent(const struct sg_masks *, const sg_brush_book *, size_t mask, size_t part);
 sg_brush_drag *sg_brush_open(uint32_t w, uint32_t h, const uint8_t *rgba, sg_brush_node *parent);
 void sg_brush_close(sg_brush_drag *);
+sg_brush_drag *sg_brush_recorder(void);
 bool sg_brush_down(sg_brush_drag *, sg_brush_settings);
 int32_t sg_brush_input(sg_brush_drag *, const sg_mask_view *, sg_mask_point, float pressure);
 int32_t sg_brush_lift(sg_brush_drag *, sg_brush_node *parent, sg_brush_node **out);

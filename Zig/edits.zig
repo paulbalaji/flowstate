@@ -37,6 +37,7 @@ const groups = [_]Group{
     .{ .name = "lensVignette", .section = "finishing", .fields = "lensAmount lensMidpoint" },
     .{ .name = "transform", .section = "finishing", .fields = "vertical horizontal aspect scale offsetX offsetY perspective" },
     .{ .name = "rotation", .section = "finishing", .fields = "rotation" },
+    .{ .name = "glow", .fields = "glow" },
     .{ .name = "vignette", .section = "finishing", .fields = "amount midpoint roundness feather highlights" },
     .{ .name = "grain", .section = "finishing", .fields = "grain size roughness grainType" },
     .{ .name = "crop", .fields = "crop framing centerX centerY turns" },
@@ -113,6 +114,39 @@ fn channels(a: Allocator, previous: Json, source: Json, target: Json, grey: bool
     return if (grey and result.object.count() == 0) .null else result;
 }
 
+fn glow(list: Json, style: usize) Json {
+    const items = get(list, "entries");
+    if (items == .array) for (items.array.items) |item| {
+        if (same(get(item, "style"), .{ .integer = @intCast(style) })) return item;
+    };
+    return .null;
+}
+
+// A photo has one glow of each style at most, so the style says which one changed.
+fn glows(a: Allocator, previous: Json, source: Json, target: Json) !Json {
+    var list: std.ArrayList(Json) = .empty;
+    for (0..5) |style| {
+        const old = glow(previous, style);
+        const new = glow(source, style);
+        var value = glow(target, style);
+        if (!same(old, new)) {
+            if (old == .null or new == .null) value = new else for (new.object.keys(), new.object.values()) |key, next| {
+                if (same(get(old, key), next)) continue;
+                // A slider brings its glow along. Hiding one that is not there adds nothing.
+                if (value != .null) {
+                    value = try mutable(a, value);
+                    try set(a, &value, key, next);
+                } else if (!eq(key, "enabled")) value = new;
+            }
+        }
+        if (value != .null) try list.append(a, value);
+    }
+    if (list.items.len == 0) return .null;
+    var result = try mutable(a, if (target == .null) source else target);
+    try result.object.put(a, "entries", .{ .array = .fromOwnedSlice(a, list.items) });
+    return result;
+}
+
 const Request = struct {
     defaults: Json,
     channel: Json,
@@ -146,6 +180,7 @@ const Request = struct {
             return;
         }
         for (groups) |g| {
+            if (r.previous != null and eq(g.name, "heal")) continue;
             if (r.previous == null and !r.enabled(g.name)) continue;
             const source = r.section(r.source, g.section);
             const original = r.section(target.*, g.section);
@@ -163,6 +198,10 @@ const Request = struct {
                     if (!paired and same(get(old, key), next)) continue;
                     if (eq(key, "mixer") or eq(key, "grading") or eq(key, "primaries") or eq(key, "grayMixer")) {
                         try set(a, &result, key, try channels(a, get(old, key), next, get(result, key), eq(key, "grayMixer"), r.channel));
+                        continue;
+                    }
+                    if (eq(key, "glow")) {
+                        try set(a, &result, key, try glows(a, get(old, key), next, get(result, key)));
                         continue;
                     }
                 }
@@ -205,6 +244,7 @@ const SavedPreset = struct {
     folder: Json,
     raw: bool,
     settings: Json,
+    brushes: ?Json = null,
     size: ?Json = null, // of the photo a crop was made for
 };
 
@@ -215,6 +255,7 @@ const PresetRequest = struct {
     raw: bool = false,
     source: ?Json = null,
     selected: []const Json = &.{},
+    brushes: ?Json = null,
     size: ?Json = null,
 };
 
@@ -236,6 +277,7 @@ fn preset(a: Allocator, request: Text, file: Text) ![]u8 {
         if (r.source) |source| {
             saved.raw = r.raw;
             saved.size = r.size;
+            saved.brushes = r.brushes;
             for (groups) |g| {
                 var fields = try mutable(a, get(saved.settings, g.name));
                 const selected = for (r.selected) |choice| {
@@ -297,6 +339,7 @@ fn preset(a: Allocator, request: Text, file: Text) ![]u8 {
         .selected = selected.items,
         .skipped = skipped.items,
         .size = saved.size,
+        .brushes = saved.brushes,
     }, .{});
 }
 
@@ -306,4 +349,75 @@ export fn sg_edit_preset(request: [*]const u8, len: usize, file: [*]const u8, co
     const output = preset(arena.allocator(), request[0..len], file[0..count]) catch return null;
     size.* = output.len;
     return output.ptr;
+}
+
+const Light = struct { amount: u8, range: u8, enabled: bool = true };
+const Lights = [5]?Light; // by style
+
+fn testGlows(a: Allocator, lights: Lights) !Json {
+    var list: std.ArrayList(Json) = .empty;
+    for (lights, 0..) |light, style| {
+        const text = try std.json.Stringify.valueAlloc(a, light orelse continue, .{});
+        var value = try std.json.parseFromSliceLeaky(Json, a, text, .{});
+        try value.object.put(a, "style", .{ .integer = @intCast(style) });
+        try list.append(a, value);
+    }
+    var edits = try mutable(a, .null);
+    if (list.items.len == 0) return edits;
+    var record = try mutable(a, .null);
+    try record.object.put(a, "version", .{ .integer = 1 });
+    try record.object.put(a, "entries", .{ .array = .fromOwnedSlice(a, list.items) });
+    try edits.object.put(a, "glow", record);
+    return edits;
+}
+
+test "Auto Sync sets what changed on the glow of the same style, for every pair of lists" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const Change = enum { add, delete, hide, slide };
+    const none = Json{ .object = .empty };
+    var count: usize = 0;
+    for (0..32) |here| for (0..32) |there| for (0..5) |style| for (std.enums.values(Change)) |change| {
+        var before: Lights = @splat(null);
+        var target: Lights = @splat(null);
+        for (0..5) |i| {
+            const n: u8 = @intCast(i);
+            if (here >> @intCast(i) & 1 != 0) before[i] = .{ .amount = 10 + n, .range = 20 + n };
+            if (there >> @intCast(i) & 1 != 0) target[i] = .{ .amount = 30 + n, .range = 40 + n };
+        }
+        if ((before[style] == null) != (change == .add)) continue;
+        var after = before;
+        var expected = target;
+        switch (change) {
+            .add => {
+                after[style] = .{ .amount = 50, .range = 60 };
+                expected[style] = after[style];
+            },
+            .delete => {
+                after[style] = null;
+                expected[style] = null;
+            },
+            .hide => {
+                after[style].?.enabled = false;
+                if (expected[style] != null) expected[style].?.enabled = false;
+            },
+            .slide => {
+                after[style].?.amount = 50;
+                if (expected[style] != null) expected[style].?.amount = 50 else expected[style] = after[style];
+            },
+        }
+        errdefer std.debug.print("{t} style {d}, {b:0>5} on {b:0>5}\n", .{ change, style, here, there });
+        _ = arena.reset(.retain_capacity);
+        const a = arena.allocator();
+        var request = Request{ .defaults = none, .channel = none, .targets = &.{}, .source = try testGlows(a, after), .previous = try testGlows(a, before), .selected = &.{.{ .string = "glow" }}, .modified = false };
+        var result = try testGlows(a, target);
+        try request.apply(a, &result);
+        try std.testing.expect(same(get(result, "glow"), get(try testGlows(a, expected), "glow")));
+        // Paste, Sync and presets still replace the list.
+        request.previous = null;
+        try request.apply(a, &result);
+        try std.testing.expect(same(get(result, "glow"), get(request.source, "glow")));
+        count += 1;
+    };
+    try std.testing.expectEqual(32 * (80 + 80 * 3), count);
 }

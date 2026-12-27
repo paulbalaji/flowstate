@@ -1,5 +1,6 @@
 import Foundation
 import Grain
+import GrainZig
 
 extension Library {
     func trackedFolder(at path: String) -> URL? {
@@ -13,12 +14,20 @@ extension Library {
             let root = try await Self.checkedFolder(url)
             try Task.checkCancellation()
             status = "Ready"
-            if trackedFolder(at: root.path) != nil { scanFolders(); return }
-            setTrackedFolders(trackedFolders + [root])
+            includeTrackedFolder(root)
         }
     }
 
-    @concurrent private static func checkedFolder(_ url: URL) async throws -> URL {
+    func trackingIncludes(_ root: URL) -> Bool {
+        trackedFolders.contains { $0.path.utf8.elementsEqual(root.path.utf8) || sg_folder_contains($0.path, root.path) }
+    }
+
+    func includeTrackedFolder(_ root: URL) {
+        if trackedFolder(at: root.path) != nil { scanFolders(); return }
+        setTrackedFolders(trackedFolders + [root])
+    }
+
+    @concurrent static func checkedFolder(_ url: URL) async throws -> URL {
         let root = url.standardizedFileURL.resolvingSymlinksInPath()
         let info = try? root.resourceValues(forKeys: [.isDirectoryKey, .volumeIsLocalKey])
         guard info?.isDirectory == true, info?.volumeIsLocal == true, root.path != "/",
@@ -37,7 +46,14 @@ extension Library {
         do {
             try catalogue.saveTrackedFolders(roots)
             trackedFolders = roots
-            startMonitoring()
+            newPhotos = []
+            possibleMoves = []
+            offlineFolders = []
+            // The monitor knows which originals it has read. A new one would read them all again.
+            guard let monitor else { startMonitoring(); return }
+            monitor.cancelDiscovery()
+            monitor.watchFolders()
+            monitor.requestDiscovery()
         } catch { self.error = error.localizedDescription }
     }
 

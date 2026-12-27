@@ -54,6 +54,8 @@ On an idle Mac, run `Scripts/zig.sh timing -- edit PHOTO1 PHOTO2 PHOTO3 PHOTO4` 
 
 Heal repairs the photo before anything else reads it. `sg_raw_repair` derives a frame whose camera pixels already hold the repairs, after colour noise reduction and before the tone guides are measured. Fit, 100%, thumbnails and export read that frame, so none of them has its own repair step. The full-size plane shares its memory with the original and only copies the pages a repair touches. `sg_rgb_repair` does the same for finished pictures.
 
+Glow follows Highlights and Shadows and comes before colour, curves, detail and crop. Zig and Metal pool the linear light of the whole photo into a small grid, estimate clipped highlights from it and spread it. The photo itself stays at its own resolution. At 100% a [native region](../Zig/region.zig) reads the grid measured on the original. While a slider moves, the photo at Fit works the light out and lends it to the region, then the original's own light replaces it at rest.
+
 ## Rendering versions
 
 [Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. A build draws only `Rendering.current`, so there is no choice of renderer per photo.
@@ -77,14 +79,24 @@ codesign --verify --strict .build/flowstate.app
 scratch=$(mktemp -d) || exit 1
 FLOWSTATE_HOME="$scratch" FLOWSTATE_BACKGROUND=1 \
   .build/flowstate.app/Contents/MacOS/flowstate --check-workspace
+FLOWSTATE_HOME="$scratch" FLOWSTATE_BACKGROUND=1 \
+  .build/flowstate.app/Contents/MacOS/flowstate --check-controls
 Scripts/zig.sh bench
 ```
 
 Remove the temporary directory after the check. The packaged check opens a temporary catalogue and checks the macOS command bridge. It also draws the sliders off screen and samples their pixels. Check the actual Develop window after changing a control. Sampled pixels alone cannot verify that it is visible there.
 
+`--check-controls` takes about a minute. It drags every slider the panels show, the curve, a wheel and the tools on the photo, then ends each drag with a release, Escape, Undo, another app, another photo, a lost drive, quitting, Copy, a dialogue or a release that never arrives. Keys go straight to the app’s key handler, so check by hand in the app that macOS 27 delivers them during a drag. It finds the sliders itself, so a new one needs no check of its own for these. A new drag on the photo belongs in its list of tools.
+
 On an idle Mac, run `Scripts/check-response.sh` after packaging. It runs the workspace check and enforces the 50 ms response limit for Replace, Paste on 200 RAWs and Stop with a stalled drive. The ordinary workspace check verifies the same actions and their saved results under load without judging speed.
 
-On Linux, run `zig test Zig/portable.zig -Osafe` to exercise the portable modules alone. On macOS add `-lc -framework ImageIO -framework CoreGraphics -framework CoreFoundation` for JPEG XL tiles. The desktop app requires macOS.
+On Linux, run `zig test Zig/portable.zig -Osafe -lc -lz` to exercise the portable modules alone. The desktop app requires macOS. Before pushing, run `Scripts/check-linux.sh` on the Mac to compile and link everything CI builds on Linux.
+
+CI runs the jobs that a push can break. [`Scripts/ci_jobs.py`](../Scripts/ci_jobs.py) holds the table and compares the commit with earlier ones that passed. The run’s summary gives a reason for each job. A file without a rule runs everything, and `Scripts/test_ci_jobs.py` asks for the rule. A tag needs one run with every job in it, for the same app code. A release has one before its tag, since the new version in `Scripts/host.sh` runs everything.
+
+CI compiles Swift file by file to save time. `Scripts/release.sh` builds the released app as one module, then runs both packaged checks on it.
+
+`FLOWSTATE_PART=0/3` limits `--check-controls` to the first of three parts. CI runs the parts side by side.
 
 The test suite creates temporary fixtures, checks the catalogue, image processing, copy and export paths, and exits nonzero on failure. Pass local image paths after `Scripts/zig.sh test --` for additional decode and classification smoke tests. Keep camera files and personal catalogues out of git.
 

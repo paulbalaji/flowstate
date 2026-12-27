@@ -10,10 +10,10 @@ pub export fn sg_discovery_file(known: bool, placeholder: bool, empty: bool, sta
 }
 
 // The new file already matches this master's expected digest and format.
-// A second copy beside an online original is an independent import choice.
+// A second copy beside an online original has nothing new to offer.
 pub export fn sg_discovery_source(missing: bool, placeholder: bool, same_digest: bool) Discovery {
     if (placeholder) return .skip;
-    return if (missing or !same_digest) .move else .add;
+    return if (missing or !same_digest) .move else .skip;
 }
 
 test "discovery waits for stable local bytes and separates recovery from additions" {
@@ -25,7 +25,7 @@ test "discovery waits for stable local bytes and separates recovery from additio
     try std.testing.expectEqual(Discovery.add, sg_discovery_file(false, false, false, true, false));
     try std.testing.expectEqual(Discovery.move, sg_discovery_source(true, false, false));
     try std.testing.expectEqual(Discovery.move, sg_discovery_source(false, false, false));
-    try std.testing.expectEqual(Discovery.add, sg_discovery_source(false, false, true));
+    try std.testing.expectEqual(Discovery.skip, sg_discovery_source(false, false, true));
     try std.testing.expectEqual(Discovery.skip, sg_discovery_source(false, true, false));
 }
 

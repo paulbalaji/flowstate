@@ -180,8 +180,7 @@ pub export fn sg_inspector_layout(width: f64, height: f64, measured_panel_width:
     const span = dimension(width);
     const h = dimension(height);
     const compact = h < 540;
-    // SwiftUI can reserve space for a persistent scrollbar. Use the measured
-    // interior width once available, and the expected width on the first pass.
+    // The width inside a permanent scroll bar. Without one it is the whole width.
     const measured = dimension(measured_panel_width);
     const panel = (if (measured > 0) measured else span) - 2 * inset;
     const wheel = @max(60, @floor(panel / 2) - 26);

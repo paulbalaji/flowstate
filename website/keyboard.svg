@@ -9,7 +9,6 @@
 <rect x="44.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
 <rect x="48.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
 <rect x="52.13" y="0.13" width="5.74" height="3.74" rx=".22"/>
-<rect x="6.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
 <rect x="22.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
 <rect x="30.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
 <rect x="38.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
@@ -51,6 +50,7 @@
 <rect x="12.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
 <rect x="16.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
 <rect x="20.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="6.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
 <rect x="10.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
 <rect x="14.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
 <rect x="18.13" y="4.13" width="3.74" height="3.74" rx=".22"/>

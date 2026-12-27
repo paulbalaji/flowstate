@@ -71,7 +71,19 @@ struct AdjustmentTarget {
         // Only sliders on show move. A tool hides the panels, and the panels its sliders.
         let tools = [("Crop/", lib.cropTool), ("Heal/", lib.healing), (MaskPanel.group + "/", lib.masking)]
         for (group, open) in tools where name.hasPrefix(group) != open { return nil }
-        let profile = lib.previewPhoto(photo).edits.profile
+        let edits = lib.previewPhoto(photo).edits
+        if name.hasPrefix("Glow/") {
+            guard let glow = edits.glow?.shown(lib.selectedGlow),
+                  glow.directional || name != "Glow/Softness" && name != "Glow/Direction" else { return nil }
+        }
+        if lib.masking {
+            guard let mask = lib.masks.selected, !mask.locked, !lib.masks.newBrush else { return nil }
+            if name == MaskPanel.group + "/Feather" {
+                guard let part = lib.masks.selectedPartIndex, mask.parts[part].gradient?.radial == true else { return nil }
+            }
+        }
+        if name == "Heal/Threshold" && !lib.heal.showSpots { return nil }
+        let profile = edits.profile
         if name.hasPrefix(EditGroup.grayMixer.title + "/") { return profile.isMonochrome ? self : nil }
         if profile.isMonochrome {
             if name == "Basic/Vibrance" || name == "Basic/Saturation" || name.hasPrefix(EditGroup.mixer.title + "/") {
@@ -93,8 +105,6 @@ struct AdjustmentTarget {
         value.wrappedValue = next
         if lib.masking { return lib.masks.finishSlider() }
         if crop { lib.crop.finish() }
-        else if let draft = lib.draft, draft.id == photo.id {
-            lib.commit(photo, draft.edits)
-        }
+        else { lib.finishAdjustment(on: photo.id) }
     }
 }

@@ -8,6 +8,7 @@ import SwiftUI
     var viewer: Imaging { get }
     var status: String { get set }
     var brushEdge: Int { get }
+    func repairSize(_ photo: Photo) -> (width: Int, height: Int)
     /// Show masks without saving them.
     func stage(masks: MaskRecord?)
     /// Save what is shown, as one Undo step.
@@ -74,7 +75,7 @@ final class MaskSession {
     private var partID: String?
     private(set) var pending: Pending?
     private var drag: Drag?
-    private var sliding = false
+    private(set) var sliding = false
     /// Lines step aside while a slider moves and come back with the pointer.
     private(set) var quiet = false
     private var pinned = false
@@ -117,6 +118,11 @@ final class MaskSession {
     var items: [MaskItem] { read().items }
     /// The photo's masks were made in a newer version. They stay as they are.
     var newer: Bool { read().newer }
+    fileprivate var originalMasks: MaskRecord? {
+        if let drag { return drag.base }
+        return record
+    }
+
     var dragging: Bool { drag != nil || brush.drawing }
     var newBrush: Bool {
         if case .new = brush.target { return true }
@@ -135,7 +141,7 @@ final class MaskSession {
 
     var overlayShown: Bool {
         if newBrush { return pinned || shaped }
-        guard let selected, !selected.locked, !sliding else { return false }
+        guard let selected, !selected.locked, !(sliding && quiet) else { return false }
         return pinned || shaped
     }
 
@@ -238,13 +244,20 @@ final class MaskSession {
         guard !dragging, let mask = selectedIndex, let part = selectedPartIndex,
               var shape = items[mask].parts[part].gradient, shape.radial else { return }
         shape.feather = feather
-        (shaped, quiet) = (true, false)
+        (sliding, shaped, quiet) = (true, true, false)
         stage(.reshape(mask: mask, part: part, shape))
     }
 
     func finishSlider() {
         sliding = false
         host?.saveStagedMasks()
+    }
+
+    /// A gradient or stroke still being drawn is not the slider's to discard.
+    func cancelSlider() {
+        guard !dragging else { return }
+        sliding = false
+        host?.discardStagedMasks()
     }
 
     // MARK: Tool
@@ -411,6 +424,12 @@ final class MaskSession {
         (shaped, quiet) = (true, false)
     }
 
+    func finish() {
+        brush.finish(in: self)
+        release()
+        if sliding { finishSlider() }
+    }
+
     func release() {
         guard let drag else { return }
         guard drag.photo == photo?.id else { cancelDrag(); pending = nil; return }
@@ -442,18 +461,27 @@ extension Library: MaskHost {
 
     func stage(masks: MaskRecord?) {
         guard let active else { return }
-        var staged = previewPhoto(active)
+        if stagedMasks == nil { stagedMasks = (active.id, self.masks.originalMasks, masks) }
+        else { stagedMasks?.after = masks }
+        var staged = active
         staged.edits.masks = masks
         draft = staged
         before = false
     }
 
     func saveStagedMasks() {
-        guard let active, let draft, draft.id == active.id else { return }
-        if draft.edits == active.edits { self.draft = nil } else { commit(active, draft.edits) }
+        guard let change = stagedMasks else { return }
+        discardStagedMasks()
+        guard let active, change.id == active.id else { return }
+        var edits = active.edits
+        edits.masks = MaskSet.merging(edits.masks, from: change.before, to: change.after)
+        saveGesture(active, edits)
     }
 
-    func discardStagedMasks() { draft = nil }
+    func discardStagedMasks() {
+        stagedMasks = nil
+        draft = nil
+    }
 
     func uneditedPicture(of photo: Photo) async -> CGSize? {
         // Saved with the photo, so this also answers while the original is offline.

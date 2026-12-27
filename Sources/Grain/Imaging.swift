@@ -49,6 +49,11 @@ extension Edits {
     var needsDetail: Bool { repairs != nil || framing != nil || crop.ratio != nil || (finishing?.grain ?? 0) > 0 }
 }
 
+extension MaskRecord {
+    // Every picture with these is drawn from the original, so Fit is sharp from the start.
+    var needsOriginal: Bool { book != nil && (!hasSubject || book?.guided == true) }
+}
+
 package actor Imaging {
     private var livePicture: PicturePreview?
     private var canvasRenderer: CanvasFrame.Renderer?
@@ -86,7 +91,7 @@ package actor Imaging {
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         let masks = photo.edits.masks
-        let native = masks?.book != nil && (masks?.hasSubject != true || masks?.book?.guided == true)
+        let native = masks?.needsOriginal == true
         // Coalesce cold requests with preparation for the inspector. The
         // actor stays available for thumbnails while the original loads.
         if photo.isRaw, !hasEngineFrame(photo) {
@@ -587,7 +592,7 @@ package actor Imaging {
         return flat
     }
 
-    func jpeg(_ image: CGImage, quality: Double, metadata: [CFString: Any] = [:]) throws -> Data {
+    nonisolated func jpeg(_ image: CGImage, quality: Double, metadata: [CFString: Any] = [:]) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
             throw Failure("Cannot write the image.")
@@ -600,7 +605,7 @@ package actor Imaging {
         return data as Data
     }
 
-    func exportJPEG(_ image: CGImage, options: ExportOptions, metadata: [CFString: Any] = [:]) throws -> Data {
+    nonisolated func exportJPEG(_ image: CGImage, options: ExportOptions, metadata: [CFString: Any] = [:]) throws -> Data {
         guard let limit = options.maxJPEGBytes else { return try jpeg(image, quality: options.quality, metadata: metadata) }
         var search = sg_jpeg_search()
         var quality = sg_jpeg_begin(&search, options.quality)
@@ -828,7 +833,7 @@ package actor Imaging {
                     return image
                 }
                 var base = photo
-                base.edits = Edits()
+                base.edits = photo.initialEdits
                 if let file = engineProxy(base), let proxy = Self.read(file, edge: 2048) {
                     outdated = true
                     // An offline stand-in cannot recover the original's highlights.

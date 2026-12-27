@@ -9,12 +9,16 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     var book: BrushBook?
     var brushFailure: String?
     package var hasSubject: Bool { book.map { sg_has_subject($0.handle) } ?? false }
-    package var subjectWarning: String? {
-        guard let book, sg_subject_missing(book.handle) else { return nil }
-        return "A Subject mask is missing or damaged. Its adjustments are off."
+    package var maskWarning: String? {
+        guard let book, sg_brush_incomplete(book.handle), let set = try? MaskSet(self) else { return nil }
+        defer { withExtendedLifetime((set, book)) {} }
+        let names = set.items(width: 1, height: 1).enumerated().compactMap { index, item in
+            sg_mask_missing(book.handle, set.handle, index) ? item.name : nil
+        }
+        return "Missing mask data for " + names.joined(separator: ", ") + ". Other adjustments still apply."
     }
 
-    package static func == (lhs: Self, rhs: Self) -> Bool { lhs.json == rhs.json && lhs.brushFailure == rhs.brushFailure && lhs.subjectWarning == rhs.subjectWarning }
+    package static func == (lhs: Self, rhs: Self) -> Bool { lhs.json == rhs.json && lhs.brushFailure == rhs.brushFailure && lhs.maskWarning == rhs.maskWarning }
     package func hash(into hasher: inout Hasher) { hasher.combine(json) }
 
     package init(json: String) { self.json = json }
@@ -212,6 +216,13 @@ package final class MaskSet {
     /// What Auto Sync leaves on another photo. When the two can't be combined, its own masks stay.
     static func sync(_ target: MaskRecord?, from before: MaskRecord?, to after: MaskRecord?) -> MaskRecord? {
         guard after?.hasSubject != true, before?.hasSubject != true else { return target }
+        return merging(target, from: before, to: after)
+    }
+
+    // A gesture edits the photo it started on. Keep other changes that
+    // arrived in the meantime, including a Subject on this same original.
+    package static func merging(_ target: MaskRecord?, from before: MaskRecord?, to after: MaskRecord?) -> MaskRecord? {
+        if target == before { return after }
         do {
             let mine = try target.map(MaskSet.init), old = try before.map(MaskSet.init), new = try after.map(MaskSet.init)
             var next: OpaquePointer?
@@ -224,7 +235,8 @@ package final class MaskSet {
 
     /// The photo's own masks followed by a preset's. Nil when the two can't be combined.
     static func add(_ added: MaskRecord, to target: MaskRecord?) -> MaskRecord? {
-        guard !added.hasSubject, let new = try? MaskSet(added) else { return nil }
+        guard let new = try? MaskSet(added), !new.newer else { return nil }
+        if target == nil { return added }
         var mine: MaskSet?
         if let target {
             guard let set = try? MaskSet(target) else { return nil }
@@ -244,7 +256,7 @@ package final class MaskSet {
         return try? MaskSet(next, newer: false).saved(record)
     }
 
-    /// Paste, Sync and Previous replace a photo's masks, unless a newer version made them.
+    /// Restore a group in place without overwriting masks from a newer version.
     static func replace(_ target: MaskRecord?, with source: MaskRecord?) -> MaskRecord? {
         guard source?.hasSubject != true else { return target }
         guard let target else { return source }

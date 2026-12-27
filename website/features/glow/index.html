@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare five Glow styles on the same photo. Adjust how far the light spreads and which highlights glow.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/glow/">
+  <meta property="og:title" content="Add a glow to bright light · flowstate">
+  <meta property="og:description" content="Compare five Glow styles on the same photo. Adjust how far the light spreads and which highlights glow.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/features/glow/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Glow, flowstate. Part of a picture: A soft red glow around the sun and its reflection in the lake">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Add a glow to bright light · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/glow/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-5-0/">Since 0.5.0</a></p>
+        <h1 id="title">Glow</h1>
+      </div>
+      <p>Let light spill beyond a street lamp or soften a reflection on water. You can combine five styles of Glow in Develop.</p>
+    </section>
+
+    <section class="pick photo" role="radiogroup" aria-labelledby="sun-title">
+      <input id="sun-one" name="sun" type="radio">
+      <input id="sun-two" name="sun" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/glow-before.avif"><img src="/photos/glow-before.jpg" fetchpriority="high" width="1800" height="1200" alt="The sun behind a mountain above a lake"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/glow-after.avif"><img src="/photos/glow-after.jpg" data-card="50% 5%" fetchpriority="high" width="1800" height="1200" alt="A soft red glow around the sun and its reflection in the lake"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="sun-title">A red edge on the sun</h2>
+        <p class="bar">
+          <label for="sun-one">Before</label>
+          <label for="sun-two">After</label>
+        </p>
+        <p>Halation mimics the way bright light spreads on film. Red light spreads furthest.</p>
+        <p>Amount 100, Range 60, Spread 80.</p>
+        <p class="note">Sun Point, exported in 0.5.0</p>
+      </div>
+    </section>
+
+    <section class="strip" id="styles" aria-labelledby="styles-title">
+      <h2 id="styles-title">Five styles</h2>
+      <p>All five examples use Amount 70, Range 50 and Spread 60.</p>
+      <ul>
+        <li>
+          <picture><source type="image/avif" srcset="/photos/glow-diffusion.avif"><img src="/photos/glow-diffusion.jpg" loading="lazy" width="800" height="534" alt="Sun Point with a light haze around the sun"></picture>
+          <span><strong>Diffusion</strong> A light veil over bright and middle tones.</span>
+        </li>
+        <li>
+          <picture><source type="image/avif" srcset="/photos/glow-bloom.avif"><img src="/photos/glow-bloom.jpg" loading="lazy" width="800" height="534" alt="Sun Point with a wide white glow around the sun and its reflection"></picture>
+          <span><strong>Bloom</strong> A wide white glow around the brightest parts.</span>
+        </li>
+        <li>
+          <picture><source type="image/avif" srcset="/photos/glow-halation.avif"><img src="/photos/glow-halation.jpg" loading="lazy" width="800" height="534" alt="Sun Point with a red edge around the sun and its reflection"></picture>
+          <span><strong>Halation</strong> A narrow red edge.</span>
+        </li>
+        <li>
+          <picture><source type="image/avif" srcset="/photos/glow-motion.avif"><img src="/photos/glow-motion.jpg" loading="lazy" width="800" height="534" alt="Sun Point with light drawn sideways from the sun and clouds"></picture>
+          <span><strong>Motion</strong> Light drawn out to the sides.</span>
+        </li>
+        <li>
+          <picture><source type="image/avif" srcset="/photos/glow-streak.avif"><img src="/photos/glow-streak.jpg" loading="lazy" width="800" height="534" alt="Sun Point with long smooth streaks of light"></picture>
+          <span><strong>Streak</strong> Longer, smoother lines of light.</span>
+        </li>
+      </ul>
+    </section>
+
+    <section class="prose" id="sliders" aria-labelledby="sliders-title">
+      <h2 id="sliders-title">What the sliders do</h2>
+      <div>
+        <p>In Develop, open Glow and click <strong>+</strong> to choose a style. Amount controls strength. Range sets how bright an area must be to glow. Spread sets how far the light reaches. Adjust Warmth for a warmer or cooler glow. Motion and Streak also have Direction and Softness.</p>
+        <p>Click the eye to hide a glow or double-click its name to reset it. You can combine all five styles, once each. With two of the same style, Auto Sync would have to guess which one you changed.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="rest" aria-labelledby="rest-title">
+      <h2 id="rest-title">Syncing Glow</h2>
+      <div>
+        <p>Presets, Copy and Sync include glows. With Auto Sync on, moving a slider changes only the same glow on the other photos, or adds it where it’s missing. Glow from Lightroom presets comes across too.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title">Where it falls short</h2>
+      <div>
+        <p>Glow applies to the whole photo. You can’t confine it to a mask or recover detail from clipped highlights.</p>
+        <p>At 100%, brightness can shift slightly when you release a slider. Wait until then to judge the effect. Of the five styles, Halation differs most from Lightroom.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/grain/">Film grain</a></strong> Four types, previewed on your photo.</li>
+        <li><strong><a href="/features/masks/">Masks</a></strong> Change one part of the photo.</li>
+        <li><strong><a href="/features/presets/">Presets</a></strong> Reuse your Glow settings.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

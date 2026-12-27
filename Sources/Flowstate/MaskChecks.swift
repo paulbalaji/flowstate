@@ -57,11 +57,12 @@ import SwiftUI
     guard session.cancelDrag(), !session.cancelDrag(), lib.draft == nil else { throw fail("calling off a drag") }
     // A drag belongs to the photo it started on.
     try drag(CGPoint(x: 300, y: 40), CGPoint(x: 300, y: 200), release: false)
-    lib.select(photos[1])
+    group { lib.select(photos[1]) }
     guard lib.draft == nil else { throw fail("a drag followed the next photo") }
     session.pull(to: CGPoint(x: 100, y: 100), in: size, shift: false)
-    group { session.release() }
-    guard lib.draft == nil, try masks(0) == nil, try masks(1) == nil else { throw fail("a drag saved after its photo left") }
+    session.release()
+    guard lib.draft == nil, try masks(0) != nil, try masks(1) == nil else { throw fail("a drag moved to another photo") }
+    undo.undo()
     lib.select(photos[0])
     session.arm(radial: false)
     try drag(CGPoint(x: 300, y: 40), CGPoint(x: 300, y: 200))
@@ -229,7 +230,7 @@ import SwiftUI
     pair.autoSync = false
     pair.beginSettings(.syncSettings)
     pair.confirmSettings([.masks])
-    try together("Sync", ["Mask 1", "Sky"], own: false)
+    try together("Sync", ["Mask 1", "Sky"], own: true)
     pair.select(mixed[1])
     pair.change { $0.edits.masks = side }
     pair.beginSettings(.copySettings)
@@ -237,17 +238,17 @@ import SwiftUI
     pair.select(mixed[0])
     pair.paste()
     let pasted = try places(0), kept = try places(1)
-    guard pasted == ["Own": ownPlace], kept == pasted else { throw fail("Paste from a turned photo: \(pasted) and \(kept), not \(ownPlace) \(pair.error ?? "")") }
+    guard pasted["Own"] == ownPlace, pasted.count == 3, kept == ["Own": ownPlace] else { throw fail("Paste from a turned photo: \(pasted) and \(kept), not \(ownPlace) \(pair.error ?? "")") }
 
-    // Moving to another photo drops a drag instead of saving it there.
+    // Moving to another photo finishes a drag on the original. The late release is inert.
     lib.select(photos[0])
     let before = try [masks(0), masks(1)]
     session.arm(radial: true)
     try drag(CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 160), release: false)
-    lib.select(photos[1])
+    group { lib.select(photos[1]) }
     session.pull(to: CGPoint(x: 220, y: 180), in: size, shift: false)
     group { session.release() }
-    guard try [masks(0), masks(1)] == before else { throw fail("a drag reached another photo") }
+    guard try masks(0) != before[0], try masks(1) == before[1] else { throw fail("a drag reached another photo") }
     try key("\u{1b}")
     if lib.masking { try key("\u{1b}") }
     guard lib.develop, !lib.masking else { throw fail("Escape") }

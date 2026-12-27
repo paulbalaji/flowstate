@@ -14,6 +14,8 @@ pub const Guides = struct {
     enhance: []@Vector(2, f32) = &.{},
     haze: []@Vector(3, f32) = &.{},
     taps: []@import("geometry.zig").Tap = &.{},
+    // Pooled light of the whole photo, which every glow starts from.
+    light_source: []const [3]f32 = &.{},
     texture: []@Vector(6, f32) = &.{},
     colour: []@Vector(7, f32) = &.{},
     light: []@Vector(2, f32) = &.{},

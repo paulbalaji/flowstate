@@ -11,7 +11,7 @@ typedef struct {
 
 @interface SGPreview : NSObject {
 @public
-    id<MTLBuffer> buffers[11];
+    id<MTLBuffer> buffers[12];
     id<MTLCommandQueue> queue;
 }
 @end
@@ -94,6 +94,9 @@ bool sg_metal_warm(void) {
             {"resample"}, {"geometry"}, {"geometry", 1}, {"geometry", 2}, {"geometry", 3},
             {"falloff"}, {"falloff", 1}, {"shade"}, {"soften"}, {"soften", 1}, {"grainField"},
             {"deliver", canvas | 1}, {"deliver", canvas | 2}, {"deliver", canvas | 3},
+            {"glowSource"}, {"glowGate"}, {"glowGate", 1}, {"glowGate", 2}, {"glowGate", 3}, {"glowReduce"}, {"glowExpand"},
+            {"glowTrail"}, {"glowTrail", 1}, {"glowTrail", 2}, {"glowTrail", 3}, {"glowTrail", 4}, {"glowTrail", 5},
+            {"glowRestore"}, {"glowRestore", 1}, {"glowAccumulate"}, {"glowAccumulate", 1}, {"glowFinish"}, {"glowFinish", 1},
         };
         for (size_t i = 0; i < sizeof(passes) / sizeof(*passes); ++i)
             if (!pipeline(&passes[i])) return false;
@@ -198,6 +201,11 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
         *seconds = command.GPUEndTime - command.GPUStartTime;
         return true;
     }
+}
+
+// The light of the whole photo, for a section of it.
+void sg_metal_lend(void *handle, void *whole) {
+    ((__bridge SGPreview *)handle)->buffers[11] = ((__bridge SGPreview *)whole)->buffers[8];
 }
 
 void sg_metal_release(void *handle) {

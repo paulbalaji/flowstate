@@ -5,10 +5,10 @@ import GrainZig
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Crop, Transform and Heal on one photo. A grey card with one dark speck
-/// shows where the repair really ends up.
+/// Crop, Transform, Heal and Glow on one photo. A grey card with one dark speck
+/// and one lamp shows where the repair and the glow really end up.
 enum EditToolChecks {
-    private static let speck = CGPoint(x: 0.42, y: 0.56)
+    private static let speck = CGPoint(x: 0.42, y: 0.56), lamp = CGPoint(x: 0.60, y: 0.42)
 
     /// Upright. `tag` stores it as a camera held on its side would.
     private static func card(_ size: CGSize, tag: Int, at url: URL) throws {
@@ -17,8 +17,10 @@ enum EditToolChecks {
                                 space: grey, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         context.setFillColor(red: 0.42, green: 0.42, blue: 0.42, alpha: 1)
         context.fill(CGRect(origin: .zero, size: size))
-        context.setFillColor(red: 0.02, green: 0.02, blue: 0.02, alpha: 1)
-        context.fillEllipse(in: CGRect(x: speck.x * size.width - 9, y: (1 - speck.y) * size.height - 9, width: 18, height: 18))
+        for (point, radius, light) in [(speck, 9.0, 0.02), (lamp, 26, 1)] {
+            context.setFillColor(red: light, green: light, blue: light, alpha: 1)
+            context.fillEllipse(in: CGRect(x: point.x * size.width - radius, y: (1 - point.y) * size.height - radius, width: 2 * radius, height: 2 * radius))
+        }
         let upright = CIImage(cgImage: context.makeImage()!)
         let stored = upright.oriented(tag == 6 ? .left : .up)
         guard let image = CIContext().createCGImage(stored, from: stored.extent, format: .RGBA8, colorSpace: grey),
@@ -54,6 +56,7 @@ enum EditToolChecks {
             return CGPoint(x: x / sum * scale, y: y / sum * scale)
         }
         var speck: CGPoint { get throws { try middle { light[$0] < 60 ? 60 - light[$0] : 0 } } }
+        var lamp: CGPoint { get throws { try middle { max(0, light[$0] - 200) } } }
         func change(from other: Picture) throws -> CGPoint {
             guard width == other.width, height == other.height else { throw Failure("FAIL the edits changed the size") }
             return try middle { max(0, abs(light[$0] - other.light[$0]) - 3) }
@@ -70,6 +73,12 @@ enum EditToolChecks {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
             return url
         }
+        var glow = sg_develop_settings()
+        sg_develop_defaults(&glow)
+        glow.glow.count = 1
+        glow.glow.entries.0.style = 1
+        glow.glow.entries.0.amount = 90
+        glow.glow.entries.0.range = 60
 
         let cards: [(name: String, size: CGSize, tag: Int)] = [
             ("landscape", CGSize(width: 3000, height: 2000), 1), ("portrait", CGSize(width: 2000, height: 3000), 1),
@@ -79,12 +88,13 @@ enum EditToolChecks {
             let url = folder.appending(path: "card-\(index).jpg")
             try Self.card(card.size, tag: card.tag, at: url)
             var photo = try await engine.ingest(url)
+            photo.edits.glow = GlowList(glow.glow)
             photo.edits.repairs = try Checks.repairFixture("""
             {"version":1,"orientation":1,"original":[\(Int(card.size.width)),\(Int(card.size.height))],"spots":[\
             {"id":"speck","mode":"heal","target":[\(speck.x),\(speck.y)],"source":[0.3,0.7],"size":0.016}]}
             """).fitted(width: Int(card.size.width), height: Int(card.size.height))
-            var worst = (repair: 0.0, marker: 0.0, export: 0.0, light: 0.0)
-            // The same repair under four framings, the last with drawn guides.
+            var worst = (repair: 0.0, glow: 0.0, marker: 0.0, export: 0.0, light: 0.0)
+            // The same repair and glow under four framings, the last with drawn guides.
             for framing in 0..<4 {
                 photo.edits.turns = framing == 2 ? 1 : 0
                 var finishing = FinishingEdits()
@@ -100,16 +110,16 @@ enum EditToolChecks {
                 let frame = CropFrame(photo: shown).turned(to: [4.0, -7, 11, 5][framing])
                 photo.edits.setCrop(frame.resized([.right, .bottom], by: CGSize(width: -shown.width * 0.12, height: -shown.height * 0.08), locked: false, minimum: 20))
 
-                var plain = photo
-                plain.edits.repairs = nil
-                func measure(_ render: (Photo) async throws -> CGImage) async throws -> (speck: CGPoint, repair: CGPoint, image: CGImage, plain: CGImage) {
+                var plain = photo, dusty = photo, dark = photo
+                (plain.edits.glow, plain.edits.repairs, dusty.edits.repairs, dark.edits.glow) = (nil, nil, nil, nil)
+                func measure(_ render: (Photo) async throws -> CGImage) async throws -> (speck: CGPoint, lamp: CGPoint, repair: CGPoint, glow: CGPoint, image: CGImage, plain: CGImage) {
                     let image = try await render(photo), without = try await render(plain), bare = Picture(without)
-                    let repaired = Picture(image)
+                    let repaired = Picture(try await render(dark)), glowing = Picture(try await render(dusty))
                     guard repaired.light.allSatisfy({ $0 > 80 }) else { throw Failure("FAIL the speck is still there on the \(card.name) card") }
                     let point = try bare.speck
                     let spot = Int(point.y / bare.scale) * bare.width + Int(point.x / bare.scale)
                     worst.light = max(worst.light, abs(repaired.light[spot] - repaired.light[spot + bare.width / 30]))
-                    return (point, try repaired.change(from: bare), image, without)
+                    return (point, try bare.lamp, try repaired.change(from: bare), try glowing.change(from: bare), image, without)
                 }
                 let preview = try await measure { try await engine.preview($0, edge: 2048) }
                 let small = try await measure { try await Checks.exportedJPEG($0, engine: engine, folder: try fresh(), edge: 2048) }
@@ -122,18 +132,19 @@ enum EditToolChecks {
                 }
                 for found in [preview, canvas, native, small, full] {
                     worst.repair = max(worst.repair, apart(found.repair, found.speck))
-                    for (a, b) in [(found.speck, preview.speck), (found.repair, preview.repair)] {
+                    worst.glow = max(worst.glow, apart(found.glow, found.lamp))
+                    for (a, b) in [(found.speck, preview.speck), (found.lamp, preview.lamp), (found.repair, preview.repair), (found.glow, preview.glow)] {
                         worst.export = max(worst.export, apart(a, b))
                     }
                 }
-                // A flat grey rounds to 106, 107, 106 in one and 107 in the other. Only what Heal adds counts.
+                // A flat grey rounds to 106, 107, 106 in one and 107 in the other. Only what the tools add counts.
                 for (name, other, bare) in [("the canvas", canvas, canvas.plain), ("export", small, small.plain), ("full size", full, full.plain)] {
                     let all = try Checks.difference(preview.image, other.image, scaled: true), none = try Checks.difference(preview.plain, bare, scaled: true)
                     try Checks.expect(all.size - none.size < 0.3 && abs(all.shift - none.shift) < 0.3,
-                                      "Heal looks the same in preview and \(name) after Transform and Crop, \(card.name), framing \(framing + 1) (\(all.size) levels, \(none.size) without them)")
+                                      "Heal and Glow look the same in preview and \(name) after Transform and Crop, \(card.name), framing \(framing + 1) (\(all.size) levels, \(none.size) without them)")
                 }
                 let zoomed = try Checks.difference(native.image, full.image), codes = try Checks.difference(native.plain, full.plain)
-                try Checks.expect(zoomed.size - codes.size < 0.1, "Heal looks the same at 100% and in the full-size export (\(zoomed.size) levels, \(codes.size) without)")
+                try Checks.expect(zoomed.size - codes.size < 0.1, "Heal and Glow look the same at 100% and in the full-size export (\(zoomed.size) levels, \(codes.size) without)")
                 // The circle that Heal draws has to sit on the speck.
                 let marker = try photo.edits.withEngineSettings(edge: 2048, geometryOnly: true) { settings in
                     var view = sg_spot_view(width: Int(card.size.width), height: Int(card.size.height), settings: settings, orientation: 1)
@@ -147,8 +158,8 @@ enum EditToolChecks {
                 }
                 worst.marker = max(worst.marker, apart(marker, preview.speck))
             }
-            try Checks.expect(worst.repair < 1 && worst.marker < 1 && worst.export < 1.5 && worst.light < 4,
-                              "repairs stay in place when Crop and Transform change, \(card.name) (in thousandths of the long edge: repair \(worst.repair), marker \(worst.marker), export \(worst.export), and \(worst.light) levels of light)")
+            try Checks.expect(worst.repair < 1 && worst.marker < 1 && worst.glow < 3 && worst.export < 1.5 && worst.light < 4,
+                              "repairs and glows stay in place when Crop and Transform change, \(card.name) (in thousandths of the long edge: repair \(worst.repair), marker \(worst.marker), glow \(worst.glow), export \(worst.export), and \(worst.light) levels of light)")
         }
     }
 }
@@ -162,12 +173,15 @@ extension Checks {
         return try RepairRecord(copying: set)
     }
 
-    /// Repairs outlive the app, on a photo and on a copy with a snapshot, and a reset stays a reset.
+    /// Repairs and glows outlive the app, on a photo and on a copy with a snapshot, and a reset stays a reset.
     static func savedRepairChecks(_ original: Photo, _ root: URL) throws {
         var photo = original
         photo.edits = Edits()
         photo.edits.repairs = try repairFixture(
             #"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"heal","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#).fitted(width: photo.width, height: photo.height)
+        var list = sg_glow_list()
+        _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 3)
+        photo.edits.glow = GlowList(list)
         photo.edits.framing = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 3)
         var copy = photo
         copy.virtualCopy = "copy"
@@ -176,11 +190,11 @@ extension Checks {
         func reopened() throws -> [Photo] { try Catalogue(at: folder).load().sorted { ($0.virtualCopy ?? "") < ($1.virtualCopy ?? "") } }
         try Catalogue(at: folder).save([photo, copy])
         var saved = try reopened()
-        try expect(saved.map(\.edits) == [photo.edits, photo.edits] && saved[1].snapshots?.map(\.edits) == [photo.edits], "repairs reopen on a photo, a copy and in a snapshot")
+        try expect(saved.map(\.edits) == [photo.edits, photo.edits] && saved[1].snapshots?.map(\.edits) == [photo.edits], "repairs and glows reopen on a photo, a copy and in a snapshot")
         for i in saved.indices { saved[i].edits = saved[i].initialEdits }
         try Catalogue(at: folder).save(saved)
         let reset = try reopened()
-        try expect(reset.allSatisfy { $0.edits.repairs == nil && $0.edits.framing == nil } && reset[1].snapshots?.map(\.edits) == [photo.edits],
-                   "a reset removes repairs and the crop for good and leaves the snapshot alone")
+        try expect(reset.allSatisfy { $0.edits.repairs == nil && $0.edits.glow == nil && $0.edits.framing == nil } && reset[1].snapshots?.map(\.edits) == [photo.edits],
+                   "a reset removes repairs, glows and the crop for good and leaves the snapshot alone")
     }
 }

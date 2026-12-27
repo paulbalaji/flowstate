@@ -15,8 +15,8 @@ struct MaskCanvas: View {
         if let frame = session.frame {
             ZStack {
                 if session.overlayShown, let image = session.brush.overlay {
-                    Image(decorative: image, scale: 1).resizable().interpolation(.medium)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                    Image(image, scale: 1, label: Text("Mask overlay")).resizable().interpolation(.medium)
+                        .allowsHitTesting(false)
                 } else if session.overlayShown, !session.newBrush, let record = session.photo?.edits.masks, let mask = session.selectedIndex {
                     MaskOverlay(request: .init(frame: frame, record: record, mask: mask, colour: session.colour, quick: session.dragging, guided: session.guide != nil), guide: session.guide)
                 }
@@ -45,8 +45,8 @@ private struct MaskOverlay: View {
 
     var body: some View {
         Color.clear
-            .overlay { if let image { Image(decorative: image, scale: 1).resizable().interpolation(.medium) } }
-            .allowsHitTesting(false).accessibilityHidden(true)
+            .overlay { if let image { Image(image, scale: 1, label: Text("Mask overlay")).resizable().interpolation(.medium) } }
+            .allowsHitTesting(false)
             .task(id: request) {
                 // Show a finished picture even if the shape has moved on since.
                 if let next = await MaskPainter.shared.overlay(request, guide), !Task.isCancelled { image = next }
@@ -93,9 +93,10 @@ struct MaskThumbnail: View {
 private struct MaskMarks: NSViewRepresentable {
     let session: MaskSession
     let scene: MaskMarksView.Scene
+    @Environment(\.focusPhoto) private var focusPhoto
 
     func makeNSView(context: Context) -> MaskMarksView { MaskMarksView(session: session) }
-    func updateNSView(_ view: MaskMarksView, context: Context) { view.scene = scene }
+    func updateNSView(_ view: MaskMarksView, context: Context) { (view.scene, view.focusPhoto) = (scene, focusPhoto) }
 }
 
 /// Draws the lines and passes the pointer on. Clicks beside a mark go through to the photo.
@@ -111,6 +112,7 @@ final class MaskMarksView: NSView {
     }
 
     private let session: MaskSession
+    var focusPhoto: () -> Void = {}
     var scene = Scene() {
         didSet {
             guard scene != oldValue else { return }
@@ -145,6 +147,8 @@ final class MaskMarksView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard WorkspaceKeys.finishEntry() else { return }
+        focusPhoto()
         let point = convert(event.locationInWindow, from: nil)
         if scene.tip != nil {
             painting = session.brush.begin(point, in: bounds.size, erase: event.modifierFlags.contains(.option), session: session)

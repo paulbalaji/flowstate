@@ -239,13 +239,16 @@ sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *r
 // The preparing task can complete the deferred scene while the serial
 // owner draws local edits. Keep the handle alive until both finish.
 bool sg_guides_complete(sg_guides *guides, const sg_raw_settings *raw);
-bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, void *target);
+// fit is the whole photo, reduced. Glow needs it, everything else ignores it.
+bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, sg_preview *fit, void *target);
 bool sg_guides_render(sg_guides *guides, const sg_raw_settings *raw, uint16_t *output);
 void sg_guides_release(sg_guides *guides);
 // A live section borrows the original for the lifetime of the preview. rect is
 // in the edited photo, and the edits can turn, crop and transform it.
 bool sg_preview_local(const sg_develop_settings *edits);
 sg_preview *sg_preview_region(const sg_raw_frame *frame, sg_region rect);
+// Draw that section. fit is the whole photo, reduced. Only Glow needs it.
+bool sg_preview_section(sg_preview *section, const sg_raw_settings *settings, sg_preview *fit, void *target);
 
 // Decode opaque ProPhoto samples once into the prepared input. False for
 // transparency. Draw into a caller-owned, writable RGBA16Unorm MTLTexture

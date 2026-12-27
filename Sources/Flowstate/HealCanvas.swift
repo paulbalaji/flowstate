@@ -128,6 +128,7 @@ struct HealInput: NSViewRepresentable {
     let selected: Int?
     let hidden: Bool
     let diameter: Double
+    @Environment(\.focusPhoto) private var focusPhoto
 
     static func dismantleNSView(_ view: SpotView, coordinator: ()) {
         if let tool = view.input?.lib.heal, tool.drag === view { tool.cancelDrag() }
@@ -207,6 +208,7 @@ struct HealInput: NSViewRepresentable {
             guard let input, input.lib.healing, WorkspaceKeys.finishEntry(), input.lib.draft == nil,
                   let photo = input.lib.active, photo.id == input.photo.id else { return }
             let lib = input.lib
+            input.focusPhoto()
             let point = convert(event.locationInWindow, from: nil)
             do {
                 try lib.withRepairView(photo) { view, w, h in

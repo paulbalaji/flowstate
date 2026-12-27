@@ -147,7 +147,7 @@ final class PicturePreview {
     let source: CIImage?
     // Only a finished picture is repaired on the way in.
     let repairs: RepairRecord?
-    private let handle: OpaquePointer
+    let handle: OpaquePointer
     let width, height: Int
     private var brushTarget: MTLTexture?
     let opaque: Bool
@@ -196,14 +196,14 @@ final class PicturePreview {
     deinit { sg_preview_release(handle) }
 
     // The part on screen at 100%, wherever crop and Transform have moved it.
-    // Nil when the edits need the whole photo.
-    func section(_ edits: Edits, device: MTLDevice) throws -> CIImage? {
+    // Nil when the edits need the whole photo. Glow takes its light from the photo at Fit.
+    func section(_ edits: Edits, light: PicturePreview?, device: MTLDevice) throws -> CIImage? {
         guard let camera else { return nil }
         var settings = camera.settings(edits)
         return try edits.withEngineSettings(edge: 0, raw: true) { develop in
             guard sg_preview_local(develop) else { return nil }
             settings.develop = develop
-            return try Self.image(device, width: width, height: height) { sg_preview_texture(handle, &settings, $0) }
+            return try Self.image(device, width: width, height: height) { sg_preview_section(handle, &settings, light?.handle, $0) }
         }
     }
 

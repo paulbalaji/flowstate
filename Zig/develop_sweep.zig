@@ -22,7 +22,22 @@ const Controls = struct {
 
     fn visit(self: *Controls, comptime name: [:0]const u8, ptr: anytype) void {
         const T = @TypeOf(ptr.*);
-        if (T == d.Curve) {
+        // Masks are a list of their own, not a control to sweep.
+        if (@typeInfo(T) == .optional) return;
+        // Sweep one instance of the same controls as a Lightroom preset.
+        if (T == @import("glow.zig").List) {
+            const g = &ptr.entries[0];
+            self.scalar("glow", &g.amount);
+            var style: u32 = @backingInt(g.style);
+            self.scalar("glow_style", &style);
+            g.style = @fromBackingInt(style);
+            self.scalar("glow_range", &g.range);
+            self.scalar("glow_spread", &g.spread);
+            self.scalar("glow_warmth", &g.warmth);
+            self.scalar("glow_direction", &g.direction);
+            self.scalar("glow_directional_softness", &g.softness);
+            ptr.count = @intFromBool(g.amount != 0);
+        } else if (T == d.Curve) {
             self.scalar(name, &self.knots[self.curve][1].y);
             self.curve += 1;
         } else switch (@typeInfo(T)) {

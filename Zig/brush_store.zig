@@ -86,7 +86,14 @@ pub const Reader = struct {
         return Node.subject(entry.bytes);
     }
 
-    pub fn get(self: *Reader, head: Head) !*Node {
+    pub fn getBrush(self: *Reader, head: Head) !?*Node {
+        return self.get(head) catch |err| switch (err) {
+            error.MissingBrush, error.DamagedBrush, error.BrushTable, error.BrushLimit => null,
+            else => return err,
+        };
+    }
+
+    fn get(self: *Reader, head: Head) !*Node {
         var stack: std.ArrayList(Entry) = .empty;
         defer {
             for (stack.items) |entry| alloc.free(entry.bytes);

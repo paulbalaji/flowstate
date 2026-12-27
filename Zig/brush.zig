@@ -91,6 +91,9 @@ fn sample(rgb: [*]const [4]u8, width: u32, height: u32, a: V, b: V) RGB {
     return sum / @as(RGB, @splat(total));
 }
 
+comptime {
+    if (@import("builtin").os.tag != .macos) _ = @import("metal_absent.zig");
+}
 extern fn sg_brush_buffer(w: u32, h: u32, guide: ?[*]const [4]u8, pixels: *[*]u16, address: *u64, source: *?[*]const [4]u8) ?*anyopaque;
 extern fn sg_brush_free(handle: *anyopaque) void;
 extern fn sg_brush_encode(handle: *anyopaque, pass: *const Pass, size: usize, id: u32, dab: bool) bool;

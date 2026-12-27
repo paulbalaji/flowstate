@@ -10,6 +10,7 @@ pub const Stage = enum {
     calibration,
     contrast,
     highlights,
+    glow,
     vibrance,
     mixer,
     regions,
