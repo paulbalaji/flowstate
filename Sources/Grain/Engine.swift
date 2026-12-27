@@ -40,7 +40,9 @@ package final class EngineFrame: @unchecked Sendable {
         let status = raw.withUnsafeBytes { bytes in
             sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, nil, &frame, &w, &h)
         }
-        // The header looked right but the layout inside is not one the engine reads.
+        if status != 0, raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
+            throw Failure("This RAW file is damaged or incomplete.")
+        }
         if status == 1 { throw UnsupportedByEngine() }
         if status == 5 { throw Failure("Could not develop this RAW. The file may be damaged.") }
         if status == 9 { throw Failure("This photo needs a valid ISO in its EXIF data.") }

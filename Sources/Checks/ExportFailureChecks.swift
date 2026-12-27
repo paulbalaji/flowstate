@@ -10,12 +10,12 @@ extension Checks {
         defer { try? files.removeItem(at: folder) }
         let input = folder.appending(path: "sample.jpg")
         try fixture(at: input, stripes: true)
-        let ricoh = try await engine.ingest(input)
+        let jpeg = try await engine.ingest(input)
         var options = ExportOptions()
         options.prefix = "cancelled"
         let cancelled = Task { [options] in
             withUnsafeCurrentTask { $0?.cancel() }
-            return try await engine.deliver(options.plan([ricoh])[0], folder: folder, options: options)
+            return try await engine.deliver(options.plan([jpeg])[0], folder: folder, options: options)
         }
         do {
             _ = try await cancelled.value
@@ -27,7 +27,7 @@ extension Checks {
         // The RAW header is valid, but the strip is empty.
         let accepted = folder.appending(path: "accepted.dng"), layout = try acceptedDNG
         try layout.write(to: accepted)
-        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ricoh)) as? [String: Any] ?? [:]
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(jpeg)) as? [String: Any] ?? [:]
         fields["url"] = accepted.absoluteString
         fields["digest"] = SHA256.hash(data: layout).map { String(format: "%02x", $0) }.joined()
         let broken = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
@@ -38,7 +38,7 @@ extension Checks {
         try (Data(contentsOf: replaced) + [0]).write(to: replaced)
 
         options.prefix = "batch"
-        let photos = [(broken, "damaged"), (changed, "changed since import"), (ricoh, nil)]
+        let photos = [(broken, "damaged"), (changed, "changed since import"), (jpeg, nil)]
         for (index, (photo, reason)) in photos.enumerated() {
             options.startNumber = index + 1
             let report = try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)

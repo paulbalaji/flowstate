@@ -17,10 +17,12 @@ pub const height = 4000;
 
 // Measured BlackLevel and WhiteLevel pairs. ISO alone cannot select them.
 pub const levels = [_][2]u16{
+    .{ 64, 16315 },
     .{ 64, 16314 },
     .{ 64, 16312 },
     .{ 128, 16249 },
     .{ 128, 16122 },
+    .{ 256, 15869 },
     .{ 256, 15867 },
     .{ 512, 15355 },
 };
