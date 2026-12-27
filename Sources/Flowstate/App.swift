@@ -100,6 +100,7 @@ struct Flowstate: App {
             }
             CommandMenu("Library") {
                 Button("New Collection from Selection…") { library?.sheet = .album }
+                    .keyboardShortcut(library?.develop == false ? KeyboardShortcut("n") : nil)
                     .disabled(projects.busy || library?.current == nil || library?.presenting == true)
                 Button("New Smart Collection from Filters…") { library?.sheet = .smart }
                     .disabled(projects.busy || library?.presenting != false || library?.filter == SavedFilter(name: ""))

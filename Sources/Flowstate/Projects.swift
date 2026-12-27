@@ -160,10 +160,9 @@ struct ProjectActions: View {
     var body: some View {
         if let library = projects.library, library.develop {
             Button("New Snapshot…") { library.beginSnapshot() }.keyboardShortcut("n").disabled(!library.canVersion)
-            Button("New Project…") { projects.choose(create: true) }
-        } else {
-            Button("New Project…") { projects.choose(create: true) }.keyboardShortcut("n")
         }
+        Button("New Project…") { projects.choose(create: true) }
+            .keyboardShortcut("n", modifiers: [.option, .command])
         if let library = projects.library {
             Button("Create Virtual Copy") { library.createCopy() }.keyboardShortcut("'").disabled(!library.canVersion)
             Button(library.active?.virtualCopy == nil ? "Remove Photo from Catalogue…" : "Remove Virtual Copy…") {
