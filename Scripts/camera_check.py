@@ -1,4 +1,4 @@
-"""Smoke-test the required RAW cameras through Silvergrain's normal JPEG delivery path."""
+"""Smoke-test the required RAW cameras through flowstate's normal JPEG delivery path."""
 import argparse
 import json
 from pathlib import Path

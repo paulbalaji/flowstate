@@ -1,4 +1,4 @@
-"""Build a separate local Silvergrain project from a Lightroom Classic snapshot."""
+"""Build a separate local flowstate project from a Lightroom Classic snapshot."""
 
 import argparse
 from collections import Counter
@@ -23,13 +23,13 @@ def main():
     os.umask(0o077)
     project = args.project.resolve()
     report = project.with_suffix(".report.json")
-    if project.suffix != ".silvergrain" or not args.raw.is_dir() or not args.catalogue.is_file():
-        parser.error("Expected a catalogue, original folder and new .silvergrain file.")
+    if project.suffix != ".flowstate" or not args.raw.is_dir() or not args.catalogue.is_file():
+        parser.error("Expected a catalogue, original folder and new .flowstate file.")
     if args.raw.resolve() in project.parents or args.catalogue.resolve().parent in project.parents:
         parser.error("Choose a project outside the original and source catalogue folders.")
     if not args.inspect and (project.exists() or report.exists() or args.project.is_symlink()):
         parser.error("Choose a fresh project and report path.")
-    with tempfile.TemporaryDirectory(prefix="silvergrain-mirror-") as temp:
+    with tempfile.TemporaryDirectory(prefix="flowstate-mirror-") as temp:
         scratch = Path(temp)
         rows = prepare(args.catalogue, args.raw, scratch)
         inventory = {k: sum(bool(row.get(k)) for row in rows) for k in
@@ -41,7 +41,7 @@ def main():
         if args.inspect:
             return
         project.parent.mkdir(parents=True, exist_ok=True)
-        home = Path(os.getenv("SILVERGRAIN_HOME", Path.home() / "Library/Application Support/Silvergrain"))
+        home = Path(os.getenv("FLOWSTATE_HOME", Path.home() / "Library/Application Support/flowstate"))
         manifest = scratch / "inputs.json"
         manifest.write_text(json.dumps(rows))
         subprocess.run(["Scripts/zig.sh", "render", "--", "--mirror", manifest, project, home.resolve()],

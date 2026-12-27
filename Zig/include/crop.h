@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_CROP_H
-#define SILVERGRAIN_CROP_H
+#ifndef FLOWSTATE_CROP_H
+#define FLOWSTATE_CROP_H
 
 #include <stdbool.h>
 #include <stdint.h>

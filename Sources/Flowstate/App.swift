@@ -9,9 +9,9 @@ func photoCountLabel(_ count: Int) -> String {
 func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoCountLabel(count) }
 
 @_cdecl("sg_macos_run")
-@MainActor public func runMacHost() { Silvergrain.main() }
+@MainActor public func runMacHost() { Flowstate.main() }
 
-struct Silvergrain: App {
+struct Flowstate: App {
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     private var library: Library? { projects.library }
@@ -23,7 +23,7 @@ struct Silvergrain: App {
 
     var body: some Scene {
         let size = initialSize
-        Window("Silvergrain", id: "main") {
+        Window("flowstate", id: "main") {
             Group {
                 if let library {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
@@ -39,7 +39,7 @@ struct Silvergrain: App {
             .preferredColorScheme(.dark).tint(.quietInk).focusEffectDisabled()
             .onAppear {
                 // Test runs stay behind whatever is being used on this Mac.
-                if ProcessInfo.processInfo.environment["SILVERGRAIN_BACKGROUND"] != nil {
+                if ProcessInfo.processInfo.environment["FLOWSTATE_BACKGROUND"] != nil {
                     NSApp.setActivationPolicy(.accessory)
                     DispatchQueue.main.async { NSApp.windows.forEach { $0.orderBack(nil) } }
                     return
@@ -207,7 +207,7 @@ struct Workspace: View {
 
     func moduleBar(height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Text("Silvergrain").font(.system(size: Style.heading)).foregroundStyle(Color.quietInk).padding(.trailing, 14)
+            Text("flowstate").font(.system(size: Style.heading)).foregroundStyle(Color.quietInk).padding(.trailing, 14)
             let project = Menu {
                 ProjectActions(projects: projects)
             } label: {

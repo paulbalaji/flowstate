@@ -58,7 +58,7 @@ def read_reference(path: Path, meta: dict, *, import_detail=False, gain_map=Fals
         top, left, bottom, right = _numbers(raw, 50829, (0, 0, height, width))
         x, y = _numbers(raw, 50719, (0, 0))
         w, h = _numbers(raw, 50720)
-        if meta.get("decoder") == "silvergrain-sony-ljpeg":
+        if meta.get("decoder") == "flowstate-sony-ljpeg":
             # Lightroom omits the final two visible sensor rows. The physical
             # crop fits inside both buffers. Never extend either at its edges.
             if __package__:

@@ -213,8 +213,8 @@ package final class Catalogue {
 
     // Tests stand in for the build with the next renderer through rendering.
     package static func project(_ file: URL, cache: URL, create: Bool = false, rendering: Int = Rendering.current) throws -> Catalogue {
-        guard file.isFileURL, file.pathExtension.lowercased() == "silvergrain" else {
-            throw Failure("Choose a .silvergrain project file.")
+        guard file.isFileURL, file.pathExtension.lowercased() == "flowstate" else {
+            throw Failure("Choose a .flowstate project file.")
         }
         if create {
             // Publish a complete, closed database. Never open an existing destination as a new project.

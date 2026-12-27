@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $(uname -sm) != "Darwin arm64" ]]; then
-    echo 'Silvergrain requires Apple Silicon and the macOS SDK.' >&2
+    echo 'flowstate requires Apple Silicon and the macOS SDK.' >&2
     exit 1
 fi
 if [[ -z ${ZIG:-} && -x .build/toolchain/bin/python-zig ]]; then

@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_RENDER_H
-#define SILVERGRAIN_RENDER_H
+#ifndef FLOWSTATE_RENDER_H
+#define FLOWSTATE_RENDER_H
 
 #include <stdint.h>
 #include <stdbool.h>

@@ -1,4 +1,4 @@
-"""Compare matched full-size Lightroom JPEGs with local Silvergrain RAW renders."""
+"""Compare matched full-size Lightroom JPEGs with local flowstate RAW renders."""
 import argparse
 from collections import Counter, defaultdict, namedtuple
 import filecmp
@@ -333,7 +333,7 @@ def read_images(reference, candidate):
                 desc = ImageCms.getProfileDescription(ImageCms.ImageCmsProfile(BytesIO(profile)))
                 if "srgb" not in desc.lower():
                     return "non-sRGB"
-            # ImageIO can omit the ICC tag on the known sRGB Silvergrain output.
+            # ImageIO can omit the ICC tag on the known sRGB flowstate output.
             elif image is ref and image.getexif().get_ifd(34665).get(40961) != 1:
                 return "unverified colour space"
             if image.mode != "RGB":
@@ -517,7 +517,7 @@ def staged_comparison(raw, exports, sidecars, scratch, validation=None):
     previous = None
     for stage, (report, rows) in zip(STAGES, results):
         if stage == "profile":
-            # Compare Silvergrain to its own decode, independently of changes
+            # Compare flowstate to its own decode, independently of changes
             # between the two external references. Count requests before later
             # stages or alignment failures in those stages shrink the cohort.
             sources = [src for src in rows.keys() & previous.keys()
@@ -540,7 +540,7 @@ def main():
     parser.add_argument("--stages", action="store_true",
                         help=f"Compare matched references in subdirectories of exports and --sidecars: {', '.join(STAGES)}")
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--project", type=Path, help="Use the edits saved in a separate Silvergrain project")
+    source.add_argument("--project", type=Path, help="Use the edits saved in a separate flowstate project")
     source.add_argument("--neutral", action="store_true", help="Measure the default RAW rendering without edits")
     source.add_argument("--preset", type=Path, help="Shared XMP for uncropped JPEGs with matching RAW stems")
     source.add_argument("--tone-sweep", action="store_true", help="Measure fixed synthetic RGB16 TIFF controls")
@@ -549,7 +549,7 @@ def main():
         if args.sidecars or args.validation or args.stages:
             parser.error("--tone-sweep uses fixed controls and cannot take sidecars, validation or stages")
         from tone_sweep import sweep
-        with tempfile.TemporaryDirectory(prefix="silvergrain-tone-") as directory:
+        with tempfile.TemporaryDirectory(prefix="flowstate-tone-") as directory:
             try:
                 report = sweep(args.raw, args.exports, Path(directory))
             except (ValueError, OSError) as exc:
@@ -566,7 +566,7 @@ def main():
                 parser.error(f"Missing {stage}/ in exports or sidecars.")
     if args.preset and (not args.preset.is_file() or args.preset.suffix.lower() != ".xmp"):
         parser.error("Expected one .xmp preset file.")
-    with tempfile.TemporaryDirectory(prefix="silvergrain-") as directory:
+    with tempfile.TemporaryDirectory(prefix="flowstate-") as directory:
         scratch = Path(directory)
         if args.stages:
             report = staged_comparison(args.raw, args.exports, args.sidecars, scratch, args.validation)

@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_DELIVERY_H
-#define SILVERGRAIN_DELIVERY_H
+#ifndef FLOWSTATE_DELIVERY_H
+#define FLOWSTATE_DELIVERY_H
 
 #include <stdbool.h>
 #include <stddef.h>
