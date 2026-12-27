@@ -238,6 +238,7 @@ struct Inspector: View {
             named("Profile", edited: values.wrappedValue.profile != .colour) {
                 StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, inline: .leading,
                              edited: values.wrappedValue.profile != .colour) { $0.title }
+                    .id(photo.id)
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)")
             }
@@ -246,6 +247,7 @@ struct Inspector: View {
                              options: ["As Shot", "Auto"] + (rawPhoto ? WhiteBalance.presets.map(\.0) : ["Daylight", "Cloudy", "Tungsten"]),
                              inline: .leading,
                              edited: whiteBalance.wrappedValue != "As Shot") { $0 }
+                    .id(photo.id)
                 Button {
                     lib.before = false
                     lib.send(.balance)
@@ -332,7 +334,7 @@ struct Inspector: View {
             default: return "Custom"
             }
         }, set: { choice in
-            guard let current = lib.active else { return }
+            guard let current = lib.active, current.id == photo.id else { return }
             if rawPhoto, choice != "Auto" {
                 lib.setBalance(current, white: WhiteBalance.presets.first { $0.0 == choice }?.1)
                 return
@@ -455,7 +457,7 @@ struct Inspector: View {
             guard let current = lib.active else { return Edits()[keyPath: key] }
             return lib.previewPhoto(current).edits[keyPath: key]
         }, set: { [lib] value in
-            guard let current = lib.active else { return }
+            guard let current = lib.active, current.id == photo.id else { return }
             var updated = lib.previewPhoto(current).edits
             updated[keyPath: key] = value
             lib.commit(current, updated)
