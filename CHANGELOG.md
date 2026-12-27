@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The left panel is tidier. The Library has photos, folders, collections and filters. Develop has only the navigator, presets, history and collections.
 - A click on a preset changes the current photo, or the whole selection with Auto Sync on. Control-click a preset to apply it to every selected photo.
 - Shooting statistics open from the symbol beside Sort.
+- Every slider in Develop is longer and starts and ends on the same line.
 - Grain has its own Develop panel under Colour Grading. Sharpening and Noise Reduction show one amount each, and a click on the name opens the rest.
 - Compare marks both pictures, Before and After, on the photos themselves. Its symbol shows whether they will stand side by side or above each other.
 - Photos in the filmstrip keep their brightness in Develop. Narrow grid frames show 5★ instead of five stars.

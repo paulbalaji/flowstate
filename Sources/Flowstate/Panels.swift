@@ -51,8 +51,8 @@ struct Inspector: View {
                     tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, layout.leading + layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
-                if lib.cropTool { crop.padding(.leading, layout.leading).padding(.trailing, layout.trailing) }
+                .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
+                if lib.cropTool { crop }
             }
             Hairline()
             ScrollView {
@@ -62,7 +62,6 @@ struct Inspector: View {
                 if !lib.cropTool { facts(layout) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
-                .padding(.leading, layout.leading).padding(.trailing, layout.trailing)
             }
             if lib.develop {
                 HStack(spacing: 5) {
@@ -131,7 +130,7 @@ struct Inspector: View {
                     HStack(spacing: 7) {
                         field("Folder")
                         Button { NSWorkspace.shared.activateFileViewerSelecting([photo.url]) } label: {
-                            Text(folder).lineLimit(1).truncationMode(.middle)
+                            Text(folder).lineLimit(1).truncationMode(.head)
                         }.buttonStyle(ValueButtonStyle()).help(folder + "\nShow the original in Finder")
                     }
                     detail("Subjects", photo.tags.joined(separator: ", "))
@@ -163,8 +162,8 @@ struct Inspector: View {
             }
             .help(histogramOpen ? "Hide the histogram" : "Show the histogram")
             .accessibilityLabel("Histogram, " + photo.settings).accessibilityValue(histogramOpen ? "Expanded" : "Collapsed")
-            if !lib.develop { rating.padding(.leading, layout.panelInset + Style.axis).padding(.top, 4).padding(.bottom, 8) }
-        }.padding(.leading, layout.leading).padding(.trailing, layout.trailing + layout.panelInset).padding(.top, 8)
+            if !lib.develop { rating.padding(.leading, Style.axis).padding(.top, 4).padding(.bottom, 8) }
+        }.padding(.horizontal, layout.panelInset).padding(.top, 8)
     }
 
     private func tool(_ symbol: Glyph.Name, _ active: Bool, _ name: String, _ help: String, action: @escaping () -> Void) -> some View {

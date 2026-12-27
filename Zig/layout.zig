@@ -44,8 +44,6 @@ const Inspector = extern struct {
     histogram: f64,
     toolbox: f64,
     footer: f64,
-    leading: f64,
-    trailing: f64,
     panel_inset: f64,
     wheel: f64,
     single_wheel: f64,
@@ -147,11 +145,9 @@ pub export fn sg_zoomed_size(width: f64, height: f64) Extent {
 }
 
 pub export fn sg_inspector_layout(width: f64, height: f64, cropping: u32, measured_panel_width: f64) Inspector {
-    const leading = 10;
-    // The scrollbar only shows while scrolling and may pass over the last letters.
-    const trailing = 0;
+    // The same on both sides. The scrollbar only shows while scrolling and may pass over the last letters.
     const inset = 10;
-    const span = dimension(width) - leading - trailing;
+    const span = dimension(width);
     const h = dimension(height);
     const compact = h < 540;
     const crop_reserve: f64 = if (cropping != 0) 20 else 0;
@@ -161,11 +157,9 @@ pub export fn sg_inspector_layout(width: f64, height: f64, cropping: u32, measur
     const panel = (if (measured > 0) measured else span) - 2 * inset;
     const wheel = @max(60, @floor(panel / 2) - 26);
     return .{
-        .histogram = @round(@max(40, @min(span * 0.35, h * 0.16 - crop_reserve))),
+        .histogram = @round(@max(40, @min(span * 0.34, h * 0.16 - crop_reserve))),
         .toolbox = if (compact) 30 else 36,
         .footer = if (compact) 32 else 41,
-        .leading = leading,
-        .trailing = trailing,
         .panel_inset = inset,
         .wheel = wheel,
         .single_wheel = wheel * 1.7,
@@ -246,10 +240,10 @@ test "comparison considers turns and defaults to horizontal at equal aspect" {
 test "inspector reserves height for crop tools and accounts for a visible scrollbar" {
     const narrow = sg_inspector_layout(268, 380, 1, 0);
     try std.testing.expect(narrow.histogram == 41 and narrow.toolbox == 30 and narrow.footer == 32);
-    try std.testing.expect(narrow.wheel == 93);
+    try std.testing.expect(narrow.wheel == 98);
     const normal = sg_inspector_layout(304, 540, 0, 0);
     try std.testing.expect(normal.histogram == 86 and normal.toolbox == 36 and normal.footer == 41);
-    try std.testing.expect(normal.wheel == 111);
+    try std.testing.expect(normal.wheel == 116);
     const scrolled = sg_inspector_layout(304, 540, 0, 261);
     try std.testing.expect(scrolled.wheel == 94);
 }
