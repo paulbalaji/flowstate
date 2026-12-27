@@ -6,6 +6,12 @@ const develop = @import("develop.zig");
 
 pub const middle = -@log2(@as(f64, 0.18));
 
+pub const Meter = struct {
+    pivot_ev: f64 = middle,
+    bright: f64 = 1,
+    dark: f64 = 0,
+};
+
 /// Shared with the linear DNG probe. Sorts the supplied tile exposures.
 pub fn pivotEV(tiles: []f64) !f64 {
     if (tiles.len < 2) return error.NoContrast;
@@ -28,7 +34,7 @@ pub fn pivotEV(tiles: []f64) !f64 {
 // Estimate once from the full crop, before white balance or exposure.
 // The prepared green plane has already had black subtracted and has
 // roughly four 16-bit codes per 14-bit sensor code.
-pub fn estimate(allocator: std.mem.Allocator, camera: []const [3]u16, width: usize) !f64 {
+pub fn estimate(allocator: std.mem.Allocator, camera: []const [3]u16, width: usize) !Meter {
     const cols = width / 8;
     const rows = camera.len / width / 8;
     const tiles = try allocator.alloc(f64, cols * rows);
@@ -45,8 +51,16 @@ pub fn estimate(allocator: std.mem.Allocator, camera: []const [3]u16, width: usi
     }
     // Flat scenes have no measurable span. A handful of outliers outside
     // the percentile window can also put the mean outside that window.
-    const ev = pivotEV(tiles) catch return middle;
-    return std.math.clamp(ev, middle - 2, middle + 2);
+    if (tiles.len == 0) return .{};
+    const ev = pivotEV(tiles) catch middle;
+    // pivotEV leaves the tiles sorted from light to dark. Ignore the
+    // outer one per cent at either end, including isolated hot pixels.
+    const tail = tiles.len / 100;
+    return .{
+        .pivot_ev = std.math.clamp(ev, middle - 2, middle + 2),
+        .bright = @exp2(-tiles[tail]) / 65535,
+        .dark = @exp2(-tiles[tiles.len - 1 - tail]) / 65535,
+    };
 }
 
 fn adjust(linear: f64, ev: f64, s: f64) f64 {
@@ -85,7 +99,29 @@ fn endpoints(linear: f64, whites: f64, blacks: f64) f64 {
 const steps = 4096;
 pub const Table = [steps + 1]f32;
 
-pub fn build(table: *Table, curve: ?Curve, ev: f64, settings: develop.Settings, comptime contrast: bool) void {
+pub fn build(table: *Table, curve: ?Curve, meter: ?Meter, settings: develop.Settings, comptime contrast: bool) void {
+    var whites = @as(f64, settings.whites) / 100;
+    var blacks = @as(f64, settings.blacks) / 100;
+    if (!contrast) {
+        if (meter) |m| {
+            // Raising Whites uses the space above the bright tail. Cap
+            // the gain on night photos where even the lights are dim.
+            const room = 0.5 / @max(0.15, m.bright);
+            const w2 = whites * whites;
+            whites *= if (whites > 0)
+                room * (0.18 + 1.13 * whites + (0.5 + 2.2 * room) * w2 * w2)
+            else
+                1.27 + 1.15 * whites + 0.42 * w2;
+            // A high black point has further to travel. Ease small lifts
+            // near black, where the same gain would bring up noise.
+            const toe = @min(1.2, 0.6 + 5 * @sqrt(m.dark));
+            const b2 = blacks * blacks;
+            blacks *= if (blacks > 0)
+                toe * (0.34 + 1.65 * blacks - 0.86 * b2)
+            else
+                0.85 - 0.3 * blacks + 0.63 * b2 * b2;
+        }
+    }
     var lo: f64 = 0;
     var hi: f64 = 0;
     var step: usize = 0;
@@ -104,9 +140,9 @@ pub fn build(table: *Table, curve: ?Curve, ev: f64, settings: develop.Settings, 
             x = maps.decode((@as(f64, @floatFromInt(step)) - fraction) / steps);
         }
         const y = if (contrast)
-            adjust(x, ev, @as(f64, settings.contrast) / 100)
+            adjust(x, (meter orelse Meter{}).pivot_ev, @as(f64, settings.contrast) / 100)
         else
-            endpoints(x, @as(f64, settings.whites) / 100, @as(f64, settings.blacks) / 100);
+            endpoints(x, whites, blacks);
         value.* = @floatCast(if (curve) |c| maps.decode(c.eval(maps.encode(y))) else y);
     }
 }
@@ -145,25 +181,25 @@ pub fn apply(picture: *develop.Picture, settings: develop.Settings, scratch: std
     const table = try scratch.create(Table);
     defer scratch.destroy(table);
     if (settings.contrast != 0) {
-        build(table, picture.profile_curve, picture.pivot_ev, settings, true);
+        build(table, picture.profile_curve, picture.meter, settings, true);
         try develop.parallel(picture, table, contrastRows);
     }
     if (points) {
-        build(table, picture.profile_curve, picture.pivot_ev, settings, false);
+        build(table, picture.profile_curve, picture.meter, settings, false);
         try develop.parallel(picture, table, endpointRows);
     }
 }
 
 test "RAW contrast meters prepared green in complete blocks, with a flat scene fallback" {
     var camera: [8 * 25][3]u16 = @splat(.{ 0, 128, 65535 });
-    try std.testing.expectEqual(middle, try estimate(std.testing.allocator, &camera, 25));
+    try std.testing.expectEqual(middle, (try estimate(std.testing.allocator, &camera, 25)).pivot_ev);
     for (0..8) |row| {
         for (0..8) |x| camera[row * 25 + x][1] = 512;
         camera[row * 25 + 24][1] = 65535;
     }
     // Three tiles at -9, -7, -7 EV. The bright tail cuts 0.0004 EV
     // from the span at the bright end.
-    try std.testing.expectApproxEqAbs(middle - 2 + 4 * (9.0 - 23.0 / 3.0 - 0.0004) / 1.9996, try estimate(std.testing.allocator, &camera, 25), 1e-10);
+    try std.testing.expectApproxEqAbs(middle - 2 + 4 * (9.0 - 23.0 / 3.0 - 0.0004) / 1.9996, (try estimate(std.testing.allocator, &camera, 25)).pivot_ev, 1e-10);
 }
 
 test "RAW contrast holds endpoints and pivot and moves both sides in opposite directions" {
@@ -189,7 +225,7 @@ test "Contrast holds the profiled pivot and extended values at both sizes" {
     for ([_]f32{ -100, 100 }) |amount| {
         var small = original;
         var large = original ++ original;
-        var picture = develop.Picture{ .pixels = &small, .width = 2, .height = 1, .full_long_edge = 4, .profile_curve = curve, .pivot_ev = -@log2(maps.decode(0.5)) };
+        var picture = develop.Picture{ .pixels = &small, .width = 2, .height = 1, .full_long_edge = 4, .profile_curve = curve, .meter = .{ .pivot_ev = -@log2(maps.decode(0.5)) } };
         try develop.apply(&picture, .{ .contrast = amount }, allocator);
         picture.width = 4;
         picture.pixels = &large;
@@ -205,21 +241,45 @@ test "Contrast holds the profiled pivot and extended values at both sizes" {
 test "Whites and Blacks keep neutral ramps ordered and preserve hue through white" {
     var pixels: [3 * 1024]f32 = undefined;
     var picture = develop.Picture{ .pixels = &pixels, .width = 1024, .height = 1, .full_long_edge = 2048 };
-    for ([_]f32{ -100, 0, 100 }) |whites| {
-        for ([_]f32{ -100, 0, 100 }) |blacks| {
-            for (0..1023) |i| @memset(pixels[3 * i ..][0..3], @as(f32, @floatFromInt(i)) / 1000);
-            pixels[3069..].* = .{ 0.25, 1.5, 0.5 };
-            try develop.apply(&picture, .{ .whites = whites, .blacks = blacks }, std.testing.allocator);
-            for (1..1023) |i| {
-                const p = pixels[3 * i ..][0..3].*;
-                try std.testing.expect(p[0] > pixels[3 * i - 3]);
-                try std.testing.expect(p[0] == p[1] and p[1] == p[2]);
+    for ([_]?Meter{ null, .{ .bright = 0.1, .dark = 0.001 }, .{ .bright = 0.95, .dark = 0.025 } }) |meter| {
+        picture.meter = meter;
+        for ([_]f32{ -100, 0, 100 }) |whites| {
+            for ([_]f32{ -100, 0, 100 }) |blacks| {
+                for (0..1023) |i| @memset(pixels[3 * i ..][0..3], @as(f32, @floatFromInt(i)) / 1000);
+                pixels[3069..].* = .{ 0.25, 1.5, 0.5 };
+                try develop.apply(&picture, .{ .whites = whites, .blacks = blacks }, std.testing.allocator);
+                for (1..1023) |i| {
+                    const p = pixels[3 * i ..][0..3].*;
+                    try std.testing.expect(p[0] > pixels[3 * i - 3]);
+                    try std.testing.expect(p[0] == p[1] and p[1] == p[2]);
+                }
+                const colour = pixels[3069..].*;
+                try std.testing.expectApproxEqAbs(1.5, colour[1], 1e-6);
+                try std.testing.expectApproxEqAbs(0.2, (colour[2] - colour[0]) / (colour[1] - colour[0]), 1e-6);
+                if (blacks == 0 and whites != 0) try std.testing.expect((pixels[2100] - 0.7) * whites > 0);
+                if (whites == 0 and blacks != 0) try std.testing.expect((pixels[60] - 0.02) * blacks > 0);
             }
-            const colour = pixels[3069..].*;
-            try std.testing.expectApproxEqAbs(1.5, colour[1], 1e-6);
-            try std.testing.expectApproxEqAbs(0.2, (colour[2] - colour[0]) / (colour[1] - colour[0]), 1e-6);
-            if (blacks == 0 and whites != 0) try std.testing.expect((pixels[2100] - 0.7) * whites > 0);
-            if (whites == 0 and blacks != 0) try std.testing.expect((pixels[60] - 0.02) * blacks > 0);
         }
     }
+}
+
+test "isolated black and saturated tiles do not change the RAW endpoint response" {
+    const width = 8 * 100;
+    var camera: [8 * width][3]u16 = undefined;
+    for (&camera, 0..) |*rgb, i| rgb.* = @splat(if (i % width < width / 2) 200 else 24000);
+    const clean = try estimate(std.testing.allocator, &camera, width);
+    for (0..8) |row| {
+        @memset(camera[row * width ..][0..8], @splat(0));
+        @memset(camera[(row + 1) * width - 8 ..][0..8], @splat(65535));
+    }
+    const outliers = try estimate(std.testing.allocator, &camera, width);
+    var a: Table = undefined;
+    var b: Table = undefined;
+    const settings = develop.Settings{ .whites = 75, .blacks = 60 };
+    build(&a, null, clean, settings, false);
+    build(&b, null, outliers, settings, false);
+    try std.testing.expectEqualSlices(f32, &a, &b);
+    build(&b, null, .{ .bright = 1, .dark = 0.02 }, settings, false);
+    try std.testing.expect(sample(&a, 0.4) > sample(&b, 0.4));
+    try std.testing.expect(sample(&a, 0.001) < sample(&b, 0.001));
 }

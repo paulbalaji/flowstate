@@ -433,7 +433,11 @@ kernel void sceneKey(device float4 *rows [[buffer(0)]], constant uint4 &p [[buff
         total = next;
     }
     float mean = total.x / total.w, dark = total.y / (.15f * total.w), bright = total.z / (.2f * total.w);
-    rows[0] = float4(clamp(mean, .22f, .68f), clamp(mean + .7f * bright - 4 * dark * dark, .18f, .58f), 0, 0);
+    float h = features ? clamp(mean - .38f * dark - .015f, -.035f, .68f) : clamp(mean, .22f, .68f);
+    float s = features ? clamp(.88f * mean + .065f + .6f * bright, .215f, .65f)
+                       : clamp(mean + .7f * bright - 4 * dark * dark, .18f, .58f);
+    float k = s / .42f;
+    rows[0] = float4(h, s, features ? .035f + .02f * k * k : .04f * k * k, 0);
 }
 struct Level {
     uint width, height, offset;
@@ -493,10 +497,9 @@ kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[bu
     }
     float weight = min(.85f, min(2 * y, max(0.f, 3 - 4 * y)));
     float guide = y + weight * (remap - y);
-    float2 key = scene[0].xy;
+    float3 key = scene[0].xyz;
     float highlight = p.highlights * (.012f + .077f * y + 1.14f * max(0.f, guide - key.x - .06f));
-    float k = key.y / .42f;
-    float shadow = p.shadows * (.04f * k * k + 1.08f * max(0.f, key.y - guide));
+    float shadow = p.shadows * (key.z + 1.08f * max(0.f, key.y - guide));
     float amount = clamp(highlight + shadow, -.7f, .7f);
     float3 rgb = src[i];
     float lo = low(rgb), hi = high(rgb), dark = moveTone(lo, amount), bright = moveTone(hi, amount);

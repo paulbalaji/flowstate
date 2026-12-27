@@ -79,8 +79,8 @@ const Plan = struct {
 
     // Keep the pyramid packed into one temporary allocation. Offset zero
     // belongs to the first half-resolution plane.
-    fn local(self: *Plan, w: usize, h: usize, s: d.Settings) !void {
-        const gain = try local_tone.strengths(s);
+    fn local(self: *Plan, w: usize, h: usize, s: d.Settings, meter: ?tone.Meter) !void {
+        const gain = try local_tone.strengths(s, meter);
         const Level = extern struct { width: u32, height: u32, offset: u32 };
         const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32 };
         var levels: [10]Level = undefined;
@@ -90,7 +90,7 @@ const Plan = struct {
         const scene = [4]u32{ @intCast(w), @intCast(h), @intCast(step), @intCast(rows) };
         self.sizes[8] = (rows + 1) * 16;
         self.add("sceneRows", 0, rows, 1, .{ 3, 8, 0, 0 }, scene);
-        self.add("sceneKey", 0, 1, 1, .{ 8, 0, 0, 0 }, scene);
+        self.add("sceneKey", @intFromBool(meter != null), 1, 1, .{ 8, 0, 0, 0 }, scene);
         var count: usize = 0;
         var offset: u32 = 0;
         while (true) {
@@ -356,10 +356,10 @@ const Preview = struct {
         var flags: u32 = if (encode) 1 else 0;
         const grey = !std.mem.allEqual(f32, &s.grey_mix, 0);
         if (encode and self.linear) flags |= 1 << 27;
-        var ev = tone.middle;
+        var meter: ?tone.Meter = null;
         if (self.frame) |frame| {
             flags |= 2;
-            ev = frame.pivot_ev;
+            meter = frame.meter;
             if (frame.rotation == .half) flags |= 1 << 26;
             try self.camera(frame, options);
         }
@@ -371,11 +371,11 @@ const Preview = struct {
         if (!(@abs(s.contrast) <= 100 and @abs(s.whites) <= 100 and @abs(s.blacks) <= 100 and
             @abs(s.vibrance) <= 100 and @abs(s.saturation) <= 100)) return error.InvalidAmount;
         if (s.contrast != 0) {
-            tone.build(&t.contrast, null, ev, s, true);
+            tone.build(&t.contrast, null, meter, s, true);
             flags |= 8;
         }
         if (s.whites != 0 or s.blacks != 0) {
-            tone.build(&t.ends, null, ev, s, false);
+            tone.build(&t.ends, null, meter, s, false);
             flags |= 16;
         }
         for (s.mixer) |band| {
@@ -425,7 +425,7 @@ const Preview = struct {
             const early = 2 | 4 | 8 | 16 | (1 << 26);
             plan.sizes[3] = self.width * self.height * 12;
             plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
-            try plan.local(self.width, self.height, s);
+            try plan.local(self.width, self.height, s, meter);
             flags &= ~@as(u32, early);
             data.exposure = 1;
             src = 3;

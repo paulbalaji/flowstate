@@ -15,7 +15,7 @@ pub const Picture = struct {
     colour_guide: ?[]const [3]f32 = null,
 
     profile_curve: ?@import("dcp_curve.zig").Curve = null,
-    pivot_ev: f64 = @import("develop_tone.zig").middle,
+    meter: ?@import("develop_tone.zig").Meter = null,
 
     pub fn rows(self: Picture, first: usize, end: usize) [][3]f32 {
         return std.mem.bytesAsSlice([3]f32, std.mem.sliceAsBytes(self.pixels[3 * first * self.width .. 3 * end * self.width]));

@@ -69,7 +69,7 @@ pub const Prepared = struct {
     white: u16 = 0,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     reduced: bool = false,
-    pivot_ev: f64 = tone.middle,
+    meter: tone.Meter = .{},
     he_iso: u16 = 0,
     sony_detail: bool = false,
     sony_mono: bool = true,
@@ -393,7 +393,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
 }
 
 fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize) c_int {
-    frame.pivot_ev = tone.estimate(allocator, frame.pixels(frame.colour), frame.sensorWidth()) catch {
+    frame.meter = tone.estimate(allocator, frame.pixels(frame.colour), frame.sensorWidth()) catch {
         sg_raw_release(frame);
         return 6;
     };
@@ -918,7 +918,7 @@ const Destination = struct {
         if (cache == null or cache.?.stage == null) orient(frame, output) catch return 5;
         var picture = stages.Picture{
             .colour_guide = guide,
-            .pivot_ev = frame.pivot_ev,
+            .meter = frame.meter,
             .profile_curve = if (selected) |l| l.curve else null,
             .pixels = @as([*]f32, @ptrCast(output.ptr))[0 .. w * h * 3],
             .width = w,
@@ -1249,7 +1249,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     src.rotation = .half;
     src.neutral = .{ 0.5, 1, 0.75 };
     src.colour.floor = 0.001;
-    src.pivot_ev = 2.1;
+    src.meter = .{ .pivot_ev = 2.1, .bright = 0.65, .dark = 0.01 };
     var out: ?*Prepared = null;
     defer sg_raw_release(out);
     try std.testing.expectEqual(2, sg_raw_reduce(&src, 0, 1, &out));
@@ -1261,7 +1261,7 @@ test "RAW reduction shares fractional footprints and preserves full-size calibra
     try std.testing.expectEqualSlices(Linear, &.{ .{ 1, 2, 3 }, .{ 5, 2, 7 }, .{ 1, 10, 11 }, .{ 5, 10, 15 }, .{ 1, 18, 19 }, .{ 5, 18, 23 } }, out.?.colour.averages);
     try std.testing.expectEqual(src.colour.floor, out.?.colour.floor);
     try std.testing.expectEqual(src.neutral, out.?.neutral);
-    try std.testing.expectEqual(src.pivot_ev, out.?.pivot_ev);
+    try std.testing.expectEqual(src.meter, out.?.meter);
     try std.testing.expect(out.?.reduced and out.?.rotation == .half);
 }
 
