@@ -249,7 +249,7 @@ extension Checks {
         }
         let skipped = try await engine.export(prepare(.skip), journal: Catalogue.Journal(db))[0]
         let numbered = try await engine.export(prepare(.number), journal: Catalogue.Journal(db))[0]
-        try expect(try skipped.skipped == ["Print-0001.jpg · Already exists."] &&
+        try expect(try skipped.skipped == ["Print-0001.jpg · " + ExportConflict.skipped] &&
                    numbered.written == [root.appending(path: "Print-0001-2.jpg")] && Data(contentsOf: camera) == bytes,
                    "Skip and Add a number still deliver safely without listing the folder")
     }
