@@ -17,8 +17,7 @@ struct EngineNote: View {
                         Text(name)
                     }.help("Loading \(name). Colours will change when it is ready.")
                 case .offline:
-                    let saved = lib.viewer.showsProfile(photo)
-                    Label(saved ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
+                    Label(current.savedProfile ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
                         .help("Reconnect the original to edit with \(name).")
                 case .failed(let reason):
                     if photo.rendering?.earlier == nil {

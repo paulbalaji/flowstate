@@ -387,7 +387,7 @@ extension Imaging {
         photo.isRaw ? engine.failure(photo.digest) : nil
     }
 
-    package nonisolated func showsProfile(_ photo: Photo) -> Bool {
+    package func showsProfile(_ photo: Photo) -> Bool {
         !photo.isRaw || engine.frame(photo.digest) != nil ||
             engineProxy(photo).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }

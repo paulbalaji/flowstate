@@ -518,14 +518,14 @@ final class Library {
         return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo))
     }
     // Nil while preparing.
-    private(set) var engineState: (request: EngineRequest, state: EngineState?)?
+    private(set) var engineState: (request: EngineRequest, state: EngineState?, savedProfile: Bool)?
 
     func prepareEngine() async {
         guard let request = engineRequest, let photo = active else {
             engineState = nil
             return
         }
-        engineState = (request, nil)
+        engineState = (request, nil, false)
         do {
             if viewer.hasEngineFrame(photo) {
                 try resolveBalances(for: photo.digest)
@@ -535,10 +535,11 @@ final class Library {
             // Let quick steps through the filmstrip pass without starting work.
             try await Task.sleep(for: .milliseconds(200))
             let state = try await viewer.prepareEngine(photo)
+            let saved = state == .offline ? await viewer.showsProfile(photo) : false
             try Task.checkCancellation()
             guard engineRequest == request else { return }
             if state == .ready { try resolveBalances(for: photo.digest) }
-            engineState = (request, state)
+            engineState = (request, state, saved)
             originalRevision &+= 1
         } catch is CancellationError { return }
         catch { self.error = error.localizedDescription }
