@@ -48,7 +48,7 @@ struct DetailPanel: View {
                     .available(when: value.luminance > 0)
             }.adjustmentGroup("Luminance Noise Reduction")
             // Colour noise in use never hides behind a closed heading.
-            if noise || value.chroma != 0 {
+            if noise || (lib.active?.edits.finishing?.chroma ?? 0) != 0 {
                 VStack(spacing: 0) {
                     amount("Colour", \.chroma)
                     if noise {
