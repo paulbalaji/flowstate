@@ -631,6 +631,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
           photo.copyright == "Studio", photo.keywords == ["Proof"],
           try FileManager.default.contentsOfDirectory(atPath: folder.path).count == files.count,
           try Data(contentsOf: last) == original else { throw Failure("Add lost a pending photo or its edits") }
+    guard saved.map(\.url) == files else { throw Failure("An early rating changed export order after reopening") }
     guard lib.previewEdits(for: photo) == nil else { throw Failure("Add kept a preview of the provisional photo") }
     undo.undo()
     guard lib.active?.rating == 0, lib.active?.keywords == [], lib.active?.copyright == nil, lib.active?.digest == hash, lib.active?.width == 64 else {
@@ -655,6 +656,8 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             guard try Catalogue(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
                 throw Failure("Lost an edit before Add completed")
             }
+            // Stop before the nested run loop can finish reading the last frame.
+            interrupted.job?.cancel()
             if !undoFirst {
                 // Open a separate copy of the saved project, as after a crash.
                 let copy = root.appending(path: UUID().uuidString)
@@ -672,7 +675,6 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                     throw Failure("Undo kept an unedited provisional photo")
                 }
             }
-            interrupted.job?.cancel()
             cancelled = true
         }
         let kept = try Catalogue(at: project).load()

@@ -396,6 +396,24 @@ pub export fn sg_catalogue_begin_filters(self: *Catalogue) i32 {
     ));
 }
 
+// Allocate in listing order, before any early rating can insert a row.
+// Never reuse a number held by Undo, even when the last photo was removed.
+pub export fn sg_catalogue_reserve(self: *Catalogue, count: i64) i64 {
+    const query = self.prepare("SELECT coalesce(max(rowid),0) FROM photos") catch return 0;
+    defer _ = c.sqlite3_finalize(query);
+    if (c.sqlite3_step(query) != c.SQLITE_ROW) {
+        self.sqliteFail() catch {};
+        return 0;
+    }
+    const first = @max(self.next_photo, c.sqlite3_column_int64(query, 0) +| 1, 1);
+    if (count > std.math.maxInt(i64) - first) {
+        self.fail("The catalogue is full.") catch {};
+        return 0;
+    }
+    self.next_photo = first + count;
+    return first;
+}
+
 fn sg_catalogue_put_photo(self: *Catalogue, path: [*:0]const u8, record: [*:0]const u8) i32 {
     // Leave holes for Undo even when we removed the last row before importing.
     if (self.next_photo != 0) {
@@ -586,7 +604,7 @@ fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) E
     try self.commit();
 }
 
-pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8) i32 {
+pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64) i32 {
     if (sg_catalogue_begin_photos(self) != 0) return -1;
     defer self.rollback();
     const prior = self.prepare(
@@ -602,7 +620,8 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
         _ = c.sqlite3_finalize(statement);
     };
     var bytes = data[0..length];
-    while (bytes.len > 0) {
+    var index: usize = 0;
+    while (bytes.len > 0) : (index += 1) {
         const k = std.mem.indexOfScalar(u8, bytes, 0) orelse return status(self.fail("Invalid photo key."));
         const key = bytes[0..k :0];
         bytes = bytes[k + 1 ..];
@@ -640,6 +659,13 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
             else => return status(self.sqliteFail()),
         }
         _ = c.sqlite3_reset(prior);
+        if (reserved) |order| {
+            if (order[index] != 0) {
+                if (c.sqlite3_bind_int64(self.writer, 3, order[index]) != c.SQLITE_OK) return status(self.sqliteFail());
+                self.put(&.{ key.ptr, record.ptr }) catch return -1;
+                continue;
+            }
+        }
         if (sg_catalogue_put_photo(self, key.ptr, record.ptr) != 0) return -1;
     }
     return status(self.commit());

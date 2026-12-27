@@ -508,6 +508,17 @@ package final class Catalogue {
         try check(sg_catalogue_restore(db, removal.rows, String(decoding: targets, as: UTF8.self)))
     }
 
+    private var importOrder = [Photo.ID: Int64]()
+
+    package func reserveOrder(_ listed: [Photo]) throws {
+        guard !listed.isEmpty else { return }
+        let first = sg_catalogue_reserve(db, Int64(listed.count))
+        guard first > 0 else { throw failure() }
+        for (i, photo) in listed.enumerated() { importOrder[photo.id] = first + Int64(i) }
+    }
+
+    package func finishAdding() { importOrder.removeAll() }
+
     package func admit(_ photo: Photo, completing pending: Photo? = nil) throws {
         try save([photo], admission: pending?.digest ?? "")
     }
@@ -534,7 +545,10 @@ package final class Catalogue {
             data.append(0)
         }
         let defaults = Array(try encoder.encode(Edits.neutralGroups))
-        try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending))
+        let order = importOrder.isEmpty ? [] : photos.map { importOrder[$0.id] ?? 0 }
+        try order.withUnsafeBufferPointer { rows in
+            try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending, rows.isEmpty ? nil : rows.baseAddress))
+        }
     }
 
     @discardableResult

@@ -1210,6 +1210,8 @@ final class Library {
         var queue = JobQueue(count: files.count)
         let listed = try await batch.list(files)
         guard listed.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the catalogue.") }
+        try catalogue.reserveOrder(listed)
+        defer { catalogue.finishAdding() }
         photos.append(contentsOf: listed)
         if let first = listed.first {
             if filter.search.isEmpty {

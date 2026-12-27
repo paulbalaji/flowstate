@@ -56,10 +56,11 @@ uint8_t *sg_catalogue_page(sg_catalogue *catalogue, sg_catalogue_rows *rows, siz
 void sg_bytes_free(uint8_t *bytes, size_t length);
 uint8_t *sg_catalogue_remove(sg_catalogue *catalogue, const char *keys, size_t count, size_t *length);
 int32_t sg_catalogue_restore(sg_catalogue *catalogue, const char *saved, const char *targets);
+int64_t sg_catalogue_reserve(sg_catalogue *catalogue, int64_t count);
 // An empty record drops only a provisional row. For admission pass its
 // provisional UUID, or "" for insert only. NULL is an ordinary edit.
 int32_t sg_catalogue_save(sg_catalogue *catalogue, const uint8_t *data, size_t length,
-                          const uint8_t *defaults, size_t size, const char *pending);
+                          const uint8_t *defaults, size_t size, const char *pending, const int64_t *reserved);
 void sg_catalogue_rows_close(sg_catalogue_rows *rows);
 
 // Atomically replace only the tracked folders JSON array.
