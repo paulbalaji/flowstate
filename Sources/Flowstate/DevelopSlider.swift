@@ -210,7 +210,7 @@ struct DevelopSlider: View {
                         .accessibilityLabel(spokenTitle)
                         .pointer(.iBeam)
                     } else {
-                        Text(readout).font(.figures(Style.body))
+                        Text(unit == "°" ? readout + unit : readout).font(.figures(Style.body)).tracking(unit == "°" ? -0.5 : 0)
                             .fixedSize()
                             .foregroundStyle(!available ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
@@ -223,7 +223,7 @@ struct DevelopSlider: View {
                             .accessibilityHidden(true)
                             .help("Click to type a value or drag to adjust. Hold Shift for fine control.")
                     }
-                }.frame(width: row.field_width, height: row.field_height)
+                }.frame(width: row.field_width, height: row.field_height, alignment: .trailing)
             }
         }
         .font(.system(size: Style.body)).frame(height: compact ? row.rail_height : row.label_height)

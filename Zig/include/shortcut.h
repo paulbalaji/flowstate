@@ -56,7 +56,7 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_SYNC_IMMEDIATE = 42,
     SG_ACTION_MATCH_TOTAL_EXPOSURES = 43,
     SG_ACTION_SWAP_CROP_ASPECT = 44,
-    SG_ACTION_ACCEPT_CROP = 45
+    SG_ACTION_FINISH_TOOL = 45
 } sg_action;
 
 typedef struct {

@@ -208,6 +208,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package internal(set) var digest: String
     package internal(set) var dngDigest: String?
     package fileprivate(set) var width, height: Int
+    var exifOrientation: Int?
     package fileprivate(set) var camera, lens, capture, settings: String
     package var exif: CameraSettings?
     package var cameraSettings: CameraSettings { exif ?? CameraSettings(legacy: settings) }
@@ -247,6 +248,7 @@ package struct Photo: Identifiable, Codable, Sendable {
             restored.pending = pending
             restored.width = width
             restored.height = height
+            restored.exifOrientation = exifOrientation
             restored.camera = camera
             restored.lens = lens
             restored.capture = capture

@@ -51,9 +51,8 @@ const Geometry = extern struct {
     offset: [2]f32,
     scale: [2]f32,
     rotation: [2]f32,
-    frame: [2]f32,
-    stretch: [2]f32,
-    straighten: [2]f32,
+    across: [2]f32,
+    down: [2]f32,
     distortion: f32,
     inverse_radius: f32,
     inverse: [3][3]f32,
@@ -568,7 +567,6 @@ pub const Preview = struct {
         if (moved) {
             plan.sizes[9] = area * 12;
             if (!reuse) {
-                const f = g.frame;
                 const p = g.projection;
                 var transform = Geometry{
                     .width = @intCast(w),
@@ -583,9 +581,8 @@ pub const Preview = struct {
                     .offset = pair(p.offset),
                     .scale = pair(p.scale),
                     .rotation = .{ @floatCast(p.cosine), @floatCast(p.sine) },
-                    .frame = pair(f.centre),
-                    .stretch = pair(f.stretch),
-                    .straighten = .{ @floatCast(f.cosine), @floatCast(f.sine) },
+                    .across = pair(g.across),
+                    .down = pair(g.down),
                     .distortion = @floatCast(g.distortion),
                     .inverse_radius = @floatCast(g.inv_radius),
                     .inverse = undefined,
@@ -959,7 +956,14 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
             0 => {},
             1 => s.grain = 43,
             2 => s.vignette = 45,
-            3 => s.turns = 2,
+            3 => {
+                s.turns = 3;
+                s.crop = .{ 0.2, 0.17, 0.81, 0.78 };
+                s.straighten = 5;
+                s.vertical = 20;
+                s.rotation = -2;
+                s.scale = 112;
+            },
             4 => s.clarity = -35,
             5 => s.dehaze = -25,
             6 => s.calibration.shadow_tint = 15,

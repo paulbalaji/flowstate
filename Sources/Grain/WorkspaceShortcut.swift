@@ -4,7 +4,7 @@ import GrainZig
 package enum WorkspaceShortcut: Equatable {
     case grid, loupe, develop, gridStyle, info, full, lights(Int), clipping, crop, balance, mono, compare, zoom, before
     case comparePhotos
-    case swapCropAspect, acceptCrop
+    case swapCropAspect, finishTool
     case navigate(Int, extend: Bool), space, panels(all: Bool), escape, header, strip, sidebar, inspector, toolbar
     case rate(Int, advance: Bool), flag(Flag, advance: Bool), star(Int), rotate(Int)
     case selectAll, copy, paste, reset, ingest, export, auto(whiteBalance: Bool), reveal
@@ -47,7 +47,7 @@ package enum WorkspaceShortcut: Equatable {
         case SG_ACTION_CLIPPING: self = .clipping
         case SG_ACTION_CROP: self = .crop
         case SG_ACTION_SWAP_CROP_ASPECT: self = .swapCropAspect
-        case SG_ACTION_ACCEPT_CROP: self = .acceptCrop
+        case SG_ACTION_FINISH_TOOL: self = .finishTool
         case SG_ACTION_BALANCE: self = .balance
         case SG_ACTION_MONO: self = .mono
         case SG_ACTION_COMPARE: self = .compare
@@ -110,7 +110,7 @@ package enum WorkspaceShortcut: Equatable {
         case .clipping: return make(SG_ACTION_CLIPPING)
         case .crop: return make(SG_ACTION_CROP)
         case .swapCropAspect: return make(SG_ACTION_SWAP_CROP_ASPECT)
-        case .acceptCrop: return make(SG_ACTION_ACCEPT_CROP)
+        case .finishTool: return make(SG_ACTION_FINISH_TOOL)
         case .balance: return make(SG_ACTION_BALANCE)
         case .mono: return make(SG_ACTION_MONO)
         case .compare: return make(SG_ACTION_COMPARE)

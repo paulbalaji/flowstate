@@ -300,6 +300,7 @@ extension Imaging {
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
                      settings: settings.joined(separator: "  ·  "),
                      correctable: correctable)
+        photo.exifOrientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
         photo.edits = photo.initialEdits
         photo.exif = metadata
         photo.rendering = Rendering()

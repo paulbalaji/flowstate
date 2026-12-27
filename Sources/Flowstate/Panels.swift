@@ -18,7 +18,7 @@ struct PanelMemory {
 }
 
 private struct InspectorLayoutKey: EnvironmentKey {
-    static let defaultValue = WorkspaceLayout.Inspector(size: .zero, cropping: false)
+    static let defaultValue = WorkspaceLayout.Inspector(size: .zero)
 }
 
 extension EnvironmentValues {
@@ -48,20 +48,20 @@ struct Inspector: View {
     }
 
     private func inspector(size: CGSize) -> some View {
-        let layout = WorkspaceLayout.Inspector(size: size, cropping: lib.cropTool, panelWidth: panelWidth)
+        let layout = WorkspaceLayout.Inspector(size: size, panelWidth: panelWidth)
         return VStack(spacing: 0) {
             DraftContent { histogram(layout) }
             if lib.develop {
-                // A band of its own between what the camera did and what you do. Healing and masks join here.
+                // A band of its own between what the camera did and what you do. Heal and Masks join here.
                 Hairline()
                 HStack(spacing: 14) {
-                    tool(.adjust, !lib.cropTool, "Edit", "Edit") { lib.endTools() }
+                    tool(.adjust, !lib.cropTool, "Edit", "Edit") { lib.send(.finishTool) }
                     tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
                 .disabled(lib.originalOffline)
-                if lib.cropTool { crop }
+                if lib.cropTool { CropPanel(lib: lib).disabled(lib.originalOffline) }
             }
             Hairline()
             ScrollView {
@@ -365,51 +365,6 @@ struct Inspector: View {
         })
     }
 
-    private var crop: some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 6) {
-                Text("Aspect").foregroundStyle(Color.quietInk).frame(width: Style.axis - 6, alignment: .trailing)
-                StudioPicker("Crop aspect", selection: $lib.cropEdits.nativeCrop, options: Crop.allCases.map(Optional.some)) {
-                    $0?.rawValue ?? "Replace crop…"
-                }
-                cropButton("arrow.left.arrow.right", "Swap aspect (X)") { lib.swapCropAspect() }
-                    .disabled(!lib.canSwapCropAspect)
-            }
-            if let framing = lib.cropEdits.framing {
-                HStack(spacing: 5) {
-                    Text("Imported crop")
-                    if framing.angle != 0 {
-                        Text(String(format: "%+.2f°", framing.angle)).font(.figures(Style.body))
-                    }
-                    Spacer(minLength: 0)
-                    Button("Reset crop") { lib.cropEdits.nativeCrop = .original }
-                        .buttonStyle(StudioButtonStyle()).help("Remove imported crop and straightening")
-                }.lineLimit(1).padding(.top, 3)
-            } else if lib.cropEdits.crop != .original {
-                DevelopSlider("Horizontal", value: $lib.cropEdits.centerX, range: 0...1, neutral: 0.5, digits: 2)
-                DevelopSlider("Vertical", value: $lib.cropEdits.centerY, range: 0...1, neutral: 0.5, digits: 2)
-            }
-            HStack(spacing: 6) {
-                cropButton("rotate.left", "Rotate left") { rotate(3) }
-                cropButton("rotate.right", "Rotate right") { rotate(1) }
-                Spacer(minLength: 0)
-                Button("Cancel") { lib.cancelCrop() }.help("Cancel crop (Esc)")
-                Button("Done") { lib.acceptCrop() }.buttonStyle(StudioButtonStyle(primary: true))
-                    .help("Apply crop (Return)")
-            }
-            .buttonStyle(StudioButtonStyle()).padding(.top, 3)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .adjustmentGroup("Crop")
-    }
-
-    private func cropButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 13))
-        }
-        .buttonStyle(ToolButtonStyle(width: 24)).help(title).accessibilityLabel(title)
-    }
-
     var colourEdits: Binding<ColourEdits> { staged(\.colour, ColourEdits()) }
 
     // Whether Temp and Tint hold absolute values. As Shot in Kelvin is known
@@ -479,10 +434,6 @@ struct Inspector: View {
         })
     }
 
-    private func rotate(_ turns: Int) {
-        lib.cropEdits.turns = (lib.cropEdits.turns + turns) % 4
-    }
-
     private func commit(_ updated: Edits) {
         lib.draft = nil
         lib.before = false
@@ -492,20 +443,6 @@ struct Inspector: View {
 }
 
 private extension Edits {
-    // Imported framing is shown until an explicit aspect choice replaces it.
-    var nativeCrop: Crop? {
-        get { framing == nil ? crop : nil }
-        set {
-            guard let newValue else { return }
-            if framing != nil || newValue == .original {
-                centerX = 0.5
-                centerY = 0.5
-            }
-            framing = nil
-            crop = newValue
-        }
-    }
-
     var tintAmount: Double {
         get { tint ?? 0 }
         set { tint = newValue == 0 ? nil : newValue }

@@ -80,17 +80,16 @@ struct AdjustmentTarget {
 
     @MainActor func step(_ direction: Int, coarse: Bool, fine: Bool, in lib: Library) {
         guard let photo = lib.active, lib.draft == nil else { return }
-        // The target can outlive the crop panel or its selected aspect.
+        // The target can outlive the crop panel.
         let crop = name.hasPrefix("Crop/")
-        if crop {
-            guard lib.cropTool, lib.cropEdits.framing == nil, lib.cropEdits.crop != .original else { return }
-        }
+        guard !crop || lib.cropTool else { return }
         let current = value.wrappedValue
         let currentScale = name == "Basic/Temp" ? SliderScale(photo.temperatureRange, digits: scale.digits) : scale
         let next = currentScale.stepped(current, direction: direction, coarse: coarse, fine: fine)
         guard next != current else { return }
         value.wrappedValue = next
-        if !crop, let draft = lib.draft, draft.id == photo.id {
+        if crop { lib.crop.finish() }
+        else if let draft = lib.draft, draft.id == photo.id {
             lib.commit(photo, draft.edits)
         }
     }

@@ -48,7 +48,7 @@ pub const Action = enum(u8) {
     sync_immediate = 42,
     match_total_exposures = 43,
     swap_crop_aspect = 44,
-    accept_crop = 45,
+    finish_tool = 45,
     _,
 };
 
@@ -138,7 +138,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
     if (shift) return .{};
     if (key == '[' or key == ']') return .{ .action = .star, .value = if (key == '[') -1 else 1 };
     return .{ .action = switch (key) {
-        '\r', 0x03 => if (input.cropping) .accept_crop else .none,
+        '\r', 0x03 => if (input.cropping) .finish_tool else .none,
         0x1b => .escape,
         0xf708 => .header,
         0xf709 => .strip,
@@ -239,7 +239,7 @@ test "ratings, flags, selection, panels and lighting direction" {
 }
 
 test "crop shortcuts require unmodified keys and protect against rejection" {
-    for ([_]u8{ 'X', '\r', 0x03 }, [_]Action{ .swap_crop_aspect, .accept_crop, .accept_crop }) |key, action| {
+    for ([_]u8{ 'X', '\r', 0x03 }, [_]Action{ .swap_crop_aspect, .finish_tool, .finish_tool }) |key, action| {
         try expectKey(key, .{ .cropping = true }, .{ .action = action });
         try expectKey(key, .{ .cropping = true, .shift = true }, .{});
         try expectKey(key, .{ .cropping = true, .option = true }, .{});

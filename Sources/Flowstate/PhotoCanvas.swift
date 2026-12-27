@@ -16,7 +16,7 @@ struct PhotoCanvas: NSViewRepresentable {
     let viewport: CGRect
     let canvas: CGSize
     let zoom: Int
-    let prepared: (CGSize, CGSize?) -> Void
+    let prepared: (CanvasFrame, CGSize?) -> Void
     let changed: (Result<(CanvasFrame, CGRect?), Error>) -> Void
 
     // One strip beyond the tile still contains enlarged preview pixels.
@@ -153,7 +153,7 @@ package final class PhotoSurface: NSView {
                 let frame = saved.picture.frame
                 Task { [weak self] in
                     guard let self, ready?.frame === frame, view?.previewing == false else { return }
-                    request.prepared(CGSize(width: frame.width, height: frame.height), request.picture.needsDetails ? nil : frame.nativeSize)
+                    request.prepared(frame, request.picture.needsDetails ? nil : frame.nativeSize)
                 }
                 refine()
                 redraw()
@@ -207,7 +207,7 @@ package final class PhotoSurface: NSView {
                     }
                     #endif
                     ready = (frame, next, false)
-                    next.prepared(CGSize(width: frame.width, height: frame.height), next.picture.needsDetails ? nil : frame.nativeSize)
+                    next.prepared(frame, next.picture.needsDetails ? nil : frame.nativeSize)
                     refine(fade: fade)
                     if surface.device == nil { surface.device = frame.texture.device }
                     redraw()
@@ -253,6 +253,7 @@ package final class PhotoSurface: NSView {
                     }
                     refining = nil
                     self.ready = (frame ?? ready.frame, view, true)
+                    if let frame { view.prepared(frame, view.picture.needsDetails ? nil : frame.nativeSize) }
                     redraw()
                 } catch {
                     if !Task.isCancelled { view.changed(.failure(error)) }
@@ -294,7 +295,7 @@ package final class PhotoSurface: NSView {
                 guard let frame else {
                     // A transparent pixel may only survive at full resolution.
                     detail = nil
-                    view.prepared(CGSize(width: ready.frame.width, height: ready.frame.height), nil)
+                    view.prepared(ready.frame, nil)
                     return
                 }
                 detail = (frame, rect, photo.edits, true)
