@@ -47,10 +47,20 @@ extension Checks {
         other.edits.finishing = FinishingEdits()
         other.edits.finishing?.size = 50
         other.edits.finishing?.chroma = 25
-        try db.save(copies + [grain, other])
+        // A crop now follows Transform. Either one alone looks the same.
+        var square = raw.copyVersion(), turned = raw.copyVersion(), leaning = raw.copyVersion()
+        square.edits.crop = .square
+        square.edits.finishing = FinishingEdits()
+        square.edits.finishing?.vertical = 40
+        turned.edits.framing = CropFraming(rect: [0.2, 0.1, 0.7, 0.8], angle: 7)
+        leaning.edits.finishing = square.edits.finishing
+        var both = turned.copyVersion()
+        both.edits.finishing = FinishingEdits()
+        both.edits.finishing?.scale = 110
+        try db.save(copies + [grain, other, square, turned, leaning, both])
         let moved = try db.loadUpdated()
-        try expect(db.upgrade?.slots == Set(1...5) && db.upgrade?.changedRAW[raw.displayCamera] == 5,
-                   "only active grain and the four changed RAW tone controls need review")
+        try expect(db.upgrade?.slots == Set(Array(1...5) + [7, 10]) && db.upgrade?.changedRAW[raw.displayCamera] == 7,
+                   "only active grain, the four changed RAW tone controls and crops with Transform need review")
         let manager = FileManager.default
         guard let saved = viewer.engineProxy(raw) else { throw Failure("Missing RAW preview name") }
         try manager.copyItem(at: source, to: saved)
