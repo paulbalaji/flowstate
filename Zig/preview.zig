@@ -64,7 +64,7 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 
 const Metal = opaque {};
 pub extern fn sg_metal_available() bool;
-extern fn sg_metal_prepare(usize, usize, ?[*]sdr.Linear, usize, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
+extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
 extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_release(*Metal) void;
 
@@ -417,11 +417,10 @@ pub const Preview = struct {
     spatial_slot: u32 = 4,
     edits: restart.Cache = .{},
 
-    fn camera(self: *Preview, frame: *const raw.Prepared, options: raw.Settings, edits: *const d.Settings) !void {
+    fn camera(t: *Tables, frame: *const raw.Prepared, options: raw.Settings, edits: *const d.Settings) !void {
         if (!options.valid()) return error.InvalidSettings;
         var response: @import("profile_render.zig").Response = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{});
-        const t = self.tables;
         for (&t.source_tone, response) |*v, x| v.* = @floatCast(x);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
@@ -454,7 +453,7 @@ pub const Preview = struct {
                 flags |= 2;
                 sensor = .{ .pivot_ev = frame.pivot_ev };
                 if (frame.reduced and frame.rotation == .half) flags |= 1 << 26;
-                try self.camera(frame, options, &s);
+                try camera(t, frame, options, &s);
             }
         } else if (options.custom_white) {
             const light = try rgb_source.lighting(.{ .exposure_ev = options.exposure_ev, .temperature = options.temperature, .tint = options.tint });
@@ -719,6 +718,36 @@ pub export fn sg_preview_local(w: usize, h: usize, s: *const d.Settings) bool {
     return s.highlights == 0 and s.shadows == 0 and colourOnly(w, h, s.*);
 }
 
+/// Write upright linear ProPhoto into the caller's page allocation. Both
+/// profiles share this stage. Monochrome and Develop follow it, before resize.
+pub fn profileNative(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.Linear) !void {
+    const w = frame.width;
+    const h = frame.height;
+    if (frame.reduced or w == 0 or h == 0 or w > std.math.maxInt(i32) / h or
+        frame.colour.storage.len < w * h or output.len != w * h) return error.InvalidPicture;
+    var input: [*]f32 = undefined;
+    var pixels: [*]Pixel = undefined;
+    var tables: *Tables = undefined;
+    const samples = frame.colour.storage[0 .. w * h];
+    const metal = sg_metal_prepare(output.len * @sizeOf(sdr.Linear), @sizeOf(Tables), samples.ptr, std.mem.sliceAsBytes(samples).len, output.ptr, &input, &pixels, &tables) orelse return error.Metal;
+    defer sg_metal_release(metal);
+    try Preview.camera(tables, frame, options, &.{});
+    const first: i32 = @intCast(frame.sensorIndex(0, 0));
+    const dx = if (w > 1) @as(i32, @intCast(frame.sensorIndex(1, 0))) - first else 0;
+    const dy = if (h > 1) @as(i32, @intCast(frame.sensorIndex(0, 1))) - first else 0;
+    var plan = Plan{};
+    var y: usize = 0;
+    while (y < h) : (y += 256) {
+        if (options.cancelled) |ask| if (ask()) return error.Cancelled;
+        plan.count = 0;
+        plan.add("nativeProfile", 0, w, @min(h - y, 256), .{ 0, 1, 0, 0 }, [4]i32{
+            @intCast(frame.sensorIndex(0, y)), dx, dy, @intCast(y * w),
+        });
+        var seconds: f64 = 0;
+        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &seconds, null)) return error.Metal;
+    }
+}
+
 pub export fn sg_preview_region(frame: *const raw.Prepared, rect: @import("region.zig").Rect) ?*Preview {
     if (frame.reduced or frame.colour.storage.len < frame.width * frame.height or
         rect.x +| rect.width > frame.width or rect.y +| rect.height > frame.height) return null;
@@ -771,7 +800,7 @@ fn prepare(w: usize, h: usize, edge: usize, src: Source, input: *[*]f32, memory:
     var tables: *Tables = undefined;
     const samples: ?[*]sdr.Linear = if (memory) |bytes| @ptrCast(@alignCast(bytes.ptr)) else if (src.frame) |frame| frame.colour.averages.ptr else null;
     const shared = if (memory) |bytes| bytes.len else w * h * 12;
-    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), samples, shared, input, &output, &tables) orelse {
+    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), samples, shared, null, input, &output, &tables) orelse {
         allocator.destroy(p);
         return null;
     };
@@ -1132,4 +1161,46 @@ test "changing noise reduction on a noisy RAW refreshes the camera response befo
         const actual = sg_preview_render(cached, &options, &seconds) orelse return error.Metal;
         try std.testing.expectEqualSlices(Pixel, expected[0..samples.len], actual[0..samples.len]);
     }
+}
+
+test "native profile keeps sensor order through the final short tile and stops before writing a cancelled tile" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const w = 7;
+    const h = 259;
+    const samples = try allocator.alloc([3]u16, w * h + 5);
+    defer allocator.free(samples);
+    for (samples, 0..) |*rgb, i| rgb.* = .{ @truncate(i * 181), @truncate(i * 373), @truncate(i * 233) };
+    samples[0] = .{ 1, 1, 0 };
+    var frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .storage = samples },
+        .width = w,
+        .height = h,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+    };
+    const output = try allocator.alloc(sdr.Linear, w * h);
+    defer allocator.free(output);
+    var expected: [w * h]sdr.Linear = undefined;
+    const options = raw.Settings{ .exposure_ev = 0.75 };
+    for (std.enums.values(@TypeOf(frame.rotation))) |rotation| {
+        frame.rotation = rotation;
+        try std.testing.expectEqual(0, raw.sg_raw_profile_linear(&frame, 1, &expected, expected.len * 3, &options));
+        try profileNative(&frame, options, output);
+        for (expected, output) |a, b| {
+            for (a, b) |x, y| try std.testing.expectApproxEqAbs(x, y, 0.00002);
+        }
+    }
+    const Stop = struct {
+        var polls: usize = 0;
+        fn ask() callconv(.c) bool {
+            polls += 1;
+            return polls == 2;
+        }
+    };
+    @memset(output, @splat(-100));
+    try std.testing.expectError(error.Cancelled, profileNative(&frame, .{ .cancelled = Stop.ask }, output));
+    try std.testing.expect(output[0][0] != -100);
+    try std.testing.expectEqual(-100, output[output.len - 1][0]);
 }

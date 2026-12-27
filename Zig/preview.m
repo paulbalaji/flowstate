@@ -80,24 +80,32 @@ int main(void) {
 }
 #endif
 
-void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t sharedBytes,
+// The caller lends complete page allocations until the last command retires.
+static id<MTLBuffer> borrowed(void *data, size_t size) {
+    if ((uintptr_t)data % NSPageSize()) return nil;
+    return [library.device newBufferWithBytesNoCopy:data
+                                            length:NSRoundUpToMultipleOfPageSize(size)
+                                           options:MTLResourceStorageModeShared
+                                       deallocator:nil];
+}
+
+void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t sharedBytes, void *linear,
                        void **pixels, void **output, void **data) {
     @autoreleasepool {
         if (!sg_metal_library()) return NULL;
         SGPreview *picture = [SGPreview new];
         picture->queue = [library.device newCommandQueue];
         const size_t sizes[] = {bytes, bytes / 3 * 2, tables};
-        // The frame or native guides own a page allocation. Never free
-        // it from Metal or write it while the frame is lent to a preview.
         if (samples) {
-            if ((uintptr_t)samples % NSPageSize()) return NULL;
-            picture->buffers[0] = [library.device newBufferWithBytesNoCopy:samples
-                                                                   length:NSRoundUpToMultipleOfPageSize(sharedBytes)
-                                                                  options:MTLResourceStorageModeShared
-                                                              deallocator:nil];
+            picture->buffers[0] = borrowed(samples, sharedBytes);
             if (!picture->buffers[0]) return NULL;
         }
-        for (unsigned i = samples ? 1 : 0; i < 3; ++i) {
+        if (linear) {
+            picture->buffers[1] = borrowed(linear, bytes);
+            if (!picture->buffers[1]) return NULL;
+        }
+        for (unsigned i = 0; i < 3; ++i) {
+            if (picture->buffers[i]) continue;
             picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModeShared];
             if (!picture->buffers[i]) return NULL;
         }

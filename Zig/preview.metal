@@ -351,6 +351,25 @@ float3 camera(float3 codes, device const Tables &t) {
     return colour;
 }
 
+// Packed native samples, before any averaging. The first sensor index
+// and signed steps come from the same orientation as the CPU section.
+kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
+                          device const Tables &t [[buffer(4)]], constant int4 &p [[buffer(5)]],
+                          uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    float3 codes = float3(src[p.x + int(pos.x) * p.y + int(pos.y) * p.z]);
+    float3 v = camera(codes, t);
+    // Integer camera codes can miss the neutral axis by a rounding unit.
+    float3 white = t.neutral;
+    if (high(white) == 1 && low(white) != 1) {
+        float error = high(abs(high(codes) * white - codes));
+        if (error < 2) {
+            float y = grey(v);
+            v = y + max(0.f, error - 1) * (v - y);
+        }
+    }
+    dst[p.w + pos.x + pos.y * size.x] = v;
+}
+
 kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
