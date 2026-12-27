@@ -80,7 +80,7 @@ Save each crop as a PNG outside the site, then use `sips` as above, at quality 6
 
 ## Preview and publish the website
 
-[flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
+[flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`: the home page, Releases, Roadmap and Install. The header and footer are written out in all four pages, so change them together. At a release, move the version from Roadmap to Releases and update it on the home page and under Install. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
 
 ## Link preview
 
