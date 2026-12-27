@@ -39,9 +39,9 @@ extension Checks {
         let tested = Set(controls.map { $0.name.split(separator: " ")[0] }.map(String.init))
         try expect(saved == tested.union(elsewhere), "every saved setting is checked \(saved.symmetricDifference(tested.union(elsewhere)).sorted())")
 
-        let chart = try CIImage(cgImage: settingsChart()), squares = try CIImage(cgImage: settingsChart(squares: true))
+        let chart = try settingsChart(), squares = try settingsChart(squares: true)
         func shot(_ edits: Edits, geometry: Bool = false) async throws -> Shot {
-            Shot(try await engine.develop(geometry ? squares : chart, edits: edits, edge: 0, nativeEdge: Shot.width, format: .RGBA16, outputSpace: Shot.space))
+            Shot(try await develop(geometry ? squares : chart, on: engine, edits: edits))
         }
         var wrong = [String]()
         for control in controls {
@@ -326,6 +326,19 @@ extension Checks {
         }
     }
 
+    // Core Image pictures stay inside the actor that draws them. Older SDKs do
+    // not let them cross.
+    private static func develop(_ chart: CGImage, on engine: isolated Imaging, edits: Edits) throws -> CGImage {
+        try engine.develop(CIImage(cgImage: chart), edits: edits, edge: 0, nativeEdge: Shot.width, format: .RGBA16, outputSpace: Shot.space)
+    }
+
+    // The whole file through the engine, or through Core Image as before.
+    private static func draw(_ url: URL, on engine: isolated Imaging, edits: Edits, edge: Int, coreImage: Bool = false) throws -> CGImage {
+        guard let picture = CIImage(contentsOf: url) else { throw Failure("Cannot read \(url.lastPathComponent)") }
+        if coreImage { return try engine.render(picture, edits: edits, edge: edge) }
+        return try engine.develop(picture, edits: edits, edge: edge, nativeEdge: Int(picture.extent.width))
+    }
+
     // From the top: a grey ramp, the eight Mixer hues, grey detail beside colour
     // noise, and flat grey with a step. Or four squares for geometry.
     private static func settingsChart(squares: Bool = false) throws -> CGImage {
@@ -394,15 +407,14 @@ extension Checks {
             CGImageDestinationAddImage(file, source, nil)
             guard CGImageDestinationFinalize(file) else { throw Failure("Clear") }
             var photo = try await engine.ingest(url)
-            guard let picture = CIImage(contentsOf: url) else { throw Failure("Clear") }
             for (label, change) in [("no edits", { _ in }), ("a turn and a crop", { $0.turns = 1; $0.crop = .square })] as [(String, (inout Edits) -> Void)] {
                 photo.edits = Edits()
                 change(&photo.edits)
                 func before(_ image: CGImage) async throws -> CGImage {
-                    try await engine.render(picture, edits: photo.edits, edge: max(image.width, image.height))
+                    try await draw(url, on: engine, edits: photo.edits, edge: max(image.width, image.height), coreImage: true)
                 }
                 for (place, image) in [("Develop", try await engine.preview(photo, edge: 2048)),
-                                       ("the full picture", try await engine.develop(picture, edits: photo.edits, edge: 2048, nativeEdge: width))] {
+                                       ("the full picture", try await draw(url, on: engine, edits: photo.edits, edge: 2048))] {
                     let gap = try gap(image, await before(image))
                     print("Transparent \(url.lastPathComponent), \(label), \(place): mean \(gap.mean), worst \(gap.worst)")
                     try expect(gap.mean < 0.2, "\(url.lastPathComponent) keeps its transparency in \(place) with \(label)")
@@ -417,12 +429,12 @@ extension Checks {
         }
     }
 
-    private static func memoryChecks(_ chart: CIImage, folder: URL) async throws {
+    private static func memoryChecks(_ chart: CGImage, folder: URL) async throws {
         let needed = UInt64(Double(Shot.width * Shot.height) * Imaging.bytesPerPixel / 0.75)
         let room = Imaging(previews: folder, memory: needed + 100), tight = Imaging(previews: folder, memory: needed - 100)
-        _ = try await room.develop(chart, edits: Edits(), edge: 0, nativeEdge: Shot.width)
+        _ = try await develop(chart, on: room, edits: Edits())
         do {
-            _ = try await tight.develop(chart, edits: Edits(), edge: 0, nativeEdge: Shot.width)
+            _ = try await develop(chart, on: tight, edits: Edits())
             throw Failure("FAIL a picture larger than memory was accepted")
         } catch {
             try expect(error.localizedDescription == "This photo is too large to edit on this Mac. It needs about 1 GB of memory.",
