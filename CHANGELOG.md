@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- In Heal, switching apps while you hold **Threshold** brings back its earlier value.
+
 ## [0.5.0] - 2026-12-27
 
 ### Before you update

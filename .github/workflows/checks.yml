@@ -226,3 +226,20 @@ jobs:
           export FLOWSTATE_HOME FLOWSTATE_BACKGROUND=1
           export SILVERGRAIN_HOME="$FLOWSTATE_HOME" SILVERGRAIN_BACKGROUND=1
           flowstate.app/Contents/MacOS/flowstate --check-workspace
+
+  controls-26:
+    needs: package
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packaged-app
+      - name: End a drag on every control of the packaged app on macOS 26
+        run: |
+          tar -xf flowstate.tar
+          codesign --verify --strict flowstate.app
+          FLOWSTATE_HOME="$(mktemp -d)"
+          export FLOWSTATE_HOME FLOWSTATE_BACKGROUND=1
+          export SILVERGRAIN_HOME="$FLOWSTATE_HOME" SILVERGRAIN_BACKGROUND=1
+          flowstate.app/Contents/MacOS/flowstate --check-controls

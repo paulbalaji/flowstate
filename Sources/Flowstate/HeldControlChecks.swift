@@ -1,0 +1,415 @@
+import Grain
+import GrainZig
+import SwiftUI
+
+/// How a drag can end while the button is still down.
+private enum Ending: String, CaseIterable {
+    case release, sync, escape, undo, focus, photo, drive, quit, copy, dialogue
+    /// The rule for every control. The others call the drag off.
+    var keeps: Bool { ![.escape, .undo, .focus].contains(self) }
+}
+
+/// Each number in the edits with the path that leads to it. Glows and masks go by what Auto Sync knows them by, not by their place in the list.
+private func leaves(_ edits: Edits) throws -> [String: String] {
+    var found = [String: String]()
+    func walk(_ value: Any, _ path: String) {
+        switch value {
+        case let fields as [String: Any]:
+            for (key, field) in fields { walk(field, path.isEmpty ? key : path + "." + key) }
+        case let items as [Any]:
+            for (i, item) in items.enumerated() {
+                let fields = item as? [String: Any], name = fields?["style"] ?? fields?["id"]
+                walk(item, path + "[" + (name.map { "\($0)" } ?? String(i)) + "]")
+            }
+        case let text as String where text.hasPrefix("{"):
+            if let inner = try? JSONSerialization.jsonObject(with: Data(text.utf8)) { walk(inner, path) } else { found[path] = text }
+        default: found[path] = "\(value)"
+        }
+    }
+    walk(try JSONSerialization.jsonObject(with: JSONEncoder().encode(edits)), "")
+    return found
+}
+
+private func changes(_ before: Edits, _ after: Edits) throws -> [String: String] {
+    let old = try leaves(before), new = try leaves(after)
+    var found = [String: String]()
+    for key in Set(old.keys).union(new.keys) where old[key] != new[key] { found[key] = new[key] ?? "none" }
+    return found
+}
+
+/// Something the pointer can hold: a slider from the panels, or a drag on the photo, a curve or a wheel.
+@MainActor private struct Control {
+    let name: String
+    let from, to: CGPoint
+    var row: SliderRow.Place?
+    /// Part of the panels, and not of a tool on the photo.
+    var panel = true
+    /// What the slider shows, for those that change a tool and not the photo.
+    var value: () -> String = { "" }
+}
+
+/// Puts every slider the panels show, and the drags on the photo, through the same endings. The sliders come
+/// from the panels, so a new one is part of this without being named here.
+@MainActor func checkHeldControls(_ root: URL) throws -> String {
+    guard hasSession else { return "SKIP held controls · no macOS GUI session" }
+    let lib = try localLibrary(root.appending(path: "Held controls"))
+    let projects = Projects(library: lib)
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1000, height: 1400), styleMask: .borderless,
+                               backing: .buffered, defer: false)
+    let spoken = try SpokenView(Workspace(lib: lib, projects: projects, canvasShade: .constant(Style.canvasShade)), in: window)
+    window.orderBack(nil)
+    defer { spoken.close() }
+    try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil }
+    let first = lib.photos[0], second = lib.photos[1], away = first.url.appendingPathExtension("away")
+    let undo = UndoManager()
+
+    func update() throws {
+        try nextTurn("The workspace did not process the previous event")
+        spoken.host.layoutSubtreeIfNeeded()
+    }
+    /// The key monitor first, then the menu, as in the app.
+    func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = [], repeating: Bool = false, menu: () -> Void = {}) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: text, charactersIgnoringModifiers: text, isARepeat: repeating, keyCode: code) else { throw Failure("No key event") }
+        if try !window.handles(event, in: lib) { menu() }
+        try update()
+    }
+    func undoKey(repeating: Bool = false) throws { try key(6, "z", .command, repeating: repeating) { undo.undo() } }
+    func redoKey() throws { try key(6, "z", [.command, .shift]) { undo.redo() } }
+
+    // MARK: What there is to hold
+
+    func sliders() throws -> [Control] {
+        let elements: [(element: NSObject, frame: CGRect)] = spoken.all().compactMap { element in
+            guard !spoken.label(element).isEmpty, let frame = (spoken.read(element, "accessibilityFrame") as? NSValue)?.rectValue,
+                  frame.width > 40, frame.height < 30 else { return nil }
+            return (element, frame)
+        }
+        return try lib.keyboard.rows.allObjects.filter { $0.window != nil }.compactMap { row in
+            let place = window.convertToScreen(row.convert(row.bounds, to: nil))
+            guard place.width > 0 else { return nil }
+            guard let found = elements.first(where: { place.insetBy(dx: -10, dy: -2).contains($0.frame) }) else {
+                throw Failure("A slider at \(place) has no name for VoiceOver")
+            }
+            let size = SliderScale.row, named = row.bounds.height > size.rail_height + 1
+            let shift = named ? (size.label_width - size.field_width) / 2 : 0
+            let middle = window.convertPoint(fromScreen: CGPoint(x: place.midX + shift, y: place.midY))
+            return Control(name: spoken.label(found.element), from: middle, to: CGPoint(x: middle.x + 24, y: middle.y), row: row) {
+                spoken.read(found.element, "accessibilityValue").map { "\($0)" } ?? ""
+            }
+        }.sorted { ($1.from.y, $0.from.x) < ($0.from.y, $1.from.x) }
+    }
+    let press = Selector(("accessibilityPerformPress"))
+    func headings() -> [(name: String, closed: Bool, element: NSObject)] {
+        spoken.all().compactMap { element in
+            guard let value = spoken.read(element, "accessibilityValue") as? String, element.responds(to: press),
+                  value.hasPrefix("Collapsed") || value.hasPrefix("Expanded") else { return nil }
+            return (spoken.label(element), value.hasPrefix("Collapsed"), element)
+        }
+    }
+
+    // MARK: Two photos that differ in everything
+
+    try update()
+    lib.undo = undo
+    lib.panels.mixer = "All"
+    for (photo, styles) in [(first, [1, 3]), (second, [3, 4])] {
+        var glows = sg_glow_list()
+        for style in styles { _ = sg_glow_edit(&glows, 0, UInt32(SG_GLOW_ADD), UInt32(style)) }
+        lib.change([photo.id]) {
+            $0.edits.glow = GlowList(glows)
+            $0.edits.framing = CropFraming(rect: photo.id == first.id ? [0.1, 0.1, 0.8, 0.8] : [0.2, 0.2, 0.9, 0.9], angle: 0)
+        }
+    }
+    lib.selectedGlow = 3
+    try update()
+    // One panel at a time keeps the window quick.
+    let panels = headings().map(\.name)
+    func develop(_ panel: String) throws {
+        if !lib.develop { lib.send(.develop) }
+        if lib.toolOpen || lib.masking { lib.send(.finishTool) }
+        for name in panels { lib.panels.open[name] = name == panel }
+        try update()
+        // Detail folds its fine points, and Lens Corrections starts on its other tab.
+        for heading in headings() where heading.closed && !panels.contains(heading.name) { _ = heading.element.perform(press) }
+        if spoken.contains("Manual") { try spoken.press("Manual") }
+        try update()
+    }
+    typealias Scene = (name: String, open: () throws -> Void, drags: () throws -> [Control])
+    var scenes: [Scene] = panels.map { panel in
+        (panel, { try develop(panel) }, {
+            // The plot is above the first slider and its handles, a wheel above its own slider.
+            guard let start = try sliders().first(where: { $0.name.hasPrefix(panel) })?.from else { return [] }
+            @MainActor func held(_ name: String, up: CGFloat) -> Control {
+                let from = CGPoint(x: start.x, y: start.y + up)
+                return Control(name: name, from: from, to: CGPoint(x: from.x + 10, y: from.y + 14))
+            }
+            switch panel {
+            case "Tone Curve": return [held("The curve", up: 170), held("The handles of the curve", up: 17)]
+            case "Colour Grading": return [held("A colour wheel", up: 50)]
+            default: return []
+            }
+        })
+    }
+    for tab in ["Shadows", "Midtones", "Highlights", "Global"] {
+        scenes.append(("Colour Grading " + tab, {
+            lib.panels.grading = tab
+            try develop("Colour Grading")
+        }, { [] }))
+    }
+    for photo in [second, first] {
+        lib.select(photo)
+        for scene in scenes {
+            try scene.open()
+            var left = try sliders().map(\.name)
+            // Some work only once another one is up, a vignette's Highlights only when its Amount is below zero.
+            for direction in [1, 1, -1, -1, -1, 1] where !left.isEmpty {
+                for slider in try sliders() where slider.row?.enabled == true && (direction < 0 || left.contains(slider.name)) {
+                    slider.row?.step(direction, photo.id == second.id, false)
+                    left.removeAll { $0 == slider.name }
+                }
+                try update()
+            }
+            guard left.isEmpty else { throw Failure("Never enabled: \(left)") }
+        }
+        lib.panels.grading = "Three-way"
+    }
+    lib.select(second)
+    try repair(lib, at: 0.7, mode: "clone")
+    lib.select(first)
+    try repair(lib, at: 0.4, mode: "heal")
+    for (photo, sync) in [(second, false), (first, true)] {
+        lib.select(photo)
+        lib.selected = Set(lib.photos.map(\.id))
+        lib.autoSync = sync
+        if !sync { lib.selected = [photo.id] }
+        try drawRadial(lib)
+        lib.masks.release()
+        lib.send(.finishTool)
+    }
+    lib.autoSync = false
+    lib.select(second)
+    lib.beginSettings(.copySettings)
+    lib.confirmSettings([.exposure])
+    lib.select(first)
+    try update()
+    undo.removeAllActions()
+
+    // MARK: The tools
+
+    let layout = WorkspaceLayout(size: spoken.host.bounds.size, leftVisible: true, rightVisible: true)
+    let centre = CGPoint(x: layout.left + layout.canvas / 2, y: spoken.host.bounds.height / 2)
+    func drag(_ name: String, _ from: CGPoint, _ dx: CGFloat, _ dy: CGFloat) -> Control {
+        Control(name: name, from: from, to: CGPoint(x: from.x + dx, y: from.y + dy), panel: false)
+    }
+    func tool(_ action: WorkspaceShortcut, _ open: () -> Bool) throws {
+        if !lib.develop { lib.send(.develop) }
+        if lib.toolOpen || lib.masking { lib.send(.finishTool) }
+        lib.send(action)
+        try update()
+        guard open() else { throw Failure("A tool did not open") }
+    }
+    scenes += [
+        ("Crop", {
+            try tool(.crop) { lib.cropTool }
+            try waitFor("No crop frame") { lib.crop.frame != nil }
+        }, { [drag("Moving a crop", centre, 20, 10), drag("Turning a crop", CGPoint(x: centre.x, y: spoken.host.bounds.height - 120), 40, 0)] }),
+        ("Heal", {
+            try tool(.heal) { lib.healing }
+        }, { [drag("Painting a repair", centre, 20, 10)] }),
+        ("A repair", {
+            try tool(.heal) { lib.healing }
+            (lib.heal.selected, lib.heal.showSpots) = (0, true)
+        }, { [] }),
+        ("Masking", { try tool(.mask) { lib.masking } }, { [] }),
+        ("Brush", {
+            try tool(.mask) { lib.masking }
+            lib.masks.armBrush()
+            try update()
+        }, { [drag("A brush stroke", centre, 30, 20)] }),
+        ("A gradient", { try tool(.gradient(radial: false)) { lib.masks.pending != nil } }, { [drag("Drawing a gradient", centre, 30, 60)] })
+    ]
+
+    // MARK: One control, one ending
+
+    var failures = [String](), cells = 0
+    func shown() -> Edits { lib.current == first.id ? lib.cropPreview(lib.photos[0]).edits : lib.photos[0].edits }
+    /// An edit that is finished and stays, whatever happens to the drag after it.
+    var finished = [Edits]()
+    func edit() throws {
+        finished = lib.photos.map(\.edits)
+        lib.change([first.id]) { $0.edits.exposure += $0.edits.exposure < 2 ? 0.5 : -0.5 }
+        try update()
+    }
+    func kind(of control: Control, _ before: Edits) throws -> String {
+        if !control.panel { return control.name }
+        if lib.stagedMasks != nil { return "masks" }
+        if lib.heal.staged != nil { return "repairs" }
+        if lib.cropTool { return "crop" }
+        return lib.draft != nil ? "photo" : "tool"
+    }
+    func run(_ control: Control, _ ending: Ending) throws -> String {
+        let before = lib.photos.map(\.edits), start = control.value()
+        if ending == .sync {
+            lib.selected = [first.id, second.id]
+            lib.autoSync = true
+        }
+        // The photo and the tool on it are drawn in the background.
+        if !control.panel {
+            try waitFor("Nothing to hold") {
+                let view = window.contentView?.hitTest(control.from)
+                return view is CropPointerView || view is HealInput.SpotView || view is MaskMarksView
+            }
+        }
+        try window.send(.leftMouseDown, at: control.from)
+        // What a tool is set to stays, so the next drag goes to the other side.
+        var end = control.to
+        try window.send(.leftMouseDragged, at: end)
+        try update()
+        if control.row != nil, control.value() == start {
+            end.x -= 2 * (end.x - control.from.x)
+            try window.send(.leftMouseDragged, at: end)
+            try update()
+        }
+        let held = shown(), turned = control.value(), found = try kind(of: control, before[0])
+        guard lib.holdingDrag else { throw Failure("does not start") }
+        guard !control.panel || held != before[0] || turned != start else { throw Failure("changes nothing") }
+        var dropped = false
+        switch ending {
+        case .release, .sync: break
+        // The limit in the README: macOS drops the key, and the release saves.
+        case .escape where window.dropsKeys, .undo where window.dropsKeys: dropped = true
+        case .escape: try key(53, "\u{1b}")
+        case .undo:
+            try undoKey()
+            try undoKey(repeating: true)
+        case .focus:
+            window.key = false
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        case .photo: lib.select(second)
+        case .drive:
+            try FileManager.default.moveItem(at: first.url, to: away)
+            lib.showOriginalIssues([first.url: .offline])
+        case .quit: NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+        case .copy:
+            lib.beginSettings(.copySettings)
+            lib.confirmSettings(Set(EditGroup.allCases))
+        case .dialogue: lib.sheet = .export
+        }
+        if ending != .release, ending != .sync, !dropped {
+            try update()
+            try window.send(.leftMouseDragged, at: CGPoint(x: end.x + 6, y: end.y + 2))
+        }
+        try window.send(.leftMouseUp, at: end)
+        try update()
+        if ending == .drive {
+            let now = lib.photos.map(\.edits)
+            lib.paste()
+            guard lib.originalOffline, lib.photos.map(\.edits) == now else { throw Failure("a new edit starts without the original") }
+        }
+
+        let dialogue = lib.sheetSelection.first?.edits
+        // A drag on the photo goes on while another app is in front, or ends as the dialogue opens.
+        let canvas = !control.panel
+        let kept: Bool
+        if ending != .dialogue { kept = ending.keeps || dropped || canvas && ending == .focus }
+        else if canvas || lib.cropTool { kept = lib.photos[0].edits != before[0] }
+        else { kept = held != before[0] && shown() == held }
+        if lib.presenting { lib.cancelPresentation() }
+        if ending == .drive {
+            try FileManager.default.moveItem(at: away, to: first.url)
+            lib.showOriginalIssues([:])
+        }
+        window.key = true
+        if control.row?.window != nil, lib.current == first.id, control.value() != (kept ? turned : start) {
+            throw Failure("the slider shows \(control.value()) instead of \(kept ? turned : start)")
+        }
+        if lib.cropTool { lib.send(.finishTool) }
+        lib.autoSync = false
+        if lib.current != first.id || lib.selected != [first.id] { lib.select(first) }
+        try update()
+        let after = lib.photos.map(\.edits)
+        guard lib.draft == nil, lib.stagedMasks == nil, lib.heal.staged == nil, !lib.masks.sliding, !lib.holdingDrag else { throw Failure("something stays staged") }
+        guard try lib.catalogue.load().map(\.edits) == after else { throw Failure("the catalogue differs from the screen") }
+        // A brush or a new gradient only becomes an edit on release.
+        guard kept && (canvas || lib.photos[0].id == first.id && control.name.hasPrefix("Crop")) ? after[0] != before[0] : after[0] == (kept ? held : before[0]) else {
+            throw Failure(kept ? "the drag is lost: \(try changes(held, after[0])) from \(try changes(after[0], held))" : "the drag is saved: \(try changes(before[0], after[0]))")
+        }
+        if ending == .copy, lib.copied?.source.edits != after[0] { throw Failure("Copy took something else") }
+        if ending == .dialogue, dialogue != after[0] { throw Failure("the dialogue has something else") }
+        let sent = ending == .sync ? try changes(before[0], after[0]).filter { !$0.key.hasPrefix("repairs") } : [:]
+        let there = try leaves(after[1]), others = try changes(before[1], after[1])
+        guard sent.allSatisfy({ there[$0.key] == $0.value || $0.key.hasPrefix("framing") }), others.keys.allSatisfy({ sent[$0] != nil || $0.hasPrefix("framing") && sent["framing.angle"] != nil }) else {
+            throw Failure("Auto Sync sent \(sent) and changed \(others)")
+        }
+        // One step for a kept drag, none for the others. Either way the edit before it is next.
+        if after != before {
+            try undoKey()
+            guard lib.photos.map(\.edits) == before else { throw Failure("one Undo does not take back the drag alone") }
+            if ending == .release {
+                try redoKey()
+                guard lib.photos.map(\.edits) == after else { throw Failure("Redo") }
+                try undoKey()
+            }
+        } else if ending == .escape { return found } // A step too many turns up in the next cell.
+        // Once a step too many would have turned up here for one control, the next has the same.
+        if ending == .sync, seen.contains(found) { return found }
+        try undoKey()
+        guard lib.photos.map(\.edits) == finished else { throw Failure("Undo does not reach the edit before the drag") }
+        try redoKey()
+        guard lib.photos.map(\.edits) == before else { throw Failure("Redo of the edit before the drag") }
+        return found
+    }
+
+    var seen = Set<String>(), done = Set<String>()
+    for scene in scenes {
+        try scene.open()
+        try edit()
+        func look() throws -> [Control] { try sliders() + scene.drags() }
+        var controls = try look()
+        // Not a list from the start: a control can bring others with it, such as those of an armed brush.
+        while let name = controls.map(\.name).first(where: { !done.contains($0) }) {
+            done.insert(name)
+            func attempt(_ ending: Ending) throws -> String? {
+                // A tool can close with the drag, and a gradient is armed for one only.
+                if controls.first(where: { $0.name == name })?.row?.window == nil {
+                    try scene.open()
+                    controls = try look()
+                }
+                guard let control = controls.first(where: { $0.name == name }) else { throw Failure("\(name) is gone") }
+                cells += 1
+                do { return try run(control, ending) } catch {
+                    failures.append("\(name), \(ending.rawValue): \(error.localizedDescription)")
+                    // Start again from a clean state, so that one fault is reported once.
+                    if FileManager.default.fileExists(atPath: away.path) { try? FileManager.default.moveItem(at: away, to: first.url) }
+                    lib.showOriginalIssues([:])
+                    if lib.presenting { lib.cancelPresentation() }
+                    lib.cancelHeldDrag()
+                    try? window.send(.leftMouseUp, at: control.to)
+                    window.key = true
+                    lib.autoSync = false
+                    lib.select(first)
+                    for (photo, edits) in zip([first, second], finished) { lib.change([photo.id]) { $0.edits = edits } }
+                    undo.removeAllActions()
+                    try scene.open()
+                    controls = try look()
+                    try edit()
+                    return nil
+                }
+            }
+            // Every control is let go of with Auto Sync on. The other endings follow once for each place that holds
+            // an unfinished edit, and Escape for everything that is not part of the photo, which has no such place.
+            guard let found = try attempt(.sync) else { continue }
+            let new = seen.insert(found).inserted
+            if new || found == "tool" { _ = try attempt(.escape) }
+            // Where macOS keeps Escape from a slider, another app is what calls it off.
+            if !new, found == "tool" { _ = try attempt(.focus) }
+            if new {
+                for ending in Ending.allCases where ![.sync, .escape].contains(ending) { _ = try attempt(ending) }
+            }
+        }
+    }
+    if !failures.isEmpty { throw Failure("\(failures.count) of \(cells) endings\n" + failures.joined(separator: "\n")) }
+    return "PASS \(done.count) controls end a held drag as they should, \(cells) endings for \(seen.sorted().joined(separator: ", "))"
+}

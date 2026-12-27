@@ -432,14 +432,14 @@ final class Library {
         let id = UUID()
         let before: Bool
         let crop: Edits?
-        let repair: sg_repair
+        let repair: sg_repair, threshold: Double
         let brush: (size: Double, feather: Double, flow: Double)
         var cancelled = false
     }
 
     func beginSlider() -> UUID {
         endPreview()
-        let drag = SliderDrag(before: before, crop: pendingCrop, repair: heal.brush,
+        let drag = SliderDrag(before: before, crop: pendingCrop, repair: heal.brush, threshold: heal.threshold,
                               brush: (masks.brush.size, masks.brush.feather, masks.brush.flow))
         keyboard.drag = drag
         return drag.id
@@ -466,7 +466,7 @@ final class Library {
         guard !drag.cancelled else { return }
         draft = nil
         masks.cancelSlider()
-        heal.brush = drag.repair
+        (heal.brush, heal.threshold) = (drag.repair, drag.threshold)
         (masks.brush.size, masks.brush.feather, masks.brush.flow) = drag.brush
         if cropTool {
             crop.cancelDrag()
