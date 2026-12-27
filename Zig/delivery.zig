@@ -170,8 +170,8 @@ pub export fn sg_delivery_number(stem: [*:0]const u8, number: usize, out: [*]u8,
     return (std.fmt.bufPrint(out[0..capacity], "{s}-{d}", .{ std.mem.span(stem), number }) catch return 0).len;
 }
 
-// A full RAW render can already occupy most of the export memory budget.
-// Overlap only smaller JPEG deliveries, never two large renders or TIFFs.
-pub export fn sg_delivery_workers(jpeg: bool, edge: usize, pixels: usize) usize {
-    return if (jpeg and edge > 0 and edge <= 3000 and pixels <= 37_000_000) 2 else 1;
+// Resize follows Develop, so budget for the full original even for a
+// small JPEG. Leave half of memory for the viewer and other applications.
+pub export fn sg_delivery_workers(memory: u64, pixels: usize, bytes_per_pixel: usize) usize {
+    return if (pixels > 0 and bytes_per_pixel > 0 and pixels <= memory / 4 / bytes_per_pixel) 2 else 1;
 }

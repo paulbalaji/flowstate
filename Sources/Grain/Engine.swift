@@ -248,8 +248,8 @@ package actor EngineQueue {
         } else if let guides, guides.rect == rect,
                   let live = try guides.texture(photo.edits, device: base.texture.device) {
             image = live
-        } else if let tile = try guidedImage(photo, rect: rect), let space = Imaging.proPhotoSpace() {
-            image = CIImage(cgImage: try base.context.convert(tile, format: .RGBA16, space: space))
+        } else if let tile = try guidedImage(photo, rect: rect) {
+            image = CIImage(cgImage: tile)
         } else { return nil }
         try Task.checkCancellation()
         return try CanvasFrame(renderer: base.renderer, context: base.context, image: image, outdated: false)
@@ -539,6 +539,9 @@ extension EngineQueue {
 
 extension CIContext {
     func convert(_ picture: CGImage, format: CIFormat, space: CGColorSpace) throws -> CGImage {
+        // Both RAW and finished pictures already have the same ProPhoto16
+        // codes as the native view. An extra conversion rounds the shadows.
+        if format == .RGBA16 && space == picture.colorSpace { return picture }
         let image = CIImage(cgImage: picture)
         guard let result = createCGImage(image, from: image.extent, format: format, colorSpace: space) else {
             throw Failure("Could not create the image.")

@@ -19,7 +19,7 @@ const geometry = @import("geometry.zig");
 const Mask = @import("vignette.zig").Mask;
 const Span = @import("grain.zig").Span;
 const FieldKey = @import("grain.zig").FieldKey;
-const Falloff = extern struct { width: u32, height: u32, strength: f32, power: f32 };
+const Falloff = extern struct { width: u32, height: u32, left: u32, top: u32, strength: f32, power: f32 };
 const Effects = extern struct {
     width: u32,
     height: u32,
@@ -537,6 +537,21 @@ pub const Preview = struct {
         plan.add("colour", flags, self.width, self.height, .{ src, dst, 0, 0 }, data);
     }
 
+    fn lens(plan: *Plan, s: d.Settings, input: u32, source: region.Rect, canvas: [2]usize, reuse: bool) u32 {
+        if (s.lens_amount == 0) return input;
+        const dst = Plan.next(input);
+        plan.sizes[dst] = source.width * source.height * 12;
+        if (!reuse) plan.add("falloff", @intFromBool(s.lens_amount < 0), source.width, source.height, .{ input, dst, 0, 0 }, Falloff{
+            .width = @intCast(canvas[0]),
+            .height = @intCast(canvas[1]),
+            .left = @intCast(source.x),
+            .top = @intCast(source.y),
+            .strength = @exp2(@abs(s.lens_amount) / 50) - 1,
+            .power = 1 + s.lens_midpoint / 25,
+        });
+        return dst;
+    }
+
     fn finish(self: *Preview, plan: *Plan, s: d.Settings, src: u32, first: restart.Stage) !void {
         const w = self.width;
         const h = self.height;
@@ -545,14 +560,7 @@ pub const Preview = struct {
         if (area > w * h) return error.InvalidPicture;
         const moved = !geometry.unchanged(w, h, s);
         const reuse = @backingInt(first) >= @backingInt(restart.Stage.vignette);
-        var input = src;
-        if (s.lens_amount != 0) {
-            const lens = Falloff{ .width = @intCast(w), .height = @intCast(h), .strength = @exp2(@abs(s.lens_amount) / 50) - 1, .power = 1 + s.lens_midpoint / 25 };
-            const lens_slot = Plan.next(input);
-            plan.sizes[lens_slot] = w * h * 12;
-            if (!reuse) plan.add("falloff", @intFromBool(s.lens_amount < 0), w, h, .{ input, lens_slot, 0, 0 }, lens);
-            input = lens_slot;
-        }
+        var input = lens(plan, s, src, .{ .width = w, .height = h }, .{ w, h }, reuse);
         if (moved) {
             plan.sizes[9] = area * 12;
             if (!reuse) {
@@ -596,7 +604,7 @@ pub const Preview = struct {
         var data = Effects{
             .width = @intCast(r.width),
             .height = @intCast(r.height),
-            .stride = @intCast(if (rect == null) g.width else self.width),
+            .stride = @intCast(if (rect == null or src == 9) r.width else self.width),
             .start = @intCast(start),
             .left = @intCast(r.x),
             .top = @intCast(r.y),
@@ -707,33 +715,84 @@ pub export fn sg_preview_local(w: usize, h: usize, s: *const d.Settings) bool {
     return s.highlights == 0 and s.shadows == 0 and colourOnly(w, h, s.*);
 }
 
-/// Write upright linear ProPhoto into the caller's page allocation. Both
-/// profiles share this stage. Monochrome and Develop follow it, before resize.
+// Metal borrows full pages from the decoder. Reduced frames contain
+// floating-point averages and use the preview's colour pass instead.
+pub fn nativeAvailable(frame: *const raw.Prepared) bool {
+    if (comptime !@import("builtin").os.tag.isDarwin()) return false;
+    return !frame.reduced and frame.colour.storage.len >= frame.width * frame.height and
+        @intFromPtr(frame.colour.storage.ptr) % std.heap.pageSize() == 0 and sg_metal_available();
+}
+
 pub fn profileNative(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.Linear) !void {
-    const w = frame.width;
-    const h = frame.height;
-    if (frame.reduced or w == 0 or h == 0 or w > std.math.maxInt(i32) / h or
-        frame.colour.storage.len < w * h or output.len != w * h) return error.InvalidPicture;
+    return profileRect(frame, options, output, .{ .width = frame.width, .height = frame.height }, false);
+}
+
+pub fn profileSection(frame: *const raw.Prepared, options: raw.Settings, picture: *d.Picture, grid: bool) !void {
+    return profileRect(frame, options, picture.rows(0, picture.height), .{
+        .x = picture.origin[0],
+        .y = picture.origin[1],
+        .width = picture.width,
+        .height = picture.height,
+    }, grid);
+}
+
+// A native section and the noise-floor grid must use the exact transform
+// of the exported pixels, including orientation and neutral-axis rounding.
+fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.Linear, rect: region.Rect, grid: bool) !void {
+    const w = rect.width;
+    const h = rect.height;
+    if (frame.reduced or w == 0 or h == 0 or frame.width > std.math.maxInt(i32) / frame.height or
+        frame.colour.storage.len < frame.width * frame.height or output.len != w * h) return error.InvalidPicture;
     var input: [*]f32 = undefined;
     var pixels: [*]Pixel = undefined;
     var tables: *Tables = undefined;
-    const samples = frame.colour.storage[0 .. w * h];
+    const samples = frame.colour.storage[0 .. frame.width * frame.height];
     const metal = sg_metal_prepare(output.len * @sizeOf(sdr.Linear), @sizeOf(Tables), samples.ptr, std.mem.sliceAsBytes(samples).len, output.ptr, &input, &pixels, &tables) orelse return error.Metal;
     defer sg_metal_release(metal);
     try Preview.camera(tables, frame, options);
     const first: i32 = @intCast(frame.sensorIndex(0, 0));
-    const dx = if (w > 1) @as(i32, @intCast(frame.sensorIndex(1, 0))) - first else 0;
-    const dy = if (h > 1) @as(i32, @intCast(frame.sensorIndex(0, 1))) - first else 0;
+    const dx = if (frame.width > 1) @as(i32, @intCast(frame.sensorIndex(1, 0))) - first else 0;
+    const dy = if (frame.height > 1) @as(i32, @intCast(frame.sensorIndex(0, 1))) - first else 0;
     var plan = Plan{};
     var y: usize = 0;
     while (y < h) : (y += 256) {
         if (options.cancelled) |ask| if (ask()) return error.Cancelled;
         plan.count = 0;
-        plan.add("nativeProfile", 0, w, @min(h - y, 256), .{ 0, 1, 0, 0 }, [4]i32{
-            @intCast(frame.sensorIndex(0, y)), dx, dy, @intCast(y * w),
+        plan.add("nativeProfile", 0, w, @min(h - y, 256), .{ 0, 1, 0, 0 }, [6]i32{
+            @intCast(frame.sensorIndex(rect.x, rect.y + y)), dx,                                          dy, @intCast(y * w),
+            if (grid) @intCast(frame.width - 1) else 0,      if (grid) @intCast(frame.height - 1) else 0,
         });
         var seconds: f64 = 0;
         if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &seconds, null)) return error.Metal;
+    }
+}
+
+// Share the preview's ProPhoto delivery shader with both the native
+// release and export. The output may belong to an unaligned CG provider.
+pub fn deliverNative(pic: *d.Picture, rect: region.Rect, output: [*]Pixel) !void {
+    var input: [*]f32 = undefined;
+    var pixels: [*]Pixel = undefined;
+    var tables: *Tables = undefined;
+    const bytes = std.mem.sliceAsBytes(pic.pixels);
+    const metal = sg_metal_prepare(rect.width * @min(rect.height, 512) * 12, @sizeOf(Tables), bytes.ptr, bytes.len, null, &input, &pixels, &tables) orelse return error.Metal;
+    defer sg_metal_release(metal);
+    tables.delivery = delivery_codes;
+    var plan = Plan{};
+    const start = (rect.y - pic.origin[1]) * pic.width + rect.x - pic.origin[0];
+    var row: usize = 0;
+    while (row < rect.height) : (row += 512) {
+        if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
+        const rows = @min(rect.height - row, 512);
+        plan.count = 0;
+        plan.add("deliver", 0, rect.width, rows, .{ 0, 1, 0, 0 }, Effects{
+            .width = @intCast(rect.width),
+            .height = @intCast(rows),
+            .start = @intCast(start + row * pic.width),
+            .stride = @intCast(pic.width),
+        });
+        var seconds: f64 = 0;
+        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &seconds, null)) return error.Metal;
+        @memcpy(output[row * rect.width ..][0 .. rows * rect.width], pixels[0 .. rows * rect.width]);
     }
 }
 
@@ -760,13 +819,23 @@ pub fn guided(frame: *const raw.Prepared, source: region.Rect, memory: []u8) ?*P
     return p;
 }
 
-pub fn renderGuides(p: *Preview, guides: *const @import("guides.zig").Guides, view: region.Section, floor: f32, options: raw.Settings, start: usize, target: ?*anyopaque) ![*]const Pixel {
+pub fn renderGuides(p: *Preview, guides: *const @import("guides.zig").Guides, view: region.Section, floor: f32, options: raw.Settings, target: ?*anyopaque) ![*]const Pixel {
     const s = options.develop.?.*;
     var plan = Plan{ .section = .{ .guides = guides, .source = view.source, .size = view.size, .floor = floor } };
     plan.sizes[4] = p.width * p.height * 12;
     try p.colour(&plan, options, s, 4, false);
     const src = try plan.spatial(p.width, p.height, p.edge, s);
-    try p.deliver(&plan, s, src, view.plan, view.rect, start);
+    var input = Preview.lens(&plan, s, src, view.source, view.size, false);
+    const r = view.rect;
+    var start: usize = 0;
+    if (view.moved) {
+        if (guides.taps.len != r.width * r.height or (target == null and guides.taps.len > p.width * p.height)) return error.Invalidated;
+        plan.sizes[9] = guides.taps.len * 12;
+        plan.add("resample", 0, r.width, r.height, .{ input, 0, 9, 0 }, [2]u32{ @intCast(p.width), @intCast(p.height) });
+        plan.bind(guides.taps);
+        input = 9;
+    } else start = (r.y - view.source.y) * p.width + r.x - view.source.x;
+    try p.deliver(&plan, s, input, view.plan, r, start);
     var seconds: f64 = 0;
     try p.submit(&plan, &seconds, target);
     return p.output;

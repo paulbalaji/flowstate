@@ -643,7 +643,7 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     const direct = selection == @backingInt(Selection.colour) and edits.develop == null;
     const output: []Linear = if (direct) &.{} else allocator.alloc(Linear, frame.width * frame.height) catch return 5;
     defer allocator.free(output);
-    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .cancelled = edits.cancelled };
+    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .native = !direct and @import("preview.zig").nativeAvailable(frame), .cancelled = edits.cancelled };
     return renderProfile(frame, selection, output, target, edits.*);
 }
 
@@ -659,14 +659,18 @@ pub export fn sg_raw_profile_linear(frame: *const Prepared, selection: c_int, pi
 fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, target: Destination, edits: Settings) c_int {
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
-    var response: profile.Response = undefined;
-    var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
-    if (output.len == 0) {
-        job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
+    if (target.native) {
+        @import("preview.zig").profileNative(frame, edits, output) catch |err| return Destination.failure(err);
+    } else {
+        var response: profile.Response = undefined;
+        var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
+        if (output.len == 0) {
+            job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
+        }
+        const status = render(frame, job, false, job.ramp);
+        if (status != 0) return status;
+        if (output.len == 0) return frame.rotation.finish(job.rgba, frame.sensorWidth());
     }
-    const status = render(frame, job, false, job.ramp);
-    if (status != 0) return status;
-    if (output.len == 0) return frame.rotation.finish(job.rgba, frame.sensorWidth());
     var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
     develop_settings.black_and_white = choice == .monochrome;
     return target.finish(frame, output, null, null, develop_settings, null, .texture);
@@ -1018,6 +1022,7 @@ fn orient(frame: *const Prepared, output: []Linear) !void {
 
 const Destination = struct {
     built_in: bool = false,
+    native: bool = false,
     data: ?[*]u16 = null,
     stride: usize = 0,
     width: usize,
@@ -1031,7 +1036,7 @@ const Destination = struct {
     fn finish(self: Destination, frame: *const Prepared, output: []Linear, guide: ?[]Linear, selected: ?@import("enhanced_profile.zig").Look, remaining: stages.Settings, cache: ?*restart.Cache, save: restart.Stage) c_int {
         const w = frame.width;
         const h = frame.height;
-        if (cache == null or cache.?.stage == null) orient(frame, output) catch return 5;
+        if (!self.native and (cache == null or cache.?.stage == null)) orient(frame, output) catch return 5;
         var picture = stages.Picture{
             .colour_guide = guide,
             .camera = .{ .pivot_ev = frame.pivot_ev, .curve = if (selected) |l| l.curve else null },
@@ -1054,7 +1059,9 @@ const Destination = struct {
         } else if (!std.meta.eql(remaining, stages.Settings{})) stages.apply(&picture, remaining, allocator) catch |err| return failure(err);
         if (picture.width != self.width or picture.height != self.height) return 7;
         if (self.data == null) return 0;
-        stages.parallel(&picture, self, Destination.encodeRows) catch return 7;
+        if (self.native) {
+            @import("preview.zig").deliverNative(&picture, .{ .width = picture.width, .height = picture.height }, @ptrCast(self.data.?)) catch |err| return failure(err);
+        } else stages.parallel(&picture, self, Destination.encodeRows) catch |err| return failure(err);
         return 0;
     }
 

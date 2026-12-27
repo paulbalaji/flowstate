@@ -649,12 +649,9 @@ extension Imaging {
         let pixels = Double(photo.width) * Double(photo.height)
         let needed = pixels * 48 + rect.width * rect.height * 80
         guard needed <= Double(memory) * 0.60 else { throw Failure("Not enough memory for this view.") }
-        guard let image = try await engine.region(photo, rect: rect, imaging: self),
-              let space = Self.proPhotoSpace() else { return nil }
+        let image = try await engine.region(photo, rect: rect, imaging: self)
         try Task.checkCancellation()
-        // Use the same final conversion as a 16-bit ProPhoto TIFF. Core Image
-        // rounds the working values even when both colour spaces are identical.
-        return try context.convert(image, format: .RGBA16, space: space)
+        return image
     }
 
     package func detail(_ photo: Photo, rect: CGRect) async throws -> CanvasFrame? {

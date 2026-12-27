@@ -224,7 +224,7 @@ import UniformTypeIdentifiers
         let heavy = try await engine.prepareExport([small, large, jpeg], catalogue: [], folder: folder, options: proofs)
         small.edits.exposure = 1
         let light = try await engine.prepareExport([large, small, jpeg], catalogue: [], folder: folder, options: proofs)
-        try expect(heavy.count == 2 && heavy.workers == 1 && light.workers == 2,
+        try expect(heavy.count == 2 && heavy.workers(memory: 8 << 30) == 1 && light.workers(memory: 8 << 30) == 2,
                    "a 60 MP pair limits concurrency only when rendering its edited RAW")
         try await checkJPEGSize(engine: engine, jpeg: jpeg, dng: dng, folder: folder)
         try await conflictChecks(jpeg, engine: engine, folder: folder)

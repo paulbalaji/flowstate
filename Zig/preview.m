@@ -91,7 +91,7 @@ bool sg_metal_warm(void) {
             {"noiseFloor"}, {"noiseFloor", 1}, {"sharpenRows"}, {"sharpenColumns"}, {"sharpenColumns", 1},
             {"across"}, {"across", 1}, {"across", 4}, {"down"}, {"down", 1}, {"down", 4},
             {"applyWindow"}, {"applyWindow", 1}, {"applyWindow", 4},
-            {"geometry"}, {"geometry", 1}, {"geometry", 2}, {"geometry", 3},
+            {"resample"}, {"geometry"}, {"geometry", 1}, {"geometry", 2}, {"geometry", 3},
             {"falloff"}, {"falloff", 1}, {"shade"}, {"soften"}, {"soften", 1}, {"grainField"},
             {"deliver", canvas | 1}, {"deliver", canvas | 2}, {"deliver", canvas | 3},
         };
