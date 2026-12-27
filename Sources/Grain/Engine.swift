@@ -75,7 +75,7 @@ package final class EngineFrame: @unchecked Sendable {
         let white = dcp.withUnsafeBytes { sg_raw_as_shot(frame, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &settings) }
         guard white == 0 else {
             sg_raw_release(frame)
-            throw Failure("Silvergrain can’t use the \(name) camera profile from Lightroom Classic.")
+            throw Failure("flowstate can’t use the \(name) camera profile from Lightroom Classic.")
         }
         (handle, width, height, asShot) = (frame, w, h, settings)
     }
@@ -142,7 +142,7 @@ package final class EngineFrame: @unchecked Sendable {
                                     curve.bindMemory(to: UInt8.self).baseAddress, curve.count, &settings)
                     }
                 }
-                if status == 4 || status == 8 { throw Failure("Silvergrain can’t use the \(edits.profile.title) profile from Lightroom Classic.") }
+                if status == 4 || status == 8 { throw Failure("flowstate can’t use the \(edits.profile.title) profile from Lightroom Classic.") }
                 return status
             }
         }

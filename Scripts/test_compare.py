@@ -61,7 +61,7 @@ class PairTests(unittest.TestCase):
 
     def test_project_version_matching_and_ambiguous_edits(self):
         ref = self.root / "input.xmp"
-        project = self.root / "example.silvergrain"
+        project = self.root / "example.flowstate"
         db = sqlite3.connect(project)
         self.addCleanup(db.close)
         db.execute("CREATE TABLE photos(record TEXT)")

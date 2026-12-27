@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_SHORTCUT_H
-#define SILVERGRAIN_SHORTCUT_H
+#ifndef FLOWSTATE_SHORTCUT_H
+#define FLOWSTATE_SHORTCUT_H
 
 #include <stdbool.h>
 #include <stdint.h>

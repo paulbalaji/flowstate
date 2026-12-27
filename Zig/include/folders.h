@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_FOLDERS_H
-#define SILVERGRAIN_FOLDERS_H
+#ifndef FLOWSTATE_FOLDERS_H
+#define FLOWSTATE_FOLDERS_H
 
 #include <stdbool.h>
 #include <stddef.h>

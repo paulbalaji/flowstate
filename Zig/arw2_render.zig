@@ -104,7 +104,7 @@ pub fn main(init: std.process.Init) !void {
         .white = input.white_level,
         .neutral = input.neutral,
         .iso = input.iso,
-        .decoder = if (tiled) @as([]const u8, "silvergrain-sony-ljpeg") else if (input.layout == .uncompressed) "silvergrain-sony-uncompressed" else "silvergrain-arw2",
+        .decoder = if (tiled) @as([]const u8, "flowstate-sony-ljpeg") else if (input.layout == .uncompressed) "flowstate-sony-uncompressed" else "flowstate-arw2",
         .demosaic = if (mono) @as([]const u8, "a7iv-mono-noise") else if (relative) "a7iv-relative" else "a7iv-directional",
     }, .{});
     try output.write(io, dir, args[2], pixels, meta);

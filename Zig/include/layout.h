@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_LAYOUT_H
-#define SILVERGRAIN_LAYOUT_H
+#ifndef FLOWSTATE_LAYOUT_H
+#define FLOWSTATE_LAYOUT_H
 
 #include <stdint.h>
 
