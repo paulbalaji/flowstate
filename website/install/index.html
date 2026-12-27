@@ -37,14 +37,14 @@
       <h1 id="install-title">Install</h1>
       <div>
         <ol>
-          <li><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0">Download flowstate-0.4.0.zip</a>, open the zip and move flowstate to Applications.</li>
+          <li><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0">Download flowstate-0.5.0.zip</a>, open the zip and move flowstate to Applications.</li>
           <li>Open it. macOS blocks it the first time, because it isn’t notarised by Apple yet.</li>
           <li>In System Settings, go to Privacy &amp; Security, scroll down to Security and click Open Anyway. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#install">More on this</a></li>
         </ol>
       </div>
       <div>
         <p>Or <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#build">build it</a> with Swift 6.2 or later, the macOS SDK, Git and Python 3. <span class="mac">These commands install Zig 0.17.1 in the project folder.</span></p>
-        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.4.0 \
+        <pre tabindex="0" aria-label="Build commands"><code>git clone --branch v0.5.0 \
   https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
@@ -57,11 +57,14 @@ open .build/flowstate.app</code></pre>
     <section id="limits" class="limits" aria-labelledby="limits-title">
       <h2 id="limits-title">Before you rely on it</h2>
       <ul>
-        <li><strong>Back up before you update.</strong> Keep a separate copy of your originals. Grain, RAW tones and photos with Distortion can look different. To go back, open a copy of the <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#projects-and-backups">dated catalogue backup</a> in your previous version.</li>
+        <li><strong>Back up before you update.</strong> Keep a separate copy of your originals. Photos with Distortion or Transform can crop differently. 0.4.0 can’t open an updated catalogue. To go back, open a copy of the <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#projects-and-backups">dated catalogue backup</a> in your previous version.</li>
         <li><strong>Check your camera and file type.</strong> flowstate opens <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">specific file types from seven cameras</a>. Nikon ZR High Efficiency and 5D Mark IV multiple exposures still won’t open.</li>
         <li><strong>Check high ISO photos.</strong> Shadow detail and colour can differ from Lightroom. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">See which files we checked</a>.</li>
         <li><strong>Previews can differ from exports.</strong> Both use the same profile. Exports start from the original, so colour and highlights can change.</li>
-        <li><strong>Lightroom presets are approximate.</strong> Each preset shows what it adapts or skips. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#try-a-classic-catalogue-locally">Importing a Lightroom catalogue</a> is experimental.</li>
+        <li><strong>Lightroom presets are approximate.</strong> Each preset shows what it adapts or skips.</li>
+        <li><strong>Lightroom imports leave some things behind.</strong> We’ve only tested catalogues from Lightroom Classic 16.1. Choose File → Import Lightroom Catalogue… to <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#import-a-lightroom-classic-catalogue">review what comes across</a>.</li>
+        <li><strong>Check Glow at rest.</strong> At 100%, brightness can change slightly when you let go of a slider.</li>
+        <li><strong>Use short Heal strokes on stars.</strong> A long stroke can be visible in a dense starry sky.</li>
       </ul>
     </section>
   </main>

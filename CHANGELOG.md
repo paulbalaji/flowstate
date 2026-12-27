@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+### Before you update
+
+- In 0.4.0, choose **File → Back Up Catalogue…** and back up your originals separately. Export any versions you want to keep.
+- Opening a catalogue in 0.5.0 updates it, and 0.4.0 can’t open it afterwards. flowstate first saves a dated backup beside it. To go back, open a copy of that backup in [flowstate 0.4.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0). It won’t include edits made since the update.
+- Photos with **Distortion** above 0 now crop in slightly, where 0.4.0 left empty edges. Rotate, offsets and Scale below 100 in **Transform** can also crop differently. Check these photos yourself, because **After update** doesn’t list RAW photos for this change.
+- If you skipped 0.4.0, read [its notes](#040---2026-12-27) too.
+
 ### Added
 
 - Masks with linear and radial gradients. Draw them on the photo, add, subtract or intersect them, and give each mask its own sliders. Open Masking with ⇧W, or start a gradient with M or ⇧M. The list floats over the photo, where you can move it or fold it into a strip.
@@ -34,7 +43,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Add saves thumbnails and larger previews in the background so Grid scrolls faster. Loupe uses less memory at 100%, prepares nearby photos as you browse and says **Camera preview** when it shows the camera’s colours.
 - The first search in a small catalogue shows results without briefly clearing the grid. Clearing the search is faster too.
 - On the website, releases, the roadmap and the install steps now have their own pages.
-- Photos with **Distortion** changes are framed slightly differently from 0.4.0. Export any versions you want to keep before updating.
 - Choosing another photo while you hold a slider keeps the adjustment as its own Undo step. Switching to another app still cancels it.
 
 ### Fixed
@@ -51,7 +59,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export tells you to start again if a drive returns without a usable destination folder.
 - A single click in the filmstrip or grid selects the photo immediately. Double-clicking in the grid still opens Loupe.
 - VoiceOver in Compare skips photos and loading messages outside the visible selection.
-
 - Lightroom catalogue imports no longer report a skipped correction when Upright was off.
 - Lightroom import counts edits without a photo and photos without a matching original. It warns about damaged catalogues and skips mismatched and duplicate files.
 - Lightroom presets and catalogue imports keep the original tone curve between the first and last points.
@@ -279,7 +286,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/paulbalaji/flowstate/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/paulbalaji/flowstate/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/paulbalaji/flowstate/compare/v0.2.0...v0.3.0

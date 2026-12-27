@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Compare photos at 100%, crop freely and straighten the horizon. Drop a JPEG back into flowstate to find the edit you exported. Your originals stay untouched.">
+  <meta name="description" content="Edit parts of a photo with masks, heal small spots and add a glow. Bring photos, ratings and supported edits from Lightroom Classic. Your originals stay untouched.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/">
   <meta property="og:title" content="flowstate · Sort and edit RAW photos on your Mac">
-  <meta property="og:description" content="Compare photos at 100%, crop freely and straighten the horizon. Drop a JPEG back into flowstate to find the edit you exported. Your originals stay untouched.">
+  <meta property="og:description" content="Edit parts of a photo with masks, heal small spots and add a glow. Bring photos, ratings and supported edits from Lightroom Classic. Your originals stay untouched.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -43,8 +43,8 @@
     <section class="intro" aria-labelledby="title">
       <h1 id="title">Sort and edit RAW photos on your Mac</h1>
       <div>
-        <p>Compare photos at 100%, crop freely and straighten the horizon. Drop a JPEG back into flowstate to find the edit you exported. Your originals stay untouched.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.4.0/flowstate-0.4.0.zip">Download 0.4.0</a> <span>Early preview, free and open source. <br>Apple Silicon, macOS 14 or later. <a href="/install/">How to install</a></span></p>
+        <p>Edit parts of a photo with masks, heal small spots and add a glow. Bring photos, ratings and supported edits from Lightroom Classic. Your originals stay untouched.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.5.0/flowstate-0.5.0.zip">Download 0.5.0</a> <span>Early preview, free and open source. <br>Apple Silicon, macOS 14 or later. <a href="/install/">How to install</a></span></p>
       </div>
     </section>
 
@@ -95,6 +95,7 @@
         <dl>
           <div style="--x:15;--y:3"><dt><kbd>D</kbd></dt><dd>Develop</dd></div>
           <div style="--x:18;--y:2"><dt><kbd>R</kbd></dt><dd>Crop</dd></div>
+          <div style="--x:6;--y:2"><dt><kbd>Q</kbd></dt><dd>Heal</dd></div>
           <div style="--x:10;--y:2"><dt><kbd>W</kbd></dt><dd>White balance</dd></div>
           <div style="--x:21;--y:4"><dt><kbd>V</kbd></dt><dd>Monochrome</dd></div>
           <div style="--x:31;--y:3"><dt><kbd>J</kbd></dt><dd>Clipping</dd></div>
@@ -152,15 +153,16 @@
       </div>
       <ol class="releases">
         <li class="released">
-          <h3><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0">0.4.0</a> <span class="when">Latest, 27 December 2026</span></h3>
-          <picture><source type="image/avif" srcset="/photos/crop.avif"><img src="/photos/crop.jpg" loading="lazy" width="1320" height="550" alt="The shoreline of Lake McDonald runs level across the crop grid at sunrise, with the tilted photo dimmed around it"></picture>
+          <h3><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0">0.5.0</a> <span class="when">Latest, 27 December 2026</span></h3>
+          <picture><source type="image/avif" srcset="/photos/gradient.avif"><img src="/photos/gradient.jpg" loading="lazy" width="660" height="275" alt="A red linear gradient mask fades from the sky towards the shore of Oldman Lake"></picture>
           <ul>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/46">Compare</a></strong> Check focus on two to six photos at 100%.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/51">Free crop and straighten</a></strong> Drag any edge or corner, or draw along the horizon.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/124">Find Exported Edit…</a></strong> Drop in a JPEG or TIFF from this catalogue to recover the edit.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/25">Your own presets</a></strong> Save just the settings you want to reuse.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/128">Four types of film grain</a></strong> Preview each one on your photo.</li>
-            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/126">Any ISO</a></strong> Open supported RAWs even when the ISO is missing.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/52">Masks</a></strong> Draw gradients, paint with a brush or select the subject in one click.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/22">Heal</a></strong> Press Q in Develop to heal or clone small spots.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/37">Glow</a></strong> Soften bright light. Choose from five styles and combine up to five glows.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/34">Transform</a></strong> Straighten buildings with Auto or draw guides along walls and windows.</li>
+            <li><strong>Faster culling</strong> flowstate prepares nearby photos in Loupe as you browse.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/53">Lightroom Classic catalogues</a></strong> Review photos, ratings and supported edits before importing. Undo in one step.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/133">Capture time</a></strong> JPEGs and TIFFs keep the time shown in Library, including corrections.</li>
           </ul>
         </li>
       </ol>
