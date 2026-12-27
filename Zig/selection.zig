@@ -111,3 +111,37 @@ test "deselect and filter reconcile the active frame in visible order" {
     try std.testing.expectEqual(Anchor.first_visible, sg_selection_anchor(8, 0, false));
     try std.testing.expectEqual(Anchor.none, sg_selection_anchor(0, 0, false));
 }
+
+const Candidate = extern struct {
+    excluded: bool,
+    unavailable: bool,
+    changed: bool,
+    partial: bool,
+};
+
+const Review = extern struct {
+    included: usize = 0,
+    excluded: usize = 0,
+    skipped: usize = 0,
+    partial: usize = 0,
+    can_apply: bool = false,
+};
+
+// The grid and the save use the same positions in the frozen selection.
+// A temporary choice can be viewed but never committed, even by shortcut.
+export fn sg_preset_review(items: [*]const Candidate, count: usize, pinned: bool, positions: [*]usize) Review {
+    var result = Review{};
+    for (items[0..count], 0..) |item, i| {
+        if (item.excluded) {
+            result.excluded += 1;
+        } else if (item.unavailable or !item.changed) {
+            result.skipped += 1;
+        } else {
+            positions[result.included] = i;
+            result.included += 1;
+            if (item.partial) result.partial += 1;
+        }
+    }
+    result.can_apply = pinned and result.included > 0;
+    return result;
+}

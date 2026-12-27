@@ -290,12 +290,71 @@ final class Library {
     @ObservationIgnored private(set) var dwell: Task<Void, Never>?
     @ObservationIgnored private var resumeHover = ContinuousClock.now
     private var trial: Photo?
+    private(set) var presetTrial: PresetTrial?
 
-    func endPreview() {
+    var canTryPreset: Bool {
+        !presenting && comparison == nil && job == nil && !searchPending && !selected.isEmpty &&
+            !cropTool && !masking && !sampling && draft == nil && keyboard.drag == nil && heldPanel == nil
+    }
+
+    func tryPreset(_ preset: Preset? = nil) {
+        guard canTryPreset, WorkspaceKeys.finishEntry(), canTryPreset else { return }
+        let items = model.positions(selected, visible: true).map { visible[$0] }
+        guard !items.isEmpty else { return }
+        endPreview()
+        presetTrial = PresetTrial(items, viewer: viewer, issues: originalIssues, preset: preset)
+    }
+
+    func pinPreset(_ preset: Preset?) {
+        cancelDwell()
+        presetTrial?.choose(preset)
+    }
+
+    func applyTrial() {
+        guard let session = presetTrial, session.summary.can_apply, let preset = session.pinned,
+              pointerChoice == nil, error == nil, job == nil, !searchPending else { return }
+        var slots = [Int](), changes = [Photo]()
+        var stale = [Photo.ID: String]()
+        for index in session.positions {
+            let original = session.items[index], change = session.plan[index]
+            let id = original.id
+            guard selected.contains(id), model.find(id, visible: true) != nil, let slot = model.find(id),
+                  photos[slot].edits == original.edits, photos[slot].digest == original.digest,
+                  issue(for: original) == nil, canEdit(photos[slot]), original.localStamp == change.stamp else {
+                stale[id] = "Photo changed or unavailable"
+                continue
+            }
+            var photo = photos[slot]
+            photo.edits = change.edits
+            slots.append(slot)
+            changes.append(photo)
+        }
+        guard stale.isEmpty else {
+            session.failed(stale)
+            session.message = "Selection changed. Check the photos before applying."
+            return
+        }
+        let activeBefore = active
+        saveEdits(at: slots, changes)
+        guard error == nil else { return }
+        if let activeBefore, let edited = changes.first(where: { $0.id == activeBefore.id }) {
+            appliedPreset = AppliedPreset(preset: preset.id, photo: edited.id, before: activeBefore.edits)
+            appliedPreset?.follow(edited.edits)
+        }
+        cancelPresentation()
+        status = "Applied \(preset.name) to \(photoCountLabel(changes.count))"
+    }
+
+    private func cancelDwell() {
         dwell?.cancel()
         dwell = nil
         pointerChoice = nil
+    }
+
+    func endPreview() {
+        cancelDwell()
         if trial != nil { trial = nil }
+        if presetTrial?.temporary != nil { presetTrial?.choose(nil, temporary: true) }
     }
 
     func endKeyboardPreview() {
@@ -329,6 +388,10 @@ final class Library {
     }
 
     private func show(_ choice: Choice) {
+        if let presetTrial, case .preset(let preset) = choice {
+            presetTrial.choose(preset, temporary: true)
+            return
+        }
         guard develop, !before, !cropTool, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
               var photo = active, canEdit(photo) else { return }
         switch choice {
@@ -439,7 +502,7 @@ final class Library {
     func currentSearch(_ search: OriginalSearch) -> OriginalSearch? {
         search.current(in: photos, model: model)
     }
-    var presenting: Bool { upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil || replacement != nil }
+    var presenting: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil || replacement != nil }
 
     func cancelPresentation() {
         if error != nil {
@@ -452,6 +515,11 @@ final class Library {
         else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
         else if upgrade != nil { upgrade = nil }
+        else if let presetTrial {
+            presetTrial.cancel()
+            self.presetTrial = nil
+            endPreview()
+        }
         else if sheet == .classicImport { closeClassic() }
         else { sheet = nil }
     }

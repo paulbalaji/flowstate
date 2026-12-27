@@ -2788,6 +2788,54 @@ func checkMixedDeliveries(_ root: URL) throws {
     }
 }
 
+@MainActor private func checkPresetTrial(_ root: URL, preset: Preset, saved: Preset) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Try"))
+    var items = try (0..<4).map { i in
+        let url = root.appending(path: "trial-\(i).jpg"), data = Data([UInt8(i)])
+        if i != 3 { try data.write(to: url) }
+        return try workspacePhoto(url, bytes: data)
+    }
+    items.append(items[0].copyVersion())
+    items[4].edits.exposure = -1
+    try catalogue.save(items)
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    lib.select(items[0])
+    lib.selectAll()
+    lib.tryPreset(preset)
+    lib.cancelPresentation()
+    lib.tryPreset()
+    guard let session = lib.presetTrial else { throw Failure("Could not try the selection") }
+    session.toggle(items[0].id)
+    lib.pinPreset(saved)
+    lib.preview(.preset(preset))
+    try waitFor("Selection hover") { !session.plan.isEmpty }
+    lib.applyTrial()
+    guard !undo.canUndo, try catalogue.load().map(\.edits) == items.map(\.edits) else {
+        throw Failure("Trying a preset wrote an edit")
+    }
+    lib.pinPreset(nil)
+    lib.pinPreset(saved)
+    try waitFor("Pinned preset") { session.summary.can_apply }
+    try FileManager.default.removeItem(at: items[2].url)
+    lib.applyTrial()
+    guard session.summary.included == 2, !undo.canUndo, lib.photos.map(\.edits) == items.map(\.edits) else {
+        throw Failure("A disconnected original allowed a partial save")
+    }
+    undo.beginUndoGrouping()
+    lib.applyTrial()
+    undo.endUndoGrouping()
+    guard lib.presetTrial == nil, try catalogue.load().map(\.edits.exposure) == [0, 1, 0, 0, 1] else {
+        throw Failure("Try changed excluded photos or lost a virtual copy")
+    }
+    undo.undo()
+    guard !undo.canUndo, try catalogue.load().map(\.edits) == items.map(\.edits) else {
+        throw Failure("One Undo did not restore the selection")
+    }
+}
+
 @MainActor private func checkPresetReach(_ root: URL) throws -> Bool {
     let file = root.appending(path: "Reach.xmp")
     try Data(#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+1.00"/></rdf:RDF></x:xmpmeta>"#.utf8).write(to: file)
@@ -2818,6 +2866,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     history.redo()
     guard try Data(contentsOf: saved.id) == replacement else { throw Failure("Redo lost the replacement preset") }
     history.undo()
+    try checkPresetTrial(root, preset: preset, saved: saved)
     for preset in [preset, saved] {
         for sync in [false, true] {
             let lib = try Library(catalogue: catalogue)

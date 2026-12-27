@@ -191,6 +191,36 @@ package actor Imaging {
         return try await thumbnails.loadThumbnail(photo)
     }
 
+    // Try can read saved pictures but must not publish a proxy or thumbnail.
+    // Only a match for the RAW settings already baked into the proxy is usable.
+    @concurrent package nonisolated func trialThumbnail(_ photo: Photo) async throws -> Preview {
+        try Task.checkCancellation()
+        if let exact = try gridPreview(photo) { return exact }
+        if let url = try loupeFile(photo), let image = Self.read(url, edge: 640) { return Preview(image) }
+        if photo.edits.masks?.book == nil, !photo.mayHaveAlpha {
+            let url = photo.isRaw ? engineProxy(photo) : file(neutralKey(photo, lens: photo.edits.lens))
+            if let url, let proxy = Self.read(url, edge: photo.edits.needsDetail ? 2048 : 640) {
+                if photo.isRaw { return Preview(try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false)) }
+                return Preview(try develop(CIImage(cgImage: proxy), edits: photo.edits, edge: 640,
+                                           nativeEdge: max(photo.width, photo.height)))
+            }
+        }
+        // Bound memory on a cold scroll by sharing the serial thumbnail worker.
+        return try await thumbnails.coldTrial(photo)
+    }
+
+    private func coldTrial(_ photo: Photo) async throws -> Preview {
+        try Task.checkCancellation()
+        if photo.edits.masks?.book == nil, photo.isRaw {
+            if case .failed(let reason) = try await engine.prepare(photo, keep: false) { throw Failure(reason) }
+            if let frame = engine.frame(photo) {
+                return Preview(try develop(frame, edits: photo.edits, edge: 640))
+            }
+        }
+        let image = try exportFrame(photo, edge: 640, format: .RGBA8)
+        return Preview(try photo.mayHaveAlpha ? Self.onWhite(image) : image)
+    }
+
     // A Grid stop requests several independent small JPEGs. Only a miss
     // needs the serial renderer, which may have to open the original.
     @concurrent private nonisolated func loadThumbnail(_ photo: Photo) async throws -> Preview {

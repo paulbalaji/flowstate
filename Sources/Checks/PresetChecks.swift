@@ -81,6 +81,22 @@ extension Checks {
         let scan = Preset.discover(in: [root, fixture])
         try expect(scan.presets.count == 1 && scan.failures.isEmpty, "discover nested XMP once across overlapping inputs")
         guard let preset = scan.presets.first else { throw Failure("Expected a preset") }
+        let previews = root.appending(path: "Previews")
+        try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: false)
+        let trial = Imaging(previews: previews)
+        var candidate = photo
+        preset.apply(to: &candidate)
+        let cold = try await trial.trialThumbnail(candidate).image
+        let untouched = try FileManager.default.contentsOfDirectory(atPath: previews.path).isEmpty
+        let warm = try await engine.trialThumbnail(candidate).image
+        let committed = try await engine.thumbnail(candidate).image
+        let current = try await engine.thumbnail(photo).image
+        func pixels(_ image: CGImage) throws -> Data {
+            guard let data = image.dataProvider?.data else { throw Failure("Missing thumbnail pixels") }
+            return data as Data
+        }
+        try expect(try untouched && cold.width == 640 && pixels(warm) == pixels(committed) && pixels(warm) != pixels(current),
+                   "Try leaves cold previews untouched and draws the same edited pixels as Grid")
         try expect(preset.name == "Test & Verify" && preset.supported.count == 7 && preset.adaptedProfile == nil &&
                    preset.unsupported == ["LensProfileEnable", "MaskGroupBasedCorrections", "ProcessVersion", "ToneCurvePV2012"],
                    "XMP names, namespaces and unsupported controls")

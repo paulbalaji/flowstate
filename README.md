@@ -190,6 +190,12 @@ In the unreleased build, rest the pointer on a preset, profile or grain type in 
 
 Even with Auto Sync on, only the active photo previews the change. Copy, export and History use the settings you’ve applied.
 
+### Try a preset on the selection
+
+In development for 0.6.0. Select photos in Library and click **Try**, or click **Try** beside a preset in Develop. In Compare, press G first. The Grid shows just the selection. Rest the pointer on a preset or use ↑ and ↓ to preview it. Click its name or press Return to keep it in view. Choose **Current** to see your existing edits.
+
+Click a photo to leave it out. Click again to include it. Offline and locked photos stay unchanged. Check the count beside **Apply** and any skipped settings. Click **Apply** or press ⌘Return to save the included edits together. ⌘Z undoes the batch. Esc cancels without saving.
+
 ## Save your own presets
 
 In the unreleased build, edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, crop and rotation. Save Preset lists any changes left out. Choose **Include** or **Include changes** to tick them all. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
@@ -243,6 +249,7 @@ What comes next:
 
 - **0.4.0, in progress** · [Free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [your own presets](https://github.com/paulbalaji/flowstate/issues/25), [four types of film grain](https://github.com/paulbalaji/flowstate/issues/128), [Compare](https://github.com/paulbalaji/flowstate/issues/46) for two to six photos and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Supported RAWs open [whatever the ISO](https://github.com/paulbalaji/flowstate/issues/126), and the GPU updates the photo as you drag a slider.
 - **0.5.0, planned** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22) and importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with its edits.
+- **0.6.0, planned** · [Try a preset on the selection](https://github.com/paulbalaji/flowstate/issues/136) and leave out individual photos before applying it.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.

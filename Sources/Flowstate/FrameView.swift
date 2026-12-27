@@ -42,6 +42,7 @@ struct FrameView: View {
     let photo: Photo
     let edge: Int
     var originalRevision = 0
+    var trial: PresetTrial?
     var photoOpacity = 1.0
     var before = false
     var clipping = false
@@ -76,7 +77,7 @@ struct FrameView: View {
                             profile: before ? .colour : photo.edits.profile,
                             loupeEdits: openingIn?.develop == false ? photo.edits : nil, revision: originalRevision)
         if edge == 640 {
-            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity)
+            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity, trial: trial)
         } else {
             var picture: Photo {
                 var copy = photo
@@ -376,6 +377,7 @@ private struct Thumbnail: View {
     let photo: Photo
     let originalRevision: Int
     let photoOpacity: Double
+    let trial: PresetTrial?
     private let edge = 640
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
     @ViewState private var failure: (request: Request, reason: String)?
@@ -461,9 +463,8 @@ private struct Thumbnail: View {
             do {
                 let result: Imaging.Preview
                 if let ready { result = ready }
-                else {
-                    result = try await engine.thumbnail(photo)
-                }
+                else if trial != nil { result = try await engine.trialThumbnail(photo) }
+                else { result = try await engine.thumbnail(photo) }
                 try Task.checkCancellation()
                 #if TIMING
                 if ready == nil { WindowTiming.rendered(result.image, input: input, requested: requested) }
@@ -472,7 +473,7 @@ private struct Thumbnail: View {
                 rendered = (request, result, originalRevision)
                 // Leave embedded thumbnails alone while browsing. Once edited
                 // or opened in Develop, share the settled picture when idle.
-                if result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
+                if trial == nil, result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
                     try await Task.sleep(for: .milliseconds(600))
                     if let image = try await engine.settledThumbnail(photo) {
                         try Task.checkCancellation()
@@ -480,7 +481,10 @@ private struct Thumbnail: View {
                     }
                 }
             } catch {
-                if !Task.isCancelled { failure = (request, error.localizedDescription) }
+                if !Task.isCancelled {
+                    failure = (request, error.localizedDescription)
+                    trial?.failed([photo.id: error.localizedDescription])
+                }
             }
         }
     }
