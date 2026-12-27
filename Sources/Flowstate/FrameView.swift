@@ -130,7 +130,7 @@ private struct DevelopPhoto: View {
                     Color.clear.overlay { if loading && !previewing { ProgressView().controlSize(.small) } }
                         .task {
                             do {
-                                try await Task.sleep(for: .milliseconds(180))
+                                try await Task.sleep(for: .milliseconds(developing ? 1000 : 180))
                                 loading = true
                             } catch { }
                         }

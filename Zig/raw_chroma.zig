@@ -145,22 +145,58 @@ const Guide = struct {
                 const right = a[k] + fy * (b[k] - a[k]);
                 const stop = @min(self.w, i * side + side / 2);
                 const step = (right - left) / all(side);
-                for (self.pixels[y * self.w + start .. y * self.w + stop], 0..) |*p, x| {
-                    const ratio = left + step * all(@as(f32, @floatFromInt(x)) + 0.5);
-                    const v: RGB = @floatFromInt(@as(@Vector(3, u16), self.source[y * self.w + start + x]));
-                    const predicted = ratio * all(@max(0, sum(v * self.weights)));
-                    const delta = predicted - v;
-                    // An isolated saturated line or lamp may be much
-                    // narrower than a cell. Retain statistically distinct sites.
-                    const power = sum(delta * delta);
-                    const limit = 1 + self.tolerance * sum(self.shot * v + self.read);
-                    const amount = @min(1, limit / @max(1, power));
-                    const out = v + delta * all(self.strength * amount * amount);
-                    p.* = @as(@Vector(3, u16), @intFromFloat(@min(all(65535), @max(all(0), out + all(0.5)))));
+                var x = start;
+                while (x < stop) {
+                    const pos = y * self.w + x;
+                    if (stop - x >= 4) {
+                        self.restoreSites(4, pos, x - start, left, step);
+                        x += 4;
+                    } else {
+                        self.restoreSites(1, pos, x - start, left, step);
+                        x += 1;
+                    }
                 }
                 start = stop;
                 left = right;
             }
+        }
+    }
+
+    // Interpolate across a cell in groups of adjacent sites. Sum each
+    // site's channels in RGB order, including at a partial right edge.
+    fn restoreSites(self: *const Guide, comptime n: usize, pos: usize, offset: usize, left: RGB, step: RGB) void {
+        const V = @Vector(n, f32);
+        const zero: V = @splat(0);
+        const one: V = @splat(1);
+        const src = self.source[pos..][0..n];
+        var x: V = undefined;
+        inline for (0..n) |i| x[i] = @as(f32, @floatFromInt(offset + i)) + 0.5;
+        var values: [3]V = undefined;
+        var light = zero;
+        var variance = zero;
+        inline for (0..3) |c| {
+            var channel: @Vector(n, u16) = undefined;
+            inline for (0..n) |i| channel[i] = src[i][c];
+            values[c] = @floatFromInt(channel);
+            light += values[c] * @as(V, @splat(self.weights[c]));
+            variance += @as(V, @splat(self.shot[c])) * values[c] + @as(V, @splat(self.read[c]));
+        }
+        var delta: [3]V = undefined;
+        var power = zero;
+        inline for (0..3) |c| {
+            const ratio = @as(V, @splat(left[c])) + @as(V, @splat(step[c])) * x;
+            delta[c] = ratio * @max(zero, light) - values[c];
+            power += delta[c] * delta[c];
+        }
+        // Keep isolated saturated lines and lamps narrower than a cell.
+        const limit = one + @as(V, @splat(self.tolerance)) * variance;
+        const amount = @min(one, limit / @max(one, power));
+        const weight = @as(V, @splat(self.strength)) * amount * amount;
+        const dst = self.pixels[pos..][0..n];
+        inline for (0..3) |c| {
+            const out = values[c] + delta[c] * weight;
+            const codes: @Vector(n, u16) = @intFromFloat(@min(@as(V, @splat(65535)), @max(zero, out + @as(V, @splat(0.5)))));
+            inline for (0..n) |i| dst[i][c] = codes[i];
         }
     }
 };

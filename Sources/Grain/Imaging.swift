@@ -327,10 +327,15 @@ package actor Imaging {
     package func openingPreview(_ photo: Photo) throws -> (image: CGImage, size: CGSize)? {
         try Task.checkCancellation()
         guard photo.isRaw, !photo.needsDetails, !photo.pendingBalance, !hasEngineFrame(photo),
-              engineFailure(photo) == nil, let file = engineProxy(photo),
-              let proxy = Self.read(file, edge: photo.edits.needsDetail ? 2048 : 640) else { return nil }
+              engineFailure(photo) == nil, let file = engineProxy(photo) else { return nil }
+        // Keep the saved resolution when the picture already includes every
+        // edit. A first drag can still apply the remaining edits at Grid size.
+        let complete = photo.edits == Self.baked(photo.edits)
+        let edge = complete || photo.edits.needsDetail ? 2048 : 640
+        guard let proxy = Self.read(file, edge: edge) else { return nil }
         let input = CGSize(width: proxy.width, height: proxy.height)
         guard let size = Self.outputSize(photo, preview: input) else { return nil }
+        if complete { return (proxy, size) }
         return (try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false), size)
     }
 
