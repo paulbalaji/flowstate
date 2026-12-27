@@ -129,6 +129,8 @@ import os
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
+        let walks = CropWalks(root: root)
+        check("a turn with Auto Sync leaves the other crops alone") { try walks.turnWithAutoSync() }
         try checkExposureMatch(root)
         print("PASS Match Total Exposures in Library and Develop, mixed cameras, skips and one-step Undo")
         try checkRelink(library.catalogue, root: root)
@@ -580,7 +582,7 @@ private var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
 }
 
 func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1, height: Int = 1,
-                    iso: Double? = nil, version: Int = Rendering.current, keywords: [String]? = nil) throws -> Photo {
+                    iso: Double? = nil, version: Int = Rendering.current, orientation: Int? = 1, keywords: [String]? = nil) throws -> Photo {
     var record: [String: Any] = [
         "url": url.absoluteString, "digest": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
         "width": width, "height": height, "camera": camera, "lens": "", "capture": "2026:04:20 05:12:09", "settings": "",
@@ -588,6 +590,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         "albums": ["Set"], "rendering": ["version": version], "edits": try JSONSerialization.jsonObject(with: JSONEncoder().encode(Edits()))
     ]
     record["creditKeywords"] = keywords
+    record["exifOrientation"] = orientation
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
 }

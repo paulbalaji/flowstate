@@ -137,8 +137,9 @@ extension Edits {
                 skipped += 1
             }
         }
-        if let origin {
-            for i in photos.indices where values[i].framing != photos[i].edits.framing || values[i].turns != photos[i].edits.turns {
+        // A turn alone leaves each photo its own crop.
+        if let origin, previous.map({ $0.framing != framing }) ?? groups.contains(.crop) {
+            for i in photos.indices {
                 var item = photos[i]
                 item.edits = values[i]
                 item.adoptCrop(from: origin)
