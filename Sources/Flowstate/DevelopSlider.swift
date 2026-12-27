@@ -2,6 +2,17 @@ import Grain
 import GrainZig
 import SwiftUI
 
+private struct SliderFocus: FocusedValueKey {
+    typealias Value = Bool
+}
+
+extension FocusedValues {
+    var slider: Bool? {
+        get { self[SliderFocus.self] }
+        set { self[SliderFocus.self] = newValue }
+    }
+}
+
 private struct BasicWidthKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
@@ -185,10 +196,11 @@ struct DevelopSlider: View {
         .padding(.trailing, row.trailing)
         .font(.system(size: Style.body)).frame(height: compact ? row.rail_height : row.label_height)
         .disabled(placeholder != nil).opacity(placeholder == nil ? 1 : 0.45)
-        .focusable().focusEffectDisabled().focused($focused)
-        .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { key in
-            guard !editing else { return .ignored }
-            step(key.key == .upArrow ? 1 : -1, coarse: key.modifiers.contains(.shift),
+        .focusable(enabled && placeholder == nil, interactions: .edit)
+        .focusEffectDisabled().focused($focused).focusedValue(\.slider, true)
+        .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
+            guard !editing, enabled, placeholder == nil, key.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+            step(key.key == .upArrow || key.key == .rightArrow ? 1 : -1, coarse: key.modifiers.contains(.shift),
                  fine: key.modifiers.contains(.option))
             return .handled
         }

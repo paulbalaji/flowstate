@@ -205,7 +205,7 @@ import SwiftUI
 
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        for (name, key) in [("E", WorkspaceShortcut.loupe), ("F", .full), ("Tab", .panels(all: false)), ("G", .grid)] {
+        for (name, key) in [("E", WorkspaceShortcut.loupe), ("F", .full), ("Option-Tab", .panels(all: false)), ("G", .grid)] {
             try ends(name) { guard lib.send(key) else { throw Failure("Key \(name)") } }
             lib.send(.develop)
         }

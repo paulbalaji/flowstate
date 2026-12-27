@@ -138,6 +138,8 @@ struct Workspace: View {
     @Binding var canvasShade: Int
     @Environment(\.undoManager) private var undo
     @FocusState private var browsing: Bool
+    @FocusedValue(\.slider) private var sliderFocused
+    @ViewState private var tabbing = false
     private var state: sg_workspace { lib.workspace }
     @ViewState private var secondary = SecondaryPreview()
     @ViewState private var selectedAdjustment: AdjustmentTarget?
@@ -210,9 +212,9 @@ struct Workspace: View {
 
     private func workspace(_ layout: WorkspaceLayout, size: CGSize) -> some View {
         VStack(spacing: 0) {
-            if state.header && !state.full { moduleBar(height: layout.header) }
+            if state.header && !state.full { moduleBar(height: layout.header).focusSection() }
             HStack(spacing: layout.gap) {
-                if layout.left > 0 { leftPanel(layout) }
+                if layout.left > 0 { leftPanel(layout).focusSection() }
                 VStack(spacing: 0) {
                     ZStack {
                         if lib.photos.isEmpty {
@@ -224,11 +226,16 @@ struct Workspace: View {
                     }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle()).focusable().focusEffectDisabled().focused($browsing)
-                        .simultaneousGesture(TapGesture().onEnded { browsing = true })
+                        .overlay {
+                            if tabbing && browsing {
+                                Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
+                            }
+                        }
+                        .simultaneousGesture(TapGesture().onEnded { tabbing = false; browsing = true })
                         .onAppear { browsing = true }
                         .onChange(of: lib.develop) { browsing = true }
                         .onChange(of: lib.scope) { browsing = true }
-                    if !state.full && state.toolbar { toolbar(layout) }
+                    if !state.full && state.toolbar { toolbar(layout).focusSection() }
                 }.frame(width: layout.canvas).background(backdrop).clipped()
                 if state.inspector, !state.full, let photo = lib.active {
                     Inspector(lib: lib, photo: photo)
@@ -236,7 +243,7 @@ struct Workspace: View {
                         .environment(\.targetAdjustment, { name, value, range, digits in
                             selectedAdjustment = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
                         })
-                        .frame(width: layout.right).background(Color.panel).clipped()
+                        .frame(width: layout.right).background(Color.panel).clipped().focusSection()
                 }
             }
             if !state.full {
@@ -591,10 +598,18 @@ struct Workspace: View {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
         }
+        if event.keyCode == 48, !event.modifierFlags.contains(.option) {
+            tabbing = true
+            return false
+        }
         guard !lib.presenting, let input = WorkspaceShortcut.input(event),
               let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags,
                                                   develop: lib.develop, single: single, cropping: lib.cropTool)
         else { return false }
+        // The local monitor sees key events before SwiftUI controls.
+        if case .navigate = key, sliderFocused == true { return false }
+        if key == .space && !browsing { return false }
+        tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }
         if key == .ingest {
             if lib.job == nil { lib.sheet = .ingest }
