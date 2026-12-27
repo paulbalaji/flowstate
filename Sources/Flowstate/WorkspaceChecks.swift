@@ -136,6 +136,7 @@ import os
         print("PASS Crop and Heal open, close, keep and undo alike")
         try checkHeal(root)
         print("PASS Heal drag cancellation, current edits, rotation, Undo, Redo and reopening")
+        if try checkGlow(root) { print("PASS Glow rows select, hide, delete and undo one step at a time") }
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
         check("Undo while holding a mask and a late adjustment during a drag") {
             try checkDragUndo(root)
@@ -407,7 +408,7 @@ private func checkImportMode() throws {
 @MainActor private func checkPanelPreview() throws {
     var edits = Edits()
     let titles = ["Basic", "Tone Curve", EditGroup.mixer.title, EditGroup.grayMixer.title, "Colour Grading", "Calibration", "Detail",
-                  "Lens Corrections", "Transform", "Grain", "Effects"]
+                  "Lens Corrections", "Transform", "Glow", "Grain", "Effects"]
     guard edits.lens, titles.allSatisfy({ withoutPanel($0, edits) == edits }) else { throw Failure("Panel eye on an untouched photo") }
     var raw = edits
     raw.white = WhiteBalance(4000, 12)
@@ -1529,6 +1530,46 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.active?.edits == painted, moved != painted else { throw Failure("Heal Undo lost a stroke") }
     undo.redo()
     guard lib.active?.edits == moved, try catalogue.load().first?.edits == moved else { throw Failure("Heal Redo lost a stroke") }
+}
+
+@MainActor private func checkGlow(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let catalogue = try Catalogue(at: root.appending(path: "Glow"))
+    var photo = try workspacePhoto(root.appending(path: "lamp.jpg"), bytes: Data([1]))
+    var list = sg_glow_list()
+    for style in [1, 3] as [UInt32] { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), style) }
+    photo.edits.glow = try GlowList(list)
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    lib.select(photo)
+    lib.send(.develop)
+    let value = Binding(get: { lib.active?.edits.glow }, set: { next in lib.change { $0.edits.glow = next } })
+    let panel = try SpokenView(GlowPanel(value: value, lib: lib).frame(width: 288), size: CGSize(width: 288, height: 420))
+    defer { panel.close() }
+    func press(_ name: String) throws {
+        undo.beginUndoGrouping()
+        try panel.press(name)
+        undo.endUndoGrouping()
+    }
+    func glow() throws -> sg_glow_list? { try catalogue.load().first?.edits.glow?.value }
+    try waitFor("Glow rows") { panel.contains("Hide Bloom") && panel.contains("Delete Motion") && panel.contains("Add a glow") }
+    try press("Motion")
+    try waitFor("Direction for Motion") { panel.contains("Direction") }
+    try press("Bloom")
+    try waitFor("No Direction for Bloom") { !panel.contains("Direction") }
+    guard lib.active?.edits == photo.edits else { throw Failure("Choosing a glow changed the photo") }
+    try press("Hide Bloom")
+    guard try glow()?.entries.0.enabled == false, try glow()?.count == 2 else { throw Failure("Hiding a glow lost its settings") }
+    try waitFor("Hidden glow") { panel.contains("Show Bloom") }
+    try press("Delete Motion")
+    guard try glow()?.count == 1 else { throw Failure("Glow was not deleted") }
+    undo.undo()
+    undo.undo()
+    guard try catalogue.load().first?.edits == photo.edits else { throw Failure("Undo after hiding and deleting a glow") }
+    return true
 }
 
 @MainActor private func checkCrop(_ root: URL) throws {

@@ -35,10 +35,28 @@ void sg_masks_release(struct sg_masks *set);
 int32_t sg_masks_prepare(struct sg_masks *set, const struct sg_masks *previous,
                          size_t width, size_t height);
 
+typedef struct {
+    uint32_t style; // 0 diffusion, 1 bloom, 2 halation, 3 motion, 4 streak
+    float amount, range, spread, warmth; // 0 to 100, warmth signed
+    float direction, softness; // -180 to 180 degrees, 0 to 100
+    bool enabled; // defaults to true. Disabled entries keep their slot and Amount.
+} sg_glow;
+
+enum { SG_MAX_GLOWS = 5 };
+typedef struct {
+    uint32_t count;
+    sg_glow entries[SG_MAX_GLOWS]; // independent, order has no effect
+} sg_glow_list;
+
+enum { SG_GLOW_SELECT, SG_GLOW_ADD, SG_GLOW_REMOVE, SG_GLOW_RESET, SG_GLOW_TOGGLE };
+// Returns the new selection. Index is the style for Add, otherwise a slot.
+uint32_t sg_glow_edit(sg_glow_list *, uint32_t selected, uint32_t command, uint32_t index);
+
 // Use sg_develop_defaults before setting individual sliders. All amounts in
 // slider units, signed percentages except where indicated.
 typedef struct {
     float contrast, whites, blacks, highlights, shadows;
+    sg_glow_list glow;
     float regions[4]; // shadows, darks, lights, highlights
     float splits[3]; // increasing percentages
     sg_develop_curve curves[4]; // composite, red, green, blue

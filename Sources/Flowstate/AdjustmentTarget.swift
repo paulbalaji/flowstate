@@ -71,7 +71,9 @@ struct AdjustmentTarget {
         // Only sliders on show move. A tool hides the panels, and the panels its sliders.
         let tools = [("Crop/", lib.cropTool), ("Heal/", lib.healing), (MaskPanel.group + "/", lib.masking)]
         for (group, open) in tools where name.hasPrefix(group) != open { return nil }
-        let profile = lib.previewPhoto(photo).edits.profile
+        let edits = lib.previewPhoto(photo).edits
+        if name.hasPrefix("Glow/") && edits.glow == nil { return nil }
+        let profile = edits.profile
         if name.hasPrefix(EditGroup.grayMixer.title + "/") { return profile.isMonochrome ? self : nil }
         if profile.isMonochrome {
             if name == "Basic/Vibrance" || name == "Basic/Saturation" || name.hasPrefix(EditGroup.mixer.title + "/") {

@@ -392,6 +392,7 @@ extension Photo {
             case .colorNoise: finish.chroma > 0
             case .lensVignette: finish.lensAmount != 0
             case .vignette: finish.amount != 0
+            case .glow: edits.glow?.active == true
             case .grain: finish.grain > 0
             case .crop: hasDeliveryCrop
             case .whiteBalance: isRaw ? edits.white != nil || pendingBalance : edits.warmth != 0 || (edits.tint ?? 0) != 0

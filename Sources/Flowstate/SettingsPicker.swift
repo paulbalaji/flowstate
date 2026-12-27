@@ -121,6 +121,7 @@ struct SettingsPicker: View {
                 field(.mixer)
                 field(.grayMixer)
                 field(.grading)
+                field(.glow)
                 field(.grain)
                 field(.calibration)
                 section("Detail", [.sharpening, .luminanceNoise, .colorNoise])

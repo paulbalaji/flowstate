@@ -98,6 +98,7 @@ package struct Edits: Codable, Hashable, Sendable {
     package var colour: ColourEdits?
     package var finishing: FinishingEdits?
     package var masks: MaskRecord?
+    package var glow: GlowList?
     package var repairs: RepairRecord?
     package var exposure = 0.0
     package var contrast = 1.0

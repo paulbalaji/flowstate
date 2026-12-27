@@ -228,6 +228,7 @@ struct Inspector: View {
             section("Grain", open: true) {
                 GrainPanel(lib: lib, type: grainType, value: staged(\.finishing, FinishingEdits())).id(photo.id)
             }
+            GlowPanel(value: stage(\.glow), lib: lib).id(photo.id)
             section("Detail") {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }
@@ -560,13 +561,38 @@ enum CaptureLabel {
     static func text(_ capture: String) -> String { camera.date(from: capture).map(shown.string) ?? capture }
 }
 
+/// Only a panel that changes the photo has something to switch off, so the eye also says which do.
+struct PanelEye: View {
+    @Environment(\.inspectorLayout) private var layout
+    let title: String
+    let lib: Library
+    let inUse: Bool
+    @GestureState private var peeking = false
+
+    var body: some View {
+        ZStack {
+            if inUse || peeking {
+                Image(systemName: lib.heldPanel == title ? "eye.slash" : "eye")
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.active)
+                    .frame(width: 28, height: Style.headerHeight, alignment: .trailing).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).updating($peeking) { _, pressed, _ in pressed = true })
+                    .help("Hold to see the photo without \(title)")
+                    .accessibilityElement().accessibilityLabel("Preview without \(title)")
+                    .accessibilityValue(lib.heldPanel == title ? "On" : "Off").accessibilityAddTraits(.isButton)
+                    .accessibilityAction { lib.toggleEye(title) }
+                    .padding(.leading, layout.panelInset + Style.axis - 7 - 28)
+            }
+        }
+        .onChange(of: peeking) { lib.heldPanel = peeking ? title : nil }
+    }
+}
+
 private struct Fold<Content: View>: View {
     @Environment(\.inspectorLayout) private var layout
     let title: String
     let lib: Library
     let photo: Photo
     let initiallyOpen: Bool
-    @GestureState private var peeking = false
     @ViewState private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let content: () -> Content
@@ -590,21 +616,7 @@ private struct Fold<Content: View>: View {
                 SectionHeader(title: title, hovering: hovering, open: open)
             }.buttonStyle(BareButtonStyle()).onHover { hovering = $0 }
                 .accessibilityValue((open ? "Expanded" : "Collapsed") + (inUse ? ", in use" : ""))
-            .overlay(alignment: .leading) {
-                // Only a panel that changes the photo has something to switch off, so the eye also says which do.
-                if inUse || peeking {
-                    Image(systemName: lib.heldPanel == title ? "eye.slash" : "eye")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.active)
-                        .frame(width: 28, height: Style.headerHeight, alignment: .trailing).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0).updating($peeking) { _, pressed, _ in pressed = true })
-                        .help("Hold to see the photo without \(title)")
-                        .accessibilityElement().accessibilityLabel("Preview without \(title)")
-                        .accessibilityValue(lib.heldPanel == title ? "On" : "Off").accessibilityAddTraits(.isButton)
-                        .accessibilityAction { lib.toggleEye(title) }
-                        .padding(.leading, layout.panelInset + Style.axis - 7 - 28)
-                }
-            }
-            .onChange(of: peeking) { lib.heldPanel = peeking ? title : nil }
+            .overlay(alignment: .leading) { PanelEye(title: title, lib: lib, inUse: inUse) }
         } content: {
             if open {
                 content().padding(.horizontal, layout.panelInset).padding(.bottom, 14)
@@ -650,6 +662,7 @@ func withoutPanel(_ title: String, _ current: Edits) -> Edits {
         edits.finishing?.offsetX = 0
         edits.finishing?.offsetY = 0
     case "Effects": edits.finishing?.amount = 0
+    case "Glow": edits.glow = nil
     case "Grain": edits.finishing?.grain = 0
     default: break
     }

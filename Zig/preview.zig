@@ -59,6 +59,7 @@ const Metal = opaque {};
 pub extern fn sg_metal_available() bool;
 extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
 extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, [*]const u8, usize, [*]const *anyopaque, usize, *f64, ?*anyopaque) bool;
+extern fn sg_metal_lend(*Metal, *const Metal) void;
 extern fn sg_metal_release(*Metal) void;
 comptime {
     if (@import("builtin").os.tag != .macos) _ = @import("metal_absent.zig");
@@ -83,6 +84,12 @@ const Pass = extern struct {
     }
 };
 
+const GlowShape = extern struct { width: u32, height: u32, step: u32, cols: u32, rows: u32 };
+const Diffusion = extern struct { tint: [3]f32, amount: f32, lo: f32, width: f32, wide: f32 };
+// A section reads the fields of the whole photo at another scale.
+const GlowMix = extern struct { shape: GlowShape, pitch: [2]f32, origin: [2]u32 = .{ 0, 0 }, radial: f32, count: u32, added: u32 = 0, diffuse: [5]Diffusion };
+
+const glow = @import("glow.zig");
 const region = @import("region.zig");
 const Section = struct {
     guides: *const @import("guides.zig").Guides,
@@ -98,8 +105,10 @@ const Plan = struct {
     // 0 is the shared input, 1 delivery and 2 the shared lookup tables.
     // 3 and 5 alternate, 4 saves colour, 6 holds horizontal means, 7 and
     // 8 the reduced guides, 9 the transformed frame and 10 the grain.
+    // 11 is the light lent by the whole photo to a section.
     sizes: [11]usize = @splat(0),
-    passes: [96]Pass = undefined,
+    // Five distinct glows can each add 24 passes.
+    passes: [224]Pass = undefined,
     count: usize = 0,
 
     dirty: ?Region = null,
@@ -131,6 +140,8 @@ const Plan = struct {
         // These all reuse slots 7 and 8. Two signs of Clarity do too.
         if (@as(u32, @intFromBool(pyramid)) + @intFromBool(clarity) + @intFromBool(haze) + @intFromBool(noise) > 1) return;
         const stage = @backingInt(first);
+        // Glow spreads a change in the stroke over the whole photo.
+        if (s.glow.on() and stage < @backingInt(restart.Stage.texture)) return;
         if (pyramid and @import("masks.zig").changes(s.masks)[@backingInt(restart.Stage.contrast)] != 0) return;
         if (clarity) {
             const signs = if (a.clarity != 0) self.masks.list.items[0].clarity_signs else 0;
@@ -210,6 +221,93 @@ const Plan = struct {
                 .factors = local_tone.factors(meter),
             });
         }
+    }
+
+    // The early pass leaves linear light in slot 3. Scratch slots 6–8
+    // are free until spatial edits start. Slot 8 ends up holding the light
+    // to add. Retain the source and one
+    // pyramid, a sum of added light and a field for each diffusion.
+    fn scatter(self: *Plan, width: usize, height: usize, entries: []const glow.Glow, camera: bool) GlowMix {
+        const w, const h, const step, const scale = glow.dimensions(width, height);
+        const area = w * h;
+        const shape = GlowShape{ .width = @intCast(width), .height = @intCast(height), .step = @intCast(step), .cols = @intCast(w), .rows = @intCast(h) };
+        const Level = extern struct { width: u32, height: u32, offset: u32 };
+        const MaskData = extern struct { shape: GlowShape, band: glow.Glow.Band };
+        const Expand = extern struct { level: Level, weight: f32, base: u32, last: u32 };
+        const Trail = extern struct { width: u32, height: u32, field: u32, lines: u32, stride: u32, slope: f32, decay: f32 };
+        const Layer = extern struct { width: u32, field: u32, target: u32, tint: [3]f32, crossing: f32 };
+        var mix = GlowMix{ .shape = shape, .pitch = @splat(@floatFromInt(step)), .radial = glow.radialShare(entries, camera), .count = 0, .diffuse = undefined };
+        self.sizes[6] = @max(self.sizes[6], area * 12);
+        self.add("glowSource", 0, w, h, .{ 3, 6, 0, 0 }, shape);
+        var levels: [16]Level = undefined;
+        var length: u32 = 0;
+        var cols = w;
+        var rows = h;
+        for (&levels) |*level| {
+            level.* = .{ .width = @intCast(cols), .height = @intCast(rows), .offset = length };
+            length += @intCast(cols * rows);
+            cols = (cols + 1) / 2;
+            rows = (rows + 1) / 2;
+        }
+        self.sizes[7] = @max(self.sizes[7], length * 24);
+        var built: usize = 0;
+        var added = false;
+        for (entries, 0..) |g, i| {
+            const band = g.band(camera);
+            if (i == 0 or !g.sameSource(entries[i - 1])) {
+                built = 0;
+                self.add("glowGate", @backingInt(g.source()), w, h, .{ 6, 7, 0, 0 }, MaskData{
+                    .shape = shape,
+                    .band = band,
+                });
+            }
+            const weights, const depth = g.weights(scale);
+            while (built < depth) : (built += 1) {
+                self.add("glowReduce", 0, levels[built + 1].width, levels[built + 1].height, .{ 7, 0, 0, 0 }, levels[built]);
+            }
+            for (0..depth + 1) |k| {
+                const j = depth - k;
+                const level = levels[j];
+                self.add("glowExpand", 0, level.width, level.height, .{ 7, 0, 0, 0 }, Expand{
+                    .level = level,
+                    .weight = weights[j],
+                    .base = length,
+                    .last = @intFromBool(k == 0),
+                });
+            }
+            if (g.directional()) {
+                const path = g.path(w, h, scale);
+                const trail = Trail{ .width = @intCast(w), .height = @intCast(h), .field = length, .lines = length * 2, .stride = @intCast(path.lines), .slope = path.slope, .decay = path.decay };
+                const flags = @as(u32, @intFromBool(path.vertical)) | (if (g.style == .streak) @as(u32, 2) else if (path.backwards) @as(u32, 4) else 0);
+                self.sizes[7] = @max(self.sizes[7], (trail.lines + path.width * path.lines) * 12);
+                self.add("glowTrail", flags, path.lines, 1, .{ 7, 0, 0, 0 }, trail);
+                self.add("glowRestore", flags & 1, w, h, .{ 7, 0, 0, 0 }, trail);
+            }
+            const diffuse = g.style == .diffusion;
+            const amount = 0.01 * g.amount;
+            const layer = Layer{
+                .width = @intCast(w),
+                .field = length,
+                .target = @intCast(mix.count * area),
+                .crossing = g.crossing(entries),
+                .tint = if (diffuse) @splat(1) else g.tint() * @as(@Vector(3, f32), @splat(amount)),
+            };
+            self.add("glowAccumulate", @intFromBool(added), w, h, .{ 7, 8, 6, 0 }, layer);
+            if (diffuse) {
+                mix.diffuse[mix.count] = .{ .tint = g.tint(), .amount = amount * (1.07 - 0.07 * amount), .lo = band.lo, .width = band.width, .wide = band.wide };
+                mix.count += 1;
+            } else added = true;
+        }
+        self.sizes[8] = @max(self.sizes[8], (@as(usize, mix.count) + @intFromBool(added)) * area * 12);
+        mix.added = @intFromBool(added);
+        return mix;
+    }
+
+    fn glowFinish(self: *Plan, width: usize, height: usize, mix: GlowMix, fields: u32) void {
+        var data = mix;
+        data.shape.width = @intCast(width);
+        data.shape.height = @intCast(height);
+        self.add("glowFinish", mix.added, width, height, .{ 3, fields, 0, 0 }, data);
     }
 
     // The two spatial passes never read and write the same Metal
@@ -486,6 +584,9 @@ const Source = extern struct {
     matrix: ?*const gamut.Matrix = null,
 };
 
+// Where a section finds the light of the whole photo.
+const lend = 11;
+
 pub const Preview = struct {
     metal: *Metal,
     input: [*]f32 = undefined,
@@ -500,10 +601,13 @@ pub const Preview = struct {
     rgb_profile: ?[2]f32 = null,
     grain_key: ?FieldKey = null,
     spatial_slot: u32 = 4,
+    lent: ?GlowMix = null,
     edits: restart.Cache = .{},
     // Only for a section of the original: the part of the edited photo on
-    // screen, and the part of the photo in the input.
+    // screen, the part of the photo in the input, and the whole photo at
+    // Fit, which works out how light spreads.
     rect: ?region.Rect = null,
+    fit: ?*Preview = null,
     source: region.Rect = .{ .width = 0, .height = 0 },
     capacity: usize = 0,
 
@@ -615,13 +719,13 @@ pub const Preview = struct {
             data.contrast = 0;
         }
         const local = s.highlights != 0 or s.shadows != 0 or active.highlights != 0 or active.shadows != 0;
-        if (local) {
+        if (local or s.glow.on()) {
             // Camera, RGB lighting and profiles, masks, Calibration, Contrast and endpoints.
             const early = 2 | 4 | 8 | 16 | (1 << 26) | (1 << 17) | (3 << 29);
             plan.sizes[3] = self.width * self.height * 12;
             // Highlights and Shadows measure the scene as it is without masks.
             const masked: u32 = flags & (1 << 17);
-            if (masked != 0 and !cached and plan.dirty == null) {
+            if (local and masked != 0 and !cached and plan.dirty == null) {
                 const step = Plan.sceneStep(self.width, self.height);
                 data.spacing = @intCast(step);
                 plan.add("colour", (flags & early & ~masked) | (1 << 19), Plan.sceneCount(self.width, step), Plan.sceneCount(self.height, step), .{ 0, 3, 0, 0 }, data);
@@ -629,9 +733,22 @@ pub const Preview = struct {
             }
             plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
             plan.limit();
-            if (masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null);
-            try plan.local(self.width, self.height, s, if (self.frame) |frame| frame.meter else null);
-            plan.limit();
+            if (local and masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null);
+            if (local) {
+                try plan.local(self.width, self.height, s, if (self.frame) |frame| frame.meter else null);
+                plan.limit();
+            }
+            if (s.glow.on()) {
+                var storage: [5]glow.Glow = undefined;
+                const entries = try s.glow.active(&storage);
+                const part = if (self.frame) |frame| !frame.reduced else false;
+                const mix = if (part) self.lent orelse return error.Invalidated else plan.scatter(self.width, self.height, entries, self.frame != null);
+                if (dst == lend) {
+                    self.lent = mix;
+                    return;
+                }
+                plan.glowFinish(self.width, self.height, mix, if (part) lend else 8);
+            }
             flags &= ~@as(u32, early);
             data.exposure = 1;
             data.contrast = 0;
@@ -853,12 +970,14 @@ pub const Preview = struct {
         var plan = Plan{};
         if (colourOnly(canvas[0], canvas[1], s)) {
             if (!std.meta.eql(self.source, rect)) try self.load(rect, rect);
+            try self.borrow(options, s, canvas);
             try self.colour(&plan, options, s, 1, true);
             return self.submit(&plan, seconds, target);
         }
         const need = (if (moved) rect.reach(g, canvas) else rect).expanded(canvas, region.support(s));
         // Leave room for the next steps of a slider that moves the photo.
         if (!self.source.holds(need)) try self.load(if (moved) need.expanded(canvas, 64) else need, rect);
+        try self.borrow(options, s, canvas);
         plan.sizes[4] = self.width * self.height * 12;
         try self.colour(&plan, options, s, 4, false);
         var input = lens(&plan, s, try plan.spatial(self.width, self.height, self.edge, s), self.source, canvas, false);
@@ -868,6 +987,25 @@ pub const Preview = struct {
         }
         try self.deliver(&plan, s, input, g, rect, if (moved) 0 else (rect.y - self.source.y) * self.width + rect.x - self.source.x);
         return self.submit(&plan, seconds, target);
+    }
+
+    // Light spreads from outside the section, so the whole photo at Fit works
+    // it out with the same edits. At rest the original's own light replaces it.
+    fn borrow(self: *Preview, options: raw.Settings, s: d.Settings, canvas: [2]usize) !void {
+        if (!s.glow.on()) return;
+        const fit = self.fit orelse return error.Invalidated;
+        if (fit.frame == null or !fit.frame.?.reduced) return error.Invalidated;
+        var plan = Plan{};
+        // This overwrites the intermediates of the last picture.
+        fit.previous = null;
+        try fit.colour(&plan, options, s, lend, false);
+        var seconds: f64 = 0;
+        try fit.submit(&plan, &seconds, null);
+        sg_metal_lend(self.metal, fit.metal);
+        var mix = fit.lent.?;
+        for (&mix.pitch, canvas, [_]usize{ fit.width, fit.height }) |*v, native, small| v.* *= @as(f32, @floatFromInt(native)) / @as(f32, @floatFromInt(small));
+        mix.origin = .{ @intCast(self.source.x), @intCast(self.source.y) };
+        self.lent = mix;
     }
 
     fn load(self: *Preview, source: region.Rect, rect: region.Rect) !void {
@@ -1012,11 +1150,13 @@ pub fn guided(frame: *const raw.Prepared, source: region.Rect, memory: []u8) ?*P
     var pixels: [*]f32 = undefined;
     const p = prepare(source.width, source.height, @max(source.width, source.height), .{}, &pixels, memory) orelse return null;
     p.frame = frame;
+    p.source = source;
     return p;
 }
 
 pub fn renderGuides(p: *Preview, guides: *const @import("guides.zig").Guides, view: region.Section, floor: f32, options: raw.Settings, target: ?*anyopaque) ![*]const Pixel {
     const s = options.develop.?.*;
+    try p.borrow(options, s, view.size);
     var plan = Plan{ .section = .{ .guides = guides, .source = view.source, .size = view.size, .floor = floor } };
     plan.sizes[4] = p.width * p.height * 12;
     try p.colour(&plan, options, s, 4, false);
@@ -1083,6 +1223,12 @@ pub export fn sg_preview_decode(input: [*]f32, source: [*]const Pixel, w: usize,
     const job = rgb_source.Source{ .pixels = pixels, .light = null, .response = null };
     d.parallel(&picture, &job, rgb_source.Source.rows) catch return false;
     return true;
+}
+
+pub export fn sg_preview_section(p: *Preview, settings: *const raw.Settings, fit: ?*Preview, target: *anyopaque) bool {
+    p.fit = fit;
+    defer p.fit = null;
+    return sg_preview_texture(p, settings, target);
 }
 
 pub export fn sg_preview_texture(p: *Preview, settings: *const raw.Settings, target: *anyopaque) bool {
@@ -1154,7 +1300,7 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
     });
     defer masks.deinit();
     masks.orientation = 6;
-    for (0..14) |step| {
+    for (0..18) |step| {
         switch (step) {
             0 => {},
             1 => s.grain = 43,
@@ -1179,7 +1325,21 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
             10 => s.grain_type = 0,
             11 => s.masks = &masks,
             12 => s = .{ .masks = &masks },
-            else => s.masks = null,
+            13 => s.masks = null,
+            14 => s.glow = .{ .count = 5, .entries = .{
+                .{ .style = .diffusion, .amount = 33, .range = 100 },
+                .{ .style = .streak, .amount = 26, .direction = 63 },
+                .{ .style = .halation, .amount = 31 },
+                .{ .style = .motion, .amount = 35, .direction = -151 },
+                .{ .style = .bloom, .amount = 28, .warmth = -90 },
+            } },
+            // Glow alone leaves the light before local tone in place.
+            15 => {
+                s.highlights = 0;
+                s.shadows = 0;
+            },
+            16 => s.masks = &masks,
+            else => s.glow = .{},
         }
         @memcpy(&scratch, pixels[0..scratch.len]);
         var picture = d.Picture{ .width = w, .height = h, .full_long_edge = 415, .pixels = &scratch };
@@ -1813,8 +1973,9 @@ test "live brush matches a full redraw after every random stroke across tile sea
         var set = try m.Set.init(&.{.{ .components = &.{part}, .edits = edits }});
         defer set.deinit();
         try set.brushes.put(set.owner.allocator(), @import("brush_stroke.zig").pending, &brush);
-        for ([_]usize{ 0, 173 }, 0..) |edge, zoom| {
+        for ([_]usize{ 0, 173, 0 }, 0..) |edge, zoom| {
             var settings = d.Settings{ .masks = &set, .edge = edge, .radius = 3 };
+            if (zoom == 2) settings.glow = .{ .count = 2, .entries = .{ .{ .amount = 60 }, .{ .style = .diffusion, .amount = 40 }, .{}, .{}, .{} } };
             if (case >= fields.len and zoom == 1) settings.upright = .{ 1, 0.03, 0, -0.02, 1, 0, 0.09, 0.14, 1 };
             const size = try geometry.dimensions(w, h, settings);
             const options = raw.Settings{ .develop = &settings };
@@ -1838,7 +1999,7 @@ test "live brush matches a full redraw after every random stroke across tile sea
                     std.debug.print("brush case {d} edge {d} stroke {d} patch {any}\n", .{ case, edge, stroke, patch });
                     return error.PixelMismatch;
                 }
-                if (case < fields.len and stroke != 0) try std.testing.expect(patch.right > patch.x and patch.right - patch.x < size[0]);
+                if (case < fields.len and stroke != 0 and zoom != 2) try std.testing.expect(patch.right > patch.x and patch.right - patch.x < size[0]);
             }
         }
     }

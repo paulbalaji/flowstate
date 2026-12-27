@@ -54,6 +54,8 @@ On an idle Mac, run `Scripts/zig.sh timing -- edit PHOTO1 PHOTO2 PHOTO3 PHOTO4` 
 
 Heal repairs the photo before anything else reads it. `sg_raw_repair` derives a frame whose camera pixels already hold the repairs, after colour noise reduction and before the tone guides are measured. Fit, 100%, thumbnails and export read that frame, so none of them has its own repair step. The full-size plane shares its memory with the original and only copies the pages a repair touches. `sg_rgb_repair` does the same for finished pictures.
 
+Glow follows Highlights and Shadows and comes before colour, curves, detail and crop. Zig and Metal pool the linear light of the whole photo into a small grid, estimate clipped highlights from it and spread it. The photo itself stays at its own resolution. At 100% a [native region](../Zig/region.zig) reads the grid measured on the original. While a slider moves, the photo at Fit works the light out and lends it to the region, then the original's own light replaces it at rest.
+
 ## Rendering versions
 
 [Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. A build draws only `Rendering.current`, so there is no choice of renderer per photo.

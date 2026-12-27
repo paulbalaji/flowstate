@@ -10,7 +10,7 @@ This list helps choose what to build. A gap is not automatically work to do, see
 
 [Audit and priorities](https://github.com/paulbalaji/flowstate/issues/42) · [Mac shortcuts](#mac-shortcuts) · [Apple Silicon measurements](zig.md)
 
-**First priorities** are safe library migration, recovery, reliable multi-photographer culling and reversible batch edits. The linked issues include completed work as well as gaps. Depth blur [#36](https://github.com/paulbalaji/flowstate/issues/36) and glow [#37](https://github.com/paulbalaji/flowstate/issues/37) remain stretch goals.
+**First priorities** are safe library migration, recovery, reliable multi-photographer culling and reversible batch edits. The linked issues include completed work as well as gaps. Depth blur [#36](https://github.com/paulbalaji/flowstate/issues/36) remains a stretch goal. In the unreleased build, [Glow](https://github.com/paulbalaji/flowstate/issues/37) has five styles and up to five glows per photo.
 
 ## Bring a shoot into a project
 
@@ -38,7 +38,7 @@ The sheet counts orphaned edits and broken links to originals separately. Unedit
 
 For photos marked as edited, flowstate reads the current settings only. Process version 15.4 uses the [preset mapping](#preset-mapping) below. Other versions stay in Lightroom. Crop and straighten use the recorded sensor dimensions and rotations AB, BC, CD and DA. The current settings describe the whole photo. For example, an absent colour noise reduction amount means zero, while an omitted preset slider leaves the target unchanged. In the reference catalogue all 27 steps setting colour noise reduction to zero omitted the amount. All 84 nonzero steps stored it explicitly.
 
-The Edits row counts photos using flowstate profiles, photos with some settings left out and photos whose edits stayed in Lightroom. In Develop, the Lightroom import note under Presets lists changes, substitutions and omissions. These include masks, healing, Lens Blur, Glow, Upright modes without a saved correction, lens profiles and a vignette style without an amount. The original profile data does not transfer. Catalogue and preset imports preserve the original knots of composite and individual channel curves. Outside the supplied range the curve holds the nearest endpoint value.
+The Edits row counts photos using flowstate profiles, photos with some settings left out and photos whose edits stayed in Lightroom. In Develop, the Lightroom import note under Presets lists changes, substitutions and omissions. These include masks, healing, Lens Blur, Upright modes without a saved correction, lens profiles and a vignette style without an amount. The original profile data does not transfer. Catalogue and preset imports preserve the original knots of composite and individual channel curves. Outside the supplied range the curve holds the nearest endpoint value.
 
 The import records Lightroom image identifiers in the project so a repeat cannot replace edits or resurrect photos you removed. A repeat can bring edits to a previously imported photo without them. A local edit protects it even after Reset. Cancel rolls back the whole transaction. Undo Import removes new photos and restores previous edits, notes and eligibility together.
 

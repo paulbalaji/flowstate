@@ -91,6 +91,7 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
     const key = canonical(node.key);
     const Field = struct { Str, *f32, f64, f64 };
     const cal = &s.calibration;
+    const g = &s.glow.entries[0];
     const fields = [_]Field{
         .{ "Contrast2012", &s.contrast, -100, 100 },                      .{ "Whites2012", &s.whites, -100, 100 },                                  .{ "Blacks2012", &s.blacks, -100, 100 },
         .{ "Highlights2012", &s.highlights, -100, 100 },                  .{ "Shadows2012", &s.shadows, -100, 100 },                                .{ "ParametricShadows", &s.regions[0], -100, 100 },
@@ -110,9 +111,12 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
         .{ "GrainSize", &s.size, 0, 100 },                                .{ "GrainFrequency", &s.roughness, 0, 100 },                              .{ "ShadowTint", &cal.shadow_tint, -100, 100 },
         .{ "RedHue", &cal.hue[0], -100, 100 },                            .{ "RedSaturation", &cal.saturation[0], -100, 100 },                      .{ "GreenHue", &cal.hue[1], -100, 100 },
         .{ "GreenSaturation", &cal.saturation[1], -100, 100 },            .{ "BlueHue", &cal.hue[2], -100, 100 },                                   .{ "BlueSaturation", &cal.saturation[2], -100, 100 },
+        .{ "Glow", &g.amount, 0, 100 },                                   .{ "GlowRange", &g.range, 0, 100 },                                       .{ "GlowSpread", &g.spread, 0, 100 },
+        .{ "GlowWarmth", &g.warmth, -100, 100 },                          .{ "GlowDirection", &g.direction, -180, 180 },                            .{ "GlowDirectionalSoftness", &g.softness, 0, 100 },
     };
     for (fields) |f| if (is(key, f[0])) {
         f[1].* = @floatCast(try scalar(node, f[2], f[3]));
+        if (std.mem.startsWith(u8, key, "Glow")) s.glow.count = 1;
         return true;
     };
     inline for (.{ "Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta" }, 0..) |band, i| {
@@ -149,10 +153,14 @@ fn slider(s: *d.Settings, node: *const Node) !bool {
             return true;
         }
     }
-    if (is(key, "PostCropVignetteStyle")) {
-        const style = try scalar(node, 1, 3);
+    const glow = is(key, "GlowStyle");
+    if (glow or is(key, "PostCropVignetteStyle")) {
+        const style = if (glow) try scalar(node, 0, 4) else try scalar(node, 1, 3);
         if (style != @trunc(style)) return invalid;
-        s.vignette_style = @intFromFloat(style);
+        if (glow) {
+            g.style = @fromBackingInt(@as(u32, @intFromFloat(style)));
+            s.glow.count = 1;
+        } else s.vignette_style = @intFromFloat(style);
         return true;
     }
     if (is(key, "CropAngle")) {
@@ -463,6 +471,8 @@ const Preset = struct {
                 try self.record(key, false);
             }
         }
+        // Every setting of an untouched photo names a style. Zero is no glow.
+        if (self.edits.glow.entries[0].amount == 0) self.edits.glow = .{};
         if (catalogue) {
             if (!bad_crop and crop_fields == 4) {
                 self.info.crop = true;
@@ -854,4 +864,18 @@ test "creative strengths combine with explicit sliders and leave unrelated treat
         defer sg_preset_release(other);
         try std.testing.expect(sg_preset_adapted(other) == null and other.edits.saturation == -5);
     }
+}
+
+test "a Glow preset projects a warm motion trail upwards" {
+    const preset = try fixture(start ++
+        \\c:Glow="70" c:GlowStyle="3" c:GlowRange="40" c:GlowSpread="55" c:GlowWarmth="90" c:GlowDirection="-90" c:GlowDirectionalSoftness="10">
+    ++ end);
+    defer sg_preset_release(preset);
+    const w = 129;
+    var picture: [w * w][3]f32 = @splat(@splat(0));
+    for (61..68) |y| @memset(picture[y * w + 61 .. y * w + 68], @splat(0.8));
+    try std.testing.expectEqual(0, d.sg_develop(@ptrCast(&picture), 3 * w * w, w, w, w, sg_preset_settings(preset).develop));
+    const trail = picture[50 * w + 64];
+    try std.testing.expect(trail[0] > trail[2] and trail[2] > 0.01);
+    try std.testing.expectEqual(@as(f32, 0), picture[78 * w + 64][0]);
 }
