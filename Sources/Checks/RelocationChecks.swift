@@ -15,7 +15,7 @@ extension Checks {
         let target = directory("Archive/Renamed"), nested = directory("Archive/Renamed/Evening")
         try files.createDirectory(at: nested, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
-        let project = folder.appending(path: "Studio.silvergrain")
+        let project = folder.appending(path: "Studio.flowstate")
         let db = try Catalogue.project(project, cache: folder, create: true)
         let viewer = Imaging(previews: db.previews)
         let tracked = [other, source, child]
@@ -119,7 +119,7 @@ extension Checks {
         // Force a real failure writing the watch, even though all photo checks pass.
         let refreshed = try await FolderRelocation.scan(from: source, to: target, catalogue: rows, viewer: viewer)
         let confirmed = refreshed.matches.filter { $0.canReconnect && $0.photo.url != unchecked.url }
-        let blocked = folder.appending(path: "Blocked.silvergrain")
+        let blocked = folder.appending(path: "Blocked.flowstate")
         try await db.backup(to: blocked)
         try blockWatchUpdate(blocked)
         let rollback = try Catalogue.project(blocked, cache: folder)
@@ -136,8 +136,8 @@ extension Checks {
                    result.families[master.url]?.map(\.url) == [dayFile, dayFile] &&
                    result.families[night.url]?.map(\.url) == [nightFile],
                    "only the chosen watch and checked families move, preserving the overlapping child watch")
-        let snapshot = folder.appending(path: "Backup.silvergrain")
-        let restored = folder.appending(path: "Restored.silvergrain")
+        let snapshot = folder.appending(path: "Backup.flowstate")
+        let restored = folder.appending(path: "Restored.flowstate")
         try await db.backup(to: snapshot)
         try await Catalogue.restore(from: snapshot, to: restored)
         let arrival = nested.appending(path: "later.dng")

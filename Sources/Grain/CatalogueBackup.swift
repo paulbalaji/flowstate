@@ -14,14 +14,14 @@ extension Catalogue {
     // Use a separate SQLite reader. The open catalogue stays on its own actor.
     private static func snapshot(from source: URL, project: Bool, to destination: URL) async throws {
         try Task.checkCancellation()
-        guard source.isFileURL, destination.isFileURL, destination.pathExtension.lowercased() == "silvergrain" else {
-            throw Failure("Choose a new .silvergrain project file.")
+        guard source.isFileURL, destination.isFileURL, destination.pathExtension.lowercased() == "flowstate" else {
+            throw Failure("Choose a new .flowstate project file.")
         }
         let manager = FileManager.default
         let stage = destination.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)")
         try manager.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? manager.removeItem(at: stage) }
-        let copy = stage.appending(path: "Copy.silvergrain")
+        let copy = stage.appending(path: "Copy.flowstate")
         try Data().write(to: copy, options: .withoutOverwriting)
         // Foundation can abbreviate /private/var to /var, which SQLite's
         // no-follow open rejects. Resolve the parent before opening the file.

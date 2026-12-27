@@ -100,7 +100,7 @@ jobs:
       - name: Test the Zig core, rendering parity and Swift integration
         run: |
           .build/toolchain/bin/python Scripts/synthetic_dng.py "$RUNNER_TEMP/Chart.dng"
-          SILVERGRAIN_TEST_DNG="$RUNNER_TEMP/Chart.dng" Scripts/zig.sh test
+          FLOWSTATE_TEST_DNG="$RUNNER_TEMP/Chart.dng" Scripts/zig.sh test
 
   package:
     needs: site
@@ -114,19 +114,19 @@ jobs:
       - uses: ./.github/actions/toolchain
       - name: Package and verify the macOS app
         run: |
-          SILVERGRAIN_INSTALL_DIR="$(mktemp -d)"
-          export SILVERGRAIN_INSTALL_DIR
+          FLOWSTATE_INSTALL_DIR="$(mktemp -d)"
+          export FLOWSTATE_INSTALL_DIR
           Scripts/install.sh
           Scripts/install.sh
-          codesign --verify --strict "$SILVERGRAIN_INSTALL_DIR/Silvergrain.app"
-          contents="$SILVERGRAIN_INSTALL_DIR/Silvergrain.app/Contents"
+          codesign --verify --strict "$FLOWSTATE_INSTALL_DIR/flowstate.app"
+          contents="$FLOWSTATE_INSTALL_DIR/flowstate.app/Contents"
           icon=$(plutil -extract CFBundleIconFile raw "$contents/Info.plist")
-          iconutil -c iconset "$contents/Resources/$icon" -o "$SILVERGRAIN_INSTALL_DIR/App.iconset"
+          iconutil -c iconset "$contents/Resources/$icon" -o "$FLOWSTATE_INSTALL_DIR/App.iconset"
           for size in 16 32 128 256 512; do
-            test -s "$SILVERGRAIN_INSTALL_DIR/App.iconset/icon_${size}x${size}.png"
-            test -s "$SILVERGRAIN_INSTALL_DIR/App.iconset/icon_${size}x${size}@2x.png"
+            test -s "$FLOWSTATE_INSTALL_DIR/App.iconset/icon_${size}x${size}.png"
+            test -s "$FLOWSTATE_INSTALL_DIR/App.iconset/icon_${size}x${size}@2x.png"
           done
-          "$SILVERGRAIN_INSTALL_DIR/Silvergrain.app/Contents/MacOS/Silvergrain" --check-workspace
+          "$FLOWSTATE_INSTALL_DIR/flowstate.app/Contents/MacOS/flowstate" --check-workspace
       - name: Render an XMP adjustment and capture the demo workspace
         run: |
           .build/toolchain/bin/python - <<'PY'
@@ -160,7 +160,7 @@ jobs:
               row = dict(raw=str(source), albums=["Selects"], rating=4, flag="pick")
               manifest.write_text(json.dumps([dict(row, id="master", settings=str(settings)),
                                               dict(row, id="copy", master="master", mono=True)]))
-              project = root / "fixture.silvergrain"
+              project = root / "fixture.flowstate"
               original = source.read_bytes()
               command = ["Scripts/zig.sh", "render", "--", "--mirror", manifest, project, root]
               subprocess.run(command, check=True)

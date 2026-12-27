@@ -1,4 +1,4 @@
-# Zig-first Silvergrain
+# Zig-first flowstate
 
 Zig is the default for new application logic. Keep platform services behind a narrow interface where they provide a concrete benefit. Share a pbio package once a second project actually needs the same code and has tests for the same behaviour.
 
@@ -6,8 +6,8 @@ Zig is the default for new application logic. Keep platform services behind a na
 
 - [build.zig](../build.zig) builds the engine and the [executable entry point](../Zig/main.zig) for Apple Silicon, targeting macOS 14 with M1 instructions and runtime safety checks. SwiftPM builds a static host and the developer tools. The app, tools and checks use the same Zig object.
 - [Portable Zig](../Zig/portable.zig) handles workspace transitions, layout, selection, shortcuts, slider gestures, capture times, histogram bins, focus, colour tables, curves and render planning. It builds without Apple frameworks. [SQLite](../Zig/catalogue.zig) owns the schema, queries, transactions and writer checks. Swift still encodes the existing JSON records. Zig also copies each photo’s `rendering` value into its own column.
-- [Develop sliders](../Sources/Silvergrain/DevelopSlider.swift) use Zig for layout, values and gestures. [SwiftUI draws them](../Sources/Silvergrain/SliderRail.swift).
-- SwiftUI and AppKit own the event loop, views, text, accessibility and native dialogs. Swift still owns projects, photo records, history, jobs and parts of the processing pipeline. Apple frameworks provide RAW decoding, colour management, Vision, Core Image and GPU execution. See the [remaining migration](https://github.com/paulbalaji/silvergrain/issues/64). Keep imaging research and experiments separate in Neuro.
+- [Develop sliders](../Sources/Flowstate/DevelopSlider.swift) use Zig for layout, values and gestures. [SwiftUI draws them](../Sources/Flowstate/SliderRail.swift).
+- SwiftUI and AppKit own the event loop, views, text, accessibility and native dialogs. Swift still owns projects, photo records, history, jobs and parts of the processing pipeline. Apple frameworks provide RAW decoding, colour management, Vision, Core Image and GPU execution. See the [remaining migration](https://github.com/paulbalaji/flowstate/issues/64). Keep imaging research and experiments separate in Neuro.
 
 ## Rendering versions
 
@@ -21,15 +21,15 @@ Zig is the default for new application logic. Keep platform services behind a na
 
 `Catalogue.loadUpdated` runs each time a catalogue opens. It moves every older photo to the current version in one save and keeps the earlier edit values. If the save fails, the catalogue does not open and nothing changes. A build refuses to open a catalogue that holds a photo with a newer version. It checks before it writes anything, because saving a photo would drop edits it does not know.
 
-Version 2 changes how edits look on JPEG, HEIC, PNG and TIFF originals. Every photo gets new preview names, so Silvergrain draws all previews again. An offline photo shows its version 1 preview, marked **Preview out of date**, until its original is back.
+Version 2 changes how edits look on JPEG, HEIC, PNG and TIFF originals. Every photo gets new preview names, so flowstate draws all previews again. An offline photo shows its version 1 preview, marked **Preview out of date**, until its original is back.
 
-To replace Apple RAW ([#74](https://github.com/paulbalaji/silvergrain/issues/74)):
+To replace Apple RAW ([#74](https://github.com/paulbalaji/flowstate/issues/74)):
 
 1. Run `Imaging.keepPreview` on every edited RAW that still uses Apple RAW and whose original is online, before that renderer goes. This saves the finished picture at up to 2048 px. Nothing calls it yet.
 2. Set `Rendering.current` to 3 and delete the Apple RAW path. Keep the edit values the same in this step, because kept pictures are found by their edits.
 3. Pass the renderer’s profiles to `Imaging(profile:)`. Adobe Color and Adobe Monochrome already pass theirs. Other previews say `none`.
 
-After that, Silvergrain shows an offline photo with the picture kept in step 1 if the edits have not changed since. Otherwise it applies the edits to an older neutral preview. Both are marked **Preview out of date**.
+After that, flowstate shows an offline photo with the picture kept in step 1 if the edits have not changed since. Otherwise it applies the edits to an older neutral preview. Both are marked **Preview out of date**.
 
 `PreviewKey` names saved previews and frames in memory. It combines the original’s hash, version, decoder, profile and either the lens correction or a hash of the edits. The decoder is the macOS build for RAW files. The profile is a hash of its files. Edits at their defaults do not count, so a new setting keeps existing names. If you add a new group of settings, add it to `PreviewKey.defaults`. JPEG, HEIC, PNG and TIFF originals had shorter preview names on version 1. A RAW preview from before this scheme has no macOS build, so it counts as out of date. A new preview drawn from the original replaces the same picture from other macOS builds. Previews from other versions and profiles stay, since another project may need them while its original is offline. Delete the previews of earlier versions in a separate step after the switch.
 
@@ -42,8 +42,8 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as described in the [build i
 ```sh
 Scripts/zig.sh test
 Scripts/package.sh
-codesign --verify --strict .build/Silvergrain.app
-.build/Silvergrain.app/Contents/MacOS/Silvergrain --check-workspace
+codesign --verify --strict .build/flowstate.app
+.build/flowstate.app/Contents/MacOS/flowstate --check-workspace
 Scripts/zig.sh bench
 ```
 
@@ -55,8 +55,8 @@ The test suite creates temporary fixtures, checks the catalogue, image processin
 
 ## Data and processing
 
-- Originals remain ordinary files. The app stores paths, metadata, tags, credits, ratings, collection membership and edit settings as JSON records in SQLite. Back up `~/Library/Application Support/Silvergrain/Catalogue.sqlite` with the app closed. The adjacent `Previews` folder is disposable when originals are available. It currently has no automatic size limit.
-- Set `SILVERGRAIN_HOME` to use a separate catalogue directory. Paths are absolute. Moving a source can leave a cached image visible while export fails. Export checks the source hash before rendering.
+- Originals remain ordinary files. The app stores paths, metadata, tags, credits, ratings, collection membership and edit settings as JSON records in SQLite. Back up `~/Library/Application Support/flowstate/Catalogue.sqlite` with the app closed. The adjacent `Previews` folder is disposable when originals are available. It currently has no automatic size limit.
+- Set `FLOWSTATE_HOME` to use a separate catalogue directory. Paths are absolute. Moving a source can leave a cached image visible while export fails. Export checks the source hash before rendering.
 - Zig owns the executable entry point, workspace decisions, layout, SQLite transactions, image kernels and render planning. SwiftUI and AppKit host the workspace. Metal accelerates Core Image when available. Browsing uses cached JPEG previews up to 2048 px. A small in-memory cache keeps recent frames available and the previous edit stays visible while the next one renders. Export renders the original again, so RAW highlights and colour can differ from the preview.
 - Vision supplies local subject labels when available. Sharpness is estimated from edge contrast on a reduced image. Compare similar compositions. Texture and noise can score highly. The app never rejects a photo automatically.
 - RAW decoding depends on the installed macOS version. See the [camera limits](../README.md#required-raw-cameras) for model and compression limits. No video workflow is included.
@@ -78,7 +78,7 @@ Three processes per build ran in A/B, B/A, A/B order. Each stage used three warm
 | Peak memory footprint | 1141.36 | 397.24 | 65.2% |
 | Maximum resident set | 2222.38 | 1623.56 | 26.9% |
 
-Memory fell after adding per-image autorelease pools around native import, preview and JPEG work. Before that change the Zig build also peaked around 1140 MiB of footprint. Ingest and delivery medians were essentially unchanged. Preview generation was 1.04× faster in this sample. These timings exclude window presentation. Real RAW shoots, cold storage and [input-to-display latency](https://github.com/paulbalaji/silvergrain/issues/75) still need measurement.
+Memory fell after adding per-image autorelease pools around native import, preview and JPEG work. Before that change the Zig build also peaked around 1140 MiB of footprint. Ingest and delivery medians were essentially unchanged. Preview generation was 1.04× faster in this sample. These timings exclude window presentation. Real RAW shoots, cold storage and [input-to-display latency](https://github.com/paulbalaji/flowstate/issues/75) still need measurement.
 
 ### Reproduce on the same Mac
 

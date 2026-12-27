@@ -64,7 +64,7 @@ pub fn main(init: std.process.Init) !void {
         .iso = input.iso,
         .rawCount = @as(u8, if (input.dual) 2 else 1),
         .shotSelect = 0,
-        .decoder = "silvergrain-cr2",
+        .decoder = "flowstate-cr2",
         .demosaic = @as([]const u8, if (detail) "5d4-mono-detail" else if (mono) "5d4-mono-noise" else if (relative) "5d4-relative" else "5d4-directional"),
     }, .{});
     try output.write(io, dir, args[2], pixels, meta);

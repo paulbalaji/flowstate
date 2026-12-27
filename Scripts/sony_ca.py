@@ -13,8 +13,8 @@ def check_probe(meta):
     method, quality = meta.get("demosaic"), meta.get("requestedQuality")
     decoder = meta.get("decoder")
     libraw = decoder == "sony_arw2_load_raw()"
-    lossless = decoder == "silvergrain-sony-ljpeg"
-    native = (decoder == "silvergrain-arw2" or lossless) and quality is None
+    lossless = decoder == "flowstate-sony-ljpeg"
+    native = (decoder == "flowstate-arw2" or lossless) and quality is None
     size = (7168, 5120) if lossless else (7040, 4688)
     directional = ((libraw and method == "a7iv-directional" and quality == -1)
                    or (native and method in ("a7iv-directional", "a7iv-relative")))
@@ -32,7 +32,7 @@ def check_probe(meta):
 def converted_size(meta):
     """Dimensions of the Lightroom DNG, before intersecting the probe's visible area."""
     check_probe(meta)
-    return (7038, 4686) if meta["decoder"] == "silvergrain-sony-ljpeg" else (7040, 4688)
+    return (7038, 4686) if meta["decoder"] == "flowstate-sony-ljpeg" else (7040, 4688)
 
 
 def _tables(source, meta, distortion):
@@ -41,7 +41,7 @@ def _tables(source, meta, distortion):
         main = tif.pages[0]
         raw, = (p for p in (main.pages or ()) if p.photometric == 32803 and not p.is_reduced)
         tags = raw.tags
-        lossless = meta["decoder"] == "silvergrain-sony-ljpeg"
+        lossless = meta["decoder"] == "flowstate-sony-ljpeg"
         expected = (7, 4) if lossless else (32767, 2)
         if (main.tags.valueof(271) != "SONY" or main.tags.valueof(272) != "ILCE-7M4"
                 or main.tags.valueof(274) != 1 or tags.valueof(274, 1) != 1
@@ -297,7 +297,7 @@ def profile_reader(read, dng, meta, info, planes, profile, library):
             raise ValueError("Missing or oversized Sony XMP")
         exif = tags.valueof(34665, {})
         zoom = isinstance(exif, dict) and exif.get("LensModel") == ZOOM
-        if zoom and meta["decoder"] != "silvergrain-sony-ljpeg":
+        if zoom and meta["decoder"] != "flowstate-sony-ljpeg":
             raise ValueError("Expected the lossless Sony zoom layout")
         radial = _distortion(xmp.value, zoom=zoom)
         if zoom:

@@ -3,14 +3,14 @@ import PackageDescription
 
 // Zig owns the executable. SwiftPM produces the Apple platform host and tools.
 let package = Package(
-    name: "Silvergrain",
+    name: "Flowstate",
     platforms: [.macOS(.v14)],
-    products: [.library(name: "SilvergrainMac", type: .static, targets: ["Silvergrain"])],
+    products: [.library(name: "FlowstateMac", type: .static, targets: ["Flowstate"])],
     targets: [
         .systemLibrary(name: "GrainZig", path: "Zig/include"),
         .target(name: "Grain", dependencies: ["GrainZig"], linkerSettings: [.linkedLibrary("sqlite3")]),
-        .target(name: "Silvergrain", dependencies: ["Grain", "GrainZig"]),
-        .executableTarget(name: "Screenshots", dependencies: ["Silvergrain", "Grain"]),
+        .target(name: "Flowstate", dependencies: ["Grain", "GrainZig"]),
+        .executableTarget(name: "Screenshots", dependencies: ["Flowstate", "Grain"]),
         .executableTarget(name: "RenderPairs", dependencies: ["Grain", "GrainZig"]),
         .executableTarget(name: "KernelBench", dependencies: ["Grain"]),
         .executableTarget(name: "WorkflowBench", dependencies: ["Grain"]),

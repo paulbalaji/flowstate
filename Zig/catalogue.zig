@@ -15,8 +15,8 @@ const save_folders =
     \\ON CONFLICT(key) DO UPDATE SET record=excluded.record
 ;
 const project_schema = std.fmt.comptimePrint("PRAGMA application_id = {d}; {s}", .{ application_id, photos_schema });
-const newer_failure = "A newer version of Silvergrain updated this catalogue. Open it with that version.";
-const open_failure = "Cannot open the Silvergrain catalogue.";
+const newer_failure = "A newer version of flowstate updated this catalogue. Open it with that version.";
+const open_failure = "Cannot open the flowstate catalogue.";
 
 const Error = error{Catalogue};
 const Rows = c.sqlite3_stmt;
@@ -69,7 +69,7 @@ const Catalogue = struct {
         const query = try self.prepare("PRAGMA application_id");
         defer _ = c.sqlite3_finalize(query);
         if (c.sqlite3_step(query) != c.SQLITE_ROW or c.sqlite3_column_int(query, 0) != application_id or
-            c.sqlite3_db_readonly(self.db, "main") != 0) return self.fail("Choose a writable Silvergrain project.");
+            c.sqlite3_db_readonly(self.db, "main") != 0) return self.fail("Choose a writable flowstate project.");
         _ = c.sqlite3_finalize(try self.prepare("SELECT path, record FROM photos LIMIT 0"));
     }
 
@@ -654,7 +654,7 @@ test "opening a project never creates or modifies another file" {
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_open(foreign.ptr, &db));
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, photos_schema, null, null, null));
     try testing.expectEqual(-1, sg_catalogue_open(foreign, true, false, 2, &handle));
-    try expectMessage("Choose a writable Silvergrain project.", handle);
+    try expectMessage("Choose a writable flowstate project.", handle);
     sg_catalogue_close(handle);
     try testing.expectEqual(c.SQLITE_ERROR, c.sqlite3_exec(db, "SELECT 1 FROM saved_filters", null, null, null));
 }

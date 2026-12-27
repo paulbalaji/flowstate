@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_CATALOGUE_H
-#define SILVERGRAIN_CATALOGUE_H
+#ifndef FLOWSTATE_CATALOGUE_H
+#define FLOWSTATE_CATALOGUE_H
 
 #include <stdbool.h>
 #include <stddef.h>

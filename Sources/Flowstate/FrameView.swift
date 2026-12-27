@@ -141,7 +141,7 @@ struct FrameView: View {
             if error == nil, rendered?.request.sameSource(as: request) == true, rendered?.outdated == true {
                 Label("Preview out of date", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
-                    .help("Silvergrain can’t read the original, so this preview may differ from your export. Reconnect the original to update it.")
+                    .help("flowstate can’t read the original, so this preview may differ from your export. Reconnect the original to update it.")
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(4)
             }
             if let error {

@@ -32,7 +32,7 @@ class SyntheticDNGChecks(unittest.TestCase):
                 self.assertEqual(page.photometric, 32803)
                 self.assertEqual(page.tags[33421].value, (2, 2))
                 self.assertEqual(bytes(page.tags[33422].value), bytes([0, 1, 1, 2]))
-                self.assertEqual(page.tags[50708].value, "Silvergrain Synthetic Bayer 1")
+                self.assertEqual(page.tags[50708].value, "flowstate Synthetic Bayer 1")
                 self.assertEqual(page.tags[50714].value, 512)
                 self.assertEqual(page.tags[50717].value, 16383)
                 self.assertEqual(page.tags[50728].value, (1, 1, 1, 1, 1, 1))

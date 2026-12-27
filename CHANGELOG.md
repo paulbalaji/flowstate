@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Silvergrain are listed here.
+All notable changes to flowstate are listed here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0.0, any release can change how edits look or upgrade the catalogue.
 
@@ -8,12 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/silvergrain/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
+- Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
 - Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
 
 ### Changed
 
-- **Your existing edits can look different.** Silvergrain now draws Develop edits with its own engine on JPEG, HEIC, PNG and TIFF photos, and on RAW files with an Adobe profile. RAW files with other profiles still use Apple's decoder and look the same. Your edits, ratings and albums are kept.
+- **Your existing edits can look different.** flowstate now draws Develop edits with its own engine on JPEG, HEIC, PNG and TIFF photos, and on RAW files with an Adobe profile. RAW files with other profiles still use Apple's decoder and look the same. Your edits, ratings and albums are kept.
 - All previews are drawn again after the update. While an original is offline, its photo shows the old preview, marked as out of date.
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
 - A photo that needs more memory than your Mac has shows an error instead of opening.
@@ -48,8 +48,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Copy, paste, sync and Auto Sync for Develop settings, with one Undo for the whole batch.
 - Lightroom presets in XMP and `.lrtemplate` format. Settings that can't be applied are listed before you use one.
 - Export of JPEGs, original RAWs or both, with a long edge and a file size limit.
-- Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/silvergrain/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
+- Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/silvergrain/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/paulbalaji/silvergrain/releases/tag/v0.1.0
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0
