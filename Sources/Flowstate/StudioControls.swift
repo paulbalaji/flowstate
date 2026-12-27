@@ -190,6 +190,7 @@ struct StudioPicker<T: Hashable>: View {
     let inline: Alignment?
     /// Whether the choice differs from the default, where that matters.
     let edited: Bool?
+    let hover: ((T, Bool) -> Void)?
     let title: (T) -> String
     @ViewState private var showing = false
     @ViewState private var hovering = false
@@ -197,12 +198,14 @@ struct StudioPicker<T: Hashable>: View {
     @ViewState private var controlWidth: CGFloat = 0
     @FocusState private var navigating: Bool
 
-    init(_ label: String, selection: Binding<T>, options: [T], inline: Alignment? = nil, edited: Bool? = nil, title: @escaping (T) -> String) {
+    init(_ label: String, selection: Binding<T>, options: [T], inline: Alignment? = nil, edited: Bool? = nil,
+         hover: ((T, Bool) -> Void)? = nil, title: @escaping (T) -> String) {
         self.label = label
         _selection = selection
         self.options = options
         self.inline = inline
         self.edited = edited
+        self.hover = hover
         self.title = title
     }
 
@@ -274,7 +277,11 @@ struct StudioPicker<T: Hashable>: View {
                             .chip(i == cursor ? .selected : .clear).padding(.horizontal, 4)
                             .contentShape(Rectangle())
                         }.buttonStyle(BareButtonStyle()).focusable(false).id(i)
-                        .onHover { if $0 { cursor = i } }
+                        .onHover { inside in
+                            if inside { cursor = i }
+                            hover?(item, inside)
+                        }
+                        .onDisappear { hover?(item, false) }
                         .help(title(item)).accessibilityLabel(title(item))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }

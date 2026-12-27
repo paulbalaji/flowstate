@@ -3,10 +3,24 @@ import GrainZig
 import SwiftUI
 import UniformTypeIdentifiers
 
+private struct PresetFocus: FocusedValueKey {
+    typealias Value = Bool
+}
+
+extension FocusedValues {
+    var presetRow: Bool? {
+        get { self[PresetFocus.self] }
+        set { self[PresetFocus.self] = newValue }
+    }
+}
+
 /// Presets in their folders. A click applies one like any other edit, and Undo takes it back.
 /// The arrow in front of a preset opens what it changes, adapts and skips, before or after using it.
 struct PresetPanel: View {
     let lib: Library
+    let scroll: ScrollViewProxy
+    @FocusState private var focused: URL?
+    @Environment(\.focusPhoto) private var focusPhoto
     @ViewState private var opened = Set<String>()
     @ViewState private var folded = Set<String>()
     @ViewState private var explained = Set<URL>()
@@ -22,12 +36,12 @@ struct PresetPanel: View {
                         .lineLimit(1).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
                         .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
                 }
-                folders(lib.personal.presets, personal: true)
+                foldersView(lib.personal.presets, personal: true)
                 if !lib.personal.presets.isEmpty && !lib.presets.isEmpty {
                     Text("Lightroom").font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                         .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
                 }
-                folders(lib.presets, personal: false)
+                foldersView(lib.presets, personal: false)
                 if !failures.isEmpty {
                     SidebarRow(title: "Some presets could not be read", symbol: "exclamationmark.triangle", tint: .warning) {
                         lib.error = failures.prefix(8).joined(separator: "\n")
@@ -41,19 +55,36 @@ struct PresetPanel: View {
                 Button("Read Presets Again") { close(); lib.loadPresets() }.disabled(lib.scanning)
             }
         }
+        .onChange(of: lib.current) { focused = nil }
+        .onChange(of: lib.active?.digest) { focused = nil }
+        .onChange(of: focused) { if focused == nil { lib.endKeyboardPreview() } }
+        .onDisappear { lib.endPreview() }
         .onChange(of: lib.savedFolder) {
             if let folder = lib.savedFolder { folded.remove(folder); lib.savedFolder = nil }
         }
     }
 
-    private func folders(_ presets: [Preset], personal: Bool) -> some View {
+    private struct Folder {
+        let name: String
+        let items: [Preset]
+        let flat, open: Bool
+    }
+
+    private func folders(_ presets: [Preset], personal: Bool) -> [Folder] {
         let groups = Dictionary(grouping: presets, by: \.group)
-            .sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
-        return ForEach(groups, id: \.key) { name, items in
-            if !personal && groups.count == 1 && lib.personal.presets.isEmpty {
+        let flat = !personal && groups.count == 1 && lib.personal.presets.isEmpty
+        return groups.sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }.map { name, items in
+            Folder(name: name, items: items.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending },
+                   flat: flat, open: flat || (personal ? !folded.contains(name) : opened.contains(name)))
+        }
+    }
+
+    private func foldersView(_ presets: [Preset], personal: Bool) -> some View {
+        ForEach(folders(presets, personal: personal), id: \.name) { folder in
+            let name = folder.name, items = folder.items, open = folder.open
+            if folder.flat {
                 rows(items, inset: 0)
             } else {
-                let open = personal ? !folded.contains(name) : opened.contains(name)
                 let toggle = {
                     if personal { folded.formSymmetricDifference([name]) }
                     else { opened.formSymmetricDifference([name]) }
@@ -66,16 +97,32 @@ struct PresetPanel: View {
     }
 
     private func rows(_ presets: [Preset], inset: CGFloat) -> some View {
-        ForEach(presets.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { preset in
+        ForEach(presets) { preset in
             let usable = !preset.supported.isEmpty, open = explained.contains(preset.id), several = lib.selected.count
-            SidebarRow(title: preset.name, open: open, quiet: true, toggle: { explain(preset, !open) }, inset: inset,
-                       selected: lib.inUse(preset)) {
+            let apply = {
                 // Nothing here can be applied, so a click can only say why.
                 guard usable, lib.current != nil else { explain(preset, true); return }
                 lib.apply(preset)
                 let effect = preset.effect(on: lib.active)
                 if preset.adaptedProfile != nil || !effect.adapted.isEmpty || !effect.skipped.isEmpty { explain(preset, true) }
             }
+            SidebarRow(title: preset.name, open: open, quiet: true, toggle: { explain(preset, !open) }, inset: inset,
+                       selected: lib.inUse(preset), action: apply)
+            .id(preset.id)
+            .focusable().focusEffectDisabled()
+            .focusRing(focused == preset.id)
+            .focused($focused, equals: preset.id)
+            .focusedValue(\.presetRow, true)
+            .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape]) { key in
+                switch key.key {
+                case .return: apply()
+                case .escape: lib.endPreview(); focusPhoto()
+                default: move(from: preset, by: key.key == .upArrow ? -1 : 1)
+                }
+                return .handled
+            }
+            .onHover { if usable { lib.hover(.preset(preset), inside: $0) } }
+            .onDisappear { lib.hover(.preset(preset), inside: false) }
             .help(preset.name + (several > 1 && !lib.autoSync ? "\nChanges this photo only. Control-click to apply it to all \(several)." : ""))
             .contextMenu {
                 Button(several > 1 ? "Apply to This Photo" : "Apply") { if let id = lib.current { lib.apply(preset, to: [id]) } }.disabled(!usable || lib.current == nil)
@@ -90,6 +137,17 @@ struct PresetPanel: View {
             }
             if open { PresetEffect(preset: preset, photo: lib.active).padding(.leading, Style.indent * 2 + inset).padding(.top, 2).padding(.bottom, 8) }
         }
+    }
+
+    private func move(from preset: Preset, by offset: Int) {
+        let groups = folders(lib.personal.presets, personal: true) + folders(lib.presets, personal: false)
+        let rows = groups.filter(\.open).flatMap(\.items)
+        guard let index = rows.firstIndex(where: { $0.id == preset.id }) else { return }
+        let next = rows[min(rows.count - 1, max(0, index + offset))]
+        scroll.scrollTo(next.id)
+        focused = next.id
+        if next.supported.isEmpty { lib.endPreview() }
+        else { lib.preview(.preset(next)) }
     }
 
     private func explain(_ preset: Preset, _ shown: Bool) {
@@ -145,6 +203,7 @@ extension Library {
     /// Without targets it reaches the same photos as a slider, so this one, or the selection while Auto Sync is on.
     func apply(_ preset: Preset, to targets: Set<Photo.ID>? = nil) {
         guard let photo = active else { return }
+        endPreview()
         draft = nil
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))

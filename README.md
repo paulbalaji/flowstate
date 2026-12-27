@@ -172,6 +172,12 @@ Browse by folder under **Folders** in the Library, even when a drive is offline.
 
 You can browse offline photos from saved previews, but exporting needs the original. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. The search compares file contents, so names can change. If you moved a photo before Add finished reading it, confirm the match by name, size and capture time. Without a capture time, the file’s modification time must match. Your edits stay attached.
 
+## Preview a preset
+
+In the unreleased build, rest the pointer on a preset, profile or grain type in Develop. The photo and Navigator show the change. Move away to go back or click to apply it. In the preset list, use ↑ and ↓ to preview, Return to apply and Escape to go back.
+
+Even with Auto Sync on, only the active photo previews the change. Copy, export and History use the settings you’ve applied.
+
 ## Save your own presets
 
 In the unreleased build, edit a photo and choose **Settings → Save Preset…** or **+** in Develop’s Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, crop and rotation. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
@@ -203,7 +209,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 **[0.2.0](CHANGELOG.md#020---2026-12-27) is out.** In that release, the two Adobe profiles for [supported RAW files](#required-raw-cameras) need Lightroom Classic. Previews and JPEGs keep the profile and your edits. Temp and Tint use Lightroom’s values with either profile. Offline photos show a warning when the saved preview is out of date.
 
 - **0.3.0 planned** · A [new interface](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys. Bring JPEGs closer to what you see in Develop at high ISO, especially in noisy shadows. Use [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic.
-- **0.4.0 planned** · Check focus at 100% or 200%. [Compare up to six photos](https://github.com/paulbalaji/flowstate/issues/46). Save snapshots, virtual copies and your own Develop and export presets. [Find the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Support [every ISO on all seven cameras](https://github.com/paulbalaji/flowstate/issues/126) and use the GPU to update the photo faster as you drag a slider. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [five grain types](https://github.com/paulbalaji/flowstate/issues/128).
+- **0.4.0 planned** · Check focus at 100% or 200%. [Compare up to six photos](https://github.com/paulbalaji/flowstate/issues/46). Save snapshots, virtual copies and your own Develop and export presets. Preview presets, profiles and grain types before applying them. [Find the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Support [every ISO on all seven cameras](https://github.com/paulbalaji/flowstate/issues/126) and use the GPU to update the photo faster as you drag a slider. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [five grain types](https://github.com/paulbalaji/flowstate/issues/128).
 - **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) is also planned.
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.

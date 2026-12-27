@@ -189,6 +189,7 @@ struct Workspace: View {
     @Environment(\.undoManager) private var undo
     @FocusState private var browsing: Bool
     @FocusedValue(\.slider) private var sliderFocused
+    @FocusedValue(\.presetRow) private var presetFocused
     @ViewState private var tabbing = false
     @ViewState private var stageSize = CGSize.zero
     private var state: sg_workspace { lib.workspace }
@@ -238,7 +239,7 @@ struct Workspace: View {
         }
         .background(Color.well)
         .environment(\.focusPhoto, focusPhoto)
-        .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, handle: handle))
+        .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, suspendHover: lib.suspendHover, handle: handle))
         .dropDestination(for: URL.self) { urls, _ in
             guard !projects.busy, urls.count == 1, let url = urls.first else { return false }
             return lib.findOriginal(url)
@@ -247,6 +248,8 @@ struct Workspace: View {
             if let search = lib.originalSearch { FindOriginal(lib: lib, search: search) }
         }
         .onAppear { lib.undo = undo }
+        .onChange(of: lib.presenting) { if lib.presenting { lib.endPreview() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in lib.endPreview() }
         .task(id: single || state.full ? lib.active?.digest : nil) {
             await lib.viewer.engine.retainOnly(single || state.full ? lib.active?.digest : nil)
         }
@@ -409,7 +412,8 @@ struct Workspace: View {
                 SidebarGroup("Navigator") {
                     DraftContent {
                         FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
-                                  originalRevision: lib.revision(for: photo), before: lib.before, scrubbing: lib.drafting)
+                                  originalRevision: lib.revision(for: photo), before: lib.before, scrubbing: lib.drafting,
+                                  preview: lib.previewEdits(for: photo))
                     }
                         .frame(maxWidth: .infinity).frame(height: layout.navigator)
                         .onTapGesture { lib.send(.space) }
@@ -602,6 +606,7 @@ struct Workspace: View {
                         FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
                                               clipping: lib.clipping, openingIn: lib, plate: lib.compare ? "After" : nil, scrubbing: lib.drafting,
+                                              preview: lib.previewEdits(for: photo),
                                               cropEditor: lib.cropTool ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
@@ -756,6 +761,8 @@ struct Workspace: View {
             }
             return true
         }
+        if presetFocused == true, [125, 126, 36, 53].contains(event.keyCode),
+           event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) { return false }
         // SwiftUI can keep Tab on the canvas. Use AppKit's key loop, which
         // skips hidden and disabled controls and honours Keyboard navigation.
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),

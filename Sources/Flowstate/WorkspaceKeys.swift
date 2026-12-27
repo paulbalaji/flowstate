@@ -5,6 +5,7 @@ import SwiftUI
 struct WorkspaceKeys: NSViewRepresentable {
     let focus: Focus
     let presenting: Bool
+    let suspendHover: @MainActor () -> Void
     let handle: @MainActor (NSEvent) -> Bool
 
     // Apply a pending numeric entry before reading or replacing edits. A
@@ -55,7 +56,11 @@ struct WorkspaceKeys: NSViewRepresentable {
         let centre = NotificationCenter.default
         centre.addObserver(view, selector: #selector(KeyView.menuBegan), name: NSMenu.didBeginTrackingNotification, object: nil)
         centre.addObserver(view, selector: #selector(KeyView.menuEnded), name: NSMenu.didEndTrackingNotification, object: nil)
-        view.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view] event in
+        view.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDragged, .rightMouseDown]) { [weak view, suspendHover] event in
+            if event.type != .keyDown {
+                if let window = view?.window, window === event.window || window === event.window?.parent { suspendHover() }
+                return event
+            }
             guard let view, let window = view.window, view.acceptsKeys, event.window === window else { return event }
             if let editor = window.firstResponder as? NSTextView {
                 guard view.presenting, event.keyCode == 53, !editor.hasMarkedText() else { return event }

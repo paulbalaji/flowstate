@@ -58,6 +58,7 @@ final class Library {
         willSet { if newValue != current { finishTyping() } }
         didSet {
             if oldValue != current {
+                endPreview()
                 keyboard.drag = nil
                 draft = nil
                 pendingCrop = nil
@@ -85,7 +86,7 @@ final class Library {
         lastDevelopID = current
     }
 
-    private(set) var workspace = sg_workspace_init() { didSet { heldPanel = nil } }
+    private(set) var workspace = sg_workspace_init() { didSet { heldPanel = nil; endPreview() } }
     var develop: Bool { workspace.develop }
     var loupe: Bool { workspace.loupe }
     var cropTool: Bool { workspace.crop }
@@ -206,6 +207,80 @@ final class Library {
         return model.history(key)
     }
     let keyboard = WorkspaceKeys.Focus()
+    // Only the two pictures read this. A slider draft can become an edit when
+    // its control loses focus, so a preset must never be a draft itself.
+    enum Choice {
+        case preset(Preset), profile(Profile), grain(GrainType)
+
+        func matches(_ other: Choice) -> Bool {
+            switch (self, other) {
+            case let (.preset(a), .preset(b)): a.id == b.id
+            case let (.profile(a), .profile(b)): a == b
+            case let (.grain(a), .grain(b)): a == b
+            default: false
+            }
+        }
+    }
+
+    @ObservationIgnored private var pointerChoice: Choice?
+    @ObservationIgnored private var dwell: Task<Void, Never>?
+    @ObservationIgnored private var resumeHover = ContinuousClock.now
+    private var trial: Photo?
+
+    func endPreview() {
+        dwell?.cancel()
+        dwell = nil
+        pointerChoice = nil
+        if trial != nil { trial = nil }
+    }
+
+    func endKeyboardPreview() {
+        if pointerChoice == nil { endPreview() }
+    }
+
+    func suspendHover() {
+        endPreview()
+        resumeHover = .now + .milliseconds(140)
+    }
+
+    func hover(_ choice: Choice, inside: Bool = true) {
+        guard inside else {
+            if pointerChoice?.matches(choice) == true { endPreview() }
+            return
+        }
+        guard ContinuousClock.now >= resumeHover, NSEvent.pressedMouseButtons == 0, let photo = active else { return }
+        endPreview()
+        pointerChoice = choice
+        dwell = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+            guard let self, !Task.isCancelled, NSEvent.pressedMouseButtons == 0,
+                  current == photo.id, active?.digest == photo.digest else { return }
+            show(choice)
+        }
+    }
+
+    func preview(_ choice: Choice) {
+        endPreview()
+        show(choice)
+    }
+
+    private func show(_ choice: Choice) {
+        guard develop, !cropTool, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
+              var photo = active, viewer.canEdit(photo) else { return }
+        switch choice {
+        case .profile(let profile): photo.edits.profile = profile
+        case .grain(let type): photo.edits.grainType = type
+        case .preset(let preset): preset.apply(to: &photo)
+        }
+        trial = photo
+    }
+
+    func previewEdits(for photo: Photo) -> Edits? {
+        guard let trial, trial.id == photo.id, trial.digest == photo.digest, current == photo.id,
+              !presenting, !cropTool, draft == nil, heldPanel == nil else { return nil }
+        return trial.edits
+    }
+
     // Menus care only when a drag starts or ends.
     private(set) var drafting = false
     var draft: Photo? {
@@ -222,6 +297,7 @@ final class Library {
     }
 
     func beginSlider() -> UUID {
+        endPreview()
         let drag = SliderDrag(before: before, crop: pendingCrop)
         keyboard.drag = drag
         return drag.id
@@ -756,6 +832,7 @@ final class Library {
     }
 
     func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
+        endPreview()
         draft = nil
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
@@ -985,6 +1062,7 @@ final class Library {
             }
             for (i, p) in zip(indices, changed) {
                 if photos[i].edits != p.edits, p.id == current {
+                    endPreview()
                     // Undo, Reset or Paste may replace the underlying crop.
                     // Never reapply a stale guide over that change.
                     if pendingCrop != nil {
@@ -1122,6 +1200,7 @@ final class Library {
                 try Task.checkCancellation()
                 let photo = details.restoringChanges(from: photos[i])
                 try catalogue.save([photo])
+                if current == photo.id { endPreview() }
                 photos[i] = photo
                 if draft?.id == photo.id, let pending = draft { draft = details.restoringChanges(from: pending) }
                 incoming?.added.append(file)

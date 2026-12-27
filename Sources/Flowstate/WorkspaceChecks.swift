@@ -55,7 +55,7 @@ import SQLite3
         try checkCredits(root)
         print("PASS mixed credit and keyword edits, catalogue save and Undo")
         try checkReferenceEdits(root)
-        print("PASS pending edits survive Add, Undo and Redo")
+        print("PASS pending edits survive Add, Undo and Redo, previews end on verification")
         try checkCopyRetry(root)
         print("PASS interrupted Copy opens a shared destination once")
         try checkCopyFamilies(root)
@@ -612,6 +612,9 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                 $0.copyright = "Studio"
                 $0.editKeywords("Proof", replacing: [])
             }
+            lib.send(.develop)
+            lib.preview(.profile(.mono))
+            guard let active = lib.active, lib.previewEdits(for: active)?.profile == .mono else { throw Failure("No preview during Add") }
             edited = true
         }
     }
@@ -623,6 +626,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
           photo.copyright == "Studio", photo.keywords == ["Proof"],
           try FileManager.default.contentsOfDirectory(atPath: folder.path).count == files.count,
           try Data(contentsOf: last) == original else { throw Failure("Add lost a pending photo or its edits") }
+    guard lib.previewEdits(for: photo) == nil else { throw Failure("Add kept a preview of the provisional photo") }
     undo.undo()
     guard lib.active?.rating == 0, lib.active?.keywords == [], lib.active?.copyright == nil, lib.active?.digest == hash, lib.active?.width == 64 else {
         throw Failure("Undo replaced the verified identity with the provisional one")
@@ -981,9 +985,14 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.autoSync = true
     let undo = UndoManager()
     lib.undo = undo
+    let context = CIContext()
     let type = Inspector(lib: lib, photo: photo).grainType
+    lib.preview(.grain(.coarse))
+    let texture = try frame(width: 480)
+    guard type.wrappedValue == .standard, lib.previewEdits(for: copy) == nil, !undo.canUndo,
+          try catalogue.load().allSatisfy({ $0.edits == photo.edits }) else { throw Failure("Grain preview saved an edit") }
     type.wrappedValue = .coarse
-    guard try catalogue.load().allSatisfy({ $0.edits.grainType == .coarse && $0.edits.finishing?.grain == 25 })
+    guard lib.previewEdits(for: photo) == nil, try catalogue.load().allSatisfy({ $0.edits.grainType == .coarse && $0.edits.finishing?.grain == 25 })
     else { throw Failure("Grain Type or Amount lost in Auto Sync") }
     undo.undo()
     guard lib.photos.allSatisfy({ $0.edits == photo.edits }) else { throw Failure("Partial grain Undo") }
@@ -991,11 +1000,10 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.autoSync = false
 
     // Read the prepared Metal texture from the offscreen Develop view.
-    let context = CIContext()
     func frame(width: Int) throws -> [UInt8] {
         guard let active = lib.active else { throw Failure("No grain photo") }
         let item = lib.cropPreview(active)
-        let view = try SpokenView(FrameView(engine: lib.viewer, photo: item, edge: 2048), size: CGSize(width: 480, height: 320))
+        let view = try SpokenView(FrameView(engine: lib.viewer, photo: item, edge: 2048, preview: lib.previewEdits(for: item)), size: CGSize(width: 480, height: 320))
         defer { view.close() }
         func surface(_ view: NSView) -> PhotoSurface? {
             if let photo = view as? PhotoSurface { return photo }
@@ -1020,7 +1028,10 @@ func checkMixedDeliveries(_ root: URL) throws {
         throw Failure("Missing grain preview")
     }
     let full = try frame(width: 480)
+    guard full == texture else { throw Failure("Grain changed between preview and click") }
     lib.send(.crop)
+    lib.preview(.grain(.nightColour))
+    guard lib.previewEdits(for: photo) == nil else { throw Failure("Grain preview replaced the crop guide") }
     lib.cropEdits.crop = .square
     lib.acceptCrop()
     let crop = try frame(width: 320)
@@ -2221,6 +2232,23 @@ func checkMixedDeliveries(_ root: URL) throws {
             lib.select(photos[0])
             lib.selected = Set(photos[0...1].map(\.id))
             lib.autoSync = sync
+            lib.preview(.preset(preset))
+            guard lib.previewEdits(for: photos[0])?.exposure == 1, lib.previewEdits(for: photos[1]) == nil,
+                  lib.previewPhoto(photos[0]).edits.exposure == 0, lib.active?.edits.exposure == 0, !undo.canUndo else {
+                throw Failure("Preset preview escaped the active picture")
+            }
+            lib.step(1)
+            guard lib.current == photos[1].id, lib.previewEdits(for: photos[1]) == nil else {
+                throw Failure("Stepping carried a preset preview to another photo")
+            }
+            lib.step(-1)
+            guard lib.previewEdits(for: photos[0]) == nil else { throw Failure("Stepping back revived a preview") }
+            lib.hover(.preset(preset))
+            lib.step(1)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+            guard lib.previewEdits(for: photos[1]) == nil else { throw Failure("A delayed preview followed the selection") }
+            lib.step(-1)
+            lib.selected = Set(photos[0...1].map(\.id))
             func apply(_ targets: Set<Photo.ID>?, _ expected: [Double], _ name: String) throws {
                 undo.beginUndoGrouping()
                 lib.apply(preset, to: targets)

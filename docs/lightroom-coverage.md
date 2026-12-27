@@ -90,6 +90,8 @@ See [Basic](../Sources/Grain/Basic.swift), [curves](../Sources/Grain/Curves.swif
 
 ### Preset mapping
 
+In the unreleased build, hover over a preset, profile or grain type to preview it in Develop and Navigator. With focus in the preset list, ↑ and ↓ preview, Return applies and Escape cancels. Only the active photo previews the change, even with Auto Sync. Moving away or changing photos discards the preview. History, Copy and export use applied settings.
+
 In the unreleased build, **Save Preset** uses the Copy settings picker. Each preset stores the exact checked settings in one file under `~/Library/Application Support/flowstate/Presets`. The name and folder travel with it. A checked group replaces its values, including explicit resets. RAW white balance is absolute or As Shot. Finished photos use relative shifts. White Balance is skipped between these kinds of photo. Unknown settings from a newer version are listed as skipped and kept on update.
 
 Control-click your own preset to rename, move, update or delete it. Deletion uses the Trash and supports Undo. Lightroom files stay read-only. There is no preset strength control or export to Lightroom.

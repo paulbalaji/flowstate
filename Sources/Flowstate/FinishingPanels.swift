@@ -161,6 +161,7 @@ private extension GrainType {
 }
 
 struct GrainPanel: View {
+    let lib: Library
     @Binding var type: GrainType
     @Binding var value: FinishingEdits
 
@@ -173,7 +174,7 @@ struct GrainPanel: View {
                     .onTapGesture(count: 2) { type = .standard }
                     .help("Double-click to return to Standard.\nSoft Colour and Night Colour stay neutral in Monochrome.")
                 StudioPicker("Grain type", selection: $type, options: GrainType.allCases,
-                             inline: .leading, edited: edited) { $0.title }
+                             inline: .leading, edited: edited, hover: { lib.hover(.grain($0), inside: $1) }) { $0.title }
             }.frame(height: 24)
             DevelopSlider("Amount", value: $value.grain, range: 0...100)
             DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)
