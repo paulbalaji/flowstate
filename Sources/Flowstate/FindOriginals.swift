@@ -16,7 +16,7 @@ struct FindOriginals: View {
     private var locating: Bool { lib.locatingFolder != nil }
     private var canSearch: Bool {
         if locating { return choseDestination }
-        return lib.reviewingMoves || !lib.selected.isEmpty
+        return lib.reviewingMoves || !lib.sheetSelection.isEmpty
     }
 
     private var canConfirm: Bool {
@@ -33,20 +33,19 @@ struct FindOriginals: View {
             let width = min(max(1, area.size.width - 24), 1080)
             VStack(spacing: 1) {
                 HStack(spacing: 10) {
-                    Image(systemName: "folder")
-                    Text(locating ? "Locate Folder" : "Find Originals").font(.system(size: 16, weight: .medium))
+                    Text(locating ? "Locate folder" : "Find originals").font(.system(size: Style.title, weight: .medium))
                     Spacer()
                     if locating {
                         if let relocation {
-                            Text("Originals  \(results.count)  ·  Folders  \(relocation.folderCount)").monospacedDigit()
-                                .help("Distinct folders containing catalogued originals, including nested folders")
+                            Text("Originals  \(results.count)  ·  Folders  \(relocation.folderCount)").font(.figures(Style.body))
+                                .help("Folders with photos from your catalogue, nested ones included")
                         }
                     } else if lib.reviewingMoves {
-                        Text("Originals  \(lib.possibleMoves.count)").monospacedDigit()
+                        Text("Originals  \(lib.possibleMoves.count)").font(.figures(Style.body))
                     } else {
-                        Text("\(lib.selected.count) selected").foregroundStyle(.secondary).monospacedDigit()
+                        Text("\(lib.sheetSelection.count) selected").foregroundStyle(Color.quietInk).font(.figures(Style.body))
                     }
-                }.padding(.horizontal, 14).frame(height: 42).background(Color(white: 0.10))
+                }.padding(.horizontal, Style.margin).frame(height: 46).background(Color.panel)
                 HStack(spacing: 1) {
                     if !lib.reviewingMoves {
                         ImportBrowser(folder: Binding(get: { folder }, set: { path in
@@ -68,14 +67,14 @@ struct FindOriginals: View {
                                 Spacer()
                                 Button("All") { checked = eligible }.disabled(checked.count == eligible.count)
                                 Button("None") { checked.removeAll() }.disabled(checked.isEmpty)
-                            }.monospacedDigit().padding(.horizontal, 12).frame(height: 38).background(Color.panel)
+                            }.font(.figures(Style.body)).padding(.horizontal, Style.margin).frame(height: 38).background(Color.panel)
                         }
-                    }.background(Color.stage)
+                    }.background(Color.well)
                 }
                 actions
             }
             .frame(width: width, height: min(max(1, area.size.height - 28), 680))
-            .background(.black).border(.black).contentShape(Rectangle())
+            .dialogueSurface()
             .buttonStyle(StudioButtonStyle()).toggleStyle(StudioToggleStyle()).font(.system(size: 12))
             .position(x: area.size.width / 2, y: area.size.height / 2)
         }
@@ -91,48 +90,42 @@ struct FindOriginals: View {
                     path("Proposed", choseDestination ? (relocation?.destination ?? folder).path : "Choose a new folder")
                 }
             } else if lib.reviewingMoves {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Possible moves in tracked folders")
-                    Text("Select new or changed matches after each rescan.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Text("Possible moves in tracked folders")
             } else {
-                Text(folder.path).lineLimit(1).truncationMode(.middle).help(folder.path)
+                Text(folder.path).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(folder.path)
             }
             Spacer(minLength: 4)
             if scan != nil {
                 Button("Stop", action: clear)
             } else {
-                Button(lib.reviewingMoves ? "Check Again" : "Search Folder", action: search)
+                Button(lib.reviewingMoves ? "Check again" : "Search folder", action: search)
                     .fixedSize()
                     .disabled(lib.job != nil || !canSearch)
             }
-        }.padding(.horizontal, 12).frame(height: locating ? 56 : 40).background(Color.panel)
+        }.padding(.horizontal, Style.margin).frame(height: locating ? 56 : 40).background(Color.panel)
     }
 
     private func path(_ label: String, _ value: String) -> some View {
         HStack {
-            Text(label).frame(width: 58, alignment: .leading).foregroundStyle(.secondary)
-            Text(value).lineLimit(1).truncationMode(.middle).help(value)
+            Text(label).frame(width: 58, alignment: .leading).foregroundStyle(Color.quietInk)
+            Text(value).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(value)
         }.accessibilityElement(children: .combine)
     }
 
     private var actions: some View {
         HStack {
             if locating {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Only this folder’s tracking changes. Files stay in place.").fontWeight(.medium)
-                    Text("Unchecked and unresolved originals keep their old paths.").foregroundStyle(.secondary)
-                }
+                Text("Files stay in place. Originals without a tick keep their old paths.")
+                    .foregroundStyle(Color.quietInk).lineLimit(2)
             } else {
                 Text("Reconnecting updates all virtual copies. Files stay in place.")
-                    .foregroundStyle(.secondary).lineLimit(2)
+                    .foregroundStyle(Color.quietInk).lineLimit(2)
             }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
-            Button(locating ? "Update Folder" : "Reconnect \(results.isEmpty ? 0 : checked.count)", action: confirm)
+            Button(locating ? "Update folder" : results.isEmpty || checked.isEmpty ? "Reconnect" : photoCountLabel(checked.count, verb: "Reconnect"), action: confirm)
                 .buttonStyle(StudioButtonStyle(primary: true)).disabled(!canConfirm)
-        }.padding(.horizontal, 14).frame(height: locating ? 54 : 46).background(Color.panel)
+        }.padding(.horizontal, Style.margin).frame(height: 46).background(Color.panel)
     }
 
     @ViewBuilder private var review: some View {
@@ -146,25 +139,20 @@ struct FindOriginals: View {
                 }
             }
         } else if let problem {
-            Text(problem).foregroundStyle(Color.orange).padding()
+            Text(problem).foregroundStyle(Color.warning).padding()
         } else if let relocation, relocation.matches.isEmpty {
             VStack(spacing: 7) {
                 Text("No catalogued originals in this folder.").fontWeight(.medium)
-                Text("Update Folder to track the new location without reconnecting photos.")
-                    .foregroundStyle(.secondary)
+                Text("Update folder tracks the new place without reconnecting photos.")
+                    .foregroundStyle(Color.quietInk)
             }.multilineTextAlignment(.center).padding()
         } else if results.isEmpty {
-            VStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").font(.system(size: 28))
-                Text(lib.reviewingMoves ? "Click Check Again to verify possible moves." : "Choose a folder, then click Search Folder.").fontWeight(.medium)
-                Text("Review matches before updating the catalogue.").foregroundStyle(.secondary)
-            }.multilineTextAlignment(.center).padding()
+            Text(lib.reviewingMoves ? "Nothing checked yet" : "Choose a folder on the left and search it").foregroundStyle(Color.quietInk).padding()
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(results, id: \.photo.url) { item in
                         row(item)
-                        Divider()
                     }
                 }
             }
@@ -186,11 +174,12 @@ struct FindOriginals: View {
         let paths = (["Original  " + source.path] + item.candidates.map { "Found  " + $0.path }).joined(separator: "\n")
         let details = HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(source.path).fontWeight(.medium)
-                Text(info.detail).foregroundStyle(.secondary)
+                Text(source.path).font(.fileName(Style.body, weight: .medium))
+                Text(info.detail).foregroundStyle(Color.quietInk)
             }.lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
-            Text(info.status).font(.system(size: 11)).fixedSize()
+            Text(info.status).font(.system(size: Style.small)).fixedSize()
+                .foregroundStyle(item.canReconnect || item.status == .online ? Color.ink : .warning)
         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         return Group {
             if item.canReconnect {
@@ -203,8 +192,8 @@ struct FindOriginals: View {
         }
         .accessibilityLabel("\(info.status), \(paths)").accessibilityHint(item.canReconnect ? "" : info.detail)
         .help(paths)
-        .padding(.horizontal, 12).frame(height: 49)
-        .background(checked.contains(source) ? Color(white: 0.19) : Color.clear)
+        .padding(.horizontal, Style.margin).frame(height: 49)
+        .background(checked.contains(source) ? Color.panel : Color.clear)
     }
 
     private func clear() {
@@ -238,7 +227,7 @@ struct FindOriginals: View {
                     matches = try await FolderRecovery.reviewMoves(lib.possibleMoves, roots: lib.trackedFolders,
                                                                    catalogue: lib.photos, viewer: lib.worker)
                 } else {
-                    matches = try await FolderRecovery.scan(lib.selection, in: folder, catalogue: lib.photos,
+                    matches = try await FolderRecovery.scan(lib.sheetSelection, in: folder, catalogue: lib.photos,
                                                             viewer: lib.worker)
                 }
                 try Task.checkCancellation()

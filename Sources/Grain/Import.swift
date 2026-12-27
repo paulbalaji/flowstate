@@ -74,13 +74,7 @@ extension Imaging {
         defer { try? FileManager.default.removeItem(at: temporary) }
         try write(temporary)
         try Task.checkCancellation()
-        guard renamex_np(temporary.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
-            let code = errno
-            if code == ENOTSUP {
-                throw Failure("This drive cannot protect existing files from being replaced. Choose another destination.")
-            }
-            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
-        }
+        try publishExclusive(temporary.path, to: destination.path)
     }
 
     package static func flush(_ fd: Int32) throws {
@@ -160,7 +154,8 @@ extension Imaging {
             aperture: positive(exif[kCGImagePropertyExifFNumber]),
             iso: sensitivity((exif[kCGImagePropertyExifISOSpeedRatings] as? [NSNumber])?.first)
                 ?? sensitivity(exif[kCGImagePropertyExifISOSpeed])
-                ?? sensitivity(exif[kCGImagePropertyExifRecommendedExposureIndex]),
+                ?? sensitivity(exif[kCGImagePropertyExifRecommendedExposureIndex])
+                ?? sensitivity(exif[kCGImagePropertyExifStandardOutputSensitivity]),
             shutter: positive(exif[kCGImagePropertyExifExposureTime]))
         var settings = [String]()
         if let mm = metadata.focalLength { settings.append(MetadataField.focalLength.label(.number(mm))) }

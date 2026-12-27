@@ -24,17 +24,9 @@ pub fn read(data: []const u8) !Geometry {
     const raw = try mosaic.rawIfd(data);
     const root = try dng.Ifd.init(data, .little, 8);
     const exif = try dng.Ifd.init(data, .little, dng.word(try root.read(34665, 4, 1), .little));
-    try checkIndex(exif, try dng.importIso(root));
-    const wide = try wideLens(exif, maker(root));
-    if (raw.find(51022) == null) return uncorrected;
-    return geometry(try raw.read(51022, 7, 184), wide);
-}
-
-// SensitivityType 2 identifies RecommendedExposureIndex as the ISO source.
-fn checkIndex(exif: dng.Ifd, iso: u16) !void {
-    if (!(exif.matches(34864, &.{2}) catch false)) return;
-    const index = exif.read(34866, 4, 1) catch return;
-    if (dng.word(index, .little) != iso) return error.UnsupportedDng;
+    const wide = wideLens(exif, maker(root)) catch false;
+    const op = raw.read(51022, 7, 184) catch return uncorrected;
+    return geometry(op, wide) catch uncorrected;
 }
 
 // Only interpret the observed Adobe MakN wrapper, little-endian with original
@@ -162,21 +154,4 @@ test "R6 conversion rejects contradictory Canon quality, body and RF lens metada
     note[52] = 4;
     note[30] ^= 1;
     try std.testing.expectError(error.UnsupportedDng, checkMaker(&note, false));
-}
-
-test "R6 checks a declared RecommendedExposureIndex when present" {
-    var data: [38]u8 = @splat(0);
-    data[8] = 1;
-    dng.field(&data, 10, .little, 34864, 3, 1, 2);
-    try checkIndex(try dng.Ifd.init(&data, .little, 8), 100);
-    data[8] = 2;
-    dng.field(&data, 22, .little, 34866, 4, 1, 100);
-    const exif = try dng.Ifd.init(&data, .little, 8);
-    try checkIndex(exif, 100);
-    try std.testing.expectError(error.UnsupportedDng, checkIndex(exif, 640));
-    std.mem.writeInt(u32, data[30..34], 640, .little);
-    try checkIndex(exif, 640);
-    try std.testing.expectError(error.UnsupportedDng, checkIndex(exif, 100));
-    data[18] = 0;
-    try checkIndex(exif, 100);
 }

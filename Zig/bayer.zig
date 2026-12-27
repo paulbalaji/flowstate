@@ -3,7 +3,7 @@
 //! Demosaicing of Bayer-Patterned Color Images" (ICASSP 2004).
 const std = @import("std");
 
-const Levels = struct { black: comptime_int, white: comptime_int = 16383, relative: bool = false, allow_zero: bool = false, edge_green: bool = false, profile_green: bool = false };
+const Levels = struct { black: i32, white: i32 = 16383, relative: bool = false, allow_zero: bool = false, edge_green: bool = false, profile_green: bool = false };
 const q3_levels = Levels{ .black = 512 };
 const zr_levels = Levels{ .black = 1008 };
 
@@ -21,10 +21,10 @@ fn neighbors(i: usize, size: usize) [5]usize {
 }
 
 // The filters sum to 16. Subtract black and round once, after interpolation.
-fn scale(comptime levels: Levels, value: i32) u16 {
+fn scale(levels: Levels, value: i32) u16 {
     const span = 16 * (levels.white - levels.black);
     const signal: i64 = std.math.clamp(value - 16 * levels.black, 0, span);
-    return @intCast(@divTrunc(signal * 65535 + span / 2, span));
+    return @intCast(@divTrunc(signal * 65535 + @divTrunc(span, 2), span));
 }
 
 /// Raw and camera RGB must be disjoint and hold exactly width × height pixels.
@@ -40,12 +40,12 @@ pub fn q3(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutr
 
 // Leave low ISO and missing EXIF unchanged. Ramp over two stops to
 // avoid a discontinuity at the first measured high ISO exposure.
-pub fn isoStrength(iso: u16) f64 {
+pub fn isoStrength(iso: u32) f64 {
     return @min(1, @as(f64, @floatFromInt(iso -| 800)) / 2400);
 }
 
 pub const Q3Noise = struct {
-    iso: u16 = 0,
+    iso: u32 = 0,
     colour: bool = false,
     low_iso_colour: bool = false,
 
@@ -68,10 +68,10 @@ pub fn q3Relative(raw: []const u16, width: usize, height: usize, output: [][3]u1
     });
 }
 
-/// Tiled Sony originals may include zero codes below the pedestal.
-pub fn sony(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, comptime white: u16, comptime tiled: bool, relative: bool) !void {
-    if (relative) return interpolate(.{ .black = 512, .white = white, .relative = true, .allow_zero = tiled }, raw, width, height, output, neutral, .{});
-    return interpolate(.{ .black = 512, .white = white, .allow_zero = tiled }, raw, width, height, output, neutral, .{});
+/// Lossless and uncompressed Sony originals may include zero codes below the pedestal.
+pub fn sony(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, white: u16, allow_zero: bool, relative: bool) !void {
+    if (relative) return interpolate(.{ .black = 512, .white = white, .relative = true, .allow_zero = allow_zero }, raw, width, height, output, neutral, .{});
+    return interpolate(.{ .black = 512, .white = white, .allow_zero = allow_zero }, raw, width, height, output, neutral, .{});
 }
 
 pub fn zr(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
@@ -86,14 +86,14 @@ pub fn zrRelativeWithDirections(raw: []const u16, width: usize, height: usize, o
     return interpolate(.{ .black = zr_levels.black, .relative = true }, raw, width, height, output, neutral, .{ .directions = directions });
 }
 
-pub fn rggb(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, comptime black: u16, comptime white: u16) !void {
+pub fn rggb(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, black: u16, white: u16) !void {
     // These uncorrected strips have no bad-pixel opcode. Preserve zero as
     // a below-black code in the same way as other shadow samples.
     return interpolate(.{ .black = black, .white = white, .allow_zero = true }, raw, width, height, output, neutral, .{});
 }
 
 /// GR III edge interpolation retains additive chroma and blends only missing green.
-pub fn gr3EdgeGreen(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, comptime black: u16, comptime white: u16, comptime profile_green: bool) !void {
+pub fn gr3EdgeGreen(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, black: u16, white: u16, comptime profile_green: bool) !void {
     return interpolate(.{ .black = black, .white = white, .allow_zero = true, .edge_green = true, .profile_green = profile_green }, raw, width, height, output, neutral, .{});
 }
 
@@ -104,7 +104,7 @@ pub fn canon5d4(comptime black: comptime_int, comptime relative: bool, raw: []co
 
 /// Controlled EOS R6 Mark III. The caller clips the mosaic at
 /// the DNG white level and retains the extra DHT/DCB camera margins.
-pub fn r6(comptime black: u16, comptime white: u16, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
+pub fn r6(black: u16, white: u16, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
     const levels = Levels{ .black = black, .white = white, .relative = true, .allow_zero = true };
     try interpolate(levels, raw, width, height, output, neutral, .{});
     restore(raw, output, width, @splat(black), white, null);
@@ -170,7 +170,7 @@ test "R6 relative preserves measured codes with the Canon level span and truncat
         try std.testing.expectEqual(value, pixel[c]);
 }
 
-fn interpolate(comptime levels: Levels, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, settings: Settings) !void {
+fn interpolate(levels: Levels, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, settings: Settings) !void {
     if (width < 2 or height < 2 or raw.len != output.len or
         raw.len % width != 0 or raw.len / width != height) return error.InvalidDimensions;
     // All supported layouts normalise camera neutral to green.
@@ -186,6 +186,7 @@ fn interpolate(comptime levels: Levels, raw: []const u16, width: usize, height: 
     for (raw) |sample| if ((!levels.allow_zero and sample == 0) or sample > levels.white) return error.InvalidSample;
 
     const frame = Frame{
+        .levels = levels,
         .raw = raw,
         .width = width,
         .height = height,
@@ -195,11 +196,12 @@ fn interpolate(comptime levels: Levels, raw: []const u16, width: usize, height: 
         .directions = settings.directions,
     };
     const parallel = raw.len >= 256 * 1024;
-    runPass(levels, .green, &frame, parallel);
-    runPass(levels, .colour, &frame, parallel);
+    runPass(.green, &frame, parallel);
+    runPass(.colour, &frame, parallel);
 }
 
 const Frame = struct {
+    levels: Levels = q3_levels,
     raw: []const u16,
     width: usize,
     height: usize,
@@ -217,7 +219,7 @@ const Frame = struct {
 
 const Pass = enum { green, colour };
 
-fn runPass(comptime levels: Levels, comptime pass: Pass, frame: *const Frame, parallel: bool) void {
+fn runPass(comptime pass: Pass, frame: *const Frame, parallel: bool) void {
     const Worker = struct {
         fn strip(image: *const Frame, begin: usize, end: usize) void {
             const gap: usize = @intFromBool(pass == .colour and end < image.height);
@@ -226,9 +228,9 @@ fn runPass(comptime levels: Levels, comptime pass: Pass, frame: *const Frame, pa
 
         fn run(image: *const Frame, begin: usize, end: usize) void {
             if (pass == .green)
-                greenRows(levels, image, begin, end)
+                greenRows(image.levels, image, begin, end)
             else
-                colourRows(levels, image, begin, end);
+                colourRows(image.levels, image, begin, end);
         }
     };
     if (@import("builtin").single_threaded or !parallel) return Worker.run(frame, 0, frame.height);
@@ -245,7 +247,7 @@ fn runPass(comptime levels: Levels, comptime pass: Pass, frame: *const Frame, pa
     }
 }
 
-fn greenRows(comptime levels: Levels, frame: *const Frame, begin: usize, end: usize) void {
+fn greenRows(levels: Levels, frame: *const Frame, begin: usize, end: usize) void {
     if (levels.relative and frame.directions == .shared and frame.width >= 9 and frame.height >= 9) {
         var start: usize = 0;
         while (start < frame.width) : (start += Directions.span)
@@ -253,7 +255,7 @@ fn greenRows(comptime levels: Levels, frame: *const Frame, begin: usize, end: us
     } else greenStrip(levels, frame, begin, end, 0, frame.width, false);
 }
 
-fn greenStrip(comptime levels: Levels, frame: *const Frame, begin: usize, end: usize, start: usize, stop: usize, comptime diffuse: bool) void {
+fn greenStrip(levels: Levels, frame: *const Frame, begin: usize, end: usize, start: usize, stop: usize, comptime diffuse: bool) void {
     var cache: Directions = undefined;
     var next = @max(begin, 4) - 2;
     const raw = frame.raw;
@@ -313,7 +315,7 @@ fn greenStrip(comptime levels: Levels, frame: *const Frame, begin: usize, end: u
     }
 }
 
-fn colourRows(comptime levels: Levels, frame: *const Frame, begin: usize, end: usize) void {
+fn colourRows(levels: Levels, frame: *const Frame, begin: usize, end: usize) void {
     const width = frame.width;
     const height = frame.height;
     const output = frame.output;
@@ -359,7 +361,7 @@ fn colourRows(comptime levels: Levels, frame: *const Frame, begin: usize, end: u
 }
 
 // Work in positive camera codes, retaining a pedestal to limit shadow gain.
-fn lifted(comptime levels: Levels, code: i32) f64 {
+fn lifted(levels: Levels, code: i32) f64 {
     return @as(f64, @floatFromInt(@max(0, code - levels.black))) + 192;
 }
 
@@ -367,7 +369,7 @@ const Estimate = struct {
     value: f64,
     cost: f64,
 
-    fn along(comptime levels: Levels, centre: f64, n: f64, noise: Q3Noise, offset: f64, a: u16, b: u16, l: u16, r: u16) Estimate {
+    fn along(levels: Levels, centre: f64, n: f64, noise: Q3Noise, offset: f64, a: u16, b: u16, l: u16, r: u16) Estimate {
         const gl = lifted(levels, a);
         const gr = lifted(levels, b);
         const cl = lifted(levels, l) + offset;
@@ -401,12 +403,12 @@ const Direction = struct {
     wh: f64,
     wv: f64,
 
-    fn direct(d: Direction, comptime levels: Levels, noise: Q3Noise) u16 {
+    fn direct(d: Direction, levels: Levels, noise: Q3Noise) u16 {
         return relativeGreen(levels, noise, d.h, d.v, (d.h * d.wh + d.v * d.wv) / (d.wh + d.wv));
     }
 };
 
-fn direction(comptime levels: Levels, c: i32, n: f64, noise: Q3Noise, rows: [5][]const u16, x: usize) Direction {
+fn direction(levels: Levels, c: i32, n: f64, noise: Q3Noise, rows: [5][]const u16, x: usize) Direction {
     // In noisy Q3 frames, match the colour pedestal to the
     // as-shot neutral and move the curvature exponent towards 1/2.
     const strength = isoStrength(noise.iso);
@@ -429,7 +431,7 @@ const Directions = struct {
     const Site = struct { h: f64, v: f64, share: f64 };
     ring: [5][span / 2 + 2]Site,
 
-    fn fill(self: *Directions, comptime levels: Levels, frame: *const Frame, start: usize, stop: usize, y: usize) void {
+    fn fill(self: *Directions, levels: Levels, frame: *const Frame, start: usize, stop: usize, y: usize) void {
         const w = frame.width;
         var rows: [5][]const u16 = undefined;
         for (&rows, 0..) |*row, i| row.* = frame.raw[(y - 2 + i) * w ..][0..w];
@@ -442,7 +444,7 @@ const Directions = struct {
         }
     }
 
-    fn twice(self: *const Directions, comptime levels: Levels, noise: Q3Noise, x: usize, y: usize) u16 {
+    fn twice(self: *const Directions, levels: Levels, noise: Q3Noise, x: usize, y: usize) u16 {
         const a = &self.ring[(y - 2) % 5];
         const b = &self.ring[(y - 1) % 5];
         const m = &self.ring[y % 5];
@@ -461,10 +463,10 @@ const Directions = struct {
     }
 };
 
-fn relativeGreen(comptime levels: Levels, noise: Q3Noise, h: f64, v: f64, directional: f64) u16 {
+fn relativeGreen(levels: Levels, noise: Q3Noise, h: f64, v: f64, directional: f64) u16 {
     // Noise can make one direction look much stronger by chance.
     const value = directional + (0.875 * isoStrength(noise.iso)) * (0.5 * (h + v) - directional);
-    return scale(levels, @intFromFloat(@round(std.math.clamp(16 * (value + levels.black - 192), 0, 16 * levels.white))));
+    return scale(levels, @intFromFloat(@round(std.math.clamp(16 * (value + @as(f64, @floatFromInt(levels.black)) - 192), 0, @as(f64, @floatFromInt(16 * levels.white))))));
 }
 
 fn blend(base: u16, value: u16, distance: u16) u16 {
@@ -477,7 +479,7 @@ const Chroma = struct {
     strength: f64,
 };
 
-fn relativePair(comptime levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, c: usize, i: usize, j: usize) u16 {
+fn relativePair(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, c: usize, i: usize, j: usize) u16 {
     const a = rgb[i];
     const b = rgb[j];
     const s: f64 = @floatFromInt(@as(u32, a[1]) + b[1]);
@@ -488,8 +490,8 @@ fn relativePair(comptime levels: Levels, chroma: Chroma, rgb: []const [3]u16, n:
     // the negative contribution of a below-black neighbour in the
     // additive estimate. Such a pair has no support for a ratio.
     if (chroma.strength > 0 and (a[c] == 0 or b[c] == 0)) {
-        const deficit = (levels.black -| chroma.raw[i]) + (levels.black -| chroma.raw[j]);
-        const scale_pair = 65535.0 / (2.0 * (levels.white - levels.black));
+        const deficit = @max(0, levels.black - chroma.raw[i]) + @max(0, levels.black - chroma.raw[j]);
+        const scale_pair = 65535.0 / (2.0 * @as(f64, @floatFromInt(levels.white - levels.black)));
         return quantize(base - chroma.strength * @as(f64, @floatFromInt(deficit)) * scale_pair);
     }
     // Fade back to the additive estimate across clipped or poorly supported edges.
@@ -501,7 +503,7 @@ fn relativePair(comptime levels: Levels, chroma: Chroma, rgb: []const [3]u16, n:
     return quantize(base + support * (ratio - base));
 }
 
-fn relativeDiagonal(comptime levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, c: usize, indices: [4]usize) u16 {
+fn relativeDiagonal(levels: Levels, chroma: Chroma, rgb: []const [3]u16, n: [3]f64, g: u16, c: usize, indices: [4]usize) u16 {
     const nw, const ne, const sw, const se = indices;
     const ac = relativePair(levels, chroma, rgb, n, g, c, nw, se);
     const bc = relativePair(levels, chroma, rgb, n, g, c, ne, sw);
@@ -534,7 +536,7 @@ const Axis = struct {
 // green, so a smooth signal needs one quarter of the red curvature.
 // Fade back to the ordinary estimate near clipping and where the
 // local red and green signals disagree after white balance.
-fn redCurvature(comptime levels: Levels, c: i32, n: f64, green_sum: f64, red: u16, green: u16) f64 {
+fn redCurvature(levels: Levels, c: i32, n: f64, green_sum: f64, red: u16, green: u16) f64 {
     const distance = @min(red, 65535 - red, green, 65535 - green, 1024);
     const signal = 4 * @as(f64, @floatFromInt(@max(0, c - levels.black)));
     const expected = green_sum * n;
@@ -542,11 +544,11 @@ fn redCurvature(comptime levels: Levels, c: i32, n: f64, green_sum: f64, red: u1
     return (1 / n - 2) * agreement * @as(f64, @floatFromInt(distance)) / 1024;
 }
 
-fn greenEstimate(comptime levels: Levels, c: i32, n: f64, h: Axis, v: Axis, interior: bool) u16 {
+fn greenEstimate(levels: Levels, c: i32, n: f64, h: Axis, v: Axis, interior: bool) u16 {
     return greenEstimateAdjusted(levels, c, n, h, v, interior, 0);
 }
 
-fn greenEstimateAdjusted(comptime levels: Levels, c: i32, n: f64, h: Axis, v: Axis, interior: bool, gain: f64) u16 {
+fn greenEstimateAdjusted(levels: Levels, c: i32, n: f64, h: Axis, v: Axis, interior: bool, gain: f64) u16 {
     const curvature = 4 * c - h.far - v.far;
     const extra: i32 = @intFromFloat(@round(gain * @as(f64, @floatFromInt(curvature))));
     const base = 4 * (h.greens + v.greens) + 2 * curvature + extra;
@@ -573,7 +575,7 @@ fn greenEstimateAdjusted(comptime levels: Levels, c: i32, n: f64, h: Axis, v: Ax
     const contrast = @min(1, @as(f64, @floatFromInt(across.gradient)) / signal);
     const directional = 8 * pair + 2 * (1 + contrast) * correction / n;
     const blended = (1 - weight) * @as(f64, @floatFromInt(base)) + weight * directional;
-    return scale(levels, @intFromFloat(@round(std.math.clamp(blended, 0, 16 * levels.white))));
+    return scale(levels, @intFromFloat(@round(std.math.clamp(blended, 0, @as(f64, @floatFromInt(16 * levels.white))))));
 }
 
 fn jump(a: [3]u16, b: [3]u16, c: usize, scale_g: f64) f64 {
@@ -584,7 +586,7 @@ fn jump(a: [3]u16, b: [3]u16, c: usize, scale_g: f64) f64 {
 
 // At a red or blue site, prefer the diagonal with the smaller change in
 // white-balanced chroma. Leave clipped centres and low-contrast pairs alone.
-fn diagonal(comptime levels: Levels, rgb: []const [3]u16, neutral: [3]f64, centre: [3]u16, c: usize, indices: [4]usize) u16 {
+fn diagonal(levels: Levels, rgb: []const [3]u16, neutral: [3]f64, centre: [3]u16, c: usize, indices: [4]usize) u16 {
     const nw, const ne, const sw, const se = indices;
     const a = jump(rgb[nw], rgb[se], c, neutral[c]);
     const b = jump(rgb[ne], rgb[sw], c, neutral[c]);
@@ -592,7 +594,7 @@ fn diagonal(comptime levels: Levels, rgb: []const [3]u16, neutral: [3]f64, centr
         // Approximate shot noise in scaled camera codes. Use a four-code
         // floor and steer only on jumps beyond three estimated deviations.
         const signal: f64 = @floatFromInt(@as(u32, rgb[nw][c]) + rgb[ne][c] + rgb[sw][c] + rgb[se][c]);
-        const noise = @sqrt(16 + signal * (65535.0 / @as(f64, levels.white - levels.black)) * (1 + neutral[c]) / 2);
+        const noise = @sqrt(16 + signal * (65535.0 / @as(f64, @floatFromInt(levels.white - levels.black))) * (1 + neutral[c]) / 2);
         const wa = noise + @max(0, b - 3 * noise);
         const wb = noise + @max(0, a - 3 * noise);
         if (wa != wb) {
@@ -610,7 +612,7 @@ fn diagonal(comptime levels: Levels, rgb: []const [3]u16, neutral: [3]f64, centr
 
 // In scaled camera codes the three-sigma test is a comparison of
 // integer products. The largest product is 65535² × 16250.
-inline fn excessEnergy(comptime levels: Levels, a: u16, b: u16) i64 {
+inline fn excessEnergy(levels: Levels, a: u16, b: u16) i64 {
     const delta: i64 = @as(i32, b) - a;
     const sum: i64 = @as(i32, a) + b;
     return delta * delta * (levels.white - levels.black) - 9 * (16 * (levels.white - levels.black) + 65535 * sum);
@@ -620,11 +622,11 @@ inline fn excessEnergy(comptime levels: Levels, a: u16, b: u16) i64 {
 // at the camera neutral. On a resolved edge, blend towards the observed
 // slope only when the channels move together and green is bracketed.
 // The target lies between the two measured colours.
-inline fn slopeCorrection(comptime levels: Levels, a: [3]u16, b: [3]u16, green: i32, c: usize, n: f64) f64 {
+inline fn slopeCorrection(levels: Levels, a: [3]u16, b: [3]u16, green: i32, c: usize, n: f64) f64 {
     if (@min(excessEnergy(levels, a[1], b[1]), excessEnergy(levels, a[c], b[c])) <= 0) return 0;
     if ((a[1] < b[1]) != (a[c] < b[c]) or @min(a[c], b[c], a[1], b[1]) == 0 or @max(a[c], b[c], a[1], b[1]) == 65535 or
         green < @min(a[1], b[1]) or green > @max(a[1], b[1])) return 0;
-    const scale16 = 65535.0 / @as(f64, levels.white - levels.black);
+    const scale16 = 65535.0 / @as(f64, @floatFromInt(levels.white - levels.black));
     const dg: f64 = @floatFromInt(@as(i32, b[1]) - a[1]);
     const dc: f64 = @floatFromInt(@as(i32, b[c]) - a[c]);
     const sum: f64 = @floatFromInt(@as(i32, a[1]) + b[1]);
@@ -641,7 +643,7 @@ fn quantize(value: f64) u16 {
     return @intFromFloat(@round(std.math.clamp(value, 0, 65535)));
 }
 
-inline fn average(comptime levels: Levels, rgb: []const [3]u16, neutral: [3]f64, green: i32, channel: usize, indices: anytype) f64 {
+inline fn average(levels: Levels, rgb: []const [3]u16, neutral: [3]f64, green: i32, channel: usize, indices: anytype) f64 {
     var sum: f64 = 0;
     inline for (indices) |i| {
         const delta: f64 = @floatFromInt(green - rgb[i][1]);
@@ -671,13 +673,14 @@ test "Bayer row workers match serial interpolation across odd seams and an uneve
     };
     inline for (.{ q3_levels, Levels{ .black = 512, .relative = true }, Levels{ .black = 512, .edge_green = true }, Levels{ .black = 64, .edge_green = true, .profile_green = true } }) |levels| {
         for ([_]DirectionMode{ .local, .shared }) |directions| {
+            frame.levels = levels;
             frame.directions = directions;
             frame.output = &expected;
-            runPass(levels, .green, &frame, false);
-            runPass(levels, .colour, &frame, false);
+            runPass(.green, &frame, false);
+            runPass(.colour, &frame, false);
             frame.output = &actual;
-            runPass(levels, .green, &frame, true);
-            runPass(levels, .colour, &frame, true);
+            runPass(.green, &frame, true);
+            runPass(.colour, &frame, true);
             try testing.expectEqualSlices([3]u16, &expected, &actual);
         }
     }
@@ -803,7 +806,7 @@ test "integer noise gate matches the original threshold for every RGB16 pair sum
     // Check the nearest attainable differences on either side of the boundary.
     inline for (.{ q3_levels, zr_levels, Levels{ .black = 64, .white = 16314 } }) |levels| {
         for (0..2 * 65535 + 1) |sum| {
-            const variance = 16 + @as(f64, @floatFromInt(sum)) * (65535.0 / @as(f64, levels.white - levels.black));
+            const variance = 16 + @as(f64, @floatFromInt(sum)) * (65535.0 / @as(f64, @floatFromInt(levels.white - levels.black)));
             const threshold = 9 * variance;
             const edge = @min(sum, 2 * 65535 - sum, @as(usize, @intFromFloat(@sqrt(threshold))));
             for (edge -| 1..edge + 3) |delta| {
@@ -877,7 +880,7 @@ fn checkStripe(comptime reconstruct: anytype) !void {
                 const across = if (along == 1) y else x;
                 const green: u16 = if (across == start) 9600 else if (across == start + 1) 5600 else 1600;
                 const channels = [3]u16{ green / 2 + 1200, green, green / 2 - 600 };
-                sample.* = q3_levels.black + channels[(x & 1) + (y & 1)];
+                sample.* = @intCast(q3_levels.black + channels[(x & 1) + (y & 1)]);
             }
             try reconstruct(&raw, size, size, &rgb, .{ 0.5, 1, 0.5 });
             for (4..size - 4) |y| {
@@ -1046,7 +1049,8 @@ test "Q3 direction diffusion agrees across strip and worker seams" {
     greenStrip(levels, &frame, 0, h, 0, 16, true);
     greenStrip(levels, &frame, 0, h, 16, w, true);
     frame.output = &actual;
-    runPass(levels, .green, &frame, true);
+    frame.levels = levels;
+    runPass(.green, &frame, true);
     try testing.expectEqualSlices([3]u16, &expected, &actual);
     greenStrip(levels, &frame, 0, h, 0, w, false);
     var changed = false;

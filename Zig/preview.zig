@@ -335,20 +335,14 @@ const Preview = struct {
     fn camera(self: *Preview, frame: *const raw.Prepared, options: raw.Settings) !void {
         if (!options.valid()) return error.InvalidSettings;
         var response: @import("profile_render.zig").Response = undefined;
-        const job = try raw.profileJob(frame, options, &response, &.{});
+        const job = try raw.profileJob(frame, options, &response, &.{}, &self.tables.camera_matrix);
         const t = self.tables;
         for (&t.source_tone, response) |*v, x| v.* = @floatCast(x);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,
         };
-        for (0..3) |c| {
-            t.neutral[c] = @floatCast(job.transform.neutral[c]);
-            var unit = [3]f64{ 0, 0, 0 };
-            unit[c] = job.ramp / 65535;
-            const column = try @import("dcp_matrix.zig").applyForward(job.transform.forward, job.transform.neutral, unit);
-            for (0..3) |r| t.camera_matrix[r][c] = @floatCast(column[r]);
-        }
+        for (0..3) |c| t.neutral[c] = @floatCast(job.transform.neutral[c]);
     }
 
     fn colour(self: *Preview, plan: *Plan, options: raw.Settings, s: d.Settings, dst: u32, encode: bool) !void {
@@ -356,10 +350,10 @@ const Preview = struct {
         var flags: u32 = if (encode) 1 else 0;
         const grey = !std.mem.allEqual(f32, &s.grey_mix, 0);
         if (encode and self.linear) flags |= 1 << 27;
-        var ev = tone.middle;
+        var sensor: ?tone.Camera = null;
         if (self.frame) |frame| {
             flags |= 2;
-            ev = frame.pivot_ev;
+            sensor = .{ .pivot_ev = frame.pivot_ev };
             if (frame.rotation == .half) flags |= 1 << 26;
             try self.camera(frame, options);
         } else if (options.exposure_ev > 0) {
@@ -373,11 +367,11 @@ const Preview = struct {
         if (!(@abs(s.contrast) <= 100 and @abs(s.whites) <= 100 and @abs(s.blacks) <= 100 and
             @abs(s.vibrance) <= 100 and @abs(s.saturation) <= 100)) return error.InvalidAmount;
         if (s.contrast != 0) {
-            tone.build(&t.contrast, null, ev, s, true);
+            tone.build(&t.contrast, sensor, s, true);
             flags |= 8;
         }
         if (s.whites != 0 or s.blacks != 0) {
-            tone.build(&t.ends, null, ev, s, false);
+            tone.build(&t.ends, sensor, s, false);
             flags |= 16;
         }
         for (s.mixer) |band| {
@@ -546,7 +540,9 @@ const Preview = struct {
         const h = self.height;
         var camera_settings = options;
         camera_settings.develop = null;
-        const same = self.previous != null and std.meta.eql(camera_settings, self.previous.?) and
+        const noise_changed = self.frame != null and self.frame.?.noise_curve != null and
+            (s.luminance != self.edits.settings.luminance or s.chroma != self.edits.settings.chroma);
+        const same = !noise_changed and self.previous != null and std.meta.eql(camera_settings, self.previous.?) and
             std.meta.eql(s.calibration, self.edits.settings.calibration);
         const first = if (same) self.edits.changed(s) else restart.Stage.calibration;
         errdefer {
@@ -756,5 +752,73 @@ test "finished exposure keeps sky and skin hues in preview and export through ze
             try std.testing.expectApproxEqAbs(position, result, 0.003);
         }
         previous = expected;
+    }
+}
+
+test "finished Whites follow the bright end of the grey wedge before and after exposure" {
+    const rgb = @import("rgb_develop.zig");
+    const code = sdr.proPhoto(0.9);
+    const pixel = [_]Pixel{.{ code, code, code, 65535 }};
+    const linear = &sdr.tables().decode;
+    var input: [*]f32 = undefined;
+    const preview = sg_preview_prepare(1, 1, 1, null, &input) orelse return unavailable();
+    defer sg_preview_release(preview);
+    @memset(input[0..3], @as(f32, @floatCast(linear[code])));
+    // Classic 16.1, 90% linear patch, measured before delivery.
+    for ([_]f32{ -30, 30, -30 }, [_]f64{ 0, 0, 0.68 }, [_]f64{ 0.866, 0.949, 0.951 }) |whites, ev, target| {
+        const edits = d.Settings{ .whites = whites };
+        var exported: [1]Pixel = undefined;
+        try std.testing.expectEqual(0, rgb.sg_rgb_look(&pixel, 1, 1, 1, &.{ .exposure_ev = ev, .develop = &edits }, &exported, 1, 1));
+        try std.testing.expectApproxEqAbs(target, linear[exported[0][0]], 0.003);
+        var seconds: f64 = undefined;
+        const view = sg_preview_render(preview, &.{ .exposure_ev = ev, .develop = &edits }, &seconds) orelse return error.Metal;
+        for (view[0][0..3]) |v| try std.testing.expectApproxEqAbs(linear[exported[0][0]], linear[v], 0.00015);
+    }
+}
+
+test "changing noise reduction on a noisy RAW refreshes the camera response before spatial edits" {
+    const w = 32;
+    const samples = try allocator.alloc(sdr.Linear, w * w);
+    defer allocator.free(samples);
+    var curve = @import("raw_preview.zig").Curve{};
+    for (samples, 0..) |*pixel, i| {
+        const green: f32 = @floatFromInt(800 + i);
+        pixel.* = .{ green / 2, green, green * 0.625 };
+        curve.add(pixel.*, .{ 120000, 140000, 180000, 40000, 50000, 60000 });
+    }
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .averages = samples },
+        .width = w,
+        .height = w,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+        .reduced = true,
+        .noise_curve = &curve,
+    };
+    var input: [*]f32 = undefined;
+    const source = Source{ .frame = &frame };
+    const cached = sg_preview_prepare(w, w, 2048, &source, &input) orelse return unavailable();
+    defer sg_preview_release(cached);
+    var seconds: f64 = undefined;
+    // Develop uses the CPU path. Compare before any spatial edits.
+    var cpu: [w * w]Pixel = undefined;
+    try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, &cpu, w, w, &.{}));
+    const gpu = sg_preview_render(cached, &.{}, &seconds) orelse return error.Metal;
+    for (cpu, gpu[0..cpu.len]) |reference, result| {
+        for (reference, result) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+    }
+    var edits = d.Settings{ .sharpen = 40 };
+    const options = raw.Settings{ .develop = &edits };
+    _ = sg_preview_render(cached, &options, &seconds) orelse return error.Metal;
+    for ([_][2]f32{ .{ 50, 0 }, .{ 50, 75 }, .{ 100, 100 }, .{ 0, 75 }, .{ 0, 0 } }) |amounts| {
+        edits.luminance = amounts[0];
+        edits.chroma = amounts[1];
+        const fresh = sg_preview_prepare(w, w, 2048, &source, &input) orelse return error.Metal;
+        defer sg_preview_release(fresh);
+        const expected = sg_preview_render(fresh, &options, &seconds) orelse return error.Metal;
+        const actual = sg_preview_render(cached, &options, &seconds) orelse return error.Metal;
+        try std.testing.expectEqualSlices(Pixel, expected[0..samples.len], actual[0..samples.len]);
     }
 }

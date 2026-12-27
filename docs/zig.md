@@ -35,7 +35,7 @@ codesign --verify --strict .build/flowstate.app
 Scripts/zig.sh bench
 ```
 
-The packaged check opens a temporary catalogue and checks the macOS command bridge. It also samples the Metal output if a device is available. Check the actual Develop window after changing the compositor. A successful shader readback alone cannot verify that controls are visible.
+The packaged check opens a temporary catalogue and checks the macOS command bridge. It also draws the sliders off screen and samples their pixels. Check the actual Develop window after changing a control. Sampled pixels alone cannot verify that it is visible there.
 
 On Linux, run `zig test Zig/portable.zig -Osafe` to exercise the portable modules alone. On macOS add `-lc -framework ImageIO -framework CoreGraphics -framework CoreFoundation` for JPEG XL tiles. The desktop app requires macOS.
 
@@ -45,8 +45,8 @@ The test suite creates temporary fixtures, checks the catalogue, image processin
 
 - Originals remain ordinary files. The app stores paths, metadata, tags, credits, ratings, collection membership and edit settings as JSON records in SQLite. Back up `~/Library/Application Support/flowstate/Catalogue.sqlite` with the app closed. The adjacent `Previews` folder is disposable when originals are available. It currently has no automatic size limit.
 - Set `FLOWSTATE_HOME` to use a separate catalogue directory. The app then keeps its settings there too, in `Settings.plist`. Paths are absolute. Moving a source can leave a cached image visible while export fails. Export checks the source hash before rendering.
-- Zig owns the executable entry point, workspace decisions, layout, SQLite transactions, image kernels and render planning. SwiftUI and AppKit host the workspace. Metal draws Develop sliders and accelerates Core Image when available. Browsing uses cached JPEG previews up to 2048 px. A small in-memory cache keeps recent frames available and the previous edit stays visible while the next one renders. Export renders the original again, so RAW highlights and colour can differ from the preview.
-- Vision supplies local subject labels when available. The app never rejects a photo automatically.
+- Zig owns the executable entry point, workspace decisions, layout, SQLite transactions, image kernels and render planning. SwiftUI and AppKit host the workspace. Metal accelerates Core Image when available. Browsing uses cached JPEG previews up to 2048 px. A small in-memory cache keeps recent frames available and the previous edit stays visible while the next one renders. Export renders the original again, so RAW highlights and colour can differ from the preview.
+- Vision supplies local subject labels when available. Sharpness is estimated from edge contrast on a reduced image. Compare similar compositions. Texture and noise can score highly. The app never rejects a photo automatically.
 - RAW decoding depends on the installed macOS version. See the [camera limits](../README.md#required-raw-cameras) for model and compression limits. No video workflow is included.
 
 ## Matched workflow comparison

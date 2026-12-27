@@ -11,6 +11,17 @@ package enum CardImport {
         return root
     }
 
+    /// The medium a folder is on, if it leaves the Mac again. A card counts, and so does a stick without
+    /// camera folders. A folder on this Mac or on an ordinary external drive doesn't.
+    package static func removable(containing source: URL) -> URL? {
+        guard let values = try? source.resourceValues(forKeys: [.volumeURLKey, .volumeIsLocalKey, .volumeIsRemovableKey]),
+              values.volumeIsLocal == true, let root = values.volume,
+              leaves(removable: values.volumeIsRemovable == true, camera: cameraFolder(on: root) != nil) else { return nil }
+        return root
+    }
+
+    package static func leaves(removable: Bool, camera: Bool) -> Bool { removable || camera }
+
     package static func cameraFolder(on volume: URL) -> URL? {
         let folder = volume.appending(component: "DCIM", directoryHint: .isDirectory)
         guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
@@ -34,7 +45,7 @@ package enum CardImport {
         let dest = try destination(in: root, photographer: photographer)
         let manager = FileManager.default
         for card in cards {
-            guard cameraFolder(on: card) != nil else { throw Failure("The memory card was disconnected.") }
+            guard (try? card.checkResourceIsReachable()) == true else { throw Failure("The memory card was disconnected.") }
             let volume = card.standardizedFileURL.resolvingSymlinksInPath()
             if dest.pathComponents.starts(with: volume.pathComponents) {
                 throw Failure("Choose a destination outside the source card.")

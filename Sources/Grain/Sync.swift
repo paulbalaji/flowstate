@@ -107,11 +107,14 @@ extension Edits {
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
         var skipped = 0
         if balance {
-            for i in photos.indices where photos[i].isRaw != fromRaw {
+            // A relative RAW adjustment belongs to the offline original.
+            // Copy it only once its own As Shot value has been resolved.
+            let pending = fromRaw && relativeBalance
+            for i in photos.indices where pending || photos[i].isRaw != fromRaw {
                 let target = photos[i].edits
-                values[i].white = fromRaw ? nil : target.white
-                values[i].warmth = fromRaw ? target.warmth : 0
-                values[i].tint = fromRaw ? target.tint : nil
+                values[i].white = photos[i].isRaw ? target.white : nil
+                values[i].warmth = photos[i].isRaw ? 0 : target.warmth
+                values[i].tint = photos[i].isRaw ? nil : target.tint
                 skipped += 1
             }
         }

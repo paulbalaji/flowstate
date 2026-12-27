@@ -5,6 +5,7 @@ const dng = @import("dng_warp.zig");
 const phone = @import("iphone_dng.zig");
 const jpeg = @import("lossless_jpeg.zig");
 const Rotation = @import("raw_rotation.zig").Rotation;
+const Set = @import("lens_corrections.zig").Set;
 const Camera = [3]u16;
 const Allocator = std.mem.Allocator;
 
@@ -14,7 +15,7 @@ pub const Input = struct {
     profile: @import("dcp.zig").Profile,
     neutral: [3]f64,
     baseline: f64,
-    noise: ?[2]f64,
+    noise: ?@import("raw_noise.zig").Model,
     black: u16,
     white: u16,
     bggr: bool,
@@ -24,6 +25,7 @@ pub const Input = struct {
     height: usize,
     tiles: phone.Tiles,
     corrections: []const u8,
+    applied: Set,
 
     pub fn samples(self: *const Input, allocator: Allocator, raw: []u16) !void {
         try unpack(self.tiles, allocator, raw);
@@ -46,7 +48,7 @@ pub const Input = struct {
         if (self.bggr) for (camera) |*pixel| {
             std.mem.swap(u16, &pixel[0], &pixel[2]);
         };
-        try opcodes(self.corrections, self.width, self.height, .{ .pixels = camera, .allocator = allocator });
+        _ = try opcodes(self.corrections, self.width, self.height, .{ .pixels = camera, .allocator = allocator });
         return camera;
     }
 };
@@ -77,7 +79,7 @@ pub fn parse(data: []const u8) !Input {
     if (!std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
         (try root.read(50706, 1, 4))[0] != 1 or !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21})) return error.UnsupportedDng;
-    const raw = if (root.find(330) != null) try dng.Ifd.init(data, .big, dng.word(try root.read(330, 4, 1), .big)) else root;
+    const raw = if (root.find(330) != null) try dng.Ifd.init(data, .big, dng.word(try root.subIfds(), .big)) else root;
     if (dng.word(try raw.read(254, 4, 1), .big) != 0 or !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or !try raw.matches(284, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(50710, 1, 3), "\x00\x01\x02") or
@@ -106,9 +108,16 @@ pub fn parse(data: []const u8) !Input {
     for (neutral) |v| if (v < 0.001 or v > 1) return error.InvalidNeutral;
     const profile = @import("dcp.zig").Profile{ .matrix1 = try phone.rationals(root, 50721, i32, 9), .matrix2 = try phone.rationals(root, 50722, i32, 9), .illuminant1 = 17, .illuminant2 = 21 };
     _ = try @import("dcp_neutral.zig").adaptedForward(profile, neutral);
-    const corrections = if (raw.find(51022)) |entry| try raw.read(51022, 7, dng.word(entry[4..], .big)) else &.{};
-    try opcodes(corrections, width, height, null);
-    return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = try phone.noise(raw), .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections };
+    var applied = Set{};
+    const corrections = opticalCorrections(raw, width, height, &applied) catch &.{};
+    return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = @import("raw_noise.zig").fromDng(raw) catch null, .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections, .applied = applied };
+}
+
+fn opticalCorrections(raw: dng.Ifd, width: usize, height: usize, applied: *Set) ![]const u8 {
+    const entry = raw.find(51022) orelse return &.{};
+    const list = try raw.read(51022, 7, dng.word(entry[4..], .big));
+    applied.* = try opcodes(list, width, height, null);
+    return list;
 }
 
 const Job = struct { pixels: []Camera, allocator: Allocator };
@@ -120,13 +129,17 @@ fn real(data: []const u8) !f64 {
 
 // DNG 1.6, OpcodeList3 (p. 56) runs immediately after demosaicing,
 // in list order, before orientation or the camera colour transform.
-fn opcodes(bytes: []const u8, w: usize, h: usize, job: ?Job) !void {
-    if (bytes.len == 0) return;
+fn opcodes(bytes: []const u8, w: usize, h: usize, job: ?Job) !Set {
+    var applied = Set{};
+    if (bytes.len == 0) return applied;
     if (bytes.len < 4) return error.InvalidOpcode;
     var rest = bytes[4..];
     for (0..dng.word(bytes, .big)) |_| {
-        if (rest.len < 16 or dng.word(rest[4..], .big) > 0x01060000 or dng.word(rest[8..], .big) != 0) return error.InvalidOpcode;
-        const id = dng.word(rest, .big);
+        if (rest.len < 16) return error.InvalidOpcode;
+        const flags = dng.word(rest[8..], .big);
+        const optional = flags & 1 != 0;
+        const supported = dng.word(rest[4..], .big) <= 0x01060000 and flags & ~@as(u32, 3) == 0;
+        const id = if (supported) dng.word(rest, .big) else 0;
         const data = try dng.region(rest, 16, dng.word(rest[12..], .big));
         rest = rest[16 + data.len ..];
         switch (id) {
@@ -150,11 +163,19 @@ fn opcodes(bytes: []const u8, w: usize, h: usize, job: ?Job) !void {
                     if (@import("dng_gain_map.zig").sg_dng_gain_map(j.pixels.ptr, w, h, map.ptr, cols, rows, sx, sy, ox, oy) != 0) return error.InvalidGain;
                 }
             },
-            3, 14 => try radial(id, data, w, h, job),
-            else => return error.UnsupportedOpcode,
+            3, 14 => radial(id, data, w, h, job) catch |err| {
+                if (err != error.UnsupportedOpcode) return err;
+                if (optional) continue;
+                return applied;
+            },
+            // A required operation could change the coordinates or colours
+            // expected by every later one. Keep the safe prefix only.
+            else => if (optional) continue else return applied,
         }
+        if (id == 14) applied.distortion = true else applied.vignetting = true;
     }
     if (rest.len != 0) return error.InvalidOpcode;
+    return applied;
 }
 
 fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
@@ -227,4 +248,22 @@ test "Apple lossless Bayer tile predicts each component independently and refuse
     try std.testing.expectEqual([4]u16{ 2048, 2049, 2048, 2050 }, raw);
     tile[98] &= 0xfe;
     try std.testing.expectError(error.InvalidPadding, unpack(tiles, std.testing.allocator, &raw));
+}
+
+test "optional unknown operations preserve gain maps in order while required ones stop later corrections" {
+    var map: [104]u8 = @splat(0);
+    for ([_]u32{ 9, 0x01030000, 0, 88, 0, 0, 1, 1, 0, 3, 1, 1, 1, 1 }, 0..) |v, i|
+        std.mem.writeInt(u32, map[i * 4 ..][0..4], v, .big);
+    for ([_]usize{ 56, 64 }) |offset| std.mem.writeInt(u64, map[offset..][0..8], @bitCast(@as(f64, 1)), .big);
+    std.mem.writeInt(u32, map[88..92], 3, .big);
+    for ([_]usize{ 92, 96, 100 }) |offset| std.mem.writeInt(u32, map[offset..][0..4], @bitCast(@as(f32, 2)), .big);
+    const unknown = [_]u8{ 0, 0, 1, 1, 1, 7, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0 };
+    var list = [_]u8{ 0, 0, 0, 3 } ++ map ++ unknown ++ map;
+    for ([_]u8{ 1, 0 }, [_]u16{ 400, 200 }) |optional, expected| {
+        list[4 + map.len + 11] = optional;
+        var pixels = [_]Camera{@splat(100)};
+        try std.testing.expect((try opcodes(&list, 1, 1, null)).vignetting);
+        _ = try opcodes(&list, 1, 1, .{ .pixels = &pixels, .allocator = std.testing.allocator });
+        try std.testing.expectEqual(Camera{ expected, expected, expected }, pixels[0]);
+    }
 }

@@ -137,18 +137,22 @@ float3 vibrance(float3 v, float amount) {
     float peak = high(v), span = peak - low(v);
     if (span == 0 || peak <= 0) return v;
     float s = min(1.f, span / peak), x = min(1.f, peak);
+    float shadow = max(0.f, 1 - 12.5f * x);
+    float light = 1 - shadow * shadow * shadow;
+    float s2 = s * s;
     float boost, shift;
     if (amount > 0) {
-        float light = min(1.f, 1.35f * x / (x + .038f)) * (1 - .64f * x);
         float red =
             v.r == peak ? saturate(v.g >= v.b ? (.83f - (v.g - v.b) / span) * 3 : 1 - (v.b - v.g) / span) : 0;
-        float protect = red * red * (3 - 2 * red);
-        boost = amount * light * (1.38f - 1.12f * s) * (1 - .8f * protect);
-        shift = boost * max(span * (.42f - .23f * x + .39f * protect), peak - 1.5f * grey(v));
+        float gain = amount * light * (1 - (.77f - .18f * s) * x);
+        float bend = gain * (1 - .85f * s);
+        float cool = (.79f - .16f * s - .54f * s2) / (1 - .77f * bend);
+        float warm = (.40f * amount + .30f * s2) * (1 - .90f * s2 * s2) / (1 - .40f * bend);
+        boost = gain * (cool + red * (warm - cool));
+        float lift = amount * light * (1 - x) * (1 - .95f * s) *
+                     (.47f + red * (.44f * amount + .20f * s2 - .47f));
+        shift = max(span * lift, boost * (peak - 1.5f * grey(v)));
     } else {
-        float shadow = max(0.f, 1 - 12.5f * x);
-        float light = 1 - shadow * shadow * shadow;
-        float s2 = s * s;
         float retained = light * s * (.24f + .24f * x + (.43f - .2f * x) * s2 * s2);
         float bend = ((.30f + s * (1.25f - .55f * s)) * (1 - s) + .04f * s) * (1 - .60f * x);
         boost = amount * (1 - retained + (1 + amount) * bend);

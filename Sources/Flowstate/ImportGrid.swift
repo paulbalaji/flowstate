@@ -121,24 +121,26 @@ struct ImportGrid: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Text("\(selection.selectedCount) of \(selection.files.count) selected")
-                    .monospacedDigit().lineLimit(1)
-                if selection.sourceCount > 1 {
-                    ViewThatFits {
-                        Text("·  \(selection.sourceCount) sources").foregroundStyle(.secondary)
-                        EmptyView()
+            if !selection.files.isEmpty {
+                HStack(spacing: 6) {
+                    Text("\(selection.selectedCount) of \(selection.files.count) selected")
+                        .font(.figures(Style.body)).lineLimit(1)
+                    if selection.sourceCount > 1 {
+                        ViewThatFits {
+                            Text("·  \(selection.sourceCount) sources").foregroundStyle(Color.quietInk)
+                            EmptyView()
+                        }
                     }
+                    Spacer(minLength: 0)
+                    Button("All") { selection.selectAll(true) }
+                        .disabled(selection.selectedCount == selection.files.count)
+                        .help("Select all photos")
+                    Button("None") { selection.selectAll(false) }
+                        .disabled(selection.selectedCount == 0)
+                        .help("Deselect all photos")
                 }
-                Spacer(minLength: 0)
-                Button("All") { selection.selectAll(true) }
-                    .disabled(selection.selectedCount == selection.files.count)
-                    .help("Select all photos")
-                Button("None") { selection.selectAll(false) }
-                    .disabled(selection.selectedCount == 0)
-                    .help("Deselect all photos")
+                .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
             }
-            .buttonStyle(StudioButtonStyle()).padding(7).background(Color(white: 0.18))
             Group {
                 if selection.scanning {
                     HStack {
@@ -149,8 +151,8 @@ struct ImportGrid: View {
                 } else if let error = selection.error {
                     Text(error).lineLimit(4).help(error).padding()
                 } else if selection.files.isEmpty {
-                    Text(selection.sourceCount == 0 ? "Choose files or folders to preview photos." : "No supported photos found.")
-                        .foregroundStyle(.secondary).padding()
+                    Text(selection.sourceCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
+                        .foregroundStyle(Color.quietInk).padding()
                 } else {
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 4)], spacing: 4) {
@@ -162,7 +164,7 @@ struct ImportGrid: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .font(.system(size: 12)).background(Color(white: 0.105)).border(.black.opacity(0.75))
+        .font(.system(size: 12)).background(Color.well)
     }
 }
 
@@ -176,27 +178,27 @@ private struct ImportTile: View {
         let checked = selection.isSelected(url)
         Button { selection.toggle(url) } label: {
             VStack(spacing: 0) {
-                Color(white: 0.13).aspectRatio(1.5, contentMode: .fit)
+                Color.clear.aspectRatio(1.5, contentMode: .fit)
                     .overlay {
                         if let image {
                             Image(decorative: image, scale: 1).resizable().scaledToFit()
                                 .opacity(checked ? 1 : 0.45)
                         } else {
                             Image(systemName: failed ? "exclamationmark.triangle" : "photo")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.quietInk)
                         }
                     }
-                    .overlay(alignment: .topLeading) {
-                        Image(systemName: checked ? "checkmark.square.fill" : "square")
-                            .font(.system(size: 14)).foregroundStyle(.white)
-                            .padding(3).background(.black.opacity(0.7)).padding(4)
-                    }
-                Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                    .padding(.horizontal, 5).frame(maxWidth: .infinity).frame(height: 23)
+                // The tick belongs to the name, so it never covers the photo.
+                HStack(spacing: 5) {
+                    Image(systemName: checked ? "checkmark.square" : "square").font(.system(size: 13))
+                    Text(url.lastPathComponent).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                }.foregroundStyle(checked ? Color.active : .restInk).frame(height: 24)
             }
-            .background(Color(white: checked ? 0.27 : 0.17)).contentShape(Rectangle())
+            .padding(.horizontal, 6).padding(.top, 5)
+            .background(checked ? Color.selected : .clear).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel(url.lastPathComponent)
+        .buttonStyle(BareButtonStyle()).accessibilityLabel(url.lastPathComponent)
         .accessibilityAddTraits(checked ? .isSelected : [])
         .help(failed ? "Preview unavailable · \(url.path)" : url.path)
         .task(id: url) {

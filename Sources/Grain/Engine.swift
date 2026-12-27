@@ -44,6 +44,8 @@ package final class EngineFrame: @unchecked Sendable {
             throw Failure("This RAW file is damaged or incomplete.")
         }
         if status == 1 { throw UnsupportedByEngine() }
+        if status == 11 { throw Failure("Multiple exposures aren’t supported yet.") }
+        if status == 12 { throw Failure("High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.") }
         if status == 5 { throw Failure("Could not develop this RAW. The file may be damaged.") }
         if status == 9 { throw Failure("This photo needs a valid ISO in its EXIF data.") }
         guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
@@ -99,7 +101,7 @@ package final class EngineFrame: @unchecked Sendable {
         var settings = asShot
         settings.exposure_ev = edits.exposure
         settings.cancelled = Imaging.cancelled(width, height)
-        if let white = edits.white {
+        if let white = edits.rawWhite(asShotWhite) {
             settings.custom_white = true
             settings.temperature = min(max(white.temperature, 2000), 50_000)
             settings.tint = min(max(white.tint, -150), 150)
@@ -176,6 +178,15 @@ extension Imaging {
         saved.profile = edits.profile
         saved.white = edits.white
         saved.exposure = edits.exposure
+        if let whites = edits.basic?.whites, whites != 0 {
+            var basic = saved.basic ?? BasicEdits()
+            basic.whites = whites
+            saved.basic = basic
+        }
+        // The camera response depends on the noise reduction amounts.
+        if let detail = edits.finishing, detail.luminance != 0 || detail.chroma != 0 {
+            saved.apply(edits, groups: [.luminanceNoise, .colorNoise])
+        }
         if edits.profile.isMonochrome, let mix = edits.colour?.grayMixer {
             var colour = ColourEdits()
             colour.grayMixer = mix
@@ -184,17 +195,22 @@ extension Imaging {
         return saved
     }
 
-    static func hasCustomProxy(_ edits: Edits) -> Bool {
-        edits.exposure != 0 || edits.white != nil || (edits.profile.isMonochrome && edits.colour?.grayMixer != nil)
+    static func balanceKey(_ saved: Edits) -> String {
+        func tenths(_ values: [Double]) -> String { values.map { "_\(Int(($0 * 10).rounded()))" }.joined() }
+        let white = saved.white.map { "white" + tenths([$0.temperature, $0.tint]) } ?? "asshot"
+        let mix = saved.colour?.grayMixer.map { bands in "_mix" + tenths(ColourEdits.names.map { bands[$0] ?? 0 }) } ?? ""
+        return white + mix
     }
 
     static func engineKey(_ photo: Photo) -> PreviewKey {
-        func tenths(_ values: [Double]) -> String { values.map { "_\(Int(($0 * 10).rounded()))" }.joined() }
         let saved = Self.baked(photo.edits)
-        let white = saved.white.map { "white" + tenths([$0.temperature, $0.tint]) } ?? "asshot"
-        let mix = saved.colour?.grayMixer.map { bands in "_mix" + tenths(ColourEdits.names.map { bands[$0] ?? 0 }) } ?? ""
+        let whites = saved.basic?.whites ?? 0
+        let curve = whites == 0 ? "" : "_whites\(whites.bitPattern)"
         let exposure = saved.exposure == 0 ? "" : "_ev\(saved.exposure.bitPattern)"
-        return key(photo, saved.profile.rawValue + "_" + white + mix + exposure)
+        if saved.finishing != nil, let picture = try? PreviewKey.picture(saved) {
+            return key(photo, "raw_" + picture)
+        }
+        return key(photo, saved.profile.rawValue + "_" + balanceKey(saved) + exposure + curve)
     }
 
     package nonisolated func engineProxy(_ photo: Photo) -> URL? { file(Self.engineKey(photo)) }
@@ -294,19 +310,6 @@ extension Imaging {
         return result
     }
 
-    // Drops the picture this photo showed before, unless a virtual copy shows it too.
-    private func claim(_ file: URL, for photo: Photo) {
-        guard let old = customProxies.updateValue(file, forKey: photo.id), !customProxies.values.contains(old) else { return }
-        try? FileManager.default.removeItem(at: old)
-    }
-
-    // Virtual copies with the same values share a picture written for one of them.
-    package func shareProxy(_ photo: Photo) {
-        guard photo.isRaw, Self.hasCustomProxy(photo.edits), !customProxies.isEmpty, let file = engineProxy(photo),
-              customProxies.values.contains(file) else { return }
-        claim(file, for: photo)
-    }
-
     // A batch edit may reach the grid before a photo has opened in Develop.
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
         guard let file = engineProxy(photo) else { return nil }
@@ -322,20 +325,24 @@ extension Imaging {
             } else {
                 // A grid cell has no pending Develop frame to replace an As Shot stand-in.
                 let needsWhite = edge == 640 && edits.white != nil
-                guard edits.exposure != 0 || needsWhite,
+                guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
+                      (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0,
                       let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
                 frame = try EngineFrame(Self.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
             }
             let neutral = Self.baked(edits)
             let data = try jpeg(develop(frame, edits: neutral, edge: 2048), quality: 0.94)
-            if (try? data.write(to: file, options: .atomic)) != nil, Self.hasCustomProxy(neutral) {
-                claim(file, for: photo)
-            }
+            // Another project, including one on an offline drive, can still
+            // reference a previous picture. Only replace this exact key.
+            try? data.write(to: file, options: .atomic)
             proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
         }
         guard let proxy else { return nil }
         // Do not apply the RAW adjustments a second time.
         edits.exposure = 0
+        edits.basic?.whites = 0
+        edits.finishing?.luminance = 0
+        edits.finishing?.chroma = 0
         edits.warmth = 0
         edits.tint = nil
         edits.colour?.grayMixer = nil

@@ -13,25 +13,25 @@ struct SettingsPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                if let source = lib.active {
+                if let source = lib.sheetSource {
                     FrameView(engine: lib.viewer, photo: source, edge: 640, originalRevision: lib.revision(for: source))
-                        .frame(width: 72, height: 48).background(Color.stage).border(.black)
+                        .frame(width: 72, height: 48).background(Color.well)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(syncing ? "Synchronise Settings" : "Copy Settings")
-                            .font(.system(size: 16, weight: .medium))
-                        Text(source.name).truncationMode(.middle).foregroundStyle(.secondary)
+                        Text(syncing ? "Sync settings" : "Copy settings")
+                            .font(.system(size: Style.title, weight: .medium))
+                        Text(source.name).font(.fileName(Style.body)).truncationMode(.middle).foregroundStyle(Color.quietInk)
                     }
                 }
                 Spacer(minLength: 8)
                 if syncing {
-                    let count = lib.selected.count - 1
+                    let count = lib.sheetSelection.count - 1
                     Text(count == 1 ? "To 1 other photo" : "To \(count) other photos")
-                        .fixedSize().foregroundStyle(Color.selectionInk)
+                        .fixedSize().foregroundStyle(Color.ink)
                 }
                 subsetMenu.disabled(lib.subsetAction != nil)
             }
-            .lineLimit(1).padding(.horizontal, 14).padding(.vertical, 9)
+            .lineLimit(1).padding(.horizontal, Style.margin).padding(.vertical, 9)
             if syncing, groups.contains(.whiteBalance), let source = lib.active {
                 let skipped = lib.selection.filter { $0.isRaw != source.isRaw }.count
                 if skipped > 0 {
@@ -39,34 +39,33 @@ struct SettingsPicker: View {
                         .foregroundStyle(.secondary).padding(.bottom, 8)
                 }
             }
-            PanelRule()
+            Hairline()
             HStack(alignment: .top, spacing: 0) {
                 column {
                     field(.profile)
                     section("Basic", [.whiteBalance, .exposure, .contrast, .highlights, .shadows,
                                       .whites, .blacks, .texture, .clarity, .dehaze, .vibrance, .saturation])
                 }
-                Divider()
                 column {
                     section("Curve", [.parametricCurve, .pointCurve])
                     field(.mixer)
                     field(.grayMixer)
                     field(.grading)
+                    field(.grain)
                     field(.calibration)
                     section("Detail", [.sharpening, .luminanceNoise, .colorNoise])
                 }
-                Divider()
                 column {
                     section("Lens Corrections", [.distortion, .lensVignette])
                     field(.transform)
-                    section("Effects", [.vignette, .grain])
+                    field(.vignette)
                     field(.crop)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
             .disabled(lib.subsetAction != nil)
-            .padding(.vertical, 14).background(Color(white: 0.215))
-            PanelRule()
+            .padding(.vertical, 14).background(Color.panel)
+            Hairline()
             HStack(spacing: 6) {
                 switch lib.subsetAction {
                 case .name(let original):
@@ -80,28 +79,28 @@ struct SettingsPicker: View {
                         lib.subsetAction = nil
                     }
                 case nil:
-                    Button("Check All") { groups = Set(EditGroup.allCases) }
-                    Button("Check None") { groups.removeAll() }
-                    Button("Modified") { groups = lib.active?.edits.modifiedGroups ?? [] }
+                    Button("Check all") { groups = Set(EditGroup.allCases) }
+                    Button("Check none") { groups.removeAll() }
+                    Button("Modified") { groups = lib.sheetSource?.edits.modifiedGroups ?? [] }
                         .help("Select only settings that differ from the original defaults")
                     Button("Default") { groups = EditGroup.standard }
                         .help("Exclude lens corrections, transform, crop and rotation")
                     Spacer(minLength: 8)
                     Button("Cancel") { lib.cancelPresentation() }.keyboardShortcut(.cancelAction)
-                    Button(syncing ? "Synchronise" : "Copy") { lib.confirmSettings(groups) }
+                    Button(syncing ? "Sync" : "Copy") { lib.confirmSettings(groups) }
                         .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
                         .disabled(groups.isEmpty)
                 }
-            }.padding(14)
+            }.padding(Style.margin)
         }
         .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).frame(width: 676)
-        .background(Color.panel).border(.black).contentShape(Rectangle())
+        .dialogueSurface()
     }
 
     private var subsetMenu: some View {
         let names = subsets.names
-        return Menu("Subsets") {
+        return Menu {
             ForEach(names, id: \.self) { title in
                 let saved = subsets.groups(named: title)
                 Button(title) { groups = saved }.disabled(saved.isEmpty)
@@ -121,7 +120,13 @@ struct SettingsPicker: View {
                 }
             }
         }
-        .fixedSize()
+        label: {
+            HStack(spacing: 5) {
+                Text("Subsets")
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.quietInk)
+            }
+        }
+        .fixedSize().focusEffectDisabled(false)
     }
 
     private func editName(_ original: String?) {
@@ -133,10 +138,10 @@ struct SettingsPicker: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let duplicate = subsets.duplicate(trimmed, excluding: original)
         Text("Subset name")
-        TextField("Subset name", text: $name)
-            .textFieldStyle(StudioFieldStyle()).focused($editingName)
+        StudioField("Subset name", text: $name)
+            .focused($editingName)
             .onAppear { editingName = true }
-        if duplicate { Text("Name already in use").foregroundStyle(.orange) }
+        if duplicate { Text("Name already in use").foregroundStyle(Color.warning) }
         Button("Cancel") { lib.cancelPresentation() }.keyboardShortcut(.cancelAction)
         Button(original == nil ? "Save" : "Rename") {
             if let original { subsets.rename(original, to: trimmed) }
@@ -149,7 +154,7 @@ struct SettingsPicker: View {
 
     private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 7, content: content)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.margin)
     }
 
     private func section(_ title: String, _ fields: [EditGroup]) -> some View {
@@ -158,7 +163,7 @@ struct SettingsPicker: View {
             Toggle(isOn: Binding(get: { all }, set: { on in
                 if on { groups.formUnion(fields) } else { groups.subtract(fields) }
             })) {
-                Text(title).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+                Text(title).fontWeight(.medium).frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
             }
             .toggleStyle(StudioToggleStyle(mixed: !all && !groups.isDisjoint(with: fields)))
             ForEach(fields, id: \.self) { group in

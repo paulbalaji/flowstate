@@ -65,9 +65,25 @@ fn limit(delta: f64, space: f64) f64 {
     return delta * space / @sqrt(@sqrt(a * a + b * b));
 }
 
-fn endpoints(linear: f64, whites: f64, blacks: f64) f64 {
+// Fitted to a finished grey wedge. Lowering Whites widens the last
+// few levels. Raising it approaches the white point without clipping.
+fn finishedWhites(x: f64, whites: f64) f64 {
+    if (whites < 0) {
+        const s = -whites;
+        const middle_gain = 1.29 * std.math.pow(f64, x, 0.6) / (1 + s * s);
+        const shoulder = 1.52 * std.math.pow(f64, s, 2.0 / 3.0) * x * x * x;
+        return x / (x + (1 - x) * @exp2(s * (middle_gain + shoulder)));
+    }
+    const gain = whites * (0.92 + 4.35 * whites * whites);
+    const delta = gain * x * @sqrt(x * @sqrt(x)) / (1 + 6 * x);
+    return x + limit(delta, 0.96 * (1 - x));
+}
+
+fn endpoints(linear: f64, whites: f64, blacks: f64, finished: bool) f64 {
     var x = linear;
-    if (whites != 0) {
+    if (finished and whites != 0) {
+        x = finishedWhites(x, whites);
+    } else if (whites != 0) {
         const gain = whites * (if (whites > 0) @as(f64, 0.86) else 0.56);
         const delta = gain * x * @sqrt(x / (1 + 2 * x * x));
         x += limit(delta, 0.98 * (1 - x));
@@ -80,12 +96,20 @@ fn endpoints(linear: f64, whites: f64, blacks: f64) f64 {
     return x;
 }
 
-// Compose the edits before the profile point curve. Sample its inverse
-// once per table, never per pixel. Without a profile the input is linear.
 const steps = 4096;
 pub const Table = [steps + 1]f32;
 
-pub fn build(table: *Table, curve: ?Curve, ev: f64, settings: develop.Settings, comptime contrast: bool) void {
+// A RAW still has a camera pivot when there is no profile point curve.
+pub const Camera = struct {
+    pivot_ev: f64,
+    curve: ?Curve = null,
+};
+
+// Compose the edits before the profile point curve. Sample its inverse
+// once per table, never per pixel. Without a profile the input is linear.
+pub fn build(table: *Table, camera: ?Camera, settings: develop.Settings, comptime contrast: bool) void {
+    const curve = if (camera) |c| c.curve else null;
+    const ev = if (camera) |c| c.pivot_ev else middle;
     var lo: f64 = 0;
     var hi: f64 = 0;
     var step: usize = 0;
@@ -106,12 +130,12 @@ pub fn build(table: *Table, curve: ?Curve, ev: f64, settings: develop.Settings, 
         const y = if (contrast)
             adjust(x, ev, @as(f64, settings.contrast) / 100)
         else
-            endpoints(x, @as(f64, settings.whites) / 100, @as(f64, settings.blacks) / 100);
+            endpoints(x, @as(f64, settings.whites) / 100, @as(f64, settings.blacks) / 100, camera == null);
         value.* = @floatCast(if (curve) |c| maps.decode(c.eval(maps.encode(y))) else y);
     }
 }
 
-fn sample(table: *const Table, x: f32) f32 {
+pub fn sample(table: *const Table, x: f32) f32 {
     if (x <= 0) return x + table[0];
     if (!(x < 1)) return x;
     const pos = @sqrt(x) * steps;
@@ -128,14 +152,17 @@ fn contrastRows(table: *const Table, picture: *develop.Picture, first: usize, en
 // middle channel. The scale is shared even when two channels coincide.
 pub fn endpointRows(table: *const Table, picture: *develop.Picture, first: usize, end: usize) void {
     for (first * picture.width..end * picture.width) |i| {
-        const rgb = picture.pixels[3 * i ..][0..3];
-        const lo = @min(rgb[0], rgb[1], rgb[2]);
-        const hi = @max(rgb[0], rgb[1], rgb[2]);
-        const dark = sample(table, lo);
-        const light = sample(table, hi);
-        const scale = if (hi > lo) (light - dark) / (hi - lo) else 0;
-        inline for (rgb) |*c| c.* = dark + (c.* - lo) * scale;
+        mapEndpoints(table, picture.pixels[3 * i ..][0..3]);
     }
+}
+
+pub fn mapEndpoints(table: *const Table, rgb: *[3]f32) void {
+    const lo = @min(rgb[0], rgb[1], rgb[2]);
+    const hi = @max(rgb[0], rgb[1], rgb[2]);
+    const dark = sample(table, lo);
+    const light = sample(table, hi);
+    const scale = if (hi > lo) (light - dark) / (hi - lo) else 0;
+    inline for (rgb) |*c| c.* = dark + (c.* - lo) * scale;
 }
 
 pub fn apply(picture: *develop.Picture, settings: develop.Settings, scratch: std.mem.Allocator) !void {
@@ -145,11 +172,11 @@ pub fn apply(picture: *develop.Picture, settings: develop.Settings, scratch: std
     const table = try scratch.create(Table);
     defer scratch.destroy(table);
     if (settings.contrast != 0) {
-        build(table, picture.profile_curve, picture.pivot_ev, settings, true);
+        build(table, picture.camera, settings, true);
         try develop.parallel(picture, table, contrastRows);
     }
     if (points) {
-        build(table, picture.profile_curve, picture.pivot_ev, settings, false);
+        build(table, picture.camera, settings, false);
         try develop.parallel(picture, table, endpointRows);
     }
 }
@@ -189,7 +216,7 @@ test "Contrast holds the profiled pivot and extended values at both sizes" {
     for ([_]f32{ -100, 100 }) |amount| {
         var small = original;
         var large = original ++ original;
-        var picture = develop.Picture{ .pixels = &small, .width = 2, .height = 1, .full_long_edge = 4, .profile_curve = curve, .pivot_ev = -@log2(maps.decode(0.5)) };
+        var picture = develop.Picture{ .pixels = &small, .width = 2, .height = 1, .full_long_edge = 4, .camera = .{ .curve = curve, .pivot_ev = -@log2(maps.decode(0.5)) } };
         try develop.apply(&picture, .{ .contrast = amount }, allocator);
         picture.width = 4;
         picture.pixels = &large;

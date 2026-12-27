@@ -16,6 +16,7 @@ pub const Metadata = struct {
     raw: dng.Ifd,
     records: dng.Ifd,
     lens: Lens,
+    skipped_lens: bool = false,
     neutral: [3]f64,
     vignette: ?[5]f64,
 };
@@ -33,16 +34,16 @@ pub export fn sg_zr_profile_supported(bytes: [*]const u8, len: usize, imported: 
     }
     const input = metadata(layout) catch return false;
     _ = losslessRecord(input) catch return false;
-    return supportsProfile(dng.importIso(input.root) catch return false, imported, input.vignette != null);
+    return supportsProfile(dng.sensitivity(input.root) catch return false, imported, input.vignette != null);
 }
 
-pub fn supportsProfile(iso: u16, imported: bool, shading: bool) bool {
-    return if (imported) iso == 100 and shading else iso >= 100 and iso <= 400;
+pub fn supportsProfile(iso: u32, imported: bool, shading: bool) bool {
+    return if (imported) iso == 100 and shading else iso >= 100 and iso <= 4000;
 }
 
 test "ZR profile range is independent of the ISO 100 import calibration" {
-    for ([_]u16{ 0, 99, 100, 101, 200, 320, 400, 401 }) |iso| {
-        try std.testing.expectEqual(iso >= 100 and iso <= 400, supportsProfile(iso, false, false));
+    for ([_]u16{ 0, 99, 100, 101, 200, 320, 400, 401, 1600, 4000, 4001 }) |iso| {
+        try std.testing.expectEqual(iso >= 100 and iso <= 4000, supportsProfile(iso, false, false));
         try std.testing.expectEqual(iso == 100, supportsProfile(iso, true, true));
         try std.testing.expect(!supportsProfile(iso, true, false));
     }
@@ -55,7 +56,7 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
     // by this decoder must follow its directory and next-IFD pointer.
     const first = 14 + 12 * records.rows.len;
     for (records.rows) |*row| switch (dng.short(row, .little)) {
-        5...11, 13, 14 => if (dng.word(row[8..], .little) < first) return error.InvalidOffset,
+        9...11, 13, 14 => if (dng.word(row[8..], .little) < first) return error.InvalidOffset,
         else => {},
     };
 
@@ -70,6 +71,20 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
     if (red < 1 or blue < 1 or try ratio(gains, 16) != 1 or try ratio(gains, 24) != 1)
         return error.UnsupportedNef;
 
+    return .{
+        .area = layout.area,
+        .rotation = layout.rotation,
+        .root = layout.root,
+        .raw = layout.raw,
+        .records = records,
+        .lens = layout.lens,
+        .neutral = .{ 1 / red, 1, 1 / blue },
+        .skipped_lens = layout.skipped_lens,
+        .vignette = vignetteInfo(records) catch null,
+    };
+}
+
+fn vignetteInfo(records: dng.Ifd) !?[5]f64 {
     // VignetteInfo stores descending powers r^8 through r^0.
     const v = try records.read(6, 7, 116);
     const disabled = std.mem.startsWith(u8, v, "0100\x02\x01");
@@ -80,16 +95,7 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
     const strength = try ratio(v, 96);
     if (strength < 0 or strength > 1 or (strength == 0) != disabled) return error.UnsupportedNef;
 
-    return .{
-        .area = layout.area,
-        .rotation = layout.rotation,
-        .root = layout.root,
-        .raw = layout.raw,
-        .records = records,
-        .lens = layout.lens,
-        .neutral = .{ 1 / red, 1, 1 / blue },
-        .vignette = if (strength == 0) null else .{ try ratio(v, 68), try ratio(v, 52), try ratio(v, 36), try ratio(v, 20), strength },
-    };
+    return if (strength == 0) null else .{ try ratio(v, 68), try ratio(v, 52), try ratio(v, 36), try ratio(v, 20), strength };
 }
 
 // The conversions use white 15892. Active shading already returns
@@ -136,13 +142,13 @@ test "ZR preflight accepts only the lossless strip and compression record" {
     }
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: frame.DirectionMode) ![]Camera {
+pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: frame.DirectionMode, noise: ?*?@import("raw_noise.zig").Model) ![]Camera {
     const raw = input.raw;
     const compression = try losslessRecord(input);
     const offset = dng.word(try raw.read(273, 4, 1), .little);
     const size = dng.word(try raw.read(279, 4, 1), .little);
     const payload = try dng.region(raw.data, offset, size);
-    const full = try frame.cameraFrame(allocator, input.area, payload, compression, input.neutral, directions);
+    const full = try frame.cameraFrame(allocator, input.area, payload, compression, input.neutral, directions, noise);
     defer allocator.free(full);
     return corrected(allocator, input.area, full, input.lens, input.vignette, .lossless);
 }
@@ -212,24 +218,31 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     try std.testing.expectError(error.InvalidDimensions, corrected(std.testing.allocator, frame.Area.fx, &.{}, input.lens, input.vignette, .lossless));
 
     v[4] = 2;
-    try std.testing.expectError(error.UnsupportedNef, metadata(layout));
+    try std.testing.expectError(error.UnsupportedNef, vignetteInfo(records));
     dng.zrPair(v, 96, 0, 1);
     try std.testing.expect((try metadata(layout)).vignette == null);
     v[4] = 1;
-    try std.testing.expectError(error.UnsupportedNef, metadata(layout));
+    try std.testing.expectError(error.UnsupportedNef, vignetteInfo(records));
     dng.zrPair(v, 96, 3, 8);
 
-    // Unknown mode, unsupported order, odd powers, normalisation and
-    // mismatched green or black levels must all reject the capture.
-    for ([_]usize{ 54, 66, 78, 94, 110, 126, 134, 190, 212 }) |offset| {
+    // Unsupported shading is optional. Green and black levels are not.
+    for ([_]usize{ 190, 212 }) |offset| {
         info[offset] ^= 1;
         try std.testing.expectError(error.UnsupportedNef, metadata(layout));
         info[offset] ^= 1;
     }
+    for ([_]usize{ 54, 66, 78, 94, 110, 126, 134 }) |offset| {
+        info[offset] ^= 1;
+        const fallback = try metadata(layout);
+        try std.testing.expect(fallback.vignette == null);
+        info[offset] ^= 1;
+    }
     dng.zrPair(v, 96, 9, 8);
-    try std.testing.expectError(error.UnsupportedNef, metadata(layout));
+    try std.testing.expectError(error.UnsupportedNef, vignetteInfo(records));
     dng.zrPair(v, 96, 1, 0);
-    try std.testing.expectError(error.InvalidWarp, metadata(layout));
+    try std.testing.expectError(error.InvalidWarp, vignetteInfo(records));
     info[18] = 49;
+    try std.testing.expect((try metadata(layout)).vignette == null);
+    info[30] = 49;
     try std.testing.expectError(error.InvalidOffset, metadata(layout));
 }

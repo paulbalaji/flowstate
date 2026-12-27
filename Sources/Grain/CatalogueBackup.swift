@@ -18,12 +18,13 @@ extension Catalogue {
         try snapshot(from: source, project: true, to: destination)
     }
 
-    func backupBeforeUpdate(to version: Int) throws {
+    func backupBeforeUpdate(to version: Int) throws -> URL {
         guard let identity = try FileStamp(file)?.identity, atOriginalPath else { throw Self.moved }
         let base = file.deletingPathExtension().lastPathComponent
         let name = "\(base) before v\(version) \(UUID().uuidString).flowstate"
         let destination = file.deletingLastPathComponent().appending(path: name)
         try Self.snapshot(from: file, project: projectURL != nil, to: destination, identity: identity)
+        return destination
     }
 
     // Use a separate SQLite reader. The open catalogue stays on its own actor.
@@ -66,9 +67,8 @@ extension Catalogue {
                 throw Failure("A catalogue recovery file already exists here. Choose a new name.")
             }
         }
-        guard renamex_np(staged.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
-            if errno == EEXIST { throw Failure("This file already exists. Choose a new name.") }
-            throw Failure("Could not save the project. Choose a different location.")
-        }
+        do { try Imaging.publishExclusive(staged.path, to: destination.path) }
+        catch POSIXError.EEXIST { throw Failure("This file already exists. Choose a new name.") }
+        catch { throw Failure("Could not save the project. Choose a different location.") }
     }
 }

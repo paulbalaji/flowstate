@@ -12,11 +12,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Colour** and **Monochrome** for every photo, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
 - Temp in Kelvin and Tint for RAW photos.
 - **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch.
+- Presets are a list in folders. Each one shows what it changes, adapts and skips on the current photo.
+- All photos, Picked, Rejected, Duplicates and collections show how many photos they hold.
+- A Library menu for collections, folders and shooting statistics.
+- Hold the eye on a Develop panel to see the photo without that panel. Only panels that change the photo have one.
 
 ### Changed
 
+- Tab and Shift-Tab move between controls. Use the arrows to adjust a focused slider. Hold Option with Tab or Shift-Tab to hide the side panels or all panels.
+- An empty library shows where the first photos will go. Photos waiting for export dim in the filmstrip and carry an arrow until written. A photo that failed, or was still waiting when you cancelled, keeps a **Not exported** mark until the next export.
+- The first time you open a photo directly from the grid in Develop, it brightens over a fifth of a second. Reduce Motion turns this off.
+- A new wordmark, clearer numbers and file names, and a photograph of Howe Ridge in About flowstate.
+- A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
+- The area around the photo starts in Darker Grey. A background you have already chosen stays.
+- The left panel is tidier. The Library has photos, folders, collections and filters. Develop has only the navigator, presets, history and collections.
+- A click on a preset changes the current photo, or the whole selection with Auto Sync on. Control-click a preset to apply it to every selected photo.
+- Shooting statistics open from the symbol beside Sort.
+- Every slider in Develop is longer and starts and ends on the same line.
+- Grain has its own Develop panel under Colour Grading. Sharpening and Noise Reduction show one amount each, and a click on the name opens the rest.
+- Compare marks both pictures, Before and After, on the photos themselves. Its symbol shows whether they will stand side by side or above each other.
+- Photos in the filmstrip keep their brightness in Develop. Narrow grid frames show 5★ instead of five stars.
+- Import says that Add leaves your files where they are and writes no second file. It goes back to Add when you move from a card to a folder, unless you chose Copy for a folder yourself.
+- Import starts on Copy for every memory card and USB stick, also when you review a tracked folder. Choose Add there and it says that your photos stay on the card. When it is done, it says whether the photos were added where they are or copied, and to which folder.
+- Import, Export, Find Originals and the other dialogues share one layout. Paths show where they end, and empty views say what to do in one line.
+- Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
-- Opening an older catalogue saves a backup beside it before updating your edits. Open the updated catalogue with this version or later.
+- Opening an older catalogue saves a backup beside it. If edited photos may look different, you can review them together in the grid. Open the updated catalogue with this version or later.
 - Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
 - Develop, previews and export use the same profiles. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
@@ -24,10 +45,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
 - **Lens Corrections** says which corrections a file carries and which are applied, or why there are none.
+- Small adjustments to Whites preserve more detail in bright areas of JPEG, HEIC, PNG and TIFF photos.
 - Highlights and Shadows keep flat areas even beside strong edges. Large Shadows lifts preserve more contrast in dark areas.
 - Texture, sharpening and noise reduction have revised strengths. Dehaze preserves more detail in dark branches against bright skies and adds less haze to strong colours at negative settings.
 - Positive Clarity brings out detail without shifting the brightness of a plain grey image.
-- Lowering Vibrance keeps more colour in vivid areas, even at −100. Vibrance now acts before the Colour Mixer and curves.
+- Raising Vibrance adds colour more gently at low settings and builds up towards +100. Lowering it keeps more colour in vivid areas, even at −100. Vibrance now acts before the Colour Mixer and curves.
 - The Colour Mixer targets yellows and neighbouring colours more precisely.
 
 ### Removed
@@ -46,11 +68,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Auto no longer applies to photos selected while it is working or discards a slider adjustment you started in the meantime.
 - Import and export now flag incomplete JPEGs that could appear to open with part of the photo missing.
 - Keyboard adjustments to Temp and Tint keep working when you switch between RAW and finished photos.
+- Leica Q3 photos with odd-sized digital zoom crops and more high ISO photos from the Leica Q3 and Canon EOS R6 Mark III now open. This includes ISO 100000 on the Q3.
+- Full-size Canon EOS 5D Mark IV photos converted to lossless DNG can now open.
+- More Nikon ZR, Sony α7 IV and Ricoh GR III photos open, including those with missing lens corrections. Lens Corrections shows which corrections were applied.
+- iPhone Bayer photos keep their shading corrections when an optional lens correction is unavailable.
+- High Efficiency Nikon files and Canon multiple exposures now say why they cannot open.
+- You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives.
+- Sync and Paste skip white balance if an older RAW adjustment still needs its offline original.
 - Sync and Paste keep each photo’s white balance when copying between RAW and finished photos. Other settings still transfer.
 - A black and white profile imported on its own can now switch a photo to Monochrome.
-- Older RAW edits keep the white balance you were using, including on virtual copies.
-- Grid and filmstrip previews now brighten RAW highlights the same way as Develop.
-- Editing a photo preserves the saved preview of a virtual copy you haven’t opened yet.
+- Older RAW Temp and Tint adjustments now start from each photo’s As Shot values. Offline photos wait until the original is back.
+- Develop more closely matches the brightness of exported photos from both Canons, the Leica Q3, Ricoh GR III and Sony α7 IV in noisy shadows. Differences can remain with strong edits.
+- Grid and filmstrip previews use the same Exposure and Whites adjustments for RAW photos as Develop.
+- Offline photos keep their earlier previews, marked out of date. Editing one photo keeps the saved previews of copies in other projects.
+- Batch edits skip RAW photos that can’t be shown. You can still flag, rate and tag them.
 - Retrying a copy after a failed save now adds the photo even if the drive changed the spelling of its filename.
 - Select All is unavailable until the first search finishes. Importing photos keeps the search active.
 - You can track two folders whose names use different spellings of the same Unicode character.
@@ -63,6 +94,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Strong Dehaze now fades smoothly into white.
 - Resized exports no longer gain an extra row or column along the short edge.
 - Raising Exposure on a JPEG, HEIC, PNG or TIFF keeps more sky colour and highlight detail. Auto uses the same adjustment.
+
+### Removed
+
+- **Sharpest first** in the Sort menu and the sharpness number under Metadata.
+
+### Fixed
+
+- A number typed into a slider goes to the photo you typed it for, also when you click another photo before Return, and with Auto Sync on.
+- A dialogue changes the photos it was opened with, even if the selection changes behind it. **Show Photos in Subfolders** waits until it closes.
+- The Photographer filter shows with one photographer when other photos have none.
+- Slider tracks and the reject mark on a selected photo are easier to see. VoiceOver can use the eye on a panel.
+- You can keep typing in Search when the results change without flagging or rating photos.
+- Press Esc to cancel a drag on a slider, the tone curve or a colour wheel. If the photo changes or you switch apps, the drag stops without saving, even with Auto Sync on. Clicking the handle without moving it keeps the arrow keys on the slider.
+- After dragging a slider or switching photos, Left and Right move between photos again. Space zooms even when a slider has focus.
+- During export, filmstrip numbers and ratings stay bright. For a RAW and JPEG pair, the photo used for export dims.
+- Profile notices and badges respect Reduce Transparency.
 
 ## [0.2.0] - 2026-12-27
 

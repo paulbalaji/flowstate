@@ -40,13 +40,28 @@ extension Checks {
         }
         try Catalogue.project(file, cache: folder, create: true).save(copies)
         try run(file, #"UPDATE photos SET rendering='{"version":2}', record=json_set(record,'$.edits.basic.profile',json_extract(record,'$.virtualCopy'))"#)
-        let moved = try Catalogue.project(file, cache: folder).loadUpdated()
+        let project = try Catalogue.project(file, cache: folder)
+        let moved = try project.loadUpdated()
+        try expect(project.upgrade?.slots == Set(moved.indices), "the update identifies the affected copies")
+        let reopened = try project.loadUpdated()
+        try expect(project.upgrade == nil && reopened.count == moved.count, "reopening does not upgrade twice")
         try expect(moved.count == names.count && moved.allSatisfy {
             let adobe = $0.virtualCopy?.hasPrefix("Adobe") == true
-            return $0.edits.white == (adobe ? raw.edits.white : WhiteBalance(5300, 27)) &&
-                $0.edits.warmth == 0 && $0.edits.tint == nil &&
+            var connected = $0
+            connected.resolveBalance(WhiteBalance(4200, -6))
+            return $0.pendingBalance == !adobe &&
+                connected.edits.white == (adobe ? raw.edits.white : WhiteBalance(3000, 21)) &&
+                connected.edits.warmth == 0 && connected.edits.tint == nil &&
                 $0.rendering?.earlier?.profile == $0.virtualCopy && $0.rendering?.earlier?.edits.white == raw.edits.white
         }, "the original RAW treatment decides which white balance survives the update")
+        var tintOnly = reopened[0]
+        tintOnly.edits.warmth = 0
+        tintOnly.resolveBalance(WhiteBalance(3200, 4))
+        try expect(tintOnly.edits.white == WhiteBalance(3200, 31), "tint alone keeps the capture temperature")
+        let preview = project.previews.appending(path: "\(raw.digest)-v2.old.none.edge-1.jpg")
+        try FileManager.default.copyItem(at: source, to: preview)
+        let offline = try await Imaging(previews: project.previews).load(reopened[0], edge: 640)
+        try expect(offline.outdated && offline.image.width > 0, "an offline RAW can still show its earlier import")
         let copiesOnDisk = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v3 ") }) else {
             throw Failure("Missing backup before the treatment update")

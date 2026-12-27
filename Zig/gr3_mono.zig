@@ -19,7 +19,7 @@ fn hueIntegral(y: f64) f64 {
 
 pub const Projection = enum { integrated, guarded };
 
-pub fn projection(iso: u16, black: u16, white_level: u16, plus: bool) ?Projection {
+pub fn projection(iso: u32, black: u16, white_level: u16, plus: bool) ?Projection {
     if (@import("gr3_detail.zig").supported(iso, black, white_level)) return .integrated;
     if (black != 128) return null;
     if ((iso == 320 and white_level == 16249) or (iso == 400 and white_level == 16122))

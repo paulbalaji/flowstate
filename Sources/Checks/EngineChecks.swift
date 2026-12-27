@@ -36,6 +36,13 @@ extension Checks {
             try expect(batch.skipped == 1 && batch.edits[0].white == nil && batch.edits[0].warmth == 300 &&
                        batch.edits[0].tint == -12 && batch.edits[0].exposure == 1 && batch.edits[1].white == negative.edits.white,
                        "mixed sync keeps the JPEG balance while transferring compatible edits")
+            var offline = Edits()
+            offline.tint = 12
+            offline.exposure = 0.5
+            let pending = try offline.applying(to: [negative], fromRaw: true, groups: [.whiteBalance, .exposure], previous: previous)
+            try expect(pending.skipped == 1 && pending.edits[0].white == negative.edits.white &&
+                       pending.edits[0].tint == nil && pending.edits[0].exposure == 0.5,
+                       "sync and paste leave unresolved RAW white balance on its original")
             let reverse = try finished.edits.applying(to: [negative], fromRaw: false, groups: [.whiteBalance], previous: previous)
             try expect(reverse.skipped == 1 && reverse.edits[0].white == negative.edits.white,
                        "mixed sync leaves the RAW balance alone")
@@ -55,20 +62,22 @@ extension Checks {
         copy.virtualCopy = "unseen"
         warmer.virtualCopy = "warmer"
         warmer.edits.white = WhiteBalance(5100, 5)
-        let viewer = Imaging(previews: previews, photos: [master, copy, warmer])
+        let project = folder.appending(path: "Other.flowstate")
+        try Catalogue.project(project, cache: folder, create: true).save([copy])
+        let viewer = Imaging(previews: previews)
         guard let shared = viewer.engineProxy(copy), let own = viewer.engineProxy(warmer) else {
             throw Failure("Missing saved picture names")
         }
         let picture = try await engine.preview(jpeg, edge: 640)
         try await engine.writeRenderedJPEG(picture, to: shared, options: ExportOptions())
         try await engine.writeRenderedJPEG(picture, to: own, options: ExportOptions())
+        _ = try await viewer.preview(master, edge: 640)
         master.edits = warmer.edits
-        await viewer.shareProxy(master)
-        try expect(files.fileExists(atPath: shared.path), "an unseen virtual copy keeps its saved preview")
-        copy.edits = warmer.edits
-        await viewer.shareProxy(copy)
-        try expect(!files.fileExists(atPath: shared.path) && files.fileExists(atPath: own.path),
-                   "a shared preview is removed only after its last copy changes")
+        _ = try await viewer.preview(master, edge: 640)
+        let reopened = try Catalogue.project(project, cache: folder).load()
+        _ = try await Imaging(previews: previews).preview(reopened[0], edge: 640)
+        try expect(files.fileExists(atPath: shared.path) && files.fileExists(atPath: own.path),
+                   "a virtual copy in a closed project keeps its saved preview")
 
         for (file, header, reason) in [
             ("missing-iso.dng", try missingISO(), "This photo needs a valid ISO in its EXIF data."),
@@ -190,6 +199,22 @@ extension Checks {
         try expect(try await engine.prepareEngine(photo) == .ready && engine.hasEngineFrame(photo), "\(name) prepares")
         let colour = try await engine.preview(photo, edge: 2048)
         let opened = started.duration(to: clock.now)
+        do {
+            // Shrink the RAW render through the same JPEG encoding as a saved preview.
+            // Applying finished-picture Whites to the neutral thumbnail gives different pixels.
+            var brighter = photo
+            brighter.edits.basic = BasicEdits()
+            brighter.edits.basic?.whites = 30
+            let developed = try await engine.preview(brighter, edge: 2048)
+            let reference = Imaging(previews: folder)
+            guard let saved = reference.engineProxy(photo) else { throw Failure("Missing preview name") }
+            var options = ExportOptions()
+            options.quality = 0.94
+            try await reference.writeRenderedJPEG(developed, to: saved, options: options)
+            let grid = try await engine.preview(brighter, edge: 640)
+            let expected = try await reference.preview(photo, edge: 640)
+            try expect(try bytes(grid) == bytes(expected), "\(name) thumbnails use RAW Whites")
+        }
         func time(_ change: (inout Edits) -> Void) async throws -> String {
             var times = [Duration]()
             for index in 1...20 {
@@ -282,7 +307,8 @@ extension Checks {
         }
 
         // Export and preview take the same route at different sizes.
-        let noisy = photo.camera == "LEICA Q3" && (photo.cameraSettings.iso ?? 0) > 5000
+        let iso = photo.cameraSettings.iso ?? 0
+        let noisy = photo.camera == "LEICA Q3" && iso > 5000
         let cases: [(Profile, Double, WhiteBalance?, Int)] = [
             (.colour, 0, nil, 0), (.colour, 1, nil, 0), (.colour, 0.5, WhiteBalance(4000, 20), 0),
             (.colour, 0, WhiteBalance(2000, 150), 0), (.colour, 0.3, nil, 1), (.colour, 0.3, nil, 2),
@@ -309,9 +335,11 @@ extension Checks {
             // The preview is reduced before the tone curve and the export after it.
             // Fine contrast differs a little. The brightness as a whole must not.
             let limit: Drift = switch stack {
-            case 3: noisy ? .noisyMaximum : name == "Canon EOS 5D Mark IV" ? .canonMaximum : .maximum
-            case 2: noisy ? .noisySharpened : name == "RICOH GR III" ? .ricohSharpened : .ordinary
-            default: noisy ? .noisy : photo.digest == holedRoof && exposure == 1 ? .holes : .ordinary
+            case 3 where noisy: .q3Maximum
+            case 3: name == "Canon EOS 5D Mark IV" ? .canonMaximum : .maximum
+            case 2 where noisy: .q3Sharpened(iso: iso)
+            case 2: name == "RICOH GR III" ? .ricohSharpened : .ordinary
+            default: photo.digest == holedRoof && exposure == 1 ? .holes : .ordinary
             }
             try expect(matches(mean, limit), "\(label) export matches its Develop preview")
         }
@@ -407,7 +435,7 @@ extension Checks {
         let own = try await show(&master, 5100)
         try expect(files.fileExists(atPath: shared) && files.fileExists(atPath: own), "\(name) keeps a saved picture that a virtual copy uses")
         _ = try await show(&copy, 4200)
-        try expect(!files.fileExists(atPath: shared), "\(name) removes a saved picture that no photo uses")
+        try expect(files.fileExists(atPath: shared), "\(name) keeps a saved picture for other projects")
         // A folder in the way makes the next write fail.
         master.edits.white = WhiteBalance(6100, 5)
         guard let blocked = engine.engineProxy(master) else { throw Failure("FAIL \(name) preview names") }
@@ -427,30 +455,30 @@ extension Checks {
         // Only for the R6 Mark III photo below at +1 EV, which measures 1.53 and
         // 1.34 in Adobe Color. The preview is reduced before the photo is
         // developed and the export after it. Around fine repeating detail the two
-        // orders do not average to the same brightness. Planned for 0.2.1.
+        // orders do not average to the same brightness. Planned for 0.3.0.
         case holes
-        // Only for the Leica Q3 above ISO 5000, at ordinary, sharpened and maximum
-        // edits. A fault to be fixed, not the normal case: the preview averages the
-        // noise before the tone curve, the export after it. ISO 12500 measures 3.7,
-        // 4.3 and 8.7. Set Q3_NOISY_DNG to check it.
-        case noisy, noisySharpened, noisyMaximum
+        // Native detail remains stronger than the preview after Sharpening.
+        // Q3_NOISY_DNG checks ordinary edits against the usual limits.
+        case q3Sharpened(iso: Double), q3Maximum
     }
 
     // A black roof with thousands of small white holes.
     private static let holedRoof = "ae54857356dd55b80c887edb2e70def1efeaf6a9b102fe01ef4f62b1deece673"
 
     static func matches(_ mean: (size: Double, shift: Double), _ limit: Drift) -> Bool {
-        let (size, shift) = switch limit {
-        case .ordinary: (1.5, 1.0)
-        case .maximum: (6.0, 5.0)
-        case .ricohSharpened: (2.0, 1.5)
-        case .canonMaximum: (7.0, 6.5)
-        case .holes: (1.6, 1.4)
-        case .noisy: (4.0, 3.6)
-        case .noisySharpened: (4.6, 4.5)
-        case .noisyMaximum: (9.2, 9.0)
+        // Keep the measured Q3 exceptions at the published precision.
+        func within(_ size: Double, _ shift: Double) -> Bool {
+            (mean.size * 100).rounded() / 100 <= size && (abs(mean.shift) * 100).rounded() / 100 <= shift
         }
-        return mean.size < size && abs(mean.shift) < shift
+        switch limit {
+        case .ordinary: return mean.size < 1.5 && abs(mean.shift) < 1.0
+        case .maximum: return mean.size < 6.0 && abs(mean.shift) < 5.0
+        case .ricohSharpened: return mean.size < 2.0 && abs(mean.shift) < 1.5
+        case .canonMaximum: return mean.size < 7.0 && abs(mean.shift) < 6.5
+        case .holes: return mean.size < 1.6 && abs(mean.shift) < 1.4
+        case .q3Sharpened(let iso): return iso <= 6400 ? within(1.5, 1.04) : within(1.98, 1.90)
+        case .q3Maximum: return within(6.68, 6.51)
+        }
     }
 
     // Every step of the engine at once, near its slowest settings.

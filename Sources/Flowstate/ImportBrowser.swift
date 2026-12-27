@@ -34,29 +34,26 @@ struct ImportBrowser: View {
                 tool("Parent folder", "arrow.up") { browse(folder.deletingLastPathComponent()) }
                     .disabled(folder.path == "/")
                 tool("Refresh folders", "arrow.clockwise") { refresh() }
-            }.padding(.horizontal, 9).frame(height: 32)
-
-            Divider()
+            }.padding(.leading, Style.edge).padding(.trailing, Style.edge - 7).frame(height: 36)
             Button { browse(folder) } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "folder.fill")
-                    Text(folder.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                    Text(folder.lastPathComponent).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    Text("Use").font(.system(size: 11, weight: .medium))
+                    Text("Use").foregroundStyle(Color.restInk)
                 }
             }
-            .buttonStyle(StudioMenuRowStyle()).background(Color.white.opacity(0.1))
+            .buttonStyle(SidebarRowStyle(selected: true)).padding(.horizontal, Style.edge)
             .accessibilityLabel("Select current \(title.lowercased()) folder, \(folder.path)")
             .help(folder.path)
 
             HStack(spacing: 2) {
-                TextField("Go to folder", text: $location)
-                    .textFieldStyle(StudioFieldStyle()).focused($editingPath)
+                StudioField("Go to folder", text: $location, path: true)
+                    .focused($editingPath)
                     .accessibilityLabel("Go to \(title.lowercased()) folder")
                     .onSubmit { go() }
                     .submitScope()
                 tool("Go to folder", "arrow.right") { go() }
-            }.padding(.horizontal, 7).padding(.vertical, 6)
+            }.padding(.leading, Style.edge).padding(.trailing, Style.edge - 7).padding(.vertical, 6)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -67,15 +64,15 @@ struct ImportBrowser: View {
                     if loading != nil {
                         message("Reading folders…")
                     } else if children.isEmpty && problem == nil {
-                        message("No subfolders. Select the current folder above or go up one level.")
+                        message("No folders in here")
                     }
                     ForEach(children) { row($0) }
-                }.padding(.bottom, 6)
+                }.padding(.horizontal, Style.edge).padding(.bottom, 6)
             }.id(displayed)
 
-            Divider()
+            Hairline()
             Button("Choose other folder…") { choose() }
-                .buttonStyle(StudioButtonStyle()).padding(.vertical, 8)
+                .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).frame(height: 41)
                 .help("Use the macOS folder chooser to grant access or create a folder.")
         }
         .frame(idealWidth: 220, maxHeight: .infinity).background(Color.panel)
@@ -96,36 +93,30 @@ struct ImportBrowser: View {
 
     private func tool(_ name: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11, weight: .medium))
-                .frame(width: 22, height: 24).contentShape(Rectangle())
-        }.buttonStyle(.plain).help(name).accessibilityLabel(name)
+            Image(systemName: icon).font(.system(size: Style.small, weight: .medium))
+        }.buttonStyle(ToolButtonStyle(width: 22)).help(name).accessibilityLabel(name)
     }
 
     private func heading(_ name: String) -> some View {
-        Text(name).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-            .padding(.horizontal, 10).frame(height: 24).accessibilityAddTraits(.isHeader)
+        Text(name).font(.system(size: Style.body, weight: .medium)).foregroundStyle(Color.ink)
+            .frame(height: Style.headerHeight).accessibilityAddTraits(.isHeader)
     }
 
     private func group(_ name: String, _ entries: [BrowserPlace]) -> some View {
         Group {
             heading(name)
             ForEach(entries) { row($0) }
-            Divider().padding(.vertical, 4)
+            Color.clear.frame(height: Style.groupGap)
         }
     }
 
     private func row(_ place: BrowserPlace) -> some View {
-        Button { browse(place.url) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: place.icon).frame(width: 15).foregroundStyle(.secondary)
-                Text(place.name).lineLimit(1).truncationMode(.middle)
-            }
-        }.buttonStyle(StudioMenuRowStyle()).help(place.url.path)
+        SidebarRow(title: place.name, folder: true, symbol: place.icon) { browse(place.url) }.help(place.url.path)
     }
 
     private func message(_ text: String) -> some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 6)
+        Text(text).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
+            .fixedSize(horizontal: false, vertical: true).padding(.leading, Style.indent).padding(.vertical, 4)
     }
 
     private func refresh() {
@@ -182,13 +173,14 @@ struct ImportBrowser: View {
 private struct BrowserPlace: Identifiable, Sendable {
     let url: URL
     let name: String
-    let icon: String
+    /// Only cards and drives are worth telling apart.
+    var icon: String?
     var id: URL { url }
 
     static let places = [
-        BrowserPlace(url: .picturesDirectory, name: "Pictures", icon: "photo.on.rectangle"),
-        BrowserPlace(url: .homeDirectory, name: "Home", icon: "house"),
-        BrowserPlace(url: .downloadsDirectory, name: "Downloads", icon: "arrow.down.circle")
+        BrowserPlace(url: .picturesDirectory, name: "Pictures"),
+        BrowserPlace(url: .homeDirectory, name: "Home"),
+        BrowserPlace(url: .downloadsDirectory, name: "Downloads")
     ]
 
     static func mounted() async -> [BrowserPlace] {
@@ -211,7 +203,7 @@ private struct BrowserPlace: Identifiable, Sendable {
             try Task.checkCancellation()
             guard let info = try? item.resourceValues(forKeys: keys),
                   info.isDirectory == true, info.isPackage != true else { return nil }
-            return BrowserPlace(url: item, name: item.lastPathComponent, icon: "folder")
+            return BrowserPlace(url: item, name: item.lastPathComponent)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }

@@ -13,7 +13,7 @@ typedef struct {
     double focal, aperture, iso, shutter;
     int64_t rating;
     uint8_t flag;
-    bool copy;
+    bool copy, updated;
 } sg_record;
 typedef struct { sg_span text; double number; uint8_t kind; } sg_value;
 typedef struct { sg_value low, high; uint8_t field; } sg_constraint;
@@ -23,7 +23,7 @@ typedef struct {
     uint8_t scope, ordering;
     bool exact, recursive;
 } sg_query;
-enum { SG_ALL, SG_PICKS, SG_REJECTS, SG_DUPLICATES, SG_UNAVAILABLE, SG_FOLDER, SG_ALBUM };
+enum { SG_ALL, SG_PICKS, SG_REJECTS, SG_DUPLICATES, SG_UNAVAILABLE, SG_FOLDER, SG_ALBUM, SG_UPDATED };
 enum { SG_ADDED, SG_TIME, SG_RATING };
 sg_model *sg_model_create(void);
 void sg_model_destroy(sg_model *model);

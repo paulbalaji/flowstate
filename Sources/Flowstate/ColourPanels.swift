@@ -27,7 +27,7 @@ private func swatch(_ degrees: Double, saturation: Double = 0.82, brightness: Do
 struct MixerPanel: View {
     @Binding var value: ColourEdits
     let monochrome: Bool
-    @ViewState private var tab = "Hue"
+    @Binding var tab: String
     private let sections = ["Hue", "Saturation", "Luminance"]
 
     var body: some View {
@@ -49,21 +49,10 @@ struct MixerPanel: View {
 
     private var hsl: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 2) {
-                ForEach(sections + ["All"], id: \.self) { name in
-                    if name != "Hue" {
-                        Spacer(minLength: 0)
-                        Divider().frame(height: 11)
-                        Spacer(minLength: 0)
-                    }
-                    Button(name) { tab = name }
-                        .foregroundStyle(tab == name ? Color.white : Color(white: 0.78))
-                }
-            }.lineLimit(1).buttonStyle(.plain).frame(height: 27)
-            PanelRule()
+            TabRow(items: sections + ["All"], selection: $tab) { $0 }.padding(.bottom, 2)
             ForEach(sections, id: \.self) { section in
                 if tab == section || tab == "All" {
-                    PanelTitle(section)
+                    if tab == "All" { PanelTitle(section) }
                     ForEach(ColourEdits.names.indices, id: \.self) { index in
                         let name = ColourEdits.names[index]
                         let hue = ColourEdits.hues[index]
@@ -72,7 +61,7 @@ struct MixerPanel: View {
                         case "Hue":
                             DevelopSlider(name, value: band.hue, colors: [swatch(hue - 32), swatch(hue + 32)])
                         case "Saturation":
-                            DevelopSlider(name, value: band.saturation, colors: [.gray, swatch(hue)])
+                            DevelopSlider(name, value: band.saturation, colors: [Color(white: 0.5), swatch(hue)])
                         default:
                             DevelopSlider(name, value: band.luminance, colors: luminanceColors(hue))
                         }
@@ -98,7 +87,7 @@ struct CalibrationPanel: View {
                 PanelTitle("\(name) Primary")
                 VStack(spacing: 0) {
                     DevelopSlider("Hue", value: primary.hue, colors: [swatch(hue - 40), swatch(hue + 40)])
-                    DevelopSlider("Saturation", value: primary.saturation, colors: [.gray, swatch(hue)])
+                    DevelopSlider("Saturation", value: primary.saturation, colors: [Color(white: 0.5), swatch(hue)])
                 }.adjustmentGroup(name + " Primary")
             }
         }
@@ -107,21 +96,18 @@ struct CalibrationPanel: View {
 
 struct GradingPanel: View {
     @Binding var value: ColourEdits
-    @ViewState private var selected = "Three-way"
+    @Binding var selected: String
     @Environment(\.inspectorLayout) private var layout
 
     var body: some View {
         VStack(spacing: 9) {
-            HStack(spacing: 6) {
-                Text("Adjust").foregroundStyle(Color(white: 0.78))
+            HStack(spacing: 3) {
                 tab("Three-way", "circle.grid.3x3.fill")
-                Divider().frame(height: 13)
                 tab("Shadows", "circle")
                 tab("Midtones", "circle.inset.filled")
                 tab("Highlights", "circle.fill")
-                Divider().frame(height: 13)
                 tab("Global", "circle.lefthalf.filled")
-            }.buttonStyle(.plain).padding(.vertical, 3).frame(maxWidth: .infinity)
+            }.buttonStyle(BareButtonStyle()).padding(.vertical, 3).frame(maxWidth: .infinity)
             if selected == "Three-way" {
                 wheel("Midtones")
                 HStack(spacing: 0) {
@@ -135,7 +121,7 @@ struct GradingPanel: View {
                     DevelopSlider("Hue", value: band.hue, range: 0...360,
                                   colors: stride(from: 0.0, through: 360, by: 60).map { swatch($0) })
                     DevelopSlider("Saturation", value: band.saturation, range: 0...100,
-                                  colors: [.gray, swatch(band.wrappedValue.hue)])
+                                  colors: [Color(white: 0.5), swatch(band.wrappedValue.hue)])
                     DevelopSlider("Luminance", value: band.luminance)
                 }.adjustmentGroup("Colour Grading " + selected)
             }
@@ -161,8 +147,7 @@ struct GradingPanel: View {
                     }
                 } else { Image(systemName: image).font(.system(size: 15)) }
             }.frame(width: 16, height: 16)
-                .foregroundStyle(selected == name ? Color.white : Color(white: 0.7))
-        }.accessibilityLabel(name).help(name)
+        }.buttonStyle(ToolButtonStyle(active: selected == name, width: 25)).accessibilityLabel(name).help(name)
     }
 
     private func wheel(_ name: String, single: Bool = false) -> some View {
@@ -171,7 +156,7 @@ struct GradingPanel: View {
     }
 }
 
-private struct GradeWheel: View {
+struct GradeWheel: View {
     let label: String
     let size: CGFloat
     let showRail: Bool
@@ -187,29 +172,32 @@ private struct GradeWheel: View {
 
     var body: some View {
         VStack(spacing: 7) {
-            Text(label).foregroundStyle(Color(white: 0.8))
+            Text(label).fontWeight(.medium).foregroundStyle(Color.ink)
             ZStack {
                 Circle().fill(AngularGradient(colors: colours, center: .center))
-                Circle().fill(RadialGradient(colors: [.gray, .clear], center: .center, startRadius: 0, endRadius: radius))
+                Circle().fill(RadialGradient(colors: [Color(white: 0.5), .clear], center: .center, startRadius: 0, endRadius: radius))
                 Circle().stroke(Color.black.opacity(0.6), lineWidth: 2)
                     .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 0.8).padding(1))
                     .frame(width: 12, height: 12)
                     .offset(x: cos(radians) * radius * control.saturation / 100,
                             y: -sin(radians) * radius * control.saturation / 100)
-                Circle().fill(swatch(control.hue, saturation: control.saturation > 0 ? 0.9 : 0, brightness: 0.6))
-                    .frame(width: 8, height: 8)
-                    .offset(x: cos(radians) * (radius + 8), y: -sin(radians) * (radius + 8))
+                // The hue on the rim. A wheel without a colour has none to show.
+                if control.saturation > 0 {
+                    Circle().fill(swatch(control.hue, saturation: 0.9, brightness: 0.6))
+                        .frame(width: 8, height: 8)
+                        .offset(x: cos(radians) * (radius + 8), y: -sin(radians) * (radius + 8))
+                }
             }
             .frame(width: size, height: size)
             .contentShape(Circle())
-            .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true }.onChanged { drag in
+            .photoDrag($pressed) { drag in
                 let x = drag.location.x - radius
                 let y = radius - drag.location.y
                 var updated = control
                 updated.saturation = min(100, hypot(x, y) / radius * 100).rounded()
                 updated.hue = (atan2(y, x) * 180 / .pi + 360).rounded().truncatingRemainder(dividingBy: 360)
                 control = updated
-            }.onEnded { _ in finishEdit() })
+            }
             .simultaneousGesture(TapGesture(count: 2).onEnded { control = ColourControl(); finishEdit() })
             .pointer(.crosshair, dragging: pressed ? .closedHand : nil, round: true)
             .help("\(label) · Hue \(Int(control.hue))° · Saturation \(Int(control.saturation)) · Double-click to reset")

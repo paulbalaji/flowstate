@@ -1,12 +1,12 @@
 import SwiftUI
 import Grain
 
-private enum CurveMode: String, CaseIterable {
+enum CurveMode: String, CaseIterable {
     case region = "Parametric", composite = "RGB", red = "Red", green = "Green", blue = "Blue"
 
-    var colour: Color {
+    @MainActor var colour: Color {
         switch self {
-        case .region, .composite: Color(white: 0.9)
+        case .region, .composite: .ink
         case .red: Color(red: 1, green: 0.39, blue: 0.39)
         case .green: Color(red: 0.36, green: 0.84, blue: 0.46)
         case .blue: Color(red: 0.35, green: 0.63, blue: 1)
@@ -24,12 +24,10 @@ private enum CurveMode: String, CaseIterable {
 }
 
 struct CurvePanel: View {
-    @Environment(\.inspectorLayout) private var layout
     @Binding var value: CurveEdits
     let lib: Library
     let photo: Photo
     @Environment(\.finishEdit) private var finishEdit
-    @ViewState private var mode = CurveMode.region
     @ViewState private var selected: Int?
     @ViewState private var dragging: Int?
     @ViewState private var startAmount = 0.0
@@ -37,41 +35,42 @@ struct CurvePanel: View {
     @GestureState private var pressed = false
     @GestureState private var splitting = false
 
+    private var mode: CurveMode { lib.panels.curve }
     private var curve: PointCurve { mode == .region ? value.parametric : value[keyPath: mode.key] }
 
     var body: some View {
         VStack(spacing: 5) {
-            HStack(spacing: 4) {
-                Text("Adjust").foregroundStyle(Color(white: 0.78)).lineLimit(1)
+            HStack(spacing: 2) {
                 ForEach(CurveMode.allCases, id: \.self) { item in
                     Button {
-                        mode = item
+                        lib.panels.curve = item
                         selected = nil
                     } label: {
                         Group {
                             if item == .region { Image(systemName: "point.topleft.down.to.point.bottomright.curvepath").scaleEffect(x: 1, y: -1) }
                             else { Circle().fill(item.colour).frame(width: 12, height: 12) }
                         }
-                        .frame(width: 21, height: 21).background(mode == item ? Color.black.opacity(0.45) : .clear)
-                        .contentShape(Rectangle())
-                    }.help(item.rawValue + " curve").accessibilityLabel(item.rawValue + " curve")
+                    }.buttonStyle(ToolButtonStyle(active: mode == item, width: 23)).help(item.rawValue + " curve").accessibilityLabel(item.rawValue + " curve")
                 }
                 Spacer(minLength: 0)
-                Button("Reset") {
+                Button {
                     value = CurveEdits()
                     selected = nil
                     finishEdit()
-                }.disabled(value == CurveEdits()).help("Reset all curves")
-            }.buttonStyle(.plain)
+                } label: { Text("Reset").fixedSize().padding(.horizontal, 5) }
+                    .buttonStyle(ToolButtonStyle(width: nil)).padding(.trailing, -5).disabled(value == CurveEdits()).help("Reset all curves")
+            }.buttonStyle(BareButtonStyle())
             VStack(spacing: 0) {
                 graph
                 if mode == .region { crossovers }
-            }.padding(.horizontal, layout.curveInset)
+            }
             if mode == .region {
-                DevelopSlider("Highlights", value: $value.highlights)
-                DevelopSlider("Lights", value: $value.lights)
-                DevelopSlider("Darks", value: $value.darks)
-                DevelopSlider("Shadows", value: $value.shadows)
+                VStack(spacing: 0) {
+                    DevelopSlider("Highlights", value: $value.highlights)
+                    DevelopSlider("Lights", value: $value.lights)
+                    DevelopSlider("Darks", value: $value.darks)
+                    DevelopSlider("Shadows", value: $value.shadows)
+                }
             } else {
                 pointActions
             }
@@ -82,7 +81,7 @@ struct CurvePanel: View {
     private var graph: some View {
         GeometryReader { geo in
             ZStack {
-                Color(white: 0.12)
+                Color.well
                 Histogram(lib: lib, photo: photo, curveBackground: true).saturation(0).opacity(0.58)
                 Canvas { context, size in
                     let current = curve
@@ -97,7 +96,7 @@ struct CurvePanel: View {
                     }
                     grid.move(to: CGPoint(x: 0, y: h))
                     grid.addLine(to: CGPoint(x: w, y: 0))
-                    context.stroke(grid, with: .color(.white.opacity(0.22)), lineWidth: 0.6)
+                    context.stroke(grid, with: .color(.white.opacity(0.10)), lineWidth: 0.5)
                     if mode == .region, let dragging {
                         let splits = value.splits
                         let rect = CGRect(x: splits[dragging] * w / 100, y: 0,
@@ -115,16 +114,14 @@ struct CurvePanel: View {
                         for (index, point) in current.points.enumerated() {
                             let rect = CGRect(x: w * point.x - 3.5, y: h * (1 - point.y) - 3.5, width: 7, height: 7)
                             let dot = Path(ellipseIn: rect)
-                            context.fill(dot, with: .color(selected == index ? .white : .black))
+                            context.fill(dot, with: .color(selected == index ? .active : .well))
                             context.stroke(dot, with: .color(mode.colour), lineWidth: 1.3)
                         }
                     }
                 }
             }
-            .border(.black.opacity(0.55), width: 0.6).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true }.onChanged { event in
-                dragCurve(event, size: geo.size)
-            }.onEnded { _ in dragging = nil; finishEdit() })
+            .contentShape(Rectangle())
+            .photoDrag($pressed) { dragCurve($0, size: geo.size) } reset: { dragging = nil }
             .pointer(.crosshair, dragging: !pressed ? nil : mode == .region ? .resizeUpDown : .closedHand)
             .help(mode == .region ? "Drag vertically in a tonal region" : "Click to add a point. Drag a point to move it.")
         }.aspectRatio(1, contentMode: .fit)
@@ -168,16 +165,16 @@ struct CurvePanel: View {
         GeometryReader { geo in
             let width = geo.size.width
             ZStack(alignment: .topLeading) {
-                LinearGradient(colors: [.black, .white], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.black, Color(white: 0.75)], startPoint: .leading, endPoint: .trailing)
                     .frame(height: 5)
                 ForEach(1...3, id: \.self) { index in
                     Image(systemName: "triangle.fill").font(.system(size: 10))
-                        .foregroundStyle(splitter == index ? .white : Color(white: 0.72))
+                        .foregroundStyle(splitter == index ? .active : Color.quietInk)
                         .position(x: value.splits[index] * width / 100, y: 10)
                 }
             }
             .frame(width: width, height: 17).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).updating($splitting) { _, state, _ in state = true }.onChanged { event in
+            .photoDrag($splitting) { event in
                 guard width > 0 else { return }
                 let x = event.location.x * 100 / width
                 let bounds = value.splits
@@ -185,7 +182,7 @@ struct CurvePanel: View {
                 splitter = index
                 let keys = [\CurveEdits.shadowSplit, \.midtoneSplit, \.highlightSplit]
                 value[keyPath: keys[index-1]] = min(bounds[index+1] - 1, max(bounds[index-1] + 1, x.rounded()))
-            }.onEnded { _ in splitter = nil; finishEdit() })
+            } reset: { splitter = nil }
             .pointer(.resizeLeftRight, dragging: splitting ? .resizeLeftRight : nil)
             .help("Drag the handles to change the tonal regions")
         }.frame(height: 17)
@@ -196,7 +193,7 @@ struct CurvePanel: View {
             if let selected, curve.points.indices.contains(selected) {
                 let point = curve.points[selected]
                 Text("Input \(Int((point.x * 255).rounded()))    Output \(Int((point.y * 255).rounded()))")
-                    .monospacedDigit().lineLimit(1)
+                    .font(.figures(Style.body)).lineLimit(1)
                 Button {
                     value[keyPath: mode.key].remove(selected)
                     self.selected = nil
@@ -204,7 +201,7 @@ struct CurvePanel: View {
                 } label: { Image(systemName: "minus.circle") }
                     .disabled(selected == 0 || selected == curve.points.count - 1).help("Remove selected point")
             } else {
-                Text(mode.rawValue + " point curve").foregroundStyle(Color(white: 0.78))
+                Text(mode.rawValue + " point curve").foregroundStyle(Color.quietInk)
             }
             Spacer(minLength: 0)
             Button("Linear") {
@@ -212,6 +209,6 @@ struct CurvePanel: View {
                 selected = nil
                 finishEdit()
             }.disabled(curve == PointCurve()).help("Reset this channel")
-        }.buttonStyle(.plain).frame(height: 21)
+        }.buttonStyle(BareButtonStyle()).frame(height: 21)
     }
 }

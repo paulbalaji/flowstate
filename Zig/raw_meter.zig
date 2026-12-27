@@ -43,10 +43,18 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
     dst.* = src.*;
     dst.width = w;
     dst.height = h;
+    // The area must use the response of the entire picture.
+    dst.spread = null;
+    dst.noise_curve = src.copyNoiseCurve() catch {
+        allocator.free(pixels);
+        allocator.destroy(dst);
+        return 5;
+    };
     dst.cache = null;
     dst.cube = null;
     dst.colour.averages = pixels;
     if (src.model == .iphone) dst.model.iphone = src.model.iphone.reduced() catch {
+        if (dst.noise_curve) |curve| allocator.destroy(curve);
         allocator.free(pixels);
         allocator.destroy(dst);
         return 5;
@@ -72,6 +80,12 @@ test "the picked area follows crop, turns and reversed frames, and must lie in t
     var pixels: [8 * 4]Linear = undefined;
     for (&pixels, 0..) |*p, i| p.* = @splat(@floatFromInt(i));
     var src = raw.Prepared{ .model = .gr3, .width = 8, .height = 4, .neutral = @splat(1), .baseline = 0, .reduced = true, .colour = .{ .averages = &pixels } };
+    var curve = @import("raw_preview.zig").Curve{};
+    src.noise_curve = &curve;
+    var auto: ?*raw.Prepared = null;
+    try std.testing.expectEqual(0, raw.sg_raw_reduce(&src, 4, 2, &auto));
+    defer raw.sg_raw_release(auto);
+    try std.testing.expect(auto.?.noise_curve != null and auto.?.noise_curve != src.noise_curve);
     const cases = [_]struct { s: Settings, sides: [4]f64, reverse: bool = false, w: usize = 2, h: usize = 2, first: f32 }{
         .{ .s = .{}, .sides = .{ 0.25, 0.5, 0.5, 1 }, .first = 18 },
         // The right half, turned clockwise: its top left is the bottom left.
@@ -86,6 +100,7 @@ test "the picked area follows crop, turns and reversed frames, and must lie in t
         try std.testing.expectEqual(0, sg_raw_meter_area(&src, &c.s, &c.sides, &out, &size));
         defer raw.sg_raw_release(out);
         try std.testing.expectEqual([2]usize{ c.w, c.h }, size);
+        try std.testing.expect(out.?.noise_curve != null and out.?.noise_curve != src.noise_curve);
         try std.testing.expectEqual(c.first, out.?.colour.averages[0][0]);
     }
     var out: ?*raw.Prepared = null;

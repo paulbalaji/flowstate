@@ -40,6 +40,7 @@ final class Projects {
             let next = try Library(catalogue: db)
             if let library { library.undo?.removeAllActions(withTarget: library) }
             library?.stopMonitoring()
+            library?.heldPanel = nil
             library = next
             if let file { NSDocumentController.shared.noteNewRecentDocumentURL(file) }
         } catch {

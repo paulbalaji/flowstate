@@ -219,6 +219,7 @@ package final class Catalogue {
     let file: URL
     package let projectURL: URL?
     private let rendering: Int
+    package private(set) var upgrade: (slots: Set<Int>, backup: URL)?
 
     package convenience init(at root: URL) throws {
         try self.init(file: root.appending(path: "Catalogue.sqlite"), cache: root, project: false, create: true, rendering: Rendering.current)
@@ -285,7 +286,9 @@ package final class Catalogue {
     // Keep the unmapped treatment in the snapshot. Two of the old profiles
     // now decode to Monochrome but used different white balance controls.
     package func loadUpdated() throws -> [Photo] {
+        upgrade = nil
         var photos = [Photo](), changes = [Photo]()
+        var affected = Set<Int>()
         try readPhotos { original, record in
             var photo = original
             if photo.renderingVersion < rendering {
@@ -296,13 +299,18 @@ package final class Catalogue {
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
+                let changedProfile = profile.map { $0 != "Standard" && $0 != Profile.colour.rawValue } ?? false
+                if changedProfile || (photo.isRaw && !photo.edits.lens) || (photo.edits != Edits() && photo.hasDeliveryEdits) {
+                    affected.insert(photos.count)
+                }
                 changes.append(photo)
             }
             photos.append(photo)
         }
         if !changes.isEmpty {
-            try backupBeforeUpdate(to: rendering)
+            let backup = try backupBeforeUpdate(to: rendering)
             try save(changes)
+            if !affected.isEmpty { upgrade = (affected, backup) }
         }
         return photos
     }

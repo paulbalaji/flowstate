@@ -35,6 +35,11 @@ extension Checks {
         try expect(preset.name == "Test & Verify" && preset.supported.count == 7 && preset.adaptedProfile == nil &&
                    preset.unsupported == ["LensProfileEnable", "MaskGroupBasedCorrections", "ProcessVersion", "ToneCurvePV2012"],
                    "XMP names, namespaces and unsupported controls")
+        let effect = preset.effect(on: nil)
+        try expect(effect.changes == ["Clarity", "Contrast", "Exposure", "Saturation", "White balance", "Vibrance"] &&
+                   effect.adapted.isEmpty && effect.skipped == ["Lens corrections", "Masks", "Tone curve"] &&
+                   preset.group == fixture.deletingLastPathComponent().lastPathComponent,
+                   "a preset names what it changes and skips in plain words")
         var edits = Edits()
         edits.crop = .wide
         preset.apply(to: &edits)
@@ -54,6 +59,8 @@ extension Checks {
         try expect(existing.exposure == 1.5 && existing.warmth == 0 && existing.vibrance == nil &&
                    Set(invalid.unsupported).isSuperset(of: ["Exposure2012", "Temperature", "Vibrance", "WhiteBalance"]),
                    "rescan excludes nonfinite and nested values")
+        try expect(invalid.effect(on: nil).adapted == ["White balance"] && Preset.labels(["PostCropVignetteAmount", "GrainAmount"]) == ["Vignette", "Grain"],
+                   "a part with only some usable settings counts as adapted")
         let automatic = xml.replacingOccurrences(of: "Custom", with: "Auto")
             .replacingOccurrences(of: "2000", with: "10000")
         try Data(automatic.utf8).write(to: fixture)

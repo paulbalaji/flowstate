@@ -7,7 +7,8 @@ struct DetailPanel: View {
     let lib: Library
     let photo: Photo
     @ViewState private var zoom = true
-    @ViewState private var noise = true
+    @AppStorage("inspector.sharpening") private var sharpening = false
+    @AppStorage("inspector.noise") private var noise = false
 
     func amount(_ title: String, _ key: WritableKeyPath<FinishingEdits, Double>,
                 maximum: Double = 100, colors: [Color] = []) -> DevelopSlider {
@@ -17,25 +18,20 @@ struct DetailPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { zoom.toggle() } label: {
-                HStack {
-                    Image(systemName: "scope")
-                    Spacer()
-                    DisclosureMark(open: zoom)
-                }.frame(height: 20).contentShape(Rectangle())
-            }.help("Show or hide detail preview")
+                subtitle("Close-up", open: zoom)
+            }.help("Show or hide the close-up")
             if zoom {
-                Color(white: 0.13).aspectRatio(1, contentMode: .fit)
+                Color.well.aspectRatio(1, contentMode: .fit)
                     .overlay {
                         FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo))
                             .frame(width: layout.detailMagnified, height: layout.detailMagnified)
                     }
-                    .clipped().border(.black).padding(.horizontal, layout.detailInset).padding(.bottom, 10)
+                    .clipShape(Rectangle()).padding(.horizontal, layout.detailInset).padding(.top, 6).padding(.bottom, 4)
             }
-            PanelRule()
-            PanelTitle("Sharpening")
-            VStack(spacing: 0) {
+            group("Sharpening", open: $sharpening) {
                 amount("Amount", \.sharpen, maximum: 150,
-                       colors: [.gray, .gray, Color(red: 0.6, green: 0.32, blue: 0.32)])
+                       colors: [Color(white: 0.45), Color(white: 0.5), Color(red: 0.70, green: 0.34, blue: 0.32)])
+            } more: {
                 DevelopSlider("Radius", value: $value.radius, range: 0.5...3, neutral: 1, digits: 1)
                     .available(when: value.sharpen > 0)
                 DevelopSlider("Detail", value: $value.detail, range: 0...100, neutral: 25)
@@ -43,33 +39,47 @@ struct DetailPanel: View {
                 DevelopSlider("Masking", value: $value.masking, range: 0...100)
                     .available(when: value.sharpen > 0)
             }.adjustmentGroup("Sharpening")
-            PanelRule().padding(.top, 4)
-            Button { noise.toggle() } label: {
-                HStack {
-                    Text("Manual Noise Reduction")
-                    Spacer()
-                    DisclosureMark(open: noise)
-                }.frame(height: 28).contentShape(Rectangle())
-            }
-            if noise {
-                VStack(spacing: 0) {
-                    amount("Luminance", \.luminance)
-                    DevelopSlider("Detail", value: $value.lumaDetail, range: 0...100, neutral: 50)
-                        .available(when: value.luminance > 0)
-                    DevelopSlider("Contrast", value: $value.lumaContrast, range: 0...100)
-                        .available(when: value.luminance > 0)
-                }.adjustmentGroup("Luminance Noise Reduction")
-                PanelRule(soft: true).padding(.vertical, 4)
+            group("Noise Reduction", open: $noise) {
+                amount("Amount", \.luminance)
+            } more: {
+                DevelopSlider("Detail", value: $value.lumaDetail, range: 0...100, neutral: 50)
+                    .available(when: value.luminance > 0)
+                DevelopSlider("Contrast", value: $value.lumaContrast, range: 0...100)
+                    .available(when: value.luminance > 0)
+            }.adjustmentGroup("Luminance Noise Reduction")
+            // Colour noise in use never hides behind a closed heading.
+            if noise || value.chroma != 0 {
                 VStack(spacing: 0) {
                     amount("Colour", \.chroma)
-                    DevelopSlider("Detail", value: $value.chromaDetail, range: 0...100, neutral: 50)
-                        .available(when: value.chroma > 0)
-                    DevelopSlider("Smoothness", value: $value.smoothness, range: 0...100, neutral: 50)
-                        .available(when: value.chroma > 0)
-                }.adjustmentGroup("Colour Noise Reduction")
+                    if noise {
+                        DevelopSlider("Detail", value: $value.chromaDetail, range: 0...100, neutral: 50)
+                            .available(when: value.chroma > 0)
+                        DevelopSlider("Smoothness", value: $value.smoothness, range: 0...100, neutral: 50)
+                            .available(when: value.chroma > 0)
+                    }
+                }.padding(.top, noise ? 6 : 0).adjustmentGroup("Colour Noise Reduction")
             }
         }
     }
+
+    /// One amount in sight. The fine points open below it.
+    private func group(_ title: String, open: Binding<Bool>, @ViewBuilder amount: () -> some View,
+                       @ViewBuilder more: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            Button { open.wrappedValue.toggle() } label: { subtitle(title, open: open.wrappedValue) }
+                .help(open.wrappedValue ? "Show only the amount" : "Show all \(title.lowercased()) settings")
+                .accessibilityValue(open.wrappedValue ? "Expanded" : "Collapsed")
+            amount()
+            if open.wrappedValue { more() }
+        }
+    }
+}
+
+@MainActor private func subtitle(_ title: String, open: Bool) -> some View {
+    HStack(alignment: .lastTextBaseline, spacing: 0) {
+        PanelTitle(title).lineLimit(1).allowsTightening(true)
+        DisclosureMark(open: open)
+    }.contentShape(Rectangle())
 }
 
 struct LensPanel: View {
@@ -86,12 +96,7 @@ struct LensPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 11) {
-                Button("Profile") { manual = false }.foregroundStyle(manual ? Color(white: 0.78) : .white)
-                Divider().frame(height: 12)
-                Button("Manual") { manual = true }.foregroundStyle(manual ? Color.white : Color(white: 0.78))
-            }.frame(maxWidth: .infinity).frame(height: 24)
-            PanelRule()
+            TabRow(items: [false, true], selection: $manual) { $0 ? "Manual" : "Profile" }
             if manual {
                 PanelTitle("Distortion")
                 DevelopSlider("Amount", value: $value.distortion).adjustmentGroup("Lens Distortion")
@@ -119,7 +124,6 @@ struct TransformPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PanelTitle("Transform")
             DevelopSlider("Vertical", value: $value.vertical)
             DevelopSlider("Horizontal", value: $value.horizontal)
             DevelopSlider("Rotate", value: $value.rotation, range: -10...10, digits: 1)
@@ -127,6 +131,20 @@ struct TransformPanel: View {
             DevelopSlider("Scale", value: $value.scale, range: 50...150, neutral: 100)
             DevelopSlider("X Offset", value: $value.offsetX, digits: 1)
             DevelopSlider("Y Offset", value: $value.offsetY, digits: 1)
+        }
+    }
+}
+
+struct GrainPanel: View {
+    @Binding var value: FinishingEdits
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DevelopSlider("Amount", value: $value.grain, range: 0...100)
+            DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)
+                .available(when: value.grain > 0)
+            DevelopSlider("Roughness", value: $value.roughness, range: 0...100, neutral: 50)
+                .available(when: value.grain > 0)
         }
     }
 }
@@ -148,21 +166,12 @@ struct EffectsPanel: View {
                 DevelopSlider("Highlights", value: $value.highlights, range: 0...100)
                     .available(when: value.amount < 0)
             }.adjustmentGroup("Post-Crop Vignetting")
-            PanelRule().padding(.top, 4)
-            PanelTitle("Grain")
-            VStack(spacing: 0) {
-                DevelopSlider("Amount", value: $value.grain, range: 0...100)
-                DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)
-                    .available(when: value.grain > 0)
-                DevelopSlider("Roughness", value: $value.roughness, range: 0...100, neutral: 50)
-                    .available(when: value.grain > 0)
-            }.adjustmentGroup("Grain")
         }
     }
 }
 
 private extension View {
     func available(when enabled: Bool) -> some View {
-        disabled(!enabled).opacity(enabled ? 1 : 0.45)
+        disabled(!enabled)
     }
 }

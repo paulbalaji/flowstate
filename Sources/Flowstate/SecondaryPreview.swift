@@ -6,6 +6,7 @@ final class SecondaryPreview: NSObject, NSWindowDelegate {
     private(set) var panel: NSPanel?
 
     func toggle(_ lib: Library) {
+        lib.heldPanel = nil
         if let panel { panel.close(); return }
         guard let main = NSApp.mainWindow else { return }
         let other = NSScreen.screens.first { $0 != main.screen }
@@ -26,7 +27,8 @@ final class SecondaryPreview: NSObject, NSWindowDelegate {
             window.setFrameTopLeftPoint(NSPoint(x: main.frame.maxX - size.width - 16, y: main.frame.maxY - 32))
         }
         panel = window
-        window.orderFront(nil)
+        if ProcessInfo.processInfo.environment["FLOWSTATE_BACKGROUND"] != nil { window.orderBack(nil) }
+        else { window.orderFront(nil) }
     }
 
     func windowWillClose(_ notification: Notification) { panel = nil }

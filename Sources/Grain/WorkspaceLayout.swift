@@ -82,12 +82,9 @@ package struct WorkspaceLayout {
         package var histogram: CGFloat { metrics.histogram }
         package var toolbox: CGFloat { metrics.toolbox }
         package var footer: CGFloat { metrics.footer }
-        package var leading: CGFloat { metrics.leading }
-        package var trailing: CGFloat { metrics.trailing }
         package var panelInset: CGFloat { metrics.panel_inset }
         package var wheel: CGFloat { metrics.wheel }
         package var singleWheel: CGFloat { metrics.single_wheel }
-        package var curveInset: CGFloat { metrics.curve_inset }
         package var detailInset: CGFloat { metrics.detail_inset }
         package var detailMagnified: CGFloat { metrics.detail_magnified }
 

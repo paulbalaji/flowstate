@@ -35,6 +35,7 @@ const Record = extern struct {
     rating: i64,
     flag: u8,
     copy: bool,
+    updated: bool = false,
 };
 
 const Value = extern struct {
@@ -109,6 +110,7 @@ const Photo = struct {
                     if (equal(name, term)) break;
                 } else return false;
             },
+            7 => if (!r.updated) return false,
             else => {},
         }
         if (q.credit.length != 0 and !equal(p.text(r.credit), q.credit.read(bytes))) return false;

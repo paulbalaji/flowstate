@@ -2,28 +2,63 @@ import Grain
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Photos in a folder are added where they are. Every card or stick starts on Copy, since it leaves the
+/// Mac again. Someone who asks for copies of a folder keeps that choice while the window is open.
+struct ImportMode: Equatable {
+    private(set) var copy = false
+    private var leaves = false, asked = false
+
+    /// Added from a medium that goes away and takes the files with it.
+    var staysOnCard: Bool { leaves && !copy }
+
+    mutating func choose(copy: Bool) {
+        if !leaves { asked = copy }
+        self.copy = copy
+    }
+
+    /// A review of tracked folders starts afresh, but by the same rule.
+    mutating func open(removable: Bool, review: Bool = false) {
+        if review { asked = false }
+        leaves = removable
+        copy = removable || asked
+    }
+}
+
 struct ImportWorkspace: View {
     let lib: Library
     @ViewState private var selection = ImportSelection()
     @ViewState private var source = URL.picturesDirectory
     @ViewState private var destination: URL?
-    @ViewState private var copy = false
+    @ViewState private var importing = ImportMode()
     @ViewState private var name = ""
     @ViewState private var byPhotographer = false
     @ViewState private var message: String?
     @ViewState private var dropping = false
     @ViewState private var reviewing = false
 
-    private var target: URL? {
-        guard copy, let destination else { return nil }
-        return try? CardImport.destination(in: destination, photographer: byPhotographer ? name : nil)
+    private var copy: Bool { importing.copy }
+
+    /// Without a name the photos go straight into the chosen folder.
+    private var subfolder: String? {
+        byPhotographer && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? name : nil
     }
 
-    private var summary: String {
+    private var target: URL? {
+        guard copy, let destination else { return nil }
+        return try? CardImport.destination(in: destination, photographer: subfolder)
+    }
+
+    /// What the lit choice does, beside it.
+    private var meaning: String {
+        if importing.staysOnCard { return "Your photos stay on this card. flowstate can’t open them once it’s removed or erased." }
+        if !copy { return "Leaves your files where they are. No second file." }
+        return target.map { "Copies to " + $0.path } ?? "Copies into another folder"
+    }
+
+    /// What is still in the way of the import.
+    private var obstacle: String? {
         if let message { return message }
-        if !copy { return "Add in place  ·  Originals stay in their current folders" }
-        if let target { return "Copy to  " + target.path + "  ·  Skip identical files" }
-        return destination == nil ? "Choose a destination on the right." : "Enter a valid photographer folder name."
+        return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
     }
 
     var body: some View {
@@ -31,22 +66,25 @@ struct ImportWorkspace: View {
             let layout = WorkspaceLayout(size: area.size, leftVisible: true, rightVisible: copy)
             VStack(spacing: 1) {
                 HStack {
-                    Image(systemName: "square.and.arrow.down")
-                    Text(reviewing ? "Review new photos" : "Import photos").font(.system(size: 16, weight: .medium))
-                    Spacer()
-                    mode("Copy", enabled: true)
-                    mode("Add", enabled: false)
+                    Text(reviewing ? "Review new photos" : "Import photos").font(.system(size: Style.title, weight: .medium))
+                    HStack(spacing: 0) {
+                        mode("Add", enabled: false)
+                        mode("Copy", enabled: true)
+                    }.padding(.leading, 18)
+                    Text(meaning).font(copy ? .fileName(Style.body) : .system(size: Style.body))
+                        .foregroundStyle(importing.staysOnCard ? Color.ink : .quietInk)
+                        .lineLimit(copy ? 1 : 2).truncationMode(.middle).help(copy ? meaning + "\nIdentical files are skipped." : meaning)
                     Spacer()
                     Button("Choose files…", action: chooseFiles)
                         .help("Select individual files or multiple folders with macOS")
                 }
-                .padding(.horizontal, 14).frame(height: 46).background(Color(white: 0.10))
+                .padding(.horizontal, Style.margin).frame(height: 46).background(Color.panel)
                 HStack(spacing: 1) {
                     ImportBrowser(folder: Binding(get: { source }, set: { select([$0]) }), title: "Source")
                         .frame(width: max(210, layout.left))
                     ImportGrid(selection: selection)
                         .overlay {
-                            if dropping { Rectangle().strokeBorder(Color.white, lineWidth: 2).allowsHitTesting(false) }
+                            if dropping { Rectangle().strokeBorder(Color.active, lineWidth: 2).allowsHitTesting(false) }
                         }
                         .dropDestination(for: URL.self) { urls, _ in
                             guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
@@ -61,28 +99,35 @@ struct ImportWorkspace: View {
                 }
                 HStack(spacing: 10) {
                     Text("Photographer")
-                    TextField("Use embedded artist", text: $name).frame(maxWidth: 195)
+                    StudioField("Use embedded artist", text: $name).frame(maxWidth: 195)
                     if !lib.credits.isEmpty {
                         let credit = Binding<String?>(get: { nil }, set: { if let value = $0 { name = value } })
                         StudioPicker("Existing photographer", selection: credit, options: lib.credits.map(Optional.some)) {
                             $0 ?? "Existing"
                         }.frame(width: 95)
                     }
-                    if copy { Toggle("Create photographer subfolder", isOn: $byPhotographer) }
+                    if copy { Toggle("Create photographer subfolder", isOn: $byPhotographer).disabled(name.isEmpty) }
                     Spacer(minLength: 0)
+                    if let obstacle {
+                        Text(obstacle).lineLimit(1).truncationMode(.middle).help(obstacle)
+                            .foregroundStyle(message == nil ? Color.quietInk : Color.warning)
+                    }
                     Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
-                    Button("Import \(selection.selectedCount)", action: submit)
-                        .buttonStyle(StudioButtonStyle(primary: true))
-                        .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && target == nil))
-                }.padding(.horizontal, 12).frame(height: 44).background(Color.panel)
-                Text(summary).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(message == nil ? Color.secondary : Color.orange)
-                    .padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: 26).help(summary)
+                    // Copying is the way on from a card, so the missing folder is asked for here.
+                    if copy, destination == nil {
+                        Button("Choose destination…", action: chooseDestination)
+                            .buttonStyle(StudioButtonStyle(primary: true)).disabled(lib.job != nil)
+                    } else {
+                        Button(selection.selectedCount == 0 ? "Import" : photoCountLabel(selection.selectedCount, verb: "Import"), action: submit)
+                            .buttonStyle(StudioButtonStyle(primary: true))
+                            .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && target == nil))
+                    }
+                }.padding(.horizontal, Style.margin).frame(height: 44).background(Color.panel)
             }
         }
-        .background(Color(white: 0.065)).border(.black)
-        .buttonStyle(StudioButtonStyle()).textFieldStyle(StudioFieldStyle())
+        .foregroundStyle(Color.ink).background(Color.well)
+        .overlay(Rectangle().strokeBorder(Color.controlEdge).allowsHitTesting(false))
+        .buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {
             if !lib.reviewAdditions.isEmpty {
@@ -103,10 +148,9 @@ struct ImportWorkspace: View {
     }
 
     private func mode(_ title: String, enabled: Bool) -> some View {
-        Button(title) { copy = enabled; message = nil }
-            .buttonStyle(StudioButtonStyle(primary: copy == enabled))
-            .accessibilityAddTraits(copy == enabled ? .isSelected : [])
-            .help(enabled ? "Copy selected photos into a folder" : "Add photos without moving them")
+        Button(title) { importing.choose(copy: enabled); message = nil }
+            .buttonStyle(ToolButtonStyle(active: copy == enabled, word: true, width: 48)).font(.system(size: Style.heading, weight: .medium))
+            .help(enabled ? "Copy the photos into a folder and check each copy" : "Use the files where they are, without a second file")
     }
 
     private func select(_ roots: [URL], review: Bool = false) {
@@ -114,21 +158,21 @@ struct ImportWorkspace: View {
         reviewing = review
         source = first.hasDirectoryPath ? first : first.deletingLastPathComponent()
         let folders = Set(roots.map { $0.hasDirectoryPath ? $0 : $0.deletingLastPathComponent() })
-        let cards = Set(folders.compactMap { CardImport.volume(containing: $0) })
+        let cards = Set(folders.compactMap { CardImport.removable(containing: $0) })
         if cards != lib.importCards { name = "" }
         lib.offeredCard = nil
         lib.importCards = cards
         message = nil
-        if review {
-            copy = false
-            byPhotographer = false
-            selection.review(roots, folderCount: folders.count)
-            return
-        }
+        let wasCopying = copy
+        importing.open(removable: !cards.isEmpty, review: review)
+        if review || wasCopying && !copy { byPhotographer = false }
         if !cards.isEmpty {
-            copy = true
             byPhotographer = true
             if destination == nil { destination = lib.lastCardDestination }
+        }
+        if review {
+            selection.review(roots, folderCount: folders.count)
+            return
         }
         if roots.count == 1, first.path == "/" || first.standardizedFileURL == URL.homeDirectory.standardizedFileURL {
             selection.scan([])
@@ -148,13 +192,22 @@ struct ImportWorkspace: View {
         if panel.runModal() == .OK { select(panel.urls) }
     }
 
+    private func chooseDestination() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK { destination = panel.url }
+    }
+
     private func submit() {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
         var folder: URL?
         if copy {
             guard let destination else { return }
             do {
-                folder = try CardImport.prepare(in: destination, photographer: byPhotographer ? name : nil,
+                folder = try CardImport.prepare(in: destination, photographer: subfolder,
                                                 cards: lib.importCards)
                 if !lib.importCards.isEmpty { lib.lastCardDestination = destination }
             } catch {

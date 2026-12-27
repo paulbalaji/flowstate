@@ -15,7 +15,7 @@ pub const Input = struct {
     lut: [1024]u16,
     tiles: Tiles,
     jxl: bool,
-    noise_profile: ?[2]f64,
+    noise_profile: ?@import("raw_noise.zig").Model,
 };
 
 fn long(ifd: Ifd, tag: u16) !u32 {
@@ -60,17 +60,6 @@ pub const Tiles = struct {
     }
 };
 
-pub fn noise(raw: Ifd) !?[2]f64 {
-    if (raw.find(51041) == null) return null;
-    const values = try raw.read(51041, 12, 2);
-    var result: [2]f64 = undefined;
-    for (&result, 0..) |*v, i| {
-        v.* = @bitCast(std.mem.readInt(u64, values[i * 8 ..][0..8], .big));
-        if (!std.math.isFinite(v.*) or v.* < 0) return error.UnsupportedDng;
-    }
-    return result;
-}
-
 pub fn module(root: Ifd) ![:0]const u8 {
     const entry = root.find(50708) orelse return error.MissingTag;
     const n = dng.word(entry[4..], root.order);
@@ -96,15 +85,7 @@ pub fn rationals(root: Ifd, tag: u16, comptime T: type, comptime count: u32) ![c
 
 pub fn linearImage(root: Ifd) !Ifd {
     // Ignore any semantic masks, never treat one as a colour image.
-    const sub_ifds = root.find(330) orelse return error.MissingTag;
-    const count = dng.word(sub_ifds[4..], .big);
-    if (count == 0 or count > 64) return error.InvalidDirectory;
-    const children = try root.read(330, 4, count);
-    const raw = try Ifd.init(root.data, .big, dng.word(children, .big));
-    for (1..count) |i| {
-        const mask = try Ifd.init(root.data, .big, dng.word(children[i * 4 ..], .big));
-        if (try long(mask, 254) != 65540) return error.UnsupportedDng;
-    }
+    const raw = try Ifd.init(root.data, .big, dng.word(try root.subIfds(), .big));
     if (try long(raw, 254) != 0 or
         !try raw.matches(258, &.{ 10, 10, 10 }) or (!try raw.matches(259, &.{7}) and !try raw.matches(259, &.{52546})) or
         !try raw.matches(262, &.{34892}) or !try raw.matches(277, &.{3}) or
@@ -112,9 +93,9 @@ pub fn linearImage(root: Ifd) !Ifd {
         !try raw.matches(50714, &.{ 0, 0, 0 }) or !try raw.matches(50717, &.{ 65535, 65535, 65535 }))
         return error.UnsupportedDng;
 
-    // Decline crops, opcodes, extra transforms and non-unsigned samples.
+    // Decline crops, pre-demosaic opcodes, extra transforms and non-unsigned samples.
     for (raw.rows) |*row| switch (dng.short(row, .big)) {
-        254, 256...259, 262, 277, 284, 322...325, 50712, 50714, 50717, 51041, 51110, 52525 => {},
+        254, 256...259, 262, 277, 284, 322...325, 50712, 50714, 50717, 51022, 51041, 51110, 52525 => {},
         274 => if (try Rotation.fromRoot(raw) != try Rotation.fromRoot(root)) return error.UnsupportedDng,
         317 => if (!try raw.matches(317, &.{1})) return error.UnsupportedDng,
         339 => if (!try raw.matches(339, &.{ 1, 1, 1 })) return error.UnsupportedDng,
@@ -174,7 +155,7 @@ pub fn parse(data: []const u8) !Input {
 
     input.tiles = try Tiles.init(raw);
     input.jxl = try raw.matches(259, &.{52546});
-    input.noise_profile = try noise(raw);
+    input.noise_profile = @import("raw_noise.zig").fromDng(raw) catch null;
     return input;
 }
 
