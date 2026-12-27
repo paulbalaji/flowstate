@@ -237,3 +237,35 @@ private let drawingSize = CGSize(width: 480, height: 320)
         throw Failure("The released brush lost a stroke or a later adjustment")
     }
 }
+
+@MainActor func checkBrushRepair(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Repaired"))
+    try repair(lib, at: 0.55, mode: "clone")
+    try paint(lib)
+    let session = lib.masks
+    guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }), let mask = session.items.first else {
+        throw Failure("Missing painted mask")
+    }
+    session.slide(exposure.id, 2)
+    session.finishSlider()
+    session.select(mask: mask.id)
+    session.resumeBrush()
+    guard session.brush.begin(CGPoint(x: 120, y: 260), in: drawingSize, erase: false, session: session) else {
+        throw Failure("Could not resume the brush")
+    }
+    try waitFor("live repair") { session.brush.frame != nil || !session.brush.drawing }
+    guard let frame = session.brush.frame else { throw Failure("Missing brush preview") }
+    let live = try frame.image()
+    session.brush.move(nil, session: session)
+    let file = try deliver(lib, to: root.appending(path: "Repaired exports"))
+    guard let jpeg = NSBitmapImageRep(data: try Data(contentsOf: file))?.cgImage else { throw Failure("Missing repair export") }
+    func centre(_ image: CGImage) throws -> Int {
+        guard let context = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 480 * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+            let bytes = context.data else { throw Failure("Could not read the repaired pixel") }
+        context.draw(image, in: CGRect(origin: .zero, size: drawingSize))
+        return Int(bytes.assumingMemoryBound(to: UInt8.self)[(160 * 480 + 264) * 4])
+    }
+    let preview = try centre(live), exported = try centre(jpeg)
+    guard exported < 150, abs(preview - exported) < 5 else { throw Failure("Clone under Brush: \(preview) vs \(exported)") }
+}

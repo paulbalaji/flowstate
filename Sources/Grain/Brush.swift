@@ -253,8 +253,10 @@ extension Imaging {
                 CIImage(cgImage: try camera.image(Edits(), edge: 0, geometryOnly: false))
             }
             session = try BrushSession(photo, guide: guide, target: target)
+            // Follow Edges uses the original. Paint over the same repairs as export.
+            let repaired = try camera.applying(photo.edits)
             session.draw = { edits, set, edge in
-                let image = try camera.image(edits, edge: edge, geometryOnly: false, prepared: set)
+                let image = try repaired.image(edits, edge: edge, geometryOnly: false, prepared: set)
                 return try CanvasFrame(renderer: renderer, context: display, image: CIImage(cgImage: image))
             }
         } else {
@@ -264,10 +266,12 @@ extension Imaging {
             let w = Int(source.extent.width), h = Int(source.extent.height)
             try checkMemory(w, h)
             let guide = try brushGuide(w, h, guided: true) { source }
-            let pixels = try proPhoto(source, w, h)
+            var samples = try proPhoto(source, w, h)
+            try photo.edits.repairs?.apply(to: &samples, width: w, height: h, nativeEdge: max(w, h))
+            let pixels = samples
             guard try FileStamp(photo.url) == stamp else { throw Failure("The original has changed since import.") }
             session = try BrushSession(photo, guide: guide, target: target)
-            let picture = try PicturePreview(source, samples: pixels, nativeEdge: max(w, h))
+            let picture = try PicturePreview(source, samples: pixels, nativeEdge: max(w, h), repairs: photo.edits.repairs)
             if picture.opaque {
                 var last: (edge: Int, frame: CanvasFrame)?
                 session.draw = { edits, set, edge in

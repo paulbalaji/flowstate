@@ -145,6 +145,10 @@ import os
             try checkImmediateStroke(root)
             return true
         }
+        check("A repaired spot stays repaired while painting a mask") {
+            try checkBrushRepair(root)
+            return true
+        }
         check("Brush and Subject survive snapshots, export recovery and presets in another catalogue") {
             try checkSavedMasks(root)
             return true
