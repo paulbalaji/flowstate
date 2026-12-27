@@ -167,9 +167,17 @@ In the unreleased build, reopening a project or the default catalogue on this Ma
 
 **File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers.
 
+### Import another photographer’s card
+
+In the unreleased build, open the project and click **Import photos…** when you insert the card. Type or choose a **Photographer**. Leave it blank to use the artist in each photo. Check the destination shown beside **Copy** before you click **Import**.
+
+The first successful copy sets the project’s starting folder. A new photographer gets a subfolder there. Choose a different folder or untick **Create photographer subfolder** to copy directly into the chosen folder. The project remembers each photographer’s choice after a successful copy. If the drive can’t be verified, choose the destination again.
+
 ### Track a shoot folder
 
 Browse by folder under **Folders** in the Library, even when a drive is offline. Choose **File → Track Folder…** to watch a folder and its subfolders. New photos wait for your review before import. Finish copying before you import them. Hidden files, links and photos stored only in the cloud are skipped.
+
+In the unreleased build, tick **Track Folder** when adding one local folder in place. For cards and USB sticks, use **File → Track Folder…** instead. Click **Review new photos** in Library, check the selection and click **Import**. After a drive reconnects, the review appears only if there are new photos. One Undo removes the reviewed batch from the catalogue and leaves every file in place, including any copies. Right-click the folder and choose **Stop Tracking** to stop checking it.
 
 ### Locate a moved original
 
@@ -222,6 +230,7 @@ What comes next:
 
 - **0.4.0, in progress** · [Free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [your own presets](https://github.com/paulbalaji/flowstate/issues/25), [types of film grain](https://github.com/paulbalaji/flowstate/issues/128), [Compare](https://github.com/paulbalaji/flowstate/issues/46) for two to six photos and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Supported RAWs open [whatever the ISO](https://github.com/paulbalaji/flowstate/issues/126), and the GPU updates the photo as you drag a slider.
 - **0.5.0, planned** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22) and importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with its edits.
+- **0.6.0, planned** · [Remember each photographer’s destination](https://github.com/paulbalaji/flowstate/issues/18) and [track a folder as you add it](https://github.com/paulbalaji/flowstate/issues/132).
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
