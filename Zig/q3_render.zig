@@ -75,8 +75,10 @@ fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void 
             count += 1;
         }
         // Dense zero strips in the Q3's last eight columns (outside the
-        // default crop) can leave no neighbours. Stay on this Bayer phase.
-        if (count == 0 and stride == width and x >= width - 8) {
+        // default crop) can leave no neighbours. Stay on this Bayer phase
+        // and prefer the same row.
+        const strip = stride == width and x >= width - 8;
+        if (count == 0 and strip) {
             for (1..5) |step| {
                 const value = raw[i - 2 * step];
                 if (value == 0) continue;
@@ -84,12 +86,13 @@ fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void 
                 count = 1;
                 break;
             }
-        } else if (count == 0) {
-            // At high ISO a cluster can cover all four neighbours.
-            // Use the nearest ring with original same-phase samples.
-            for ([_]usize{ 2, 4 }) |radius| {
-                // Near a sensor edge the ring is only partly in the frame.
-                if (rows < 3) break;
+        }
+        if (count == 0) {
+            // A cluster can cover all of these. Use the nearest ring with
+            // original same-phase samples, on whichever sides are in the
+            // frame. A larger hole means the file is damaged.
+            const rings = [_]usize{ 2, 4, 6, 8 };
+            for (rings[0..if (strip) 4 else 2]) |radius| {
                 var row = @max(y, radius + y % 2) - radius;
                 while (row <= y + radius and row < rows) : (row += 2) {
                     var col = @max(x, radius + x % 2) - radius;
@@ -273,10 +276,65 @@ test "Q3 right strip prefers neighbours then original same-phase row samples" {
     try std.testing.expectEqualSlices(u16, &.{ 200, 400, 300, 400, 300, 400, 300, 400 }, raw[2 * width - 8 ..]);
 }
 
-test "Q3 rejects an unsupported site just outside the right strip" {
-    var raw: [width]u16 = @splat(1);
-    raw[width - 9] = 0;
-    try std.testing.expectError(error.InvalidSample, repairDefects(std.testing.allocator, &raw, width));
+/// Red 1000, green 2000 and blue 3000, so a repair shows its source colour.
+fn bayerCode(x: usize, y: usize) u16 {
+    return @intCast(1000 * (1 + x % 2 + y % 2));
+}
+
+fn expectRepaired(raw: []u16, stride: usize, left: usize, top: usize, w: usize, h: usize) !void {
+    const rows = raw.len / stride;
+    for (top..@min(rows, top + h)) |y| @memset(raw[y * stride ..][left..@min(stride, left + w)], 0);
+    try repairDefects(std.testing.allocator, raw, stride);
+    // The dead sites must take their own colour. The next hole then starts
+    // from an intact frame again.
+    for (0..rows) |y| for (raw[y * stride ..][0..stride], 0..) |value, x| {
+        if (value != bayerCode(x, y)) {
+            std.debug.print("hole {}x{} at column {}, row {}: site {}, {} is {}\n", .{ w, h, left, top, x, y, value });
+            return error.TestUnexpectedResult;
+        }
+    };
+}
+
+test "Q3 repairs dead sites in every column and row along all four edges and corners" {
+    const rows = 32;
+    // The sensor width has the strip on the right. The small frame does not.
+    for ([_]usize{ 40, width }) |stride| {
+        const raw = try std.testing.allocator.alloc(u16, stride * rows);
+        defer std.testing.allocator.free(raw);
+        for (raw, 0..) |*v, i| v.* = bayerCode(i % stride, i / stride);
+        for ([_]usize{ 1, 2, 3, 4 }) |size| {
+            for (0..rows) |y| {
+                for (0..12) |x| {
+                    if (x >= 6 and y >= 6 and y < rows - 6) continue;
+                    try expectRepaired(raw, stride, x, y, size, size);
+                    try expectRepaired(raw, stride, stride - 1 - x, y, size, size);
+                }
+            }
+        }
+    }
+}
+
+test "Q3 repairs dead rows across the right strip from the rows above or below" {
+    const rows = 32;
+    const raw = try std.testing.allocator.alloc(u16, width * rows);
+    defer std.testing.allocator.free(raw);
+    for (raw, 0..) |*v, i| v.* = bayerCode(i % width, i / width);
+    // Each hole also covers the row samples to the left of the last column.
+    for (1..9) |h| for (0..rows) |y| try expectRepaired(raw, width, width - 10, y, 10, h);
+}
+
+test "Q3 refuses a hole too large for dead pixels" {
+    var raw: [32 * 32]u16 = @splat(1000);
+    for (10..21) |y| @memset(raw[y * 32 ..][10..21], 0);
+    const original = raw;
+    try std.testing.expectError(error.InvalidSample, repairDefects(std.testing.allocator, &raw, 32));
+    try std.testing.expectEqualSlices(u16, &original, &raw);
+
+    const strip = try std.testing.allocator.alloc(u16, width * 32);
+    defer std.testing.allocator.free(strip);
+    @memset(strip, 1000);
+    for (0..32) |y| @memset(strip[y * width ..][width - 20 .. width], 0);
+    try std.testing.expectError(error.InvalidSample, repairDefects(std.testing.allocator, strip, width));
 }
 
 test "Q3 aborts all repairs when the original row source is ten columns away" {
