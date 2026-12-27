@@ -101,7 +101,7 @@ import SQLite3
         print("PASS text contrast on every surface, including the filmstrip during export, also with Increase Contrast")
         try checkProfilePlates(root)
         print("PASS profile notice and badge use the photo plate")
-        print(try checkSliderKeys(root) ? "PASS live search, typed numbers, slider focus, Space, culling and interrupted Auto Sync drags" : "SKIP slider keys · no macOS GUI session")
+        print(try checkSliderKeys(root))
         print(try checkPhotoDrags(root) ? "PASS curve and colour wheel drags stay with their photo and give the keyboard back" : "SKIP curve and wheel drags · no macOS GUI session")
         try checkPanelPreview()
         try checkImportMode()
@@ -1576,8 +1576,8 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 /// Use the real workspace key monitor and key loop. This window never takes focus from another app.
-@MainActor private func checkSliderKeys(_ root: URL) throws -> Bool {
-    guard hasSession else { return false }
+@MainActor private func checkSliderKeys(_ root: URL) throws -> String {
+    guard hasSession else { return "SKIP slider keys · no macOS GUI session" }
     _ = NSApplication.shared
     let catalogue = try Catalogue(at: root.appending(path: "SliderKeys"))
     // A missing picture cannot accept slider changes.
@@ -1631,24 +1631,77 @@ func checkMixedDeliveries(_ root: URL) throws {
     }
     let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
     var failures = [String]()
-    // Keyboard navigation can include buttons. Find Exposure by its effect, in at most one lap.
-    var stops = [NSResponder]()
-    while lib.active?.edits.exposure == 0 {
-        try press(48, "\t")
-        // Text fields share one editor.
-        let editor = window.firstResponder as? NSTextView
-        guard let stop = editor?.delegate as? NSResponder ?? window.firstResponder, !stops.contains(where: { $0 === stop }) else { break }
-        stops.append(stop)
+    // On the photo Tab and Shift-Tab hide panels, and the same key brings them back.
+    let tab: [(key: String, flags: NSEvent.ModifierFlags)] = [("\u{19}", .shift), ("\t", [])]
+    func panels() -> [Bool] { [lib.workspace.sidebar, lib.workspace.inspector, lib.workspace.header, lib.workspace.strip] }
+    let shown = [true, true, true, true]
+    func hides(_ step: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        for (key, shift) in tab {
+            try press(48, key, flags.union(shift))
+            let hidden = panels()
+            try press(48, key, flags.union(shift))
+            guard hidden == [false, false, shift.isEmpty, shift.isEmpty], panels() == shown else {
+                throw Failure("\(shift.isEmpty ? "Tab" : "Shift-Tab") \(step) shows \(hidden), then \(panels())")
+            }
+        }
+    }
+    func toPhoto() {
+        lib.send(.grid)
+        lib.send(.develop)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    }
+    lib.keyboard.reachesAll = { false }
+    toPhoto()
+    try hides("on the photo")
+    try hides("with Option on the photo", .option)
+    for (key, shift) in tab {
+        toPhoto()
+        lib.keyboard.reachesAll = { true }
+        try hides("with Option and Keyboard navigation", .option)
+        try press(48, key, shift)
+        // A control has the keyboard now, so Tab moves on without the setting too.
+        lib.keyboard.reachesAll = { false }
+        let left = panels()
+        try press(48, key, shift)
+        guard left == shown, panels() == shown else { throw Failure("\(shift.isEmpty ? "Tab" : "Shift-Tab") did not leave the photo") }
+    }
+
+    // Tab goes round in circles before macOS 26, as the README says.
+    guard #available(macOS 26, *) else {
+        return "PASS Tab hides panels\nKNOWN PROBLEM on this macOS: Tab does not reach every slider. The other slider keys were not checked."
+    }
+
+    // Find Exposure by its effect. Back on the photo Tab hides the panels, which ends the lap.
+    var stops = 0, sliders = 0
+    while stops < 200, panels() == shown {
+        let before = lib.active?.edits
         try press(126, "\u{f700}", arrow)
+        if lib.active?.edits.exposure != 0 { break }
+        stops += 1
+        if lib.active?.edits != before { sliders += 1 }
+        try press(48, "\t")
     }
-    guard lib.current == photos[0].id, lib.active?.edits.exposure == 0.1,
-          let slider = window.firstResponder as? NSView else {
-        let places = stops.map { stop in (stop as? NSView).map { "\($0.convert($0.bounds, to: host).integral)" } ?? "\(type(of: stop))" }
-        throw Failure("Tab did not reach Exposure. Exposure \(lib.active?.edits.exposure ?? .nan), keyboard navigation "
-            + "\(NSApp.isFullKeyboardAccessEnabled), \(stops.count) stops: \(places.joined(separator: " "))")
+    guard lib.current == photos[0].id, lib.active?.edits.exposure == 0.1 else {
+        throw Failure("Tab did not reach Exposure. Exposure \(lib.active?.edits.exposure ?? .nan), \(stops) stops, \(sliders) sliders, panels \(panels())")
     }
+    let reached = lib.active?.edits
+    try press(48, "\u{19}", .shift)
+    try press(126, "\u{f700}", arrow)
+    guard lib.active?.edits != reached, lib.active?.edits.exposure == 0.1 else { throw Failure("Shift-Tab did not go back from Exposure") }
     try press(125, "\u{f701}", arrow)
-    let frame = slider.convert(slider.bounds, to: host)
+    try press(48, "\t")
+    try press(125, "\u{f701}", arrow)
+    guard lib.active?.edits.exposure == 0 else { throw Failure("Tab did not return to Exposure") }
+    // Temp, Tint and Exposure lead the panel.
+    func focusable(_ view: NSView) -> [CGRect] {
+        (view.acceptsFirstResponder ? [view.convert(view.bounds, to: host)] : []) + view.subviews.flatMap(focusable)
+    }
+    let rows = focusable(host).filter { $0.minX > host.bounds.midX && $0.width > 200 && $0.height < 30 }.sorted { $0.minY < $1.minY }
+    guard rows.count > 2 else { throw Failure("No sliders to focus") }
+    let frame = rows[2]
+    // Option-Tab hides the focused slider too, so the photo takes the keyboard.
+    try hides("with Option on a slider", .option)
+    try hides("after Option-Tab on a slider")
     let row = SliderScale.row
     let thumb = CGPoint(x: frame.midX + (row.label_width - row.field_width) / 2, y: frame.midY)
     try mouse(.leftMouseDown, thumb)
@@ -1795,8 +1848,10 @@ func checkMixedDeliveries(_ root: URL) throws {
     if lib.current != nil || lib.develop || lib.filter.search != "xp5xp" || !(window.firstResponder is NSTextView) {
         failures.append("Search lost focus on the last match")
     }
+    try press(48, "\t")
+    if panels() != shown { failures.append("Tab in Search hides panels") }
     if !failures.isEmpty { throw Failure(failures.joined(separator: ", ")) }
-    return true
+    return "PASS live search, typed numbers, slider focus, Space, culling and interrupted Auto Sync drags"
 }
 
 /// Sample both ends of the caption, including the frame number which has its own ink.
