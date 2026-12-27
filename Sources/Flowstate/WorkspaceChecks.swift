@@ -134,6 +134,8 @@ import os
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
         check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
+        check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
+        check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }
         check("Retry protects a restored original across filename case") { try checkRestoredReplacement(root) }
         check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
         check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
@@ -2675,6 +2677,68 @@ private func checkImportSafety() throws -> Bool {
                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let jpeg = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }
     return jpeg
+}
+
+@MainActor private func checkRemovalAfterUndo(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Undo during removal")
+    let catalogue = try Catalogue(at: folder)
+    let photo = try workspacePhoto(folder.appending(path: "Frame.jpg"), bytes: Data([1]))
+    let copy = photo.copyVersion()
+    try catalogue.save([photo, copy])
+    let library = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    library.undo = undo
+    library.select(copy)
+    undo.beginUndoGrouping()
+    library.askToRemove()
+    library.confirmRemoval()
+    undo.endUndoGrouping()
+    library.select(photo)
+    library.askToRemove()
+    guard library.sheetSelection.map(\.id) == [photo.id], undo.canUndo else { throw Failure("Expected only the original") }
+    undo.undo()
+    let restored = library.photos.contains { $0.id == copy.id }
+    undo.beginUndoGrouping()
+    library.confirmRemoval()
+    undo.endUndoGrouping()
+    let saved = try Catalogue(at: folder).load()
+    guard !restored || Set(saved.map(\.id)) == [photo.id, copy.id] else {
+        throw Failure("The old confirmation separated a restored copy from its original or removed both")
+    }
+    return true
+}
+
+@MainActor private func checkCurrentMatch(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Undo during lookup")
+    let catalogue = try Catalogue(at: folder)
+    let bytes = try workspaceJPEG()
+    let photo = try workspacePhoto(root.appending(path: "Match.jpg"), bytes: bytes)
+    try bytes.write(to: photo.url)
+    try catalogue.save([photo])
+    let library = try Library(catalogue: catalogue)
+    let options = ExportOptions()
+    let plan = try options.plan([photo])[0]
+    library.run {
+        let result = try await library.worker.deliver(plan, folder: folder, options: options, journal: Catalogue.Journal(catalogue))
+        guard result.written.count == 1 else { throw Failure("Export failed. \(result.failed)") }
+    }
+    try waitFor("Export") { library.job == nil }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    library.undo = undo
+    undo.beginUndoGrouping()
+    library.change([photo.id]) { $0.edits.exposure = -2 }
+    undo.endUndoGrouping()
+    library.findOriginal(folder.appending(path: "Match.jpg"))
+    try waitFor("Lookup") { library.job == nil }
+    guard let hit = library.originalSearch?.matches.first, hit.exact, hit.comparison.edits.exposure == -2,
+          undo.canUndo else { throw Failure("Expected a changed exact match") }
+    undo.undo()
+    if let current = library.originalSearch?.matches.first, current.comparison.edits != library.active?.edits {
+        throw Failure("Now still shows the edit that was undone")
+    }
+    return true
 }
 
 @MainActor private func checkRestoredReplacement(_ root: URL) throws -> Bool {

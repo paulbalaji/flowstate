@@ -377,6 +377,12 @@ package final class Catalogue {
 
     private func failure() -> Failure { location.catalogueFailure(db) }
 
+    package func revision() throws -> Int64 {
+        let current = sg_catalogue_revision(db)
+        guard current >= 0 else { throw failure() }
+        return current
+    }
+
     private func check(_ status: Int32) throws {
         guard status == 0 else { throw failure() }
     }
@@ -815,8 +821,7 @@ extension Catalogue {
             let replacing = recovery || identity != nil
             while true {
                 guard !closed else { throw CancellationError() }
-                let current = sg_catalogue_revision(catalogue.db)
-                guard current >= 0 else { throw catalogue.failure() }
+                let current = try catalogue.revision()
                 if let originals, revision == current, originals.folder == folder, !replacing || originals.replacing {
                     return originals.contains(url.lastPathComponent, identity: identity)
                 }

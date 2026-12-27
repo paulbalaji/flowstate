@@ -763,8 +763,9 @@ pub export fn sg_catalogue_revision(self: *Catalogue) i64 {
 }
 
 pub export fn sg_catalogue_query_originals(self: *Catalogue) ?*Rows {
-    // Virtual copies share the absolute path of their original.
-    return self.prepare("SELECT path FROM photos WHERE path GLOB '/*'") catch null;
+    // A virtual copy's key prefixes its absolute path with a version ID.
+    // Even a copy without a master still depends on the source file.
+    return self.prepare("SELECT DISTINCT substr(path,instr(path,'/')) FROM photos") catch null;
 }
 
 pub export fn sg_catalogue_record_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {

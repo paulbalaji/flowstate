@@ -5,7 +5,7 @@ import GrainZig
 // Filtering never copies their edits, and indices expire on the next refresh.
 package struct VisiblePhotos: RandomAccessCollection {
     package let photos: [Photo]
-    let slots: [Int]
+    package let slots: [Int]
     package var startIndex: Int { 0 }
     package var endIndex: Int { slots.count }
     package subscript(index: Int) -> Photo { photos[slots[index]] }
