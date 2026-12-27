@@ -32,12 +32,41 @@ fn convert(matrix: Matrix, rgb: RGB) RGB {
     return out;
 }
 
+/// The light of a colour, given its luminance and strongest channel. A camera
+/// matrix can leave deep blue and violet lamps with almost no luminance, or
+/// less than none. They still shone on the subject, so never count less than
+/// 6% of the strongest channel. sRGB blue has the least of all colours a
+/// screen can show, 7.0%. From 6.99% up nothing changes, below it the two
+/// join smoothly. Every stage that divides or scales by the light of an
+/// unbounded camera colour must use this. Keep preview.metal in step.
+pub fn light(y: anytype, peak: @TypeOf(y)) @TypeOf(y) {
+    const T = @TypeOf(y);
+    const vector = @typeInfo(T) == .vector;
+    const all = struct {
+        fn all(x: comptime_float) T {
+            return if (vector) @splat(x) else x;
+        }
+    }.all;
+    const share = y / @max(all(1e-30), peak);
+    const rise = @max(all(0), share - all(0.0501));
+    const lifted = peak * (all(0.06) + rise * rise / all(4 * 0.0099));
+    const enough = peak <= all(0);
+    if (vector) return @select(@typeInfo(T).vector.child, @as(@Vector(@typeInfo(T).vector.len, bool), share >= all(0.0699)) | enough, y, lifted);
+    return if (enough or share >= all(0.0699)) y else lifted;
+}
+
 // A negative matrix component must not pin a channel to black through
 // the tone curve. Approach zero smoothly at constant Y and channel ratios
 // about grey. Scale the knee with Y so exposure cannot change the hue.
-pub fn sceneColour(rgb: RGB) RGB {
-    const y = scene.luminance(rgb);
+pub fn sceneColour(input: RGB) RGB {
+    const plain = scene.luminance(input);
+    const y = light(plain, @max(input[0], input[1], input[2]));
     if (y <= 0) return @splat(y);
+    // Adding the same light to all channels keeps the hue.
+    var rgb = input;
+    if (y != plain) for (&rgb) |*v| {
+        v.* += y - plain;
+    };
     const low = @min(rgb[0], rgb[1], rgb[2]);
     const knee = 0.04 * y;
     if (low >= knee) return rgb;
@@ -171,6 +200,32 @@ test "Colour keeps wide primaries and excludes imaginary matrix colours without 
     for ([_]RGB{ .{ 0.1, -0.01, 1.4 }, .{ -0.2, 1, 0.01 }, .{ 2, 0, 0 } }) |rgb| {
         const out = working(sceneColour(rgb));
         try std.testing.expect(physical(out));
-        try std.testing.expectApproxEqAbs(scene.luminance(rgb), scene.luminance(out), 1e-10);
+        // The first colour is a lamp, so its light counts instead of its luminance.
+        try std.testing.expectApproxEqAbs(light(scene.luminance(rgb), @max(rgb[0], rgb[1], rgb[2])), scene.luminance(out), 1e-10);
     }
+}
+
+test "lamp light leaves every screen colour alone and joins without a step" {
+    const solve = @import("dcp_neutral.zig").solveLinear;
+    for (spaces[0..3]) |matrix| {
+        const blue = try solve(matrix[0] ++ matrix[1] ++ matrix[2], .{ 0, 0, 1 });
+        const y = scene.luminance(blue);
+        try std.testing.expectEqual(y, light(y, @max(blue[0], blue[1], blue[2])));
+    }
+    var before = light(@as(f64, -0.5), 1);
+    try std.testing.expectEqual(0.06, before);
+    for (1..100001) |i| {
+        const y = -0.5 + @as(f64, @floatFromInt(i)) * 1e-5;
+        const now = light(y, 1);
+        // Never falls, never rises faster than the luminance itself.
+        try std.testing.expect(now >= before and now - before < 1.001e-5);
+        try std.testing.expect(now >= y);
+        before = now;
+    }
+    // No lamp, no light.
+    try std.testing.expectEqual(0, light(@as(f64, 0), 0));
+    try std.testing.expectEqual(-0.1, light(@as(f64, -0.1), -0.05));
+    const ys = [4]f32{ -0.2, 0.055, 0.0698, 0.3 };
+    const lanes: [4]f32 = light(@as(@Vector(4, f32), ys), @splat(1));
+    for (ys, lanes) |y, lane| try std.testing.expectEqual(light(y, 1), lane);
 }
