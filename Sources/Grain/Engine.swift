@@ -360,7 +360,6 @@ package actor EngineQueue {
     // Keep full-size work on the original's queue. The visible canvas
     // can still answer a new drag from its reduced frame.
     func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
-        guard photo.edits.masks?.book == nil else { return nil }
         try Task.checkCancellation()
         if let match = fits.last(where: { $0.digest == photo.digest && $0.edits == photo.edits }) {
             return match.image
@@ -371,7 +370,10 @@ package actor EngineQueue {
             let frame = try native(photo, keep: keep)
             guard frame.needsFit || photo.needsCropFit else { return nil }
             try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
-            image = try frame.image(photo.edits, edge: 2048, geometryOnly: false)
+            let masks = try imaging.brushMasks(photo.edits, frame.width, frame.height) {
+                CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
+            }
+            image = try frame.image(photo.edits, edge: 2048, geometryOnly: false, prepared: masks)
         } else {
             guard photo.needsCropFit else { return nil }
             if keep { retainOnly(photo.digest) }
@@ -553,7 +555,7 @@ extension Imaging {
     }
 
     package nonisolated func needsFit(_ photo: Photo) -> Bool {
-        guard photo.edits.masks?.book == nil, !photo.needsDetails, !photo.pendingBalance else { return false }
+        guard photo.edits.masks?.needsOriginal != true, !photo.needsDetails, !photo.pendingBalance else { return false }
         if photo.needsCropFit { return true }
         guard photo.isRaw else { return false }
         return engine.frame(photo)?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
