@@ -13,6 +13,7 @@ package struct Delivery: Sendable {
         let original: Bool
     }
 
+    package let id: String
     fileprivate var outputs = [Output]()
     fileprivate var pairedRaw: Photo?
     fileprivate var missingRaw: String?
@@ -101,50 +102,62 @@ extension Photo {
 }
 
 extension ExportOptions {
-    // Pair only selected siblings. Never pull an unselected file into a delivery.
-    package func plan(_ selection: [Photo]) throws -> [Delivery] {
-        let siblings = Dictionary(grouping: selection) { $0.url.deletingPathExtension() }
-        var seen = Set<String>()
-        var used = Set<String>()
-        var deliveries = [Delivery]()
-        var index = 0
-        for photo in selection where seen.insert(photo.id).inserted {
-            var raw: Photo? = photo.isRaw ? photo : nil
-            var item = Delivery()
-            var render = photo
-            if let group = siblings[photo.url.deletingPathExtension()], group.count == 2,
-               let negative = group.first(where: \.isRaw), let jpeg = group.first(where: \.isJPEG),
-               negative.camera.isEmpty || jpeg.camera.isEmpty || negative.camera == jpeg.camera,
-               negative.capture.isEmpty || jpeg.capture.isEmpty || negative.capture == jpeg.capture {
-                raw = negative
-                render = jpeg
-                if format != .raw { item.pairedRaw = negative }
-                seen.insert(negative.id)
-                seen.insert(jpeg.id)
-            }
+    private struct Input: Encodable {
+        let id, family, camera, capture, stem, folded: String
+        let raw, jpeg: Bool
+    }
+    private struct Batch: Encodable {
+        let photos: [Input]
+        let prefix: String
+        let first: Int
+        let padded, jpeg: Bool
+    }
+    private struct Output: Decodable {
+        let id: String
+        let jpeg, raw: String?
+        let name: String
+    }
 
-            if format != .jpeg, raw == nil { item.missingRaw = photo.name }
-            if format == .raw, raw == nil {
-                deliveries.append(item)
-                continue
-            }
-            let base = try stem(for: photo, index: index)
-            index += 1
-            var name = base
-            var suffix = 2
-            while !used.insert(name.lowercased()).inserted {
-                name = "\(base)-\(suffix)"
-                suffix += 1
-            }
-            if format != .raw {
-                item.outputs.append(.init(source: render, name: name + ".jpg", original: false))
-            }
-            if format != .jpeg, let raw {
-                item.outputs.append(.init(source: raw, name: name + "." + raw.url.pathExtension, original: true))
-            }
-            deliveries.append(item)
+    package func plan(_ selection: [Photo]) throws -> [Delivery] {
+        let prefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prefix.contains("/"), !prefix.contains(":"), !prefix.utf8.contains(0) else {
+            throw Failure("Choose a prefix without path separators.")
         }
-        return deliveries
+        var records = [String: Photo]()
+        let inputs = selection.map { photo in
+            let root = photo.url.deletingPathExtension()
+            let stem = root.lastPathComponent
+            let key = photo.id.precomposedStringWithCanonicalMapping
+            records[key] = photo
+            return Input(id: key, family: root.path.precomposedStringWithCanonicalMapping,
+                         camera: photo.camera.precomposedStringWithCanonicalMapping,
+                         capture: photo.capture, stem: stem, folded: stem.lowercased().precomposedStringWithCanonicalMapping,
+                         raw: photo.isRaw, jpeg: photo.isJPEG)
+        }
+        let batch = Batch(photos: inputs, prefix: prefix, first: startNumber, padded: padSequence, jpeg: format != .raw)
+        let data = Array(try JSONEncoder().encode(batch))
+        var size = 0
+        guard let result = sg_delivery_plan(data, data.count, &size) else {
+            if size == 1 { throw Failure("Choose a positive start number that fits the whole sequence.") }
+            throw Failure("Could not prepare the export.")
+        }
+        defer { sg_bytes_free(result, size) }
+        let bytes = Data(bytesNoCopy: result, count: size, deallocator: .none)
+        return try JSONDecoder().decode([Output].self, from: bytes).map { plan in
+            guard let source = records[plan.id] else { throw Failure("Missing export source.") }
+            var item = Delivery(id: plan.id)
+            let raw = plan.raw.flatMap { records[$0] }
+            if let id = plan.jpeg, let jpeg = records[id] {
+                if jpeg.id != raw?.id { item.pairedRaw = raw }
+                item.outputs.append(.init(source: jpeg, name: plan.name + ".jpg", original: false))
+            }
+            if format != .jpeg {
+                if let raw {
+                    item.outputs.append(.init(source: raw, name: plan.name + "." + raw.url.pathExtension, original: true))
+                } else { item.missingRaw = source.name }
+            }
+            return item
+        }
     }
 }
 

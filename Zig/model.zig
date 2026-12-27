@@ -211,11 +211,12 @@ export fn sg_model_positions(m: *const Model, bytes: [*]const u8, keys: [*]const
 export fn sg_model_duplicate(m: *const Model, digest: [*:0]const u8) bool {
     return (m.digests.get(std.mem.span(digest)) orelse 0) > 1;
 }
-export fn sg_model_identity(m: *const Model, slot: usize) u64 {
-    return m.photos.items[slot].id;
-}
-export fn sg_model_resolve(m: *const Model, id: u64) usize {
-    return m.ids.get(id) orelse absent;
+export fn sg_model_identities(m: *const Model, bytes: [*]const u8, keys: [*]const Span, count: usize, ids: [*]u64) bool {
+    for (keys[0..count], ids[0..count]) |key, *id| {
+        const slot = m.keys.get(key.read(bytes)) orelse return false;
+        id.* = m.photos.items[slot].id;
+    }
+    return true;
 }
 
 const Sort = struct {

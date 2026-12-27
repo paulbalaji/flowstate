@@ -20,18 +20,6 @@ package struct ExportOptions: Sendable {
         let bytes = sg_delivery_bytes(Int64(kilobytes))
         return bytes > 0 ? Int(bytes) : nil
     }
-
-    func stem(for photo: Photo, index: Int) throws -> String {
-        let stem = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !stem.contains("/"), !stem.contains(":"), !stem.utf8.contains(0) else {
-            throw Failure("Choose a prefix without path separators.")
-        }
-        if stem.isEmpty { return photo.url.deletingPathExtension().lastPathComponent }
-        var digits = [UInt8](repeating: 0, count: 19)
-        let count = sg_delivery_sequence(Int64(startNumber), index, padSequence, &digits, 19)
-        guard count > 0 else { throw Failure("Choose a positive start number that fits the whole sequence.") }
-        return stem + "-" + String(decoding: digits.prefix(count), as: UTF8.self)
-    }
 }
 
 extension Photo {

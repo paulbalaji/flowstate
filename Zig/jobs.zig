@@ -70,3 +70,100 @@ test "a failed import leaves the next source runnable and does not count as a sa
     try std.testing.expect(result.written == 1 and result.failed == 1 and result.refresh and result.completed == result.total);
     try std.testing.expect(sg_queue_next(q) == null);
 }
+
+// Pair only the two selected siblings. The first selected item determines
+// numbering even when its partner supplies the rendered image.
+const Text = []const u8;
+const Source = struct {
+    id: Text,
+    family: Text,
+    camera: Text,
+    capture: Text,
+    stem: Text,
+    folded: Text,
+    raw: bool,
+    jpeg: bool,
+};
+
+const Batch = struct {
+    photos: []const Source,
+    prefix: Text,
+    first: i64,
+    padded: bool,
+    jpeg: bool,
+};
+
+const Delivery = struct {
+    id: Text,
+    jpeg: ?Text = null,
+    raw: ?Text = null,
+    name: Text = "",
+};
+
+fn compatible(x: Text, y: Text) bool {
+    return x.len == 0 or y.len == 0 or std.mem.eql(u8, x, y);
+}
+
+fn plan(bytes: Text) ![]u8 {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const batch = try std.json.parseFromSliceLeaky(Batch, a, bytes, .{});
+    const Family = struct { count: usize = 0, raw: ?Source = null, jpeg: ?Source = null };
+    var families: std.StringHashMapUnmanaged(Family) = .empty;
+    for (batch.photos) |p| {
+        const entry = try families.getOrPut(a, p.family);
+        if (!entry.found_existing) entry.value_ptr.* = .{};
+        const group = entry.value_ptr;
+        group.count += 1;
+        if (p.raw) group.raw = p;
+        if (p.jpeg) group.jpeg = p;
+    }
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var used: std.StringHashMapUnmanaged(void) = .empty;
+    var result: std.ArrayList(Delivery) = .empty;
+    var index: usize = 0;
+    for (batch.photos) |p| {
+        if ((try seen.getOrPut(a, p.id)).found_existing) continue;
+        var item = Delivery{ .id = p.id, .jpeg = if (batch.jpeg) p.id else null, .raw = if (p.raw) p.id else null };
+        const group = families.get(p.family).?;
+        if (group.count == 2 and group.raw != null and group.jpeg != null) {
+            const raw = group.raw.?;
+            const jpeg = group.jpeg.?;
+            if (compatible(raw.camera, jpeg.camera) and compatible(raw.capture, jpeg.capture)) {
+                item.raw = raw.id;
+                if (batch.jpeg) item.jpeg = jpeg.id;
+                try seen.put(a, raw.id, {});
+                try seen.put(a, jpeg.id, {});
+            }
+        }
+        if (batch.jpeg or item.raw != null) {
+            if (batch.prefix.len != 0) {
+                var digits: [19]u8 = undefined;
+                const n = @import("delivery.zig").sequence(batch.first, index, batch.padded, &digits, digits.len);
+                if (n == 0) return error.Sequence;
+                item.name = try std.mem.concat(a, u8, &.{ batch.prefix, "-", digits[0..n] });
+            } else {
+                item.name = p.stem;
+                var key = p.folded;
+                var suffix: usize = 2;
+                while ((try used.getOrPut(a, key)).found_existing) : (suffix += 1) {
+                    key = try std.fmt.allocPrint(a, "{s}-{d}", .{ p.folded, suffix });
+                    item.name = try std.fmt.allocPrint(a, "{s}-{d}", .{ p.stem, suffix });
+                }
+            }
+            index += 1;
+        }
+        try result.append(a, item);
+    }
+    return std.json.Stringify.valueAlloc(alloc, result.items, .{});
+}
+
+export fn sg_delivery_plan(data: [*]const u8, count: usize, size: *usize) ?[*]u8 {
+    const output = plan(data[0..count]) catch |err| {
+        size.* = if (err == error.Sequence) 1 else 0;
+        return null;
+    };
+    size.* = output.len;
+    return output.ptr;
+}

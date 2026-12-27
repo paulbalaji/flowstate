@@ -262,14 +262,15 @@ final class Library {
         let targets = indices.map { photos[$0] }
         let unknown = zip(targets, changed).filter { changesEngine($1, was: $0) && viewer.offersEngine($0) }.map(\.0)
         guard !unknown.isEmpty else { return false }
-        let identities = indices.map { model.identity(at: $0) }
+        let keys = targets.map(\.id)
+        let identities = try? model.identities(keys)
         Task { [weak self, viewer] in
             let answers = await viewer.askOriginals(unknown)
             guard let self else { return }
             // An edit made in the meantime must not be overwritten, and a slider
             // still held down would overwrite this change when it is let go.
-            let now = identities.compactMap { model.resolve($0) }.map { photos[$0] }
-            guard now.map(\.id) == targets.map(\.id), now.map(\.edits) == targets.map(\.edits),
+            let now = model.positions(Set(keys)).map { photos[$0] }
+            guard let identities, (try? model.identities(keys)) == identities, now.map(\.edits) == targets.map(\.edits),
                   !now.contains(where: { $0.id == draft?.id }) else {
                 status = "The photos changed. Try again."
                 return
@@ -944,18 +945,22 @@ final class Library {
         let items = selection
         run { [self] in
             let plans = try options.plan(items)
-            var written = 0, skipped = [String](), failures = [String]()
+            let keys = try model.identities(plans.map(\.id))
+            let frozen = Dictionary(uniqueKeysWithValues: zip(keys, plans))
+            let queue = try JobQueue(keys)
+            var skipped = [String](), failures = [String]()
             var rendered = [RenderedJPEG]()
-            for (i, plan) in plans.enumerated() {
-                try Task.checkCancellation()
-                status = "Exporting \(i+1) of \(plans.count)"
+            while let key = try queue.next() {
+                guard let plan = frozen[key] else { throw Failure("Missing export source.") }
+                status = "Exporting \(queue.progress.completed + 1) of \(queue.progress.total)"
                 let report = try await worker.deliver(plan, folder: folder, options: options)
                 if openInJPEGmini, let jpeg = report.renderedJPEG { rendered.append(jpeg) }
-                written += report.written.count
-                skipped += report.skipped
-                failures += report.failed
+                queue.finish(written: report.written.count, skipped: report.skipped.count, failed: report.failed.count)
+                skipped += report.skipped.prefix(8 - skipped.count)
+                failures += report.failed.prefix(8 - failures.count)
             }
-            status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(failures.count) failed"
+            let totals = queue.progress
+            status = "\(totals.written) exported  ·  \(totals.skipped) skipped  ·  \(totals.failed) failed"
             if !rendered.isEmpty {
                 try Task.checkCancellation()
                 do {

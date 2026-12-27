@@ -34,8 +34,7 @@ void sg_model_offline(sg_model *model, const size_t *slots, size_t count);
 size_t sg_model_query(sg_model *model, sg_query query, const uint8_t *bytes,
                      const sg_constraint *ranges, size_t count, size_t *slots, int32_t facet, size_t *frequencies);
 size_t sg_model_find(const sg_model *model, const char *key, bool visible);
-uint64_t sg_model_identity(const sg_model *model, size_t slot);
-size_t sg_model_resolve(const sg_model *model, uint64_t identity);
+bool sg_model_identities(const sg_model *model, const uint8_t *bytes, const sg_span *keys, size_t count, uint64_t *ids);
 size_t sg_model_positions(const sg_model *model, const uint8_t *bytes, const sg_span *keys, size_t count, bool visible, size_t *out);
 bool sg_model_duplicate(const sg_model *model, const char *digest);
 // Group replacement, Auto Sync or modified controls on one encoded batch.

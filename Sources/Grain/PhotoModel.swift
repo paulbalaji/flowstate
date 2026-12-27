@@ -95,10 +95,15 @@ package final class PhotoModel {
     }
 
     package func duplicate(_ digest: String) -> Bool { sg_model_duplicate(model, digest) }
-    package func identity(at slot: Int) -> UInt64 { sg_model_identity(model, slot) }
-    package func resolve(_ id: UInt64) -> Int? {
-        let result = sg_model_resolve(model, id)
-        return result < 0 ? nil : result
+
+    package func identities(_ keys: [String]) throws -> [String] {
+        var fields = Fields()
+        let references = keys.map { fields.put($0) }
+        var ids = [UInt64](repeating: 0, count: keys.count)
+        guard sg_model_identities(model, fields.bytes, references, keys.count, &ids) else {
+            throw Failure("The photos changed. Try again.")
+        }
+        return ids.map(String.init)
     }
 
     package func query(_ filter: SavedFilter, scope: Int = SG_ALL, term: String = "",
