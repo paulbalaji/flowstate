@@ -1,0 +1,241 @@
+import Darwin
+import Foundation
+import os
+
+/// What this Mac remembers about one project. Nothing of it goes into the project file.
+package struct ProjectRecord: Codable, Identifiable, Equatable, Sendable {
+    package let id: UUID
+    /// Where the file was last seen. `find` looks for it again.
+    package internal(set) var file: URL
+    var bookmark: Data?
+    /// The volume and file number, which survive a move on the same drive.
+    var identity: String?
+    package internal(set) var opened: Date?
+    /// Nil until the project has been read once.
+    package internal(set) var summary: ProjectSummary?
+
+    package init(_ file: URL) { (id, self.file) = (UUID(), file) }
+
+    package var isDefault: Bool { ProjectList.isDefault(file) }
+    package var name: String { isDefault ? "Default catalogue" : file.deletingPathExtension().lastPathComponent }
+    /// The name of an external drive. Nil on the startup disk.
+    package var drive: String? { ProjectList.drive(of: file) }
+}
+
+package struct ProjectSummary: Codable, Equatable, Sendable {
+    package let photos, picks: Int
+    /// Days such as 2026:06:14.
+    package let first, last: String?
+    /// External drives that hold originals.
+    package let drives: [String]
+
+    package init(_ photos: [Photo], folders: Set<URL>) {
+        self.photos = photos.count
+        picks = photos.reduce(0) { $0 + ($1.flag == .pick ? 1 : 0) }
+        var first: String?, last: String?
+        for photo in photos {
+            let day = photo.displayCapture
+            guard day.utf8.count >= 10, day.utf8.first != UInt8(ascii: "0") else { continue }
+            if first.map({ day < $0 }) ?? true { first = day }
+            if last.map({ day > $0 }) ?? true { last = day }
+        }
+        self.first = first.map { String($0.prefix(10)) }
+        self.last = last.map { String($0.prefix(10)) }
+        drives = Set(folders.compactMap(ProjectList.drive)).sorted()
+    }
+}
+
+package enum ProjectPlace: Equatable, Sendable {
+    case ready(URL), disconnected, missing
+    /// The drive is there but doesn't answer.
+    case stalled
+}
+
+/// The projects on this Mac, the last one opened first. Kept in one file in flowstate's own folder.
+package struct ProjectList {
+    private struct Saved: Codable {
+        /// Set while a project opens. Still set at the next start, that project never got as far as Library.
+        var opening: UUID?
+        /// The Default catalogue was taken off the list although it has photos.
+        var hidesDefault: Bool?
+        var projects: [ProjectRecord]
+    }
+
+    package let folder: URL
+    package let defaultFile: URL
+    private var saved: Saved
+    package var records: [ProjectRecord] { saved.projects }
+    package var hidesDefault: Bool { saved.hidesDefault == true }
+    private var file: URL { folder.appending(path: "list.json") }
+
+    /// `recents` only counts when there is no list yet, newest first.
+    package init(home: URL, recents: [URL] = []) {
+        folder = home.appending(path: "Projects")
+        defaultFile = home.appending(path: "Catalogue.sqlite")
+        saved = Saved(projects: [])
+        if let data = try? Data(contentsOf: file) {
+            if let found = try? JSONDecoder().decode(Saved.self, from: data) {
+                saved = found
+                // The home folder can have another name, as after moving to a new Mac.
+                for index in records.indices where records[index].isDefault { saved.projects[index].file = defaultFile }
+                sort()
+                return
+            }
+            let aside = folder.appending(path: "list damaged.json")
+            try? FileManager.default.removeItem(at: aside)
+            try? FileManager.default.moveItem(at: file, to: aside)
+        }
+        var files = recents
+        if FileManager.default.fileExists(atPath: defaultFile.path) { files.insert(defaultFile, at: 0) }
+        saved.projects = files.map(ProjectRecord.init)
+    }
+
+    package subscript(id: ProjectRecord.ID) -> ProjectRecord? { records.first { $0.id == id } }
+
+    /// Taken once. The next start is an ordinary one again.
+    package mutating func takeUnfinished() -> ProjectRecord? {
+        guard let id = saved.opening else { return nil }
+        saved.opening = nil
+        save()
+        return self[id]
+    }
+
+    package mutating func begin(_ id: ProjectRecord.ID) {
+        saved.opening = id
+        save()
+    }
+
+    /// Library is on screen, or opening ended without a crash.
+    package mutating func settle() {
+        guard saved.opening != nil else { return }
+        saved.opening = nil
+        save()
+    }
+
+    /// `replacing` names a tile whose file is gone. Another file by the same name takes its place.
+    package mutating func opened(_ file: URL, identity: String?, bookmark: Data?, replacing id: ProjectRecord.ID? = nil) -> ProjectRecord.ID {
+        let index = records.firstIndex { $0.identity != nil && $0.identity == identity }
+            ?? records.firstIndex { $0.file.path == file.path }
+            ?? records.firstIndex { $0.id == id && $0.file.lastPathComponent == file.lastPathComponent }
+        var record = index.map { saved.projects.remove(at: $0) } ?? ProjectRecord(file)
+        (record.file, record.identity, record.bookmark, record.opened) = (file, identity, bookmark, .now)
+        saved.projects.insert(record, at: 0)
+        if record.isDefault { saved.hidesDefault = nil }
+        save()
+        return record.id
+    }
+
+    package mutating func update(_ id: ProjectRecord.ID, _ summary: ProjectSummary) {
+        guard let index = records.firstIndex(where: { $0.id == id }), records[index].summary != summary else { return }
+        saved.projects[index].summary = summary
+        save()
+    }
+
+    /// Forgets the entry. The project file stays.
+    package mutating func remove(_ id: ProjectRecord.ID) -> ProjectRecord? {
+        guard let index = records.firstIndex(where: { $0.id == id }) else { return nil }
+        let record = saved.projects.remove(at: index)
+        if record.isDefault, record.summary?.photos != 0 { saved.hidesDefault = true }
+        save()
+        return record
+    }
+
+    package mutating func restore(_ record: ProjectRecord) {
+        guard self[record.id] == nil else { return }
+        saved.projects.append(record)
+        if record.isDefault { saved.hidesDefault = nil }
+        sort()
+        save()
+    }
+
+    // Entries from before the list keep the order macOS had them in.
+    private mutating func sort() {
+        saved.projects = records.enumerated().sorted {
+            let (a, b) = ($0.element.opened ?? .distantPast, $1.element.opened ?? .distantPast)
+            return a == b ? $0.offset < $1.offset : a > b
+        }.map(\.element)
+    }
+
+    // Losing the list must never stop anyone from working on a photo.
+    private func save() {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try JSONEncoder().encode(saved).write(to: file, options: .atomic)
+        } catch {
+            Logger(subsystem: "com.paulbalaji.flowstate", category: "Projects").error("Cannot save the project list: \(error)")
+        }
+    }
+
+    static func isDefault(_ file: URL) -> Bool { file.lastPathComponent == "Catalogue.sqlite" }
+
+    static func drive(of file: URL) -> String? {
+        let path = file.pathComponents
+        return path.count > 2 && path[1] == "Volumes" ? path[2] : nil
+    }
+
+    // MARK: Finding a file
+
+    /// Every mounted drive, from what the system already knows. Asks no drive, so none can hold this up.
+    package static func mountedDrives() -> Set<String> {
+        let count = getfsstat(nil, 0, MNT_NOWAIT)
+        guard count > 0 else { return [] }
+        let empty = statfs()
+        var disks = Array(repeating: empty, count: Int(count) + 8)
+        let found = getfsstat(&disks, Int32(disks.count * MemoryLayout.stride(ofValue: empty)), MNT_NOWAIT)
+        return Set(disks.prefix(Int(max(0, found))).compactMap { disk in
+            let path = withUnsafeBytes(of: disk.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            return drive(of: URL(filePath: path, directoryHint: .isDirectory))
+        })
+    }
+
+    /// Asks the drive, so it can take for ever. `find` never does.
+    package static func look(for record: ProjectRecord) -> ProjectPlace {
+        func there(_ url: URL) -> Bool {
+            // A bookmark follows its file into the Bin.
+            !url.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" } && FileManager.default.fileExists(atPath: url.path)
+        }
+        var stale = false
+        if let bookmark = record.bookmark,
+           let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
+           there(url) { return .ready(url.standardizedFileURL.resolvingSymlinksInPath()) }
+        if let drive = record.drive, !mountedDrives().contains(drive) { return .disconnected }
+        return there(record.file) ? .ready(record.file) : .missing
+    }
+
+    // One line per drive. A drive that hangs keeps one thread, whatever is asked of it,
+    // and holds up no other.
+    private static let lines = OSAllocatedUnfairLock<(queues: [String: DispatchQueue], stuck: Set<String>)>(initialState: ([:], []))
+
+    package static func find(_ record: ProjectRecord, within limit: Double = 5,
+                             look: @escaping @Sendable (ProjectRecord) -> ProjectPlace = look) async -> ProjectPlace {
+        let drive = record.drive ?? ""
+        let queue: DispatchQueue? = lines.withLock { lines in
+            guard !lines.stuck.contains(drive) else { return nil }
+            if lines.queues[drive] == nil { lines.queues[drive] = DispatchQueue(label: "Projects on " + drive, qos: .userInitiated) }
+            return lines.queues[drive]
+        }
+        guard let queue else { return .stalled }
+        return await withCheckedContinuation { continuation in
+            let waiting = OSAllocatedUnfairLock<CheckedContinuation<ProjectPlace, Never>?>(initialState: continuation)
+            @Sendable func answer(_ place: ProjectPlace) {
+                let first = waiting.withLock { waiting in
+                    defer { waiting = nil }
+                    return waiting
+                }
+                first?.resume(returning: place)
+            }
+            queue.async {
+                let place = look(record)
+                answer(place)
+                lines.withLock { _ = $0.stuck.remove(drive) }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + limit) {
+                lines.withLock { lines in
+                    guard waiting.withLock({ $0 != nil }) else { return }
+                    lines.stuck.insert(drive)
+                }
+                answer(.stalled)
+            }
+        }
+    }
+}

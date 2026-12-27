@@ -350,9 +350,11 @@ package final class Catalogue {
     private let rendering: Int
 
     // A restored backup can have the same path and photos but is a different file.
-    package var positionKey: String? {
+    package var positionKey: String? { identity.map { "position.\($0).\(rendering)" } }
+
+    package var identity: String? {
         guard let identity = openedIdentity, let volume = location.uuid else { return nil }
-        return "position.\(volume).\(identity.inode).\(rendering)"
+        return "\(volume).\(identity.inode)"
     }
 
     private var schemaBackup: URL?

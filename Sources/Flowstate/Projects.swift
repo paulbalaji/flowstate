@@ -14,46 +14,75 @@ final class Projects {
     }
     private let root = Projects.home
     private(set) var library: Library?
-    private(set) var startupError: String?
+    private(set) var list: ProjectList
+    /// The entry of the open project.
+    private(set) var current: ProjectRecord.ID?
+    /// Shown when there is no Library to show it in.
+    private(set) var message: String?
     private var loader: Task<Void, Never>?
-    private var loadingFile: URL?
+    /// What is opening, for the screen and for what Stop says.
+    private(set) var loading: String?
     var opening: Bool { loader != nil }
     private var launchProject: URL?
     var busy: Bool { opening || library?.job != nil || library?.presenting == true || library?.drafting == true }
-    var current: URL? { library?.catalogue.projectURL }
-    var title: String { current?.deletingPathExtension().lastPathComponent ?? "Default catalogue" }
-    var recent: [URL] {
-        NSDocumentController.shared.recentDocumentURLs.filter {
-            $0.pathExtension.lowercased() == "flowstate" && $0 != current
-        }
-    }
+    var file: URL? { library?.catalogue.projectURL }
+    var title: String { file?.deletingPathExtension().lastPathComponent ?? "Default catalogue" }
 
     init(library: Library? = nil) {
+        // Test runs have a home of their own and must not list this Mac's projects.
+        let recents = library != nil || ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] != nil ? []
+            : NSDocumentController.shared.recentDocumentURLs.filter { $0.pathExtension.lowercased() == "flowstate" }
+        list = ProjectList(home: root, recents: recents)
         if let library { self.library = library }
-        else { open(nil) }
+        else if let unfinished = list.takeUnfinished() { message = "\(unfinished.name) didn’t finish opening last time." }
+        else if let last = list.records.first { open(last) }
         // Closing the window ends the app too.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated {
+                guard let self else { return }
                 // A number typed without Return counts too, even if another app is in front.
-                if let entry = self?.library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
-                _ = self?.library?.keepTool()
+                if let entry = self.library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
+                _ = self.library?.keepTool()
+                self.remember()
+                // Quitting is no crash, however long the drive takes.
+                self.list.settle()
             }
         }
     }
 
+    /// Library is on screen, so this project opens.
+    func shown() { list.settle() }
+
+    private func remember() {
+        guard let library, let current else { return }
+        list.update(current, ProjectSummary(library.photos, folders: library.originalFolders))
+    }
+
+    /// Where the user can see it: over the open project, or in the place of one.
+    private func report(_ text: String) {
+        if let library { library.error = text } else { message = text }
+    }
+
     // The background task owns the connection until the backup and upgrade
     // are complete. Only the main actor uses it after the handover.
-    @concurrent private static func prepare(_ file: URL?, root: URL, create: Bool) async throws -> sending (Catalogue, [Photo], [URL], [SavedFilter], Library.InitialIndex) {
+    @concurrent private static func prepare(_ file: URL, root: URL, create: Bool) async throws -> sending (Catalogue, Data?, [Photo], ProjectSummary, [URL], [SavedFilter], Library.InitialIndex) {
         let db: Catalogue
-        if let file {
+        if file.path == root.appending(path: "Catalogue.sqlite").path {
+            // Opening must not bring back an empty one.
+            guard FileManager.default.fileExists(atPath: file.path) else { throw Failure("The Default catalogue wasn’t found.") }
+            db = try Catalogue(at: root)
+        } else {
             let path = create ? file : file.standardizedFileURL.resolvingSymlinksInPath()
             try Task.checkCancellation()
             db = try Catalogue.project(path, cache: root, create: create)
-        } else { db = try Catalogue(at: root) }
+        }
         try Task.checkCancellation()
         let photos = try db.loadUpdated()
         try Task.checkCancellation()
-        return try (db, photos, db.trackedFolders(), db.savedFilters(), Library.InitialIndex(db, photos))
+        let bookmark = try? db.projectURL?.bookmarkData()
+        let index = Library.InitialIndex(db, photos)
+        let summary = ProjectSummary(photos, folders: index.folders.originalFolders(photos))
+        return try (db, bookmark, photos, summary, db.trackedFolders(), db.savedFilters(), index)
     }
 
     func stopOpening() {
@@ -61,21 +90,36 @@ final class Projects {
         loader.cancel()
         self.loader = nil
         launchProject = nil
-        let message = "The drive isn’t responding. The state of \(loadingFile?.lastPathComponent ?? "the catalogue") is unknown."
-        if let library { library.status = message }
-        else { startupError = message }
+        list.settle()
+        let text = "The drive isn’t responding. The state of \(loading ?? "the project") is unknown."
+        if let library { library.status = text }
+        else { message = text }
     }
 
-    func open(_ url: URL?, create: Bool = false, restoring backup: URL? = nil) {
-        // Finder can deliver a project while the default catalogue is opening.
-        if opening, library == nil, let url, !create { launchProject = url; return }
+    func open(_ record: ProjectRecord) { open(record.file, record: record) }
+
+    private static func problem(_ record: ProjectRecord, _ place: ProjectPlace) -> String {
+        let drive = record.drive.map { "“\($0)”" } ?? "The drive"
+        return switch place {
+        case .disconnected: "\(record.name) is on \(drive), which isn’t connected."
+        case .stalled: "\(record.name) didn’t open. \(drive) isn’t responding."
+        default: "The file of \(record.name) wasn’t found."
+        }
+    }
+
+    /// `record` is the entry that was chosen. Its file may have moved.
+    func open(_ url: URL, create: Bool = false, restoring backup: URL? = nil, record: ProjectRecord? = nil) {
+        // Finder can deliver a project while the last one is opening.
+        if opening, library == nil, !create { launchProject = url; return }
         guard !busy else {
-            library?.error = "Finish the current operation before switching projects."
+            report("Finish the current operation before switching projects.")
             return
         }
         // Before reading, in case it is the same project again.
         if let library, !library.keepTool() { return }
-        loadingFile = url
+        loading = record?.name ?? url.deletingPathExtension().lastPathComponent
+        message = nil
+        if let record { list.begin(record.id) }
         loader = Task {
             defer {
                 if !Task.isCancelled {
@@ -87,21 +131,34 @@ final class Projects {
                 }
             }
             do {
-                if let backup, let url { try await Catalogue.restore(from: backup, to: url) }
+                if let backup { try await Catalogue.restore(from: backup, to: url) }
                 try Task.checkCancellation()
-                let (db, photos, folders, filters, index) = try await Self.prepare(url, root: root, create: create)
+                var file = url
+                if let record {
+                    let place = await ProjectList.find(record)
+                    try Task.checkCancellation()
+                    guard case .ready(let found) = place else { throw Failure(Self.problem(record, place)) }
+                    file = found
+                }
+                let (db, bookmark, photos, summary, folders, filters, index) = try await Self.prepare(file, root: root, create: create)
                 try Task.checkCancellation()
                 let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters, prepared: index)
                 library?.clearUndo()
                 library?.savePosition()
                 library?.stopMonitoring()
                 library?.heldPanel = nil
+                remember()
                 library = next
+                let id = list.opened(db.projectURL ?? list.defaultFile, identity: db.identity, bookmark: bookmark, replacing: record?.id)
+                current = id
+                // Only Library on screen proves that it opens.
+                list.begin(id)
+                list.update(id, summary)
                 if let file = db.projectURL { NSDocumentController.shared.noteNewRecentDocumentURL(file) }
             } catch {
                 guard !Task.isCancelled else { return }
-                if let library { library.error = error.localizedDescription }
-                else { startupError = error.localizedDescription }
+                list.settle()
+                report(error.localizedDescription)
             }
         }
     }
@@ -200,13 +257,10 @@ struct ProjectActions: View {
         }
         Button("Open Project…") { projects.choose(create: false) }.keyboardShortcut("o")
         Menu("Open Recent") {
-            ForEach(projects.recent, id: \.self) { file in
-                Button(file.deletingPathExtension().lastPathComponent + "  ·  " + file.deletingLastPathComponent().lastPathComponent) {
-                    projects.open(file)
-                }.help(file.path)
+            ForEach(projects.list.records.filter { $0.id != projects.current }) { record in
+                Button(record.name) { projects.open(record) }.help(record.file.path)
             }
-        }.disabled(projects.recent.isEmpty)
-        Button("Return to Default Catalogue") { projects.open(nil) }.disabled(projects.current == nil)
+        }.disabled(projects.list.records.allSatisfy { $0.id == projects.current })
         Divider()
         Button("Back Up Catalogue…") { projects.backup() }.disabled(projects.library == nil)
         Button("Restore Catalogue…") { projects.restore() }

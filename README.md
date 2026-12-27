@@ -226,7 +226,7 @@ Before updating an older catalogue, flowstate saves a dated backup beside it. An
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the catalogue or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
-Work in the default catalogue or choose **File → New Project…** for a separate `.flowstate` project (⌥⌘N). Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
+From 0.7.0, flowstate starts with the project you had open last. Choose **File → New Project…** for a new `.flowstate` project (⌥⌘N). If you’ve used flowstate before, your earlier photos are in the project called Default catalogue. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
 
 Reopening a project or the default catalogue on this Mac brings back your photo, folder or collection, filters, sort order and place in the grid. Develop reopens only on the same photo or virtual copy. If it’s gone or hidden, you return to the grid at a nearby photo. Click **Filtered** to clear a search or filter. Restored backups start in the grid.
 

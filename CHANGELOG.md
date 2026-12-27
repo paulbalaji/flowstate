@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- flowstate starts with the project you had open last. If its drive isn’t connected or it didn’t finish opening last time, flowstate says so instead of opening it. It used to start with the Default catalogue every time.
+- A new installation starts without a Default catalogue. Yours stays where it is and opens like any other project.
 - Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
 - Eject a card from the list of sources in Import.
 - Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again.

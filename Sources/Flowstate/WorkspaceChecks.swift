@@ -48,6 +48,8 @@ import os
             CFPreferencesCopyMultiple(nil, "com.paulbalaji.flowstate" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         }
         guard keepSettings(in: root) else { throw Failure("Cannot keep the settings of a test run apart") }
+        // Projects that a check opens belong on a list of their own.
+        setenv("FLOWSTATE_HOME", root.appending(path: "Home").path, 1)
         let before = saved()
         UserDefaults.standard.set(5, forKey: "canvasShade")
         UserDefaults.standard.synchronize()
@@ -255,6 +257,10 @@ import os
         check("Locate Original after interrupted Add") { try checkInterruptedMarks(root, .move) }
         check("Grain Type, Auto Sync, Undo, crop pixels and reset") { try checkGrain(root) }
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
+        check("flowstate starts with the last project, not with one that crashed it, and makes no catalogue by itself") {
+            try checkProjectStart(root)
+            return true
+        }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
@@ -1239,10 +1245,12 @@ let menuCheck = "--check-menu"
 
 @MainActor private func checkAppMenu(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
+    let home = root.appending(path: "Menu")
+    try Catalogue(at: home).save([workspacePhoto(root.appending(path: "menu.jpg"), bytes: Data([1]))])
     let app = Process(), output = Pipe()
     app.executableURL = Bundle.main.executableURL
     app.arguments = [menuCheck]
-    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": root.appending(path: "Menu").path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
+    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
     app.standardOutput = output
     try app.run()
     defer { if app.isRunning { app.terminate(); app.waitUntilExit() } }
@@ -1250,7 +1258,65 @@ let menuCheck = "--check-menu"
     guard app.terminationStatus == 0 else {
         throw Failure(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
     }
+    // It ended like a force quit, long after the project had opened.
+    var list = ProjectList(home: home)
+    guard list.records.map(\.name) == ["Default catalogue"], list.takeUnfinished() == nil else {
+        throw Failure("A force quit blames a project that had opened")
+    }
     return true
+}
+
+/// What opens when flowstate starts, and what doesn't.
+@MainActor private func checkProjectStart(_ root: URL) throws {
+    let home = root.appending(path: "Start"), previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+    func start(_ name: String) throws -> Projects {
+        let projects = Projects()
+        try waitFor(name) { !projects.opening }
+        return projects
+    }
+    var projects = try start("First launch never settled")
+    guard projects.library == nil, projects.message == nil, projects.list.records.isEmpty,
+          !FileManager.default.fileExists(atPath: home.appending(path: "Catalogue.sqlite").path) else {
+        throw Failure("First launch made a catalogue nobody asked for")
+    }
+    let files = ["A", "B"].map { root.appending(path: "Start \($0).flowstate") }
+    for file in files {
+        projects.open(file, create: true)
+        try waitFor("New project") { !projects.opening }
+        projects.shown()
+    }
+    projects = try start("Last project")
+    guard projects.title == "Start B", projects.list.records.map(\.name) == ["Start B", "Start A"] else {
+        throw Failure("Started with \(projects.title) instead of the last project")
+    }
+    // The app crashed before Library was on screen.
+    projects = try start("After a crash")
+    guard projects.library == nil, projects.message == "Start B didn’t finish opening last time." else {
+        throw Failure("A project that crashes while opening opens again")
+    }
+    // Moved on the same drive, then gone.
+    let moved = root.appending(path: "Start Moved.flowstate")
+    try FileManager.default.moveItem(at: files[1], to: moved)
+    projects = try start("Moved project")
+    projects.shown()
+    guard projects.title == "Start Moved", projects.list.records.map(\.name) == ["Start Moved", "Start A"] else {
+        throw Failure("Lost a moved project")
+    }
+    // Quitting before Library shows is no crash.
+    projects = Projects()
+    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    try waitFor("Quit while opening") { !projects.opening }
+    try FileManager.default.removeItem(at: moved)
+    projects.shown()
+    projects = try start("Missing project")
+    guard projects.library == nil, projects.message == "The file of Start Moved wasn’t found.", projects.list.records.count == 2 else {
+        throw Failure("A missing project says \(projects.message ?? "nothing")")
+    }
+    projects.open(projects.list.records[1])
+    try waitFor("Other project") { !projects.opening }
+    guard projects.title == "Start A", projects.message == nil else { throw Failure("Cannot open another project after a missing one") }
 }
 
 /// Runs in the app that `checkAppMenu` starts. The menu bar only stays up to date while the app's own event loop goes on.
@@ -1289,6 +1355,11 @@ let menuCheck = "--check-menu"
                 } else { menu.performActionForItem(at: menu.index(of: item)) }
                 try await wait("\(key ? "⌘I" : "File → Import…") does not open Import") { lib.sheet == .ingest }
                 lib.sheet = nil
+            }
+            // Library was on screen, so its project no longer counts as opening.
+            try await wait("The app still thinks that its project is opening") {
+                var list = ProjectList(home: Projects.home)
+                return list.takeUnfinished() == nil
             }
             exit(0)
         } catch {
@@ -3145,7 +3216,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     library.scope = .folder(archive.deletingLastPathComponent().path)
     library.includeSubfolders = false
     if hasSession { library.heldPanel = "Basic" }
-    projects.open(nil)
+    _ = try Catalogue(at: home)
+    projects.open(projects.list.defaultFile)
     guard projects.opening && projects.busy else { throw Failure("The project opened synchronously") }
     try waitFor("Project did not finish opening") { !projects.opening }
     guard projects.library !== library else { throw Failure("Project did not open") }
@@ -4225,14 +4297,14 @@ private func checkImportSafety() throws -> Bool {
     defer { sqlite3_close(writer) }
     guard sqlite3_open(folder.appending(path: "Catalogue.sqlite").path, &writer) == SQLITE_OK,
           sqlite3_exec(writer, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot hold project open") }
-    projects.open(nil)
+    projects.open(projects.list.defaultFile)
     try nextTurn("The window did not respond while the catalogue was locked")
     guard projects.opening else { throw Failure("Blocked project read held the window") }
     projects.stopOpening()
     guard !projects.busy, projects.library === current, sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else {
         throw Failure("Stopping a blocked open replaced the current project")
     }
-    projects.open(nil)
+    projects.open(projects.list.defaultFile)
     try waitFor("Reopen did not finish after the drive returned") { !projects.opening }
     guard let lib = projects.library, lib.develop, lib.current == photos[1].id,
           lib.cull(.rate(5, advance: false)), try db.load().map(\.rating) == [0, 5] else {
@@ -4328,9 +4400,10 @@ private func checkImportSafety() throws -> Bool {
         if let previous { setenv("FLOWSTATE_HOME", previous, 1) }
         else { unsetenv("FLOWSTATE_HOME") }
     }
+    _ = try Catalogue(at: root.appending(path: "BlockedSwitch"))
     let projects = Projects(library: lib)
     try waitFor("Cannot switch projects while the drive is blocked") { !projects.busy }
-    projects.open(nil)
+    projects.open(projects.list.defaultFile)
     try waitFor("Cannot close the old project") { !projects.opening }
     guard projects.library !== lib, lib.exportSummary == nil else { throw Failure("Unverified export reported") }
     var search: Result<OriginalSearch, Error>?

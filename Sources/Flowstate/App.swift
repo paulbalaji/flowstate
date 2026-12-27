@@ -72,18 +72,25 @@ struct Flowstate: App {
                     ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
                 } else if projects.opening {
                     VStack {
-                        ProgressView("Opening catalogue…")
+                        ProgressView("Opening \(projects.loading ?? "project")…")
                         Button("Stop", action: projects.stopOpening)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let library {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                         .modifier(CardMonitor(lib: library))
-                        .onAppear { library.loadPresets() }
+                        .onAppear {
+                            library.loadPresets()
+                            DispatchQueue.main.async { projects.shown() }
+                        }
                         .onDisappear { if !projects.opening, library.keepTool() { library.savePosition() } }
                         .id(ObjectIdentifier(library))
                 }
-                else { ContentUnavailableView("Catalogue unavailable", systemImage: "externaldrive.badge.xmark",
-                                               description: Text(projects.startupError ?? "")) }
+                else {
+                    EmptyMessage(title: projects.list.records.isEmpty ? "No projects yet" : "No project open", detail: projects.message ?? "") {
+                        Button("New Project…") { projects.choose(create: true) }
+                        Button("Open Project…") { projects.choose(create: false) }
+                    }
+                }
             }
             .onOpenURL { projects.open($0) }
             .onDisappear { projects.stopOpening() }
@@ -511,7 +518,7 @@ struct Workspace: View {
             ViewThatFits(in: .horizontal) { project.fixedSize(); project }
             .frame(maxWidth: 235, alignment: .leading)
             .menuStyle(.borderlessButton).tint(.quietInk).focusEffectDisabled(false).disabled(projects.busy)
-            .help(projects.current?.path ?? "Project files and catalogue export")
+            .help(projects.file?.path ?? "Project files and catalogue export")
             Spacer()
             module("Library", develop: false, height: height).help("Grid (G)")
             module("Develop", develop: true, height: height).help("Develop (D)")
