@@ -542,6 +542,14 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
     undo.undo()
     guard lib.photos.map(\.edits) == after else { throw Failure("One undo must restore both photos") }
+    lib.send(.grid)
+    lib.send(.loupe)
+    undo.beginUndoGrouping()
+    lib.commit(first, Edits(), reset: true)
+    undo.endUndoGrouping()
+    guard !lib.autoSync, try catalogue.load().map(\.edits) == [Edits(), after[1]] else {
+        throw Failure("Reset outside Develop changed a second photo")
+    }
 }
 
 @MainActor private func checkMixers(_ root: URL) throws {

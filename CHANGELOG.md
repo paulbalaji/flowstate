@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Auto Sync switches off when you leave Develop, so Reset in Loupe affects only the photo on screen.
 - Copy no longer skips a photo just because it is on another card or in another folder.
 - A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
 
