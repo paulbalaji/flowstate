@@ -10,10 +10,10 @@ pub const Stage = enum {
     calibration,
     contrast,
     highlights,
+    vibrance,
     mixer,
     regions,
     grey_mix,
-    vibrance,
     saturation,
     grading,
     texture,
@@ -64,7 +64,7 @@ pub const Cache = struct {
 
     pub fn changed(self: *const Cache, settings: d.Settings) Stage {
         if (self.stage == null) return .texture;
-        // The mixer runs before curves, which precede it in the C struct.
+        // Pass order differs from the field order in the C struct.
         var earliest: ?Stage = null;
         comptime var stage: Stage = .contrast;
         inline for (@typeInfo(d.Settings).@"struct".field_names) |name| {
@@ -73,7 +73,9 @@ pub const Cache = struct {
                 self.sameCurves(settings)
             else
                 std.meta.eql(@field(self.settings, name), @field(settings, name));
-            if (!equal and (earliest == null or @backingInt(stage) < @backingInt(earliest.?))) earliest = stage;
+            // Switching to or from monochrome also switches Vibrance off or on.
+            const first = if (stage == .grey_mix and settings.vibrance != 0) Stage.vibrance else stage;
+            if (!equal and (earliest == null or @backingInt(first) < @backingInt(earliest.?))) earliest = first;
         }
         return earliest orelse self.stage.?;
     }

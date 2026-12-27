@@ -10,7 +10,7 @@ pub const Wheel = [361]Band;
 // Centres measured on linear ProPhoto patches. The last sample closes
 // the red seam. Wider bands allow proportionally more hue movement.
 pub fn wheel(controls: [8]d.Control) !Wheel {
-    const angles = [_]usize{ 0, 29, 54, 99, 160, 226, 276, 329, 360 };
+    const angles = [_]usize{ 0, 30, 55, 95, 160, 230, 275, 330, 360 };
     const travel = [_]f64{ 30, 28, 35, 56, 64, 62, 50, 30 };
     var result: Wheel = undefined;
     for (controls, 0..) |a, i| {
