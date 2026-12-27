@@ -68,8 +68,13 @@ extension Checks {
         try files.removeItem(at: source)
         try files.moveItem(at: moved, to: source)
         let returned = try await discovery.scan(roots: roots, photos: rows)
-        try expect(returned.additions == [duplicate] && returned.possibleMoves.isEmpty,
-                   "an independent duplicate can be reviewed when the original returns")
+        try expect(returned.additions.isEmpty && returned.possibleMoves.isEmpty,
+                   "a file that is already in the catalogue is not offered again")
+        _ = try await discovery.scan(roots: roots, photos: [], removed: [master.digest])
+        let removed = try await discovery.scan(roots: roots, photos: [], removed: [master.digest])
+        let forgotten = try await discovery.scan(roots: roots, photos: [])
+        try expect(removed.additions == forgotten.additions.filter { ![source, duplicate].contains($0) } &&
+                   Set(forgotten.additions).isSuperset(of: [source, duplicate]), "a removed photo is not offered again")
 
         let raw = nested.appending(path: "new.NEF")
         try Data([1, 2]).write(to: raw)

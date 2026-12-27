@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 fail() { echo "flowstate: $*" >&2; exit 1; }
-[[ $# == 0 ]] || fail "Usage: Scripts/install.sh"
+[[ $# -le 1 ]] || fail "Usage: Scripts/install.sh [flowstate.app]"
 [[ -z ${SILVERGRAIN_INSTALL_DIR+set} ]] || fail "Use FLOWSTATE_INSTALL_DIR instead of SILVERGRAIN_INSTALL_DIR." # old name
 dest=${FLOWSTATE_INSTALL_DIR-/Applications}
 [[ $dest == /* && -d $dest && ! -L $dest && -w $dest ]] || fail "Choose a writable, non-symlink directory: $dest"
@@ -40,7 +40,7 @@ if [[ -e $app || -L $app ]]; then
     previous=$(stat -f '%d:%i' "$app")
 fi
 
-Scripts/package.sh
+[[ $# == 1 ]] || Scripts/package.sh
 stage=$(mktemp -d "$dest/.flowstate-install.XXXXXXXX")
 candidate="$stage/flowstate.app"
 cleanup() {
@@ -54,9 +54,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-ditto .build/flowstate.app "$candidate"
+ditto "${1:-.build/flowstate.app}" "$candidate"
 verify "$candidate" || fail "Staged app failed signature or bundle validation."
-"$candidate/Contents/MacOS/flowstate" --check-workspace
+# The app that is there passed when it was installed.
+if [[ $mode == create ]] || ! diff -r "$app" "$candidate" > /dev/null; then
+    "$candidate/Contents/MacOS/flowstate" --check-workspace
+fi
 incoming=$(stat -f '%d:%i' "$candidate")
 pending=yes
 publish "$candidate" "$app" "$mode"

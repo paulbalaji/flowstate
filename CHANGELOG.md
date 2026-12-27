@@ -6,15 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
+- Import remembers each photographer’s destination and subfolder choice in the project. Type a credit or choose one in the same field.
+
 ### Changed
 
+- Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
+- Eject a card from the list of sources in Import.
+- Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again.
 - Previews take up less space. An edit replaces the preview it drew before instead of leaving it on disk.
 
 ### Fixed
 
+- In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
 - Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG. Previews of all RAW photos are drawn again once, as you scroll to or open them.
 - At high ISO, Loupe could keep a slightly noisier preview than the photo shows in Develop, if the grid drew it first.
-- An edited RAW photo whose drive is disconnected shows its edits on the saved unedited picture again, marked **Preview out of date**, instead of **Preview unavailable**.
+
+## [0.5.2] - 2026-12-27
+
+### Fixed
+
+- An edited RAW photo whose drive is disconnected shows a preview with most of its edits again, marked **Preview out of date**, instead of **Preview unavailable**. Exposure, white balance, noise reduction and repairs come back with the drive.
+- In rare cases, flowstate quit when a drive with RAW photos went away at the wrong moment: while opening a photo with **Profile** showing in the Lens panel, while copying to that drive, or while using **Locate Original…** for a photo that was never fully added.
+- On macOS 15, a file on a damaged card that claimed an impossible size could make flowstate quit in Import. It now has no thumbnail.
 
 ## [0.5.1] - 2026-12-27
 
@@ -315,7 +331,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/paulbalaji/flowstate/compare/v0.3.1...v0.4.0

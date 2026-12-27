@@ -105,10 +105,19 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     }
 }
 
+/// FLOWSTATE_PART=0/3 runs the first of three parts of the table.
+private func part() throws -> (index: Int, count: Int) {
+    guard let text = ProcessInfo.processInfo.environment["FLOWSTATE_PART"] else { return (0, 1) }
+    let numbers = text.split(separator: "/").map { Int($0) ?? -1 }
+    guard numbers.count == 2, 0 <= numbers[0], numbers[0] < numbers[1] else { throw Failure("FLOWSTATE_PART is \(text), not index/count") }
+    return (numbers[0], numbers[1])
+}
+
 /// Puts every slider the panels show, and the drags on the photo, through the same endings. The sliders come
 /// from the panels, so a new one is part of this without being named here.
 @MainActor private func holdEverything(_ root: URL, _ trail: Trail) throws -> String {
     guard hasSession else { return "SKIP held controls · no macOS GUI session" }
+    let part = try part()
     let lib = try localLibrary(root.appending(path: "Held controls"))
     let projects = Projects(library: lib)
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1000, height: 1400), styleMask: .borderless,
@@ -129,7 +138,10 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: repeating, keyCode: code) else { throw Failure("No key event") }
-        if try !window.handles(event, in: lib) { menu() }
+        if try !window.handles(event, in: lib) {
+            menu()
+            window.sendEvent(event)
+        }
         try update()
     }
     func undoKey(repeating: Bool = false) throws { try key(6, "z", .command, repeating: repeating) { undo.undo() } }
@@ -196,6 +208,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     try update()
     // One panel at a time keeps the window quick.
     let panels = headings().map(\.name)
+    var settles = true // The part that a panel belongs to checks that it comes to rest.
     func develop(_ panel: String) throws {
         if !lib.develop { lib.send(.develop) }
         if lib.toolOpen || lib.masking { lib.send(.finishTool) }
@@ -204,7 +217,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         // Detail folds its fine points, and Lens Corrections starts on its other tab.
         for heading in headings() where heading.closed && !panels.contains(heading.name) { _ = heading.element.perform(press) }
         if spoken.contains("Manual") { try spoken.press("Manual") }
-        try rest(spoken, panel)
+        if settles { try rest(spoken, panel) }
         try update()
     }
     typealias Scene = (name: String, open: () throws -> Void, drags: () throws -> [Control])
@@ -229,12 +242,18 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             try develop("Colour Grading")
         }, { [] }))
     }
+    /// A scene's place in the list gives its part. A brush and a gradient go with Masking, which tries the endings of a mask.
+    func mine(_ scene: Scene) -> Bool {
+        let own = scenes.map(\.name).filter { !["Brush", "A gradient"].contains($0) }
+        return (own.firstIndex(of: scene.name) ?? own.count - 1) % part.count == part.index
+    }
     for photo in [second, first] {
         lib.select(photo)
         for scene in scenes {
+            settles = mine(scene)
             trail.place = "setting up \(scene.name) on photo \(photo.id == first.id ? 1 : 2)"
             try scene.open()
-            if photo.id == second.id, let scroll = lib.keyboard.rows.allObjects.first(where: { $0.window != nil })?.enclosingScrollView {
+            if settles, photo.id == second.id, let scroll = lib.keyboard.rows.allObjects.first(where: { $0.window != nil })?.enclosingScrollView {
                 try squeeze(spoken, scroll, scene.name)
             }
             var left = try sliders().map(\.name)
@@ -250,6 +269,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         }
         lib.panels.grading = "Three-way"
     }
+    settles = true
     trail.place = "setting up repairs and masks"
     lib.select(second)
     try repair(lib, at: 0.7, mode: "clone")
@@ -287,17 +307,17 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         guard open() else { throw Failure("A tool did not open") }
     }
     scenes += [
-        ("Crop", {
-            try tool(.crop) { lib.cropTool }
-            try waitFor("No crop frame") { lib.crop.frame != nil }
-        }, { [drag("Moving a crop", centre, 20, 10), drag("Turning a crop", CGPoint(x: centre.x, y: spoken.host.bounds.height - 120), 40, 0)] }),
-        ("Heal", {
-            try tool(.heal) { lib.healing }
-        }, { [drag("Painting a repair", centre, 20, 10)] }),
         ("A repair", {
             try tool(.heal) { lib.healing }
             (lib.heal.selected, lib.heal.showSpots) = (0, true)
         }, { [] }),
+        ("Heal", {
+            try tool(.heal) { lib.healing }
+        }, { [drag("Painting a repair", centre, 20, 10)] }),
+        ("Crop", {
+            try tool(.crop) { lib.cropTool }
+            try waitFor("No crop frame") { lib.crop.frame != nil }
+        }, { [drag("Moving a crop", centre, 20, 10), drag("Turning a crop", CGPoint(x: centre.x, y: spoken.host.bounds.height - 120), 40, 0)] }),
         ("Masking", { try tool(.mask) { lib.masking } }, { [] }),
         ("Brush", {
             try tool(.mask) { lib.masking }
@@ -471,7 +491,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     }
 
     var seen = Set<String>(), done = Set<String>()
-    for scene in scenes {
+    for scene in scenes where mine(scene) {
         trail.place = "opening \(scene.name)"
         let earlier = (cells, ContinuousClock.now)
         try scene.open()
@@ -526,6 +546,17 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
                     if control.value() == before { trail.failures.append("\(name) does not move with VoiceOver") }
                     if found != "tool" { try undoKey() }
                     try edit()
+                    // The keyboard goes to the slider with a click on its name, and there is no menu for an arrow.
+                    if let row = control.row {
+                        let start = control.value()
+                        try window.clickName(row, name, in: lib)
+                        for (code, text) in [(UInt16(126), "\u{f700}"), (125, "\u{f701}")] where control.value() == start {
+                            try key(code, text)
+                        }
+                        if control.value() == start { trail.failures.append("\(name) does not move with the arrow keys after a click on its name") }
+                        if found != "tool" { try undoKey() }
+                        try edit()
+                    }
                 }
                 for ending in Ending.allCases where ![.sync, .escape].contains(ending) {
                     // The tools on the photo keep what is drawn whatever comes next.

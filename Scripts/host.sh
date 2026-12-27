@@ -4,14 +4,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 action=$1
 build=(swift build -c release)
+# CI optimises file by file, on every core. A whole module takes more than twice as long, on one core for most of it.
+# What people download is one module, which release.sh checks.
+[[ -z ${CI:-} ]] || build+=(-Xswiftc -no-whole-module-optimization)
 unset FLOWSTATE_TIMING
 if [[ $action == timing ]]; then
     # The hooks need a compile flag. Keep these objects away from the app's.
     export FLOWSTATE_TIMING=1
     build+=(--scratch-path .build/timing)
 fi
-# The library needs no engine, so it can compile at the same time.
-if [[ $action == library ]]; then exec "${build[@]}" --target Grain >&2; fi
+if [[ $action == library ]]; then exec "${build[@]}" "${@:2}" >&2; fi
+if [[ $action == icon ]]; then
+    xcrun swift Scripts/icon.swift .build/flowstate.iconset
+    exec iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
+fi
 engine=$2
 preview=$3
 shift 3
@@ -27,11 +33,16 @@ tool() {
 }
 
 case "$action" in
-    test)
+    test-host)
         tool KernelBench --check-only
         tool Checks "$@"
         exit ;;
     checks) compile KernelBench; compile Checks; exit ;;
+    tools)
+        compile RenderPairs
+        compile Screenshots
+        cp "$bin/RenderPairs" "$bin/Screenshots" Resources/wordmark.svg .build/
+        exit ;;
     screenshots)
         compile Screenshots
         cp Resources/wordmark.svg "$bin/"
@@ -45,11 +56,8 @@ case "$action" in
     *) exit 2 ;;
 esac
 
-"${build[@]}" --product FlowstateMac
 app=.build/flowstate.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-xcrun swift Scripts/icon.swift .build/flowstate.iconset
-iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
 cp Resources/wordmark.svg Resources/howe-ridge.jpg "$app/Contents/Resources/"
 cp .build/flowstate.icns "$app/Contents/Resources/flowstate.icns"
 xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libFlowstateMac.a" "$engine" "$preview" \
@@ -82,7 +90,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>LSItemContentTypes</key><array><string>com.paulbalaji.flowstate.project</string></array>
   </dict></array>
   <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.5.1</string>
+  <key>CFBundleShortVersionString</key><string>0.5.2</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSRemovableVolumesUsageDescription</key><string>Import photographs from a memory card you choose.</string>

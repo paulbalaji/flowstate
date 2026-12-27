@@ -16,6 +16,10 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
         print("Use FLOWSTATE_\(name) instead of SILVERGRAIN_\(name).") // old name
         exit(1)
     }
+    if CommandLine.arguments.contains(menuCheck), variables["FLOWSTATE_HOME"] == nil {
+        print("\(menuCheck) needs a FLOWSTATE_HOME of its own.")
+        exit(1)
+    }
     if let home = variables["FLOWSTATE_HOME"], !keepSettings(in: URL(fileURLWithPath: home)) {
         print("Cannot keep the settings of a test run apart")
         exit(1)
@@ -43,6 +47,12 @@ struct Flowstate: App {
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     private var library: Library? { projects.opening ? nil : projects.library }
+
+    init() {
+        // Not from the window: with some homes it never appears in the background.
+        if CommandLine.arguments.contains(menuCheck) { checkMenu(projects) }
+    }
+
     private var collection: String? {
         if case .album(let name) = library?.scope { return name }
         return nil
@@ -979,7 +989,12 @@ struct Workspace: View {
                                                   brushing: lib.masking && lib.masks.brush.armed, healing: lib.healing)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
-        if case .navigate = key, owner == .slider { return false }
+        if owner == .slider {
+            switch key {
+            case .navigate, .stepMask: return false
+            default: break
+            }
+        }
         if key == .space && lib.comparison == nil && owner != .photo && owner != .slider { return false }
         tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }

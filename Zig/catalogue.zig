@@ -408,6 +408,37 @@ pub export fn sg_catalogue_query_filters(self: *Catalogue) ?*Rows {
     return self.prepare("SELECT record FROM saved_filters WHERE id = 1") catch null;
 }
 
+// An empty suffix is the last folder used, where a new photographer starts.
+// Changing one photographer's destination must never redirect the others.
+pub export fn sg_catalogue_import_destinations(self: *Catalogue) ?*Rows {
+    return self.prepare(
+        \\SELECT json_group_object(substr(key,8),json(record)) FROM catalogue_metadata WHERE key GLOB 'import/*'
+    ) catch null;
+}
+
+pub export fn sg_catalogue_save_destination(self: *Catalogue, credit: [*:0]const u8, record: [*:0]const u8) i32 {
+    self.begin(
+        \\INSERT INTO catalogue_metadata(key,record) VALUES('import/',?2),('import/'||?1,?2)
+        \\ON CONFLICT(key) DO UPDATE SET record=excluded.record
+    ) catch return -1;
+    defer self.rollback();
+    self.put(&.{ credit, record }) catch return -1;
+    return status(self.commit());
+}
+
+// Contents the photographer removed. A tracked folder must not offer them again.
+pub export fn sg_catalogue_removed(self: *Catalogue) ?*Rows {
+    return self.prepare("SELECT json_group_array(substr(key,9)) FROM catalogue_metadata WHERE key GLOB 'removed/*'") catch null;
+}
+
+// Only inside the transaction that removes or restores the photos.
+pub export fn sg_catalogue_set_removed(self: *Catalogue, digests: [*:0]const u8, removed: bool) i32 {
+    return status(write(self, if (removed)
+        "INSERT OR IGNORE INTO catalogue_metadata(key,record) SELECT 'removed/'||value,'' FROM json_each(?)"
+    else
+        "DELETE FROM catalogue_metadata WHERE key IN (SELECT 'removed/'||value FROM json_each(?))", &.{digests}));
+}
+
 pub export fn sg_catalogue_query_tracked_folders(self: *Catalogue) ?*Rows {
     return self.prepare("SELECT record FROM catalogue_metadata WHERE key='tracked_folders'") catch null;
 }
