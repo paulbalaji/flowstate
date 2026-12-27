@@ -149,6 +149,10 @@ import os
             try checkBrushRepair(root)
             return true
         }
+        check("Holding a brush stroke still never starts the settled picture") {
+            try checkPausedStroke(root)
+            return true
+        }
         check("Brush and Subject survive snapshots, export recovery and presets in another catalogue") {
             try checkSavedMasks(root)
             return true

@@ -269,3 +269,39 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let preview = try centre(live), exported = try centre(jpeg)
     guard exported < 150, abs(preview - exported) < 5 else { throw Failure("Clone under Brush: \(preview) vs \(exported)") }
 }
+
+// The brush draws its own picture. The settled one must wait for the end of the stroke.
+@MainActor func checkPausedStroke(_ root: URL) throws {
+    let folder = root.appending(path: "Paused stroke")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "wide.jpg")
+    guard let context = CGContext(data: nil, width: 4096, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+        let image = context.makeImage(), let jpeg = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:])
+    else { throw Failure("Could not make a wide photo") }
+    try jpeg.write(to: file)
+    let engine = Imaging(previews: folder)
+    var opened: Photo?
+    Task { opened = try? await engine.ingest(file) }
+    try waitFor("wide photo") { opened != nil }
+    guard var photo = opened else { throw Failure("Missing wide photo") }
+    photo.edits.framing = CropFraming(rect: [0, 0, 0.5, 1], angle: 0)
+    let surface = PhotoSurface(frame: CGRect(x: 0, y: 0, width: 512, height: 128))
+    defer { surface.stop() }
+    var frames = [CanvasFrame]()
+    func show(_ live: CanvasFrame?) {
+        surface.request(PhotoCanvas(engine: engine, picture: photo, revision: 0, clipping: false, main: true, developing: true,
+            scrubbing: false, previewing: false, covered: false, hidden: false, viewport: CGRect(x: 0, y: 0, width: 2048, height: 512),
+            canvas: CGSize(width: 2048, height: 512), zoom: 0, live: live,
+            prepared: { frame, _ in frames.append(frame) }, changed: { _ in }))
+    }
+    show(nil)
+    try waitFor("reduced crop") { !frames.isEmpty }
+    show(frames[0])
+    let end = Date.now + 0.6
+    while Date.now < end { RunLoop.main.run(until: .now + 0.02) }
+    guard frames.count == 1 else { throw Failure("A settled picture replaced the photo during a stroke") }
+    show(nil)
+    try waitFor("settled crop") { frames.count == 2 }
+    guard frames[1].width > frames[0].width else { throw Failure("The settled crop is no sharper") }
+}
