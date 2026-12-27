@@ -66,7 +66,7 @@ private let quietTime = 300.0
             child.executableURL = Bundle.main.executableURL
             child.environment = ProcessInfo.processInfo.environment.merging([
                 "FLOWSTATE_TIMING_ROOT": root.path, "FLOWSTATE_TIMING_PART": part,
-                "FLOWSTATE_HOME": root.appending(path: "catalogue").path,
+                "FLOWSTATE_HOME": root.appending(path: "catalogue").path, "FLOWSTATE_BACKGROUND": "1",
                 "HOME": home.path, "CFFIXED_USER_HOME": home.path
             ]) { $1 }
             try child.run()
@@ -84,6 +84,13 @@ private let quietTime = 300.0
               ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] == root.appending(path: "catalogue").path,
               URL.applicationSupportDirectory.path.hasPrefix(root.path) else { throw Failure("The timed app is not isolated.") }
         guard untouched else { throw Failure("Somebody used this Mac in the last five minutes. Try again when it is idle.") }
+        // The host isolates preferences before AppKit or the recorder reads
+        // them. Start in the first main-loop turn, before asking for focus.
+        Task { record(root) }
+        runMacHost()
+    }
+
+    private static func record(_ root: URL) {
         let front = NSWorkspace.shared.frontmostApplication
         func leave(_ code: Int32) -> Never {
             if NSApp.isActive, let front {
@@ -111,7 +118,6 @@ private let quietTime = 300.0
             }
             stop("Out of time.")
         }
-        runMacHost()
     }
 
     /// Drop the originals and saved previews from the system's file cache, so the next read comes from the disk.
