@@ -58,6 +58,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Pasting a crop no longer skips photos just after reconnecting them or moving their folder. Export uses the known orientation when choosing between a RAW and its JPEG.
 - Export tells you to start again if a drive returns without a usable destination folder.
 - A single click in the filmstrip or grid selects the photo immediately. Double-clicking in the grid still opens Loupe.
+- On macOS 15, a click on a slider’s name chooses it for + and − again, and a double-click resets it.
 - VoiceOver in Compare skips photos and loading messages outside the visible selection.
 - Lightroom catalogue imports no longer report a skipped correction when Upright was off.
 - Lightroom import counts edits without a photo and photos without a matching original. It warns about damaged catalogues and skips mismatched and duplicate files.

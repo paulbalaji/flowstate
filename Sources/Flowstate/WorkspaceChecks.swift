@@ -621,6 +621,30 @@ private final class PointerWindow: NSWindow {
     var mouse = CGPoint(x: -10, y: -10)
     override var isKeyWindow: Bool { key }
     override var mouseLocationOutsideOfEventStream: NSPoint { mouse }
+
+    func click(_ point: CGPoint) throws {
+        mouse = point
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
+            sendEvent(event)
+            try nextTurn("The window did not process the click")
+            contentView?.layoutSubtreeIfNeeded()
+        }
+    }
+
+    /// Clicks a slider's name, which gives it the keyboard and + and −. Works however small the window is.
+    func clickName(_ row: SliderRow.Place, _ title: String, in lib: Library) throws {
+        row.scrollToVisible(row.bounds)
+        try nextTurn("The panel did not scroll to \(title)")
+        contentView?.layoutSubtreeIfNeeded()
+        let place = row.convert(row.bounds, to: nil)
+        try click(CGPoint(x: place.minX + 40, y: place.midY))
+        // Tab may follow at once, long before the time for a second click is over.
+        try waitFor("A click on the name of \(title) at \(place) does not focus it") {
+            lib.keyboard.asked == nil && lib.keyboard.panelRows().map { $0.rows[$0.focused] === row } == true
+        }
+    }
 }
 
 // The window is never shown. It only says where the mouse is and whether it is active.
@@ -1597,11 +1621,14 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 @MainActor private func checkGlowTarget(_ root: URL) throws {
-    let catalogue = try Catalogue(at: root.appending(path: "Glow target"))
+    let catalogue = try Catalogue(at: root.appending(path: "Glow target")), jpeg = try workspaceJPEG()
     var list = sg_glow_list()
     for style in [1, 3] as [UInt32] { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), style) }
     let photos = try (0...1).map { i in
-        var photo = try workspacePhoto(root.appending(path: "target-\(i).jpg"), bytes: Data([UInt8(i)]))
+        // A photo that is found missing halfway takes no more changes.
+        let url = root.appending(path: "target-\(i).jpg")
+        try jpeg.write(to: url)
+        var photo = try workspacePhoto(url, bytes: jpeg, width: 24, height: 16)
         photo.edits.glow = try GlowList(list)
         return photo
     }
@@ -1610,7 +1637,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.select(photos[0])
     lib.send(.develop)
     var target: AdjustmentTarget?
-    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 1600), styleMask: .borderless, backing: .buffered, defer: false)
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
     let panel = try SpokenView(PanelHost(lib: lib).environment(lib).environment(\.targetAdjustment) { name, value, range, digits in
         target = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
     }, in: window)
@@ -1624,18 +1651,10 @@ func checkMixedDeliveries(_ root: URL) throws {
         guard let row = lib.keyboard.rows.allObjects.first(where: {
             $0.window === window && abs($0.convert($0.bounds, to: nil).midY - frame.midY) < 4
         }) else { throw Failure("No row for \(title)") }
-        row.scrollToVisible(row.bounds)
-        try nextTurn("scrolling")
-        let place = row.convert(row.bounds, to: nil)
         target = nil
-        window.mouse = CGPoint(x: place.minX + 40, y: place.midY)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            guard let event = NSEvent.mouseEvent(with: type, location: window.mouse, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
-            window.sendEvent(event)
-            try nextTurn("click")
-        }
-        try waitFor("The name of \(title) does not target it") { target != nil }
+        try window.clickName(row, title, in: lib)
+        // Together with the focus, so there is nothing to wait for.
+        guard target?.name == "Glow/" + title else { throw Failure("The name of \(title) has the keyboard but not + and −") }
     }
     try click("Direction")
     guard target?.available(in: lib) != nil else { throw Failure("Direction is not on show") }
@@ -1649,6 +1668,13 @@ func checkMixedDeliveries(_ root: URL) throws {
     target?.available(in: lib)?.step(1, coarse: false, fine: false, in: lib)
     guard let after = lib.photos[1].edits.glow?.value, after.entries.0.amount == 41, after.entries.1.amount == list.entries.1.amount,
           lib.photos[0].edits == photos[0].edits else { throw Failure("+ moved a glow that is not on show") }
+    try waitFor("Bloom on the next photo") { !panel.contains("Glow, Direction") }
+    try click("Range")
+    target?.step(1, coarse: false, fine: false, in: lib)
+    let range = lib.photos[1].edits.glow?.value.entries.0.range
+    guard range == 51 else { throw Failure("+ moves Range to \(range ?? 0)") }
+    try window.click(window.mouse)
+    guard lib.photos[1].edits.glow?.value.entries.0.range == 50 else { throw Failure("A double-click on a name does not reset") }
 }
 
 @MainActor private func checkCrop(_ root: URL) throws {
@@ -2887,13 +2913,8 @@ func checkMixedDeliveries(_ root: URL) throws {
         return row.convert(row.bounds, to: host)
     }
     func click(_ slider: Int) throws {
-        let frame = try place(slider), name = CGPoint(x: frame.minX + 40, y: frame.midY)
-        try mouse(.leftMouseDown, name)
-        try mouse(.leftMouseUp, name)
-        // Tab may follow at once, long before the time for a second click is over.
-        try waitFor("A click on the name of slider \(slider) at \(name) does not focus it") {
-            lib.keyboard.asked == nil && lib.keyboard.panelRows()?.focused == slider
-        }
+        _ = try place(slider)
+        try window.clickName(sliderRows()[slider], "slider \(slider)", in: lib)
     }
     /// Tab, then the focus it asked for. Returns the focused slider, or nothing on the photo.
     func tabbed(_ key: String, _ shift: NSEvent.ModifierFlags = []) throws -> Int? {
