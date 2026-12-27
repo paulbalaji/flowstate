@@ -591,7 +591,7 @@ pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_reco
 pub export fn sg_raw_release(frame: ?*Prepared) void {
     const f = frame orelse return;
     if (f.source) |src| {
-        if (f.colour.storage.ptr != src.colour.storage.ptr) allocator.free(f.colour.storage);
+        if (f.colour.storage.ptr != src.colour.storage.ptr) pages.release(Camera, f.colour.storage);
         if (f.colour.averages.ptr != src.colour.averages.ptr) allocator.free(f.colour.averages);
         if (f.noise_curve != src.noise_curve) if (f.noise_curve) |curve| allocator.destroy(curve);
         allocator.destroy(f);

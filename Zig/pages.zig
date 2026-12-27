@@ -24,7 +24,8 @@ pub fn copy(comptime T: type, source: []const T) ![]T {
 pub fn release(comptime T: type, memory: []const T) void {
     const bytes = std.mem.sliceAsBytes(memory);
     const offset = @intFromPtr(bytes.ptr) % std.heap.pageSize();
-    allocator.free((bytes.ptr - offset)[0 .. bytes.len + offset]);
+    // A checked free first writes over every page, which would copy them all.
+    allocator.rawFree((@constCast(bytes.ptr) - offset)[0 .. bytes.len + offset], .of(T), @returnAddress());
 }
 
 pub export fn sg_pages_copy(source: ?[*]const u8, count: usize) ?[*]u8 {
