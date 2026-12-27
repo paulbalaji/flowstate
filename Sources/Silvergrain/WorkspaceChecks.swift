@@ -592,13 +592,13 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     let file = try FileHandle(forWritingTo: url)
     try file.truncate(atOffset: UInt64(header.count + 7040 * 4688))
     try file.close()
-    return try workspacePhoto(url, bytes: Data(url.lastPathComponent.utf8), camera: "ILCE-7M4", iso: Double(iso))
+    return try workspacePhoto(url, bytes: Data(contentsOf: url), camera: "ILCE-7M4", iso: Double(iso))
 }
 
 @MainActor private func checkAdobeProfiles(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Profiles"))
     let first = try compressedARW(root.appending(path: "a.arw"), iso: 200)
-    let second = try compressedARW(root.appending(path: "b.arw"), iso: 200)
+    let second = try compressedARW(root.appending(path: "b.arw"), iso: 250)
     let jpeg = try workspacePhoto(root.appending(path: "c.jpg"), bytes: Data([3]))
     // The camera and ISO fit, but not for a compressed file.
     let high = try compressedARW(root.appending(path: "d.arw"), iso: 800)
@@ -694,6 +694,12 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     try asked { lib.paste() }
     guard profiles() == [.adobeColor, .standard, .standard],
           lib.status == "Adobe Color not applied to 1 offline photo" else { throw Failure("Paste to a photo that went offline: \(lib.status)") }
+    // A supported RAW at the same path cannot answer for the original.
+    try FileManager.default.copyItem(at: first.url, to: second.url)
+    try asked { lib.paste() }
+    guard profiles() == [.adobeColor, .standard, .standard],
+          lib.status == "Adobe Color isn’t available for 1 photo" else { throw Failure("Paste used a replacement RAW") }
+    try FileManager.default.removeItem(at: second.url)
     try FileManager.default.moveItem(at: parked, to: second.url)
     try asked { lib.paste() }
     guard profiles() == synced else { throw Failure("Paste Adobe Color") }
