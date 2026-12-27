@@ -196,7 +196,7 @@ struct CurvePanel: View {
             if let selected, curve.points.indices.contains(selected) {
                 let point = curve.points[selected]
                 Text("Input \(Int((point.x * 255).rounded()))    Output \(Int((point.y * 255).rounded()))")
-                    .monospacedDigit().lineLimit(1)
+                    .font(.figures(Style.body)).lineLimit(1)
                 Button {
                     value[keyPath: mode.key].remove(selected)
                     self.selected = nil

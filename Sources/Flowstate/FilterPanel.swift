@@ -154,7 +154,7 @@ private struct MetadataChoices: View {
                                 Image(systemName: "checkmark").opacity(selected ? 1 : 0)
                                 Text(field.label(choice)).lineLimit(1).truncationMode(.middle)
                                 Spacer()
-                                Text("\(counts[choice, default: 0])").foregroundStyle(selected || hovered == choice ? Color.restInk : .quietInk).monospacedDigit()
+                                Text("\(counts[choice, default: 0])").foregroundStyle(selected || hovered == choice ? Color.restInk : .quietInk).font(.figures(Style.body))
                             }
                             .padding(.horizontal, 6).frame(height: 24)
                             .chip(hovered == choice ? .controlHover : selected ? .selected : .clear)

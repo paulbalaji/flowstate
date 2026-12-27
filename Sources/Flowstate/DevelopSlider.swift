@@ -243,7 +243,7 @@ private struct SliderEntry: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let field = NSTextField(string: label)
         field.delegate = context.coordinator
-        field.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        field.font = .figures(Style.body)
         field.alignment = .right
         field.isBordered = false
         field.backgroundColor = NSColor(Color.well)

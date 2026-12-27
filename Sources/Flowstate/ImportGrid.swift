@@ -123,7 +123,7 @@ struct ImportGrid: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Text("\(selection.selectedCount) of \(selection.files.count) selected")
-                    .monospacedDigit().lineLimit(1)
+                    .font(.figures(Style.body)).lineLimit(1)
                 if selection.sourceCount > 1 {
                     ViewThatFits {
                         Text("·  \(selection.sourceCount) sources").foregroundStyle(Color.quietInk)

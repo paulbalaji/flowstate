@@ -37,13 +37,13 @@ struct FindOriginals: View {
                     Spacer()
                     if locating {
                         if let relocation {
-                            Text("Originals  \(results.count)  ·  Folders  \(relocation.folderCount)").monospacedDigit()
+                            Text("Originals  \(results.count)  ·  Folders  \(relocation.folderCount)").font(.figures(Style.body))
                                 .help("Distinct folders containing catalogued originals, including nested folders")
                         }
                     } else if lib.reviewingMoves {
-                        Text("Originals  \(lib.possibleMoves.count)").monospacedDigit()
+                        Text("Originals  \(lib.possibleMoves.count)").font(.figures(Style.body))
                     } else {
-                        Text("\(lib.selected.count) selected").foregroundStyle(Color.quietInk).monospacedDigit()
+                        Text("\(lib.selected.count) selected").foregroundStyle(Color.quietInk).font(.figures(Style.body))
                     }
                 }.padding(.horizontal, 14).frame(height: 42).background(Color.panel)
                 HStack(spacing: 1) {
@@ -67,7 +67,7 @@ struct FindOriginals: View {
                                 Spacer()
                                 Button("All") { checked = eligible }.disabled(checked.count == eligible.count)
                                 Button("None") { checked.removeAll() }.disabled(checked.isEmpty)
-                            }.monospacedDigit().padding(.horizontal, 12).frame(height: 38).background(Color.panel)
+                            }.font(.figures(Style.body)).padding(.horizontal, 12).frame(height: 38).background(Color.panel)
                         }
                     }.background(Color.well)
                 }

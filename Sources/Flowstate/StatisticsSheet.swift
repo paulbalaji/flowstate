@@ -75,7 +75,7 @@ struct StatisticsSheet: View {
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
-            Text(value).font(.system(size: 20)).monospacedDigit()
+            Text(value).font(.figures(20))
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -84,7 +84,7 @@ struct StatisticsSheet: View {
             Text(total).frame(width: 62, alignment: .trailing)
             Text(picked).frame(width: 55, alignment: .trailing)
             Text(rate).frame(width: 78, alignment: .trailing)
-        }.font(.system(size: Style.body)).monospacedDigit()
+        }.font(.figures(Style.body))
     }
 
     private func table(_ report: ShootingStats, width: CGFloat) -> some View {

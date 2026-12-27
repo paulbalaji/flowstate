@@ -148,6 +148,8 @@ struct HeadingMenu<Items: View>: View {
 /// Every line in the left panel: a mark or a chevron, a name, and a number at the right edge.
 struct SidebarRow: View {
     let title: String
+    /// Folders are file names, so I, l and 0 must differ.
+    var folder = false
     var count: Int?
     var checking = false
     /// A word before the number, such as Offline.
@@ -170,11 +172,11 @@ struct SidebarRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(title).lineLimit(1).truncationMode(.middle)
+                Text(title).font(folder ? .fileName(Style.body) : .system(size: Style.body)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if !note.isEmpty { Text(note).foregroundStyle(Color.warning).fixedSize() }
                 if let count {
-                    Text(count.formatted() + (checking ? "…" : "")).monospacedDigit().fixedSize()
+                    Text(count.formatted() + (checking ? "…" : "")).font(.figures(Style.body)).fixedSize()
                         .foregroundStyle(!enabled ? Color.disabledInk : selected ? .active : .quietInk)
                 }
             }
@@ -258,7 +260,7 @@ private struct EditHistory: View {
                             Text("Step \(steps.count - i)")
                             Spacer()
                             Text("\(steps[i].exposure.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always(includingZero: false)))) EV")
-                                .monospacedDigit().foregroundStyle(Color.quietInk)
+                                .font(.figures(Style.body)).foregroundStyle(Color.quietInk)
                         }.padding(.leading, Style.indent)
                     }.buttonStyle(SidebarRowStyle()).help("Go back to this edit")
                 }

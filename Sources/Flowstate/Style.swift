@@ -34,21 +34,25 @@ enum Style {
 // SF stylistic sets 1 and 2 straighten 6 and 9 and open 4. Set 6
 // distinguishes I, l and 0 in file names and equipment identifiers.
 extension Font {
-    static func figures(_ size: CGFloat) -> Font {
+    static func figures(_ size: CGFloat) -> Font { Font(NSFont.figures(size)) }
+
+    static func fileName(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
+        Font(NSFont.lettering(.systemFont(ofSize: size, weight: weight), [kStylisticAltSixOnSelector]))
+    }
+}
+
+extension NSFont {
+    static func figures(_ size: CGFloat) -> NSFont {
         lettering(.monospacedDigitSystemFont(ofSize: size, weight: .regular),
                   [kStylisticAltOneOnSelector, kStylisticAltTwoOnSelector])
     }
 
-    static func fileName(_ size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
-        lettering(.systemFont(ofSize: size, weight: weight), [kStylisticAltSixOnSelector])
-    }
-
-    private static func lettering(_ base: NSFont, _ selectors: [Int]) -> Font {
+    fileprivate static func lettering(_ base: NSFont, _ selectors: [Int]) -> NSFont {
         let features = selectors.map {
             [NSFontDescriptor.FeatureKey.typeIdentifier: kStylisticAlternativesType, .selectorIdentifier: $0]
         }
         let descriptor = base.fontDescriptor.addingAttributes([.featureSettings: features])
-        return Font(NSFont(descriptor: descriptor, size: base.pointSize) ?? base)
+        return NSFont(descriptor: descriptor, size: base.pointSize) ?? base
     }
 }
 

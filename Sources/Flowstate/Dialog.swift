@@ -110,7 +110,7 @@ struct Dialog: View {
                 let shift = String(format: "%@%02d:%02d:%02d", suggestion.seconds < 0 ? "−" : "+",
                                    seconds / 3600, seconds / 60 % 60, seconds % 60)
                 Text("\(shift)  ·  \(suggestion.support) supporting events  ·  \(suggestion.residual) s max. drift")
-                    .monospacedDigit().foregroundStyle(Color.ink)
+                    .font(.figures(Style.body)).foregroundStyle(Color.ink)
                 Text("Adjust \(plan?.targets.count ?? 0) selected frames from \(suggestion.targetSerial) only.")
                     .lineLimit(1).truncationMode(.middle)
             } else if mode == .events {
@@ -120,7 +120,7 @@ struct Dialog: View {
                 Text("\(plan?.targets.count ?? 0) will change. Original EXIF stays intact.").foregroundStyle(Color.quietInk)
             }
             if let plan {
-                Text(CaptureLabel.text(plan.before) + " → " + CaptureLabel.text(plan.after)).monospacedDigit().foregroundStyle(Color.active)
+                Text(CaptureLabel.text(plan.before) + " → " + CaptureLabel.text(plan.after)).font(.figures(Style.body)).foregroundStyle(Color.active)
             }
         }
     }
@@ -261,7 +261,7 @@ private struct ExportPanel: View {
                         if renaming {
                             row("Start number") {
                                 StudioField("1", text: $start).frame(width: 90)
-                                    .monospacedDigit().accessibilityLabel("Start number")
+                                    .font(.figures(Style.body)).accessibilityLabel("Start number")
                                 Toggle("Pad to four digits", isOn: $options.padSequence)
                             }
                         }
@@ -313,11 +313,11 @@ private struct ExportPanel: View {
                     DevelopRail(limitSize ? "Maximum quality" : "Quality", value: $options.quality,
                                 range: 0.1...1, neutral: 0.92, digits: 2, setting: true)
                     Text(options.quality, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit().frame(width: 40, alignment: .trailing)
+                        .font(.figures(Style.body)).frame(width: 40, alignment: .trailing)
                 }
                 row("File size") {
                     Toggle("Limit to", isOn: $limitSize).accessibilityLabel("Limit JPEG file size")
-                    StudioField("1000", text: $kilobytes).frame(width: 90).monospacedDigit()
+                    StudioField("1000", text: $kilobytes).frame(width: 90).font(.figures(Style.body))
                         .accessibilityLabel("Maximum KB per JPEG")
                         .disabled(!limitSize)
                     Text("KB").foregroundStyle(Color.quietInk).help("1 KB = 1,000 bytes")
@@ -338,7 +338,7 @@ private struct ExportPanel: View {
                         return edge == 0 ? "Full size" : "\(edge) px"
                     }
                     if edgePreset == nil {
-                        StudioField("2048", text: $customEdge).frame(width: 76).monospacedDigit()
+                        StudioField("2048", text: $customEdge).frame(width: 76).font(.figures(Style.body))
                             .accessibilityLabel("Long edge in pixels")
                         Text("px").foregroundStyle(Color.quietInk)
                     }

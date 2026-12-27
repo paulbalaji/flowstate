@@ -48,7 +48,7 @@ struct FolderPanel: View {
     private func folder(_ path: String, name: String, count: Int, open: Bool?, inset: CGFloat) -> some View {
         let tracked = lib.trackedFolders.first { $0.path == path }
         let offline = tracked.map(lib.offlineFolders.contains) == true
-        return SidebarRow(title: name, count: count, note: offline ? "Offline" : "", open: open, toggle: { lib.toggleFolder(path) },
+        return SidebarRow(title: name, folder: true, count: count, note: offline ? "Offline" : "", open: open, toggle: { lib.toggleFolder(path) },
                           inset: inset, selected: lib.scope == .folder(path)) { lib.scope = .folder(path) }
             .help(path + (tracked == nil ? "" : offline ? "\nTracked, but the folder can’t be reached" : "\nTracked for new photos"))
             .contextMenu {
