@@ -257,6 +257,11 @@ final class Library {
     func keepTool() -> Bool {
         let slider = keyboard.drag != nil && !presenting
         guard slider || toolOpen || masking && (masks.dragging || masks.sliding) else { return true }
+        // A command such as Paste can finish a gesture in the same event.
+        // Register its edit separately before the command gets its turn.
+        let previous = ownUndoStep
+        ownUndoStep = true
+        defer { ownUndoStep = previous }
         guard WorkspaceKeys.finishEntry() else { return false }
         if slider {
             keyboard.drag = nil
@@ -279,20 +284,17 @@ final class Library {
         guard let pending = pendingCrop, let current else { return true }
         // The steps go before the saved crop takes their place in Undo.
         pendingCrop = nil
-        if save(pending, to: current, alone: true) { return true }
+        if save(pending, to: current) { return true }
         pendingCrop = pending
         return false
     }
 
     @discardableResult
-    private func save(_ pending: Edits, to id: Photo.ID, alone: Bool = false) -> Bool {
+    private func save(_ pending: Edits, to id: Photo.ID) -> Bool {
         guard let photo = photos.first(where: { $0.id == id }) else { return true }
         var updated = photo.edits
         updated.apply(pending, groups: [.crop])
         guard updated != photo.edits else { return true }
-        // Undo joins everything done in one event. The crop stays a step of its own when Paste or Reset follows at once.
-        ownUndoStep = alone
-        defer { ownUndoStep = false }
         saveGesture(photo, updated)
         return error == nil
     }
@@ -1231,7 +1233,7 @@ final class Library {
     }
 
     func resetBasic(_ group: BasicGroup) {
-        guard develop, draft == nil, let photo = active, canEdit(photo) else { return }
+        guard develop, keepTool(), draft == nil, let photo = active, canEdit(photo) else { return }
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         // A control can be neutral on the active photo and adjusted on a sibling.
         // Reset the group independently instead of copying the active photo's changes.

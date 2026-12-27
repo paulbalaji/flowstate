@@ -270,10 +270,12 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard exported < 150, abs(preview - exported) < 5 else { throw Failure("Clone under Brush: \(preview) vs \(exported)") }
 }
 
-@MainActor func checkHeldEdits(_ root: URL) throws {
+@MainActor func checkHeldEdits(_ root: URL, offline: Bool) throws {
     enum Tool: CaseIterable { case brush, gradient, heal, crop, level, slider }
-    for tool in Tool.allCases {
-        let name = "\(tool) before " + "disconnect"
+    enum Action { case disconnect, paste, sync, preset, auto, reset }
+    let actions: [Action] = offline ? [.disconnect] : [.paste, .sync, .preset, .auto, .reset]
+    for (tool, action) in Tool.allCases.flatMap({ tool in actions.map { (tool, $0) } }) {
+        let name = "\(tool) before \(action)"
         let lib = try localLibrary(root.appending(path: name))
         let source = lib.photos[0]
         lib.select(lib.photos[1])
@@ -286,6 +288,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
             lib.send(.heal)
             lib.heal.selected = 0
         }
+        if action == .auto || action == .sync { lib.change { $0.edits.exposure = -2 } }
+        if action == .sync { lib.selected.insert(lib.photos[1].id) }
         let before = lib.photos.map(\.edits)
         let undo = UndoManager()
         lib.undo = undo
@@ -307,23 +311,41 @@ private let drawingSize = CGSize(width: 480, height: 320)
             } else { lib.crop.angle = 7 }
         case .slider:
             _ = lib.beginSlider()
-            lib.draft = source
+            lib.draft = lib.active
             lib.draft?.edits.warmth = 500
         }
-        lib.startMonitoring()
-        defer { lib.stopMonitoring() }
-        let away = source.url.appendingPathExtension("away")
-        try FileManager.default.moveItem(at: source.url, to: away)
-        lib.showOriginalIssues([source.url: .offline])
-        try FileManager.default.moveItem(at: away, to: source.url)
-        lib.paste()
-        guard lib.originalOffline, lib.photos[0].edits.exposure == 0 else { throw Failure("Started an offline edit during \(name)") }
+        switch action {
+        case .disconnect:
+            lib.startMonitoring()
+            defer { lib.stopMonitoring() }
+            let away = source.url.appendingPathExtension("away")
+            try FileManager.default.moveItem(at: source.url, to: away)
+            lib.showOriginalIssues([source.url: .offline])
+            try FileManager.default.moveItem(at: away, to: source.url)
+            lib.paste()
+            guard lib.originalOffline, lib.photos[0].edits.exposure == 0 else { throw Failure("Started an offline edit during \(name)") }
+        case .paste: lib.paste()
+        case .sync: lib.syncImmediately()
+        case .preset:
+            let store = PresetStore(root: root.appending(path: name).appending(path: "Presets"))
+            lib.apply(try store.save(name: "Exposure", folder: "Test", edits: before[1], groups: [.exposure]))
+        case .auto:
+            lib.autoAdjust(lib.photos[0], whiteBalance: false)
+            try waitFor(name) { lib.job == nil }
+        case .reset: lib.commit(source, Edits(), reset: true)
+        }
+        let result = lib.photos.map(\.edits)
+        if !offline { undo.undo() }
         let held = lib.photos.map(\.edits)
-        guard held[0] != before[0], held[0].exposure == 0, held[1] == before[1], lib.draft == nil,
+        guard held[0] != before[0], held[0].exposure == before[0].exposure, held[1] == before[1], lib.draft == nil,
               lib.keyboard.drag == nil, try lib.catalogue.load().map(\.edits) == held else { throw Failure("Lost \(name)") }
         undo.undo()
         guard lib.photos.map(\.edits) == before, !undo.canUndo else { throw Failure("Wrong Undo boundary for \(name)") }
         undo.redo()
         guard lib.photos.map(\.edits) == held else { throw Failure("Redo lost \(name)") }
+        if !offline {
+            undo.redo()
+            guard held != result, lib.photos.map(\.edits) == result else { throw Failure("Redo lost command in \(name)") }
+        }
     }
 }
