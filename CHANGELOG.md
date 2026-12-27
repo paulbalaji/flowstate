@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Eject a card from the list of sources in Import.
 - Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again, and counts them while it checks them.
 - Quitting while photos are being added asks first, as it does while they are being copied.
+- Import counts the photos while it scans a folder, and says how many were already there after a copy.
 - When an import stops or photos fail, you see one line for each reason instead of one for each photo.
 - Once every copy has been checked, Import says that you can take the card out. The import then goes on without it.
 

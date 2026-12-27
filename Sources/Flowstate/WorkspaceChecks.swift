@@ -1354,6 +1354,7 @@ let menuCheck = "--check-menu"
         // Import starts in the last card, or else in the user's Pictures.
         lib.offeredCard = card
         try click("Import…")
+        if spoken.texts.contains(where: { $0.hasPrefix("Choose a folder on the left") }) { throw Failure("Import asks for a folder that is already chosen") }
         try waitFor("The folder was not listed") { self.spoken.contains(button) }
     }
 }
@@ -1601,6 +1602,10 @@ let menuCheck = "--check-menu"
     guard (1...copied.count).allSatisfy({ said.texts.contains("Checking \($0) of \(copied.count) earlier copies") }) else {
         throw Failure("The second copy does not say how far it is with the first one: \(said.texts.sorted())")
     }
+    guard lib.status == "All 60 photos are copied and checked, \(copied.count) were already there." else { throw Failure("After the second copy: \(lib.status)") }
+    lib.ingest(files, destination: shoot, subfolder: "Ann", photographer: "Ann")
+    try waitFor("The third copy did not finish") { lib.job == nil }
+    guard lib.error == nil, lib.status == "All 60 photos are already there and checked again." else { throw Failure("Nothing to copy: \(lib.error ?? lib.status)") }
     guard lib.error == nil, lib.photos.count == 60, try manager.contentsOfDirectory(atPath: out.path).count == 60 else {
         throw Failure(lib.error ?? "The second copy does not use what the first one left")
     }

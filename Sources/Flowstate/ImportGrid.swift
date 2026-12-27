@@ -11,7 +11,8 @@ final class ImportSelection {
     /// Photos that are already in the catalogue. They start without a tick.
     private(set) var known = Set<URL>()
     private(set) var knownSelected = false
-    /// How far a scan is, beyond finding the files.
+    /// How far a scan is: the files it has found, then what it says about them.
+    private(set) var found = 0
     private(set) var progress: String?
     fileprivate private(set) var previews = ImportPreviews()
     var listing: ObjectIdentifier { ObjectIdentifier(previews) }
@@ -97,6 +98,7 @@ final class ImportSelection {
         files = []
         known = []
         progress = nil
+        found = 0
         totalBytes = nil
         sizes = [:]
         error = nil
@@ -120,9 +122,12 @@ final class ImportSelection {
             return
         }
         scanning = true
+        let listing = listing
         task = Task { [weak self] in
             do {
-                let found = try await Self.discover(roots)
+                let found = try await Self.discover(roots) { count in
+                    Task { @MainActor in if let self, self.listing == listing { self.found = count } }
+                }
                 let known = try await Imaging.imported(found, in: photos) { checked, total in
                     guard !Task.isCancelled else { return }
                     self?.progress = "Comparing \(checked.formatted()) of \(total.formatted()) with the catalogue…"
@@ -140,9 +145,9 @@ final class ImportSelection {
     }
 
     // File discovery never writes a catalogue or builds developed previews.
-    private nonisolated static func discover(_ roots: [URL]) async throws -> [URL] {
+    private nonisolated static func discover(_ roots: [URL], found: @escaping @Sendable (Int) -> Void) async throws -> [URL] {
         try Task.checkCancellation()
-        return try await Imaging(previews: .temporaryDirectory).files(in: roots)
+        return try await Imaging(previews: .temporaryDirectory).files(in: roots, found: found)
     }
 }
 
@@ -177,6 +182,8 @@ actor ImportPreviews {
 
 struct ImportGrid: View {
     let selection: ImportSelection
+    /// The source may be on a drive that still has to wake up.
+    let checking: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -210,11 +217,12 @@ struct ImportGrid: View {
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
             }
             Group {
-                if selection.scanning {
+                if checking || selection.scanning {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text(selection.progress ?? "Scanning photos…").font(.figures(Style.body))
-                        Button("Stop") { selection.cancel() }.buttonStyle(StudioButtonStyle())
+                        Text(checking ? "Checking source…" : selection.progress ??
+                             (selection.found == 0 ? "Scanning photos…" : "Scanning photos… \(selection.found.formatted()) found")).font(.figures(Style.body))
+                        if !checking { Button("Stop") { selection.cancel() }.buttonStyle(StudioButtonStyle()) }
                     }
                 } else if let error = selection.error {
                     Text(error).lineLimit(4).help(error).padding()

@@ -2182,7 +2182,7 @@ final class Library {
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let failed = transferFailures + changed.count
             let unchecked = plan.items.dropFirst(completed).count { !$0.sidecar }
-            let total = await batch.copiedPhotos
+            let total = await batch.copiedPhotos, copied = max(await batch.newPhotos, await backup?.newPhotos ?? 0)
             guard generation == jobGeneration else { return }
             let qualifier = omitted == 0 ? "" : "selected "
             let drives = backup == nil ? "" : (separate ? " on both drives" : " in both folders")
@@ -2197,10 +2197,11 @@ final class Library {
             } else {
                 let subject = total == 1 ? "1 \(qualifier)photo is" : "All \(total) \(qualifier)photos are"
                 var details = [String]()
+                if (1..<total).contains(copied) { details.append("\(total - copied) \(total - copied == 1 ? "was" : "were") already there") }
                 if omitted > 0 { details.append("\(omitted) left unselected") }
                 if notAdded > 0 { details.append("\(notAdded) could not be added") }
                 let note = details.isEmpty ? "" : ", \(details.joined(separator: ", "))"
-                status = "\(subject) copied and checked\(drives)\(note)."
+                status = "\(subject) \(copied == 0 ? "already there and checked again" : "copied and checked")\(drives)\(note)."
                 if failures.isEmpty, total > 0, let parent {
                     try catalogue.remember(parent, for: photographer)
                 }

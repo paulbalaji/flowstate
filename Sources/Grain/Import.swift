@@ -25,12 +25,13 @@ extension Photo {
 extension Imaging {
     package static let extensions = raw + ["jpg", "jpeg", "heic", "png", "tif", "tiff"]
 
-    package func files(in roots: [URL]) throws -> [URL] {
+    package func files(in roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> [URL] {
         var paths = Set<URL>()
         let manager = FileManager.default
         func insert(_ url: URL) {
             if Self.extensions.contains(url.pathExtension.lowercased()) {
                 paths.insert(url.standardizedFileURL.resolvingSymlinksInPath())
+                if paths.count.isMultiple(of: 250) { found?(paths.count) }
             }
         }
         for root in roots {
@@ -396,6 +397,8 @@ package actor ImportBatch {
 
     private var directory: DestinationDirectory?
     private var queued = Set<FileStamp.Identity>()
+    /// Photos that were not in the destination before.
+    package private(set) var newPhotos = 0
 
     // Keep the folder open across drive validation, transfer and the last
     // check. A replaced path cannot redirect publication or a retry.
@@ -777,6 +780,7 @@ package actor ImportBatch {
                 }
             })
             receipts[target] = (stamp, digest)
+            if target.pathExtension.lowercased() != "xmp" { newPhotos += 1 }
             verified[digest, default: []].append((target, stamp))
         }
         guard try source.refreshed(url, digest: digest) != nil else { throw Failure("The original changed during import.") }

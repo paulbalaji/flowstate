@@ -45,6 +45,7 @@ struct ImportWorkspace: View {
     @ViewState private var trackable: URL?
     @ViewState private var track = false
     @ViewState private var probing: Task<Void, Never>?
+    @ViewState private var checking = false
     @ViewState private var roots = [URL]()
 
     private var copy: Bool { importing.copy }
@@ -192,7 +193,7 @@ struct ImportWorkspace: View {
                                       importing: true, selected: !roots.isEmpty, other: chooseFiles, foundCard: useCard)
                             .frame(width: max(210, layout.left))
                     }
-                    ImportGrid(selection: selection)
+                    ImportGrid(selection: selection, checking: checking)
                         .overlay {
                             if dropping { Rectangle().strokeBorder(Color.active, lineWidth: 2).allowsHitTesting(false) }
                         }
@@ -244,6 +245,7 @@ struct ImportWorkspace: View {
             guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
                   roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) else { return }
             probing?.cancel()
+            checking = false
             selection.reset()
             trackable = nil
             roots = []
@@ -278,7 +280,8 @@ struct ImportWorkspace: View {
         probing?.cancel()
         selection.reset()
         self.roots = roots
-        message = "Checking source…"
+        message = nil
+        checking = true
         probing = Task {
             let cards = await CardImport.sources(folders)
             guard !Task.isCancelled, lib.sheet == .ingest else { return }
@@ -296,7 +299,7 @@ struct ImportWorkspace: View {
         if changed { name = ""; picked = nil; subfolderChoice = nil }
         lib.offeredCard = nil
         lib.importCards = cards
-        message = nil
+        checking = false
         importing.open(removable: !cards.isEmpty, review: review)
         if changed && !cards.isEmpty { enteringCredit = true }
         if review {
