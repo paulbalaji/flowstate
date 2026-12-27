@@ -637,25 +637,33 @@ private final class PointerWindow: NSWindow {
     override var isKeyWindow: Bool { key }
     override var mouseLocationOutsideOfEventStream: NSPoint { mouse }
 
-    /// Two clicks in a row are a double-click.
-    func click(_ point: CGPoint, count: Int = 1) throws {
+    /// `count` is what the system says about a click: two for the second one at the same place in quick succession.
+    func send(_ type: NSEvent.EventType, at point: CGPoint, count: Int = 1) throws {
         mouse = point
-        for (click, type) in (1...count).flatMap({ [($0, NSEvent.EventType.leftMouseDown), ($0, .leftMouseUp)] }) {
-            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: click, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
-            sendEvent(event)
+        guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
+        // By way of the app's own queue, which makes it the current event as in the app.
+        NSApp.postEvent(event, atStart: true)
+        guard let next = NSApp.nextEvent(matching: NSEvent.EventTypeMask(rawValue: 1 << type.rawValue), until: nil, inMode: .default, dequeue: true),
+              next.windowNumber == windowNumber else { throw Failure("The mouse event got lost") }
+        sendEvent(next)
+    }
+
+    func click(_ point: CGPoint, count: Int = 1) throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            try send(type, at: point, count: count)
             try nextTurn("The window did not process the click")
             contentView?.layoutSubtreeIfNeeded()
         }
     }
 
     /// Clicks a slider's name, which gives it the keyboard and + and −. Works however small the window is.
-    func clickName(_ row: SliderRow.Place, _ title: String, in lib: Library) throws {
+    func clickName(_ row: SliderRow.Place, _ title: String, count: Int = 1, in lib: Library) throws {
         row.scrollToVisible(row.bounds)
         try nextTurn("The panel did not scroll to \(title)")
         contentView?.layoutSubtreeIfNeeded()
         let place = row.convert(row.bounds, to: nil)
-        try click(CGPoint(x: place.minX + 40, y: place.midY))
+        try click(CGPoint(x: place.minX + 40, y: place.midY), count: count)
         // Tab may follow at once, long before the time for a second click is over.
         try waitFor("A click on the name of \(title) at \(place) does not focus it") {
             lib.keyboard.asked == nil && lib.keyboard.panelRows().map { $0.rows[$0.focused] === row } == true
@@ -1651,7 +1659,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.current == photo.id, !lib.loupe else { throw Failure("A click at \(place) does not select the photo at once") }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
     guard !lib.loupe else { throw Failure("One click opened Loupe") }
-    try window.click(place, count: 2)
+    for count in 1...2 { try window.click(place, count: count) }
     guard lib.current == photo.id, lib.loupe else { throw Failure("A double-click at \(place) does not open Loupe") }
 }
 
@@ -1672,7 +1680,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.selectedGlow == 3, lib.photos[0].edits.glow == glows else { throw Failure("A click at \(place) does not choose Motion alone") }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
     guard lib.photos[0].edits.glow == glows else { throw Failure("One click reset Motion") }
-    try window.click(place, count: 2)
+    for count in 1...2 { try window.click(place, count: count) }
     guard let after = lib.photos[0].edits.glow?.value, after.entries.0.range == 70, after.entries.1.range == 50, after.entries.1.amount == 0 else {
         throw Failure("A double-click at \(place) does not reset Motion alone: \(lib.photos[0].edits.glow?.glows ?? [])")
     }
@@ -1703,16 +1711,16 @@ func checkMixedDeliveries(_ root: URL) throws {
     defer { panel.close() }
     try waitFor("Glow rows") { panel.contains("Delete Motion") }
     try panel.press("Motion")
-    func click(_ title: String) throws {
+    func click(_ title: String, count: Int = 1) throws {
         try waitFor("No \(title)") { panel.frame("Glow, " + title).width > 0 }
         let frame = window.convertFromScreen(panel.frame("Glow, " + title))
         guard let row = lib.keyboard.rows.allObjects.first(where: {
             $0.window === window && abs($0.convert($0.bounds, to: nil).midY - frame.midY) < 4
         }) else { throw Failure("No row for \(title)") }
         target = nil
-        try window.clickName(row, title, in: lib)
+        try window.clickName(row, title, count: count, in: lib)
         // Together with the focus, so there is nothing to wait for.
-        guard target?.name == "Glow/" + title else { throw Failure("The name of \(title) has the keyboard but not + and −") }
+        guard count == 2 || target?.name == "Glow/" + title else { throw Failure("The name of \(title) has the keyboard but not + and −") }
     }
     try click("Direction")
     guard target?.available(in: lib) != nil else { throw Failure("Direction is not on show") }
@@ -1730,7 +1738,10 @@ func checkMixedDeliveries(_ root: URL) throws {
     target?.step(1, coarse: false, fine: false, in: lib)
     let range = lib.photos[1].edits.glow?.value.entries.0.range
     guard range == 51 else { throw Failure("+ moves Range to \(range ?? 0)") }
-    try window.click(window.mouse)
+    let moved = lib.photos[1].edits
+    for title in ["Range", "Amount", "Range"] { try click(title) }
+    guard lib.photos[1].edits == moved else { throw Failure("Clicks on two names in quick succession reset one") }
+    try click("Range", count: 2)
     guard lib.photos[1].edits.glow?.value.entries.0.range == 50 else { throw Failure("A double-click on a name does not reset") }
 }
 
@@ -2647,7 +2658,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let curve = CurvePanel(value: Binding(get: { state.curves }, set: { state.curves = $0 }), lib: lib, photo: photo)
     let grade = GradeWheel(label: "Midtones", size: 120, showRail: false, control: Binding(get: { state.wheel }, set: { state.wheel = $0 }))
 
-    typealias Mouse = (NSEvent.EventType, Double, Double) throws -> Void
+    typealias Mouse = (NSEvent.EventType, Double, Double, Int) throws -> Void
     func stage(_ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ body: (Mouse) throws -> Void) throws {
         state.finished = 0; state.returned = 0
         let panel = view.frame(width: width).environment(lib)
@@ -2662,13 +2673,9 @@ func checkMixedDeliveries(_ root: URL) throws {
         window.orderBack(nil)
         defer { window.close() }
         host.layoutSubtreeIfNeeded()
-        func mouse(_ type: NSEvent.EventType, _ dx: Double, _ dy: Double) throws {
+        func mouse(_ type: NSEvent.EventType, _ dx: Double, _ dy: Double, _ count: Int) throws {
             let start = spot(size)
-            window.mouse = host.convert(CGPoint(x: start.x + dx, y: start.y + dy), to: nil)
-            guard let event = NSEvent.mouseEvent(with: type, location: window.mouse, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
-            window.sendEvent(event)
+            try window.send(type, at: host.convert(CGPoint(x: start.x + dx, y: start.y + dy), to: nil), count: count)
             host.layoutSubtreeIfNeeded()
         }
         try body(mouse)
@@ -2676,31 +2683,31 @@ func checkMixedDeliveries(_ root: URL) throws {
 
     func check(_ name: String, _ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ value: () -> [Double]) throws { try stage(view, spot) { mouse in
         let untouched = value()
-        try mouse(.leftMouseDown, 0, 0)
-        try mouse(.leftMouseDragged, 14, -14)
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseDragged, 14, -14, 1)
         guard lib.keyboard.drag != nil, value() != untouched else { throw Failure("\(name) drag does not hold the keyboard") }
-        try mouse(.leftMouseUp, 14, -14)
+        try mouse(.leftMouseUp, 14, -14, 1)
         guard lib.keyboard.drag == nil, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag keeps the keyboard") }
         // What a change of photo does while the button is still down.
-        try mouse(.leftMouseDown, 0, 0)
-        try mouse(.leftMouseDragged, 8, -8)
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseDragged, 8, -8, 1)
         lib.keyboard.drag = nil
         let left = value()
-        try mouse(.leftMouseDragged, 20, -20)
-        try mouse(.leftMouseUp, 20, -20)
+        try mouse(.leftMouseDragged, 20, -20, 1)
+        try mouse(.leftMouseUp, 20, -20, 1)
         guard value() == left, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag went on after the photo changed") }
         // Esc while the button is down.
-        try mouse(.leftMouseDown, 0, 0)
-        try mouse(.leftMouseDragged, 8, -8)
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseDragged, 8, -8, 1)
         lib.cancelSlider(holdingKeys: true)
         let cancelled = value()
-        try mouse(.leftMouseDragged, 20, -20)
+        try mouse(.leftMouseDragged, 20, -20, 1)
         guard lib.keyboard.drag != nil else { throw Failure("\(name) gives the keys back before the button comes up") }
-        try mouse(.leftMouseUp, 20, -20)
+        try mouse(.leftMouseUp, 20, -20, 1)
         guard value() == cancelled, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag went on after Esc") }
         // And the next press works again.
-        try mouse(.leftMouseDown, 0, 0)
-        try mouse(.leftMouseUp, 0, 0)
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseUp, 0, 0, 1)
         guard state.finished == 2, lib.keyboard.drag == nil else {
             throw Failure("\(name) after an interrupted drag: \(state.finished) edits, drag \(lib.keyboard.drag == nil ? "over" : "stuck"), value \(value())")
         }
@@ -2708,15 +2715,17 @@ func checkMixedDeliveries(_ root: URL) throws {
 
     // A click soon after a drag keeps the value. Only two clicks in place reset it.
     func clicks(_ name: String, _ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ edited: () -> Bool) throws { try stage(view, spot) { mouse in
-        try mouse(.leftMouseDown, 0, 0)
-        try mouse(.leftMouseDragged, 14, 0)
-        try mouse(.leftMouseUp, 14, 0)
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseDragged, 14, 0, 1)
+        try mouse(.leftMouseUp, 14, 0, 1)
         guard edited() else { throw Failure("\(name) did not move") }
-        try mouse(.leftMouseDown, 14, 0)
-        try mouse(.leftMouseUp, 14, 0)
-        guard edited() else { throw Failure("\(name) was reset by a click after a drag") }
-        try mouse(.leftMouseDown, 14, 0)
-        try mouse(.leftMouseUp, 14, 0)
+        for count in [2, 1] {
+            try mouse(.leftMouseDown, 14, 0, count)
+            try mouse(.leftMouseUp, 14, 0, count)
+            guard edited() else { throw Failure("\(name) was reset by a click after a drag, or by two far apart") }
+        }
+        try mouse(.leftMouseDown, 14, 0, 2)
+        try mouse(.leftMouseUp, 14, 0, 2)
         guard !edited() else { throw Failure("\(name) did not reset on a double-click") }
     } }
 
@@ -2895,11 +2904,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         try update()
     }
     func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
-        window.mouse = host.convert(point, to: nil)
-        guard let event = NSEvent.mouseEvent(with: type, location: window.mouse, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
-        window.sendEvent(event)
+        try window.send(type, at: host.convert(point, to: nil))
         try update()
     }
     /// A text field tracks the mouse until the release, which must already be waiting in this app's queue.
@@ -3111,6 +3116,24 @@ func checkMixedDeliveries(_ root: URL) throws {
         }
     }
 
+    // ⌘Q goes on to the menu, and quitting keeps what is held.
+    func quits() throws -> Bool {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12)
+        else { throw Failure("No key event") }
+        return keys.handle?(event) == false
+    }
+    lib.select(photos[0])
+    try update()
+    let unheld = lib.photos.map(\.edits)
+    try mouse(.leftMouseDown, thumb)
+    try mouse(.leftMouseDragged, moved)
+    guard try quits(), let held = lib.draft?.edits, held != unheld[0] else { throw Failure("⌘Q waits for the release of a slider") }
+    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    try mouse(.leftMouseUp, end)
+    guard lib.photos[0].edits == held, try catalogue.load()[0].edits == held else { throw Failure("Quitting lost the held slider") }
+    lib.commit(lib.photos[0], unheld[0])
+
     // In Crop and Masking the pointer holds the drag. The same key takes back that drag and no step before it.
     let undo = UndoManager(), windowUndo = lib.undo
     undo.groupsByEvent = false
@@ -3159,6 +3182,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let number = CGPoint(x: frame.maxX - 18, y: frame.midY)
     try clickText(number)
     _ = try editor("No numeric entry")
+    guard try quits() else { throw Failure("⌘Q waits for the end of a typed number") }
     window.makeFirstResponder(nil)
     try waitFor("The number did not release the keyboard") { lib.keyboard.entry == nil && window.firstResponder is NSView }
     lib.select(photos[2])

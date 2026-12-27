@@ -905,6 +905,8 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
+        // Quitting saves what is still held or typed, so nothing here keeps ⌘Q from the menu.
+        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" { return false }
         if lib.presenting, event.keyCode == 53 {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
