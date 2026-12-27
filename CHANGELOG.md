@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- See all your projects on one screen, each as a picture of its own photos. Click the project’s name at the top left or press ⇧⌘O. Every shoot day has a photo in the picture, picks come first and rejects stay out. Click a project to open it, or type the start of a word in its name and press Return.
+- See all your projects on one screen, each as a picture of its own photos. Click the project’s name at the top left or press ⇧⌘O. The photos are spread over the shoot. Picks come first, rejects stay out and a burst counts as one photo. Click a project to open it, or type the start of a word in its name and press Return.
 - Right-click a project to show it in Finder, back it up or take it off the list. The project file stays where it is.
 - Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
 - Import remembers each photographer’s destination and subfolder choice in the project. Type a credit or choose one in the same field.

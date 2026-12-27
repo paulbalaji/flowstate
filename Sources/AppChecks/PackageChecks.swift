@@ -30,6 +30,7 @@ import Grain
     let before = saved(), home = root.appending(path: "Package")
     let running = Process(), output = home.appendingPathExtension("txt")
     try Data().write(to: output)
+    _ = try Catalogue(at: home).save([workspacePhoto(root.appending(path: "package.jpg"), bytes: Data([1]))])
     running.executableURL = executable
     running.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
     running.standardOutput = try FileHandle(forWritingTo: output)
@@ -49,7 +50,7 @@ import Grain
         guard running.isRunning else { throw Failure("The app ended with \(running.terminationStatus). \(said())") }
         return window()
     }
-    try waitFor("The app has no catalogue") { FileManager.default.fileExists(atPath: home.appending(path: "Catalogue.sqlite").path) }
+    try waitFor("The app does not open the last project") { ProjectList(home: home).records.first?.opened != nil }
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier != running.processIdentifier else { throw Failure("The app came to the front") }
     // Quit as in the menu, so that everything it does on the way out happens.
     guard let quitting = NSRunningApplication(processIdentifier: running.processIdentifier), quitting.terminate() else { throw Failure("The app cannot be asked to quit") }

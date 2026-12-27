@@ -86,6 +86,24 @@ private extension sg_mosaic_photo {
     }
 }
 
+private extension sg_mosaic_look {
+    init(_ file: URL) throws {
+        let side = 16
+        // Reading a JPEG at an eighth of its size is several times faster.
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let image = Imaging.thumbnail(source, edge: 80),
+              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: Imaging.rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue), let data = context.data else {
+            throw Failure("Cannot read a saved preview.")
+        }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        self.init()
+        withUnsafeMutableBytes(of: &pixels) { pixels in
+            for i in 0..<side * side { for k in 0..<3 { pixels[i * 3 + k] = data.load(fromByteOffset: i * 4 + k, as: UInt8.self) } }
+        }
+    }
+}
+
 extension Imaging {
     /// Draws the project's picture from saved thumbnails alone. It never opens an original, so it
     /// also works while the originals are away. Nil without a thumbnail, or if `known` shows the same.
@@ -97,46 +115,61 @@ extension Imaging {
             if family < 0 { copied[PathKey(photo.url.path)] = index }
             return sg_mosaic_photo(photo, family: family < 0 ? index : family)
         }
-        var found: [Int: (file: URL, ratio: Double)] = [:]
+        var found: [Int: (file: URL, look: sg_mosaic_look)] = [:]
         func thumbnail(_ slot: Int) -> Bool {
             if found[slot] != nil { return true }
             let photo = photos[slot]
-            guard let grid = try? gridKey(photo) else { all[slot].hidden = true; return false }
-            let embedded = photo.edits == photo.initialEdits ? file(Self.key(photo, "embedded")) : nil
-            // Not `savedFile`, which asks the original's drive.
-            for file in [file(grid), beforeLamps(grid), embedded].compactMap({ $0 }) {
-                guard let size = ProjectPicture.size(of: file) else { continue }
-                found[slot] = (file, size.width / size.height)
-                return true
+            if let grid = try? gridKey(photo) {
+                let embedded = photo.edits == photo.initialEdits ? file(Self.key(photo, "embedded")) : nil
+                // Not `savedFile`, which asks the original's drive.
+                for file in [file(grid), beforeLamps(grid), embedded].compactMap({ $0 }) {
+                    guard let look = try? sg_mosaic_look(file) else { continue }
+                    found[slot] = (file, look)
+                    return true
+                }
             }
             all[slot].hidden = true
             return false
         }
-        func choose(_ count: Int) throws -> [Int] {
+        func choose(_ count: Int, moments: Bool) throws -> [Int] {
             try Task.checkCancellation()
             var slots = [Int](repeating: 0, count: count)
-            let length = sg_mosaic_choose(all, all.count, count, &slots)
+            let length = sg_mosaic_choose(all, all.count, count, moments, &slots)
             guard length >= 0 else { throw Failure("Not enough memory.") }
             return Array(slots.prefix(length))
         }
-        // Another photo stands in for one without a thumbnail. After a while, only those already found count.
-        for round in 0...12 {
-            if round == 12 { for slot in all.indices where found[slot] == nil { all[slot].hidden = true } }
-            let largest = try choose(Int(SG_MOSAIC_PHOTOS))
-            guard !largest.isEmpty else { return nil }
-            let days = Set(largest.map { all[$0].day }).count
-            let least = min(largest.count, max(5, min(8, days)))
-            let choices = try (least...largest.count).map { $0 == largest.count ? largest : try choose($0) }
-            // Not `allSatisfy`, which would look for one missing thumbnail at a time.
-            guard choices.joined().filter({ !thumbnail($0) }).isEmpty else { continue }
-            let arranged = choices.map { slots in (slots, ProjectPicture.arrange(slots.map { found[$0]!.ratio })) }
-            guard let best = arranged.min(by: { $0.1.cost < $1.1.cost }) else { return nil }
-            let files = best.0.map { found[$0]!.file }
-            let names = files.map(\.lastPathComponent).joined(separator: "\n")
-            let key = String(PreviewKey.hex(SHA256.hash(data: Data(names.utf8))).prefix(32))
-            if key == known { return nil }
-            return try ProjectPicture(key: key, jpeg: jpeg(ProjectPicture.draw(files, best.1.frames), quality: 0.88))
+        var misses = 0
+        // Another photo stands in for one without a thumbnail or one that looks like a neighbour.
+        // After `limit` thumbnails, only those already found count.
+        func different(moments: Bool, limit: Int) throws -> [Int] {
+            while true {
+                if found.count >= limit || misses > 12 { for slot in all.indices where found[slot] == nil { all[slot].hidden = true } }
+                let slots = try choose(Int(SG_MOSAIC_PHOTOS), moments: moments)
+                // Not `allSatisfy`, which would look for one missing thumbnail at a time.
+                guard slots.filter({ !thumbnail($0) }).isEmpty else { misses += 1; continue }
+                let repeated = sg_mosaic_repeat(all, slots, slots.map { found[$0]!.look }, slots.count)
+                if repeated < 0 { return slots }
+                all[slots[repeated]].repeated = true
+            }
         }
-        return nil
+        var chosen = try different(moments: true, limit: 40)
+        // A few bursts can still hold more than a few pictures.
+        if chosen.count < 5 { chosen = try different(moments: false, limit: 60) }
+        guard !chosen.isEmpty else { return nil }
+
+        for slot in all.indices { all[slot].hidden = true }
+        for slot in chosen { all[slot].hidden = false }
+        let days = Set(chosen.map { all[$0].day }).count
+        let least = min(chosen.count, max(5, min(8, days)))
+        let arranged = try (least...chosen.count).map { count in
+            let slots = count == chosen.count ? chosen : try choose(count, moments: false)
+            return (slots, ProjectPicture.arrange(slots.compactMap { ProjectPicture.size(of: found[$0]!.file) }.map { $0.width / $0.height }))
+        }
+        guard let best = arranged.min(by: { $0.1.cost < $1.1.cost }), best.0.count == best.1.frames.count else { return nil }
+        let files = best.0.map { found[$0]!.file }
+        let names = files.map(\.lastPathComponent).joined(separator: "\n")
+        let key = String(PreviewKey.hex(SHA256.hash(data: Data(names.utf8))).prefix(32))
+        if key == known { return nil }
+        return try ProjectPicture(key: key, jpeg: jpeg(ProjectPicture.draw(files, best.1.frames), quality: 0.88))
     }
 }

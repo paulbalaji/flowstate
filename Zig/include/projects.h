@@ -21,11 +21,19 @@ typedef struct {
     uint8_t flag;    // 1 pick, 2 reject.
     bool edited;
     bool hidden;     // No saved preview to show.
+    bool repeated;   // Looks like one that was chosen.
 } sg_mosaic_photo;
 
 // Writes the slots of at most count photos in the order they were taken and returns how many.
-// Every shoot day has one before any day has two. Returns -1 without memory.
-intptr_t sg_mosaic_choose(const sg_mosaic_photo *photos, size_t length, size_t count, size_t *slots);
+// Every shoot day has one before any day has two. With moments, frames taken within seconds
+// of each other count as one, and all of them are repeated if one is. Returns -1 without memory.
+intptr_t sg_mosaic_choose(const sg_mosaic_photo *photos, size_t length, size_t count, bool moments, size_t *slots);
+
+// A photo squeezed into 16 by 16 RGB pixels.
+typedef struct { uint8_t pixels[16 * 16 * 3]; } sg_mosaic_look;
+// The first of these chosen photos that looks like a better one before or after it, or -1.
+// Photos from one day only have to show the same subject in the same light.
+intptr_t sg_mosaic_repeat(const sg_mosaic_photo *photos, const size_t *slots, const sg_mosaic_look *looks, size_t count);
 
 typedef struct { double x, y, width, height; } sg_mosaic_frame;
 

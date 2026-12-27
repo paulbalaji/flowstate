@@ -12,6 +12,7 @@ const Photo = extern struct {
     flag: u8 = 0,
     edited: bool = false,
     hidden: bool = false,
+    repeated: bool = false,
 
     fn worth(p: Photo) i64 {
         return @as(i64, @intFromBool(p.flag == 1)) * 100 + std.math.clamp(p.rating, 0, 5) * 10 + @intFromBool(p.edited);
@@ -25,7 +26,32 @@ fn better(photos: []const Photo, a: usize, b: usize, middle: usize, at: usize, h
     return @max(at, middle) - @min(at, middle) < @max(held, middle) - @min(held, middle);
 }
 
-fn choose(photos: []const Photo, count: usize, out: []usize) !usize {
+// Frames within ten seconds of the one before, and a minute at most. A shoot without
+// breaks has as many moments as minutes.
+fn oneOfEach(photos: []const Photo, items: []usize) usize {
+    var kept: usize = 0;
+    var start: usize = 0;
+    for (1..items.len + 1) |at| {
+        if (at < items.len) {
+            const p = photos[items[at]];
+            const first = photos[items[start]];
+            if (p.day != 0 and p.day == first.day and p.second - photos[items[at - 1]].second <= 10 and p.second - first.second <= 60) continue;
+        }
+        var held = start;
+        var repeated = false;
+        for (start..at) |i| {
+            repeated = repeated or photos[items[i]].repeated;
+            if (better(photos, items[i], items[held], (start + at) / 2, i, held)) held = i;
+        }
+        start = at;
+        if (repeated) continue;
+        items[kept] = items[held];
+        kept += 1;
+    }
+    return if (items.len == 0) 0 else kept;
+}
+
+fn choose(photos: []const Photo, count: usize, moments: bool, out: []usize) !usize {
     var shown: std.ArrayList(usize) = .empty;
     defer shown.deinit(alloc);
     try shown.ensureTotalCapacity(alloc, photos.len);
@@ -35,7 +61,7 @@ fn choose(photos: []const Photo, count: usize, out: []usize) !usize {
     defer alloc.free(best);
     @memset(best, none);
     for (photos, 0..) |p, i| {
-        if (p.hidden or p.flag == 2 or p.family >= photos.len) continue;
+        if (p.hidden or p.flag == 2 or p.family >= photos.len or (p.repeated and !moments)) continue;
         const held = &best[p.family];
         if (held.* == none or p.worth() > photos[held.*].worth()) held.* = i;
     }
@@ -50,7 +76,7 @@ fn choose(photos: []const Photo, count: usize, out: []usize) !usize {
             return if (x.second != y.second) x.second < y.second else a < b;
         }
     }.less);
-    const items = shown.items;
+    const items = shown.items[0..if (moments) oneOfEach(photos, shown.items) else shown.items.len];
     const wanted = @min(count, items.len, most);
     if (wanted == 0) return 0;
 
@@ -98,8 +124,75 @@ fn choose(photos: []const Photo, count: usize, out: []usize) !usize {
     return written;
 }
 
-export fn sg_mosaic_choose(photos: [*]const Photo, length: usize, count: usize, slots: [*]usize) isize {
-    return @intCast(choose(photos[0..length], count, slots[0..@min(count, most)]) catch return -1);
+export fn sg_mosaic_choose(photos: [*]const Photo, length: usize, count: usize, moments: bool, slots: [*]usize) isize {
+    return @intCast(choose(photos[0..length], count, moments, slots[0..@min(count, most)]) catch return -1);
+}
+
+const side = 16;
+const Look = extern struct {
+    pixels: [side * side][3]u8,
+
+    /// How far apart the same places are.
+    fn places(a: *const Look, b: *const Look) f64 {
+        const blocks = 4;
+        var sums: [blocks * blocks][3]i32 = @splat(@splat(0));
+        for (a.pixels, b.pixels, 0..) |x, y, i| {
+            const block = i / side / (side / blocks) * blocks + i % side / (side / blocks);
+            for (0..3) |k| sums[block][k] += @as(i32, x[k]) - y[k];
+        }
+        var total: f64 = 0;
+        for (sums) |block| for (block) |sum| {
+            total += @floatFromInt(@abs(sum));
+        };
+        return total / (side * side * 3);
+    }
+
+    /// How far apart the colours are, wherever they are.
+    fn colours(a: *const Look, b: *const Look) f64 {
+        var total: f64 = 0;
+        for (0..3) |k| {
+            var x: [side * side]i32 = undefined;
+            var y: [side * side]i32 = undefined;
+            for (&x, a.pixels) |*v, p| v.* = value(p, k);
+            for (&y, b.pixels) |*v, p| v.* = value(p, k);
+            std.mem.sort(i32, &x, {}, std.sort.asc(i32));
+            std.mem.sort(i32, &y, {}, std.sort.asc(i32));
+            for (x, y) |v, w| total += @floatFromInt(@abs(v - w));
+        }
+        return total / (side * side * 3);
+    }
+
+    fn value(p: [3]u8, k: usize) i32 {
+        return switch (k) {
+            0 => @divTrunc(@as(i32, p[0]) + p[1] + p[2], 3),
+            1 => @as(i32, p[0]) - p[1],
+            else => @as(i32, p[2]) - p[1],
+        };
+    }
+
+    fn brightness(a: *const Look) f64 {
+        var total: f64 = 0;
+        for (a.pixels) |p| total += @floatFromInt(@as(u32, p[0]) + p[1] + p[2]);
+        return total / (side * side * 3);
+    }
+
+    // Limits from 86 pictures of 19 places. Of the pairs from two places, 4 % count as alike.
+    fn alike(a: *const Look, b: *const Look, same_day: bool) bool {
+        // Dark photos differ less in numbers than to the eye.
+        const light = std.math.clamp((a.brightness() + b.brightness()) / 160, 0.5, 1);
+        const apart = a.places(b) / light;
+        if (!same_day) return apart < 14;
+        return apart < 28 or (apart < 40 and a.colours(b) / light < 13);
+    }
+};
+
+export fn sg_mosaic_repeat(photos: [*]const Photo, slots: [*]const usize, looks: [*]const Look, count: usize) isize {
+    for (0..count) |i| for (0..i) |j| {
+        const a = photos[slots[j]];
+        const b = photos[slots[i]];
+        if (looks[j].alike(&looks[i], a.day == b.day)) return @intCast(if (b.worth() > a.worth()) j else i);
+    };
+    return -1;
 }
 
 const Frame = extern struct { x: f64 = 0, y: f64 = 0, width: f64 = 0, height: f64 = 0 };
@@ -144,13 +237,13 @@ export fn sg_mosaic_arrange(ratios: [*]const f64, count: usize, width: f64, heig
                 const depth = thick[placed[i]] * stretch;
                 logs[i] = @log(length * depth);
                 mean += logs[i] / n;
-                const side = @min(length, depth) / width;
-                small += @max(0, 0.255 - side) * 8 / @sqrt(n) + @max(0, 0.16 - side) * 40;
+                const edge_length = @min(length, depth) / width;
+                small += @max(0, 0.255 - edge_length) * 8 / @sqrt(n) + @max(0, 0.16 - edge_length) * 40;
             }
             var uneven: f64 = 0;
             for (logs[0..count]) |v| uneven += (v - mean) * (v - mean) / n;
             const crop = @log(stretch);
-            const cost = crop * crop * 14 + uneven * 0.35 + small;
+            const cost = crop * crop * 60 + uneven * 0.35 + small;
             if (!(cost < lowest)) continue;
             lowest = cost;
             // Too much would be lost. Show the photos whole, with room around them.
@@ -264,7 +357,7 @@ test "a project's picture has a photo from every day, never a reject, and prefer
         };
         var slots: [most]usize = undefined;
         const wanted = 1 + r.uintLessThan(usize, most);
-        const found: usize = @intCast(sg_mosaic_choose(&photos, length, wanted, &slots));
+        const found: usize = @intCast(sg_mosaic_choose(&photos, length, wanted, false, &slots));
         try testing.expect(found <= wanted);
         var day_seen: [16]bool = @splat(false);
         var day_shown: [16]bool = @splat(false);
@@ -296,13 +389,40 @@ test "a project's picture has a photo from every day, never a reject, and prefer
     var day: [5]Photo = undefined;
     for (&day, 0..) |*p, i| p.* = .{ .family = i, .day = 20260614, .second = @intCast(i) };
     var one: [1]usize = undefined;
-    try testing.expect(sg_mosaic_choose(&day, 5, 1, &one) == 1 and one[0] == 2);
+    try testing.expect(sg_mosaic_choose(&day, 5, 1, false, &one) == 1 and one[0] == 2);
     day[4].edited = true;
-    try testing.expect(sg_mosaic_choose(&day, 5, 1, &one) == 1 and one[0] == 4);
+    try testing.expect(sg_mosaic_choose(&day, 5, 1, false, &one) == 1 and one[0] == 4);
     day[1].rating = 5;
-    try testing.expect(sg_mosaic_choose(&day, 5, 1, &one) == 1 and one[0] == 1);
+    try testing.expect(sg_mosaic_choose(&day, 5, 1, false, &one) == 1 and one[0] == 1);
     day[3].flag = 1;
-    try testing.expect(sg_mosaic_choose(&day, 5, 1, &one) == 1 and one[0] == 3);
+    try testing.expect(sg_mosaic_choose(&day, 5, 1, false, &one) == 1 and one[0] == 3);
+}
+
+test "a burst counts as one photo and a repeated one makes way for another moment" {
+    // Forty frames in ten seconds at noon, one an hour later, one in the evening.
+    var photos: [42]Photo = undefined;
+    for (&photos, 0..) |*p, i| p.* = .{ .family = i, .day = 20260614, .second = @intCast(43200 + i / 4) };
+    photos[17].rating = 3;
+    photos[40].second = 46800;
+    photos[41].second = 68400;
+    var slots: [most]usize = undefined;
+    try testing.expectEqual(3, sg_mosaic_choose(&photos, 42, 9, true, &slots));
+    try testing.expectEqualSlices(usize, &.{ 17, 40, 41 }, slots[0..3]);
+    try testing.expectEqual(9, sg_mosaic_choose(&photos, 42, 9, false, &slots));
+    photos[17].repeated = true;
+    try testing.expectEqual(2, sg_mosaic_choose(&photos, 42, 9, true, &slots));
+
+    var looks: [3]Look = undefined;
+    for (&looks, 0..) |*look, k| for (&look.pixels, 0..) |*p, i| {
+        // The second is the first, moved a little and brighter. The third is something else.
+        p.* = if (k == 2) .{ 200, @intCast(i / 16 * 10), 20 } else .{ @intCast((i % 16 + k) * 10), 90 + @as(u8, @intCast(k)) * 4, 160 };
+    };
+    const three = [_]usize{ 0, 40, 41 };
+    try testing.expectEqual(1, sg_mosaic_repeat(&photos, &three, &looks, 3));
+    photos[40].flag = 1;
+    try testing.expectEqual(0, sg_mosaic_repeat(&photos, &three, &looks, 3));
+    std.mem.swap(Look, &looks[1], &looks[2]);
+    try testing.expectEqual(-1, sg_mosaic_repeat(&photos, &three, &looks, 2));
 }
 
 test "photos in a project's picture never overlap, leave it or become strips" {

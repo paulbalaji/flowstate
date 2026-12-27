@@ -272,7 +272,12 @@ struct ProjectWords: Equatable {
             return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
         }
         guard let first = date(first), let last = date(last) else { return "" }
-        return days.string(from: first, to: last)
+        // More than a year apart, the days say nothing.
+        if last.timeIntervalSince(first) > 366 * 86400 {
+            let years = [first, last].map { $0.formatted(Date.FormatStyle(timeZone: .gmt).year()) }
+            return years.joined(separator: "–")
+        }
+        return days.string(from: first, to: last).replacing(/\s*–\s*/, with: "–")
     }
 
     static func read(_ file: URL) -> CGImage? {
