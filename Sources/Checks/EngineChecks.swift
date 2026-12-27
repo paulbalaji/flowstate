@@ -71,6 +71,10 @@ extension Checks {
         let picture = try await engine.preview(jpeg, edge: 640)
         try await engine.writeRenderedJPEG(picture, to: shared, options: ExportOptions())
         try await engine.writeRenderedJPEG(picture, to: own, options: ExportOptions())
+        var adjusted = copy
+        adjusted.edits.white = WhiteBalance(4100, 5.04)
+        try expect(try await viewer.openingPreview(adjusted) == nil,
+                   "a small Tint change cannot reuse another copy’s saved preview")
         let plain = try await viewer.preview(master, edge: 640)
         var drag = master
         drag.edits.basic = BasicEdits()

@@ -1,4 +1,5 @@
 import CoreImage
+import CryptoKit
 import Foundation
 import GrainZig
 import ImageIO
@@ -425,18 +426,25 @@ extension Imaging {
         return white + mix
     }
 
-    static func engineKey(_ photo: Photo) -> PreviewKey {
+    static func engineKey(_ photo: Photo) throws -> PreviewKey {
         let saved = Self.baked(photo.edits)
+        if photo.renderingVersion >= 4 {
+            // Hash exactly the edits used to draw this preview, including
+            // fractional white balance and B&W Mix in a stable band order.
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            let digest = SHA256.hash(data: try encoder.encode(saved))
+            return key(photo, "raw_" + PreviewKey.hex(digest))
+        }
+        // Older offline previews are still shown as out of date.
+        if saved.finishing != nil { return key(photo, "raw_" + (try PreviewKey.picture(saved))) }
         let whites = saved.basic?.whites ?? 0
         let curve = whites == 0 ? "" : "_whites\(whites.bitPattern)"
         let exposure = saved.exposure == 0 ? "" : "_ev\(saved.exposure.bitPattern)"
-        if saved.finishing != nil, let picture = try? PreviewKey.picture(saved) {
-            return key(photo, "raw_" + picture)
-        }
         return key(photo, saved.profile.rawValue + "_" + balanceKey(saved) + exposure + curve)
     }
 
-    package nonisolated func engineProxy(_ photo: Photo) -> URL? { file(Self.engineKey(photo)) }
+    package nonisolated func engineProxy(_ photo: Photo) -> URL? { try? file(Self.engineKey(photo)) }
 
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
         try await engine.prepare(photo)
