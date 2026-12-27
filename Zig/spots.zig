@@ -69,10 +69,12 @@ fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index:
     output.load(mask.box.moved(shift, image));
     const donor = try a.alloc(RGB, mask.alpha.len);
     const field = if (s.mode == .heal) try a.alloc(RGB, mask.alpha.len) else null;
+    // The donor's own light at the rim, carried inwards like the difference.
+    const level = if (field != null) try a.alloc(RGB, mask.alpha.len) else donor;
     // Read the entire donor before the first write, including for overlapping
     // manual clones. Only earlier repairs can contribute to this one.
     var samples: std.ArrayList(RGB) = .empty;
-    var base = scalar(0);
+    var lights: std.ArrayList(RGB) = .empty;
     var low = scalar(std.math.inf(f32));
     var high = scalar(-std.math.inf(f32));
     for (donor, 0..) |*value, i| {
@@ -85,7 +87,7 @@ fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index:
                 const target: RGB = image.pixels[pos];
                 diff[i] = target - value.*;
                 try samples.append(a, diff[i]);
-                base += value.*;
+                try lights.append(a, value.*);
                 const y = luminance(target);
                 const colour = if (y > 0) target / scalar(y) else scalar(1);
                 low = @min(low, colour);
@@ -97,16 +99,16 @@ fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index:
         if (samples.items.len == 0) return error.NoSource;
         // Unrelated pixels in the corners must not bleed into coarser levels.
         const rim = try patch.Rim.init(a, samples.items);
-        for (diff, 0..) |*value, i| {
+        const own_centre = (try patch.Rim.init(a, lights.items)).centre;
+        for (diff, level, donor, 0..) |*value, *own, source, i| {
             if (mask.alpha[i] != 0) continue;
-            const weight = if (mask.collar(i)) rim.weight(value.*) else 0;
-            value.* = rim.centre + scalar(weight) * (value.* - rim.centre);
+            const weight = scalar(if (mask.collar(i)) rim.weight(value.*) else 0);
+            value.* = rim.centre + weight * (value.* - rim.centre);
+            own.* = own_centre + weight * (source - own_centre);
         }
         try fill(a, diff, mask.alpha, mask.box.width, mask.box.height);
+        try fill(a, level, mask.alpha, mask.box.width, mask.box.height);
     }
-    // The donor's own light at its rim. Darkening scales by it, so that the
-    // darkest grain and gaps never fall below black.
-    base = @max(base / scalar(@floatFromInt(@max(1, samples.items.len))), scalar(1e-6));
     // On a single coloured surface, keep the donor's texture but bound
     // its tint by the rim. Leave mixed edges and neutral rims alone.
     const consistent_tint = field != null and @reduce(.And, (low - scalar(1)) * (high - scalar(1)) > scalar(0));
@@ -114,7 +116,12 @@ fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index:
         if (alpha == 0) continue;
         const pos = mask.index(i, image.width);
         const before: RGB = image.pixels[pos];
-        var after = if (field) |diff| @select(f32, diff[i] < scalar(0), donor[i] * @max(scalar(0), scalar(1) + diff[i] / base), donor[i] + diff[i]) else donor[i];
+        var after = donor[i];
+        if (field) |diff| {
+            // Darken by scaling, so that the darkest grain and gaps never fall below black.
+            const scale = @max(scalar(0), scalar(1) + diff[i] / @max(level[i], scalar(1e-6)));
+            after = @select(f32, diff[i] < scalar(0), after * scale, after + diff[i]);
+        }
         if (consistent_tint) {
             const y = luminance(after);
             if (y > 0) after = @min(high * scalar(y), @max(low * scalar(y), after));
@@ -486,6 +493,23 @@ test "a crowded sky lends its dimmest place, and a brighter donor never leaves h
     defer r.sg_spots_release(wall);
     try process(&pixels, 256, 256, 256, wall.?);
     for (120..136) |y| for (56..72) |x| try std.testing.expect(pixels[y * 256 + x][0] > 0.02 and pixels[y * 256 + x][0] < 0.3);
+}
+
+test "an uneven bright donor meets a darker target all the way round" {
+    // The donor runs from a little to eight times brighter than the target.
+    var pixels: [256 * 256][3]f32 = undefined;
+    for (&pixels, 0..) |*rgb, i| {
+        const x: f32 = @floatFromInt(i % 256);
+        rgb.* = @splat(if (x < 128) 0.1 else 0.2 + 0.6 * std.math.clamp((x - 172) / 40, 0, 1));
+    }
+    var set: ?*r.Set = null;
+    const json =
+        \\{"version":1,"orientation":1,"spots":[{"id":"ramp","mode":"heal","target":[0.25,0.5],"source":[0.75,0.5],"size":0.08}]}
+    ;
+    try std.testing.expectEqual(0, r.sg_spots_read(json, json.len, null, 0, &set));
+    defer r.sg_spots_release(set);
+    try process(&pixels, 256, 256, 256, set.?);
+    for (50..78) |x| try std.testing.expectApproxEqAbs(0.1, pixels[128 * 256 + x][0], 0.02);
 }
 
 test "only a photo without room for a second spot has no source" {
