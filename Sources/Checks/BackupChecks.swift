@@ -138,6 +138,17 @@ extension Checks {
                    "a restored older project can save tracked folders")
         try expect(try Catalogue.project(old, cache: cache).trackedFolders().isEmpty,
                    "an older project can also open directly without tracked folders")
+
+        try manager.moveItem(at: snapshot, to: folder.appending(path: "Moved.flowstate"))
+        try manager.copyItem(at: backup, to: snapshot)
+        let wrong = folder.appending(path: "Wrong.flowstate")
+        do {
+            try await project.backup(to: wrong)
+            throw Failure("Backed up a different project")
+        } catch let error as Failure {
+            try expect(error.errorDescription == "The open catalogue was moved or replaced. Check the file before backing up."
+                       && !manager.fileExists(atPath: wrong.path), "backup refuses a valid replacement project")
+        }
     }
 
     // Construct legacy and structurally valid but unreadable databases from scratch copies.
