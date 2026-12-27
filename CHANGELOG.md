@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- RAW thumbnails show a synced white balance even before you open the photo in Develop.
 - Auto no longer applies to photos selected while it is working or discards a slider adjustment you started in the meantime.
 - Import and export now flag incomplete JPEGs that could appear to open with part of the photo missing.
 - Keyboard adjustments to Temp and Tint keep working when you switch between RAW and finished photos.
