@@ -116,7 +116,7 @@ struct FilmstripCell: View {
     private func caption(_ size: CGFloat, number shown: Bool, rating: Int, cropped: Bool, adjusted: Bool, gap: CGFloat = 4) -> some View {
         HStack(spacing: gap) {
             // The number only finds the frame. The rating is a judgement, so it reads first.
-            if shown { Text(verbatim: String(number)).monospacedDigit().foregroundStyle(current || selected ? Color.ink : .quietInk) }
+            if shown { Text(verbatim: String(number)).monospacedDigit().foregroundStyle(current ? Color.active : selected ? .ink : .quietInk) }
             if photo.flag != .none { FlagMark(flag: photo.flag, size: size - 1) }
             Spacer(minLength: gap - 1)
             if cropped { Glyph(.crop, size: size) }
@@ -137,7 +137,7 @@ struct FlagMark: View {
     var size: CGFloat = 12
 
     var body: some View {
-        if flag == .reject { Glyph(.reject, size: size).foregroundStyle(Color.danger) }
-        else if flag == .pick { Glyph(.pick, size: size) }
+        if flag == .reject { Glyph(.reject, size: size, label: "Rejected").foregroundStyle(Color.danger) }
+        else if flag == .pick { Glyph(.pick, size: size, label: "Picked") }
     }
 }

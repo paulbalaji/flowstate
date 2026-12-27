@@ -51,10 +51,18 @@ import SwiftUI
         try checkFolders(root: root)
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
+        // The figures belong to the normal greys, whatever this Mac has switched on.
+        let contrast = Contrast.shared, increased = contrast.increased
+        defer { contrast.increased = increased }
+        contrast.increased = false
         try checkSliderRail()
         print("PASS slider drawing for untouched, slightly moved, coloured and disabled sliders")
         try checkContrast()
         print("PASS text contrast on every surface, also with Increase Contrast")
+        try checkPanelPreview()
+        print("PASS panel eyes that always change the photo, and none where nothing would")
+        try checkMarkLabels()
+        print("PASS spoken labels for picks, rejects, imported crops and edits")
         return 0
     } catch {
         print("FAIL \(error.localizedDescription)")
@@ -62,7 +70,7 @@ import SwiftUI
     }
 }
 
-/// Read the pixels a photographer would. A moved slider has to differ in shape, not only in brightness.
+/// Read the pixels a photographer would. An edit shows in brightness and fill, never in another handle.
 @MainActor private func checkSliderRail() throws {
     func draw(_ position: Double, edited: Bool, colors: [Color] = [], look: ControlLook = ControlLook()) throws -> (Double, Double) -> [Double] {
         let rail = SliderRail(position: position, neutral: 56, edited: edited, colors: colors, look: look).frame(width: 112, height: 20)
@@ -85,8 +93,24 @@ import SwiftUI
     // The point aims at the default mark without touching it, and the track is the same on both sides.
     guard rest(56, middle)[0] > panel + 0.3, rest(56, mark)[0] > panel + 0.3, rest(56, 14)[0] > panel + 0.3, dark(rest(56, 16.5)),
           abs(rest(70, middle)[0] - rest(30, middle)[0]) < 0.02, dark(rest(60, shoulder)) else { throw Failure("Untouched slider") }
-    // The smallest change is lighter and wider, so it reads without either cue alone.
-    guard nudged(56, middle)[0] > rest(56, middle)[0] + 0.1, nudged(60, shoulder)[0] > panel + 0.4 else { throw Failure("Slightly moved slider") }
+    guard nudged(56, middle)[0] > rest(56, middle)[0] + 0.1 else { throw Failure("Slightly moved slider") }
+    // Edited and untouched handles cover the same pixels to the same degree, with and without a coloured track.
+    func outline(_ sample: (Double, Double) -> [Double]) -> [Double] {
+        let handle = sample(56, shoulder)[0] - panel
+        return stride(from: 3.0, to: 17, by: 0.5).flatMap { y in
+            // On the track's own rows only as far as the gap reaches.
+            let reach = y >= middle - 1 && y < middle + 1 ? 51.5...60.0 : 48.0...63.5
+            return stride(from: reach.lowerBound, through: reach.upperBound, by: 0.5).map { x in (sample(x, y)[0] - panel) / handle }
+        }
+    }
+    let plain = outline(rest)
+    for other in [nudged, try draw(56, edited: false, colors: [.gray, .gray]), try draw(56, edited: true, colors: [.gray, .gray])] {
+        guard zip(plain, outline(other)).allSatisfy({ abs($0 - $1) < 0.06 }) else { throw Failure("Handles with different outlines") }
+    }
+    // The gap is there on both sides, also where the fill or a coloured track arrives.
+    for (sample, x) in [(rest, 56.0), (nudged, 56), (moved, 86), (colour, 86)] {
+        guard dark(sample(x - 4.5, middle)), dark(sample(x + 4, middle)) else { throw Failure("Gap between handle and track") }
+    }
     guard moved(70, middle)[0] > 0.65, moved(40, middle)[0] < 0.4, moved(86, middle)[0] > 0.65, moved(56, mark)[0] > panel + 0.3,
           dark(moved(56, 14)) else { throw Failure("Moved slider") }
     guard colour(2, middle)[0] > colour(2, middle)[2], colour(110, middle)[2] > colour(110, middle)[0], colour(56, mark)[0] > panel + 0.3
@@ -94,11 +118,54 @@ import SwiftUI
     guard disabled(70, middle)[0] < 0.4, disabled(86, middle)[0] < 0.4 else { throw Failure("Disabled slider") }
     // Hover grows without passing for an edit. Focus is a ring with a gap.
     guard abs(hover(56, middle)[0] - rest(56, middle)[0]) < 0.02, hover(60, shoulder)[0] > panel + 0.3 else { throw Failure("Slider under the pointer") }
-    guard dark(focused(60.5, shoulder)), focused(62, shoulder)[0] > 0.7 else { throw Failure("Focused slider") }
-    for sample in [rest(56, middle), rest(30, middle), moved(70, middle), disabled(86, middle), focused(62, shoulder)]
+    guard dark(focused(60.5, shoulder)), focused(62.5, shoulder)[0] > 0.7 else { throw Failure("Focused slider") }
+    for sample in [rest(56, middle), rest(30, middle), moved(70, middle), disabled(86, middle), focused(62.5, shoulder)]
     where Set(sample.map { Int(($0 * 255).rounded()) }).count != 1 {
         throw Failure("Slider greys must be neutral")
     }
+}
+
+/// Holding a panel's eye must change the photo, or there must be no eye.
+@MainActor private func checkPanelPreview() throws {
+    var edits = Edits()
+    let titles = ["Basic", "Tone Curve", EditGroup.mixer.title, EditGroup.grayMixer.title, "Colour Grading", "Calibration", "Detail",
+                  "Lens Corrections", "Transform", "Effects"]
+    guard edits.lens, titles.allSatisfy({ withoutPanel($0, edits, correctable: false) == edits }) else { throw Failure("Panel eye on an untouched photo") }
+    guard !withoutPanel("Lens Corrections", edits, correctable: true).lens else { throw Failure("Lens Corrections preview") }
+    edits.lens = false
+    guard withoutPanel("Lens Corrections", edits, correctable: true) == edits else { throw Failure("Lens Corrections eye while switched off") }
+    edits.finishing = FinishingEdits()
+    edits.finishing?.distortion = 20
+    guard withoutPanel("Lens Corrections", edits, correctable: false).finishing?.distortion == 0 else { throw Failure("Manual lens preview") }
+}
+
+/// What VoiceOver finds in the marks around a photo.
+@MainActor private func checkMarkLabels() throws {
+    let host = NSHostingView(rootView: HStack {
+        FlagMark(flag: .pick)
+        FlagMark(flag: .reject)
+        Glyph(.crop, label: "Imported crop")
+        Glyph(.adjust, label: "Developed")
+        Glyph(.grid)
+    })
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    // SwiftUI builds its accessibility tree only once somebody asks for it.
+    NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: true, with: "AXEnhancedUserInterface")
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+    var labels = [String]()
+    func collect(_ element: NSObject) {
+        func read<T>(_ name: String) -> T? {
+            element.responds(to: Selector((name))) ? element.perform(Selector((name)))?.takeUnretainedValue() as? T : nil
+        }
+        if let label: String = read("accessibilityLabel"), !label.isEmpty { labels.append(label) }
+        let children: [NSObject]? = read("accessibilityChildren")
+        children?.forEach(collect)
+    }
+    collect(host)
+    guard labels == ["Picked", "Rejected", "Imported crop", "Developed"] else { throw Failure("Labels on photo marks: \(labels)") }
 }
 
 @MainActor private func checkContrast() throws {
@@ -110,16 +177,15 @@ import SwiftUI
         let pair = [luminance(text), luminance(surface)].sorted()
         return (pair[1] + 0.05) / (pair[0] + 0.05)
     }
+    let contrast = Contrast.shared
+    defer { contrast.increased = false }
     // White is for photographs.
     guard ratio(.active, .panel) < 13, luminance(.activeFill) < luminance(.active) else { throw Failure("Interface greys too bright") }
-    let contrast = Contrast.shared
-    let current = contrast.increased
-    defer { contrast.increased = current }
     for increased in [false, true] {
         contrast.increased = increased
         let pairs: [(Color, [Color])] = [
             (.quietInk, [.well, .panel, .control]),
-            (.restInk, [.well, .panel, .control, .controlHover]),
+            (.restInk, [.well, .panel, .control, .controlHover, .selected]),
             (.ink, [.well, .panel, .control, .controlHover, .selected]),
             (.active, [.panel, .selected, .mount]), (.warning, [.well, .panel]), (.danger, [.well, .panel])
         ]

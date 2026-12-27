@@ -123,6 +123,7 @@ struct StudioField: View {
     private let placeholder: String
     @Binding private var text: String
     @Environment(\.isEnabled) private var enabled
+    @FocusState private var focused: Bool
 
     init(_ placeholder: String, text: Binding<String>) {
         self.placeholder = placeholder
@@ -130,7 +131,11 @@ struct StudioField: View {
     }
 
     var body: some View {
-        TextField("", text: $text).textFieldStyle(StudioFieldStyle())
+        TextField("", text: $text).textFieldStyle(.plain).focused($focused)
+            .font(.system(size: Style.body)).foregroundStyle(enabled ? Color.ink : .disabledInk)
+            .padding(.horizontal, 7).frame(height: 24).chip(.well)
+            .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(Color.controlEdge).allowsHitTesting(false))
+            .focusRing(focused)
             .overlay(alignment: .leading) {
                 if text.isEmpty {
                     Text(placeholder).font(.system(size: Style.body)).foregroundStyle(enabled ? Color.quietInk : .disabledInk)
@@ -138,25 +143,6 @@ struct StudioField: View {
                 }
             }
             .accessibilityLabel(placeholder)
-    }
-}
-
-private struct StudioFieldStyle: TextFieldStyle {
-    func _body(configuration: TextField<Self._Label>) -> some View {
-        configuration.textFieldStyle(.plain).modifier(Field())
-    }
-
-    private struct Field: ViewModifier {
-        @Environment(\.isEnabled) private var enabled
-        @FocusState private var focused: Bool
-
-        func body(content: Content) -> some View {
-            content.font(.system(size: Style.body)).focused($focused)
-                .foregroundStyle(enabled ? Color.ink : .disabledInk).padding(.horizontal, 7)
-                .frame(height: 24).chip(.well)
-                .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(Color.controlEdge).allowsHitTesting(false))
-                .focusRing(focused)
-        }
     }
 }
 
@@ -220,15 +206,15 @@ struct StudioPicker<T: Hashable>: View {
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.quietInk)
             }
             .font(.system(size: Style.body)).foregroundStyle(edited == true ? Color.active : edited == false && !hovering ? .restInk : .ink)
-            .padding(.horizontal, inline == nil ? 7 : 0)
+            .padding(.horizontal, inline == nil ? 7 : 6)
             .frame(maxWidth: .infinity, minHeight: 22, alignment: inline ?? .leading)
-            .background {
-                Color.clear.chip(hovering || showing ? .controlHover : inline != nil ? .clear : .control).padding(.horizontal, inline == nil ? 0 : -6)
-            }
+            .chip(hovering || showing ? .controlHover : inline != nil ? .clear : .control)
             .contentShape(Rectangle())
         }
         .buttonStyle(BareButtonStyle()).disabled(options.isEmpty)
         .onHover { hovering = $0 }
+        // An inline value lines up with its neighbours. Its highlight and hit area reach past it.
+        .padding(.horizontal, inline == nil ? 0 : -6)
         .accessibilityLabel(label).accessibilityValue(title(selection))
         .accessibilityAdjustableAction { direction in
             guard !options.isEmpty else { return }

@@ -7,10 +7,13 @@ struct Glyph: View {
     let name: Name
     /// Width in points. Height and stroke follow.
     var size: CGFloat = 16
+    /// Read aloud by VoiceOver. Leave it out where the button or cell around the symbol says it.
+    var label: String?
 
-    init(_ name: Name, size: CGFloat = 16) {
+    init(_ name: Name, size: CGFloat = 16, label: String? = nil) {
         self.name = name
         self.size = size
+        self.label = label
     }
 
     var body: some View {
@@ -74,6 +77,7 @@ struct Glyph: View {
             }
         }
         .frame(width: size, height: size * 12 / 14)
-        .accessibilityHidden(true)
+        .accessibilityElement().accessibilityAddTraits(.isImage)
+        .accessibilityLabel(label ?? "").accessibilityHidden(label == nil)
     }
 }

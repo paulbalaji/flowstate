@@ -402,10 +402,10 @@ struct Inspector: View {
             Spacer()
             Button { lib.mark { $0.flag = photo.flag == .pick ? .none : .pick } } label: {
                 Glyph(.pick, size: 15).foregroundStyle(photo.flag == .pick ? Color.active : .restInk).contentShape(Rectangle())
-            }.help("Pick (P)").accessibilityLabel("Pick")
+            }.help("Pick (P)").accessibilityLabel("Pick").accessibilityAddTraits(photo.flag == .pick ? .isSelected : [])
             Button { lib.mark { $0.flag = photo.flag == .reject ? .none : .reject } } label: {
                 Glyph(.reject, size: 13).foregroundStyle(photo.flag == .reject ? Color.danger : .restInk).contentShape(Rectangle())
-            }.help("Reject (X)").accessibilityLabel("Reject")
+            }.help("Reject (X)").accessibilityLabel("Reject").accessibilityAddTraits(photo.flag == .reject ? .isSelected : [])
         }.font(.system(size: 13)).frame(height: 19)
     }
 
@@ -761,8 +761,8 @@ struct ValueButtonStyle: ButtonStyle {
         configuration.label.foregroundStyle(edited ? Color.active : .ink)
             .padding(.horizontal, 5).padding(.vertical, 2)
             .chip(configuration.isPressed ? .controlPressed : hovering ? .controlHover : .clear).focusRing(focused)
-            .padding(.horizontal, -5).padding(.vertical, -2)
             .contentShape(Rectangle()).onHover { hovering = $0 }
+            .padding(.horizontal, -5).padding(.vertical, -2)
     }
 }
 
@@ -831,16 +831,9 @@ private struct Fold<Content: View>: View {
         _open = State(initialValue: initiallyOpen)
     }
 
-    private var edited: Bool {
-        if title == "Lens Corrections" {
-            let finish = lib.previewPhoto(photo).edits.finishing
-            return !lib.previewPhoto(photo).edits.lens && photo.correctable || (finish?.distortion ?? 0) != 0 || (finish?.lensAmount ?? 0) != 0
-        }
-        let edits = lib.previewPhoto(photo).edits
-        return without(edits) != edits
-    }
-
     var body: some View {
+        let edits = lib.previewPhoto(photo).edits
+        let inUse = withoutPanel(title, edits, correctable: photo.correctable) != edits
         PanelSection {
             Button {
                 // The panel below moves, so show where it went.
@@ -848,24 +841,24 @@ private struct Fold<Content: View>: View {
             } label: {
                 SectionHeader(title: title, hovering: hovering, open: open)
             }.buttonStyle(BareButtonStyle()).onHover { hovering = $0 }
-                .accessibilityValue((open ? "Expanded" : "Collapsed") + (edited ? ", edited" : ""))
+                .accessibilityValue((open ? "Expanded" : "Collapsed") + (inUse ? ", in use" : ""))
             .overlay(alignment: .leading) {
-                // Only a panel with edits has something to switch off, so the eye also says which panels do.
-                if edited || peeking {
+                // Only a panel that changes the photo has something to switch off, so the eye also says which do.
+                if inUse || peeking {
                     Image(systemName: peeking ? "eye.slash" : "eye")
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.active)
                         .frame(width: 28, height: Style.headerHeight, alignment: .trailing).contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0).updating($peeking) { _, pressed, _ in pressed = true })
-                        .help("Hold to see the photo without \(title)").accessibilityLabel("Edited")
+                        .help("Hold to see the photo without \(title)").accessibilityLabel("Preview without \(title)")
                         .padding(.leading, layout.panelInset + Style.axis - 7 - 28)
                 }
             }
             .onChange(of: peeking) {
                 if peeking && lib.draft == nil && !lib.before {
                     var preview = photo
-                    preview.edits = without(photo.edits)
+                    preview.edits = withoutPanel(title, photo.edits, correctable: photo.correctable)
                     lib.draft = preview
-                } else if !peeking && lib.draft?.id == photo.id && lib.draft?.edits == without(photo.edits) {
+                } else if !peeking && lib.draft?.id == photo.id && lib.draft?.edits == withoutPanel(title, photo.edits, correctable: photo.correctable) {
                     lib.draft = nil
                 }
             }
@@ -875,46 +868,47 @@ private struct Fold<Content: View>: View {
             }
         }
     }
+}
 
-    private func without(_ current: Edits) -> Edits {
-        var edits = current
-        switch title {
-        case "Basic":
-            edits.basic = nil
-            edits.exposure = 0
-            edits.warmth = 0
-            edits.tint = nil
-            edits.contrast = 1
-            edits.vibrance = nil
-            edits.saturation = 1
-        case "Tone Curve": edits.curves = nil
-        case EditGroup.mixer.title: edits.apply(Edits(), groups: [.mixer])
-        case EditGroup.grayMixer.title: edits.apply(Edits(), groups: [.grayMixer])
-        case "Colour Grading": edits.colour?.grading = [:]
-        case "Calibration":
-            edits.colour?.primaries = [:]
-            edits.colour?.shadowTint = 0
-        case "Detail":
-            edits.finishing?.sharpen = 0
-            edits.finishing?.luminance = 0
-            edits.finishing?.chroma = 0
-        case "Lens Corrections":
-            edits.lens = false
-            edits.finishing?.distortion = 0
-            edits.finishing?.lensAmount = 0
-        case "Transform":
-            edits.finishing?.vertical = 0
-            edits.finishing?.horizontal = 0
-            edits.finishing?.rotation = 0
-            edits.finishing?.aspect = 0
-            edits.finishing?.scale = 100
-            edits.finishing?.offsetX = 0
-            edits.finishing?.offsetY = 0
-        case "Effects":
-            edits.finishing?.amount = 0
-            edits.finishing?.grain = 0
-        default: break
-        }
-        return edits
+/// The photo as it looks with one Develop panel switched off. Equal to the edits when that panel changes nothing.
+func withoutPanel(_ title: String, _ current: Edits, correctable: Bool) -> Edits {
+    var edits = current
+    switch title {
+    case "Basic":
+        edits.basic = nil
+        edits.exposure = 0
+        edits.warmth = 0
+        edits.tint = nil
+        edits.contrast = 1
+        edits.vibrance = nil
+        edits.saturation = 1
+    case "Tone Curve": edits.curves = nil
+    case EditGroup.mixer.title: edits.apply(Edits(), groups: [.mixer])
+    case EditGroup.grayMixer.title: edits.apply(Edits(), groups: [.grayMixer])
+    case "Colour Grading": edits.colour?.grading = [:]
+    case "Calibration":
+        edits.colour?.primaries = [:]
+        edits.colour?.shadowTint = 0
+    case "Detail":
+        edits.finishing?.sharpen = 0
+        edits.finishing?.luminance = 0
+        edits.finishing?.chroma = 0
+    case "Lens Corrections":
+        if correctable { edits.lens = false }
+        edits.finishing?.distortion = 0
+        edits.finishing?.lensAmount = 0
+    case "Transform":
+        edits.finishing?.vertical = 0
+        edits.finishing?.horizontal = 0
+        edits.finishing?.rotation = 0
+        edits.finishing?.aspect = 0
+        edits.finishing?.scale = 100
+        edits.finishing?.offsetX = 0
+        edits.finishing?.offsetY = 0
+    case "Effects":
+        edits.finishing?.amount = 0
+        edits.finishing?.grain = 0
+    default: break
     }
+    return edits
 }

@@ -69,7 +69,7 @@ struct DetailPanel: View {
     }
 }
 
-private func subtitle(_ title: String, open: Bool) -> some View {
+@MainActor private func subtitle(_ title: String, open: Bool) -> some View {
     HStack(spacing: 0) {
         PanelTitle(title).lineLimit(1).allowsTightening(true)
         DisclosureMark(open: open).padding(.leading, 6).padding(.top, 9)

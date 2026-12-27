@@ -207,12 +207,14 @@ struct Workspace: View {
     func moduleBar(height: CGFloat) -> some View {
         HStack(spacing: 0) {
             Text("Silvergrain").font(.system(size: Style.heading)).foregroundStyle(Color.quietInk).padding(.trailing, 14)
-            Menu {
+            let project = Menu {
                 ProjectActions(projects: projects)
             } label: {
                 Text(projects.title).lineLimit(1).truncationMode(.middle)
             }
-            .fixedSize().frame(maxWidth: 235, alignment: .leading).clipped()
+            // The arrow follows a short name. A long name is shortened, never the arrow.
+            ViewThatFits(in: .horizontal) { project.fixedSize(); project }
+            .frame(maxWidth: 235, alignment: .leading)
             .menuStyle(.borderlessButton).tint(.quietInk).focusEffectDisabled(false).disabled(projects.busy)
             .help(projects.current?.path ?? "Project files and catalogue export")
             Spacer()
@@ -484,8 +486,8 @@ struct Workspace: View {
                 .help(issue.badgeTitle + " · " + issue.badgeHelp)
             }
             if item.edits.framing != nil {
-                Glyph(.crop, size: 12).foregroundStyle(Color.active).photoPlate()
-                    .accessibilityLabel("Imported crop").help("Imported crop · Press R to replace or reset")
+                Glyph(.crop, size: 12, label: "Imported crop").foregroundStyle(Color.active).photoPlate()
+                    .help("Imported crop · Press R to replace or reset")
             }
         }.padding(3)
     }
@@ -511,7 +513,7 @@ struct Workspace: View {
                 HStack(spacing: 5) {
                     Text(item.name).truncationMode(.middle).lineLimit(1).help(item.name)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if item.developed { Glyph(.adjust, size: 11).accessibilityLabel("Developed") }
+                    if item.developed { Glyph(.adjust, size: 11, label: "Developed") }
                     Text(String(repeating: "★", count: item.rating)).font(.system(size: Style.caption))
                         .fixedSize(horizontal: true, vertical: false)
                     // Its own column, so names, stars and flags each line up down the grid.
