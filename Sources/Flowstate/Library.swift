@@ -91,6 +91,7 @@ final class Library {
     var sampling: Bool { workspace.sampling }
     var clipping: Bool { workspace.clipping }
     var compare: Bool { workspace.compare }
+    var comparison: Compare?
     var autoSync: Bool {
         get { workspace.auto_sync }
         set { workspace.auto_sync = newValue }
@@ -106,6 +107,14 @@ final class Library {
 
     @discardableResult
     func send(_ action: WorkspaceShortcut) -> Bool {
+        if let comparison { return comparison.send(action, in: self) }
+        if action == .comparePhotos {
+            guard let session = Compare(self) else { return false }
+            send(.grid)
+            comparison = session
+            session.focus(1, in: self)
+            return true
+        }
         if cropTool {
             switch action {
             case .escape: cancelCrop(); return true
@@ -401,7 +410,7 @@ final class Library {
         let issue: OriginalIssue?
     }
     var engineRequest: EngineRequest? {
-        guard develop || loupe, let photo = active, photo.isRaw else { return nil }
+        guard comparison == nil, develop || loupe, let photo = active, photo.isRaw else { return nil }
         return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo))
     }
     // Nil while preparing.
@@ -506,7 +515,10 @@ final class Library {
     private(set) var creditsDiffer = false
     /// How the right panel was left. Crop and a closed panel both remove its views.
     var panels = PanelMemory()
-    var active: Photo? { model.find(current, visible: true).map { visible[$0] } }
+    var active: Photo? {
+        if let comparison { return photos[comparison.active] }
+        return model.find(current, visible: true).map { visible[$0] }
+    }
     var selection: [Photo] {
         let items = visible
         return model.positions(selected, visible: true).map { items[$0] }
@@ -548,6 +560,8 @@ final class Library {
     }
 
     func index(moved: Bool = false, changed: [Int] = [], restoring: [UInt64]? = nil) {
+        // Compare keeps catalogue positions. Undo can remove a copy or insert it again.
+        if moved { comparison = nil }
         let rebuild = moved || folders.indexedCount != photos.count
         if rebuild {
             folders.update(photos, moved: moved)
@@ -659,6 +673,7 @@ final class Library {
             return
         }
         visible = VisiblePhotos(photos, slots: query().slots)
+        guard comparison == nil else { return }
         let retained = model.positions(selected, visible: true)
         if retained.count != selected.count, finishTyping() { refresh(); return }
         if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
@@ -1353,7 +1368,7 @@ struct ImportReceipt {
 }
 
 extension Library {
-    var canVersion: Bool { active?.needsDetails == false && !presenting && draft == nil && !cropTool && job == nil }
+    var canVersion: Bool { comparison == nil && active?.needsDetails == false && !presenting && draft == nil && !cropTool && job == nil }
 
     func createCopy(edits: Edits? = nil) {
         guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }

@@ -9,6 +9,7 @@
 #include "slider.h"
 #include "workspace.h"
 #include "selection.h"
+#include "compare.h"
 #include "capture.h"
 #include "recovery.h"
 #include "folders.h"

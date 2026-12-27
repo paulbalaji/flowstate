@@ -23,6 +23,7 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_BALANCE = 10,
     SG_ACTION_MONO = 11,
     SG_ACTION_COMPARE = 12,
+    SG_ACTION_COMPARE_PHOTOS = 50,
     SG_ACTION_ZOOM = 13,
     SG_ACTION_BEFORE = 14,
     SG_ACTION_NAVIGATE = 15,

@@ -1,0 +1,94 @@
+import AppKit
+import Grain
+
+@MainActor func checkCompare(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Compare"))
+    let frames = try (0..<8).map { i in
+        try workspacePhoto(root.appending(path: "burst-\(i).jpg"), bytes: Data([UInt8(i)]))
+    }
+    try catalogue.save(frames)
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    func key(_ input: String, shift: Bool = false) throws {
+        let modifiers: NSEvent.ModifierFlags = shift ? .shift : []
+        if lib.comparison?.handle(input, modifiers: modifiers, repeating: false, in: lib) == true { return }
+        undo.beginUndoGrouping()
+        defer { undo.endUndoGrouping() }
+        guard let action = WorkspaceShortcut.resolve(input, modifiers: modifiers, single: lib.comparison != nil),
+              lib.send(action) || lib.cull(action), lib.error == nil else { throw Failure("Compare key \(input)") }
+    }
+    let order = lib.visible.map(\.id)
+    lib.select(lib.visible[7])
+    try key("c")
+    guard lib.active?.id == order[6] else { throw Failure("No previous candidate at the end of a shoot") }
+    try key("g")
+    guard lib.selected == [order[7]], lib.current == order[7] else { throw Failure("Compare changed the selection") }
+
+    lib.ordering = .rating
+    lib.current = order[0]
+    lib.selected = [order[0], order[3]]
+    try key("c")
+    guard let pair = lib.comparison, lib.active?.id == order[3] else { throw Failure("Wrong second frame") }
+    try key("5")
+    try key("p", shift: true)
+    guard lib.active?.id == order[4], lib.photos.filter({ $0.rating != 0 || $0.flag != .none }).map(\.id) == [order[3]]
+    else { throw Failure("Marking a candidate changed the pair or skipped a frame") }
+    undo.undo()
+    guard lib.active?.id == order[4], lib.photos.allSatisfy({ $0.flag == .none }) else { throw Failure("Undo after advancing") }
+    undo.redo()
+    try key("\u{f702}")
+    guard lib.active?.id == order[3], lib.active?.flag == .pick,
+          lib.active?.rating == 5 else { throw Failure("Wrong candidate after Redo") }
+    try key("\r")
+    try key("x", shift: true)
+    guard lib.active?.id == order[0], lib.photos[pair.index(0)].flag == .reject else { throw Failure("Lost Select after Swap") }
+    try key("\u{f700}")
+    try key("u")
+    try key("\u{f703}")
+    guard lib.active?.id == order[1] else { throw Failure("Next candidate followed the changed rating order") }
+    try key("g")
+    guard lib.selected == [order[0], order[3]], lib.current == order[3], lib.active?.flag == Flag.none,
+          try catalogue.load().allSatisfy({ $0.flag == .none }) else { throw Failure("Lost selection or marks on return") }
+
+    // A filter can hide either member of the pair while it is being judged.
+    lib.selected = [order[0]]
+    lib.current = order[0]
+    lib.filter = SavedFilter(name: "", stars: 0, exact: true)
+    try key("c")
+    guard let hidden = lib.active?.id else { throw Failure("No candidate under a rating filter") }
+    try key("2")
+    try key("p")
+    guard !lib.visible.contains(where: { $0.id == hidden }), lib.active?.id == hidden,
+          lib.active?.flag == .pick else { throw Failure("A filtered candidate lost its next mark") }
+    try key("g")
+    lib.filter = SavedFilter(name: "")
+    lib.current = order[3]
+    lib.selected = Set(order)
+    try key("c")
+    guard let burst = lib.comparison, burst.state.count == 6 else { throw Failure("Lost the burst") }
+    var seen = Set<Photo.ID>()
+    for _ in order {
+        let warm = Set(burst.upcoming.map(\.index))
+        for i in 0..<6 { seen.insert(lib.photos[burst.index(i)].id) }
+        try key("\u{f703}")
+        guard warm.count <= 8, warm.contains(burst.pane(burst.state.active).index), lib.photos[burst.index(0)].id == order[3]
+        else { throw Failure("Stepped past a buffered photo or replaced Select") }
+    }
+    guard seen == Set(order) else { throw Failure("Unreachable burst frames") }
+    try key("g")
+    guard lib.selected == Set(order), lib.current == order[3] else { throw Failure("Lost the burst selection") }
+
+    lib.select(frames[0])
+    undo.beginUndoGrouping()
+    lib.createCopy()
+    undo.endUndoGrouping()
+    guard let copy = lib.active, copy.virtualCopy != nil else { throw Failure("No copy to compare") }
+    lib.selected = [frames[0].id, copy.id]
+    lib.current = frames[0].id
+    guard lib.send(.comparePhotos), lib.active?.id == copy.id else { throw Failure("Wrong copy selected") }
+    undo.undo()
+    guard lib.comparison == nil, lib.active?.id == frames[0].id, lib.photos.count == frames.count
+    else { throw Failure("Compare kept a deleted candidate after Undo") }
+}

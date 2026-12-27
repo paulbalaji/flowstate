@@ -68,6 +68,8 @@ import SQLite3
         print("PASS 200 mixed RAW and JPEG selections as JPEG, TIFF and Original RAW")
         try checkPhotoKeys(root)
         print("PASS distinct filenames through Auto Sync, Undo, export and collection removal")
+        try checkCompare(root)
+        print("PASS Compare candidates, burst selection, marks, advance, Swap and Undo after reordering")
         try checkImportConflicts(root)
         print("PASS all import conflicts reported and originals preserved")
         try checkBasicReset(root)

@@ -204,7 +204,14 @@ struct Workspace: View {
         GeometryReader { geometry in
             let layout = WorkspaceLayout(size: geometry.size, leftVisible: state.sidebar && !state.full,
                                          rightVisible: state.inspector && !state.full && lib.active != nil)
-            workspace(layout, size: geometry.size)
+            Group {
+                if let session = lib.comparison {
+                    VStack(spacing: 0) {
+                        moduleBar(height: layout.header)
+                        CompareView(lib: lib, session: session)
+                    }
+                } else { workspace(layout, size: geometry.size) }
+            }
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .background(Color.well)
@@ -390,6 +397,11 @@ struct Workspace: View {
                 else if state.zoom { lib.send(.zoom) }
             } label: { Glyph(.photo) }
                 .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe")
+            if !lib.develop {
+                Button("Compare") { lib.send(.comparePhotos) }
+                    .buttonStyle(ToolButtonStyle(word: true, width: 62)).help("Compare photos (C)")
+                    .disabled(lib.visible.count < 2 || lib.job != nil)
+            }
             if single {
                 Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }
                     .buttonStyle(ToolButtonStyle(active: lib.compare)).help("Before and after (Y)").accessibilityLabel("Before and after")
@@ -714,13 +726,15 @@ struct Workspace: View {
             else { window.selectNextKeyView(nil) }
             return true
         }
-        guard !lib.presenting, let input = WorkspaceShortcut.input(event),
-              let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags,
-                                                  develop: lib.develop, single: single, cropping: lib.cropTool)
+        guard !lib.presenting, let input = WorkspaceShortcut.input(event) else { return false }
+        if let session = lib.comparison, session.handle(input, modifiers: event.modifierFlags,
+                                                        repeating: event.isARepeat, in: lib) { return true }
+        guard let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags, develop: lib.develop,
+                                                  single: single || lib.comparison != nil, cropping: lib.cropTool)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
         if case .navigate = key, owner == .slider { return false }
-        if key == .space && owner != .photo && owner != .slider { return false }
+        if key == .space && lib.comparison == nil && owner != .photo && owner != .slider { return false }
         tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }
         if key == .ingest {
@@ -728,7 +742,7 @@ struct Workspace: View {
             return true
         }
         guard let photo = lib.active else { return false }
-        if lib.send(key) { return true }
+        if lib.send(key) || lib.cull(key) { return true }
         switch key {
         case .export: if lib.job == nil { lib.sheet = .export }
         case .adjust(let direction, let coarse, let fine):
@@ -748,9 +762,7 @@ struct Workspace: View {
         case .selectAll: lib.selected = Set(lib.visible.map(\.id))
         case .rotate(let turn): lib.mark(editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
-        case .rate(let stars, let advance): mark(advance) { $0.rating = stars }
-        case .flag(let flag, let advance): mark(advance) { $0.flag = flag }
-        case .star(let delta): lib.mark { $0.rating = Int(sg_next_rating(Int32(clamping: $0.rating), Int32(delta))) }
+        case .rate, .flag, .star, .comparePhotos: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
         case .swapCropAspect, .acceptCrop, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
@@ -760,14 +772,6 @@ struct Workspace: View {
         return true
     }
 
-    private func mark(_ advance: Bool, _ change: @escaping (inout Photo) -> Void) {
-        // Remember the neighbour before a rating filter or sort changes the list.
-        let next = advance ? lib.neighbor(1)?.id : nil
-        lib.mark(change)
-        if let next, lib.error == nil, let item = lib.visible.first(where: { $0.id == next }) {
-            lib.select(item)
-        }
-    }
 }
 
 // Use SwiftUI's property wrapper on Command Line Tools installs without the State macro plugin.
