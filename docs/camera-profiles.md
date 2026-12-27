@@ -38,6 +38,40 @@ Saved RAW previews get a new name, so they are drawn again once. An original tha
 
 Three limits remain. The lamps are still about 14 L* darker than the JPEG and bluer. The brightest lamp areas look flat, because blue reaches white before the other channels. Strong blue light also stays pure blue where the JPEG turns paler, so haze and clothes meet at almost the same blue. In five stage photos these areas span 4 to 13 L*, against 16 to 41 in the JPEG, and keep 40 to 58% of its local contrast. After tone, a made-up blue with next to no red (up to 5% of blue after white balance) dips by up to 15 L* in its fade to violet. No photo here had that colour.
 
+### Colour noise at high ISO
+
+From ISO 1600, [RAW Colour noise reduction](../Zig/raw_chroma.zig) measures the noise in each file and takes back what the cut at black added to a channel. Below ISO 1600 nothing changes.
+
+We scored two versions against `d5812568` on clean photos with made noise of known strength, with three noise seeds. The score is the colour error relative to `d5812568`, so lower is better. Good light means a signal of at least five times the noise. The colour kept in freckles and blush is a median, in made-up skin with at least eight times the noise.
+
+| Version | Score | Skin in good light | Skin in poor light | Freckle colour kept |
+|---|---:|---:|---:|---:|
+| `d5812568` | 1 | 1 | 1 | 0.50 |
+| `546c7973`, noise per file and black taken back | 0.96 | 0.99 | 0.87 | 0.50 |
+| **`ed91f9d4`, also gives back colour that stands out from the noise** | **0.90** | **0.92** | **0.84** | **0.61** |
+
+**We chose `ed91f9d4`.** It keeps more real colour and still lowers the noise. It pools 8 px cells by the noise of each channel, then returns what a cell or its neighbours leave over by more than two standard errors. With one standard error, single noisy cells stayed behind as coloured spots in dark skin. Two still leave faint olive and purple patches in the darkest skin.
+
+**It fails one of our 18 rules, and that rule is at fault.** The rule compares the average colour of 64 px tiles in a photo before and after the filter. Of the smoothest tiles, 95% may move by up to 2 ab. One photo reached 2.08, `546c7973` 1.99 and `d5812568` 1.92. The reference is the unfiltered photo, and its average is not the true colour:
+
+- The cut at black lifts weak channels. In the photo’s dark tiles, blue was 0.279 of green in the raw samples, 0.281 in the unfiltered picture, 0.282 with `d5812568` and 0.280 with the new filter.
+- The tone curve bends noisy dark pixels, so noise alone moves the average. Noise like this photo’s, added without changing the camera average of a tile, already moves it by 1.75.
+- In four simulations, a perfect result with this photo’s noise would have scored 2.00 to 2.35 and failed too.
+
+Against the raw samples, which still hold what lies below black, the median of five photos fell from 0.49 to 0.46 ab. On this photo it rose from 1.74 to 1.80. So the new filter is about level there, not better. A better rule compares with the raw samples.
+
+**Deep blue.** The 6% floor for lamps also reaches real colours, because this filter works in camera space. Rec. 2020 blue counts for 5.4 to 7.4% of the strongest channel there. We compared builds with and without the floor on public RAW files from ISO 1600. The average of deep blue areas moved by at most 0.01 ΔE00, and 95% of their 16 px cells by at most 0.22. The floor does reach near-black noise: at ISO 25000 and above on the Q3, one cell in a thousand moved by 0.6 ΔE00 or more.
+
+We also put twelve deep blues, from sRGB blue to a 430 nm lamp, on made-up sensors with a known truth. These are the average errors in ΔE00 after noise reduction:
+
+| ISO | `04a9c516` | Lamp floor alone | Both changes | No noise reduction |
+|---:|---:|---:|---:|---:|
+| 1600 | 0.17 | 0.08 | 0.06 | 0.08 |
+| 6400 | 0.99 | 0.36 | 0.12 | 0.21 |
+| 25600 | 2.21 | 1.37 | 0.34 | 1.09 |
+
+At ISO 25600, 5% of the tiles are still off by about 1 or more, all at the darkest of the three light levels. In a public night scene, even blue areas ended 0.2 to 0.3 from their raw samples at ISO 3200 and 6400. Counting the areas full of lit windows too, the average of all blue ended 0.4 to 0.9 further from the raw samples than with the lamp floor alone, from ISO 1600 to 6400. That comes from the wider pooling, not from the floor.
+
 The reference matrices in `Zig/gamut.zig` cover sRGB, Display P3, Adobe RGB and ProPhoto. The app uses ICC colour management for displays and exports. For a matrix display, solve the screen profile’s D50 colourant columns against the ProPhoto columns and normalise each row to sum to one. The native caller must update this matrix when the screen changes. This stage does not read ICC files or implement LUT display profiles.
 
 In D50 Lab, leave colours through 80% of the destination boundary unchanged. Compress the rest along a constant-hue line. For excess chroma measured in units of the remaining room, map t to t / (1 + t). This joins with unit slope. Keep L* fixed through 98 for positive Y. Near white, allow the neutral end of the line to drop by up to one L* at white. A fixed L* made two adjacent iPhone ultra wide highlights jump by 0.110 in linear ProPhoto blue when green reached white. The new step was 0.00025.
