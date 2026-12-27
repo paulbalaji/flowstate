@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Resized exports no longer gain an extra row or column along the short edge.
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.

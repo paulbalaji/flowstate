@@ -1007,8 +1007,7 @@ kernel void shade(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(
 
 struct Geometry {
     uint width, height, cols, rows, turns;
-    float step;
-    packed_float2 origin, size, centre, offset, scale, rotation, frame, stretch, straighten;
+    packed_float2 step, origin, size, centre, offset, scale, rotation, frame, stretch, straighten;
     float distortion, inverseRadius;
     RGB inverse[3];
 };
@@ -1046,9 +1045,10 @@ float3 sampleFrame(device const RGB *src, float2 point, constant Geometry &p) {
 kernel void geometry(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
                      constant Geometry &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     float2 size = p.size;
-    uint2 n = uint2(ceil(min(p.step, size) * .5f));
-    float2 step = p.step / float2(n);
-    float left = float(pos.x) * p.step, top = size.y - float(p.rows - pos.y) * p.step;
+    float2 footprint = p.step;
+    uint2 n = uint2(ceil(min(footprint, size) * .5f));
+    float2 step = footprint / float2(n);
+    float left = float(pos.x) * footprint.x, top = size.y - float(p.rows - pos.y) * footprint.y;
     float3 sum = 0;
     for (uint y = 0; y < n.y; ++y)
         for (uint x = 0; x < n.x; ++x) {

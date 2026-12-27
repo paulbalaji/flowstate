@@ -278,6 +278,9 @@ extension Checks {
             // A crop leaves the preview smaller than 2048.
             let preview = try await engine.preview(photo, edge: 2048)
             let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: max(preview.width, preview.height))
+            if photo.edits.framing == nil {
+                try expect(preview.width == exported.width && preview.height == exported.height, "\(name) resized export matches the preview dimensions")
+            }
             let mean = try difference(preview, exported)
             let label = "\(name) \(profile.title) at \(exposure) EV, \(white.map { "\($0.temperature) K and tint \($0.tint)" } ?? "As Shot"), \(["no other control", "several controls", "several controls and Sharpening", "every control"][stack])"
             print("Export against preview \(label): mean \(mean.size), shift \(mean.shift) of 255")
@@ -512,7 +515,6 @@ extension Checks {
 
     // Mean size and direction of the sRGB difference per channel over blocks of 16 pixels. Average light,
     // not codes, so the sharper filter of a resized export does not matter.
-    // That export can have an extra row at the top. Align at the bottom left.
     static func difference(_ a: CGImage, _ b: CGImage, scaled: Bool = false) throws -> (size: Double, shift: Double) {
         guard scaled || (abs(a.width - b.width) <= 1 && abs(a.height - b.height) <= 1) else { throw Failure("Size mismatch") }
         let columns = b.width / 16 - 1, rows = b.height / 16 - 1, width = columns * 16, height = rows * 16
