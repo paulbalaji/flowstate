@@ -21,6 +21,8 @@ PREVIEW = ("/preview.jpg", "Sunrise in Glacier National Park above the flowstate
 FILLER = re.compile(r"\b(leverag\w+|seamless\w*|robust\w*|holistic\w*|comprehensive\w*|effortless\w*|powerful\w*|best practices?|tl;dr)\b", re.I)
 # Give the reason itself, not who asked for it.
 FEEDBACK = re.compile(r"\b(?:told|asked|wrote to|suggested to) us\b", re.I)
+# A plan at the end of a page about a feature must not read like part of the app.
+STATE = re.compile(r"\b(planned|testing|idea|later|on hold)\b", re.I)
 # How things work belongs on a page here, so nothing else on GitHub is linked.
 ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md)|/issues/new)?")
 
@@ -195,6 +197,9 @@ def problems(pages):
                     yield f"{page.path} says {number} for the {camera}, but the README doesn’t"
         if FEEDBACK.search(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} mentions someone’s feedback. Give the reason itself"
+        for heading in re.findall(r'<section[^>]* id="next".*?<h2[^>]*>(.*?)</h2>', page.main, re.S):
+            if not STATE.search(heading):
+                yield f"{page.path} plans “{heading}” without saying how far it is"
         if not jpeg_size(ROOT / page.image[0].lstrip("/")):
             yield f"{page.path} needs a JPEG as its preview picture"
         # A page about a feature or a plan shows something no other one does.

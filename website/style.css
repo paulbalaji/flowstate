@@ -21,7 +21,7 @@ h1, h2, h3, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; border: 0 }
 ul, ol { list-style: none }
 h1, h2, h3, strong { color: var(--bright); font-weight: 600 }
 h2 { font: var(--big); letter-spacing: -.026em; text-wrap: balance }
-p { text-wrap: pretty }
+p, li { text-wrap: pretty }
 a { color: var(--bright); text-decoration: underline 1px #6b6b6b; text-underline-offset: .22em }
 a:hover { text-decoration-color: currentColor }
 :focus-visible { outline: 2px solid var(--bright); outline-offset: 3px }
@@ -39,7 +39,7 @@ nav [aria-current] { background: linear-gradient(var(--red) 0 0) 0 100% / 100% 4
 /* The photograph takes the height that the headline and download leave free. */
 .hero img { height: calc(100svh - min(9.4vw, 11.25rem) - 9.25rem); min-height: 15rem; max-height: 66.6vw; object-fit: cover; object-position: 50% 38% }
 .intro { display: grid; grid-template-columns: 1.35fr 1fr; gap: 1.5rem var(--gutter); padding: 2.25rem var(--side) 0 }
-h1 { font-size: clamp(2.25rem, 4.6vw, 5.5rem); line-height: 1.02; letter-spacing: -.036em; max-width: 9.2em; margin-left: -.04em }
+h1 { font-size: clamp(2.25rem, 4.6vw, 5.5rem); line-height: 1.02; letter-spacing: -.036em; text-wrap: balance; max-width: 9.2em; margin-left: -.04em }
 .intro p { max-width: 36rem }
 .get { display: flex; align-items: center; gap: 1rem; margin-top: 1.25rem; font-size: .875rem; line-height: 1.4; text-wrap: wrap }
 .button { white-space: nowrap; background: #383838; color: var(--bright); font-size: 1rem; font-weight: 600; text-decoration: none; padding: .7rem 1.35rem; border-radius: 3px }
