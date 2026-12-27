@@ -178,7 +178,7 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .more { display: flex; white-space: nowrap; gap: 1.5rem; grid-area: 1 / 2 / span 2 }
 .releases > li { display: grid; grid-template-columns: 1fr 1.2fr 1.6fr; gap: 1rem var(--gutter); padding: 1.75rem 0; border-top: 1px solid var(--line); scroll-margin-top: 1rem }
 .releases > li > ul { grid-column: 3 }
-.releases > li > h2 + ul { grid-column: 2 / -1 }
+.releases > li > :is(h2, h3) + ul, .posts > li > h2 + p { grid-column: 2 / -1 }
 .releases :is(h2, h3) { font: var(--big); letter-spacing: -.04em; line-height: 1 }
 .releases :is(h2, h3) > a { text-decoration: none }
 .releases :is(h2, h3) > a:hover { text-decoration: underline 2px }
