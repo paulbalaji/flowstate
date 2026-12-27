@@ -22,7 +22,7 @@ const Controls = struct {
 
     fn visit(self: *Controls, comptime name: [:0]const u8, ptr: anytype) void {
         const T = @TypeOf(ptr.*);
-        if (T == @TypeOf((d.Settings{}).profile)) return;
+        if (comptime std.mem.eql(u8, name, "neutral_profile")) return;
         if (T == d.Curve) {
             self.scalar(name, &self.knots[self.curve][1].y);
             self.curve += 1;

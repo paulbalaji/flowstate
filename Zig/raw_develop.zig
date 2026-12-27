@@ -542,20 +542,14 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     return 0;
 }
 
-const Selection = enum(c_int) { neutral, colour, monochrome };
+const Selection = @import("profile_choice.zig").Selection;
 
-fn profileTone(choice: Selection, exposure_ev: f64, samples: *profile.Response) void {
-    // A steeper power deepens shadows. Compress the upper range and
-    // normalise at white. Only the profile changes these two parameters.
-    const power: f64 = if (choice == .monochrome) 1.815 else 1.75;
-    const knee: f64 = if (choice == .monochrome) 0.0646 else 0.074;
-    const gain = if (choice == .colour) @exp2(exposure_ev) else 1;
+fn profileTone(exposure_ev: f64, samples: *profile.Response) void {
+    const power = 1.75;
+    const knee = 0.074;
+    const gain = @exp2(exposure_ev);
     for (samples, 0..) |*value, i| {
         const x = @as(f64, @floatFromInt(i)) / (samples.len - 1);
-        if (choice == .neutral) {
-            value.* = x;
-            continue;
-        }
         // Apply the calibration gain at black and converge to unity at
         // sensor white. A plain multiplier would clip the brightest stop.
         const exposed = gain * x / (1 + (gain - 1) * x);
@@ -588,18 +582,21 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
     var response: profile.Response = undefined;
-    const job = profileJob(frame, choice, edits, &response, output) catch return 4;
+    const job = profileJob(frame, edits, &response, output) catch return 4;
     const status = render(frame, job, false, job.ramp);
     if (status != 0) return status;
-    return target.finish(frame, output, null, null, if (edits.develop) |settings_ptr| settings_ptr.* else .{}, null, .texture);
+    var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
+    develop_settings.neutral_profile = choice == .neutral;
+    develop_settings.black_and_white = choice == .monochrome;
+    return target.finish(frame, output, null, null, develop_settings, null, .texture);
 }
 
-pub fn profileJob(frame: *const Prepared, choice: Selection, edits: Settings, response: *profile.Response, output: []Linear) !sdr.Render {
+pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Response, output: []Linear) !sdr.Render {
     const calibration = if (frame.model == .iphone and std.mem.eql(u8, frame.model.iphone.model, wb.iphone_models[2]))
         measured.telephoto
     else
         measured.cameras.get(frame.model);
-    profileTone(choice, calibration.exposure_ev, response);
+    profileTone(calibration.exposure_ev, response);
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -609,7 +606,7 @@ pub fn profileJob(frame: *const Prepared, choice: Selection, edits: Settings, re
         .rgba = &.{},
         .pixels = output,
         .width = frame.sensorWidth(),
-        .sensor = .{ .matrix_only = if (choice == .monochrome) .mono else if (choice == .neutral) .direct else if (baseline > 0) .{ .soften_white = calibration.warm_cast } else .colour },
+        .sensor = .{ .matrix_only = if (baseline > 0) .{ .soften_white = calibration.warm_cast } else .colour },
         .transform = try cameraTransform(frame, edits),
         .ramp = @exp2(baseline + edits.exposure_ev),
         .treatment = .prophoto,
@@ -1870,7 +1867,6 @@ test "dragging between controls matches a fresh preview after curve, crop and ex
     var edits = stages.Settings{ .texture = 60, .dehaze = 35, .grain = 40 };
     edits.curves[0] = .{ .points = &points, .count = points.len };
     var options = Settings{ .develop = &edits };
-    var profile_edits = @import("creative_profile.zig").Profile{};
     for (0..17) |i| {
         switch (i) {
             0 => {},
@@ -1888,12 +1884,9 @@ test "dragging between controls matches a fresh preview after curve, crop and ex
                 points[1].y = 0.45;
                 edits.mixer[0].hue = -60;
             },
-            13 => {
-                profile_edits.curves[1] = edits.curves[0];
-                edits.profile = &profile_edits;
-            },
-            14 => profile_edits.curves[1] = .{},
-            15 => edits.profile = null,
+            13 => edits.neutral_profile = true,
+            14 => edits.grain = 55,
+            15 => edits.neutral_profile = false,
             16 => edits.black_and_white = true,
             else => unreachable,
         }
@@ -1922,17 +1915,14 @@ test "RAW white retains distinct highlight levels in the linear Develop picture"
 }
 
 test "profile tone deepens shadows and lifts midtones without clipping" {
-    var neutral: profile.Response = undefined;
-    profileTone(.neutral, 0, &neutral);
-    for (neutral, 0..) |x, i| try std.testing.expectEqual(@as(f64, @floatFromInt(i)) / 4096, x);
-    for ([_]Selection{ .colour, .colour, .monochrome }, [_]f64{ 0, measured.cameras.get(.a7iv).exposure_ev, 0 }) |choice, ev| {
+    for ([_]f64{ 0, measured.cameras.get(.a7iv).exposure_ev }) |ev| {
         var curve: profile.Response = undefined;
-        profileTone(choice, ev, &curve);
+        profileTone(ev, &curve);
         try std.testing.expectEqual(0, curve[0]);
         try std.testing.expectEqual(1, curve[4096]);
         for (curve[0..4096], curve[1..]) |x, y| try std.testing.expect(x < y);
-        try std.testing.expect(curve[64] < neutral[64]);
-        try std.testing.expect(curve[1024] > neutral[1024]);
+        try std.testing.expect(curve[64] < 0.015625);
+        try std.testing.expect(curve[1024] > 0.25);
     }
 }
 
@@ -1947,28 +1937,25 @@ test "measured profiles preserve As Shot grey without a file or an external prof
     }
 }
 
-test "Monochrome applies file exposure before tone and mixes after tone" {
-    var pixels = [_]Camera{.{ 15000, 18000, 9000 }};
-    const neutral = [3]f64{ 0.5, 1, 0.625 };
-    const transform = try profileTransform(measured.eos5d4, neutral, .{});
-    const frame = Prepared{
-        .model = .gr3,
-        .colour = .{ .storage = &pixels },
-        .width = 1,
-        .height = 1,
-        .neutral = neutral,
-        .baseline = -1,
-        .camera_profile = measured.eos5d4,
-    };
-    var pixel: [1]Pixel = undefined;
-    try std.testing.expectEqual(0, sg_raw_profile(&frame, 2, &pixel, 1, 1, &.{}));
-    const src = @import("profile_headroom.zig").unpack(pixels[0]);
-    const rgb = profile.applyGain((try transform.stages(src)).mapped, 0.5, null);
-    var curve: profile.Response = undefined;
-    profileTone(.monochrome, 0, &curve);
-    const toned = @import("dcp_curve.zig").applyTone(rgb, @as(*const profile.Response, &curve), profile.lookup);
-    const grey = sdr.proPhoto(0.46 * toned[0] + 0.44 * toned[1] + 0.10 * toned[2]);
-    try std.testing.expectEqual(Pixel{ grey, grey, grey, 65535 }, pixel[0]);
+test "Monochrome retains the colour guide for B&W Mix before grading and grain" {
+    var pixels: [16]Camera = @splat(.{ 18000, 12000, 6000 });
+    var frame = testFrame(.gr3, &pixels, pixels.len);
+    frame.camera_profile = measured.eos5d4;
+    var image: [16]Linear = undefined;
+    var d = stages.Settings{};
+    const settings = Settings{ .develop = &d };
+    try std.testing.expectEqual(0, sg_raw_profile_linear(&frame, 1, &image, 48, &settings));
+    const y = @import("import_scene.zig").luminance(.{ image[0][0], image[0][1], image[0][2] });
+    try std.testing.expectEqual(0, sg_raw_profile_linear(&frame, 2, &image, 48, &settings));
+    for (image[0]) |channel| try std.testing.expectApproxEqAbs(y, channel, 1e-6);
+    d.grey_mix = @splat(25);
+    try std.testing.expectEqual(0, sg_raw_profile_linear(&frame, 2, &image, 48, &settings));
+    try std.testing.expect(image[0][0] > y);
+    d.grading[3] = .{ .hue = 45, .saturation = 50, .luminance = 0 };
+    d.grain = 60;
+    try std.testing.expectEqual(0, sg_raw_profile_linear(&frame, 2, &image, 48, &settings));
+    try std.testing.expect(image[0][0] != image[0][2]);
+    try std.testing.expect(!std.meta.eql(image, @as([16]Linear, @splat(image[0]))));
 }
 
 test "matrix profile checks requests, shares preparation and reverses the reduced crop" {
@@ -2033,7 +2020,7 @@ test "linear iPhone camera profile applies AnalogBalance only once" {
     }
 }
 
-test "Colour and Monochrome keep balanced ramps neutral through exposure and both spectral illuminants" {
+test "All profiles keep balanced ramps neutral through exposure and both spectral illuminants" {
     var ramp: [129]Camera = undefined;
     var out: [ramp.len]Pixel = undefined;
     var frame = testFrame(.gr3, &ramp, ramp.len);
@@ -2044,7 +2031,7 @@ test "Colour and Monochrome keep balanced ramps neutral through exposure and bot
         for (&ramp, 0..) |*pixel, i| {
             for (pixel, white) |*v, gain| v.* = @intFromFloat(@round(gain * 65535 * @as(f64, @floatFromInt(i)) / (ramp.len - 1)));
         }
-        for ([_]c_int{ 1, 2 }) |choice| {
+        for ([_]c_int{ 0, 1, 2 }) |choice| {
             var mid: u16 = 0;
             for ([_]f64{ -5, 0, 5 }) |ev| {
                 const edits = Settings{ .custom_white = true, .temperature = k, .exposure_ev = ev };

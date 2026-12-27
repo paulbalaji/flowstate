@@ -186,18 +186,7 @@ const Preset = struct {
         if (id.len != 32 or std.mem.indexOfNone(u8, id, "0123456789abcdefABCDEF") != null) return error.InvalidTable;
         const key = try std.mem.concat(scratch, u8, &.{ "Table_", id });
         const encoded = params.child(key) orelse root.child(key) orelse return false;
-        const bytes = try creative.unpack(scratch, encoded.text, id);
-        if (is(node.key, "RGBTable")) {
-            const grid = try creative.Table.init(scratch, bytes, 1);
-            if (grid.grid.len == grid.n) return false;
-            for (grid.grid) |rgb| if (rgb[0] != rgb[1] or rgb[1] != rgb[2]) return false;
-        } else {
-            const grid = try creative.hsv(bytes, 1);
-            for (0..grid.bytes.len / 12) |i| {
-                if (i % grid.sats != 0 and std.mem.readInt(u32, grid.bytes[12 * i + 4 ..][0..4], .little) != 0) return false;
-            }
-        }
-        return true;
+        return creative.monochrome(scratch, encoded.text, id, is(node.key, "RGBTable"));
     }
 
     fn map(self: *Preset, node: *const Node, parent: *const Node) !bool {
@@ -281,6 +270,7 @@ const Preset = struct {
         const mapped = profiles.map(request);
         self.selection = mapped.selection;
         self.edits.black_and_white = mapped.selection == .monochrome;
+        self.edits.neutral_profile = mapped.selection == .neutral;
         if (mapped.replaced) self.unavailable = try self.arena.allocator().dupeSentinel(u8, request.original(), 0);
         try self.fields(root, standalone, scratch);
         if (has_profile) try self.record("Look", true);

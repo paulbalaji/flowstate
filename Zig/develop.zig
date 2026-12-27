@@ -96,7 +96,7 @@ pub const Settings = extern struct {
     size: f32 = 25,
     roughness: f32 = 50,
     calibration: @import("develop_calibration.zig").Settings = .{},
-    profile: ?*const @import("creative_profile.zig").Profile = null,
+    neutral_profile: bool = false,
 };
 
 // libdispatch lends the calling thread its current queue's workers. Split
@@ -149,7 +149,7 @@ pub fn applyFrom(picture: *Picture, settings: Settings, scratch: Allocator, cach
     defer work.deinit();
     inline for (.{
         @import("develop_calibration.zig"),
-        @import("creative_profile.zig"),
+        @import("neutral_profile.zig"),
         @import("develop_tone.zig"),
         @import("develop_local.zig"),
         // Select the original hues before channel curves can tint greys.

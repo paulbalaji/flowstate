@@ -54,6 +54,7 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 }
 
 const Metal = opaque {};
+extern fn sg_metal_available() bool;
 extern fn sg_metal_prepare([*:0]const u8, usize, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
 extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64) bool;
 extern fn sg_metal_release(*Metal) void;
@@ -283,14 +284,8 @@ const Tables = extern struct {
     bands: mixer.Wheel,
     grey: mixer.Wheel,
     grade: grading.Table,
-    profile_point: [4]curves.Table,
-    encode_rgb: tone.Table,
-    decode_rgb: tone.Table,
-    matrices: [2][3][3]f32,
-    grid: [32 * 32 * 32][3]f32,
     density: [2049]f32,
     spans: [4096][2]Span,
-    hsv: [4 << 20]u8,
 };
 
 const Colour = extern struct {
@@ -301,10 +296,6 @@ const Colour = extern struct {
     tint: f32,
     hues: [3]f32,
     sat: [3]f32,
-    hues_count: u32 = 0,
-    sats_count: u32 = 0,
-    vals_count: u32 = 0,
-    grid: u32 = 0,
     count: u32,
 };
 
@@ -332,7 +323,7 @@ const Preview = struct {
     fn camera(self: *Preview, frame: *const raw.Prepared, options: raw.Settings) !void {
         if (!options.valid()) return error.InvalidSettings;
         var response: @import("profile_render.zig").Response = undefined;
-        const job = try raw.profileJob(frame, if (options.monochrome) .monochrome else .colour, options, &response, &.{});
+        const job = try raw.profileJob(frame, options, &response, &.{});
         const t = self.tables;
         for (&t.camera_tone, response) |*v, x| v.* = @floatCast(x);
         t.warm_cast = switch (job.sensor.matrix_only) {
@@ -357,7 +348,6 @@ const Preview = struct {
         if (self.frame) |frame| {
             flags |= 2;
             ev = frame.pivot_ev;
-            if (options.monochrome) flags |= 1 << 25;
             if (frame.reverse) flags |= 1 << 26;
             try self.camera(frame, options);
         }
@@ -387,7 +377,7 @@ const Preview = struct {
         inline for (point.tables, 0..) |table, i| {
             if (table != null) flags |= 64 << i;
         }
-        if (s.black_and_white or grey) {
+        if (options.monochrome or s.black_and_white or grey) {
             var controls: [8]d.Control = undefined;
             for (&controls, s.grey_mix) |*control, amount| control.* = .{ .hue = 0, .saturation = 0, .luminance = amount };
             t.grey = try mixer.wheel(controls);
@@ -412,38 +402,11 @@ const Preview = struct {
             .hues = s.calibration.hue,
             .sat = s.calibration.saturation,
         };
-        if (s.profile) |profile| {
-            if (profile.colour) |map| {
-                if (map.bytes.len > t.hsv.len) return error.InvalidProfile;
-                @memcpy(t.hsv[0..map.bytes.len], map.bytes);
-                data.hues_count = @intCast(map.hues);
-                data.sats_count = @intCast(map.sats);
-                data.vals_count = @intCast(map.vals);
-                flags |= 1 << 15;
-                if (map.vals > 1 and map.srgb) flags |= 1 << 16;
-            }
-            const points = try curves.build(&t.profile_point, .{ .curves = profile.curves }, allocator);
-            inline for (points.tables, 0..) |table, i| {
-                if (table != null) flags |= 1 << (17 + i);
-            }
-            if (profile.rgb) |rgb| {
-                flags |= 1 << 21;
-                data.grid = @intCast(rgb.n);
-                if (rgb.grid.len == rgb.n) flags |= 1 << 22;
-                if (rgb.space != 2) {
-                    flags |= 1 << 23;
-                    t.matrices = @import("creative_profile.zig").spaces[rgb.space];
-                }
-                if (rgb.extend or rgb.space == 2) flags |= 1 << 24;
-                t.encode_rgb = rgb.encode;
-                t.decode_rgb = rgb.decode;
-                @memcpy(t.grid[0..rgb.grid.len], rgb.grid);
-            }
-        }
+        if (s.neutral_profile) flags |= 1 << 15;
         var src: u32 = 0;
         if (s.highlights != 0 or s.shadows != 0) {
-            // Camera, Calibration, Contrast, endpoints and creative profile.
-            const early = 2 | 4 | 8 | 16 | (0xfff << 15);
+            // Camera, Calibration, Contrast, endpoints and Neutral.
+            const early = 2 | 4 | 8 | 16 | (1 << 15) | (1 << 26);
             plan.sizes[3] = self.width * self.height * 12;
             plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
             try plan.local(self.width, self.height, s);
@@ -636,7 +599,7 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
     const w = 93;
     const h = 65;
     var pixels: [*]f32 = undefined;
-    const preview = sg_preview_prepare(w, h, 415, null, &pixels) orelse return error.SkipZigTest;
+    const preview = sg_preview_prepare(w, h, 415, null, &pixels) orelse return if (sg_metal_available()) error.Metal else error.SkipZigTest;
     defer sg_preview_release(preview);
     for (0..w * h) |i| {
         const x = @as(f32, @floatFromInt(i % w)) / w;
@@ -705,13 +668,14 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
     };
     var input: [*]f32 = undefined;
     const source = Source{ .frame = &frame };
-    const preview = sg_preview_prepare(w, 1, w, &source, &input) orelse return error.SkipZigTest;
+    const preview = sg_preview_prepare(w, 1, w, &source, &input) orelse return if (sg_metal_available()) error.Metal else error.SkipZigTest;
     defer sg_preview_release(preview);
     try std.testing.expectEqual(@intFromPtr(samples.ptr), @intFromPtr(input));
     for ([_]f64{ 0, -1.25, -1.25, 1.5, 0 }, 0..) |ev, i| {
-        const options = raw.Settings{ .monochrome = i == 2, .exposure_ev = ev };
+        const edits = d.Settings{ .neutral_profile = i == 1, .grey_mix = @splat(if (i == 2) 25 else 0) };
+        const options = raw.Settings{ .monochrome = i == 2, .exposure_ev = ev, .develop = &edits };
         var expected: [w]Pixel = undefined;
-        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, if (options.monochrome) 2 else 1, &expected, w, 1, &options));
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, if (options.monochrome) 2 else if (edits.neutral_profile) 0 else 1, &expected, w, 1, &options));
         var seconds: f64 = undefined;
         const actual = sg_preview_render(preview, &options, &seconds) orelse return error.Metal;
         for (expected, actual[0..w]) |reference, result| {
@@ -729,7 +693,7 @@ test "preview maps signed and above-white primaries once into the selected linea
     for ([_]gamut.Matrix{ gamut.srgb, gamut.display_p3, gamut.adobe_rgb, gamut.prophoto }) |matrix| {
         var pixels: [*]f32 = undefined;
         const source = Source{ .matrix = &matrix };
-        const preview = sg_preview_prepare(samples.len, 1, samples.len, &source, &pixels) orelse return error.SkipZigTest;
+        const preview = sg_preview_prepare(samples.len, 1, samples.len, &source, &pixels) orelse return if (sg_metal_available()) error.Metal else error.SkipZigTest;
         defer sg_preview_release(preview);
         @memcpy(@as([*]sdr.Linear, @ptrCast(pixels))[0..samples.len], &samples);
         var seconds: f64 = undefined;

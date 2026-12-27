@@ -38,6 +38,10 @@ static id<MTLComputePipelineState> pipeline(const Pass *pass) {
     return state;
 }
 
+bool sg_metal_available(void) {
+    return MTLCreateSystemDefaultDevice() != nil;
+}
+
 void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void *samples,
                        void **pixels, void **output, void **data) {
     @autoreleasepool {
