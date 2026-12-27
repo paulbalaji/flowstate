@@ -261,6 +261,7 @@ import os
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
+        check("the window opens at the next start, also after it was closed and with macOS set to keep windows") { try checkReopening(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }

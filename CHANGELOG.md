@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
+- flowstate opens its window at every start. If you closed the window before quitting and macOS is set to keep windows, it used to start without one.
 
 ## [0.5.2] - 2026-12-27
 

@@ -10,6 +10,9 @@ import Foundation
         case menuCheck where ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] != nil:
             Flowstate.started = checkMenu
             runMacHost()
+        case windowCheck where ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] != nil:
+            Flowstate.started = { _ in checkWindow() }
+            runMacHost()
         case "controls" where arguments.count == 1: exit(checkMacHost(controls: true))
         case "workspace" where arguments.count == 2:
             exit(checkMacHost(controls: false, packaged: URL(fileURLWithPath: arguments[1])))

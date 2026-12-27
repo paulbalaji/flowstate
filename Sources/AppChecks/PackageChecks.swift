@@ -61,3 +61,41 @@ import Grain
     guard saved() == before else { throw Failure("The app changed the user's settings") }
     return true
 }
+
+/// Starts the app in a process of its own, which closes its window and quits. The arguments stand for the setting in
+/// macOS that keeps the windows of an app that quits.
+let windowCheck = "--check-window"
+
+@MainActor func checkReopening(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    for start in 1...2 {
+        let app = Process(), output = Pipe()
+        app.executableURL = Bundle.main.executableURL
+        app.arguments = [windowCheck, "-ApplePersistence", "YES", "-NSQuitAlwaysKeepsWindows", "YES"]
+        app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": root.appending(path: "Window").path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
+        app.standardOutput = output
+        try app.run()
+        defer { if app.isRunning { app.terminate(); app.waitUntilExit() } }
+        try waitFor("The app did not quit at start \(start)") { !app.isRunning }
+        guard app.terminationStatus == 0 else {
+            throw Failure("Start \(start): " + String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+        }
+    }
+    return true
+}
+
+/// Runs in the app that `checkReopening` starts.
+@MainActor func checkWindow() {
+    Task {
+        func window() -> NSWindow? { NSApp.windows.first { $0.isVisible && $0.frame.width >= WorkspaceLayout.minimum.width } }
+        for _ in 0..<100 where window() == nil { try await Task.sleep(for: .milliseconds(100)) }
+        guard let window = window() else {
+            print("No window after 10 s")
+            exit(1)
+        }
+        window.performClose(nil)
+        // macOS saves which windows are open a little later.
+        try await Task.sleep(for: .seconds(2))
+        NSApp.terminate(nil)
+    }
+}
