@@ -20,7 +20,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 ## Before you rely on it
 
 - **Colour in Develop does not match Lightroom unless you choose an [Adobe profile](#use-an-adobe-profile-in-develop).** RAW files with other profiles use Apple’s RAW decoder, in Develop and in JPEGs.
-- **[Match Lightroom](#match-lightroom-in-jpegs) gets JPEGs close to Lightroom.** It works on photos with no edits beyond crop and quarter turns, needs Lightroom Classic installed and accepts only the files listed below.
+- **Adobe profiles need Lightroom Classic installed** and accept only the files listed below.
 - **[TIFF export](#export-tiffs) of RAW files needs an Adobe profile in Develop**, so it accepts only the files listed below too.
 - **Presets are approximate.** Develop has no masks or healing, and presets do not select Adobe profiles.
 
@@ -30,7 +30,7 @@ Support focuses on these seven cameras. Other files macOS can decode may open, b
 
 On macOS 27.3, at least one original from each camera exported a full-size JPEG. Two kinds of file did not open: Nikon ZR High Efficiency★ and Canon 5D Mark IV multiple exposures. Plain High Efficiency from the ZR is untested.
 
-These are the limits for Adobe profiles in **Develop** and for [TIFFs](#export-tiffs) from RAW files. [Match Lightroom](#match-lightroom-in-jpegs) has extra lens and ISO limits for JPEGs.
+These are the limits for Adobe profiles in **Develop** and for [TIFFs](#export-tiffs) from RAW files.
 
 | Camera | ISO | File | Orientation |
 |---|---|---|---|
@@ -40,7 +40,7 @@ These are the limits for Adobe profiles in **Develop** and for [TIFFs](#export-t
 | Nikon ZR | 100 to 400 | Lossless 14-bit NEF with Nikon’s lens data. No High Efficiency | Landscape |
 | Sony α7 IV | 100 to 6400 | Full-size lossless ARW | Landscape |
 | Sony α7 IV | 100 to 250 | Full-size compressed ARW | Landscape |
-| Ricoh GR III | Any, tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
+| Ricoh GR III | Any that the file records, up to 65534. Tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | Any | 48 MP ProRAW DNG from any rear camera | Upright portrait only (EXIF orientation 6) |
 
 Two cameras also depend on the lens:
@@ -59,36 +59,12 @@ In **Basic**, set **Profile** to **Adobe Color** or **Adobe Monochrome** to edit
 - **Auto** exposure aims for a mid-tone average and holds back when highlights would clip. It changes only Exposure, while Lightroom’s Auto also moves other sliders.
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - Temp and Tint work as in Lightroom. A photo stores As Shot or its own Kelvin and Tint, and the WB menu uses Lightroom’s numbers. Other profiles keep separate values, where 6500 and 0 mean As Shot.
-- JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
+- JPEG and [TIFF](#export-tiffs) export uses the same profile with your edits, at full size.
+- Lightroom adds some sharpening and colour noise reduction to every RAW. Silvergrain starts without them. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25.
 - You can’t turn lens corrections on or off with an Adobe profile yet. The other controls work, but we have not compared all of them with Lightroom across their whole range.
-- Copy, Sync and Paste carry the profile. A photo that cannot use it keeps its own profile and white balance, and the status bar counts it.
+- Copy, Sync and Paste carry the profile. Silvergrain checks each original first. A photo that cannot use the profile, or whose original is offline, keeps its own profile and white balance, and the status bar counts it.
 - If a file does not work with the profile, or Lightroom’s profiles are missing, you see the reason in place of the photo and cannot export a JPEG or TIFF. Choose another profile to see the photo.
 - When the original is offline, Develop shows the last saved preview and labels it.
-
-## Match Lightroom in JPEGs
-
-Turn on **Match Lightroom** under **File Settings** in **Export** to render a supported RAW the way Lightroom Classic opens it before any edits. It uses Adobe Color for most cameras and the embedded profile for iPhone ProRAW. The result is close, not identical.
-
-- It is off by default. Silvergrain remembers your choice when you export.
-- Lightroom Classic must be installed. Silvergrain reads its profiles and includes none of its own.
-- **Develop does not preview it.** These JPEGs will look different. Photos with an Adobe profile in Develop keep that profile and their edits instead.
-- Crops, quarter turns, crop angles imported from Lightroom, long edge and file size limits still apply. Any other active edit, including **Transform → Rotate**, sends the photo to the standard export.
-- Unsupported files, RAWs over 256 MiB and RAW and JPEG pairs developed from the JPEG also use the standard export. The status bar counts these as not matched.
-- If a supported photo fails, for example because a profile is missing, it is reported and the rest of the batch continues. Turn the option off to export it if the RAW is intact.
-
-**Enable Profile Corrections** under Lens Corrections in Develop also matters:
-
-| Camera | Corrections on | Corrections off |
-|---|---|---|
-| Leica Q3 | Matched | Standard export |
-| Nikon ZR | Matched at ISO 100 only | Standard export |
-| R6 Mark III, CR3 | Matched only in landscape at ISO 100 with the RF20mm, RF45mm or RF50mm | Matched with colour fringing correction only |
-| R6 Mark III, converted DNG | Standard export | Matched with colour fringing correction only |
-| α7 IV, the two lens and ISO combinations above | Matched | Standard export |
-| α7 IV, other combinations | Standard export | Matched with colour fringing correction only |
-| 5D Mark IV, GR III, iPhone 18 Pro | Matched | No switch for these files |
-
-“Colour fringing correction only” means no distortion or shading correction, sharpening or noise reduction. A GR III file with no recorded ISO also has no sharpening or noise reduction.
 
 ## Export TIFFs
 
@@ -182,15 +158,16 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Not done yet
 
-**In progress** [One renderer for Develop, previews and export](https://github.com/paulbalaji/silvergrain/issues/74). JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile use it. Other RAW files still use Apple RAW. Our own colour profiles will eventually replace Match Lightroom and remove the need for Lightroom Classic.
+**In progress** [One renderer for Develop, previews and export](https://github.com/paulbalaji/silvergrain/issues/74). JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile use it. Other RAW files still use Apple RAW. Our own colour profiles will eventually remove the need for Lightroom Classic.
 
 Also open:
 
 - Wider ISO, compression and lens coverage on the seven cameras.
 - [Masks](https://github.com/paulbalaji/silvergrain/issues/52), [healing](https://github.com/paulbalaji/silvergrain/issues/22), and [free crop and a straighten tool](https://github.com/paulbalaji/silvergrain/issues/51).
-- [Compare and Survey](https://github.com/paulbalaji/silvergrain/issues/46), [colour labels](https://github.com/paulbalaji/silvergrain/issues/47) and [saved edit history](https://github.com/paulbalaji/silvergrain/issues/50).
+- [Compare](https://github.com/paulbalaji/silvergrain/issues/46), [colour labels](https://github.com/paulbalaji/silvergrain/issues/47) and [snapshots and virtual copies](https://github.com/paulbalaji/silvergrain/issues/50).
 - [Export presets, output sharpening and watermarks](https://github.com/paulbalaji/silvergrain/issues/55).
-- [Tethering](https://github.com/paulbalaji/silvergrain/issues/57), [HDR and panorama merging](https://github.com/paulbalaji/silvergrain/issues/56).
+
+Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
 
 There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md) covers each workflow in detail.
 

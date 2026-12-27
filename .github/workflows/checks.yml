@@ -40,15 +40,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # A branch is compared with main, so a cancelled run never leaves code untested.
         # On main, documentation skips the other jobs only when the previous push passed.
+        # A tag skips them when its commit already passed on main.
         run: |
-          code=true
-          if [[ $GITHUB_REF != refs/heads/main ]]; then
-            base=$(git merge-base origin/main HEAD) || base=
-          else
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs?event=push&branch=main&status=success&head_sha=$BEFORE" --jq .total_count) || passed=0
-            base=
-            if [[ $passed -gt 0 ]]; then base=$BEFORE; fi
-          fi
+          passed() {
+            local runs
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs?event=push&branch=main&status=success&head_sha=$1" --jq .total_count) && [[ $runs -gt 0 ]]
+          }
+          code=true base=
+          case $GITHUB_REF in
+            refs/tags/*) if passed "$(git rev-parse HEAD)"; then code=false; fi ;;
+            refs/heads/main) if passed "$BEFORE"; then base=$BEFORE; fi ;;
+            *) base=$(git merge-base origin/main HEAD) || base= ;;
+          esac
           if [[ -n $base ]] && changed=$(git diff --name-only --no-renames "$base" HEAD) &&
              ! grep -qvE '^(docs/|website/|[^/]+\.md$|LICENSE$|wrangler\.jsonc$)' <<< "$changed"; then
             code=false
@@ -80,12 +83,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Install the comparison tools
-        run: |
-          python3 -m venv .build/toolchain
-          .build/toolchain/bin/python -m pip install ziglang==0.17.1 'numpy>=2,<3' 'Pillow>=11.1,<13' 'tifffile>=2024.1'
+      - uses: ./.github/actions/toolchain
       - name: Check comparison metrics on synthetic data
-        run: .build/toolchain/bin/python -W error -m unittest discover -s Scripts -p 'test_*.py' -v
+        run: .build/toolchain/bin/python -W error Scripts/run_tests.py
 
   check:
     needs: site
@@ -96,12 +96,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Install the Apple Silicon build tools
-        run: |
-          swift --version
-          python3 -m venv .build/toolchain
-          .build/toolchain/bin/python -m pip install ziglang==0.17.1 'numpy>=2,<3' 'Pillow>=11.1,<13' 'tifffile>=2024.1'
-          .build/toolchain/bin/python-zig version
+      - uses: ./.github/actions/toolchain
       - name: Test the Zig core, rendering parity and Swift integration
         run: |
           .build/toolchain/bin/python Scripts/synthetic_dng.py "$RUNNER_TEMP/Chart.dng"
@@ -116,10 +111,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Install the Apple Silicon build and comparison tools
-        run: |
-          python3 -m venv .build/toolchain
-          .build/toolchain/bin/python -m pip install ziglang==0.17.1 'numpy>=2,<3' 'Pillow>=11.1,<13' 'tifffile>=2024.1'
+      - uses: ./.github/actions/toolchain
       - name: Package and verify the macOS app
         run: |
           SILVERGRAIN_INSTALL_DIR="$(mktemp -d)"
@@ -198,4 +190,4 @@ jobs:
                       assert frame.width >= 1320 and frame.height >= 830
                       assert frame.width * 830 == frame.height * 1320
           PY
-          RENDER_PAIRS="$(swift build -c release --show-bin-path)/RenderPairs" .build/toolchain/bin/python -W error -m unittest Scripts.test_raw_exposure Scripts.test_reference_render Scripts.test_iphone_import Scripts.test_app_score -v
+          RENDER_PAIRS="$(swift build -c release --show-bin-path)/RenderPairs" .build/toolchain/bin/python -W error Scripts/run_tests.py test_raw_exposure test_reference_render test_iphone_import test_app_score

@@ -1,0 +1,25 @@
+name: Toolchain
+description: Install Zig and the Python packages, with Zig's own build tool ready to use
+runs:
+  using: composite
+  steps:
+    - id: image
+      shell: bash
+      # Zig builds the tool for the exact processor, and GitHub's runners do not all have the same one.
+      run: |
+        cpu=$(sysctl -n machdep.cpu.brand_string 2> /dev/null || lscpu | grep -E '^(Model name|Flags)')
+        cpu=$(cksum <<< "$cpu" | cut -d ' ' -f 1)
+        echo "key=zig-0.17.1-$RUNNER_OS-$RUNNER_ARCH-$cpu-$ImageOS-$ImageVersion" | tee -a "$GITHUB_OUTPUT"
+    # `zig build` first compiles its own build tool, which takes longer than our engine.
+    # Our code compiles into .zig-cache, which is never cached.
+    - uses: actions/cache@v6
+      continue-on-error: true
+      with:
+        path: ~/.cache/zig
+        key: ${{ steps.image.outputs.key }}
+    - shell: bash
+      run: |
+        python3 -m venv .build/toolchain
+        .build/toolchain/bin/python -m pip install --no-compile --disable-pip-version-check ziglang==0.17.1 'numpy>=2,<3' 'Pillow>=11.1,<13' 'tifffile>=2024.1'
+        # Start again without the cache if it is damaged.
+        .build/toolchain/bin/python-zig build --build-file Zig/build.zig --cache-dir .zig-cache --help > /dev/null || rm -rf ~/.cache/zig

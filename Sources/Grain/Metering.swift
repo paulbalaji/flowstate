@@ -62,7 +62,7 @@ extension Imaging {
 
         // Auto can read a small picture. The eyedropper draws only its own area,
         // at the size Develop shows. That area has no crop or rotation of its own.
-        let frame = try point.map { try engineFrame?.area(under: $0, edits: plain.edits) } ?? engineFrame?.small(edge: 256)
+        let frame = try point.map { try engineFrame?.area(under: $0, edits: plain.edits) } ?? engineFrame?.reduced(edge: 256)
         func draw(_ change: (inout Edits) -> Void) throws -> Drawn {
             var next = plain
             change(&next.edits)

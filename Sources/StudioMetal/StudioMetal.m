@@ -31,7 +31,10 @@ static BOOL encodeSlider(id<MTLCommandBuffer> buffer, id<MTLTexture> texture, NS
         NSString *text = [[NSString alloc] initWithData:source encoding:NSUTF8StringEncoding];
         if (!text.length) return;
         NSError *error = nil;
-        id<MTLLibrary> library = [device newLibraryWithSource:text options:nil error:&error];
+        MTLCompileOptions *options = [MTLCompileOptions new];
+        // The language of macOS 14, so every Mac compiles the same shader.
+        options.languageVersion = MTLLanguageVersion3_1;
+        id<MTLLibrary> library = [device newLibraryWithSource:text options:options error:&error];
         if (!library) { NSLog(@"Slider shader unavailable: %@", error); return; }
         MTLRenderPipelineDescriptor *descriptor = [[MTLRenderPipelineDescriptor alloc] init];
         descriptor.vertexFunction = [library newFunctionWithName:@"sliderVertex"];

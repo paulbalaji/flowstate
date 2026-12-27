@@ -1,22 +1,10 @@
-//! What Auto and the eyedropper draw: the whole photo very small, or only the
-//! picked area. Both take the preview's own path.
+//! Draw only the area under the eyedropper from the reduced preview.
 const std = @import("std");
 const raw = @import("raw_develop.zig");
 const geometry = @import("geometry.zig");
 const Settings = @import("develop.zig").Settings;
 const Linear = @import("sdr_profile.zig").Linear;
 const allocator = std.heap.page_allocator; // sg_raw_release frees it
-
-pub export fn sg_raw_meter_whole(source: ?*const raw.Prepared, w: usize, h: usize, out: ?*?*raw.Prepared) c_int {
-    const status = raw.sg_raw_reduce(source, w, h, out);
-    if (status != 0) return status;
-    const frame = out.?.*.?;
-    if (frame.native) |native| {
-        frame.native = null;
-        raw.sg_raw_release(@constCast(native));
-    }
-    return 0;
-}
 
 pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const Settings, sides: ?*const [4]f64, out: ?*?*raw.Prepared, size: ?*[2]usize) c_int {
     const src = source orelse return 1;
@@ -48,12 +36,11 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
     const h = @as(usize, @intFromFloat(high[1])) - y;
 
     const pixels = allocator.alloc(Linear, w * h) catch return 5;
-    const dst = raw.Handle.create() catch {
+    const dst = allocator.create(raw.Prepared) catch {
         allocator.free(pixels);
         return 5;
     };
     dst.* = src.*;
-    dst.native = null;
     dst.width = w;
     dst.height = h;
     dst.cache = null;
@@ -61,7 +48,7 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
     dst.colour.averages = pixels;
     if (src.model == .iphone) dst.model.iphone = src.model.iphone.reduced() catch {
         allocator.free(pixels);
-        allocator.destroy(@as(*raw.Handle, @alignCast(@fieldParentPtr("frame", dst))));
+        allocator.destroy(dst);
         return 5;
     };
     // The picture of a reversed frame is turned after it is drawn.

@@ -38,6 +38,10 @@ static id<MTLComputePipelineState> pipeline(const Pass *pass) {
     return state;
 }
 
+bool sg_metal_available(void) {
+    @autoreleasepool { return MTLCreateSystemDefaultDevice() != nil; }
+}
+
 void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void *samples,
                        void **pixels, void **output, void **data) {
     @autoreleasepool {
@@ -46,6 +50,8 @@ void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void *sa
             id<MTLDevice> device = MTLCreateSystemDefaultDevice();
             if (!device) return;
             MTLCompileOptions *options = [MTLCompileOptions new];
+            // The language of macOS 14, so every Mac compiles the same shader.
+            options.languageVersion = MTLLanguageVersion3_1;
             if (@available(macOS 15, *)) {
                 options.mathMode = MTLMathModeSafe;
                 options.mathFloatingPointFunctions = MTLMathFloatingPointFunctionsPrecise;

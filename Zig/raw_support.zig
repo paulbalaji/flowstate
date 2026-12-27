@@ -40,6 +40,16 @@ pub export fn sg_raw_profile_name(bytes: ?[*]const u8, len: usize) ?[*:0]const u
     return null;
 }
 
+/// Whether a reader knows this camera and layout but the picture is cut short.
+/// Q3, ZR and converted R6 Mark III files report this once they are developed.
+pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
+    const data = (bytes orelse return false)[0..len];
+    inline for (.{ @import("cr2_ifd.zig").parse, r6.inspect, gr3.parse, iphone.parse, @import("arw2_input.zig").parse }) |parse| {
+        if (parse(data)) |_| {} else |err| if (err == error.DamagedFile) return true;
+    }
+    return false;
+}
+
 test "RAW support reads the camera and ISO from the catalogue, then the file" {
     try std.testing.expect(sg_raw_offered("RICOH GR III ", 0) and sg_raw_offered("LEICA Q3", 100) and sg_raw_offered("LEICA Q3", 50000));
     for ([_]?[*:0]const u8{ null, "", "LEICA Q3 43", "RICOH GR IIIx" }) |model|
