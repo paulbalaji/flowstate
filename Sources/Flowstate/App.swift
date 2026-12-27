@@ -183,14 +183,10 @@ struct Flowstate: App {
 
 // Capture only the workspace. Preset discovery, volume monitoring and project
 // restoration belong to the live window and never run for documentation.
-@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool, native: Bool = false) throws -> some View {
+@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool) throws -> some View {
     let library = try Library(catalogue: catalogue)
     library.thumbnail = 182
-    if native {
-        library.send(develop ? .develop : .loupe)
-        library.send(.zoom)
-        if !develop { library.send(.inspector) }
-    } else if develop { library.send(.develop) }
+    if develop { library.send(.develop) }
     else if let root = library.folderRows.first, root.hasChildren {
         library.toggleFolder(root.path)
         library.scope = .folder(root.path)

@@ -1,5 +1,4 @@
 import Foundation
-import GrainZig
 
 package struct ExportPreset: Codable, Sendable {
     package let name: String
@@ -15,13 +14,8 @@ package struct ExportPreset: Codable, Sendable {
 
     package static func load(_ data: Data) throws -> [ExportPreset] {
         let presets = try JSONDecoder().decode([Self].self, from: data)
-        var fields = Fields()
-        let names = try presets.map { fields.raw(try key($0.name)) }
-        var numbers = [Int](repeating: 0, count: names.count)
-        guard sg_delivery_presets(fields.bytes, names, names.count, &numbers) else { throw invalid }
-        return zip(presets, numbers).map { preset, n in
-            n == 1 ? preset : Self(name: "\(preset.name) \(n)", settings: preset.settings)
-        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        guard Set(try presets.map { try key($0.name) }).count == presets.count else { throw duplicate }
+        return presets.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     package static func change(_ presets: [ExportPreset], original: String? = nil, name: String? = nil,

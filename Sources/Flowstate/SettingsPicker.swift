@@ -103,8 +103,6 @@ struct SettingsPicker: View {
                 ForEach(folders, id: \.self) { title in
                     Button(title) { folder = title }
                 }
-                Divider()
-                Button("New Folder…") { folder = "" }
             } label: { Image(systemName: "folder") }
                 .fixedSize().accessibilityLabel("Choose preset folder").help("Choose a folder or type a new name")
         }

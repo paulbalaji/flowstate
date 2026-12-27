@@ -42,7 +42,7 @@ extension Checks {
         settings.prefix = "Proof"
         let presets = try ExportPreset.change([], name: "Proofs", settings: settings)
         let renamed = try ExportPreset.change(presets, original: "Proofs", name: "Web")
-        let reloaded = try JSONDecoder().decode([ExportPreset].self, from: JSONEncoder().encode(renamed))
+        let reloaded = try ExportPreset.load(JSONEncoder().encode(renamed))
         try expect(reloaded.first?.settings == settings, "rename and reload keep size, naming and privacy choices")
         settings.includeCredit = false
         let privateSet = try ExportPreset.change(reloaded, original: "Web", name: "Web", settings: settings)
@@ -62,13 +62,11 @@ extension Checks {
         }
         let unique = try ExportPreset.change(cafe, name: "Cafe", settings: presets[0].settings)
         try expect(unique.count == 2, "preset names distinguish accents but reject case and composition duplicates")
-        let duplicates = cafe + (try ExportPreset.change([], name: "CAFE\u{301}", settings: presets[0].settings))
-            + (try ExportPreset.change([], name: "Café 2", settings: settings)) + cafe
-        let loaded = try ExportPreset.load(JSONEncoder().encode(duplicates))
-        let remaining = try ExportPreset.change(loaded, original: "Café 3")
-        try expect(loaded.count == 4 && loaded.first { $0.name == "CAFÉ 3" }?.settings.includeCredit == true &&
-                   remaining.map(\.name) == ["Café", "Café 2", "Café 4"] && remaining.allSatisfy { !$0.settings.includeCredit },
-                   "numbering equivalent preset names preserves each privacy choice")
+        let duplicate = try ExportPreset.change([], name: "CAFE\u{301}", settings: presets[0].settings)
+        do {
+            _ = try ExportPreset.load(JSONEncoder().encode(cafe + duplicate))
+            throw Failure("Loaded ambiguous export privacy settings.")
+        } catch let failure as Failure where failure.errorDescription == "An export preset already has that name." {}
         let journal = Catalogue.Journal(catalogue)
         for format in [ExportFormat.jpeg, .tiff] {
             for include in [false, true] {

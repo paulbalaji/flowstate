@@ -27,8 +27,6 @@ typedef struct { size_t groups, files; } sg_delivery_counts;
 uint8_t *sg_delivery_plan(const uint8_t *data, const sg_delivery_source *photos, size_t count,
                           sg_delivery_batch batch, sg_delivery_counts *example, size_t *size);
 
-// Keep the first spelling and reserve existing numbered names before assigning suffixes.
-bool sg_delivery_presets(const uint8_t *bytes, const sg_span *names, size_t count, size_t *counters);
 bool sg_card_names(const uint8_t *bytes, const sg_span *stems, size_t count,
                    const sg_span *occupied, size_t taken, size_t *counters);
 #endif

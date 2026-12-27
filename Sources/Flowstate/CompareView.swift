@@ -89,7 +89,7 @@ struct CompareView: View {
             .background(active ? Color.mount : .panel)
         }
         .buttonStyle(BareButtonStyle()).accessibilityAddTraits(active ? .isSelected : [])
-        .help("Mark this photo (↑ or ↓)")
+        .help("Select this photo (↑ or ↓)")
     }
 
     private var toolbar: some View {

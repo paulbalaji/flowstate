@@ -422,38 +422,6 @@ test "large grain softens an edge without moving the adjacent flat tones" {
     try std.testing.expect(means[1] > 0.38 and means[2] < 0.62 and means[1] < means[2]);
 }
 
-test "a crop and a whole frame deliver the same grain at the same size" {
-    const allocator = std.testing.allocator;
-    const width = 1200;
-    const height = 120;
-    const buffer = try allocator.alloc(f32, width * height * 3);
-    defer allocator.free(buffer);
-    const baseline = try allocator.alloc(f32, width * height * 3);
-    defer allocator.free(baseline);
-    for ([_]u32{ 0, 1 }) |turns| {
-        for ([_]f64{ 1, 0.7, 0.5, 0.25, 0.1 }) |fraction| {
-            const margin = (1 - fraction) / 2;
-            const s = Settings{
-                .crop = .{ margin, margin, 1 - margin, 1 - margin },
-                .turns = turns,
-                .straighten = if (fraction == 0.5) 3 else 0,
-                .grain = 40,
-                .edge = 900,
-            };
-            @memset(buffer, 0.25);
-            var pic = Picture{ .pixels = buffer, .width = width, .height = height, .full_long_edge = 6000 };
-            try develop.apply(&pic, s, allocator);
-            try std.testing.expectEqual(@as(usize, if (turns == 0) 900 else 90), pic.width);
-            try std.testing.expectEqual(@as(usize, 900 * 90 * 3), pic.pixels.len);
-            if (fraction == 1) {
-                @memcpy(baseline[0..pic.pixels.len], pic.pixels);
-            } else {
-                try std.testing.expectEqualSlices(f32, baseline[0..pic.pixels.len], pic.pixels);
-            }
-        }
-    }
-}
-
 test "grain keeps dark skin and bright sky samples inside the channel range" {
     const width = 2048;
     var pixels: [width * 6 * 3]f32 = undefined;
@@ -476,17 +444,19 @@ test "grain keeps dark skin and bright sky samples inside the channel range" {
     }
 }
 
-test "square, widescreen and tight crops deliver the whole photograph's grain" {
+test "every grain type keeps its spacing across crops and turns at the same delivered size" {
     const allocator = std.testing.allocator;
     const buffer = try allocator.alloc(f32, 480 * 320 * 3);
     defer allocator.free(buffer);
-    var patch: [100 * 200 * 3]f32 = undefined;
+    var patch: [100][100 * 3]f32 = undefined;
     for (0..textures.len) |kind| {
         for ([_]Settings{
             .{},
             .{ .crop_ratio = 1 },
             .{ .crop_ratio = 16.0 / 9.0 },
             .{ .crop = .{ 0.4, 0.3, 0.6, 0.6 } },
+            .{ .crop = .{ 0.25, 0.25, 0.75, 0.75 }, .straighten = 3 },
+            .{ .crop = .{ 0.45, 0.45, 0.55, 0.55 }, .turns = 1 },
         }, 0..) |crop, i| {
             var s = crop;
             s.grain_type = @intCast(kind);
@@ -496,8 +466,16 @@ test "square, widescreen and tight crops deliver the whole photograph's grain" {
             @memset(buffer, 0.25);
             var pic = Picture{ .pixels = buffer, .width = 480, .height = 320, .full_long_edge = 6000 };
             try develop.apply(&pic, s, allocator);
-            try std.testing.expectEqual(200, pic.width);
-            if (i == 0) @memcpy(&patch, pic.pixels[0..patch.len]) else try std.testing.expectEqualSlices(f32, &patch, pic.pixels[0..patch.len]);
+            if (s.turns == 0) {
+                try std.testing.expectEqual(200, pic.width);
+            } else {
+                try std.testing.expect(pic.width == 133 and pic.height == 200);
+            }
+            // Compare the same square of pixels even when the row stride changes.
+            for (&patch, 0..) |*row, y| {
+                const pixels = pic.pixels[y * pic.width * 3 ..][0..row.len];
+                if (i == 0) @memcpy(row, pixels) else try std.testing.expectEqualSlices(f32, row, pixels);
+            }
         }
     }
 }

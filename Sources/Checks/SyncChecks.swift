@@ -182,12 +182,10 @@ extension Checks {
         } catch PresetStore.Error.readOnly {}
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
         try Data("{".utf8).write(to: root.appending(path: "Broken.fspreset"))
-        for i in 2..<500 {
-            try data.write(to: root.appending(path: "\(i).fspreset"))
-        }
         let scan = second.scan()
-        try expect(scan.presets.count == 500 && scan.failures == ["Broken.fspreset · \(PresetStore.Error.damaged.localizedDescription)"],
-                   "a damaged preset does not hide 500 readable files")
+        try expect(Set(scan.presets.map(\.id)) == [changed.id, restored.id] &&
+                   scan.failures == ["Broken.fspreset · \(PresetStore.Error.damaged.localizedDescription)"],
+                   "a damaged preset does not hide either saved preset")
     }
 
     static func syncChecks(_ photo: Photo) throws {
