@@ -13,6 +13,8 @@ struct PhotoCanvas: NSViewRepresentable {
     let scrubbing: Bool
     let previewing: Bool
     let covered: Bool
+    /// The crop tool draws the photo itself.
+    let hidden: Bool
     let viewport: CGRect
     let canvas: CGSize
     let zoom: Int
@@ -107,7 +109,8 @@ package final class PhotoSurface: NSView {
         let settle = leaving || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
         if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
         let changed = clipping != request.clipping || view?.viewport != request.viewport ||
-            view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
+            view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing ||
+            view?.hidden != request.hidden
         #if TIMING
         if request.main, request.zoom > 0, view?.viewport != request.viewport, edits == request.picture.edits {
             answer = WindowTiming.Update(area: .canvas, photo: request.picture.id.value, input: WindowTiming.input,
@@ -356,7 +359,8 @@ package final class PhotoSurface: NSView {
     // Offscreen capture reads the prepared texture directly. There is no
     // display to present a drawable on until the window becomes visible.
     private func redraw() {
-        guard let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        // macOS drops every frame of a transparent layer.
+        guard view?.hidden != true, let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
         if view?.zoom == 0, view?.covered == true, refining != nil { return }
         submission += 1
         let draw = submission, batch = generation.withLock { $0 }

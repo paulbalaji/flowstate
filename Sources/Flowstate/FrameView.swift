@@ -226,7 +226,8 @@ private struct DevelopPhoto: View {
 
     private func canvas(_ dimensions: CGSize, _ pixels: CGRect) -> some View {
         PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
-                    developing: developing, scrubbing: scrubbing, previewing: previewing, covered: opening != nil, viewport: pixels, canvas: dimensions,
+                    developing: developing, scrubbing: scrubbing, previewing: previewing, covered: opening != nil,
+                    hidden: crop != nil && whole != nil, viewport: pixels, canvas: dimensions,
                     zoom: native == nil && opening == nil ? 0 : zoom,
                     prepared: { frame, full in
             let preview = CGSize(width: frame.width, height: frame.height)
