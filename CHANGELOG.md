@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - When your Mac runs low on memory, flowstate releases cached previews while keeping the current photo open.
+- On large selections, it’s faster to apply stars, flags and presets, paste or sync settings, and undo these changes.
 - The grid shows how many photos are selected, even when only one is selected. The Export button calls out a single selection among several photos. Copy, Paste and Sync confirm what they did.
 - Save Preset lists changes left out of your preset. Include them in one click. Saving your first preset keeps the presets you were browsing in view.
 - Import and Export make it clearer how to use the current folder. An empty catalogue shows an Import button without blank thumbnails. After export, the status line only lists skips and failures when they happen.

@@ -143,6 +143,12 @@ extension Edits {
     private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil) throws -> [Edits] {
         // Bound the transient JSON arena even for Select All on a large shoot.
         let selected = groups.map(\.rawValue)
+        // Apply once to a selection with identical settings. White balance
+        // eligibility is still checked per original by the caller.
+        if targets.count > 1, let first = targets.first, targets.dropFirst().allSatisfy({ $0 == first }) {
+            let values: [Edits] = try Request(targets: [first], source: self, previous: previous, selected: selected, modified: false).run()
+            return Array(repeating: values[0], count: targets.count)
+        }
         var results = [Edits]()
         results.reserveCapacity(targets.count)
         for start in stride(from: 0, to: targets.count, by: 256) {

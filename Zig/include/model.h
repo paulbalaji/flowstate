@@ -31,6 +31,8 @@ sg_model *sg_model_create(void);
 void sg_model_destroy(sg_model *model);
 // Existing slots keep their identity even when a file moves. Append in order.
 void sg_model_update(sg_model *model, const uint8_t *bytes, const sg_record *records, const size_t *slots, size_t count, const uint64_t *restoring);
+// Update only the two indexed marks and return the stable session ID for Undo.
+uint64_t sg_model_mark(sg_model *model, size_t slot, int64_t rating, uint8_t flag);
 void sg_model_remove(sg_model *model, const size_t *slots, size_t count);
 void sg_model_begin_search(sg_model *model);
 size_t sg_model_slot(sg_model *model, uint64_t id);
@@ -46,13 +48,9 @@ bool sg_model_duplicate(const sg_model *model, const char *digest);
 // Group replacement, Auto Sync or modified controls on one encoded batch.
 uint8_t *sg_edits(const uint8_t *data, size_t count, size_t *size);
 uint8_t *sg_edit_preset(const uint8_t *request, size_t len, const uint8_t *file, size_t count, size_t *size);
-typedef struct sg_inverse sg_inverse;
-sg_inverse *sg_inverse_create(const sg_model *model, const size_t *slots, size_t count, const uint8_t *data, size_t length);
-void sg_inverse_destroy(sg_inverse *action);
+uint64_t sg_model_identity(const sg_model *model, size_t slot);
 // Retire sorted catalogue slots. Returns true when the action is empty.
-bool sg_inverse_discard(const sg_model *model, sg_inverse *action, const size_t *slots, size_t count);
-// Borrows the snapshots. Retired slots are SIZE_MAX. Other missing identities fail.
-const uint8_t *sg_inverse_resolve(const sg_model *model, const sg_inverse *action, size_t *slots, size_t count, size_t *length);
+bool sg_inverse_discard(const sg_model *model, uint64_t *ids, size_t length, const size_t *slots, size_t count);
 void sg_history_push(sg_model *model, size_t slot, const uint8_t *data, size_t length);
 uint8_t *sg_history(const sg_model *model, size_t slot, size_t *length);
 #endif

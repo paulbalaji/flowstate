@@ -971,21 +971,26 @@ final class Library {
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
                from source: Photo? = nil, confirmation: String = "") {
         if let source, !canEdit(source) { reportSkipped(1); return }
+        guard canChangeSelection else { return }
         let all = model.positions(targets)
         let slots = all.filter { canEdit(photos[$0]) }
         guard !slots.isEmpty else { reportSkipped(all.count); return }
         do {
-            let recipients = slots.filter { photos[$0].id != source?.id }
+            let sourceIndex = source.flatMap { model.find($0.id) }.flatMap { slots.firstIndex(of: $0) }
+            var recipients = slots
+            if let sourceIndex { recipients.remove(at: sourceIndex) }
             // A drive may have reconnected while Sync was open. Keep the
             // white balances the dialogue promised to leave alone.
             let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
-            let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
-                                                       groups: groups, previous: source?.edits, preservingBalance: pending)
-            var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
-            if let source { replacements[source.id] = edits }
-            updateEdits(Set(replacements.keys)) { photo in
-                if let value = replacements[photo.id] { photo.edits = value }
-            }
+            var result = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
+                                            groups: groups, previous: source?.edits, preservingBalance: pending)
+            if let sourceIndex { result.edits.insert(edits, at: sourceIndex) }
+            saveEdits(at: slots, zip(slots, result.edits).map { slot, value in
+                var photo = photos[slot]
+                photo.edits = value
+                return photo
+            })
+            let skipped = result.skipped
             var message = job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
@@ -1059,9 +1064,60 @@ final class Library {
         }
     }
 
-    func mark(editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
-        guard let current else { return }
-        change(sg_mark_selection(workspace) ? selected : [current], editsOnly: editsOnly, update)
+    private var canChangeSelection: Bool { !searchPending || comparison != nil || keepingCandidate }
+
+    var markTargets: Set<Photo.ID> {
+        guard let current else { return [] }
+        return sg_mark_selection(workspace) ? selected : [current]
+    }
+
+    func mark(_ update: (inout Photo.Mark) -> Void, on targets: Set<Photo.ID>? = nil) {
+        guard canChangeSelection else { return }
+        let slots = model.positions(targets ?? markTargets)
+        guard !slots.isEmpty else { return }
+        // Unfinished Add rows may need inserting or withdrawing. Keep mixed
+        // selections in one transaction with their cancellable Undo targets.
+        if slots.contains(where: { photos[$0].needsDetails }) {
+            saveChanges(at: slots, updated(slots) { update(&$0.mark) })
+            return
+        }
+        let marks = slots.map { slot in
+            var value = photos[slot].mark
+            update(&value)
+            return value
+        }
+        saveMarks(marks, at: slots)
+    }
+
+    private func saveMarks(_ marks: [Photo.Mark], at slots: [Int]) {
+        do {
+            try catalogue.saveMarks(marks, in: photos, at: slots)
+        } catch {
+            status = "Ready"
+            self.error = "Changes weren’t saved. " + error.localizedDescription
+            return
+        }
+
+        var next = photos
+        var counts = tally
+        let previous = slots.map { next[$0].mark }
+        let ids = zip(slots, marks).map { slot, mark in
+            let old = next[slot].mark
+            if old.flag != mark.flag {
+                if old.flag != .none { counts[old.flag == .pick ? .picks : .rejects, default: 0] -= 1 }
+                if mark.flag != .none { counts[mark.flag == .pick ? .picks : .rejects, default: 0] += 1 }
+            }
+            next[slot].mark = mark
+            return model.mark(mark, at: slot)
+        }
+        registerUndo { library in
+            let resolved = ids.compactMap(library.model.slot)
+            guard resolved.count == ids.count else { throw Failure("A photo is no longer in this project.") }
+            library.saveMarks(previous, at: resolved)
+        }
+        photos = next
+        tally = counts
+        refresh()
     }
 
     var hasRecipients: Bool { selected.count > 1 && current.map(selected.contains) == true }
@@ -1175,34 +1231,38 @@ final class Library {
     }
 
     func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
-        guard !searchPending || comparison != nil || keepingCandidate else { return }
+        guard canChangeSelection else { return }
         let ids = targets ?? selected
         let all = model.positions(ids)
         let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
         if editsOnly {
             reportSkipped(all.count - indices.count)
-            let edited = zip(indices, changed).filter { photos[$0].edits != $1.edits }
-            if !edited.isEmpty {
-                before = false
-                saveChanges(at: edited.map(\.0), edited.map(\.1))
-            }
+            saveEdits(at: indices, changed)
         } else { saveChanges(at: indices, changed) }
     }
 
-    private func saveChanges(at indices: [Int], _ changed: [Photo]) {
+    private func saveEdits(at indices: [Int], _ changed: [Photo]) {
+        let edited = zip(indices, changed).filter { photos[$0].edits != $1.edits }
+        guard !edited.isEmpty else { return }
+        before = false
+        saveChanges(at: edited.map(\.0), edited.map(\.1), editsOnly: true)
+    }
+
+    private func saveChanges(at indices: [Int], _ changed: [Photo], editsOnly: Bool = false) {
         guard !indices.isEmpty else { return }
         do {
-            let inverse = try undo.map { _ in try model.inverse(photos, slots: indices, replacingWith: changed) }
+            let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
             try catalogue.save(changed)
             if let inverse {
                 let pending = changed.contains(where: \.needsDetails) ? inverse : nil
                 if let pending { pendingUndo.add(pending) }
                 registerUndo(pending: pending) { library in
                     let (slots, records) = try library.model.resolve(inverse, in: library.photos)
-                    library.saveChanges(at: slots, records)
+                    library.saveChanges(at: slots, records, editsOnly: editsOnly)
                 }
             }
+            var next = photos
             for (i, p) in zip(indices, changed) {
                 if p.needsDetails, p.pendingCapture == nil, incoming?.copied == false { capturePriority.insert(p.id) }
                 if photos[i].edits != p.edits, p.id == current {
@@ -1217,8 +1277,11 @@ final class Library {
                     model.remember(photos[i].edits, at: i)
                 }
                 if appliedPreset?.photo == p.id { appliedPreset?.follow(p.edits) }
-                photos[i] = p
+                next[i] = p
             }
+            photos = next
+            // Edits do not change the search index, sort order or membership.
+            if editsOnly { visible = VisiblePhotos(next, slots: visible.slots); return }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
             index(changed: indices)
         } catch {

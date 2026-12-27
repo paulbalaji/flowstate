@@ -117,7 +117,7 @@ extension Library {
     // photo moves to the first candidate without skipping it.
     func cull(_ key: WorkspaceShortcut) -> Bool {
         let advance: Bool
-        let update: (inout Photo) -> Void
+        let update: (inout Photo.Mark) -> Void
         switch key {
         case let .flag(value, next): advance = next; update = { $0.flag = value }
         case let .rate(value, next): advance = next; update = { $0.rating = value }
@@ -127,7 +127,7 @@ extension Library {
         default: return false
         }
         if let comparison {
-            change(selected, update)
+            mark(update, on: selected)
             if advance && error == nil {
                 if comparison.state.active == 0 { comparison.focus(1, in: self) }
                 else { comparison.step(1, in: self) }

@@ -185,6 +185,12 @@ package struct Photo: Identifiable, Codable, Sendable {
         guard let virtualCopy else { return url.path }
         return "version:\(virtualCopy.utf8.count):\(virtualCopy):\(url.path)"
     }
+    fileprivate func checkedKey() throws -> String {
+        let key = catalogueKey
+        guard url.isFileURL, !key.utf8.contains(0) else { throw Failure("Invalid photo key.") }
+        return key
+    }
+
     package fileprivate(set) var url: URL
     // Only an edit made during Add can persist a provisional record.
     // A retry must see the same file before it can complete the record.
@@ -219,6 +225,12 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var edits = Edits()
     // Nil in catalogues from before versions existed. Read renderingVersion.
     package internal(set) var rendering: Rendering?
+    package typealias Mark = (rating: Int, flag: Flag)
+    package var mark: Mark {
+        get { (rating, flag) }
+        set { (rating, flag) = newValue }
+    }
+
     package var flag = Flag.none
     package var rating = 0
     package var photographer = ""
@@ -596,12 +608,23 @@ package final class Catalogue {
         try save([photo], admission: pending?.digest ?? "")
     }
 
+    package func saveMarks(_ marks: [Photo.Mark], in photos: [Photo], at slots: [Int]) throws {
+        precondition(marks.count == slots.count)
+        try check(sg_catalogue_begin_marks(db))
+        defer { sg_catalogue_rollback(db) }
+        for (slot, mark) in zip(slots, marks) {
+            let photo = photos[slot]
+            let key = try photo.checkedKey()
+            try check(sg_catalogue_put_mark(db, key, Int64(mark.rating), mark.flag.rawValue))
+        }
+        try check(sg_catalogue_commit(db))
+    }
+
     package func save(_ photos: [Photo], admission pending: String? = nil) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         for photo in photos {
-            let key = photo.catalogueKey
-            guard photo.url.isFileURL, !key.utf8.contains(0) else { throw Failure("Invalid photo key.") }
+            let key = try photo.checkedKey()
             data.append(contentsOf: key.utf8)
             data.append(0)
             // An unedited provisional row lives only in the grid. Undo

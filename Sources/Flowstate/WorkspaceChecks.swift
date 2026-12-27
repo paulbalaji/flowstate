@@ -236,6 +236,8 @@ import os
     let catalogue = try Catalogue(at: root.appending(path: "Tally"))
     var photos = try (0..<4).map { try workspacePhoto(root.appending(path: "tally-\($0).CR2"), bytes: Data([UInt8($0 == 3 ? 2 : $0)])) }
     photos[0].flag = .pick
+    photos[1].rating = 5
+    for i in photos.indices { photos[i].edits.exposure = 1 }
     photos[1].albums = ["Best"]
     try catalogue.save(photos)
     let library = try Library(catalogue: catalogue)
@@ -247,6 +249,24 @@ import os
     guard library.tally[.picks] == 0, library.tally[.rejects] == 2, library.tally[.album("Best")] == 2 else { throw Failure("Sidebar numbers after a change") }
     undo.undo()
     guard library.tally[.picks] == 1, library.tally[.rejects] == 0, library.tally[.album("Best")] == 1 else { throw Failure("Sidebar numbers after undo") }
+    // Different prior marks must follow the photos even as a new rating
+    // reorders them and a flag filter hides them from the grid.
+    library.ordering = .rating
+    library.selectAll()
+    library.mark { $0.flag = .reject; $0.rating = 3 }
+    library.scope = .picks
+    guard library.visible.isEmpty, library.tally[.rejects] == 4 else { throw Failure("Stale pick filter after marking") }
+    undo.undo()
+    guard library.visible.map(\.id) == [photos[0].id], library.tally[.picks] == 1, library.tally[.rejects] == 0,
+          try catalogue.load().map(\.flag) == photos.map(\.flag) else { throw Failure("Undo lost mixed flags") }
+    library.scope = .all
+    guard library.visible.first?.id == photos[1].id, try catalogue.load().map(\.rating) == [0, 5, 0, 0] else {
+        throw Failure("Undo lost rating order")
+    }
+    undo.redo()
+    guard try catalogue.load().allSatisfy({ $0.rating == 3 && $0.flag == .reject && $0.edits.exposure == 1 }) else {
+        throw Failure("Redo changed an edit or missed a mark")
+    }
     // Only the smart collection may look selected while it is on show, and a changed filter ends that.
     library.filter.stars = 3
     library.saveFilter(named: "Three")
@@ -419,7 +439,7 @@ private func checkImportMode() throws {
         try ends("stepping to another photo") { lib.step(-1) }
         guard lib.current == first.id, lib.photos.map(\.edits) == original else { throw Failure("Edits after an eye was held") }
 
-        try edit("rotate") { lib.mark { $0.edits.turns = 1 } }
+        try edit("rotate") { lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = 1 } }
         guard lib.heldPanel == panel, lib.active?.edits.turns == 1 else { throw Failure("Rotation while an eye is held") }
         try ends("rotate and release", release)
         try edit("a slider step") {
@@ -851,7 +871,7 @@ private enum Interruption { case cancel, abandon, move }
     lib.undo = undo
     func rate(_ ids: Set<Photo.ID>, _ stars: Int) {
         undo.beginUndoGrouping()
-        lib.change(ids) { $0.rating = stars }
+        lib.mark({ $0.rating = stars }, on: ids)
         undo.endUndoGrouping()
     }
     rate([first.id], 1)

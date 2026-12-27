@@ -468,6 +468,17 @@ pub export fn sg_catalogue_relink_folders(self: *Catalogue, record: [*:0]const u
     return status(self.relinkFolders(record));
 }
 
+pub export fn sg_catalogue_begin_marks(self: *Catalogue) i32 {
+    return status(self.begin("UPDATE photos SET record=json_set(record,'$.rating',?3,'$.flag',?2) WHERE path=?1"));
+}
+
+pub export fn sg_catalogue_put_mark(self: *Catalogue, path: [*:0]const u8, rating: i64, flag: [*:0]const u8) i32 {
+    if (c.sqlite3_bind_int64(self.writer, 3, rating) != c.SQLITE_OK) return status(self.sqliteFail());
+    self.put(&.{ path, flag }) catch return -1;
+    if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The selection changed. Try again."));
+    return 0;
+}
+
 pub export fn sg_catalogue_begin_filters(self: *Catalogue) i32 {
     // Filter names are unique in a project. Preserve unknown options when
     // another collection is added or removed, without reviving deleted rows.
