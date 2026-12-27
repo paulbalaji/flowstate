@@ -50,6 +50,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Back Up Catalogue warns you if another file has taken the place of the open catalogue.
+- Copy waits for the drive to save the photo and its place in the folder before reporting success.
+- If a save fails during Undo or Redo, you can try the same action again.
+- Auto Sync switches off when you leave Develop, so Reset in Loupe affects only the photo on screen.
+- Copy no longer skips a photo just because it is on another card or in another folder.
 - A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
 
 ### Known limitations
