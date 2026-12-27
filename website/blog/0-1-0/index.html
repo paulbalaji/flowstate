@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The first version of flowstate imports a shoot, sorts it, edits it and exports JPEGs. What it could do, and what was still missing.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-26T22:25:45Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-1-0/">
+  <meta property="og:title" content="flowstate 0.1.0: the first version · flowstate">
+  <meta property="og:description" content="The first version of flowstate imports a shoot, sorts it, edits it and exports JPEGs. What it could do, and what was still missing.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/flags.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="792">
+  <meta property="og:image:height" content="330">
+  <meta property="og:image:alt" content="Two mountain photos in the Library, one flagged as a pick with five stars">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>flowstate 0.1.0: the first version · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-1-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">flowstate 0.1.0, 26 December 2026</p>
+        <h1 id="title">The first version</h1>
+      </div>
+      <div>
+        <p>0.1.0 takes a shoot from the memory card to finished JPEGs. It needs a Mac with Apple Silicon and macOS 14 or later, and it still goes by its first name, Silvergrain.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="import-title">
+      <h2 id="import-title">Import without touching the originals</h2>
+      <div>
+        <p>There are two ways to bring photos in. Add leaves them where they are. Copy puts them in one folder, checks every copy and skips exact duplicates. When you insert a memory card, the app offers to import it.</p>
+        <p>Stars, collections and edits are saved in the catalogue. The app never changes an original and never puts a file of its own beside it. You can keep everything in one catalogue or start a separate project for a job.</p>
+      </div>
+    </section>
+
+    <section class="beside" aria-labelledby="sort-title">
+      <div>
+        <h2 id="sort-title">Sort first, edit later</h2>
+        <p>Press 1 to 5 for stars, P to pick and X to reject. Hold Shift with any of them to move to the next photo.</p>
+        <p>You can then filter by rating, camera, lens, exposure or time, drag photos into collections, or save the search as a smart collection.</p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/flags.avif"><img src="/photos/flags.jpg" fetchpriority="high" width="792" height="330" alt="Golden Valley flagged as a pick with five stars beside Oldman Lake with three stars"></picture>
+    </section>
+
+    <section class="prose" aria-labelledby="batch-title">
+      <h2 id="batch-title">Edit one photo, then the rest</h2>
+      <div>
+        <p>Develop has the tone and colour sliders, curves, colour grading, sharpening, grain, crop and transform. When a series needs the same edit, copy it from one photo and paste it to the others. You choose which settings go along. Auto Sync does it live, so each change reaches every selected photo.</p>
+        <p>One Undo takes the whole batch back.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="presets-title">
+      <h2 id="presets-title">Lightroom presets, with the gaps listed</h2>
+      <div>
+        <p>The app reads Lightroom presets, both XMP and the older <code>.lrtemplate</code> files. Masks and Adobe’s profiles don’t come across in this version, and the result is approximate. So before you use a preset, you see which of its settings can’t be applied.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="colour-title">
+      <h2 id="colour-title">Colour was the weak point</h2>
+      <div>
+        <p>In 0.1.0, Develop left reading RAWs to macOS, and the colours didn’t match Lightroom’s. An export option called Match Lightroom came closer for certain files from seven cameras. But Develop couldn’t show you the result, any edit beyond a crop or a quarter turn ruled the photo out, and it needed Lightroom Classic installed.</p>
+        <p>We replaced that option one version later. <a href="/blog/0-2-0/">In 0.2.0</a> you choose the profile in Develop and see it while you edit.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="missing-title">
+      <h2 id="missing-title">What was missing</h2>
+      <div>
+        <p>0.1.0 had no masks and no healing, and a crop could only have a fixed shape such as 3:2 or 4:5. Free crop came <a href="/blog/0-4-0/">in 0.4.0</a>, masks and Heal <a href="/blog/0-5-0/">in 0.5.0</a>.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="all-title">
+      <h2 id="all-title">Every change</h2>
+      <div>
+        <p>The <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0">release notes for 0.1.0</a> list everything, with the download.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>
