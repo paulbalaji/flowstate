@@ -1,9 +1,10 @@
 import AppKit
+import CryptoKit
 @testable import Flowstate
 import Grain
 
 /// What only the package can show. It starts like the app that people download, in the background and with a home of its own.
-@MainActor func checkPackage(_ app: URL, _ root: URL) throws -> Bool {
+@MainActor func checkPackage(_ app: URL, _ root: URL) throws {
     guard let bundle = Bundle(url: app), let info = bundle.infoDictionary, let executable = bundle.executableURL else { throw Failure("No app at \(app.path)") }
     guard bundle.bundleIdentifier == "com.paulbalaji.flowstate" else { throw Failure("The app is called \(bundle.bundleIdentifier ?? "nothing")") }
     guard let version = info["CFBundleShortVersionString"] as? String, version.wholeMatch(of: /\d+\.\d+\.\d+/) != nil else { throw Failure("The app has no version") }
@@ -23,8 +24,11 @@ import Grain
     try signature.run()
     signature.waitUntilExit()
     guard signature.terminationStatus == 0 else { throw Failure("The signature does not match the app") }
+    // Scripts/host.sh notes which app it built these checks with. Those of another build would pass an app they never saw.
+    let noted = try? String(contentsOf: Bundle.main.executableURL!.deletingLastPathComponent().appending(path: "AppChecks.app-sha256"), encoding: .utf8)
+    let sum = SHA256.hash(data: try Data(contentsOf: executable)).map { String(format: "%02x", $0) }.joined()
+    guard noted?.trimmingCharacters(in: .whitespacesAndNewlines) == sum else { throw Failure("These checks were built with another app") }
 
-    guard hasSession else { return false }
     func saved() -> NSDictionary {
         CFPreferencesCopyMultiple(nil, "com.paulbalaji.flowstate" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
     }
@@ -36,6 +40,17 @@ import Grain
     running.standardOutput = try FileHandle(forWritingTo: output)
     running.standardError = FileHandle.nullDevice
     func said() -> String { (try? String(contentsOf: output, encoding: .utf8)) ?? "" }
+    // An old script must not open the user's catalogue instead of checking something.
+    let old = Process()
+    old.executableURL = executable
+    old.arguments = ["--check-workspace"]
+    old.environment = running.environment
+    old.standardOutput = FileHandle.nullDevice
+    old.standardError = FileHandle.nullDevice
+    try old.run()
+    defer { if old.isRunning { old.terminate(); old.waitUntilExit() } }
+    try waitFor("The app opens with --check-workspace") { !old.isRunning }
+    guard old.terminationStatus == 2, !FileManager.default.fileExists(atPath: home.path) else { throw Failure("The app accepts --check-workspace") }
     /// Without its name or content, which would need a permission.
     func window() -> Bool {
         let all = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
@@ -60,7 +75,6 @@ import Grain
     }
     guard NSDictionary(contentsOf: home.appending(path: "Settings.plist"))?["testRun"] as? Bool == true else { throw Failure("The app does not keep its settings in its home") }
     guard saved() == before else { throw Failure("The app changed the user's settings") }
-    return true
 }
 
 /// Starts the app in a process of its own, which changes its window and quits.

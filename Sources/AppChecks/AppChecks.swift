@@ -6,6 +6,11 @@ import Foundation
 @main @MainActor enum AppChecks {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
+        // Without one, for example over SSH, most checks would be left out and the app never started.
+        guard hasSession else {
+            print("FAIL AppChecks needs someone logged in on the screen of this Mac")
+            exit(1)
+        }
         switch arguments.first {
         case menuCheck where ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] != nil:
             Flowstate.started = checkMenu
