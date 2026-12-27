@@ -9,7 +9,31 @@ func photoCountLabel(_ count: Int) -> String {
 func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoCountLabel(count) }
 
 @_cdecl("sg_macos_run")
-@MainActor public func runMacHost() { Flowstate.main() }
+@MainActor public func runMacHost() {
+    let variables = ProcessInfo.processInfo.environment
+    // A command written for the old name must not open the user's catalogue.
+    for name in ["HOME", "BACKGROUND"] where variables["FLOWSTATE_\(name)"] == nil && variables["SILVERGRAIN_\(name)"] != nil { // old name
+        print("Use FLOWSTATE_\(name) instead of SILVERGRAIN_\(name).") // old name
+        exit(1)
+    }
+    if let home = variables["FLOWSTATE_HOME"], !keepSettings(in: URL(fileURLWithPath: home)) {
+        print("Cannot keep the settings of a test run apart")
+        exit(1)
+    }
+    Flowstate.main()
+}
+
+// Test runs must not change the user's settings, nor may the window position
+// that AppKit saves. Both go to the file named after the bundle identifier, which
+// can be a path. Must come before anything reads a setting.
+@MainActor func keepSettings(in folder: URL) -> Bool {
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let bundle = CFBundleGetMainBundle(), path = folder.appending(path: "Settings").path
+    (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = path
+    // Too late if anything has read a setting. Prove it by reading, because a write could land in the user's file.
+    CFPreferencesSetAppValue("testRun" as CFString, true as CFBoolean, path as CFString)
+    return UserDefaults.standard.bool(forKey: "testRun")
+}
 
 struct Flowstate: App {
     @ViewState private var projects = Projects()
