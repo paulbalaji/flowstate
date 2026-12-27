@@ -105,7 +105,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     }
 }
 
-/// FLOWSTATE_PART=0/3 runs the first of three parts of the table. A scene's place in the list gives its part.
+/// FLOWSTATE_PART=0/3 runs the first of three parts of the table.
 private func part() throws -> (index: Int, count: Int) {
     guard let text = ProcessInfo.processInfo.environment["FLOWSTATE_PART"] else { return (0, 1) }
     let numbers = text.split(separator: "/").map { Int($0) ?? -1 }
@@ -205,6 +205,7 @@ private func part() throws -> (index: Int, count: Int) {
     try update()
     // One panel at a time keeps the window quick.
     let panels = headings().map(\.name)
+    var settles = true // The part that a panel belongs to checks that it comes to rest.
     func develop(_ panel: String) throws {
         if !lib.develop { lib.send(.develop) }
         if lib.toolOpen || lib.masking { lib.send(.finishTool) }
@@ -213,7 +214,7 @@ private func part() throws -> (index: Int, count: Int) {
         // Detail folds its fine points, and Lens Corrections starts on its other tab.
         for heading in headings() where heading.closed && !panels.contains(heading.name) { _ = heading.element.perform(press) }
         if spoken.contains("Manual") { try spoken.press("Manual") }
-        try rest(spoken, panel)
+        if settles { try rest(spoken, panel) }
         try update()
     }
     typealias Scene = (name: String, open: () throws -> Void, drags: () throws -> [Control])
@@ -238,12 +239,18 @@ private func part() throws -> (index: Int, count: Int) {
             try develop("Colour Grading")
         }, { [] }))
     }
+    /// A scene's place in the list gives its part. A brush and a gradient go with Masking, which tries the endings of a mask.
+    func mine(_ scene: Scene) -> Bool {
+        let own = scenes.map(\.name).filter { !["Brush", "A gradient"].contains($0) }
+        return (own.firstIndex(of: scene.name) ?? own.count - 1) % part.count == part.index
+    }
     for photo in [second, first] {
         lib.select(photo)
-        for (place, scene) in scenes.enumerated() {
+        for scene in scenes {
+            settles = mine(scene)
             trail.place = "setting up \(scene.name) on photo \(photo.id == first.id ? 1 : 2)"
             try scene.open()
-            if place % part.count == part.index, photo.id == second.id, let scroll = lib.keyboard.rows.allObjects.first(where: { $0.window != nil })?.enclosingScrollView {
+            if settles, photo.id == second.id, let scroll = lib.keyboard.rows.allObjects.first(where: { $0.window != nil })?.enclosingScrollView {
                 try squeeze(spoken, scroll, scene.name)
             }
             var left = try sliders().map(\.name)
@@ -259,6 +266,7 @@ private func part() throws -> (index: Int, count: Int) {
         }
         lib.panels.grading = "Three-way"
     }
+    settles = true
     trail.place = "setting up repairs and masks"
     lib.select(second)
     try repair(lib, at: 0.7, mode: "clone")
@@ -296,17 +304,17 @@ private func part() throws -> (index: Int, count: Int) {
         guard open() else { throw Failure("A tool did not open") }
     }
     scenes += [
-        ("Crop", {
-            try tool(.crop) { lib.cropTool }
-            try waitFor("No crop frame") { lib.crop.frame != nil }
-        }, { [drag("Moving a crop", centre, 20, 10), drag("Turning a crop", CGPoint(x: centre.x, y: spoken.host.bounds.height - 120), 40, 0)] }),
-        ("Heal", {
-            try tool(.heal) { lib.healing }
-        }, { [drag("Painting a repair", centre, 20, 10)] }),
         ("A repair", {
             try tool(.heal) { lib.healing }
             (lib.heal.selected, lib.heal.showSpots) = (0, true)
         }, { [] }),
+        ("Heal", {
+            try tool(.heal) { lib.healing }
+        }, { [drag("Painting a repair", centre, 20, 10)] }),
+        ("Crop", {
+            try tool(.crop) { lib.cropTool }
+            try waitFor("No crop frame") { lib.crop.frame != nil }
+        }, { [drag("Moving a crop", centre, 20, 10), drag("Turning a crop", CGPoint(x: centre.x, y: spoken.host.bounds.height - 120), 40, 0)] }),
         ("Masking", { try tool(.mask) { lib.masking } }, { [] }),
         ("Brush", {
             try tool(.mask) { lib.masking }
@@ -480,7 +488,7 @@ private func part() throws -> (index: Int, count: Int) {
     }
 
     var seen = Set<String>(), done = Set<String>()
-    for (place, scene) in scenes.enumerated() where place % part.count == part.index {
+    for scene in scenes where mine(scene) {
         trail.place = "opening \(scene.name)"
         let earlier = (cells, ContinuousClock.now)
         try scene.open()

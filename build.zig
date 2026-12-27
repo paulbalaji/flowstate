@@ -62,8 +62,9 @@ pub fn build(b: *std.Build) void {
     b.step("test-core", "Run Zig unit tests").dependOn(&run.step);
 
     // Swift needs the engine only to link, so its libraries compile while Zig does. Captured output lets the steps overlap.
-    const library = swift(b, &.{ "--target", "Grain" });
-    const host = swift(b, &.{ "--product", "FlowstateMac" });
+    const library = script(b, &.{ "library", "--target", "Grain" });
+    const host = script(b, &.{ "library", "--product", "FlowstateMac" });
+    const icon = script(b, &.{"icon"});
     const checks = b.addSystemCommand(&.{ "Scripts/host.sh", "checks" });
     checks.addFileArg(engine.getEmittedBin());
     checks.addFileArg(preview);
@@ -73,6 +74,7 @@ pub fn build(b: *std.Build) void {
 
     const app = b.addSystemCommand(&.{ "Scripts/host.sh", "app" });
     app.step.dependOn(&host.step);
+    app.step.dependOn(&icon.step);
     app.addFileArg(engine.getEmittedBin());
     app.addFileArg(preview);
     app.addFileArg(main.getEmittedBin());
@@ -110,8 +112,8 @@ pub fn build(b: *std.Build) void {
     }
 }
 
-fn swift(b: *std.Build, arguments: []const []const u8) *std.Build.Step.Run {
-    const command = b.addSystemCommand(&.{ "Scripts/host.sh", "library" });
+fn script(b: *std.Build, arguments: []const []const u8) *std.Build.Step.Run {
+    const command = b.addSystemCommand(&.{"Scripts/host.sh"});
     command.addArgs(arguments);
     command.expectExitCode(0);
     command.has_side_effects = true;

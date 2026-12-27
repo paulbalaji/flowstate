@@ -4,6 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 action=$1
 build=(swift build -c release)
+# CI optimises file by file, on every core. A whole module takes more than twice as long, on one core for most of it.
+# What people download is one module, which release.sh checks.
+[[ -z ${CI:-} ]] || build+=(-Xswiftc -no-whole-module-optimization)
 unset FLOWSTATE_TIMING
 if [[ $action == timing ]]; then
     # The hooks need a compile flag. Keep these objects away from the app's.
@@ -11,6 +14,10 @@ if [[ $action == timing ]]; then
     build+=(--scratch-path .build/timing)
 fi
 if [[ $action == library ]]; then exec "${build[@]}" "${@:2}" >&2; fi
+if [[ $action == icon ]]; then
+    xcrun swift Scripts/icon.swift .build/flowstate.iconset
+    exec iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
+fi
 engine=$2
 preview=$3
 shift 3
@@ -51,8 +58,6 @@ esac
 
 app=.build/flowstate.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-xcrun swift Scripts/icon.swift .build/flowstate.iconset
-iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
 cp Resources/wordmark.svg Resources/howe-ridge.jpg "$app/Contents/Resources/"
 cp .build/flowstate.icns "$app/Contents/Resources/flowstate.icns"
 xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libFlowstateMac.a" "$engine" "$preview" \
