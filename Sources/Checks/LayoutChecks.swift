@@ -70,11 +70,11 @@ extension Checks {
         let wide = WorkspaceLayout.Inspector(size: CGSize(width: 350, height: 1200), cropping: false)
         let scrolled = WorkspaceLayout.Inspector(size: CGSize(width: 350, height: 1200), cropping: false, panelWidth: 307)
         try expect(narrow.histogram == 41 && narrow.toolbox == 30 && narrow.footer == 32 &&
-                   wide.histogram == 113 && wide.toolbox == 36 && wide.footer == 41 &&
-                   wide.leading == 10 && wide.trailing == 18 && wide.panelInset == 10 &&
+                   wide.histogram == 119 && wide.toolbox == 36 && wide.footer == 41 &&
+                   wide.leading == 10 && wide.trailing == 0 && wide.panelInset == 10 &&
                    wide.detailMagnified == 810 && wide.curveInset == 6 && wide.detailInset == 34,
                    "compact crop tools preserve vertical room for the adjustment panels")
-        try expect(narrow.wheel == 84 && wide.wheel == 125 && wide.singleWheel == 212.5 &&
+        try expect(narrow.wheel == 93 && wide.wheel == 134 && wide.singleWheel == 134 * 1.7 &&
                    scrolled.wheel == 117 && scrolled.singleWheel < wide.singleWheel,
                    "grading wheels reserve space for a persistent scrollbar")
         let size = CGSize(width: 700, height: 600)

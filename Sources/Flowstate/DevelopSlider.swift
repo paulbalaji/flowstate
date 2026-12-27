@@ -13,10 +13,6 @@ extension FocusedValues {
     }
 }
 
-private struct BasicWidthKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 0
-}
-
 private struct FinishEditKey: EnvironmentKey {
     static let defaultValue: @MainActor () -> Void = {}
 }
@@ -34,11 +30,6 @@ extension Color {
 }
 
 extension EnvironmentValues {
-    var basicWidth: CGFloat {
-        get { self[BasicWidthKey.self] }
-        set { self[BasicWidthKey.self] = newValue }
-    }
-
     var finishEdit: @MainActor () -> Void {
         get { self[FinishEditKey.self] }
         set { self[FinishEditKey.self] = newValue }
@@ -72,7 +63,6 @@ struct DevelopSlider: View {
     @Environment(\.finishEdit) private var finishEdit
     @Environment(\.targetAdjustment) private var targetAdjustment
     @Environment(\.activeAdjustment) private var activeAdjustment
-    @Environment(\.basicWidth) private var basicWidth
     @ViewState private var drag = SliderScale.Drag()
     @GestureState private var pressed = false
     @ViewState private var editing = false
@@ -102,10 +92,10 @@ struct DevelopSlider: View {
 
     // Keep the editable field ungrouped so decimal input stays unambiguous.
     private var readout: String {
-        guard basicWidth > 0, placeholder == nil else { return label }
+        guard placeholder == nil else { return label }
         let amount = scale.rounded(value)
         if scale.range.lowerBound >= 1000 { return amount.formatted() }
-        guard amount != 0 else { return label }
+        guard amount != 0, scale.range.lowerBound < 0 else { return label }
         return (amount < 0 ? "−\u{2009}" : "+\u{2009}") + String(format: "%.*f", scale.digits, abs(amount))
     }
 
@@ -131,7 +121,7 @@ struct DevelopSlider: View {
     }
 
     var body: some View {
-        let row = SliderScale.row(basicWidth: basicWidth)
+        let row = SliderScale.row
         HStack(spacing: row.gap) {
             if !compact {
                 let active = activeAdjustment == title
@@ -193,7 +183,6 @@ struct DevelopSlider: View {
                 }.frame(width: row.field_width, height: row.field_height)
             }
         }
-        .padding(.trailing, row.trailing)
         .font(.system(size: Style.body)).frame(height: compact ? row.rail_height : row.label_height)
         .disabled(placeholder != nil).opacity(placeholder == nil ? 1 : 0.45)
         .focusable(enabled && placeholder == nil, interactions: .edit)

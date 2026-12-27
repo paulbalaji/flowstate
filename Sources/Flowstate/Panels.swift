@@ -57,49 +57,11 @@ struct Inspector: View {
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                if lib.develop { adjustments(layout) }
-                PanelSection { SectionHeader(title: "Metadata") } content: {
-                VStack(alignment: .leading, spacing: 6) {
-                    detail("Camera", photo.camera)
-                    detail("Serial", photo.exif?.serial ?? "")
-                    detail("Lens", photo.lens)
-                    HStack(spacing: 7) {
-                        field("Taken")
-                        Button { lib.sheet = .time } label: {
-                            Text(photo.displayCapture.isEmpty ? "Set time…" : CaptureLabel.text(photo.displayCapture))
-                                .font(.figures(Style.body)).lineLimit(1).allowsTightening(true)
-                        }.buttonStyle(ValueButtonStyle(edited: photo.displayCapture != photo.capture))
-                        .help(photo.capture.isEmpty ? "Adjust time for selection" : "Adjust time for selection. Original \(photo.capture)")
-                    }
-                    detail("Size", "\(photo.width) × \(photo.height) \(photo.format)")
-                    HStack(spacing: 7) {
-                        field("Credit")
-                        Button { lib.sheet = .credit } label: {
-                            Text(photo.photographer.isEmpty ? "Set photographer…" : photo.photographer)
-                                .lineLimit(1).truncationMode(.middle)
-                        }.buttonStyle(ValueButtonStyle()).help(photo.photographer.isEmpty ? "Edit photographer for selection" : "Edit photographer · \(photo.photographer)")
-                    }
-                    let folder = photo.url.deletingLastPathComponent().path
-                    HStack(spacing: 7) {
-                        field("Folder")
-                        Button { NSWorkspace.shared.activateFileViewerSelecting([photo.url]) } label: {
-                            Text(folder).lineLimit(1).truncationMode(.middle)
-                        }.buttonStyle(ValueButtonStyle()).help(folder + "\nShow the original in Finder")
-                    }
-                }.padding(.horizontal, layout.panelInset).padding(.bottom, 14)
+                // Crop is one task with its own Done. The other panels come back with it.
+                if lib.develop && !lib.cropTool { adjustments(layout) }
+                if !lib.cropTool { facts(layout) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
-                PanelSection { SectionHeader(title: "Analysis") } content: {
-                VStack(alignment: .leading, spacing: 6) {
-                    detail("Sharpness", photo.focus.formatted(.number.precision(.fractionLength(0))))
-                        .help("Estimated from edge contrast. Compare similar scenes at the same scale.")
-                    detail("Subjects", photo.tags.joined(separator: ", "))
-                    if lib.isDuplicate(photo) {
-                        Label("Identical file in library", systemImage: "square.on.square").foregroundStyle(Color.ink)
-                    }
-                }.padding(.horizontal, layout.panelInset).padding(.bottom, 14)
-                }
-                }
                 .padding(.leading, layout.leading).padding(.trailing, layout.trailing)
             }
             if lib.develop {
@@ -137,6 +99,50 @@ struct Inspector: View {
         .onDisappear { lib.draft = nil }
     }
 
+    /// What the camera wrote. Closed in Develop, where the photo is worked on and not read about.
+    private func facts(_ layout: WorkspaceLayout.Inspector) -> some View {
+        let open = lib.develop ? $factsInDevelop : $factsInLibrary
+        return PanelSection {
+            Button { open.wrappedValue.toggle() } label: { SectionHeader(title: "Metadata", open: open.wrappedValue) }
+                .accessibilityValue(open.wrappedValue ? "Expanded" : "Collapsed")
+        } content: {
+            if open.wrappedValue {
+                VStack(alignment: .leading, spacing: 6) {
+                    detail("Camera", photo.camera)
+                    detail("Serial", photo.exif?.serial ?? "")
+                    detail("Lens", photo.lens)
+                    HStack(spacing: 7) {
+                        field("Taken")
+                        Button { lib.sheet = .time } label: {
+                            Text(photo.displayCapture.isEmpty ? "Set time…" : CaptureLabel.text(photo.displayCapture))
+                                .font(.figures(Style.body)).lineLimit(1).allowsTightening(true)
+                        }.buttonStyle(ValueButtonStyle(edited: photo.displayCapture != photo.capture))
+                        .help(photo.capture.isEmpty ? "Adjust time for selection" : "Adjust time for selection. Original \(photo.capture)")
+                    }
+                    detail("Size", "\(photo.width) × \(photo.height) \(photo.format)")
+                    HStack(spacing: 7) {
+                        field("Credit")
+                        Button { lib.sheet = .credit } label: {
+                            Text(photo.photographer.isEmpty ? "Set photographer…" : photo.photographer)
+                                .lineLimit(1).truncationMode(.middle)
+                        }.buttonStyle(ValueButtonStyle()).help(photo.photographer.isEmpty ? "Edit photographer for selection" : "Edit photographer · \(photo.photographer)")
+                    }
+                    let folder = photo.url.deletingLastPathComponent().path
+                    HStack(spacing: 7) {
+                        field("Folder")
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([photo.url]) } label: {
+                            Text(folder).lineLimit(1).truncationMode(.middle)
+                        }.buttonStyle(ValueButtonStyle()).help(folder + "\nShow the original in Finder")
+                    }
+                    detail("Subjects", photo.tags.joined(separator: ", "))
+                    if lib.isDuplicate(photo) { detail("Duplicate", "Identical file in library") }
+                }.padding(.horizontal, layout.panelInset).padding(.bottom, 14)
+            }
+        }
+    }
+
+    @AppStorage("inspector.metadata.library") private var factsInLibrary = true
+    @AppStorage("inspector.metadata.develop") private var factsInDevelop = false
     @ViewState private var histogramOpen = true
 
     private func histogram(_ layout: WorkspaceLayout.Inspector) -> some View {
@@ -153,12 +159,12 @@ struct Inspector: View {
                         Spacer(minLength: 4)
                     }
                     DisclosureMark(open: histogramOpen)
-                }.foregroundStyle(Color.quietInk).padding(.trailing, layout.panelInset).frame(height: 27).contentShape(Rectangle())
+                }.foregroundStyle(Color.quietInk).frame(height: 27).contentShape(Rectangle())
             }
             .help(histogramOpen ? "Hide the histogram" : "Show the histogram")
             .accessibilityLabel("Histogram, " + photo.settings).accessibilityValue(histogramOpen ? "Expanded" : "Collapsed")
             if !lib.develop { rating.padding(.leading, layout.panelInset + Style.axis).padding(.top, 4).padding(.bottom, 8) }
-        }.padding(.leading, layout.leading).padding(.trailing, layout.trailing).padding(.top, 8)
+        }.padding(.leading, layout.leading).padding(.trailing, layout.trailing + layout.panelInset).padding(.top, 8)
     }
 
     private func tool(_ symbol: Glyph.Name, _ active: Bool, _ name: String, _ help: String, action: @escaping () -> Void) -> some View {
@@ -189,7 +195,7 @@ struct Inspector: View {
 
     private func adjustments(_ layout: WorkspaceLayout.Inspector) -> some View {
         VStack(spacing: 0) {
-            section("Basic", open: true) { basic(inset: layout.panelInset) }
+            section("Basic", open: true) { basic }
             section("Tone Curve") {
                 CurvePanel(value: staged(\.curves, CurveEdits()), lib: lib, photo: displayed)
             }
@@ -198,6 +204,7 @@ struct Inspector: View {
                 MixerPanel(value: colourEdits, monochrome: monochrome)
             }
             section("Colour Grading") { GradingPanel(value: colourEdits) }
+            section("Grain", open: true) { GrainPanel(value: staged(\.finishing, FinishingEdits())) }
             section("Detail") {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }
@@ -217,7 +224,7 @@ struct Inspector: View {
         }
     }
 
-    private func basic(inset: CGFloat) -> some View {
+    private var basic: some View {
         let values = staged(\.basic, BasicEdits())
         let rainbow = Color.railRainbow
         return VStack(alignment: .leading, spacing: 0) {
@@ -250,7 +257,7 @@ struct Inspector: View {
             groupTitle("Tone", .tone)
                 .overlay(alignment: .bottomTrailing) {
                     Button { lib.autoAdjust(photo, whiteBalance: false) } label: { Text("Auto").padding(.horizontal, 6) }
-                        .buttonStyle(ToolButtonStyle(word: true, width: nil, height: 20)).padding(.trailing, SliderScale.row(basicWidth: panelWidth - 2 * inset).trailing - 6)
+                        .buttonStyle(ToolButtonStyle(word: true, width: nil, height: 20)).padding(.trailing, -6)
                         .help("Set tone automatically")
                 }
             DevelopSlider("Exposure", value: stage(\.exposure), range: -5...5, digits: 2)
@@ -270,7 +277,6 @@ struct Inspector: View {
                 DevelopSlider("Saturation", value: stage(\.saturationAmount), colors: rainbow)
             }
         }
-        .environment(\.basicWidth, max(1, panelWidth - 2 * inset))
     }
 
     private func groupTitle(_ title: String, _ group: BasicGroup) -> some View {
@@ -671,9 +677,8 @@ func withoutPanel(_ title: String, _ current: Edits, correctable: Bool) -> Edits
         edits.finishing?.scale = 100
         edits.finishing?.offsetX = 0
         edits.finishing?.offsetY = 0
-    case "Effects":
-        edits.finishing?.amount = 0
-        edits.finishing?.grain = 0
+    case "Effects": edits.finishing?.amount = 0
+    case "Grain": edits.finishing?.grain = 0
     default: break
     }
     return edits

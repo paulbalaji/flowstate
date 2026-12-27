@@ -50,11 +50,10 @@ int32_t sg_slider_end(sg_slider_drag *drag, uint32_t scrub, uint32_t *action);
 typedef struct { double thumb_x, thumb_size; } sg_slider_geometry;
 
 typedef struct {
-    double gap, label_width, label_height, field_width, field_height, rail_height, trailing;
+    double gap, label_width, label_height, field_width, field_height, rail_height;
 } sg_slider_metrics;
 
-// Pass the Basic panel's inner width in points or zero for other panels.
-sg_slider_metrics sg_slider_row(double basic_width);
+sg_slider_metrics sg_slider_row(void);
 int32_t sg_slider_layout(sg_slider_scale scale, double value, double width, sg_slider_geometry *out);
 
 #ifdef __cplusplus

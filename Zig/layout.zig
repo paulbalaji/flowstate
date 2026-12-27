@@ -149,7 +149,8 @@ pub export fn sg_zoomed_size(width: f64, height: f64) Extent {
 
 pub export fn sg_inspector_layout(width: f64, height: f64, cropping: u32, measured_panel_width: f64) Inspector {
     const leading = 10;
-    const trailing = 18;
+    // The scrollbar only shows while scrolling and may pass over the last letters.
+    const trailing = 0;
     const inset = 10;
     const span = dimension(width) - leading - trailing;
     const h = dimension(height);
@@ -247,10 +248,10 @@ test "comparison considers turns and defaults to horizontal at equal aspect" {
 test "inspector reserves height for crop tools and accounts for a visible scrollbar" {
     const narrow = sg_inspector_layout(268, 380, 1, 0);
     try std.testing.expect(narrow.histogram == 41 and narrow.toolbox == 30 and narrow.footer == 32);
-    try std.testing.expect(narrow.wheel == 84);
+    try std.testing.expect(narrow.wheel == 93);
     const normal = sg_inspector_layout(304, 540, 0, 0);
     try std.testing.expect(normal.histogram == 86 and normal.toolbox == 36 and normal.footer == 41);
-    try std.testing.expect(normal.wheel == 102);
+    try std.testing.expect(normal.wheel == 111);
     const scrolled = sg_inspector_layout(304, 540, 0, 261);
     try std.testing.expect(scrolled.wheel == 94);
 }

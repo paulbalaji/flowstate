@@ -195,32 +195,10 @@ const Metrics = extern struct {
     field_width: f64,
     field_height: f64,
     rail_height: f64,
-    trailing: f64 = 0,
 };
 
-pub export fn sg_slider_row(basic_width: f64) Metrics {
-    // Reserve readable numeric gutters only once the rail has 106 points.
-    const extra = @min(6, @max(0, (basic_width - 220) / 2));
-    return .{
-        .gap = 7,
-        .label_width = 60,
-        .label_height = if (basic_width > 0) 19 else 20,
-        .field_width = 40 + extra,
-        .field_height = 18,
-        .rail_height = 16,
-        .trailing = extra,
-    };
-}
-
-test "Basic readouts use spare width without compressing narrower rails" {
-    for (220..257) |width| {
-        const available: f64 = @floatFromInt(width);
-        const row = sg_slider_row(available);
-        const span = available - row.label_width - row.field_width - 2 * row.gap - row.trailing;
-        try std.testing.expect(span >= 106 and row.label_height == 19);
-        if (width == 256) try std.testing.expect(span == 130 and row.trailing == 6);
-    }
-    try std.testing.expect(sg_slider_row(0).label_height == 20);
+pub export fn sg_slider_row() Metrics {
+    return .{ .gap = 7, .label_width = 60, .label_height = 19, .field_width = 44, .field_height = 18, .rail_height = 16 };
 }
 
 pub export fn sg_slider_layout(scale: Scale, value: f64, width: f64, out: ?*Geometry) i32 {

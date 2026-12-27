@@ -218,7 +218,7 @@ import SwiftUI
 @MainActor private func checkPanelPreview() throws {
     var edits = Edits()
     let titles = ["Basic", "Tone Curve", EditGroup.mixer.title, EditGroup.grayMixer.title, "Colour Grading", "Calibration", "Detail",
-                  "Lens Corrections", "Transform", "Effects"]
+                  "Lens Corrections", "Transform", "Grain", "Effects"]
     guard edits.lens, titles.allSatisfy({ withoutPanel($0, edits, correctable: false) == edits }) else { throw Failure("Panel eye on an untouched photo") }
     guard !withoutPanel("Lens Corrections", edits, correctable: true).lens else { throw Failure("Lens Corrections preview") }
     var adobe = edits

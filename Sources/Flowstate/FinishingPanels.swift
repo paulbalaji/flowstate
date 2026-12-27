@@ -7,7 +7,8 @@ struct DetailPanel: View {
     let lib: Library
     let photo: Photo
     @ViewState private var zoom = true
-    @ViewState private var noise = true
+    @AppStorage("inspector.sharpening") private var sharpening = false
+    @AppStorage("inspector.noise") private var noise = false
 
     // A preset can explicitly disable RAW processing at the displayed default.
     // Writing zero again clears that override through the amount's setter.
@@ -30,13 +31,12 @@ struct DetailPanel: View {
                         FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo))
                             .frame(width: layout.detailMagnified, height: layout.detailMagnified)
                     }
-                    .clipShape(Rectangle()).padding(.horizontal, layout.detailInset).padding(.bottom, 10)
+                    .clipShape(Rectangle()).padding(.horizontal, layout.detailInset).padding(.top, 6).padding(.bottom, 4)
             }
-            PanelRule()
-            PanelTitle("Sharpening")
-            VStack(spacing: 0) {
+            group("Sharpening", open: $sharpening) {
                 amount("Amount", \.sharpen, maximum: 150,
                        colors: [Color(white: 0.45), Color(white: 0.5), Color(red: 0.70, green: 0.34, blue: 0.32)])
+            } more: {
                 DevelopSlider("Radius", value: $value.radius, range: 0.5...3, neutral: 1, digits: 1)
                     .available(when: value.sharpen > 0)
                 DevelopSlider("Detail", value: $value.detail, range: 0...100, neutral: 25)
@@ -44,35 +44,46 @@ struct DetailPanel: View {
                 DevelopSlider("Masking", value: $value.masking, range: 0...100)
                     .available(when: value.sharpen > 0)
             }.adjustmentGroup("Sharpening")
-            PanelRule().padding(.top, 4)
-            Button { noise.toggle() } label: {
-                subtitle("Manual Noise Reduction", open: noise)
-            }
-            if noise {
-                VStack(spacing: 0) {
-                    amount("Luminance", \.luminance)
-                    DevelopSlider("Detail", value: $value.lumaDetail, range: 0...100, neutral: 50)
-                        .available(when: value.luminance > 0)
-                    DevelopSlider("Contrast", value: $value.lumaContrast, range: 0...100)
-                        .available(when: value.luminance > 0)
-                }.adjustmentGroup("Luminance Noise Reduction")
-                PanelRule(soft: true).padding(.vertical, 4)
+            group("Noise Reduction", open: $noise) {
+                amount("Amount", \.luminance)
+            } more: {
+                DevelopSlider("Detail", value: $value.lumaDetail, range: 0...100, neutral: 50)
+                    .available(when: value.luminance > 0)
+                DevelopSlider("Contrast", value: $value.lumaContrast, range: 0...100)
+                    .available(when: value.luminance > 0)
+            }.adjustmentGroup("Luminance Noise Reduction")
+            // Colour noise in use never hides behind a closed heading.
+            if noise || value.chroma != 0 {
                 VStack(spacing: 0) {
                     amount("Colour", \.chroma)
-                    DevelopSlider("Detail", value: $value.chromaDetail, range: 0...100, neutral: 50)
-                        .available(when: value.chroma > 0)
-                    DevelopSlider("Smoothness", value: $value.smoothness, range: 0...100, neutral: 50)
-                        .available(when: value.chroma > 0)
-                }.adjustmentGroup("Colour Noise Reduction")
+                    if noise {
+                        DevelopSlider("Detail", value: $value.chromaDetail, range: 0...100, neutral: 50)
+                            .available(when: value.chroma > 0)
+                        DevelopSlider("Smoothness", value: $value.smoothness, range: 0...100, neutral: 50)
+                            .available(when: value.chroma > 0)
+                    }
+                }.padding(.top, noise ? 6 : 0).adjustmentGroup("Colour Noise Reduction")
             }
+        }
+    }
+
+    /// One amount in sight. The fine points open below it.
+    private func group(_ title: String, open: Binding<Bool>, @ViewBuilder amount: () -> some View,
+                       @ViewBuilder more: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            Button { open.wrappedValue.toggle() } label: { subtitle(title, open: open.wrappedValue) }
+                .help(open.wrappedValue ? "Show only the amount" : "Show all \(title.lowercased()) settings")
+                .accessibilityValue(open.wrappedValue ? "Expanded" : "Collapsed")
+            amount()
+            if open.wrappedValue { more() }
         }
     }
 }
 
 @MainActor private func subtitle(_ title: String, open: Bool) -> some View {
-    HStack(spacing: 0) {
+    HStack(alignment: .lastTextBaseline, spacing: 0) {
         PanelTitle(title).lineLimit(1).allowsTightening(true)
-        DisclosureMark(open: open).padding(.leading, 6).padding(.top, 9)
+        DisclosureMark(open: open)
     }.contentShape(Rectangle())
 }
 
@@ -104,7 +115,7 @@ struct LensPanel: View {
                     PanelTitle("Lens Profile")
                     let lensName = photo.lens.isEmpty ? "Built-in" : photo.lens
                     Text(lensName).font(.fileName(Style.body)).lineLimit(2).truncationMode(.middle).help(lensName)
-                        .padding(.leading, 67).padding(.bottom, 7)
+                        .padding(.leading, Style.axis).padding(.bottom, 7)
                 } else {
                     Text("No profile for this photo").foregroundStyle(Color.quietInk).padding(.leading, Style.axis).padding(.vertical, 9)
                 }
@@ -129,6 +140,20 @@ struct TransformPanel: View {
     }
 }
 
+struct GrainPanel: View {
+    @Binding var value: FinishingEdits
+
+    var body: some View {
+        VStack(spacing: 0) {
+            DevelopSlider("Amount", value: $value.grain, range: 0...100)
+            DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)
+                .available(when: value.grain > 0)
+            DevelopSlider("Roughness", value: $value.roughness, range: 0...100, neutral: 50)
+                .available(when: value.grain > 0)
+        }
+    }
+}
+
 struct EffectsPanel: View {
     @Binding var value: FinishingEdits
 
@@ -146,15 +171,6 @@ struct EffectsPanel: View {
                 DevelopSlider("Highlights", value: $value.highlights, range: 0...100)
                     .available(when: value.amount < 0)
             }.adjustmentGroup("Post-Crop Vignetting")
-            PanelRule().padding(.top, 4)
-            PanelTitle("Grain")
-            VStack(spacing: 0) {
-                DevelopSlider("Amount", value: $value.grain, range: 0...100)
-                DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)
-                    .available(when: value.grain > 0)
-                DevelopSlider("Roughness", value: $value.roughness, range: 0...100, neutral: 50)
-                    .available(when: value.grain > 0)
-            }.adjustmentGroup("Grain")
         }
     }
 }

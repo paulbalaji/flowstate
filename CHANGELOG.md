@@ -36,15 +36,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The left panel is tidier. The Library has photos, folders, collections and filters. Develop has only the navigator, presets, history and collections.
 - A click on a preset changes the current photo, or the whole selection with Auto Sync on. Control-click a preset to apply it to every selected photo.
 - Shooting statistics open from the symbol beside Sort.
+- Grain has its own Develop panel under Colour Grading. Sharpening and Noise Reduction show one amount each, and a click on the name opens the rest.
+- Metadata folds. It starts closed in Develop. While you crop, only the crop controls show.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 
 ### Removed
 
 - **Match Lightroom** in Export. Choose **Adobe Color** under Profile in Develop instead. You see the result before you export, and your edits are kept. Three things no longer come with it:
-  - Lightroom's default sharpening and colour noise reduction. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25 in Develop.
+  - Lightroom's default sharpening and colour noise reduction. For a similar start, set **Sharpening → Amount** to 40 and **Noise Reduction → Colour** to 25 in Develop. Click **Noise Reduction** to see it.
   - Distortion and vignetting correction with an Adobe profile, for the R6 Mark III and α7 IV.
   - The profile inside iPhone ProRAW files in JPEGs. **File → Export Unedited ProRAW TIFF** still uses it.
-- **Sharpest first** in the Sort menu.
+- **Sharpest first** in the Sort menu and the sharpness number under Metadata.
 
 ### Fixed
 
