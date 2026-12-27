@@ -312,9 +312,9 @@ Use your own three paths. Keep the project outside the originals and the catalog
 ### What comes next
 
 - **0.6.0, in progress** · [Simpler import](https://github.com/paulbalaji/flowstate/issues/132), [stacks for bursts](https://github.com/paulbalaji/flowstate/issues/48), [trying presets on a shoot](https://github.com/paulbalaji/flowstate/issues/136), [strong blue and violet stage light](https://github.com/paulbalaji/flowstate/issues/126) that no longer turns black in RAWs, and previews that take up less space.
-- **0.7.0, planned** · [Seeing your projects](https://github.com/paulbalaji/flowstate/issues/139) as blocks of their photos, [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) by matching brightness and white balance, [taking edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with XMP files beside copied RAWs, including [corrected capture times](https://github.com/paulbalaji/flowstate/issues/133), and [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134).
+- **0.7.0, planned** · [Seeing your projects](https://github.com/paulbalaji/flowstate/issues/139) as blocks of their photos, [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) by matching brightness and white balance, and [taking edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with XMP files beside copied RAWs, including [corrected capture times](https://github.com/paulbalaji/flowstate/issues/133).
 - **0.8.0, planned** · [Faster everywhere](https://github.com/paulbalaji/flowstate/issues/140), with less waiting when you open RAWs, drag sliders and export.
-- **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
+- **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) once the fills look right, and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
 
