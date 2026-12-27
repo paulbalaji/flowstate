@@ -391,3 +391,70 @@ private let drawingSize = CGSize(width: 480, height: 320)
         }
     }
 }
+
+// Escape and another app coming forward both call a held slider off.
+@MainActor func checkCancelledSliders(_ root: URL) throws {
+    enum Tool: CaseIterable { case mask, amount, feather, heal, glow, basic }
+    enum Next: CaseIterable { case step, export, copy }
+    guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" })?.id else { throw Failure("No mask slider") }
+    for (tool, next) in Tool.allCases.flatMap({ tool in Next.allCases.map { (tool, $0) } }) {
+        for escape in [true, false] {
+            let name = "\(tool), \(escape ? "Escape" : "other app"), \(next)"
+            let lib = try localLibrary(root.appending(path: name))
+            let masks = lib.masks
+            switch tool {
+            case .mask, .amount, .feather:
+                lib.send(.gradient(radial: true))
+                masks.learnFrame(of: lib.photos[0], portrait: false)
+                guard masks.press(at: CGPoint(x: 200, y: 150), in: drawingSize) else { throw Failure(name) }
+                masks.pull(to: CGPoint(x: 300, y: 220), in: drawingSize, shift: false)
+                masks.finish()
+                masks.slide(exposure, -1)
+                masks.finishSlider()
+            case .heal:
+                try repair(lib, at: 0.55, mode: "clone")
+                lib.send(.heal)
+                lib.heal.selected = 0
+            case .glow, .basic: lib.change { $0.edits.exposure = 1 }
+            }
+            let undo = UndoManager()
+            lib.undo = undo
+            let before = lib.photos.map(\.edits), size = lib.heal.brush.pin.size
+            _ = lib.beginSlider()
+            switch tool {
+            case .mask: masks.slide(exposure, 2)
+            case .amount: masks.setAmount(30)
+            case .feather: masks.soften(90)
+            case .heal: lib.heal.update(lib) { $0.opacity = 0.5; $0.pin.size = 0.07 }
+            case .glow, .basic:
+                lib.draft = lib.active
+                if tool == .basic { lib.draft?.edits.exposure = 3 } else {
+                    var list = sg_glow_list()
+                    _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 1)
+                    lib.draft?.edits.glow = try GlowList(list)
+                }
+            }
+            guard lib.previewPhoto(lib.photos[0]).edits != before[0] else { throw Failure("No held value: \(name)") }
+            if escape { lib.cancelSlider(holdingKeys: true) }
+            lib.cancelSlider()
+            guard lib.draft == nil, lib.stagedMasks == nil, !masks.sliding, lib.heal.staged == nil, lib.heal.brush.pin.size == size else {
+                throw Failure("Still staged: \(name)")
+            }
+            switch next {
+            case .step: lib.select(lib.photos[1])
+            case .export: _ = try deliver(lib, to: root.appending(path: name).appending(path: "Exports"))
+            case .copy:
+                lib.beginSettings(.copySettings)
+                lib.confirmSettings(Set(EditGroup.allCases))
+                guard lib.copied?.source.edits == before[0] else { throw Failure("Copied a cancelled value: \(name)") }
+            }
+            guard lib.keepTool(), lib.photos.map(\.edits) == before, try lib.catalogue.load().map(\.edits) == before, !undo.canUndo else {
+                throw Failure("Saved a cancelled value: \(name)")
+            }
+            if masks.selected != nil, lib.masking {
+                masks.armBrush()
+                guard masks.brush.armed else { throw Failure("Brush stayed blocked: \(name)") }
+            }
+        }
+    }
+}

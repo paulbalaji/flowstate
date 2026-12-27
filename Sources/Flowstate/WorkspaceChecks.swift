@@ -144,6 +144,10 @@ import os
                 return true
             }
         }
+        check("A cancelled slider leaves nothing behind in any tool") {
+            try checkCancelledSliders(root)
+            return true
+        }
         check("Undo while holding a mask and a late adjustment during a drag") {
             try checkDragUndo(root)
             return true
@@ -1553,7 +1557,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.select(photo)
     lib.send(.develop)
     let value = Binding(get: { lib.active?.edits.glow }, set: { next in lib.change { $0.edits.glow = next } })
-    let panel = try SpokenView(GlowPanel(value: value, lib: lib).frame(width: 288), size: CGSize(width: 288, height: 420))
+    let panel = try SpokenView(GlowPanel(value: value, lib: lib).frame(width: 288).environment(lib), size: CGSize(width: 288, height: 420))
     defer { panel.close() }
     func press(_ name: String) throws {
         undo.beginUndoGrouping()
@@ -1563,9 +1567,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     func glow() throws -> sg_glow_list? { try catalogue.load().first?.edits.glow?.value }
     try waitFor("Glow rows") { panel.contains("Hide Bloom") && panel.contains("Delete Motion") && panel.contains("Add a glow") }
     try press("Motion")
-    try waitFor("Direction for Motion") { panel.contains("Direction") }
+    try waitFor("Direction for Motion") { panel.contains("Glow, Direction") }
     try press("Bloom")
-    try waitFor("No Direction for Bloom") { !panel.contains("Direction") }
+    try waitFor("No Direction for Bloom") { panel.contains("Glow, Amount") && !panel.contains("Glow, Direction") }
     guard lib.active?.edits == photo.edits else { throw Failure("Choosing a glow changed the photo") }
     try press("Hide Bloom")
     guard try glow()?.entries.0.enabled == false, try glow()?.count == 2 else { throw Failure("Hiding a glow lost its settings") }

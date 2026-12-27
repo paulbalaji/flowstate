@@ -253,6 +253,13 @@ final class MaskSession {
         host?.saveStagedMasks()
     }
 
+    /// A gradient or stroke still being drawn is not the slider's to discard.
+    func cancelSlider() {
+        guard !dragging else { return }
+        sliding = false
+        host?.discardStagedMasks()
+    }
+
     // MARK: Tool
 
     @ObservationIgnored private var detection: Task<Void, Never>?
