@@ -30,7 +30,7 @@ package struct Delivery: Sendable {
         var source: Photo
         var name: String
         let kind: Kind
-        var replacing: FileStamp?
+        var replacing: (@Sendable () throws -> String)?
         var skip: String?
         var problem: String?
     }
@@ -73,87 +73,83 @@ package struct RenderedJPEG: Sendable {
     }
 }
 
-private extension FileStamp {
-    // APFS updates ctime on rename, including both sides of RENAME_SWAP.
-    func moved(to url: URL) -> FileStamp? {
-        var info = stat()
-        guard lstat(url.path, &info) == 0, info.st_nlink == 1, info.st_mode & S_IFMT == S_IFREG,
-              let now = try? FileStamp(url), now.identity == identity, now.size == size,
-              now.seconds == seconds, now.nanos == nanos, !now.placeholder else { return nil }
-        return now
-    }
-}
-
-package struct ExportReplacement {
-    private let destination: URL
-    fileprivate let stamp: FileStamp
-    private let digest: String
-
-    package init(_ destination: URL) throws {
-        guard let stamp = try FileStamp(destination), stamp.moved(to: destination) == stamp else {
-            throw Failure("File changed since confirmation.")
+private func movePrevious(_ url: URL, confirmed: FileStamp, reserved: Set<String>, trash: (URL) throws -> Void) throws -> String {
+    guard try FileStamp(url) == confirmed else { throw Failure("File changed since confirmation.") }
+    do {
+        try trash(url)
+        return "Previous file is in the Trash."
+    } catch {
+        let stem = url.deletingPathExtension().lastPathComponent
+        var number = 2
+        while true {
+            let name = try numbered(stem, number) + "." + url.pathExtension
+            number += 1
+            if reserved.contains(name.lowercased()) { continue }
+            do {
+                try Imaging.publishExclusive(url, to: url.deletingLastPathComponent().appending(path: name))
+                return "Previous file kept as \(name)."
+            } catch POSIXError.EEXIST { continue }
         }
-        self.destination = destination
-        self.stamp = stamp
-        digest = try stamp.verifiedDigest(destination)
-    }
-
-    package func swap(_ temporary: URL) throws {
-        guard renamex_np(temporary.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
-            throw Failure("Cannot safely replace this file.")
-        }
-        // An open writer can change the same inode after the last check.
-        // Verify the displaced bytes too, even if its mtime was restored.
-        guard let displaced = stamp.moved(to: temporary),
-              (try? displaced.verifiedDigest(temporary)) == digest else {
-            guard renamex_np(temporary.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
-                throw Failure("File changed. Recover the previous file from \(temporary.path).")
-            }
-            throw Failure("File changed since confirmation.")
-        }
-        try FileManager.default.removeItem(at: temporary)
     }
 }
 
 package struct DeliveryReport: Sendable {
     package fileprivate(set) var renderedJPEG: RenderedJPEG?
     package fileprivate(set) var written = [URL]()
-    package fileprivate(set) var replaced = [URL]()
+    package fileprivate(set) var replaced = [URL: String]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
     package fileprivate(set) var fingerprints = [URL: Data]()
 
     // No history is stored. Pass the exact edit that drew the file, even if
     // the selection or the edits have changed while it was exporting.
-    fileprivate mutating func finish(_ temporary: URL, at url: URL, output: Delivery.Output, options: ExportOptions) throws {
-        guard let stamp = try FileStamp(temporary) else { throw Failure("Missing export.") }
-        defer {
-            // Never discard a displaced file if the reverse swap failed.
-            if (try? FileStamp(temporary))?.identity == stamp.identity { try? FileManager.default.removeItem(at: temporary) }
-        }
+    fileprivate mutating func finish(_ data: Data, at url: URL, output: Delivery.Output, options: ExportOptions) throws {
         let source = output.source
         let edits = String(decoding: try JSONEncoder().encode(source.edits), as: UTF8.self)
         let settings = String(decoding: try JSONEncoder().encode(options), as: UTF8.self)
-        let data = try Data(contentsOf: temporary, options: .mappedIfSafe)
         var digest = [UInt8](repeating: 0, count: 32)
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         let jpeg = data.withUnsafeBytes { raw in
             sg_delivery_finish(source.catalogueKey, edits, settings, url.path, output.kind == .original,
                                raw.bindMemory(to: UInt8.self).baseAddress, raw.count, &digest)
         }
+        let expected = digest.map { String(format: "%02x", $0) }.joined()
+        if output.kind == .original && expected != source.digest { throw Failure("Source changed. Copy discarded.") }
         try Task.checkCancellation()
-        guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
-        if let expected = output.replacing {
-            guard try FileStamp(url) == expected else { throw Failure("File changed since confirmation.") }
-            let replacement = try ExportReplacement(url)
-            guard replacement.stamp == expected else { throw Failure("File changed since confirmation.") }
-            try replacement.swap(temporary)
-            replaced.append(url)
-        } else {
-            try Imaging.publishExclusive(temporary, to: url)
+        let temporary = url.deletingLastPathComponent().appending(path: ".\(UUID())")
+        let fd = open(temporary.path, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        defer {
+            var current = stat()
+            if lstat(temporary.path, &current) == 0, current.st_ino == info.st_ino, current.st_dev == info.st_dev {
+                unlink(temporary.path)
+            }
+            try? file.close()
         }
-        guard let published = stamp.moved(to: url) else { throw Failure("File changed after export.") }
-        if jpeg { renderedJPEG = RenderedJPEG(url, stamp: published) }
+        guard fstat(fd, &info) == 0 else { throw Failure("Cannot check the export.") }
+        try file.write(contentsOf: data)
+        try Imaging.flush(fd)
+        try file.seek(toOffset: 0)
+        guard try Imaging.digest(file) == expected, let stamp = try FileStamp(temporary),
+              stamp.identity == .init(device: info.st_dev, inode: info.st_ino) else {
+            throw Failure("File changed during export.")
+        }
+        // Once the old file moves, finish publishing even if Stop was pressed.
+        try Task.checkCancellation()
+        replaced[url] = try output.replacing?()
+        do {
+            try Imaging.publishExclusive(temporary, to: url)
+            guard let published = try FileStamp(url), published.identity == stamp.identity,
+                  published.size == stamp.size, published.seconds == stamp.seconds, published.nanos == stamp.nanos else {
+                throw Failure("File changed after export.")
+            }
+            if jpeg { renderedJPEG = RenderedJPEG(url, stamp: published) }
+        } catch {
+            guard let previous = replaced[url] else { throw error }
+            throw Failure("\(error.localizedDescription) \(previous)")
+        }
         fingerprints[url] = Data(digest)
         written.append(url)
     }
@@ -294,7 +290,8 @@ private func numbered(_ stem: String, _ number: Int) throws -> String {
 extension Imaging {
     // Snapshot existing files before the single confirmation. Never extend
     // permission to another file which appears while a batch is running.
-    package func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions) throws -> DeliveryBatch {
+    package func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions,
+                               trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) throws -> DeliveryBatch {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         var plans = try options.plan(selection)
         var paths = Set<String>(), originals = Set<FileStamp.Identity>()
@@ -347,26 +344,19 @@ extension Imaging {
                             resolved.append(output)
                             continue
                         }
-                        output.replacing = stamp
+                        output.replacing = { [reserved] in
+                            try movePrevious(url, confirmed: stamp, reserved: reserved, trash: trash)
+                        }
                     default: break
                     }
                     resolved.append(output)
                 }
                 plans[i].outputs = resolved
-                for output in resolved { reserved.insert(output.name.lowercased()) }
+                if suffix > 1 { for output in resolved { reserved.insert(output.name.lowercased()) } }
                 break
             }
         }
         return DeliveryBatch(plans: plans, folder: folder, options: options)
-    }
-
-    private func write(_ output: Delivery.Output, destination: URL, options: ExportOptions) throws {
-        switch output.kind {
-        case .original: try Self.copyVerified(output.source.url, to: destination, expected: output.source.digest)
-        case .tiff: try writeTIFF(output.source, to: destination, options: options)
-        case .jpeg:
-            try writeJPEG(output.source, to: destination, options: options)
-        }
     }
 
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions) throws -> DeliveryReport {
@@ -391,36 +381,34 @@ extension Imaging {
                     report.skipped.append("\(output.name) · Already exists.")
                     continue
                 }
-                let temporary = folder.appending(path: ".\(UUID().uuidString)")
-                try write(output, destination: temporary, options: options)
-                try report.finish(temporary, at: destination, output: output, options: options)
+                let data = try render(output, options: options)
+                try report.finish(data, at: destination, output: output, options: options)
             } catch is CancellationError { break }
             catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
         }
         return report
     }
 
-    // The same picture as Develop, at 16 bits. There is no second way to draw it.
-    private func writeTIFF(_ photo: Photo, to destination: URL, options: ExportOptions) throws {
-        guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
-        guard photo.isRaw else {
-            return try autoreleasepool {
-                let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, decoderExposure: false, outputSpace: space)
-                try Task.checkCancellation()
-                try writeRenderedTIFF(image, to: destination, credit: options.includeCredit ? photo : nil)
+    private func render(_ output: Delivery.Output, options: ExportOptions) throws -> Data {
+        let photo = output.source
+        let credit = options.includeCredit ? photo : nil
+        if output.kind == .original { return try Data(contentsOf: photo.url) }
+        return try autoreleasepool {
+            if output.kind == .jpeg {
+                let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, decoderExposure: photo.isRaw)
+                return try exportJPEG(image, options: options, credit: credit)
             }
-        }
-        guard photo.edits.profile.usesEngine else {
-            guard photo.offersEngine, !engine.unsupported(photo.digest) else {
-                throw Failure("TIFF export isn’t available for this photo yet.")
+            guard let space = options.space.space else { throw Failure("\(options.space.rawValue) is unavailable on this Mac.") }
+            guard !photo.isRaw || photo.edits.profile.usesEngine else {
+                guard photo.offersEngine, !engine.unsupported(photo.digest) else {
+                    throw Failure("TIFF export isn’t available for this photo yet.")
+                }
+                throw Failure(lightroom == nil ? "TIFF export needs Lightroom Classic on this Mac."
+                                               : "Choose Adobe Color or Adobe Monochrome in Develop, then export again.")
             }
-            throw Failure(lightroom == nil ? "TIFF export needs Lightroom Classic on this Mac."
-                                           : "Choose Adobe Color or Adobe Monochrome in Develop, then export again.")
-        }
-        try autoreleasepool {
-            let image = try engineExport(photo, edge: options.longEdge, format: .RGBA16, outputSpace: space)
+            let image = try exportFrame(photo, edge: options.longEdge, format: .RGBA16, decoderExposure: false, outputSpace: space)
             try Task.checkCancellation()
-            try writeRenderedTIFF(image, to: destination, credit: options.includeCredit ? photo : nil)
+            return try exportTIFF(image, credit: credit)
         }
     }
 }

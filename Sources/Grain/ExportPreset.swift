@@ -11,6 +11,10 @@ package struct ExportPreset: Codable, Sendable {
         let settings: ExportOptions?
     }
 
+    package static func load(_ data: Data) throws -> [ExportPreset] {
+        try change(JSONDecoder().decode([Self].self, from: data))
+    }
+
     package static func change(_ presets: [ExportPreset], original: String? = nil, name: String? = nil,
                                settings: ExportOptions? = nil) throws -> [ExportPreset] {
         let change = Change(presets: presets, original: original, name: name, settings: settings)

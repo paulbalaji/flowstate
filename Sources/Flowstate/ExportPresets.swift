@@ -16,7 +16,7 @@ struct ExportPresets: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Style.groupGap) {
-            if let presets = try? JSONDecoder().decode([ExportPreset].self, from: stored) {
+            if let presets = try? ExportPreset.load(stored) {
                 let current = presets.first { $0.name == selected }
                 HStack {
                     StudioPicker("Export preset", selection: Binding(get: { selected }, set: { key in

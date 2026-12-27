@@ -27,7 +27,7 @@ struct Dialog: View {
 
     private var timePlan: TimePlan? {
         guard sheet == .time else { return nil }
-        let selection = lib.selection
+        let selection = lib.sheetSelection
         let correction: TimeCorrection
         var review: ClockSuggestion?
         switch mode {
@@ -36,7 +36,7 @@ struct Dialog: View {
                   (-5256000...5256000).contains(minutes) else { return nil }
             correction = .shift(seconds: minutes * 60)
         case .reference:
-            guard let shift = TimeCorrection.align(from: lib.active?.displayCapture ?? "", to: target) else { return nil }
+            guard let shift = TimeCorrection.align(from: lib.sheetSource?.displayCapture ?? "", to: target) else { return nil }
             correction = shift
         case .events:
             guard let suggestion = events.suggestion(in: selection) else { return nil }
@@ -97,7 +97,7 @@ struct Dialog: View {
 
     private func actions(_ plan: TimePlan?) -> some View {
         HStack {
-            Text("\(lib.selected.count) selected").font(.figures(Style.body)).foregroundStyle(Color.quietInk)
+            Text("\(lib.sheetSelection.count) selected").font(.figures(Style.body)).foregroundStyle(Color.quietInk)
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button("Save") {
@@ -146,15 +146,15 @@ struct Dialog: View {
                 }
                 if mode == .reference {
                     Text("Set the active photo’s time. The same shift applies to all selected photos.")
-                    TextField("yyyy:MM:dd HH:mm:ss", text: $target).onAppear { target = lib.active?.displayCapture ?? "" }
+                    TextField("yyyy:MM:dd HH:mm:ss", text: $target).onAppear { target = lib.sheetSource?.displayCapture ?? "" }
                 }
                 if mode == .events {
-                    SharedEventFields(selection: lib.selection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
+                    SharedEventFields(selection: lib.sheetSelection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
                 }
             case .credit:
                 CreditFields(edit: $credit, suggestions: suggestions)
                     .onAppear {
-                        credit = CreditEdit(lib.selection)
+                        credit = CreditEdit(lib.sheetSelection)
                         suggestions = Array(Set(lib.photos.flatMap(\.keywords))).sorted()
                     }
             }
@@ -172,15 +172,15 @@ struct Dialog: View {
     }
 
     private func submit(_ plan: TimePlan?) {
-        lib.sheet = nil
+        defer { lib.sheet = nil }
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: break
-        case .album: lib.change { $0.albums.insert(value) }
+        case .album: lib.change(lib.sheetTargets) { $0.albums.insert(value) }
         case .time:
             if let plan { lib.change(plan.targets) { plan.correction.apply(to: &$0) } }
         case .rename: lib.replaceCollection(lib.scope.title, with: value)
-        case .credit: lib.change(nil, credit.apply)
+        case .credit: lib.change(lib.sheetTargets, credit.apply)
         }
     }
 }
@@ -203,7 +203,7 @@ private struct ExportPanel: View {
 
     private var defaults: ExportOptions {
         var settings = ExportOptions()
-        settings.includeCredit = lib.selection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
+        settings.includeCredit = lib.sheetSelection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
         settings.jpegmini = jpegminiAvailable && rememberJPEGmini
         return settings
     }
@@ -239,7 +239,7 @@ private struct ExportPanel: View {
             }
         }
         do {
-            let names = try export.plan(lib.selection).flatMap(\.filenames)
+            let names = try export.plan(lib.sheetSelection).flatMap(\.filenames)
             guard let first = names.first else { return ("No matching outputs", nil) }
             let label = export.format == .both ? names.prefix(2).joined(separator: ", ") : first
             return (label, export)
@@ -304,7 +304,7 @@ private struct ExportPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Text("\(lib.selected.count) selected").font(.figures(Style.body)).foregroundStyle(Color.quietInk)
+                Text("\(lib.sheetSelection.count) selected").font(.figures(Style.body)).foregroundStyle(Color.quietInk)
                 Spacer()
                 if let reason {
                     Text(reason).foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
@@ -315,7 +315,7 @@ private struct ExportPanel: View {
                     checking = Task {
                         defer { checking = nil }
                         do {
-                            let batch = try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos,
+                            let batch = try await lib.worker.prepareExport(lib.sheetSelection, catalogue: lib.photos,
                                                                           folder: destination, options: export)
                             try Task.checkCancellation()
                             if batch.replacements.isEmpty { startExport(batch) }

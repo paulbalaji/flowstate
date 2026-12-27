@@ -455,7 +455,7 @@ package actor Imaging {
         return data as Data
     }
 
-    private func exportJPEG(_ image: CGImage, options: ExportOptions, credit: Photo?) throws -> Data {
+    func exportJPEG(_ image: CGImage, options: ExportOptions, credit: Photo?) throws -> Data {
         guard let limit = options.maxJPEGBytes else { return try jpeg(image, quality: options.quality, credit: credit) }
         var search = sg_jpeg_search()
         var quality = sg_jpeg_begin(&search, options.quality)
@@ -723,21 +723,19 @@ package actor Imaging {
         }
     }
 
-    func writeJPEG(_ photo: Photo, to destination: URL, options: ExportOptions) throws {
-        try autoreleasepool {
-            let result = try exportFrame(photo, edge: options.longEdge, format: .RGBA8, decoderExposure: photo.isRaw)
-            try writeRenderedJPEG(result, to: destination, options: options, credit: photo)
+    func exportTIFF(_ image: CGImage, credit: Photo?) throws -> Data {
+        let data = NSMutableData()
+        guard let writer = CGImageDestinationCreateWithData(data, UTType.tiff.identifier as CFString, 1, nil) else {
+            throw Failure("Cannot write the image.")
         }
+        CGImageDestinationAddImage(writer, image, credit?.deliveryProperties as CFDictionary?)
+        guard CGImageDestinationFinalize(writer) else { throw Failure("Cannot save the image.") }
+        return data as Data
     }
 
-    package func writeRenderedTIFF(_ image: CGImage, to destination: URL, credit: Photo? = nil) throws {
-        try Self.publish(to: destination) { temporary in
-            guard let writer = CGImageDestinationCreateWithURL(temporary as CFURL, UTType.tiff.identifier as CFString, 1, nil) else {
-                throw Failure("Cannot write the image.")
-            }
-            CGImageDestinationAddImage(writer, image, credit?.deliveryProperties as CFDictionary?)
-            guard CGImageDestinationFinalize(writer) else { throw Failure("Cannot save the image.") }
-        }
+    package func writeRenderedTIFF(_ image: CGImage, to destination: URL) throws {
+        let data = try exportTIFF(image, credit: nil)
+        try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
     }
 
     package func writeRenderedJPEG(_ image: CGImage, to destination: URL, options: ExportOptions, credit: Photo? = nil) throws {

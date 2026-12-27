@@ -166,7 +166,9 @@ final class Library {
     var subsetAction: SettingsSubsets.Action?
     private(set) var copyGroups = EditGroup.standard
     private(set) var copied: (edits: Edits, groups: Set<EditGroup>)?
-    private var pendingSettings: (source: Photo.ID, edits: Edits, selection: Set<Photo.ID>)?
+    private(set) var sheetSelection = [Photo]()
+    private(set) var sheetSource: Photo?
+    var sheetTargets: Set<Photo.ID> { Set(sheetSelection.map(\.id)) }
     func history(_ key: Photo.ID) -> [Edits]? {
         _ = photos
         return model.history(key)
@@ -193,7 +195,15 @@ final class Library {
     var sheet: Sheet? {
         didSet {
             subsetAction = nil
-            if sheet != .copySettings && sheet != .syncSettings { pendingSettings = nil }
+            // A background search can change the visible selection while a dialogue is open.
+            switch sheet {
+            case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings:
+                sheetSelection = selection
+                sheetSource = active
+            default:
+                sheetSelection = []
+                sheetSource = nil
+            }
             if sheet != .ingest { reviewAdditions = [] }
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
         }
@@ -694,16 +704,15 @@ final class Library {
     }
 
     func beginSettings(_ action: Sheet) {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let active,
+        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, active != nil,
               action == .copySettings || (action == .syncSettings && canSync) else { return }
-        pendingSettings = (active.id, active.edits, selected)
         sheet = action
     }
 
     func confirmSettings(_ groups: Set<EditGroup>) {
-        guard let pendingSettings, !groups.isEmpty, error == nil else { return }
-        guard draft == nil, let active, active.id == pendingSettings.source,
-              active.edits == pendingSettings.edits, selected == pendingSettings.selection else {
+        guard sheet == .copySettings || sheet == .syncSettings, let sheetSource, !groups.isEmpty, error == nil else { return }
+        guard draft == nil, let active, active.id == sheetSource.id,
+              active.edits == sheetSource.edits, selected == sheetTargets else {
             sheet = nil
             error = "The selection or source settings changed. Review the selection and try again."
             return
@@ -957,7 +966,7 @@ final class Library {
             if Task.isCancelled { status = "Cancelled  ·  " + status }
             for report in results {
                 for url in report.written {
-                    if report.replaced.contains(url) { details.append("Replaced · " + url.lastPathComponent) }
+                    if let previous = report.replaced[url] { details.append("Replaced · " + url.lastPathComponent + " · " + previous) }
                     else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
                 }
             }

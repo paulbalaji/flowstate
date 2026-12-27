@@ -118,13 +118,13 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 
 ### Credit and keywords
 
-Select photos and click the pencil beside **Credit** under **Metadata**. Set the photographer, copyright and comma-separated keywords. Suggestions come from this catalogue. A suggestion completes the keyword you’re typing or adds a new one. With several photos selected, the field shows shared keywords. Removing one removes it from the selection. Keywords unique to individual photos stay in place. Search finds all three fields. Use Undo to revert a batch.
+Select photos and click the pencil beside **Credit** under **Metadata**. Set the photographer, copyright and comma-separated keywords. Save applies to the photos selected when you opened Credit. Suggestions come from this catalogue. A suggestion completes the keyword you’re typing or adds a new one. With several photos selected, the field shows shared keywords. Removing one removes it from the selection. Keywords unique to individual photos stay in place. Search finds all three fields. Use Undo to revert a batch.
 
 ### Name, size and post-process exports
 
 - Exports render from the original, so highlights and colour can differ from the preview.
-- Choose **Save as…** to name your export settings. Pick a preset to reuse, update, rename or delete it. Always choose the destination separately.
-- Set a prefix and starting number, or keep the original names. For existing files, **Skip** is the default. **Add a number** keeps both versions and gives paired files the same suffix. **Replace after asking** shows one confirmation per batch. Originals in the catalogue, links and folders are protected.
+- Choose **Save as…** to name your export settings. Pick a preset to reuse, update, rename or delete it. Presets with the same name get a number so you can still choose each one. Always choose the destination separately.
+- Set a prefix and starting number, or keep the original names. For existing files, **Skip** is the default. **Add a number** keeps both versions and gives paired files the same suffix. **Replace after asking** shows one confirmation per batch. flowstate checks the new file before moving the previous one to the Trash. If the Trash is unavailable, the previous file gets a number in the same folder. The report tells you where to find it. Originals in the catalogue, links and folders are protected.
 - Check the counts and reasons for skipped or failed files. If you stop the batch, the report lists files already written and marks replacements. **Show in Finder** opens the destination.
 - Set the long edge. Smaller photos are not enlarged.
 - Set a size limit in KB. flowstate lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.

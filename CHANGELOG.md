@@ -39,7 +39,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.
 - Stopping an export still lists the files written and replaced. Large RAW and JPEG pairs export one at a time when only the RAW has edits.
-- Export checks for changes during replacement and rejects preset names that differ only in capitalisation or how an accented letter is stored.
+- Replacing an export keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
+- Export numbers saved presets with matching names and prevents new duplicates.
+- Background searches no longer redirect credit, collection, capture time, export or Find Originals actions to different photos.
 
 ## [0.2.0] - 2026-12-27
 

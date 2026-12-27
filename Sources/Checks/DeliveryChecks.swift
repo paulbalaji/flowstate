@@ -61,6 +61,13 @@ extension Checks {
         }
         let unique = try ExportPreset.change(cafe, name: "Cafe", settings: presets[0].settings)
         try expect(unique.count == 2, "preset names distinguish accents but reject case and composition duplicates")
+        let duplicates = cafe + (try ExportPreset.change([], name: "CAFE\u{301}", settings: presets[0].settings))
+            + (try ExportPreset.change([], name: "Café 2", settings: settings)) + cafe
+        let loaded = try ExportPreset.load(JSONEncoder().encode(duplicates))
+        let remaining = try ExportPreset.change(loaded, original: "Café 3")
+        try expect(loaded.count == 4 && loaded.first { $0.name == "CAFÉ 3" }?.settings.includeCredit == true &&
+                   remaining.map(\.name) == ["Café", "Café 2", "Café 4"] && remaining.allSatisfy { !$0.settings.includeCredit },
+                   "numbering equivalent preset names preserves each privacy choice")
         for format in [ExportFormat.jpeg, .tiff] {
             for include in [false, true] {
                 var options = ExportOptions()
@@ -127,42 +134,39 @@ extension Checks {
                    && Data(contentsOf: existing) == original, "unselected catalogue photo protected across folder alias and case")
         options.prefix = "Job"
         try old.write(to: existing)
-        let staged = root.appending(path: "staged")
-        try original.write(to: staged)
-        let swap = try ExportReplacement(existing)
-        let changed = Data("modified".utf8)
-        try changed.write(to: existing)
-        do {
-            try swap.swap(staged)
-            throw Failure("Discarded an edit during replacement.")
-        } catch let failure as Failure where failure.errorDescription == "File changed since confirmation." {
-            try expect(try Data(contentsOf: existing) == changed && Data(contentsOf: staged) == original,
-                       "an in-place change during the swap restores both files")
-        }
-        try files.removeItem(at: staged)
         let replacement = try await prepare()
         try expect(replacement.replacements == ["Job-0001.jpg"], "ordinary output needs confirmation")
         try Data([9]).write(to: existing, options: .atomic)
         let stale = try await engine.export(replacement)
         try expect(try stale[0].failed == ["Job-0001.jpg · File changed since confirmation."]
                    && Data(contentsOf: existing) == Data([9]), "confirmation cannot replace a later arrival")
-        let success = try await engine.export(prepare())
-        try expect(try success[0].written.count == 1 && Data(contentsOf: existing).count > 500,
-                   "approved replacement publishes a finished JPEG")
+        let saved = root.appending(path: "previous")
+        let clash = try await engine.prepareExport([source], catalogue: [], folder: root, options: options) { url in
+            try FileManager.default.moveItem(at: url, to: saved)
+            try old.write(to: url, options: .withoutOverwriting)
+        }
+        let blocked = try await engine.export(clash)[0]
+        try expect(try blocked.written.isEmpty && blocked.failed.first?.contains("Previous file is in the Trash.") == true &&
+                   Data(contentsOf: existing) == old && Data(contentsOf: saved) == Data([9]),
+                   "a new arrival after moving the previous file preserves both")
         let second = root.appending(path: "next.jpg")
         try original.write(to: second)
         let next = try await engine.ingest(second)
-        let batch = try await engine.prepareExport([source, next], catalogue: [], folder: root, options: options)
+        let batch = try await engine.prepareExport([source, next], catalogue: [], folder: root, options: options) { _ in
+            throw POSIXError(.ENOTSUP)
+        }
         let stopped = try await Task {
             try await engine.export(batch) { _ in withUnsafeCurrentTask { $0?.cancel() } }
         }.value
-        try expect(stopped.flatMap(\.written).map(\.lastPathComponent) == ["Job-0001.jpg"] &&
-                   stopped.flatMap(\.replaced) == stopped.flatMap(\.written) &&
+        let backup = root.appending(path: "Job-0001-2.jpg")
+        try expect(try stopped.flatMap(\.written).map(\.lastPathComponent) == ["Job-0001.jpg"] &&
+                   stopped[0].replaced.values.first?.contains(backup.lastPathComponent) == true &&
+                   Data(contentsOf: backup) == old && Data(contentsOf: existing).count > 500 &&
                    !files.fileExists(atPath: root.appending(path: "Job-0002.jpg").path),
                    "stopping a batch reports the completed replacement and leaves the next file alone")
         options.conflict = .number
         let numbered = try await engine.export(prepare())
-        try expect(numbered[0].written.first?.lastPathComponent == "Job-0001-2.jpg", "numbering preserves existing files")
+        try expect(numbered[0].written.first?.lastPathComponent == "Job-0001-3.jpg", "numbering preserves existing files")
         options.conflict = .replace
         options.prefix = ""
         let same = try await prepare([], source.url.deletingLastPathComponent())

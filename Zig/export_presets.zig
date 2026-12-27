@@ -38,9 +38,43 @@ fn sameName(lhs: CFString, rhs: CFString) bool {
     return CFStringCompare(lhs, rhs, 1) == 0; // kCFCompareCaseInsensitive
 }
 
+// On load reserve every existing name before numbering duplicates, so a
+// later preset called "Proof 2" keeps its name and settings.
+fn loadPresets(a: std.mem.Allocator, presets: []const ExportPreset) ![]const ExportPreset {
+    const result = try a.dupe(ExportPreset, presets);
+    const names = try a.alloc(CFString, presets.len);
+    var used: usize = 0;
+    defer for (names[0..used]) |name| CFRelease(name);
+    for (presets) |preset| {
+        names[used] = try normalName(a, try presetName(preset.name));
+        used += 1;
+    }
+    for (result, 0..) |*preset, i| {
+        for (names[0..i]) |other| {
+            if (sameName(names[i], other)) break;
+        } else continue;
+        var number: usize = 2;
+        while (true) : (number += 1) {
+            const title = try std.fmt.allocPrint(a, "{s} {d}", .{ preset.name.string, number });
+            const candidate = try normalName(a, title);
+            for (names) |other| {
+                if (sameName(candidate, other)) break;
+            } else {
+                CFRelease(names[i]);
+                names[i] = candidate;
+                preset.name = .{ .string = title };
+                break;
+            }
+            CFRelease(candidate);
+        }
+    }
+    return result;
+}
+
 // A save carries settings, a rename carries just the new name, and a
 // deletion carries only the original name. Reject collisions before writing.
 fn applyPreset(allocator: std.mem.Allocator, change: PresetChange) ![]const ExportPreset {
+    if (change.original == null and change.name == null) return loadPresets(allocator, change.presets);
     const result = try allocator.alloc(ExportPreset, change.presets.len + 1);
     var used: usize = 0;
     var previous: ?Value = null;

@@ -1157,7 +1157,8 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     let undo = UndoManager()
     lib.undo = undo
     lib.selected = [first.id, second.id]
-    var edit = CreditEdit(lib.selection)
+    lib.sheet = .credit
+    var edit = CreditEdit(lib.sheetSelection)
     edit.add("Lakeside")
     guard Photo.keywords(edit.keywords) == ["Lake", "Lakeside"] else { throw Failure("Suggestion replaced Lake") }
     edit.type("Lake, Mo, Lakeside", selection: NSRange(location: 8, length: 0), suggestions: ["Lake", "Mountains"])
@@ -1175,7 +1176,9 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     guard added == [["Ice"] + common, ["Boat"] + common] else { throw Failure("Suggestion replaced a finished keyword") }
     edit.keywords = "Coast"
     edit.copyright = "North Press"
-    lib.change(nil, edit.apply)
+    lib.select(second)
+    lib.change(lib.sheetTargets, edit.apply)
+    lib.sheet = nil
     let saved = try catalogue.load()
     guard saved.map(\.photographer) == ["Alex", "Sam"], saved.allSatisfy({ $0.matches("Press Coast") }),
           saved.map(\.keywords) == [["Ice", "Coast"], ["Boat", "Coast"]] else { throw Failure("Lost individual attribution") }
