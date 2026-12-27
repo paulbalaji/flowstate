@@ -72,12 +72,16 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []const u16, w: usize, pixels:
     bayer.restore(raw, pixels, w, @splat(1008), 16383, relative);
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode, noise: ?*?@import("raw_noise.zig").Model) ![]Camera {
+pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode, noise: ?*?@import("raw_noise.zig").Model, iso: u32) ![]Camera {
     const raw = try allocator.alloc(u16, area.w * area.h);
     defer allocator.free(raw);
     try decode(area, payload, compression, raw);
-    if (noise) |model| model.* = @import("raw_noise.zig").estimate(raw, area.w, 1008, 16383);
-    return fromMosaic(allocator, area, raw, neutral, directions);
+    const pixels = try fromMosaic(allocator, area, raw, neutral, directions);
+    if (noise) |model| {
+        const n = @import("raw_noise.zig");
+        model.* = if (iso >= n.minimum_measured_iso) n.measure(raw, pixels, area.w, 1008, 16383) else n.estimate(raw, area.w, 1008, 16383);
+    }
+    return pixels;
 }
 
 pub fn fromMosaic(allocator: std.mem.Allocator, area: Area, raw: []const u16, neutral: [3]f64, directions: DirectionMode) ![]Camera {

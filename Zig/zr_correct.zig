@@ -142,13 +142,13 @@ test "ZR preflight accepts only the lossless strip and compression record" {
     }
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: frame.DirectionMode, noise: ?*?@import("raw_noise.zig").Model) ![]Camera {
+pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: frame.DirectionMode, noise: ?*?@import("raw_noise.zig").Model, iso: u32) ![]Camera {
     const raw = input.raw;
     const compression = try losslessRecord(input);
     const offset = dng.word(try raw.read(273, 4, 1), .little);
     const size = dng.word(try raw.read(279, 4, 1), .little);
     const payload = try dng.region(raw.data, offset, size);
-    const full = try frame.cameraFrame(allocator, input.area, payload, compression, input.neutral, directions, noise);
+    const full = try frame.cameraFrame(allocator, input.area, payload, compression, input.neutral, directions, noise, iso);
     defer allocator.free(full);
     return corrected(allocator, input.area, full, input.lens, input.vignette, .lossless);
 }
