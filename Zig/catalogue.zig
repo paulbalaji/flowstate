@@ -455,7 +455,7 @@ fn preserve(a: std.mem.Allocator, old: Json, new: *Json, parent: []const u8, def
                 changed = true;
             }
         } else if (!listed(parent, "mixer grading primaries grayMixer") and
-            !listed(key, "focus virtualCopy exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer disableRawSharpening disableRawLuminanceNoiseReduction disableRawColorNoiseReduction"))
+            !listed(key, "pending focus virtualCopy exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer disableRawSharpening disableRawLuminanceNoiseReduction disableRawColorNoiseReduction"))
         {
             try new.object.put(a, key, prior);
             changed = true;
@@ -484,6 +484,10 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
     defer _ = c.sqlite3_finalize(prior);
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
+    var discard: ?*c.sqlite3_stmt = null;
+    defer if (discard) |statement| {
+        _ = c.sqlite3_finalize(statement);
+    };
     var bytes = data[0..length];
     while (bytes.len > 0) {
         const k = std.mem.indexOfScalar(u8, bytes, 0) orelse return status(self.fail("Invalid photo key."));
@@ -492,6 +496,18 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
         const n = std.mem.indexOfScalar(u8, bytes, 0) orelse return status(self.fail("Invalid photo record."));
         var record = bytes[0..n :0];
         bytes = bytes[n + 1 ..];
+        // A blank record withdraws only a provisional edit. Keep this in
+        // the same transaction as Undo on the rest of a mixed selection.
+        if (n == 0) {
+            if (discard == null) discard = self.prepare(
+                \\DELETE FROM photos WHERE path=? AND json_type(record,'$.pending')='object'
+            ) catch return -1;
+            const statement = discard.?;
+            if (c.sqlite3_bind_text64(statement, 1, key.ptr, k, null, c.SQLITE_UTF8) != c.SQLITE_OK or
+                c.sqlite3_step(statement) != c.SQLITE_DONE) return status(self.sqliteFail());
+            _ = c.sqlite3_reset(statement);
+            continue;
+        }
         if (c.sqlite3_bind_text64(prior, 1, key.ptr, k, null, c.SQLITE_UTF8) != c.SQLITE_OK) return status(self.sqliteFail());
         switch (c.sqlite3_step(prior)) {
             c.SQLITE_ROW => {

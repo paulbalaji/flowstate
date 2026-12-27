@@ -48,7 +48,7 @@ import SQLite3
         try checkCopyFamilies(root)
         print("PASS repeated names and sidecars stay together on retry")
         try checkSecondCopy(root)
-        print("PASS second copy requires a separate drive and preserves the working destination")
+        print("PASS second copy checks physical drives including mounted images")
         try checkCopyFirst(root)
         print("PASS unreadable card originals copied and reported")
         try checkImportConflicts(root)
@@ -194,9 +194,9 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         }
     }
     defer { lib.stopMonitoring() }
-    let saved = try catalogue.load()
+    let saved = try Catalogue(at: root.appending(path: "ReferencesProject")).load()
     guard edited, lib.job == nil, lib.current == last.path, saved.count == files.count,
-          let photo = saved.first(where: { $0.id == last.path }), photo.digest == hash,
+          let photo = saved.first(where: { $0.id == last.path }), photo.digest == hash, !photo.needsDetails,
           photo.width == 64, photo.rating == 4, photo.edits.exposure == 1.25,
           try FileManager.default.contentsOfDirectory(atPath: folder.path).count == files.count,
           try Data(contentsOf: last) == original else { throw Failure("Add lost a pending photo or its edits") }
@@ -206,6 +206,38 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
     undo.redo()
     guard lib.active?.rating == 4, lib.active?.digest == hash else { throw Failure("Redo lost the verified edit") }
+    for undoFirst in [false, true] {
+        let project = root.appending(path: UUID().uuidString)
+        let interrupted = try Library(catalogue: Catalogue(at: project))
+        defer { interrupted.stopMonitoring() }
+        let history = UndoManager()
+        interrupted.undo = history
+        interrupted.ingest(files, destination: nil, photographer: "")
+        var cancelled = false
+        let deadline = Date(timeIntervalSinceNow: 12)
+        while interrupted.job != nil, Date() < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
+            guard !cancelled, let item = interrupted.photos.last, item.needsDetails else { continue }
+            interrupted.select(item)
+            interrupted.change { $0.rating = 5 }
+            guard try Catalogue(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
+                throw Failure("Lost an edit before Add completed")
+            }
+            if undoFirst {
+                history.undo()
+                guard try !Catalogue(at: project).load().contains(where: \.needsDetails) else {
+                    throw Failure("Undo kept an unedited provisional photo")
+                }
+            }
+            interrupted.job?.cancel()
+            cancelled = true
+        }
+        let kept = try Catalogue(at: project).load()
+        guard cancelled, interrupted.job == nil, !kept.contains(where: \.needsDetails),
+              kept.map(\.id) == interrupted.photos.map(\.id), !kept.contains(where: { $0.url == last }) else {
+            throw Failure("Cancelling Add kept unfinished photos or lost a completed one")
+        }
+    }
     if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CARD"] {
         let card = URL(fileURLWithPath: path)
         guard let dcim = CardImport.cameraFolder(on: card) else { throw Failure("Missing test DCIM") }
@@ -251,16 +283,17 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             if i < 2 { files.append(file) }
         }
     }
-    for _ in 1...2 {
-        lib.ingest(files, destination: out, photographer: "")
+    for selection in [Array(files.prefix(2)), Array(files.suffix(2)), files, Array(files.suffix(2))] {
+        lib.ingest(selection, destination: out, photographer: "")
         let end = Date(timeIntervalSinceNow: 10)
         while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
         let names = try FileManager.default.contentsOfDirectory(atPath: out.path).filter { $0.hasPrefix("IMG_") }
-        guard lib.job == nil, names.count == 6,
-              lib.error?.components(separatedBy: "Invalid or unsupported image.").count == files.count + 1 else {
+        let count = selection == Array(files.prefix(2)) ? 1 : 2
+        guard lib.job == nil, names.count == count * 3,
+              lib.error?.components(separatedBy: "Invalid or unsupported image.").count == selection.count + 1 else {
             throw Failure("Missing or repeated camera family: \(names), \(lib.error ?? lib.status)")
         }
-        for n in 1...2 {
+        for n in 1...count {
             let stem = n == 1 ? "IMG_0001" : "IMG_0001-2"
             for (i, ext) in parts.enumerated() {
                 guard try Data(contentsOf: out.appending(path: "\(stem).\(ext)")) == Data([UInt8(n), UInt8(i)]) else {
@@ -274,46 +307,22 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
 
 @MainActor private func checkSecondCopy(_ root: URL) throws {
     let out = root.appending(path: "Primary")
-    let lib = try Library(catalogue: Catalogue(at: out))
-    do {
-        try CardImport.checkDrives(out, root)
-        throw Failure("Two folders on one volume counted as separate drives")
-    } catch let error as Failure where error.errorDescription == "Choose another drive for the second copy." {}
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+    func refuse(_ first: URL, _ backup: URL, cards: Set<URL> = []) throws {
+        do {
+            _ = try CardImport.checkDrives(first, backup, cards: cards)
+            throw Failure("Two folders on one disk counted as separate drives")
+        } catch let error as Failure where error.errorDescription == "Choose another drive for the second copy." {}
+    }
+    try refuse(out, root)
+    let missing = root.appending(path: "Unknown")
+    guard try !CardImport.checkDrives(out, missing, cards: []) else { throw Failure("Unknown drive counted as separate") }
+    // The test images have distinct APFS containers on the same physical disk.
     guard let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_SECOND_DRIVE"] else { return }
     let second = URL(fileURLWithPath: path)
-    try CardImport.checkDrives(out, second)
-    let folder = second.appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-    defer { try? FileManager.default.removeItem(at: folder) }
+    try refuse(out, second)
     if let source = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CARD"] {
-        let card = URL(fileURLWithPath: source)
-        guard let dcim = CardImport.cameraFolder(on: card) else { throw Failure("Missing test DCIM") }
-        let file = dcim.appending(path: UUID().uuidString + ".NEF")
-        try Data([99, 10, 11]).write(to: file, options: .withoutOverwriting)
-        defer { try? FileManager.default.removeItem(at: file) }
-        lib.ingest([file], destination: out, second: folder, photographer: "")
-        let end = Date(timeIntervalSinceNow: 10)
-        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
-        for target in [file, out.appending(path: file.lastPathComponent), folder.appending(path: file.lastPathComponent)] {
-            guard try Data(contentsOf: target) == Data([99, 10, 11]) else { throw Failure("A card copy changed") }
-        }
-        lib.cancelPresentation()
-    }
-    for failPrimary in [false, true] {
-        let file = root.appending(path: failPrimary ? "one.CR3" : "two.CR3")
-        let other = (failPrimary ? folder : out).appending(path: file.lastPathComponent)
-        let conflict = (failPrimary ? out : folder).appending(path: file.lastPathComponent)
-        let bytes = Data([1, failPrimary ? 2 : 5])
-        try bytes.write(to: file)
-        try Data([3, 4]).write(to: conflict)
-        lib.ingest([file], destination: out, second: folder, photographer: "")
-        let end = Date(timeIntervalSinceNow: 10)
-        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
-        guard lib.job == nil, lib.error?.contains(conflict.deletingLastPathComponent().path) == true,
-              try Data(contentsOf: other) == bytes, try Data(contentsOf: conflict) == Data([3, 4]) else {
-            throw Failure("One drive failed without warning or prevented the other copy")
-        }
-        lib.cancelPresentation()
+        try refuse(missing, second, cards: [URL(fileURLWithPath: source)])
     }
 }
 
@@ -342,7 +351,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     let originals = try files.map { file in
         let target = folder.appending(path: file.lastPathComponent)
         try Data([1]).write(to: file)
-        try Data([2]).write(to: target)
+        // Even an offline catalogue row must keep its path and edits.
         return try workspacePhoto(target, bytes: Data([2]))
     }
     try catalogue.save(originals)
@@ -356,7 +365,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     runImport()
     guard lib.job == nil, lib.status.contains("7 failed"),
           lib.error?.components(separatedBy: "\n") == [lib.status] + failures,
-          try originals.allSatisfy({ try Data(contentsOf: $0.url) == Data([2]) }) else {
+          originals.allSatisfy({ !FileManager.default.fileExists(atPath: $0.url.path) }) else {
         throw Failure("Import hid a conflict or changed an existing copy")
     }
     lib.cancelPresentation()

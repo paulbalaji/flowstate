@@ -17,6 +17,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The import report distinguishes missing copies from photos that were copied but could not be opened.
 - Copy checks every selected original before opening the photos. Even a photo that cannot be opened is copied, with the reason shown in the report.
 
+### Fixed
+
+- Copy checks that the file you receive is the one it verified. It recognises separate volumes on the same drive, skips identical copies on retry and clears unfinished transfers.
+- Cancelling Add removes unfinished photos. Edits made while details load survive reopening a completed import.
+
 ### Removed
 
 - Automatic subject labels during import. Searches and smart collections still match filenames, collections and photo details.

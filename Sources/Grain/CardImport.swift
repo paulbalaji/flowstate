@@ -1,5 +1,6 @@
 import DiskArbitration
 import Foundation
+import IOKit
 
 package enum CardImport {
     // Mounted camera media gets a prompt. Other volumes remain available via the manual picker.
@@ -19,17 +20,74 @@ package enum CardImport {
         return folder
     }
 
-    package static func checkDrives(_ first: URL, _ second: URL) throws {
-        func drive(_ folder: URL) throws -> String {
-            guard let volume = try folder.resourceValues(forKeys: [.volumeURLKey]).volume,
-                  let session = DASessionCreate(nil),
-                  let disk = DADiskCreateFromVolumePath(nil, session, volume as CFURL),
-                  let whole = DADiskCopyWholeDisk(disk), let name = DADiskGetBSDName(whole) else {
-                throw Failure("Cannot check which drive holds \(folder.lastPathComponent).")
+    // A partition, an APFS volume and a mounted image can all describe the
+    // same hardware. Walk every provider, including both stores of a Fusion
+    // Drive. Treat a missing provider as unknown, never as a separate disk.
+    private struct Drive {
+        var devices = Set<UInt64>()
+        var complete = true
+        var visited = Set<UInt64>()
+
+        mutating func trace(_ folder: URL, session: DASession) {
+            guard let volume = try? folder.resolvingSymlinksInPath().resourceValues(forKeys: [.volumeURLKey]).volume,
+                  let disk = DADiskCreateFromVolumePath(nil, session, volume as CFURL) else {
+                complete = false
+                return
             }
-            return String(cString: name)
+            visit(DADiskCopyIOMedia(disk), session: session)
         }
-        guard try drive(first) != drive(second) else { throw Failure("Choose another drive for the second copy.") }
+
+        mutating func visit(_ entry: io_registry_entry_t, session: DASession) {
+            guard entry != 0 else { complete = false; return }
+            defer { IOObjectRelease(entry) }
+            var id: UInt64 = 0
+            guard IORegistryEntryGetRegistryEntryID(entry, &id) == KERN_SUCCESS else { complete = false; return }
+            guard visited.insert(id).inserted else { return }
+            if IOObjectConformsTo(entry, "IOBlockStorageDevice") != 0 {
+                let properties = IORegistryEntryCreateCFProperty(entry, "Protocol Characteristics" as CFString, nil, 0)?
+                    .takeRetainedValue() as? [String: Any]
+                if let bytes = properties?["Virtual Interface Location Path"] as? Data,
+                   let path = String(data: bytes, encoding: .utf8), path.hasPrefix("/") {
+                    trace(URL(fileURLWithPath: path), session: session)
+                } else if let bus = properties?["Physical Interconnect"] as? String, bus != "Virtual Interface" {
+                    devices.insert(id)
+                } else { complete = false }
+                return
+            }
+            var parents: io_iterator_t = 0
+            guard IORegistryEntryGetParentIterator(entry, kIOServicePlane, &parents) == KERN_SUCCESS else {
+                complete = false
+                return
+            }
+            defer { IOObjectRelease(parents) }
+            var parent = IOIteratorNext(parents)
+            if parent == 0 { complete = false }
+            while parent != 0 {
+                visit(parent, session: session)
+                parent = IOIteratorNext(parents)
+            }
+        }
+    }
+
+    package static func checkDrives(_ first: URL, _ second: URL, cards: Set<URL>) throws -> Bool {
+        let session = DASessionCreate(nil)
+        func drive(_ url: URL) -> Drive {
+            var drive = Drive()
+            if let session { drive.trace(url, session: session) }
+            return drive
+        }
+        let backup = drive(second)
+        var separate = backup.complete && !backup.devices.isEmpty
+        for other in [first] + cards {
+            let source = drive(other)
+            var a = stat(), b = stat()
+            let sameVolume = stat(other.path, &a) == 0 && stat(second.path, &b) == 0 && a.st_dev == b.st_dev
+            guard !sameVolume, source.devices.isDisjoint(with: backup.devices) else {
+                throw Failure("Choose another drive for the second copy.")
+            }
+            separate = separate && source.complete && !source.devices.isEmpty
+        }
+        return separate
     }
 
     // Previewing an import never creates a folder.

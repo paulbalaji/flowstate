@@ -52,6 +52,7 @@ bool sg_catalogue_pending(const sg_catalogue *catalogue);
 // Alternating NUL-terminated keys and JSON records. Free every returned page.
 uint8_t *sg_catalogue_page(sg_catalogue *catalogue, sg_catalogue_rows *rows, size_t *length, bool *done);
 void sg_bytes_free(uint8_t *bytes, size_t length);
+// An empty record drops the provisional row at this key, never a completed photo.
 int32_t sg_catalogue_save(sg_catalogue *catalogue, const uint8_t *data, size_t length,
                           const uint8_t *defaults, size_t size);
 void sg_catalogue_rows_close(sg_catalogue_rows *rows);

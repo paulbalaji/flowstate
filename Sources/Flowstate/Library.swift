@@ -740,14 +740,11 @@ final class Library {
         report(skipped)
     }
 
-    private var savedDuringAdd: Set<Int>?
-
     private func saveChanges(at indices: [Int], _ changed: [Photo], retry: PhotoModel.Inverse? = nil) {
         guard !indices.isEmpty else { return }
         do {
             let inverse = try undo.map { _ in try model.inverse(photos, slots: indices) }
             try catalogue.save(changed)
-            savedDuringAdd?.formUnion(indices)
             if let inverse { registerUndo(inverse) }
             for (i, p) in zip(indices, changed) {
                 if photos[i].edits != p.edits, p.id == current {
@@ -856,7 +853,6 @@ final class Library {
     private func addReferences(_ files: [URL], batch: ImportBatch, queue: JobQueue, discovery: FolderDiscovery?) async throws {
         let start = photos.count
         let listed = try await batch.list(files)
-        savedDuringAdd = []
         photos.append(contentsOf: listed)
         if let first = listed.first {
             clearFilters()
@@ -893,14 +889,16 @@ final class Library {
         await viewer.finishAdding()
         model.update(photos, at: changed)
         let discard = (start..<photos.count).filter { i in
-            photos[i].needsDetails && savedDuringAdd?.contains(i) != true && draft?.id != photos[i].id
+            photos[i].needsDetails && (Task.isCancelled || (!photos[i].hasPendingEdits && draft?.id != photos[i].id))
         }
         if !discard.isEmpty {
+            let saved = discard.filter { photos[$0].hasPendingEdits }
+            if !saved.isEmpty { try catalogue.save(saved.map { photos[$0] }, discardingPending: true) }
+            if discard.contains(where: { photos[$0].id == draft?.id }) { draft = nil }
             model.discard(discard)
             let dropped = Set(discard)
             photos = photos.indices.compactMap { dropped.contains($0) ? nil : photos[$0] }
         }
-        savedDuringAdd = nil
         index(moved: !discard.isEmpty)
         if !receipts.isEmpty { startMonitoring(receipts: receipts) }
         let counts = "\(queue.progress.written) imported  ·  \(queue.progress.skipped) skipped  ·  \(failures.count) failed"
@@ -930,11 +928,14 @@ final class Library {
                 return
             }
             let backup: ImportBatch?
+            var separate = true
             if let second {
-                try CardImport.checkDrives(destination, second)
+                let sources = Set(files.map { $0.deletingLastPathComponent() })
+                let volumes = Set(sources.map { (try? $0.resourceValues(forKeys: [.volumeURLKey]).volume) ?? $0 })
+                separate = try CardImport.checkDrives(destination, second, cards: volumes.union(importCards))
                 backup = try await ImportBatch(engine: worker, destination: second, photographer: photographer, library: photos)
             } else { backup = nil }
-            let plan = try await batch.plan(files)
+            let plan = try await batch.plan(files, second: backup)
             let queue = try JobQueue(plan.items.map { $0.url.absoluteString })
             var added = 0
             var failures = plan.failures
@@ -991,7 +992,7 @@ final class Library {
             let unchecked = queue.progress.total - queue.progress.completed
             let total = files.count
             let qualifier = omitted == 0 ? "" : "selected "
-            let drives = backup == nil ? "" : " on both drives"
+            let drives = backup == nil ? "" : (separate ? " on both drives" : " in both folders")
             if Task.isCancelled || unchecked > 0 {
                 status = "Cancelled with \(unchecked) files unchecked and \(failed) failed checks."
                 for file in plan.items.dropFirst(queue.progress.completed) {
@@ -1008,6 +1009,7 @@ final class Library {
                 let note = details.isEmpty ? "" : ", \(details.joined(separator: ", "))"
                 status = "\(subject) copied and checked\(drives)\(note)."
             }
+            if !separate { status += " flowstate can’t tell whether the second copy is on a separate drive." }
             if !failures.isEmpty || error != nil {
                 error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
             }

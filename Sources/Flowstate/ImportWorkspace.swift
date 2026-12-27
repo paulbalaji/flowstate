@@ -176,7 +176,7 @@ struct ImportWorkspace: View {
             guard let destination else { return }
             do {
                 if let second {
-                    try CardImport.checkDrives(destination, second)
+                    _ = try CardImport.checkDrives(destination, second, cards: lib.importCards)
                     backup = try CardImport.prepare(in: second, photographer: byPhotographer ? name : nil, cards: lib.importCards)
                 }
                 folder = try CardImport.prepare(in: destination, photographer: byPhotographer ? name : nil,

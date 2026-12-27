@@ -17,6 +17,7 @@ package struct FileStamp: Hashable, Codable {
         guard !placeholder else { throw Failure("The file is not available locally.") }
         let handle = try FolderDiscovery.openLocal(url)
         defer { try? handle.close() }
+        guard try FileStamp(descriptor: handle.fileDescriptor) == self else { throw Failure("A file changed during verification. Search again.") }
         let digest = try Imaging.digest(handle)
         guard try FileStamp(url) == self else { throw Failure("A file changed during verification. Search again.") }
         return digest
@@ -29,6 +30,18 @@ package struct FileStamp: Hashable, Codable {
             throw Failure("Cannot check \(url.lastPathComponent).")
         }
         guard info.st_mode & S_IFMT == S_IFREG else { throw Failure("Expected a regular file.") }
+        self.init(info)
+    }
+
+    init(descriptor: Int32) throws {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+            throw Failure("Cannot check the open file.")
+        }
+        self.init(info)
+    }
+
+    private init(_ info: stat) {
         identity = Identity(device: info.st_dev, inode: info.st_ino)
         size = info.st_size
         seconds = info.st_mtimespec.tv_sec

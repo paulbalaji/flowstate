@@ -147,6 +147,11 @@ package struct Photo: Identifiable, Codable, Sendable {
     var pending: Pending?
     package var pendingStamp: FileStamp? { pending?.stamp }
     package var needsDetails: Bool { pending != nil }
+    package var hasPendingEdits: Bool {
+        guard let pending else { return false }
+        return edits != Edits() || flag != .none || rating != 0 || !albums.isEmpty
+            || correctedCapture != nil || photographer != pending.credit
+    }
     package let digest: String
     package let width, height: Int
     package let camera, lens, capture, settings: String
@@ -188,7 +193,7 @@ package struct Photo: Identifiable, Codable, Sendable {
             photo.rating = snapshot.rating
             photo.albums = snapshot.albums
             photo.correctedCapture = snapshot.correctedCapture
-            if snapshot.photographer != pending.credit { photo.photographer = snapshot.photographer }
+            if needsDetails || snapshot.photographer != pending.credit { photo.photographer = snapshot.photographer }
             return photo
         }
         precondition(digest == snapshot.digest && virtualCopy == snapshot.virtualCopy)
@@ -360,7 +365,7 @@ package final class Catalogue {
         try FileManager.default.moveItem(at: temporary, to: url)
     }
 
-    package func save(_ photos: [Photo]) throws {
+    package func save(_ photos: [Photo], discardingPending: Bool = false) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         for photo in photos {
@@ -368,7 +373,11 @@ package final class Catalogue {
             guard photo.url.isFileURL, !key.utf8.contains(0) else { throw Failure("Invalid photo key.") }
             data.append(contentsOf: key.utf8)
             data.append(0)
-            data.append(contentsOf: try encoder.encode(photo))
+            // An unedited provisional row lives only in the grid. Undo
+            // withdraws its earlier edit without losing the in-flight read.
+            if !photo.needsDetails || (!discardingPending && photo.hasPendingEdits) {
+                data.append(contentsOf: try encoder.encode(photo))
+            }
             data.append(0)
         }
         let defaults = Array(try encoder.encode(Edits.neutralGroups))
