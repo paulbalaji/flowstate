@@ -294,6 +294,13 @@ package actor EngineQueue {
         if finished?.digest != digest { finished = nil }
     }
 
+    // A slider change cancels the old tile, but still needs the same
+    // original. Let the zoom own its read until the photo changes.
+    func prepareOriginal(_ photo: Photo) throws {
+        try Task.checkCancellation()
+        _ = try native(photo)
+    }
+
     private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame
@@ -528,7 +535,7 @@ extension Imaging {
     // A batch edit may reach the grid before a photo has opened in Develop.
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
         guard let file = engineProxy(photo) else { return nil }
-        var edits = photo.edits
+        let edits = photo.edits
         func saved(_ source: CGImageSource?) -> CGImage? {
             source.flatMap { Self.thumbnail($0, edge: edits.needsDetail ? 2048 : edge) }
         }
@@ -553,6 +560,11 @@ extension Imaging {
             proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
         }
         guard let proxy else { return nil }
+        return try developProxy(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
+    }
+
+    func developProxy(_ proxy: CGImage, photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage {
+        var edits = photo.edits
         // Do not apply the RAW adjustments a second time.
         edits.exposure = 0
         edits.basic?.whites = 0

@@ -71,7 +71,22 @@ extension Checks {
         let picture = try await engine.preview(jpeg, edge: 640)
         try await engine.writeRenderedJPEG(picture, to: shared, options: ExportOptions())
         try await engine.writeRenderedJPEG(picture, to: own, options: ExportOptions())
-        _ = try await viewer.preview(master, edge: 640)
+        let plain = try await viewer.preview(master, edge: 640)
+        var drag = master
+        drag.edits.basic = BasicEdits()
+        drag.edits.basic?.shadows = 75
+        guard let draft = try await viewer.openingPreview(drag) else { throw Failure("Missing first drag") }
+        let edited = try await viewer.preview(drag, edge: 640)
+        try expect(try bytes(draft.image) != bytes(plain) && bytes(draft.image) == bytes(edited),
+                   "the first drag shows the edit on the saved picture with this white balance")
+        var noise = drag
+        noise.edits.finishing = FinishingEdits()
+        noise.edits.finishing?.chroma = 70
+        try expect(try await viewer.openingPreview(noise) == nil,
+                   "the first drag never borrows a preview with different RAW colour noise reduction")
+        drag.edits.profile = .mono
+        try expect(try await viewer.openingPreview(drag) == nil,
+                   "a missing Monochrome picture never borrows the Colour preview")
         master.edits = warmer.edits
         _ = try await viewer.preview(master, edge: 640)
         let reopened = try Catalogue.project(project, cache: folder).load()
