@@ -1,0 +1,370 @@
+// The picture of a project and the screen that shows one for each. Mirrors include/projects.h.
+const std = @import("std");
+const alloc = std.heap.c_allocator;
+
+const most = 9;
+
+const Photo = extern struct {
+    family: usize,
+    rating: i64 = 0,
+    day: u32 = 0,
+    second: u32 = 0,
+    flag: u8 = 0,
+    edited: bool = false,
+    hidden: bool = false,
+
+    fn worth(p: Photo) i64 {
+        return @as(i64, @intFromBool(p.flag == 1)) * 100 + std.math.clamp(p.rating, 0, 5) * 10 + @intFromBool(p.edited);
+    }
+};
+
+fn better(photos: []const Photo, a: usize, b: usize, middle: usize, at: usize, held: usize) bool {
+    const x = photos[a].worth();
+    const y = photos[b].worth();
+    if (x != y) return x > y;
+    return @max(at, middle) - @min(at, middle) < @max(held, middle) - @min(held, middle);
+}
+
+fn choose(photos: []const Photo, count: usize, out: []usize) !usize {
+    var shown: std.ArrayList(usize) = .empty;
+    defer shown.deinit(alloc);
+    try shown.ensureTotalCapacity(alloc, photos.len);
+    // One of each photo and its virtual copies.
+    const none = std.math.maxInt(usize);
+    const best = try alloc.alloc(usize, photos.len);
+    defer alloc.free(best);
+    @memset(best, none);
+    for (photos, 0..) |p, i| {
+        if (p.hidden or p.flag == 2 or p.family >= photos.len) continue;
+        const held = &best[p.family];
+        if (held.* == none or p.worth() > photos[held.*].worth()) held.* = i;
+    }
+    for (best) |i| if (i != none) shown.appendAssumeCapacity(i);
+    // Photos without a time come last and keep their import order.
+    std.mem.sort(usize, shown.items, photos, struct {
+        fn less(all: []const Photo, a: usize, b: usize) bool {
+            const x = all[a];
+            const y = all[b];
+            if ((x.day == 0) != (y.day == 0)) return y.day == 0;
+            if (x.day != y.day) return x.day < y.day;
+            return if (x.second != y.second) x.second < y.second else a < b;
+        }
+    }.less);
+    const items = shown.items;
+    const wanted = @min(count, items.len, most);
+    if (wanted == 0) return 0;
+
+    var days: std.ArrayList([2]usize) = .empty;
+    defer days.deinit(alloc);
+    for (items, 0..) |i, at| {
+        if (at == 0 or photos[i].day != photos[items[at - 1]].day) try days.append(alloc, .{ at, at });
+        days.items[days.items.len - 1][1] = at + 1;
+    }
+    // More days than photos: neighbouring days share one.
+    var parts: [most][2]usize = undefined;
+    const n = @min(days.items.len, wanted);
+    for (0..n) |k| parts[k] = .{ days.items[k * days.items.len / n][0], days.items[(k + 1) * days.items.len / n - 1][1] };
+    var share: [most]usize = @splat(1);
+    // What is left goes to the days with the most photos for each one shown.
+    for (n..wanted) |_| {
+        var next: ?usize = null;
+        for (0..n) |k| {
+            const size = parts[k][1] - parts[k][0];
+            if (share[k] >= size) continue;
+            const held = next orelse {
+                next = k;
+                continue;
+            };
+            if (size * share[held] > (parts[held][1] - parts[held][0]) * share[k]) next = k;
+        }
+        share[next.?] += 1;
+    }
+    var written: usize = 0;
+    for (0..n) |k| {
+        const start = parts[k][0];
+        const size = parts[k][1] - start;
+        for (0..share[k]) |j| {
+            const low = start + j * size / share[k];
+            const high = start + (j + 1) * size / share[k];
+            const middle = (low + high) / 2;
+            var held = low;
+            for (low + 1..high) |at| if (better(photos, items[at], items[held], middle, at, held)) {
+                held = at;
+            };
+            out[written] = items[held];
+            written += 1;
+        }
+    }
+    return written;
+}
+
+export fn sg_mosaic_choose(photos: [*]const Photo, length: usize, count: usize, slots: [*]usize) isize {
+    return @intCast(choose(photos[0..length], count, slots[0..@min(count, most)]) catch return -1);
+}
+
+const Frame = extern struct { x: f64 = 0, y: f64 = 0, width: f64 = 0, height: f64 = 0 };
+
+// Every way to break the photos into rows, and the same into columns. Of
+// 512 at most, the one that crops least and keeps the photos alike in size.
+export fn sg_mosaic_arrange(ratios: [*]const f64, count: usize, width: f64, height: f64, gap: f64, frames: [*]Frame) f64 {
+    std.debug.assert(count > 0 and count <= most);
+    var lowest = std.math.inf(f64);
+    for ([_]bool{ false, true }) |columns| {
+        const along = if (columns) height else width;
+        const across = if (columns) width else height;
+        for (0..@as(usize, 1) << @intCast(count - 1)) |breaks| {
+            const lines = @popCount(breaks) + 1;
+            if (lines > 4) continue;
+            var thick: [4]f64 = undefined;
+            var placed: [most]usize = undefined;
+            var line: usize = 0;
+            var sum: f64 = 0;
+            var members: f64 = 0;
+            var total: f64 = 0;
+            for (0..count) |i| {
+                placed[i] = line;
+                sum += if (columns) 1 / ratios[i] else ratios[i];
+                members += 1;
+                if (i + 1 < count and breaks >> @intCast(i) & 1 == 0) continue;
+                thick[line] = (along - (members - 1) * gap) / sum;
+                total += thick[line];
+                line += 1;
+                sum = 0;
+                members = 0;
+            }
+            const gaps = @as(f64, @floatFromInt(lines - 1)) * gap;
+            // Above one, each line gets thicker than its photos. Below, thinner.
+            const stretch = (across - gaps) / total;
+            const n: f64 = @floatFromInt(count);
+            var mean: f64 = 0;
+            var small: f64 = 0;
+            var logs: [most]f64 = undefined;
+            for (0..count) |i| {
+                const length = thick[placed[i]] * (if (columns) 1 / ratios[i] else ratios[i]);
+                const depth = thick[placed[i]] * stretch;
+                logs[i] = @log(length * depth);
+                mean += logs[i] / n;
+                const side = @min(length, depth) / width;
+                small += @max(0, 0.255 - side) * 8 / @sqrt(n) + @max(0, 0.16 - side) * 40;
+            }
+            var uneven: f64 = 0;
+            for (logs[0..count]) |v| uneven += (v - mean) * (v - mean) / n;
+            const crop = @log(stretch);
+            const cost = crop * crop * 14 + uneven * 0.35 + small;
+            if (!(cost < lowest)) continue;
+            lowest = cost;
+            // Too much would be lost. Show the photos whole, with room around them.
+            const whole = stretch < 0.75 or stretch > 1.3;
+            const depth = if (whole) @min(1, stretch) else stretch;
+            const scale = if (whole) @min(1, stretch) else 1;
+            var at = if (whole) (across - total * depth - gaps) / 2 else 0;
+            line = 0;
+            const edge = (along - along * scale) / 2;
+            var x = edge;
+            for (0..count) |i| {
+                if (placed[i] != line) {
+                    at += thick[line] * depth + gap;
+                    line = placed[i];
+                    x = edge;
+                }
+                const length = thick[line] * (if (columns) 1 / ratios[i] else ratios[i]) * scale;
+                frames[i] = if (columns)
+                    .{ .x = at, .y = x, .width = thick[line] * depth, .height = length }
+                else
+                    .{ .x = x, .y = at, .width = length, .height = thick[line] * depth };
+                x += length + gap;
+            }
+        }
+    }
+    // Fewer photos are only better if they fit much better.
+    return lowest + (most - @as(f64, @floatFromInt(count))) * 0.09;
+}
+
+const Wall = extern struct { tile: f64, picture_width: f64, picture_height: f64, row: f64, spacing: f64, columns: u32 };
+
+// Picture sizes are in the same ratio as the saved picture.
+const picture_ratio = 338.0 / 334.0;
+const margin = 10;
+const border = 5;
+const text = 73;
+
+export fn sg_wall_layout(count: usize, width: f64, height: f64) Wall {
+    const available = @max(260, width - 2 * margin);
+    const most_columns: u32 = @trunc(available / 260);
+    var columns = most_columns;
+    var tile = available / @as(f64, @floatFromInt(columns));
+    var found = false;
+    // The largest tile that shows every project. Otherwise as many across as fit, and scroll.
+    var c: u32 = @min(3, most_columns);
+    while (c <= most_columns) : (c += 1) {
+        const rows: f64 = @floatFromInt(std.math.divCeil(usize, @max(count, 1), c) catch unreachable);
+        const wide = @min(460, available / @as(f64, @floatFromInt(c)), ((height - margin) / rows - text) * picture_ratio + 2 * border);
+        if (wide < 260 or (found and wide <= tile + 0.5)) continue;
+        found = true;
+        columns = c;
+        tile = wide;
+    }
+    tile = @floor(tile);
+    const inside = tile - 2 * border;
+    const spare = if (columns > 1) (available - tile * @as(f64, @floatFromInt(columns))) / @as(f64, @floatFromInt(columns - 1)) else 0;
+    return .{
+        .tile = tile,
+        .picture_width = inside,
+        .picture_height = @round(inside / picture_ratio),
+        .row = @round(inside / picture_ratio) + text,
+        .spacing = if (spare < 24) @floor(spare) else 0,
+        .columns = columns,
+    };
+}
+
+export fn sg_wall_move(position: isize, count: usize, columns: u32, dx: i32, dy: i32) isize {
+    if (count == 0) return -1;
+    const last: isize = @intCast(count - 1);
+    if (position < 0 or position > last) return 0;
+    const c: isize = columns;
+    if (dy == 0) return std.math.clamp(position + dx, 0, last);
+    const next = position + dy * c;
+    if (next < 0) return position;
+    // Down from above a gap in the last row goes to its end.
+    if (next > last) return if (@divTrunc(position, c) < @divTrunc(last, c)) last else position;
+    return next;
+}
+
+export fn sg_wall_find(names: [*]const u8, length: usize, typed: [*]const u8, typed_length: usize) isize {
+    if (typed_length == 0) return -1;
+    var index: isize = 0;
+    var all = std.mem.splitScalar(u8, names[0..length], 0);
+    while (all.next()) |name| : (index += 1) {
+        var start = true;
+        for (name, 0..) |letter, i| {
+            if (start and std.mem.startsWith(u8, name[i..], typed[0..typed_length])) return index;
+            // Every byte of a letter outside ASCII is above 127.
+            start = letter < 128 and !std.ascii.isAlphanumeric(letter);
+        }
+    }
+    return -1;
+}
+
+const testing = std.testing;
+
+test "a project's picture has a photo from every day, never a reject, and prefers picks" {
+    var random = std.Random.DefaultPrng.init(139);
+    const r = random.random();
+    var photos: [400]Photo = undefined;
+    for (0..300) |_| {
+        const length = r.uintLessThan(usize, photos.len);
+        const days = 1 + r.uintLessThan(u32, 14);
+        for (photos[0..length], 0..) |*p, i| p.* = .{
+            .family = if (i > 0 and r.uintLessThan(u8, 8) == 0) photos[i - 1].family else i,
+            .rating = r.uintLessThan(u8, 6),
+            .day = if (r.uintLessThan(u8, 20) == 0) 0 else 20260600 + r.uintLessThan(u32, days) + 1,
+            .second = r.uintLessThan(u32, 86400),
+            .flag = r.uintLessThan(u8, 3),
+            .hidden = r.uintLessThan(u8, 5) == 0,
+        };
+        var slots: [most]usize = undefined;
+        const wanted = 1 + r.uintLessThan(usize, most);
+        const found: usize = @intCast(sg_mosaic_choose(&photos, length, wanted, &slots));
+        try testing.expect(found <= wanted);
+        var day_seen: [16]bool = @splat(false);
+        var day_shown: [16]bool = @splat(false);
+        var families: std.AutoHashMapUnmanaged(usize, void) = .empty;
+        defer families.deinit(testing.allocator);
+        for (photos[0..length]) |p| if (!p.hidden and p.flag != 2) {
+            try families.put(testing.allocator, p.family, {});
+        };
+        try testing.expectEqual(@min(wanted, families.count()), found);
+        // Which day a family stands on is up to its best version, so count days without copies.
+        var plain = true;
+        for (photos[0..length], 0..) |p, i| plain = plain and p.family == i;
+        for (photos[0..length]) |p| if (!p.hidden and p.flag != 2) {
+            day_seen[if (p.day == 0) 0 else p.day - 20260600] = true;
+        };
+        for (slots[0..found], 0..) |slot, i| {
+            const p = photos[slot];
+            try testing.expect(!p.hidden and p.flag != 2);
+            day_shown[if (p.day == 0) 0 else p.day - 20260600] = true;
+            for (slots[0..i]) |before| {
+                const q = photos[before];
+                try testing.expect(q.family != p.family);
+                try testing.expect(p.day == 0 or (q.day != 0 and (q.day < p.day or (q.day == p.day and q.second <= p.second))));
+            }
+        }
+        if (plain and std.mem.count(bool, &day_seen, &.{true}) <= found) try testing.expectEqual(day_seen, day_shown);
+    }
+    // One day of five frames: the pick, not the middle one or the one with more stars.
+    var day: [5]Photo = undefined;
+    for (&day, 0..) |*p, i| p.* = .{ .family = i, .day = 20260614, .second = @intCast(i) };
+    var one: [1]usize = undefined;
+    try testing.expect(sg_mosaic_choose(&day, 5, 1, &one) == 1 and one[0] == 2);
+    day[4].edited = true;
+    try testing.expect(sg_mosaic_choose(&day, 5, 1, &one) == 1 and one[0] == 4);
+    day[1].rating = 5;
+    try testing.expect(sg_mosaic_choose(&day, 5, 1, &one) == 1 and one[0] == 1);
+    day[3].flag = 1;
+    try testing.expect(sg_mosaic_choose(&day, 5, 1, &one) == 1 and one[0] == 3);
+}
+
+test "photos in a project's picture never overlap, leave it or become strips" {
+    const width = 338;
+    const height = 334;
+    const shapes = [_]f64{ 1.5, 1.5, 1.5, 2.0 / 3.0, 2.0 / 3.0, 4.0 / 3.0, 0.75, 1, 16.0 / 9.0, 9.0 / 16.0, 3 };
+    var random = std.Random.DefaultPrng.init(9);
+    const r = random.random();
+    for (0..2000) |_| {
+        const count = 1 + r.uintLessThan(usize, most);
+        var ratios: [most]f64 = undefined;
+        for (ratios[0..count]) |*ratio| ratio.* = shapes[r.uintLessThan(usize, shapes.len)];
+        var f: [most]Frame = undefined;
+        const cost = sg_mosaic_arrange(&ratios, count, width, height, 2, &f);
+        try testing.expect(std.math.isFinite(cost));
+        for (f[0..count], 0..) |a, i| {
+            // A panorama is a strip by itself.
+            try testing.expect(@min(a.width, a.height) > 0.1 * width or std.mem.indexOfScalar(f64, ratios[0..count], 3) != null);
+            try testing.expect(a.x > -0.01 and a.y > -0.01 and a.x + a.width < width + 0.01 and a.y + a.height < height + 0.01);
+            // At most a quarter of a photo is lost.
+            const kept = (a.width / a.height) / ratios[i];
+            try testing.expect(kept > 0.74 and kept < 1.36);
+            // With the gap between them.
+            for (f[0..i]) |b| try testing.expect(a.x + a.width + 1.99 < b.x or b.x + b.width + 1.99 < a.x or
+                a.y + a.height + 1.99 < b.y or b.y + b.height + 1.99 < a.y);
+        }
+    }
+    // Three uprights: a tall one beside two.
+    var f: [most]Frame = undefined;
+    _ = sg_mosaic_arrange(&.{ 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0 }, 3, width, height, 2, &f);
+    const tall = if (f[0].height > f[2].height) f[0] else f[2];
+    try testing.expect(@abs(tall.height - height) < 0.01 and @abs(f[1].height * 2 + 2 - height) < 0.01);
+}
+
+test "every project is on the screen, or five across at the usual size, and the arrows reach each one" {
+    for ([_][2]f64{ .{ 1440, 828 }, .{ 1320, 758 }, .{ 820, 428 }, .{ 2560, 1300 } }) |size| {
+        for (1..60) |count| {
+            const w = sg_wall_layout(count, size[0], size[1]);
+            const c: f64 = @floatFromInt(w.columns);
+            try testing.expect(w.tile >= 260 and w.tile <= 460 and w.tile * c + w.spacing * (c - 1) <= size[0] - 2 * margin);
+            var at: isize = 0;
+            for (1..count) |_| at = sg_wall_move(at, count, w.columns, 1, 0);
+            try testing.expectEqual(@as(isize, @intCast(count - 1)), at);
+            try testing.expectEqual(at, sg_wall_move(at, count, w.columns, 1, 0));
+            for (0..count) |_| at = sg_wall_move(at, count, w.columns, 0, -1);
+            try testing.expect(at >= 0 and at < w.columns);
+            for (0..count) |_| at = sg_wall_move(at, count, w.columns, 0, 1);
+            try testing.expectEqual((count - 1) / w.columns, @as(usize, @intCast(at)) / w.columns);
+        }
+    }
+    try testing.expectEqual(4, sg_wall_layout(8, 1440, 828).columns);
+    try testing.expectEqual(5, sg_wall_layout(40, 1440, 828).columns);
+    try testing.expectEqual(3, sg_wall_layout(40, 820, 428).columns);
+}
+
+test "typing finds the first name with a word that starts like it" {
+    const names = "lake mcdonald\x00going-to-the-sun road\x00zoë & sün\x00sunday lake";
+    for ([_]struct { []const u8, isize }{
+        .{ "la", 0 },     .{ "mc", 0 }, .{ "sun", 1 }, .{ "sun r", 1 }, .{ "sund", 3 },
+        .{ "sün", 2 },
+        .{ "onald", -1 },
+        .{ "ë", -1 },
+        .{ "", -1 },
+    }) |c| try testing.expectEqual(c[1], sg_wall_find(names, names.len, c[0].ptr, c[0].len));
+}

@@ -21,6 +21,7 @@
 #include "mask_edit.h"
 #include "catalogue.h"
 #include "model.h"
+#include "projects.h"
 #include "jobs.h"
 #include "lens.h"
 #include "meter.h"
