@@ -47,7 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
 - Offline photos keep their saved previews and earlier edits across catalogue updates. Older previews are marked out of date.
-- After an update, you can paste settings across a connected RAW shoot before scrolling through it. flowstate reports how many photos it skipped and why.
+- After an update, you can paste settings across a RAW shoot without waiting for the drive or scrolling through the photos. flowstate reports how many photos it skipped and why.
 - **After update** includes RAW photos from 0.3.0 with grain or changes to Highlights, Shadows, Whites or Blacks.
 - When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
 - Export keeps missing originals’ filenames free and ignores unavailable originals elsewhere.

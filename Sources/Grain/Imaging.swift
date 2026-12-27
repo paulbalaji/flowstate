@@ -377,14 +377,19 @@ package actor Imaging {
 
     // Earlier RAW imports were saved by lens correction, or by their
     // white balance and B&W mix. Never borrow another copy’s finished edits.
-    private func previousRAW(_ photo: Photo, edge: Int) -> CGImage? {
+    private func previousRAW(_ photo: Photo, edge: Int, original: Bool) -> CGImage? {
         guard let rendering = photo.rendering, let latest = rendering.earlier else { return nil }
         if latest.version >= 3 {
             // Import saved the As Shot picture even if this copy was edited later.
             var prior = photo
             prior.rendering?.version = latest.version
             if let url = engineProxy(prior), let image = Self.read(url, edge: edge) { return image }
-            if prior.edits != Edits() {
+            // Paste can change the settings before the audit finds the original offline.
+            if !original, latest.edits != photo.edits, latest.edits != Edits() {
+                prior.edits = latest.edits
+                if let saved = try? finishedPreview(prior, edge: edge) { return saved.image }
+            }
+            if photo.edits != Edits() {
                 prior.edits = Edits()
                 if let url = engineProxy(prior), let image = Self.read(url, edge: edge) { return image }
                 if let saved = try? finishedPreview(prior, edge: edge) { return saved.image }
@@ -402,13 +407,12 @@ package actor Imaging {
         return nil
     }
 
-    package nonisolated func canEdit(_ photo: Photo) -> Bool {
-        guard engineFailure(photo) == nil, !photo.pendingBalance,
-              !unreadable.withLock({ $0.contains(photo.id) }) else { return false }
-        // An upgraded RAW may not have a current thumbnail yet. Check the
-        // original without opening it or preparing a frame for every selection.
-        guard photo.isRaw, photo.rendering?.earlier != nil else { return true }
-        return (try? FileStamp(photo.url))?.placeholder == false
+    package nonisolated func canEdit(_ photo: Photo, issue: OriginalIssue?) -> Bool {
+        // Until the audit reports a problem, an upgraded RAW can take catalogue
+        // edits without waiting for its original or its first thumbnail.
+        if photo.isRaw, photo.rendering?.earlier != nil, issue != nil { return false }
+        return engineFailure(photo) == nil && !photo.pendingBalance &&
+            !unreadable.withLock { $0.contains(photo.id) }
     }
 
     package func load(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false) throws -> Preview {
@@ -425,7 +429,7 @@ package actor Imaging {
                     var requested = photo
                     if original { requested.edits = Edits() }
                     if let saved = try? finishedPreview(requested, edge: edge) { return (saved.image, true) }
-                    if let saved = previousRAW(requested, edge: edge) { return (saved, true) }
+                    if let saved = previousRAW(requested, edge: edge, original: original) { return (saved, true) }
                 }
             }
             throw error
@@ -474,7 +478,7 @@ package actor Imaging {
                     outdated = saved.outdated
                     return saved.image
                 }
-                if ((try? FileStamp(photo.url))?.placeholder ?? true), let image = previousRAW(photo, edge: edge) {
+                if ((try? FileStamp(photo.url))?.placeholder ?? true), let image = previousRAW(photo, edge: edge, original: original) {
                     outdated = true
                     return image
                 }

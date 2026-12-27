@@ -266,7 +266,7 @@ final class Library {
 
     private func show(_ choice: Choice) {
         guard develop, !cropTool, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
-              var photo = active, viewer.canEdit(photo) else { return }
+              var photo = active, canEdit(photo) else { return }
         switch choice {
         case .profile(let profile): photo.edits.profile = profile
         case .grain(let type): photo.edits.grainType = type
@@ -470,6 +470,10 @@ final class Library {
     func revision(for photo: Photo) -> Int { issue(for: photo) == nil ? originalRevision : 0 }
 
     func issue(for photo: Photo) -> OriginalIssue? { originalIssues[photo.url] }
+
+    private func canEdit(_ photo: Photo) -> Bool {
+        viewer.canEdit(photo, issue: issue(for: photo))
+    }
 
     func showOriginalIssues(_ issues: [URL: OriginalIssue]) {
         // A drive can go offline and return during one edit, while the
@@ -854,9 +858,9 @@ final class Library {
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
-        if let source, !viewer.canEdit(source) { reportSkipped(1); return }
+        if let source, !canEdit(source) { reportSkipped(1); return }
         let all = model.positions(targets)
-        let slots = all.filter { viewer.canEdit(photos[$0]) }
+        let slots = all.filter { canEdit(photos[$0]) }
         guard !slots.isEmpty else { reportSkipped(all.count); return }
         do {
             let recipients = slots.filter { photos[$0].id != source?.id }
@@ -924,7 +928,7 @@ final class Library {
     }
 
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
-        guard viewer.canEdit(photo) else { reportSkipped(1); return }
+        guard canEdit(photo) else { reportSkipped(1); return }
         endTools()
         run { [self, autoSync, selected] in
             let reading = try await viewer.meter(photo, point: point, whiteBalance: whiteBalance)
@@ -960,7 +964,7 @@ final class Library {
                   WorkspaceKeys.finishEntry() else { return }
         }
         guard let source = active else { return }
-        guard viewer.canEdit(source) else { reportSkipped(1); return }
+        guard canEdit(source) else { reportSkipped(1); return }
         switch source.matchedExposure(to: source) {
         case .missingMetadata:
             status = "Active photo needs aperture, shutter speed and ISO"
@@ -970,7 +974,7 @@ final class Library {
             return
         case .matched: break
         }
-        let unavailable = selection.filter { $0.id != source.id && !viewer.canEdit($0) }.count
+        let unavailable = selection.filter { $0.id != source.id && !canEdit($0) }.count
         var changed = 0, missing = 0, outside = 0
         updateEdits(selected.subtracting([source.id])) { photo in
             switch photo.matchedExposure(to: source) {
@@ -1050,7 +1054,7 @@ final class Library {
         guard !searchPending else { return }
         let ids = targets ?? selected
         let all = model.positions(ids)
-        let indices = editsOnly ? all.filter { viewer.canEdit(photos[$0]) } : all
+        let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
         if editsOnly {
             reportSkipped(all.count - indices.count)

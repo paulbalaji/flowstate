@@ -122,7 +122,7 @@ import os
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
         check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
         check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
-        check("editing and stopping during a blocked replacement") { try checkStalledExport(root) }
+        check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
         check("marks for photos an export did not write") { try checkExportMarks(root) }
         check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
         check("small targets reach into the empty space around them") { try checkTargets() }
@@ -591,8 +591,10 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     lib.scope = .all
     var settings = Edits()
     settings.exposure = 2
-    lib.apply(settings, raw: true, to: [negative.id, online.id], groups: [.exposure])
-    guard try db.load().last?.edits.exposure == 2, lib.photos[0].edits.exposure == 1 else {
+    lib.showOriginalIssues([negative.url: .offline])
+    lib.apply(settings, raw: true, to: [negative.id, lens.id, online.id], groups: [.exposure])
+    guard try db.load().last?.edits.exposure == 2, lib.photos[0].edits.exposure == 1,
+          lib.photos[3].edits == lens.edits, lib.status.contains(photoCountLabel(2)) else {
         throw Failure("Paste missed a connected RAW before its first thumbnail or changed an offline RAW")
     }
     lib.scope = .updated
@@ -2559,8 +2561,13 @@ private func checkImportSafety() throws -> Bool {
         try jpeg.write(to: file)
         return try workspacePhoto(file, bytes: jpeg, width: 24, height: 16)
     }
-    try catalogue.save(photos)
+    // No audit result yet. A file probe would incorrectly skip these originals.
+    let raws = try (0..<200).map { index in
+        try workspacePhoto(folder.appending(path: "\(index).dng"), bytes: Data([UInt8(index)]), version: 3)
+    }
+    try catalogue.save(photos + raws)
     let lib = try Library(catalogue: catalogue)
+    lib.cancelPresentation()
     let first = folder.appending(path: photos[0].name)
     try Data([1]).write(to: first)
     let release = DispatchSemaphore(value: 0)
@@ -2595,6 +2602,24 @@ private func checkImportSafety() throws -> Bool {
     undo.endUndoGrouping()
     guard try Catalogue(at: folder).load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
         throw Failure("Edit blocked by replacement")
+    }
+    lib.select(lib.photos[0])
+    lib.beginSettings(.copySettings)
+    lib.confirmSettings([.exposure])
+    lib.select(raws[0])
+    lib.selected = Set(raws.map(\.id))
+    let paste = ContinuousClock.now
+    var response: Duration?
+    DispatchQueue.main.async { response = paste.duration(to: .now) }
+    undo.beginUndoGrouping()
+    lib.paste()
+    undo.endUndoGrouping()
+    try waitFor("Paste blocked the window") { response != nil }
+    guard let response, response < .milliseconds(50) else { throw Failure("Paste waited for the drive") }
+    print("Main actor response during Paste on 200 RAWs: \(response)")
+    let saved = try catalogue.load().filter(\.isRaw)
+    guard saved.count == 200, saved.allSatisfy({ $0.rendering?.earlier?.version == 3 && $0.edits.exposure == 1 }) else {
+        throw Failure("Paste missed upgraded RAWs while the drive was blocked")
     }
     guard let job = lib.job else { throw Failure("Missing export job") }
     let start = ContinuousClock.now

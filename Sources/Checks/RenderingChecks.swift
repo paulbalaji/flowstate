@@ -60,10 +60,21 @@ extension Checks {
                        "a disconnected version 3 RAW keeps its import thumbnail without caching it as current")
         }
         try manager.removeItem(at: saved)
-        let picture = PreviewKey.picture(edits: try PreviewKey.json(raw.edits), defaults: try PreviewKey.json(PreviewKey.defaults))
-        try manager.copyItem(at: source, to: db.previews.appending(path: previewFile(raw, picture)))
-        let last = try await Imaging(previews: db.previews).load(moved[0], edge: 2048)
-        try expect(last.outdated && last.image.width > 0, "a neutral finished picture alone still shows offline")
+        // Paste may change a copy before the first audit finds its original offline.
+        for (old, updated) in [(raw, moved[0]), (other, moved[6])] {
+            let picture = PreviewKey.picture(edits: try PreviewKey.json(old.edits), defaults: try PreviewKey.json(PreviewKey.defaults))
+            let finished = db.previews.appending(path: previewFile(old, picture))
+            try manager.copyItem(at: source, to: finished)
+            let offline = Imaging(previews: db.previews)
+            for exposure in [0.0, 2.0] {
+                var target = updated
+                target.edits = Edits()
+                target.edits.exposure = exposure
+                let last = try await offline.load(target, edge: 2048)
+                try expect(last.outdated && last.image.width > 0, "offline preview after Paste from \(old.edits.exposure) to \(exposure)")
+            }
+            try manager.removeItem(at: finished)
+        }
     }
 
     private static func upgradeChecks(_ folder: URL) async throws {
