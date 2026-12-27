@@ -52,3 +52,7 @@ On wide screens each roadmap entry shows part of the same photograph. In `websit
 ## Preview and publish the website
 
 [flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
+
+## Link preview
+
+`website/preview.jpg` is what people see when they share flowstate.rocks. It is a 1200 × 630 capture of [link-preview.html](link-preview.html), which uses Golden Valley from the first screenshot run. Keep its headline the same as the one on the website, then capture the page again in a browser window of that size.
