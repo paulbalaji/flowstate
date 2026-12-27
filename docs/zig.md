@@ -45,6 +45,8 @@ Scripts/zig.sh bench
 
 Remove the temporary directory after the check. The packaged check opens a temporary catalogue and checks the macOS command bridge. It also draws the sliders off screen and samples their pixels. Check the actual Develop window after changing a control. Sampled pixels alone cannot verify that it is visible there.
 
+On an idle Mac, run `Scripts/check-response.sh` after packaging. It runs the workspace check and enforces the 50 ms response limit for Replace, Paste on 200 RAWs and Stop with a stalled drive. The ordinary workspace check verifies the same actions and their saved results under load without judging speed.
+
 On Linux, run `zig test Zig/portable.zig -Osafe` to exercise the portable modules alone. On macOS add `-lc -framework ImageIO -framework CoreGraphics -framework CoreFoundation` for JPEG XL tiles. The desktop app requires macOS.
 
 The test suite creates temporary fixtures, checks the catalogue, image processing, copy and export paths, and exits nonzero on failure. Pass local image paths after `Scripts/zig.sh test --` for additional decode and classification smoke tests. Keep camera files and personal catalogues out of git.

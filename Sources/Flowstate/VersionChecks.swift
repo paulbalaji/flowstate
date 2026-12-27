@@ -40,7 +40,7 @@ import Grain
     }
     library.cancelPresentation()
     library.job?.cancel()
-    try waitForJob(library)
+    try waitForJob(library, "Cancelled Add did not end")
     undo.undo()
     guard library.unavailableCount == 1, try catalogue.load().count == 2 else { throw Failure("Undo virtual copy") }
     library.sheet = .export
@@ -67,8 +67,7 @@ import Grain
     library.scope = .picks
     library.filter.stars = 5
     library.filter.search = "bride"
-    let end = Date(timeIntervalSinceNow: 5)
-    while library.visible.isEmpty, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    try waitFor("Virtual copy search did not finish") { !library.visible.isEmpty }
     guard library.visible.map(\.id) == [copy.id], library.counts(for: .camera).values.reduce(0, +) == 1 else {
         throw Failure("Filtered virtual copy")
     }
@@ -167,7 +166,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     let lib = try Library(catalogue: db)
     lib.ingest([file], destination: nil, photographer: "")
     defer { lib.stopMonitoring() }
-    try waitForJob(lib)
+    try waitForJob(lib, "Offline fixture did not finish importing")
     guard let photo = lib.photos.first(where: { $0.url == file }) else { throw Failure("Missing offline fixture") }
     lib.select(photo)
     lib.send(.develop)
@@ -191,7 +190,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     undo.undo()
     guard lib.active?.edits == photo.edits else { throw Failure("Offline Undo") }
     lib.run { _ = try await lib.viewer.load(photo, edge: 640) }
-    try waitForJob(lib)
+    try waitForJob(lib, "Saved preview did not load")
     undo.redo()
     lib.undo = nil
     guard lib.active?.edits == edits else { throw Failure("Offline Redo") }
@@ -241,11 +240,9 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     }
 }
 
-@MainActor private func waitForJob(_ lib: Library) throws {
-    let end = Date(timeIntervalSinceNow: 10)
-    while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+@MainActor private func waitForJob(_ lib: Library, _ failure: String) throws {
+    try waitFor(failure) { lib.job == nil }
     if let error = lib.error { throw Failure(error) }
-    guard lib.job == nil else { throw Failure("Timed out") }
 }
 
 @MainActor func checkRestoration(_ root: URL) throws {
@@ -306,8 +303,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
         lib.clearFilters()
         remove(first)
         lib.filter.search = "Proof"
-        let end = Date(timeIntervalSinceNow: 5)
-        while lib.visible.isEmpty, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        try waitFor("Search after removal did not finish") { !lib.visible.isEmpty }
         guard lib.visible.map(\.id) == [second.id] else { throw Failure("Search followed the removed row") }
         lib.clearFilters()
         undo.undo()
@@ -319,7 +315,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
         let imported = renamed ? folder.appending(path: "recovered.png") : file
         if renamed { try FileManager.default.moveItem(at: file, to: imported) }
         lib.ingest([imported], destination: nil, photographer: "")
-        try waitForJob(lib)
+        try waitForJob(lib, "Reimport did not finish")
         guard lib.photos.count == 1 else { throw Failure("Reimport: \(lib.status)") }
         undo.undo()
         if same {
@@ -363,11 +359,11 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
         guard let file = result.written.first else { throw Failure("Export failed. \(result.failed)") }
         try FileManager.default.moveItem(at: file, to: renamed)
     }
-    try waitForJob(library)
+    try waitForJob(library, "Export and rename did not finish")
     library.change([copy.id]) { $0.edits.exposure = -1 }
     library.scope = .picks
     library.findOriginal(renamed)
-    try waitForJob(library)
+    try waitForJob(library, "Find Original did not finish")
     guard let hit = library.originalSearch?.matches.first, hit.exact, library.develop, library.active?.id == copy.id,
           library.active?.edits.exposure == -1 else { throw Failure("Lookup changed or lost the current edit") }
     let undo = UndoManager()
@@ -405,8 +401,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     lib.includeSubfolders = false
     lib.ordering = .rating
     lib.filter = SavedFilter(name: "", search: "frame", stars: 3)
-    let end = Date(timeIntervalSinceNow: 5)
-    while lib.visible.isEmpty, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    try waitFor("Folder search did not finish") { !lib.visible.isEmpty }
     lib.select(copy)
     lib.send(.develop)
     lib.send(.crop)
