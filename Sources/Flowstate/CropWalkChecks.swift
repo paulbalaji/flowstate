@@ -334,4 +334,86 @@ import SQLite3
         guard lib.photos[1].edits == photos[1].edits else { throw Failure("Undo a preset with a crop") }
         return true
     }
+
+    func failedCropKeepsRedo() throws -> Bool {
+        let (lib, undo, photos) = try open("failed")
+        try crop(lib, angle: 4)
+        var brighter = photos[0].edits
+        brighter.exposure = 2
+        lib.commit(photos[0], brighter)
+        turn()
+        undo.undo()
+        turn()
+        let expected = lib.cropEdits
+        var writer: OpaquePointer?
+        defer { sqlite3_close(writer) }
+        guard undo.canRedo, sqlite3_open(root.appending(path: "Walk failed/Catalogue/Catalogue.sqlite").path, &writer) == SQLITE_OK,
+              sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
+        let saved = lib.keepCrop()
+        guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
+        guard !saved, undo.canRedo, lib.cropEdits == expected else { throw Failure("A crop that could not be saved takes Redo away") }
+        lib.cancelPresentation()
+        guard lib.keepCrop(), lib.photos[0].edits == expected else { throw Failure("Save the crop again") }
+        turn()
+        undo.undo()
+        guard lib.photos[0].edits == photos[0].edits else { throw Failure("Undo the crop after saving it again") }
+        return true
+    }
+
+    /// An original can be half copied or replaced for a while. What it says then doesn't count.
+    func brokenOriginal() throws -> Bool {
+        let folder = root.appending(path: "Walk broken")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func jpeg(_ orientation: Int) throws -> Data {
+            let data = NSMutableData()
+            guard let bitmap = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+                  let image = bitmap.makeImage(), let file = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil)
+            else { throw Failure("No picture to test with") }
+            CGImageDestinationAddImage(file, image, [kCGImagePropertyOrientation: orientation] as CFDictionary)
+            guard CGImageDestinationFinalize(file) else { throw Failure("No picture to test with") }
+            return data as Data
+        }
+        let original = try jpeg(6)
+        for (name, broken) in [("unreadable", Data([1, 2])), ("replaced", try jpeg(1))] {
+            let url = folder.appending(path: name + ".jpg"), slow = folder.appending(path: name + "-slow.jpg")
+            try broken.write(to: url)
+            let photos = [try workspacePhoto(folder.appending(path: "source.jpg"), bytes: Data([0]), width: 480, height: 320),
+                          try workspacePhoto(url, bytes: original, width: 480, height: 320, orientation: nil),
+                          try workspacePhoto(slow, bytes: Data([1]), width: 480, height: 320, orientation: nil)]
+            let catalogue = try Catalogue(at: folder.appending(path: name))
+            try catalogue.save(photos)
+            let lib = try Library(catalogue: catalogue)
+            lib.select(photos[0])
+            lib.send(.develop)
+            try crop(lib)
+            lib.beginSettings(.copySettings)
+            lib.confirmSettings([.crop])
+            lib.send(.finishTool)
+            lib.readOrientation(of: [photos[1]])
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+            guard lib.photos[1].needsOrientation == (name == "unreadable") else { throw Failure("The \(name) original was not read") }
+            lib.showOriginalIssues([url: .changed])
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+            guard lib.photos[1].needsOrientation else { throw Failure("An original that is \(name) says which way up its photo is") }
+            // The next read never ends. The answer before it must still arrive.
+            guard mkfifo(slow.path, 0o600) == 0 else { throw Failure("No silent drive") }
+            defer {
+                let end = Darwin.open(slow.path, O_RDWR | O_NONBLOCK)
+                usleep(50_000)
+                close(end)
+            }
+            try original.write(to: url, options: .atomic)
+            lib.showOriginalIssues([:])
+            lib.readOrientation(of: [photos[2], photos[1]])
+            try waitFor("The original says nothing after it is back") { !lib.photos[1].needsOrientation }
+            lib.select(lib.photos[1])
+            turn()
+            lib.paste()
+            guard lib.photos[1].uprightSize == CGSize(width: 320, height: 480), square(lib, 1) else {
+                throw Failure("After an original was \(name), Paste crops to \(shape(lib, 1))")
+            }
+        }
+        return true
+    }
 }

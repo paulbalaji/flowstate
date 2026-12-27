@@ -7,9 +7,10 @@ import os
 final class OrientationReader: Sendable {
     /// By drive, the next one last. No entry once a drive has nothing left to do.
     private let waiting = OSAllocatedUnfairLock(initialState: [String: [Photo]]())
-    private let found: @Sendable ([Photo]) -> Void
+    private let answers = OSAllocatedUnfairLock(initialState: (ready: [Photo](), sent: DispatchTime(uptimeNanoseconds: 0)))
+    private let found: @MainActor @Sendable ([Photo]) -> Void
 
-    init(found: @escaping @Sendable ([Photo]) -> Void) { self.found = found }
+    init(found: @escaping @MainActor @Sendable ([Photo]) -> Void) { self.found = found }
 
     func ask(_ photos: [Photo], first: Bool) {
         let drives = Dictionary(grouping: photos) { $0.url.pathComponents.prefix(3).joined(separator: "/") }
@@ -24,18 +25,31 @@ final class OrientationReader: Sendable {
         }
     }
 
-    func stop() { waiting.withLock { waiting in waiting = waiting.mapValues { _ in [] } } }
+    func stop() {
+        waiting.withLock { waiting in waiting = waiting.mapValues { _ in [] } }
+        answers.withLock { $0.ready = [] }
+    }
 
     private func read(_ drive: String) {
-        var ready = [Photo](), sent = ContinuousClock.now
         while let photo = next(drive) {
-            if let answer = autoreleasepool(invoking: photo.oriented) { ready.append(answer) }
-            if !ready.isEmpty, ContinuousClock.now - sent > .milliseconds(250) {
-                found(ready)
-                (ready, sent) = ([], .now)
-            }
+            if let answer = autoreleasepool(invoking: photo.oriented) { send(answer) }
         }
-        if !ready.isEmpty { found(ready) }
+    }
+
+    /// The first answer goes out at once, the rest at most four times a second. None waits for the next read.
+    private func send(_ photo: Photo) {
+        let due: DispatchTime? = answers.withLock { answers in
+            defer { answers.ready.append(photo) }
+            return answers.ready.isEmpty ? max(.now(), answers.sent + .milliseconds(250)) : nil
+        }
+        guard let due else { return }
+        DispatchQueue.main.asyncAfter(deadline: due) { [self] in
+            let ready = answers.withLock { answers in
+                defer { answers = ([], .now()) }
+                return answers.ready
+            }
+            if !ready.isEmpty { MainActor.assumeIsolated { found(ready) } }
+        }
     }
 
     private func next(_ drive: String) -> Photo? {

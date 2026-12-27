@@ -247,19 +247,10 @@ final class Library {
         updated.apply(pending, groups: [.crop])
         guard updated != photo.edits else { return true }
         // Undo joins everything done in one event. The crop stays a step of its own when Paste or Reset follows at once.
-        let grouping = alone && undo?.groupsByEvent == true && undo?.groupingLevel == 0, revision = historyRevision
-        if grouping {
-            undo?.groupsByEvent = false
-            undo?.beginUndoGrouping()
-        }
+        ownUndoStep = alone
+        defer { ownUndoStep = false }
         // Saving needs only the catalogue. Never lose a crop to a drive that went away meanwhile.
         if isGone(photo) { change([id]) { $0.edits = updated } } else { commit(photo, updated) }
-        if grouping {
-            undo?.endUndoGrouping()
-            // Drop the step again if saving failed.
-            if historyRevision == revision { undo?.undo() }
-            undo?.groupsByEvent = true
-        }
         return error == nil
     }
 
@@ -604,6 +595,13 @@ final class Library {
         guard issues != originalIssues else { return }
         originalIssues = issues
         if originalOffline, keepCrop() { endTools() }
+        // What was read from a file that is not the original doesn't count.
+        for slot in photos.indices where orientationsRead.contains(photos[slot].id) {
+            guard let issue = issues[photos[slot].url], issue != .offline else { continue }
+            orientationsRead.remove(photos[slot].id)
+            photos[slot].forgetOrientation()
+            if copied?.source.id == photos[slot].id { copied?.source.forgetOrientation() }
+        }
         // A drive that is back can answer now.
         if monitor != nil { readOrientations() }
         indexAvailability()
@@ -1087,14 +1085,17 @@ final class Library {
         } catch { self.error = error.localizedDescription }
     }
 
-    @ObservationIgnored private(set) lazy var orientations = OrientationReader { [weak self] found in
-        Task { @MainActor in self?.take(found) }
-    }
+    @ObservationIgnored private(set) lazy var orientations = OrientationReader { [weak self] in self?.take($0) }
+    /// Read here, not known from Add.
+    @ObservationIgnored private var orientationsRead = Set<Photo.ID>()
 
     /// Only the orientation, and only while it is still the same file. The catalogue keeps it with the next edit.
     private func take(_ found: [Photo]) {
-        for photo in found {
-            if let slot = model.find(photo.id), photos[slot].digest == photo.digest { photos[slot].takeOrientation(from: photo) }
+        for photo in found where issue(for: photo).map({ $0 == .offline }) ?? true {
+            if let slot = model.find(photo.id), photos[slot].digest == photo.digest {
+                photos[slot].takeOrientation(from: photo)
+                orientationsRead.insert(photo.id)
+            }
             if let source = copied?.source, source.id == photo.id, source.digest == photo.digest { copied?.source.takeOrientation(from: photo) }
         }
     }
@@ -1334,6 +1335,7 @@ final class Library {
 
     private static let catalogueAction = "Catalogue Change"
     private var historyRevision = 0
+    @ObservationIgnored private var ownUndoStep = false
     var editingText = false
     private static let exportWait = "Finish exporting first"
     var catalogueWait: String? {
@@ -1361,6 +1363,17 @@ final class Library {
     func registerUndo(catalogueChange: Bool = false, pending: PhotoModel.Inverse? = nil,
                       _ action: @escaping @MainActor (Library) throws -> Void) {
         let target: AnyObject = pending ?? self
+        let alone = ownUndoStep && undo?.groupsByEvent == true && undo?.groupingLevel == 0
+        if alone {
+            undo?.groupsByEvent = false
+            undo?.beginUndoGrouping()
+        }
+        defer {
+            if alone {
+                undo?.endUndoGrouping()
+                undo?.groupsByEvent = true
+            }
+        }
         undo?.registerUndo(withTarget: target) { [weak self] target in
             MainActor.assumeIsolated {
                 guard let library = self else { return }

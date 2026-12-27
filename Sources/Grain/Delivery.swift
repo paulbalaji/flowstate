@@ -427,7 +427,8 @@ extension Photo {
         if Thread.isMainThread { Self.headerReadsOnMain += 1 }
         guard let stamp = try? FileStamp(url), !stamp.placeholder,
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              properties[kCGImagePropertyPixelWidth] != nil else { return nil }
         return properties[kCGImagePropertyOrientation] as? Int ?? 1
     }
 
