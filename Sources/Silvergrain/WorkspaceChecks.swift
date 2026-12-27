@@ -616,7 +616,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
         action()
         undo.endUndoGrouping()
     }
-    // The first change to an Adobe profile waits for the originals.
+    // A change to an Adobe profile waits for the originals.
     func asked(_ action: () -> Void, meanwhile: () -> Void = {}) throws {
         undo.groupsByEvent = true
         let known = lib.photos.map(\.edits)
@@ -652,7 +652,17 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     guard profiles() == [.standard, .standard, .standard], lib.active?.edits.exposure == 1,
           lib.status == "The photos changed. Try again." else { throw Failure("An edit was lost while the originals were asked") }
     grouped { lib.change([first.id]) { $0.edits.exposure = 0 } }
-    grouped(action)
+    // A slider held down since before the answer, let go after it.
+    try asked(action, meanwhile: {
+        lib.draft = lib.active
+        lib.draft?.edits.exposure = 0.5
+    })
+    guard profiles() == [.standard, .standard, .standard], lib.status == "The photos changed. Try again.",
+          let held = lib.draft else { throw Failure("A profile change during a drag") }
+    grouped { lib.commit(held, held.edits) }
+    guard lib.active?.edits.exposure == 0.5 else { throw Failure("A drag was lost while the originals were asked") }
+    grouped { lib.change([first.id]) { $0.edits.exposure = 0 } }
+    try asked(action)
     guard lib.engineRequest != nil else { throw Failure("Adobe Color was not loaded") }
     grouped { lib.monochrome() }
     guard profiles() == [.adobeMonochrome, .standard, .standard] else { throw Failure("V changed the renderer") }
@@ -678,7 +688,14 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     guard profiles() == synced else { throw Failure("Redo Adobe Color") }
     undo.undo()
     lib.select(second)
-    grouped { lib.paste() }
+    // An earlier answer does not count once the drive is gone.
+    let parked = second.url.appendingPathExtension("away")
+    try FileManager.default.moveItem(at: second.url, to: parked)
+    try asked { lib.paste() }
+    guard profiles() == [.adobeColor, .standard, .standard],
+          lib.status == "Adobe Color not applied to 1 offline photo" else { throw Failure("Paste to a photo that went offline: \(lib.status)") }
+    try FileManager.default.moveItem(at: parked, to: second.url)
+    try asked { lib.paste() }
     guard profiles() == synced else { throw Failure("Paste Adobe Color") }
     // The photo that cannot use the profile keeps everything that goes with it.
     grouped { lib.change([first.id]) { $0.edits.white = WhiteBalance(4000, 12) } }

@@ -143,8 +143,7 @@ package actor EngineQueue {
     private struct Cache {
         var frames = [(digest: String, frame: EngineFrame)]()
         var failures = [String: String]()
-        // What the originals said. A photo missing here has not been asked.
-        var supported = [String: Bool]()
+        var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
     // A reduced 60 MP frame holds about 136 MB once it has edits. The full one
@@ -161,22 +160,12 @@ package actor EngineQueue {
     }
 
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
-    nonisolated func supported(_ digest: String) -> Bool? { cache.withLock { $0.supported[digest] } }
-
-    // Reads the headers of originals nobody has asked yet. Offline ones stay unknown.
-    nonisolated func ask(_ photos: [Photo]) {
-        for photo in photos where supported(photo.digest) == nil {
-            guard let stamp = try? FileStamp(photo.url), !stamp.placeholder,
-                  let data = try? Data(contentsOf: photo.url, options: .alwaysMapped) else { continue }
-            let answer = data.withUnsafeBytes { sg_raw_profile_name($0.bindMemory(to: UInt8.self).baseAddress, $0.count) != nil }
-            cache.withLock { $0.supported[photo.digest] = answer }
-        }
-    }
+    nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
     func prepare(_ photo: Photo, lightroom: URL?) throws -> EngineState {
         try Task.checkCancellation()
         if frame(photo.digest) != nil { return .ready }
-        if supported(photo.digest) == false, let reason = failure(photo.digest) { return .failed(reason) }
+        if unsupported(photo.digest), let reason = failure(photo.digest) { return .failed(reason) }
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return .offline }
         do {
             let frame = try autoreleasepool {
@@ -185,7 +174,6 @@ package actor EngineQueue {
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
                 cache.failures[photo.digest] = nil
-                cache.supported[photo.digest] = true
                 if cache.frames.count == Self.limit { cache.frames.removeFirst() }
                 cache.frames.append((photo.digest, frame))
             }
@@ -194,7 +182,7 @@ package actor EngineQueue {
         catch {
             cache.withLock {
                 $0.failures[photo.digest] = error.localizedDescription
-                if error is UnsupportedByEngine { $0.supported[photo.digest] = false }
+                if error is UnsupportedByEngine { $0.unsupported.insert(photo.digest) }
             }
             return .failed(error.localizedDescription)
         }
@@ -252,15 +240,21 @@ extension Imaging {
     }
 
     // Whether to show the Adobe profiles for a photo with an Apple RAW one.
-    package nonisolated func offersEngine(_ photo: Photo) -> Bool { supportsEngine(photo) ?? true }
-
-    // Whether it can change to one. Nil until its original has been asked.
-    package nonisolated func supportsEngine(_ photo: Photo) -> Bool? {
-        lightroom != nil && photo.offersEngine ? engine.supported(photo.digest) : false
+    package nonisolated func offersEngine(_ photo: Photo) -> Bool {
+        lightroom != nil && photo.offersEngine && !engine.unsupported(photo.digest)
     }
 
+    // Whether each original can use one, by photo. Offline ones have no answer.
     // An actor method would wait behind the previews.
-    package nonisolated func askOriginals(_ photos: [Photo]) async { engine.ask(photos) }
+    package nonisolated func askOriginals(_ photos: [Photo]) async -> [String: Bool] {
+        var answers = [String: Bool]()
+        for photo in photos {
+            guard let stamp = try? FileStamp(photo.url), !stamp.placeholder,
+                  let data = try? Data(contentsOf: photo.url, options: .alwaysMapped) else { continue }
+            answers[photo.id] = data.withUnsafeBytes { sg_raw_profile_name($0.bindMemory(to: UInt8.self).baseAddress, $0.count) != nil }
+        }
+        return answers
+    }
 
     // Whether previews of this photo carry the Adobe profile it asks for.
     package nonisolated func showsProfile(_ photo: Photo) -> Bool {
@@ -354,7 +348,7 @@ extension Imaging {
     }
 
     // Virtual copies with the same values share a picture written for one of them.
-    func shareProxy(_ photo: Photo) {
+    package func shareProxy(_ photo: Photo) {
         guard photo.edits.profile.usesEngine, !customProxies.isEmpty, let file = engineProxy(photo),
               customProxies.values.contains(file) else { return }
         claim(file, for: photo)
