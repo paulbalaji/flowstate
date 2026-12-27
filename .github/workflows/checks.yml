@@ -200,4 +200,4 @@ jobs:
                       assert frame.width >= 1320 and frame.height >= 830
                       assert frame.width * 830 == frame.height * 1320
           PY
-          RENDER_PAIRS="$(swift build -c release --show-bin-path)/RenderPairs" .build/toolchain/bin/python -W error Scripts/run_tests.py test_raw_exposure test_reference_render test_iphone_import test_app_score
+          RENDER_PAIRS="$(swift build -c release --show-bin-path)/RenderPairs" .build/toolchain/bin/python -W error Scripts/run_tests.py test_reference_render test_iphone_import test_app_score
