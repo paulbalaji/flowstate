@@ -43,6 +43,10 @@ import SQLite3
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        try checkPendingSearch(root)
+        print("PASS Select All and rating during first search and refresh")
+        try checkMixedDeliveries(root)
+        print("PASS 200 mixed RAW and JPEG selections as JPEG, TIFF and Original RAW")
         try checkPhotoKeys(root)
         print("PASS distinct filenames through Auto Sync, Undo, export and collection removal")
         try checkImportConflicts(root)
@@ -155,6 +159,47 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
 }
 
+@MainActor func checkPendingSearch(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Pending"))
+    let wanted = try workspacePhoto(root.appending(path: "wanted.jpg"), bytes: Data([1]))
+    let hidden = try workspacePhoto(root.appending(path: "other.jpg"), bytes: Data([2]))
+    try catalogue.save([wanted, hidden])
+    let lib = try Library(catalogue: catalogue)
+    lib.filter.search = "wanted"
+    lib.index()
+    lib.selected = Set(lib.visible.map(\.id))
+    lib.mark { $0.rating = 4 }
+    guard try catalogue.load().last?.rating == 0 else { throw Failure("Pending search rated a hidden photo") }
+    let end = Date(timeIntervalSinceNow: 5)
+    while lib.visible.count != 1, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    guard lib.visible.map(\.id) == [wanted.id] else { throw Failure("Refresh lost the search") }
+    lib.mark { $0.rating = 5 }
+    guard try catalogue.load().map(\.rating) == [5, 0] else { throw Failure("Search targeted the wrong photo") }
+}
+
+func checkMixedDeliveries(_ root: URL) throws {
+    var photos = [Photo]()
+    for folder in 0..<50 {
+        let card = root.appending(path: "card-\(folder)")
+        for name in ["single.jpg", "negative.DNG", "pair.jpg", "pair.DNG"] {
+            photos.append(try workspacePhoto(card.appending(path: name), bytes: Data([UInt8(photos.count)])))
+        }
+    }
+    for format in [ExportFormat.jpeg, .tiff, .raw] {
+        var options = ExportOptions()
+        options.format = format
+        let names = try options.plan(photos).flatMap(\.filenames)
+        let stems = format == .raw ? ["negative", "pair"] : ["single", "negative", "pair"]
+        let ext = format == .raw ? "DNG" : (format == .tiff ? "tif" : "jpg")
+        var expected = [String]()
+        for n in 1...50 {
+            let suffix = n == 1 ? "" : "-\(n)"
+            for stem in stems { expected.append("\(stem)\(suffix).\(ext)") }
+        }
+        guard names == expected else { throw Failure("Missing or repeated \(format.rawValue) filename") }
+    }
+}
+
 @MainActor private func checkPhotoKeys(_ root: URL) throws {
     // The Angstrom sign and A + combining ring are equal as text. A volume
     // can store both spellings as different files in the same folder.
@@ -196,12 +241,14 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
           try ExportOptions().plan(lib.selection).count == 2 else {
         throw Failure("Equivalent filenames lost a selection or export")
     }
-    // Change the query and remove a member before the first search can publish.
-    lib.filter.search = "active"
-    lib.filter.search = "Å Set"
     undo.beginUndoGrouping()
     lib.change([first.id]) { $0.albums.remove("Set") }
     undo.endUndoGrouping()
+    undo.undo()
+    // Redo changes the collection before the first search can publish.
+    lib.filter.search = "active"
+    lib.filter.search = "Å Set"
+    undo.redo()
     guard try catalogue.load().map({ $0.albums.contains("Set") }) == [false, true, true] else {
         throw Failure("Removed the wrong collection member")
     }

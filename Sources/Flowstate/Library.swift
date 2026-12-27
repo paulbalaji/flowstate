@@ -366,10 +366,11 @@ final class Library {
 
     private(set) var savedFilters: [SavedFilter]
     @ObservationIgnored private var searchStarted = false
+    private var searchPending: Bool { !filter.search.isEmpty && model.search == nil }
     var filter = SavedFilter(name: "") {
         didSet {
-            guard !filter.search.isEmpty, model.search == nil else { refresh(); return }
-            guard !searchStarted else { return }
+            refresh()
+            guard searchPending, !searchStarted else { return }
             searchStarted = true
             let snapshot = photos
             Task { [weak self] in
@@ -413,7 +414,7 @@ final class Library {
         scanning = true
         let key = "presetLocations"
         let saved = UserDefaults.standard.stringArray(forKey: key) ?? []
-        let locations = Set(saved + urls.map(\.path)).sorted()
+        let locations = Set((saved + urls.map(\.path)).map(PathKey.init)).map(\.value).sorted()
         if !urls.isEmpty { UserDefaults.standard.set(locations, forKey: key) }
         let roots = Preset.defaultLocations + locations.map { URL(fileURLWithPath: $0) }
         Task {
@@ -493,9 +494,8 @@ final class Library {
         case .time: SG_TIME
         case .rating: SG_RATING
         }
-        var applied = filter
-        if model.search == nil { applied.search = "" }
-        return model.query(applied, scope: kind, term: term, recursive: includeSubfolders, ordering: order, facet: facet)
+        guard !searchPending else { return ([], []) }
+        return model.query(filter, scope: kind, term: term, recursive: includeSubfolders, ordering: order, facet: facet)
     }
 
     func counts(for field: MetadataField) -> [MetadataValue: Int] {
@@ -505,6 +505,13 @@ final class Library {
     }
 
     func refresh() {
+        // Never expose the previous grid to Select All while text is pending.
+        if searchPending {
+            visible = VisiblePhotos()
+            selected.removeAll()
+            current = nil
+            return
+        }
         visible = VisiblePhotos(photos, slots: query().slots)
         let retained = model.positions(selected, visible: true)
         if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
@@ -528,6 +535,7 @@ final class Library {
     }
 
     func select(_ photo: Photo, modifiers: NSEvent.ModifierFlags = [], extending: Bool = false) {
+        guard !searchPending else { return }
         let id = photo.id
         let shift = modifiers.contains(.shift)
         // Resolve positions only for Shift-click. Ordinary clicks and keyboard
@@ -741,6 +749,7 @@ final class Library {
     }
 
     func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, answers: [Photo.ID: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
+        guard !searchPending else { return }
         let ids = targets ?? selected
         let indices = model.positions(ids)
         var changed = updated(indices, update), skipped = [Skipped]()
@@ -886,9 +895,11 @@ final class Library {
             defer {
                 index()
                 if let first {
-                    clearFilters()
-                    scope = .all
-                    select(first)
+                    if filter.search.isEmpty {
+                        clearFilters()
+                        scope = .all
+                        select(first)
+                    }
                     startMonitoring()
                 }
             }
