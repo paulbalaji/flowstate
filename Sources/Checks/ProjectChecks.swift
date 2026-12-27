@@ -17,6 +17,21 @@ extension Checks {
         try await expectError("missing project fails") { _ = try Catalogue.project(a, cache: cache) }
         try expect(!manager.fileExists(atPath: a.path), "opening a missing project does not create one")
 
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let leftover = URL(fileURLWithPath: a.path + suffix)
+            let contents = Data("recovery".utf8)
+            try contents.write(to: leftover)
+            do {
+                _ = try Catalogue.project(a, cache: cache, create: true)
+                throw Failure("New Project reused a recovery file")
+            } catch let error as Failure {
+                try expect(try error.errorDescription == "A catalogue recovery file already exists here. Choose a new name."
+                           && !manager.fileExists(atPath: a.path) && Data(contentsOf: leftover) == contents,
+                           "new project preserves orphaned \(suffix)")
+            }
+            try manager.removeItem(at: leftover)
+        }
+
         var one = sample, two = sample
         one.albums = ["Sunday", "Favourites"]
         TimeCorrection.shift(seconds: 3600).apply(to: &one)
