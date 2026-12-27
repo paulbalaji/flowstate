@@ -94,7 +94,7 @@ A photo that can’t be exported is listed with the reason, and the rest of the 
 
 **Experimental, planned for 0.7.0. We haven’t seen the results in Lightroom Classic yet.** In **Export**, choose **Original RAW**, tick **Include edits for Lightroom** and pick a folder that doesn’t hold the originals. In Lightroom Classic, add the copies from that folder.
 
-Each RAW copy gets an XMP file with the same name. Keep the two together. A DNG copy carries its edits inside. The copies keep any location data and take stars, credit, copyright, keywords, crop, rotation, linear and radial gradients, and the Develop settings both apps have. Your originals aren’t touched. If a photo or XMP file already has the name, flowstate skips yours or adds a number.
+Each RAW copy gets an XMP file with the same name. Keep the two together. A DNG copy carries its edits inside. The copies keep any location data and take stars, credit, copyright, keywords, crop, rotation, linear and radial gradients, and the Develop settings both apps have. Your originals aren’t touched. If a photo or XMP file already has the name, flowstate skips yours or adds a number. XMP files are never replaced, with or without the tick, because one can hold the only copy of its edits.
 
 Colour becomes Adobe Color and Monochrome becomes Adobe Monochrome, so expect photos to look different. After the export, a list shows what was left out or changed, such as Heal, Brush and Subject masks, a second glow or the type of grain. Picks and rejects are written, but Lightroom may ignore them. Collections, snapshots and history stay in your project.
 
@@ -258,7 +258,7 @@ You can keep editing and exporting a supported DNG after another app saves metad
 
 Browse offline photos from saved previews. Reconnect the original to edit or export. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. The search compares file contents, so names can change. If Add stops, photos you rated or edited show **Import unfinished**. Reconnect the drive to finish adding them. If you moved a photo before Add finished reading it, confirm the match by name, size and capture time. Without a capture time, the file’s modification time must match. Your edits stay attached.
 
-Add doesn’t apply Lightroom edits from XMP files or from XMP saved inside a RAW. If flowstate cannot verify that the picture is unchanged after another app updates its metadata, export stops for that photo. Restore the original from a backup, or import the changed file under a new name. To keep your flowstate edits, select the old photo, copy the settings you want with ⇧⌘C, then select the new photo and paste with ⇧⌘V.
+Add doesn’t apply Lightroom edits from XMP files or from XMP saved inside a RAW. That goes for copies that flowstate exported for Lightroom too. Only their corrected capture time comes back. If flowstate cannot verify that the picture is unchanged after another app updates its metadata, export stops for that photo. Restore the original from a backup, or import the changed file under a new name. To keep your flowstate edits, select the old photo, copy the settings you want with ⇧⌘C, then select the new photo and paste with ⇧⌘V.
 
 ## Preview a preset
 

@@ -8,7 +8,7 @@ import ImageIO
 extension Imaging {
     static let originalLimit = 256 << 20
 
-    static func dngDigest(_ url: URL, _ data: Data) -> String? {
+    package static func dngDigest(_ url: URL, _ data: Data) -> String? {
         guard url.pathExtension.lowercased() == "dng", data.count <= originalLimit else { return nil }
         var result = [UInt8](repeating: 0, count: 32)
         guard data.withUnsafeBytes({ sg_dng_digest($0.baseAddress?.assumingMemoryBound(to: UInt8.self), data.count, &result) })

@@ -257,10 +257,10 @@ extension Imaging {
         }
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
-        if photo.isRaw, let data = bytes ?? cameraFile, let corrected = LightroomCopy.correctedTime(input, data) {
+        photo.dngDigest = dngDigest
+        if photo.isRaw, let data = bytes ?? cameraFile, let corrected = LightroomCopy.correctedTime(photo, data) {
             photo.takeCorrection(corrected, from: data)
         }
-        photo.dngDigest = dngDigest
         photo.picture = Picture(image)?.signature
         let preview = bytes == nil ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
@@ -601,7 +601,7 @@ package actor ImportBatch {
 
     package struct Original: Sendable {
         package let source: URL
-        let url: URL
+        package let url: URL
         let digest: String
         let stamp: FileStamp
     }

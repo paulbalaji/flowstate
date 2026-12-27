@@ -64,17 +64,23 @@ extension Edits {
 /// beside any other RAW.
 package struct LightroomCopy {
     package let raw: Data
-    let sidecar: Data?
-    private(set) var notes: LightroomNotes
+    package let sidecar: Data?
+    package private(set) var notes: LightroomNotes
 
     package init(_ source: Photo, data: Data) throws {
         guard let image = CGImageSourceCreateWithData(data as CFData, Imaging.referenceOptions(source.url)), let orientation = Photo.orientation(image) else {
             throw Failure("Could not read which way up the original is.")
         }
         var photo = source
+        photo.dngDigest = Imaging.dngDigest(photo.url, data)
+        // Add shows this name. An empty credit means that it was cleared.
+        let named = Self.namesArtist(image), kept = "The credit in the RAW itself stays"
         if photo.pendingBalance { photo.resolveBalance(try EngineFrame(data).asShotWhite) }
         let edits = try photo.edits.lightroomSettings(camera: photo.camera, width: photo.width, height: photo.height, orientation: orientation)
         notes = edits.notes
+        if photo.format != "DNG", let beside = Self.settings(beside: photo.url), beside.original == photo.digest {
+            notes.left.append("Edits in the XMP file next to the original")
+        }
         let document = try XMLDocument(data: edits.xmp)
         guard let root = document.rootElement(), let rdf = root.children?.first as? XMLElement,
               let settings = rdf.children?.first as? XMLElement,
@@ -83,9 +89,10 @@ package struct LightroomCopy {
         }
         // Names the writer, as the format asks. Our own reader looks for it.
         root.setAttributesWith(["x:xmptk": Self.writer])
-        let written = try Self.addMetadata(photo, data, to: rdf)
+        let written = try Self.addMetadata(photo, data, named: named, to: rdf)
         guard photo.format == "DNG" else {
             raw = data
+            if named, photo.photographer.isEmpty { notes.changed.append(kept) }
             sidecar = Data(root.xmlString(options: [.nodeCompactEmptyElement]).utf8)
             return
         }
@@ -107,19 +114,28 @@ package struct LightroomCopy {
             }), replaced)
         }
         raw = copy
+        // The name can also be outside the XMP, where it can't be removed.
+        if named, photo.photographer.isEmpty, CGImageSourceCreateWithData(copy as CFData, Imaging.referenceOptions(photo.url)).map(Self.namesArtist) == true {
+            notes.changed.append(kept)
+        }
         if replaced { notes.changed.append("Develop settings already in the DNG replaced") }
+    }
+
+    private static func namesArtist(_ image: CGImageSource) -> Bool {
+        let tiff = (CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any])?[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        return (tiff?[kCGImagePropertyTIFFArtist] as? String)?.contains { !$0.isWhitespace } == true
     }
 
     private static let unreadable = Failure("The metadata in this DNG can’t be updated safely.")
 
     /// Returns the names it wrote, each with its namespace.
-    private static func addMetadata(_ photo: Photo, _ original: Data, to rdf: XMLElement) throws -> Set<String> {
+    private static func addMetadata(_ photo: Photo, _ original: Data, named: Bool, to rdf: XMLElement) throws -> Set<String> {
         let metadata = XMLElement(name: "rdf:Description")
         metadata.setAttributesWith(["rdf:about": ""])
         let spaces = [
             "xmp": "http://ns.adobe.com/xap/1.0/", "dc": "http://purl.org/dc/elements/1.1/",
             "xmpDM": "http://ns.adobe.com/xmp/1.0/DynamicMedia/", "photoshop": "http://ns.adobe.com/photoshop/1.0/",
-            "exif": "http://ns.adobe.com/exif/1.0/"
+            "exif": "http://ns.adobe.com/exif/1.0/", writer: space
         ]
         for (name, uri) in spaces {
             let namespace = XMLNode(kind: .namespace)
@@ -129,10 +145,13 @@ package struct LightroomCopy {
         }
         rdf.addChild(metadata)
         var written: Set<String> = ["http://ns.adobe.com/tiff/1.0/Orientation"]
-        func add(_ key: String, _ values: [String], list: String? = nil) throws {
-            guard !values.isEmpty else { return }
+        /// `cleared` also takes away what another app wrote, along with the `other` names for the same thing.
+        func add(_ key: String, _ values: [String], list: String? = nil, cleared: Bool = false, other: String? = nil) throws {
+            guard !values.isEmpty || cleared else { return }
             let parts = key.split(separator: ":")
             written.insert(spaces[String(parts[0])]! + String(parts[1]))
+            if let other { written.insert(other) }
+            guard !values.isEmpty else { return }
             let property = XMLElement(name: key)
             metadata.addChild(property)
             let sequence = list.map { XMLElement(name: "rdf:" + $0) }
@@ -148,12 +167,12 @@ package struct LightroomCopy {
         }
         try add("xmp:Rating", [String(photo.rating)])
         try add("xmpDM:pick", [photo.flag == .none ? "0" : photo.flag == .pick ? "1" : "-1"])
-        if !photo.photographer.isEmpty {
-            try add("photoshop:Credit", [photo.photographer])
-            try add("dc:creator", [photo.photographer], list: "Seq")
-        }
-        if let copyright = photo.copyright, !copyright.isEmpty { try add("dc:rights", [copyright], list: "Alt") }
-        try add("dc:subject", photo.keywords, list: "Bag")
+        try add("\(writer):Original", [photo.format == "DNG" ? photo.dngDigest : photo.digest].compactMap(\.self))
+        func text(_ value: String?) -> [String] { value.map { $0.isEmpty ? [] : [$0] } ?? [] }
+        try add("photoshop:Credit", text(photo.photographer), cleared: named)
+        try add("dc:creator", text(photo.photographer), list: "Seq", cleared: named, other: "http://ns.adobe.com/tiff/1.0/Artist")
+        try add("dc:rights", text(photo.copyright), list: "Alt", cleared: photo.copyright != nil, other: "http://ns.adobe.com/tiff/1.0/Copyright")
+        try add("dc:subject", photo.keywords, list: "Bag", cleared: photo.creditKeywords != nil, other: "http://ns.adobe.com/lightroom/1.0/hierarchicalSubject")
         // Only a correction. XMP says that a time without a zone has an unknown one, so it stays out unless the camera recorded it.
         if photo.correctedCapture != nil, let time = photo.deliveryTime(raw: original) {
             func date(_ key: CFString, _ fraction: CFString, _ zone: CFString) -> [String] {
@@ -169,27 +188,65 @@ package struct LightroomCopy {
     }
 
     private static let writer = "flowstate"
+    private static let space = "https://flowstate.rocks/ns/1.0/"
 
-    /// The corrected capture time in a copy that flowstate wrote. Times from other apps could be in another zone, so they don't count.
-    package static func correctedTime(_ url: URL, _ data: Data) -> String? {
-        var xmp: Data?
-        if url.pathExtension.lowercased() == "dng" {
-            xmp = data.withUnsafeBytes { bytes in
-                var size = 0
-                guard let packet = sg_dng_packet(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &size), size > 0 else { return nil }
-                return Data(bytes: packet, count: size)
-            }
-        } else if let file = try? FileHandle(forReadingFrom: url.deletingPathExtension().appendingPathExtension("xmp")) {
-            defer { try? file.close() }
-            xmp = try? file.read(upToCount: 8 << 20)
+    /// What flowstate itself wrote: the photo it belongs to and a corrected capture time.
+    private struct Own { let original, time: String? }
+    private struct Beside { let own: Own? }
+
+    /// Nil for XMP from any other app.
+    private static func own(_ xmp: Data) -> Own? {
+        guard let document = try? XMLDocument(data: xmp, options: [.nodeLoadExternalEntitiesNever]),
+              document.rootElement()?.attribute(forName: "x:xmptk")?.stringValue == writer else { return nil }
+        // Our metadata is the second description. What another app left in a DNG comes after it.
+        func value(_ name: String, _ space: String) -> String? {
+            (try? document.nodes(forXPath: "/*/*/*[2]/*[local-name()='\(name)']"))?.first { $0.uri == space }?.stringValue
         }
-        guard let xmp, xmp.range(of: Data("x:xmptk=\"\(writer)\"".utf8)) != nil,
-              let document = try? XMLDocument(data: xmp, options: [.nodeLoadExternalEntitiesNever]),
-              // Our metadata is the second description. What another app left in a DNG comes after it.
-              let text = try? document.nodes(forXPath: "/*/*/*[2]/*[local-name()='DateTimeOriginal']").first(where: { $0.uri == "http://ns.adobe.com/exif/1.0/" })?.stringValue,
-              text.utf8.count >= 19 else { return nil }
+        return Own(original: value("Original", space), time: value("DateTimeOriginal", "http://ns.adobe.com/exif/1.0/"))
+    }
+
+    private static func settings(beside raw: URL) -> Own? {
+        let folder = open(raw.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard folder >= 0 else { return nil }
+        defer { close(folder) }
+        return settings(for: raw.lastPathComponent, in: folder).flatMap(\.own)
+    }
+
+    /// The XMP file that Lightroom would pair with a RAW of this name. Nil if there is none.
+    private static func settings(for raw: String, in directory: Int32) -> Beside? {
+        for ext in ["xmp", "XMP"] {
+            let fd = openat(directory, (raw as NSString).deletingPathExtension + "." + ext, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            if fd < 0, errno == ENOENT { continue }
+            guard fd >= 0 else { return Beside(own: nil) }
+            let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            return Beside(own: (try? file.read(upToCount: 8 << 20)).flatMap(own))
+        }
+        return nil
+    }
+
+    /// The corrected capture time in a copy that flowstate wrote of this photo. Times from other apps could be in another zone, so they don't count.
+    package static func correctedTime(_ photo: Photo, _ data: Data) -> String? {
+        let dng = photo.format == "DNG"
+        let found = dng ? data.withUnsafeBytes { bytes in
+            var size = 0
+            guard let packet = sg_dng_packet(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &size), size > 0 else { return nil }
+            return own(Data(bytes: packet, count: size))
+        } : settings(beside: photo.url)
+        guard let found, let original = found.original, original == (dng ? photo.dngDigest : photo.digest),
+              let text = found.time, text.utf8.count >= 19 else { return nil }
         var time = text.prefix(10).replacingOccurrences(of: "-", with: ":") + " " + text.dropFirst(11).prefix(8)
         return time.withUTF8 { sg_capture_valid($0.baseAddress, $0.count) } ? time : nil
+    }
+
+    /// The previous file can stay under a numbered name, so that must not have settings either.
+    static func hasSettings(_ name: String, in directory: Int32) -> Bool { settings(for: name, in: directory) != nil }
+
+    /// Why a RAW without edits can't have this name. Lightroom would give it the settings in the XMP file that is there,
+    /// so only the photo's own may be. An XMP file is never replaced or removed, as it can hold the only copy of its edits.
+    static func obstacle(_ name: String, for photo: Photo, in directory: Int32) -> String? {
+        guard (name as NSString).pathExtension.lowercased() != "dng", let found = settings(for: name, in: directory) else { return nil }
+        guard let own = found.own else { return "An XMP file from another app already has this name." }
+        return own.original == photo.digest ? nil : "An XMP file with another photo’s edits already has this name."
     }
 
     /// Keeps what the camera wrote. Compares namespaces, as a camera can choose other prefixes.

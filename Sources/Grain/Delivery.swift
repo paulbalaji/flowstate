@@ -233,7 +233,7 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
             number += 1
             if reserved.contains(OriginalFiles.fold(name)) { continue }
             let destination = url.deletingLastPathComponent().appending(path: name)
-            if try await journal?.isOriginal(destination) == true { continue }
+            if try await journal?.isOriginal(destination) == true || LightroomCopy.hasSettings(name, in: directory) { continue }
             if source == url { try await checkConfirmed() }
             else {
                 try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
@@ -364,6 +364,9 @@ package struct DeliveryReport: Sendable {
             guard let ready = try stamp.refreshed(temporary, digest: expected, file: file) else { throw Failure("File changed during export.") }
             try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
             try Task.checkCancellation()
+            if output.kind == .original, lightroom == nil, let reason = LightroomCopy.obstacle(output.name, for: output.source, in: directory) {
+                throw Failure(reason)
+            }
             let replacement = try await output.replacing?(temporary, ready, file, expected, parent, journal)
             if replacement == nil {
                 // The settings come first, so an app that watches the folder never finds the RAW without them.
@@ -688,6 +691,13 @@ extension Imaging {
                         (replaces && exists && info.st_mode & S_IFMT == S_IFREG && info.st_nlink > 1)
                     if !exists && code != ENOENT && !original {
                         output.problem = location.exportFailure(POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO))
+                        resolved.append(output)
+                        continue
+                    }
+                    if !lightroom, output.kind == .original, !original, !(exists && options.conflict == .skip),
+                       let reason = LightroomCopy.obstacle(name, for: output.source, in: parent.fileDescriptor) {
+                        if options.conflict == .number { suffix += 1; continue retry }
+                        output.skip = reason
                         resolved.append(output)
                         continue
                     }

@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
 - Presets and Lightroom catalogues with a Temp above 10,000 keep it on RAW photos. It used to be skipped.
+- An exported RAW can no longer end up beside another photo’s XMP file, which Lightroom would have applied to it. flowstate skips it and says why, or adds a number.
 - flowstate opens its window at every start. If you closed the window before quitting and macOS is set to keep windows, it used to start without one.
 - Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG. Previews of all RAW photos are drawn again once, as you scroll to or open them.
 - At high ISO, Loupe could keep a slightly noisier preview than the photo shows in Develop, if the grid drew it first.

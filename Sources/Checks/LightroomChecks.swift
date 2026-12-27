@@ -9,24 +9,30 @@ extension Checks {
         try lightroomSettings(url)
         try lightroomCrops(url)
         try lightroomMasks(url, photo: photo)
+        try lightroomAtRandom(url, photo: photo)
     }
 
     private static let sensor = (width: 6000, height: 4000)
 
     private static func returned(_ edits: Edits, _ url: URL, orientation: Int = 1) throws -> (edits: Edits, notes: LightroomNotes, xmp: XMLDocument) {
         let file = try edits.lightroomSettings(width: sensor.width, height: sensor.height, orientation: orientation)
-        let preset = try Preset(url: url, data: file.xmp, source: SG_CATALOGUE, width: sensor.width, height: sensor.height, orientation: orientation)
+        let (again, xmp) = try read(file.xmp, url, orientation: orientation)
+        return (again, file.notes, xmp)
+    }
+
+    private static func read(_ file: Data, _ url: URL, orientation: Int) throws -> (Edits, XMLDocument) {
+        let preset = try Preset(url: url, data: file, source: SG_CATALOGUE, width: sensor.width, height: sensor.height, orientation: orientation)
         guard preset.unsupported.isEmpty else { throw Failure("Our own XMP has settings that we can’t read: \(preset.unsupported)") }
         var again = Edits()
         preset.apply(to: &again, raw: true)
-        let xmp = try XMLDocument(data: file.xmp)
+        let xmp = try XMLDocument(data: file)
         // Our edits keep the user's quarter turns apart from the camera's.
         let quarters = [1: 0, 6: 1, 3: 2, 8: 3]
         guard let shown = try xmp.nodes(forXPath: "//@*[local-name()='Orientation']").first?.stringValue.flatMap(Int.init),
               let turned = quarters[shown], let camera = quarters[orientation] else { throw Failure("Lost the orientation") }
         again.turns = (turned - camera + 4) % 4
         if let masks = again.masks { again.masks = MaskSet.stored(masks, orientation: orientation) }
-        return (again, file.notes, xmp)
+        return (again, xmp)
     }
 
     /// Every number in the edits by name. What isn't saved counts as its default.
@@ -57,8 +63,9 @@ extension Checks {
         return found.filter { !$0.key.contains("perspective.source") && !$0.key.contains("perspective.guides") }
     }
 
-    private static func lightroomSettings(_ url: URL) throws {
-        typealias Field = (name: String, range: ClosedRange<Double>, step: Double, set: (inout Edits, Double) -> Void)
+    private typealias Field = (name: String, range: ClosedRange<Double>, step: Double, set: (inout Edits, Double) -> Void)
+
+    private static func lightroomFields() -> [Field] {
         func glow(_ style: UInt32, _ change: (inout sg_glow) -> Void) -> GlowList {
             var list = sg_glow_list()
             list.count = 1
@@ -137,6 +144,11 @@ extension Checks {
             fields.append(("Glow \(path)", range, 1, { edits, value in edits.glow = glow(UInt32(SG_MAX_GLOWS) - 1) { $0[keyPath: path] = Float(value) } }))
         }
 
+        return fields
+    }
+
+    private static func lightroomSettings(_ url: URL) throws {
+        let fields = lightroomFields(), finish = FinishingEdits()
         let blank = try numbers(Edits())
         var never = Set(blank.keys)
         func check(_ name: String, _ edits: Edits) throws {
@@ -227,6 +239,16 @@ extension Checks {
         try expect(worst <= 1.01 && count > 4 * steep, "\(count) crops return from Lightroom XMP within \(worst) px with rotation and quarter turns, \(steep) too steep to store")
     }
 
+    private static func difference(_ a: MaskRecord, _ b: MaskRecord, mask: Int, photo: Photo, sideways: Bool) throws -> Int {
+        func picture(_ record: MaskRecord) throws -> [UInt8] {
+            var photo = photo
+            photo.edits.masks = record
+            guard let image = MaskFrame(photo, sideways: sideways).paint(record, mask: mask, edge: 300, colour: nil) else { throw Failure("No mask") }
+            return try codes(image)
+        }
+        return zip(try picture(a), try picture(b)).map { abs(Int($0) - Int($1)) }.max() ?? 255
+    }
+
     private static func lightroomMasks(_ url: URL, photo: Photo) throws {
         func gradient(_ radial: Bool, _ a: (Double, Double), _ b: (Double, Double), angle: Double = 0, feather: Double = 50) -> String {
             radial ? #"{"radial":{"centre":[\#(a.0),\#(a.1)],"radii":[\#(b.0),\#(b.1)],"angle":\#(angle),"feather":\#(feather / 100)}}"#
@@ -243,6 +265,8 @@ extension Checks {
             shapes.append(gradient(true, (0.45, 0.55), (0.3, 0.12), angle: angle, feather: 0))
             shapes.append(gradient(true, (0.3, 0.4), (0.02, 0.35), angle: angle, feather: 100))
         }
+        for angle in stride(from: -180.0, through: 180, by: 15) { shapes.append(gradient(true, (0.5, 0.5), (0.2, 0.2), angle: angle)) }
+        shapes += [44.9999, 45.0001, -135].flatMap { angle in [0.2, 0.20001, 0.2001].map { gradient(true, (0.4, 0.5), (0.2, $0), angle: angle) } }
         let oval = gradient(true, (0.6, 0.5), (0.25, 0.2), angle: 20)
         var worst = 0, count = 0
         for orientation in [1, 3, 6, 8] {
@@ -255,13 +279,7 @@ extension Checks {
                 let was = try MaskSet(masks).items(width: size.0, height: size.1)[0], now = try MaskSet(again).items(width: size.0, height: size.1)[0]
                 guard now.name == was.name, now.enabled == was.enabled, !now.locked, abs(now.amount - was.amount) < 1e-4,
                       zip(was.values, now.values).allSatisfy({ abs($0 - $1) < 1e-3 }) else { throw Failure("Lost mask settings: \(was.values) \(now.values)") }
-                func picture(_ record: MaskRecord) throws -> [UInt8] {
-                    var photo = photo
-                    photo.edits.masks = record
-                    guard let image = MaskFrame(photo, sideways: orientation > 4).paint(record, mask: 0, edge: 300, colour: nil) else { throw Failure("No mask") }
-                    return try codes(image)
-                }
-                let off = zip(try picture(masks), try picture(again)).map { abs(Int($0) - Int($1)) }.max() ?? 255
+                let off = try difference(masks, again, mask: 0, photo: photo, sideways: orientation > 4)
                 if exact { worst = max(worst, off) }
                 count += 1
             }
@@ -286,6 +304,237 @@ extension Checks {
 }
 
 extension Checks {
+    /// A DNG with another app's metadata in it.
+    private static func embed(_ xml: String, in original: Data) throws -> Data {
+        let xml = Data("""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Other"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\
+            <rdf:Description rdf:about="Other" xmlns:xap="http://ns.adobe.com/xap/1.0/" xmlns:exif="http://ns.adobe.com/exif/1.0/" \
+            xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" \
+            xmlns:lr="http://ns.adobe.com/lightroom/1.0/" \(xml)</rdf:Description></rdf:RDF></x:xmpmeta>
+            """.utf8)
+        return try original.withUnsafeBytes { bytes in
+            try xml.withUnsafeBytes { xml in
+                var size = 0
+                guard let copy = sg_dng_embed(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, xml.bindMemory(to: UInt8.self).baseAddress, xml.count, 1, &size)
+                else { throw Failure("Could not embed metadata") }
+                defer { sg_bytes_free(copy, size) }
+                return Data(bytes: copy, count: size)
+            }
+        }
+    }
+
+    private static func packet(_ dng: Data) throws -> Data {
+        try dng.withUnsafeBytes { bytes in
+            var size = 0
+            guard let ptr = sg_dng_packet(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &size) else { throw Failure("Missing DNG metadata") }
+            return Data(bytes: ptr, count: size)
+        }
+    }
+
+    private static func photo(_ template: Photo, at url: URL, _ bytes: Data, size: (width: Int, height: Int)? = nil) throws -> Photo {
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(template)) as? [String: Any] ?? [:]
+        fields["url"] = url.absoluteString
+        fields["digest"] = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        fields["dngDigest"] = Imaging.dngDigest(url, bytes)
+        if let size { (fields["width"], fields["height"]) = (size.width, size.height) }
+        return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+    }
+
+    /// Everything the format carries, at random and all at once: settings, crop, masks and metadata, in both kinds of copy.
+    /// The DNG brings another app's metadata, so what the user cleared has to go and what they never saw has to stay.
+    private static func lightroomAtRandom(_ url: URL, photo template: Photo) throws {
+        struct Dice: RandomNumberGenerator {
+            var state: UInt64
+            mutating func next() -> UInt64 {
+                state &+= 0x9e3779b97f4a7c15
+                var z = state
+                z = (z ^ (z >> 30)) &* 0xbf58476d1ce4e5b9
+                z = (z ^ (z >> 27)) &* 0x94d049bb133111eb
+                return z ^ (z >> 31)
+            }
+        }
+        let fields = lightroomFields(), folder = url.deletingLastPathComponent()
+        let blank = folder.appending(path: "blank.dng")
+        try syntheticDNG(model: "RICOH GR III", at: blank)
+        defer { try? FileManager.default.removeItem(at: blank) }
+        let dngBytes = try embed("""
+            xap:Rating="2" xap:Label="Red" photoshop:Credit="Theirs" tiff:Artist="Theirs"><dc:creator><rdf:Seq><rdf:li>Theirs</rdf:li></rdf:Seq></dc:creator>\
+            <dc:rights><rdf:Alt><rdf:li xml:lang="x-default">Theirs</rdf:li></rdf:Alt></dc:rights><dc:subject><rdf:Bag><rdf:li>Theirs</rdf:li></rdf:Bag></dc:subject>\
+            <lr:hierarchicalSubject><rdf:Bag><rdf:li>Theirs</rdf:li></rdf:Bag></lr:hierarchicalSubject>
+            """, in: Data(contentsOf: blank))
+        // Any bytes do for the other kind, which is copied as it is.
+        let otherBytes = try Data(contentsOf: template.url)
+        for seed in 1...200 {
+            var dice = Dice(state: UInt64(seed))
+            func some(_ range: ClosedRange<Double>) -> Double { .random(in: range, using: &dice) }
+            func one<T>(_ list: [T]) -> T { list.randomElement(using: &dice)! }
+            do {
+                let dng = seed % 2 == 0, raw = dng ? dngBytes : otherBytes
+                var photo = try photo(template, at: folder.appending(path: dng ? "random.dng" : "random.CR3"), raw, size: sensor)
+                for field in fields where Bool.random(using: &dice) {
+                    field.set(&photo.edits, (some(field.range) / field.step).rounded() * field.step)
+                }
+                photo.edits.turns = one([0, 1, 2, 3])
+                let left = some(0.2...0.45), top = some(0.2...0.45)
+                if Bool.random(using: &dice) {
+                    photo.edits.framing = CropFraming(rect: [left, top, some(0.55...0.8), some(0.55...0.8)], angle: (some(-45...45) * 100).rounded() / 100)
+                } else { photo.edits.crop = one([.original, .square, .portrait, .wide]) }
+                let masks = try (0..<one([0, 1, 2, 3])).map { mask in
+                    let parts = try (0..<one([1, 1, 2, 3])).map { part in
+                        let size = some(0.02...0.5), other = one([size, some(0.02...0.5)])
+                        let angle = one([some(-180...180), Double(one(Array(-12...12))) * 15])
+                        let shape = Bool.random(using: &dice) ? #"{"linear":{"start":[\#(some(0...1)),\#(some(0...1))],"end":[\#(some(0...1)),\#(some(0...1))]}}"#
+                            : #"{"radial":{"centre":[\#(some(0...1)),\#(some(0...1))],"radii":[\#(size),\#(other)],"angle":\#(angle),"feather":\#(some(0...1))}}"#
+                        return #"{"id":"\#(mask)-\#(part)","combine":"\#(one(["add", "subtract", "intersect"]))","invert":\#(Bool.random(using: &dice)),"shape":\#(shape)}"#
+                    }
+                    return #"{"id":"\#(mask)","name":"M & \#(mask)","amount":\#(some(0...100).rounded()),"invert":\#(Bool.random(using: &dice)),"components":[\#(parts.joined(separator: ","))],"edits":{"exposure":\#(some(-4...4)),"tint":\#(some(-100...100).rounded())}}"#
+                }
+                if !masks.isEmpty { photo.edits.masks = try MaskSet(MaskRecord(json: #"{"version":1,"orientation":1,"masks":[\#(masks.joined(separator: ","))]}"#)).record }
+                photo.rating = one([0, 1, 5])
+                photo.flag = one([.none, .pick, .reject])
+                photo.photographer = one(["", "“A&B” <📷>"])
+                photo.copyright = one([nil, "", "© Ours"])
+                let words = one([nil, "", "one, two & three"])
+                if let words { photo.editKeywords(words, replacing: photo.keywords) }
+                let shifted = Bool.random(using: &dice)
+                if shifted { TimeCorrection.shift(seconds: 90).apply(to: &photo) }
+
+                let copy = try LightroomCopy(photo, data: raw)
+                guard !copy.notes.changed.contains(where: { $0.contains("credit") }) else { throw Failure("credit reported as kept") }
+                let file = try copy.sidecar ?? packet(copy.raw)
+                var (again, xml) = try read(file, url, orientation: 1)
+                var sent = photo.edits
+                let shown = sent.turns % 2 == 1 ? CGSize(width: sensor.height, height: sensor.width) : CGSize(width: sensor.width, height: sensor.height)
+                guard again.turns == sent.turns else { throw Failure("turn") }
+                if !copy.notes.left.contains("Crop") {
+                    let a = sent.cropFrame(photo: shown), b = again.cropFrame(photo: shown)
+                    guard hypot(a.centre.x - b.centre.x, a.centre.y - b.centre.y) < 1.5, hypot(a.size.width - b.size.width, a.size.height - b.size.height) < 1.5,
+                          abs(a.degrees - b.degrees) < 1e-3 else { throw Failure("crop \(a) \(b)") }
+                }
+                if let was = sent.masks {
+                    guard let now = again.masks else { throw Failure("masks") }
+                    let a = try MaskSet(was).items(width: 300, height: 200), b = try MaskSet(now).items(width: 300, height: 200)
+                    guard a.count == b.count else { throw Failure("\(b.count) of \(a.count) masks") }
+                    for (i, (a, b)) in zip(a, b).enumerated() {
+                        guard !b.locked, a.name == b.name, zip(a.values, b.values).allSatisfy({ abs($0 - $1) < 1e-3 }) else { throw Failure("mask \(i), can't be read: \(b.locked)") }
+                        if copy.notes.changed.contains(where: { $0.hasPrefix("The edge of mask “\(a.name)”") }) { continue }
+                        let off = try difference(was, now, mask: i, photo: template, sideways: false)
+                        guard off <= 2 else { throw Failure("mask \(i) is \(off) of 255 off") }
+                    }
+                }
+                for path in [\Edits.masks] { sent[keyPath: path] = nil; again[keyPath: path] = nil }
+                (sent.framing, again.framing, sent.turns, again.turns, sent.crop, again.crop) = (nil, nil, 0, 0, .original, .original)
+                (sent.centerX, sent.centerY, again.centerX, again.centerY) = (0.5, 0.5, 0.5, 0.5)
+                let a = try numbers(sent), b = try numbers(again)
+                for key in Set(a.keys).union(b.keys) where !(abs((a[key] ?? .infinity) - (b[key] ?? .infinity)) < 1e-6) {
+                    throw Failure("\(key) \(String(describing: a[key])) \(String(describing: b[key]))")
+                }
+                func all(_ name: String) throws -> [String] {
+                    try xml.nodes(forXPath: "/*/*/*/*[local-name()='\(name)']|/*/*/*/@*[local-name()='\(name)']").compactMap(\.stringValue)
+                }
+                // Add shows the artist, so an empty credit was cleared. It never shows copyright or keywords.
+                let theirs = dng ? ["Theirs"] : [], credit = photo.photographer.isEmpty ? [] : [photo.photographer]
+                let expected: [(String, [String])] = [
+                    ("Rating", ["\(photo.rating)"]), ("pick", [photo.flag == .none ? "0" : photo.flag == .pick ? "1" : "-1"]),
+                    ("Credit", credit), ("creator", credit), ("Artist", []),
+                    ("rights", photo.copyright.map { $0.isEmpty ? [] : [$0] } ?? theirs),
+                    ("subject", words == nil ? theirs : photo.keywords.isEmpty ? [] : [photo.keywords.joined()]),
+                    ("hierarchicalSubject", words == nil ? theirs : []), ("Label", dng ? ["Red"] : []),
+                    ("DateTimeOriginal", shifted ? [photo.displayCapture.prefix(10).replacingOccurrences(of: ":", with: "-") + "T" + photo.displayCapture.suffix(8)] : [])
+                ]
+                for (name, values) in expected { guard try all(name) == values else { throw Failure("\(name) is \(try all(name)), not \(values)") } }
+            } catch { throw Failure("Edits for Lightroom at random, seed \(seed): \(error.localizedDescription)") }
+        }
+        print("PASS 200 random edits return from both kinds of Lightroom copy with their crop, masks and metadata, and what was cleared is gone")
+    }
+
+    /// The files as they are exported, through Add: where they are and with Copy.
+    static func lightroomThroughAdd(_ jpeg: Photo, engine: Imaging, folder: URL) async throws {
+        let files = FileManager.default, base = folder.appending(path: "Lightroom Add")
+        defer { try? files.removeItem(at: base) }
+        func make(_ name: String) throws -> URL {
+            let url = base.appending(path: name)
+            try files.createDirectory(at: url, withIntermediateDirectories: true)
+            return url.resolvingSymlinksInPath()
+        }
+        func add(_ url: URL, copy: URL? = nil) async throws -> Photo {
+            let batch = try await ImportBatch(engine: engine, destination: copy, photographer: "", library: [])
+            defer { Task { await engine.finishAdding() } }
+            guard copy != nil else { return try await engine.reference(try await batch.list([url])[0]) }
+            var ready: ImportBatch.Original?
+            for file in try await batch.plan([url]).items {
+                let result = try await batch.copy(file, second: nil)
+                guard result.failures.isEmpty else { throw Failure("\(result.failures)") }
+                if !file.sidecar { ready = result.item }
+            }
+            // The stand-in has a picture to list but no sensor data, so it's added where it now is.
+            if let ready, url.pathExtension == "NEF" { return try await add(ready.url) }
+            guard let ready, let photo = try await batch.open(ready, publish: { _ in true }) else { throw Failure("Copy added nothing") }
+            return photo
+        }
+        for ext in ["NEF", "dng"] {
+            let first = try ext == "dng" ? noisyDNG : Data(contentsOf: jpeg.url), second = first + [0, 0]
+            let a = try make("A \(ext)").appending(path: "IMG_0001.\(ext)"), b = try make("B \(ext)").appending(path: "IMG_0001.\(ext)")
+            try first.write(to: a)
+            try second.write(to: b)
+            var photo = try await add(a)
+            let other = try await add(b)
+            guard photo.displayCapture == photo.capture, !photo.capture.isEmpty else { throw Failure("The original \(ext) has the time “\(photo.capture)” and shows “\(photo.displayCapture)”") }
+            TimeCorrection.shift(seconds: 90).apply(to: &photo)
+            photo.edits.exposure = 2
+            photo.rating = 5
+            let out = try make("Out \(ext)")
+            func export(_ photo: Photo, edits: Bool, _ conflict: ExportConflict, format: ExportFormat = .raw) async throws -> DeliveryReport {
+                var options = ExportOptions()
+                (options.format, options.includeLightroomEdits, options.conflict) = (format, edits, conflict)
+                return try await engine.export(engine.prepareExport([photo], catalogue: [photo], folder: out, options: options))[0]
+            }
+            guard let copy = try await export(photo, edits: true, .skip).written.first else { throw Failure("No copy") }
+            for back in [try await add(copy), try await add(copy, copy: make("Copied \(ext)"))] {
+                guard back.capture == photo.capture, back.displayCapture == photo.displayCapture, back.edits == back.initialEdits, back.rating == 0
+                else { throw Failure("Add of a \(ext) took \(back.capture) and \(back.displayCapture), not \(photo.displayCapture)") }
+                // Add doesn't take the edits, so another export says that they are left out or replaced.
+                let again = try await engine.export(engine.prepareExport([back], catalogue: [back], folder: make("Again \(ext) \(UUID())"), options: {
+                    var options = ExportOptions()
+                    (options.format, options.includeLightroomEdits) = (.raw, true)
+                    return options
+                }()))[0]
+                guard LightroomNotes.summary(again.lightroom).contains(where: { $0.contains("XMP file next to") || $0.contains("already in the DNG") })
+                else { throw Failure("Exporting a copy again hides that its edits are lost") }
+            }
+            guard ext == "NEF" else { continue }
+            // A RAW never lands beside the settings of another photo, whatever the tick says.
+            let xmp = out.appending(path: "IMG_0001.xmp"), pair = try [copy, xmp].map { try Data(contentsOf: $0) }
+            func untouched() throws -> Bool { try [copy, xmp].map { try Data(contentsOf: $0) } == pair }
+            let reason = "IMG_0001.NEF · An XMP file with another photo’s edits already has this name."
+            guard try await export(other, edits: false, .replace).skipped == [reason], try untouched() else { throw Failure("A RAW took the place of another beside its XMP file") }
+            guard try await export(other, edits: false, .number).written.map(\.lastPathComponent) == ["IMG_0001-2.NEF"], try untouched() else { throw Failure("Number") }
+            let both = try await export(other, edits: false, .replace, format: .both)
+            guard both.skipped == [reason], try untouched() else { throw Failure("JPEG + RAW: \(both.skipped) \(both.failed)") }
+            guard try await export(photo, edits: false, .replace).written == [copy], try untouched() else { throw Failure("A photo can't replace its own copy") }
+            // The XMP file can come after the plan, or belong to another app.
+            try files.removeItem(at: xmp)
+            let batch = try await engine.prepareExport([other], catalogue: [other], folder: out, options: { var o = ExportOptions(); (o.format, o.conflict) = (.raw, .replace); return o }())
+            try pair[1].write(to: xmp)
+            let late = try await engine.export(batch)[0]
+            guard late.written.isEmpty, late.failed == [reason], try untouched() else { throw Failure("A late XMP file: \(late.failed)") }
+            try files.removeItem(at: copy)
+            guard try await export(other, edits: false, .skip).skipped == [reason], try Data(contentsOf: xmp) == pair[1] else { throw Failure("A stray XMP file") }
+            let foreign = Data("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"Other\"/>".utf8)
+            try foreign.write(to: xmp)
+            for conflict in [ExportConflict.skip, .replace] {
+                guard try await export(photo, edits: false, conflict).skipped == ["IMG_0001.NEF · An XMP file from another app already has this name."],
+                      try Data(contentsOf: xmp) == foreign, !files.fileExists(atPath: copy.path) else { throw Failure("Another app's XMP file") }
+            }
+            // Even if someone puts another RAW there by hand, it doesn't get the time.
+            try pair[1].write(to: xmp)
+            try second.write(to: copy)
+            let stray = try await add(copy)
+            guard stray.displayCapture == stray.capture, stray.capture == photo.capture else { throw Failure("Another photo took the corrected time") }
+        }
+        print("PASS exported copies go through Add with their corrected time, and no RAW or time ends up with another photo's XMP file")
+    }
+
     static func lightroomDelivery(_ input: Photo, engine: Imaging, folder: URL) async throws {
         let files = FileManager.default
         let out = folder.appending(path: "Lightroom")
@@ -345,8 +594,8 @@ extension Checks {
                    "numbered Lightroom copy preserves bytes, rotation, crop, rating, flag, credit, keywords and corrected capture")
         let bytes = try Data(contentsOf: result.written[0]), theirs = out.appending(path: "theirs.xmp")
         try Data(String(contentsOf: numbered, encoding: .utf8).replacingOccurrences(of: "xmptk=\"flowstate\"", with: "xmptk=\"Other\"").utf8).write(to: theirs)
-        try expect(LightroomCopy.correctedTime(result.written[0], bytes) == photo.displayCapture && photo.displayCapture != photo.capture &&
-                   LightroomCopy.correctedTime(out.appending(path: "theirs.CR3"), bytes) == nil, "a corrected time returns from our own XMP only")
+        try expect(try LightroomCopy.correctedTime(Self.photo(input, at: result.written[0], bytes), bytes) == photo.displayCapture && photo.displayCapture != photo.capture &&
+                   LightroomCopy.correctedTime(Self.photo(input, at: out.appending(path: "theirs.CR3"), bytes), bytes) == nil, "a corrected time returns from our own XMP only")
         options.prefix = "renamed"
         let home = photo.url.deletingLastPathComponent()
         let same = try await engine.export(engine.prepareExport([photo], catalogue: [photo], folder: home, options: options))[0]
@@ -380,37 +629,20 @@ extension Checks {
                    "DNG has embedded settings, unchanged strips, no added capture time and no external sidecar")
 
         // Another app's metadata stays in the copy, but its time never turns into a correction. Our own is written afresh.
-        let foreign = Data("""
-            <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Other"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="Other" \
-            xmlns:xap="http://ns.adobe.com/xap/1.0/" xmlns:exif="http://ns.adobe.com/exif/1.0/" xap:Rating="2" xap:Label="Red">\
-            <exif:DateTimeOriginal>2001-02-03T04:05:06+09:00</exif:DateTimeOriginal></rdf:Description></rdf:RDF></x:xmpmeta>
-            """.utf8)
-        func embed(_ xml: Data) throws -> Data {
-            try original.withUnsafeBytes { bytes in
-                try xml.withUnsafeBytes { xml in
-                    var size = 0
-                    guard let copy = sg_dng_embed(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, xml.bindMemory(to: UInt8.self).baseAddress, xml.count, 1, &size)
-                    else { throw Failure("Could not embed metadata") }
-                    defer { sg_bytes_free(copy, size) }
-                    return Data(bytes: copy, count: size)
-                }
-            }
-        }
+        let foreign = try embed("""
+            xap:Rating="2" xap:Label="Red"><exif:DateTimeOriginal>2001-02-03T04:05:06+09:00</exif:DateTimeOriginal>
+            """, in: noisyDNG)
         func copied(_ bytes: Data, corrected: Bool) throws -> (raw: Data, time: String?, times: [String], ratings: Int, abouts: Set<String>, label: Int) {
             var photo = sample
             if corrected { TimeCorrection.shift(seconds: 90).apply(to: &photo) }
             let raw = try LightroomCopy(photo, data: bytes).raw
-            let xml = try raw.withUnsafeBytes { bytes in
-                var size = 0
-                guard let ptr = sg_dng_packet(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &size) else { throw Failure("Missing DNG metadata") }
-                return try XMLDocument(data: Data(bytes: ptr, count: size))
-            }
+            let xml = try XMLDocument(data: Self.packet(raw))
             func all(_ name: String) throws -> [String] {
                 try xml.nodes(forXPath: "//*[local-name()='\(name)']|//@*[local-name()='\(name)']").compactMap(\.stringValue)
             }
-            return try (raw, LightroomCopy.correctedTime(dng, raw), all("DateTimeOriginal"), all("Rating").count, Set(all("about")), all("Label").count)
+            return try (raw, LightroomCopy.correctedTime(Self.photo(input, at: dng, raw), raw), all("DateTimeOriginal"), all("Rating").count, Set(all("about")), all("Label").count)
         }
-        let theirsKept = try copied(embed(foreign), corrected: false), ours = try copied(embed(foreign), corrected: true)
+        let theirsKept = try copied(foreign, corrected: false), ours = try copied(foreign, corrected: true)
         let reset = try copied(ours.raw, corrected: false)
         try expect(theirsKept.time == nil && theirsKept.times == ["2001-02-03T04:05:06+09:00"] && ours.time == "2026:04:20 05:13:39" && ours.times.count == 1 &&
                    reset.time == nil && reset.times.isEmpty && [theirsKept, ours, reset].allSatisfy { $0.ratings == 1 && $0.abouts == [""] && $0.label == 1 },

@@ -193,6 +193,15 @@ fn corners(r: m.Radial, aspect: @Vector(2, f32)) m.Radial {
         const delta = aspect * a;
         a = @abs(V{ @reduce(.Add, delta * x), @reduce(.Add, delta * y) });
     }
+    var out = r;
+    out.diagonal = true;
+    // Turned halfway, a circle has both diagonals along the sides of the photo, and two
+    // corners can't store that. Its angle means nothing, so it goes in upright.
+    if (@abs(a[0] - a[1]) <= 1e-4 * @max(a[0], a[1])) {
+        out.radii = a / aspect;
+        out.angle = 0;
+        return out;
+    }
     const along = x * @as(V, @splat(a[0]));
     const across = y * @as(V, @splat(a[1]));
     var ends = [_]V{ (along + across) / aspect, (along - across) / aspect };
@@ -200,10 +209,8 @@ fn corners(r: m.Radial, aspect: @Vector(2, f32)) m.Radial {
         tip.* = -tip.*;
     };
     // The other diagonal is the first one of the same oval, measured from its other axis.
-    const flat = ends[0][0] < 1e-6;
+    const flat = @reduce(.Min, @abs(ends[0])) < 2e-6;
     const other = flat or (ends[0][1] <= 0 and ends[1][1] > 0);
-    var out = r;
-    out.diagonal = true;
     out.radii = ends[@intFromBool(other)];
     if (other) out.angle -= if (r.angle > -90) 90 else -90;
     return out;
