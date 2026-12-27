@@ -15,18 +15,6 @@ pub const crop_y = 12;
 pub const width = 6000;
 pub const height = 4000;
 
-// Measured BlackLevel and WhiteLevel pairs. ISO alone cannot select them.
-pub const levels = [_][2]u16{
-    .{ 64, 16315 },
-    .{ 64, 16314 },
-    .{ 64, 16312 },
-    .{ 128, 16249 },
-    .{ 128, 16122 },
-    .{ 256, 15869 },
-    .{ 256, 15867 },
-    .{ 512, 15355 },
-};
-
 pub const Crop = struct {
     x: usize = crop_x,
     y: usize = crop_y,
@@ -80,8 +68,11 @@ fn sensorLevels(raw: Ifd) ![2]u16 {
     const black = dng.word(bytes, .little);
     for (1..4) |i| if (dng.word(bytes[i * 4 ..], .little) != black) return error.UnsupportedDng;
     const white = try long(raw, 50717);
-    for (levels) |pair| if (black == pair[0] and white == pair[1]) return pair;
-    return error.UnsupportedDng;
+    // Uniform 14-bit RGGB. Digital gain raises the pedestal and
+    // reserves roughly one to two pedestals at the bright end.
+    if (black < 32 or black > 4096 or white > 16383 or white < black + 7680 or
+        white + black > 16383 or white + 2 * black + 64 < 16383) return error.UnsupportedDng;
+    return .{ @intCast(black), @intCast(white) };
 }
 
 fn asShot(root: Ifd) ![3]f64 {
@@ -272,9 +263,9 @@ test "GR III accepts unmirrored rotations and rejects other orientations" {
     }
 }
 
-test "GR III requires uniform black and a measured white for that black" {
+test "GR III accepts intermediate gain but refuses implausible 14-bit spans" {
     var data = fixture();
-    for (levels) |pair| {
+    for ([_][2]u16{ .{ 64, 16313 }, .{ 128, 16253 }, .{ 768, 15000 }, .{ 4032, 12065 } }) |pair| {
         for (0..4) |i| std.mem.writeInt(u32, data[608 + i * 4 ..][0..4], pair[0], .little);
         dng.field(&data, 370, .little, 50717, 4, 1, pair[1]);
         const input = try parse(&data);
@@ -282,7 +273,7 @@ test "GR III requires uniform black and a measured white for that black" {
         try std.testing.expectEqual(pair[1], input.white);
     }
     data = fixture();
-    for ([_]u32{ 16313, 16249, 0x10000 + 16314 }) |white| {
+    for ([_]u32{ 0, 64, 65, 12065, 16383, 16384, 0xffffffff }) |white| {
         dng.field(&data, 370, .little, 50717, 4, 1, white);
         try std.testing.expectError(error.UnsupportedDng, parse(&data));
     }

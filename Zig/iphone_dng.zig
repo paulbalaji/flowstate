@@ -174,7 +174,7 @@ pub fn parse(data: []const u8) !Input {
 
     input.tiles = try Tiles.init(raw);
     input.jxl = try raw.matches(259, &.{52546});
-    input.noise_profile = try noise(raw);
+    input.noise_profile = noise(raw) catch null;
     return input;
 }
 

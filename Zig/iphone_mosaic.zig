@@ -108,7 +108,7 @@ pub fn parse(data: []const u8) !Input {
     _ = try @import("dcp_neutral.zig").adaptedForward(profile, neutral);
     const corrections = if (raw.find(51022)) |entry| try raw.read(51022, 7, dng.word(entry[4..], .big)) else &.{};
     try opcodes(corrections, width, height, null);
-    return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = try phone.noise(raw), .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections };
+    return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = phone.noise(raw) catch null, .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections };
 }
 
 const Job = struct { pixels: []Camera, allocator: Allocator };

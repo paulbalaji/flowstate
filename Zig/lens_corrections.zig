@@ -239,9 +239,13 @@ fn read(data: []const u8) !Corrections {
 fn applies(data: []const u8) Set {
     // Q3 warps each colour plane by the DNG's own polynomials.
     if (tiff.sg_q3_profile_supported(data.ptr, data.len, false)) return .{ .distortion = true, .chromatic = true };
-    if (@import("zr_correct.zig").sg_zr_profile_supported(data.ptr, data.len, false)) return .{ .distortion = true, .vignetting = true, .chromatic = true };
-    // The camera's own colour fringing table. Distortion and shading need a lens profile.
-    if (@import("arw2_input.zig").sg_a7iv_profile_supported(data.ptr, data.len, false)) return .{ .chromatic = true };
+    if (@import("zr_correct.zig").parse(data)) |input| {
+        return .{ .distortion = !input.skipped_lens, .chromatic = !input.skipped_lens, .vignetting = input.vignette != null };
+    } else |_| {}
+    if (@import("arw2_input.zig").parse(data)) |input| {
+        _ = input.lateralCA() catch return .{};
+        return .{ .chromatic = true };
+    } else |_| {}
     return .{};
 }
 

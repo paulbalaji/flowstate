@@ -168,7 +168,7 @@ fn cameraTransform(frame: *const Prepared, edits: Settings) !Transform {
 
 fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
     if (cr2.parse(data)) |input| {
-        if (input.multiple) return 1;
+        if (input.multiple) return 11;
         if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
         if (options.detail and (input.iso < 2500 or input.iso > 8000)) return 9;
         // RenderPairs also compares the ISO 8000 detail treatment with
@@ -288,7 +288,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (options.detail) return 8;
-        if (!zr.sg_zr_profile_supported(data.ptr, data.len, false)) return 1;
+        if (input.rotation != .none) return 1;
         const crop = input.area.active();
         const iso = dng.importIso(input.root) catch return 1;
         frame.* = .{
@@ -305,7 +305,8 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.width, input.neutral) catch return 6);
             return 0;
         }
-    } else |_| {
+    } else |err| {
+        if (err == error.HighEfficiency) return 12;
         const grid = dng.q3Geometry(data) catch return 1;
         const geometry = grid.grid;
         const w: usize = @intFromFloat(geometry[0]);

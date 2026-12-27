@@ -479,7 +479,7 @@ pub fn zrRatio(bytes: []const u8, offset: usize) !f64 {
 }
 
 const ZrArea = @import("zr_frame.zig").Area;
-pub const ZrLayout = struct { area: ZrArea = ZrArea.fx, rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens };
+pub const ZrLayout = struct { area: ZrArea = ZrArea.fx, rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens, skipped_lens: bool = false };
 
 pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayout {
     if (try byteOrder(data) != .little) return error.UnsupportedNef;
@@ -506,23 +506,34 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02"))
         return error.UnsupportedNef;
 
-    const info = try raw.read(0xc7d5, 7, 976);
+    const entry = raw.find(0xc7d5) orelse return error.UnsupportedNef;
+    const length = word(entry[4..], .little);
+    const info = try raw.read(0xc7d5, 7, length);
     if (!std.mem.startsWith(u8, info, "Nikon\x00\x01\x03\x00\x00II*\x00\x08\x00\x00\x00")) return error.UnsupportedNef;
     const records = try Ifd.init(info[10..], .little, 8);
-    const d = try records.read(5, 7, 84);
-    const ca = try records.read(7, 7, 104);
-    const shift = try records.read(8, 7, 24);
     const crop = try records.read(11, 7, 14);
     const compression = try records.read(13, 7, 8);
-    if (!std.mem.startsWith(u8, crop, "0100")) return error.UnsupportedNef;
+    if (std.mem.startsWith(u8, compression, "0100\x0e\x00")) return error.HighEfficiency;
+    if (!std.mem.startsWith(u8, compression, "0100\x03\x00") or !std.mem.startsWith(u8, crop, "0100")) return error.UnsupportedNef;
     for (area.active(), 0..) |expected, i| {
         if (short(crop[4 + 2 * i ..], .little) != expected) return error.UnsupportedNef;
     }
+    const lens = zrOptics(records, purpose == .profile) catch |err| {
+        if (purpose == .mandatory) return err;
+        return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .skipped_lens = true, .lens = .{ .shift = @splat(0), .radial = .{ 1, 0, 0, 0 }, .red = @splat(0), .blue = @splat(0) } };
+    };
+    return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
+}
+
+fn zrOptics(records: Ifd, profile: bool) !zr_lens.Lens {
+    const d = try records.read(5, 7, 84);
+    const ca = try records.read(7, 7, 104);
+    const shift = try records.read(8, 7, 24);
     // In the optional mode Lightroom keeps the lateral CA map and
     // leaves the green plane unwarped with profile corrections off.
-    const optional = purpose == .profile and std.mem.startsWith(u8, d, "0100\x02\x01");
+    const optional = profile and std.mem.startsWith(u8, d, "0100\x02\x01");
     if ((!optional and !std.mem.startsWith(u8, d, "0100\x03\x01")) or !std.mem.startsWith(u8, ca, "0100\x01\x02") or
-        !std.mem.startsWith(u8, shift, "0100") or !std.mem.startsWith(u8, compression, "0100\x03\x00") or
+        !std.mem.startsWith(u8, shift, "0100") or
         d[16] != 4 or ca[16] != 3 or ca[52] != 3 or
         try zrRatio(d, 8) != 88474.0 / 4096.0 or try zrRatio(ca, 8) != 88474.0 / 4096.0 or
         try zrRatio(d, 44) != 0 or try zrRatio(d, 52) != 0 or try zrRatio(ca, 36) != 0 or try zrRatio(ca, 72) != 0)
@@ -530,13 +541,12 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
 
     const scale = try zrRatio(d, 64);
     if (scale <= -1) return error.InvalidWarp;
-    const lens = zr_lens.Lens{
+    return .{
         .shift = .{ try zrRatio(shift, 4), try zrRatio(shift, 12) },
         .radial = if (optional) .{ 1, 0, 0, 0 } else .{ 1 / (1 + scale), try zrRatio(d, 36), try zrRatio(d, 28), try zrRatio(d, 20) },
         .red = .{ try zrRatio(ca, 44), try zrRatio(ca, 28), try zrRatio(ca, 20) },
         .blue = .{ try zrRatio(ca, 80), try zrRatio(ca, 64), try zrRatio(ca, 56) },
     };
-    return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
 }
 
 fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
@@ -653,6 +663,14 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .profile));
     put(info, 296, 0x00080008, .little);
     put(info, 300, 2656 * 65536 + 3984, .little);
+    info[84] = 1;
+    const uncorrected = try zrLayout(&data, .profile);
+    try std.testing.expect(uncorrected.skipped_lens);
+    try std.testing.expectEqual([4]f64{ 1, 0, 0, 0 }, uncorrected.lens.radial);
+    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .mandatory));
+    info[310] = 14;
+    try std.testing.expectError(error.HighEfficiency, zrLayout(&data, .profile));
+    info[310] = 3;
     info[84] = 2;
     const dx = try zrLayout(&data, .profile);
     try std.testing.expectEqual([4]usize{ 8, 8, 3984, 2656 }, dx.area.active());

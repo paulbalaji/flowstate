@@ -21,10 +21,10 @@ fn compact(raw: []u16, pitch: usize, w: usize, white: u16) ![]u16 {
     return active;
 }
 
-fn reconstruct(raw: []u16, pitch: usize, w: usize, pixels: []Camera, neutral: [3]f64, comptime white: u16, comptime tiled: bool, relative: bool) !void {
+fn reconstruct(raw: []u16, pitch: usize, w: usize, pixels: []Camera, neutral: [3]f64, white: u16, allow_zero: bool, relative: bool) !void {
     const active = try compact(raw, pitch, w, white);
     const h = active.len / w;
-    try bayer.sony(active, w, h, pixels, neutral, white, tiled, relative);
+    try bayer.sony(active, w, h, pixels, neutral, white, allow_zero, relative);
     bayer.restore(active, pixels, w, arw.black, white, null);
 }
 
@@ -58,12 +58,7 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: 
         try noise.reconstructSony(allocator, active, width, height, input.neutral, pixels, .signed);
     } else {
         const relative = mode == .relative;
-        if (tiled)
-            try reconstruct(visible, stride, width, pixels, input.neutral, arw.white, true, relative)
-        else if (input.white_level == arw.white12)
-            try reconstruct(visible, stride, width, pixels, input.neutral, arw.white12, false, relative)
-        else
-            try reconstruct(visible, stride, width, pixels, input.neutral, arw.white, false, relative);
+        try reconstruct(visible, stride, width, pixels, input.neutral, input.white_level, input.layout != .compressed, relative);
         if (mode == .colour) {
             // reconstruct compacted the mosaic and restored the directional
             // measured sites. Consume that RGB frame in place, before CA.
@@ -156,7 +151,7 @@ test "ARW2 relative interpolation keeps measured channels fixed" {
     try std.testing.expect(!std.meta.eql(reference, relative));
 }
 
-test "Sony lossless retains zero-valued high ISO samples only in the tiled layout" {
+test "Sony retains below-black zeros in lossless tiles and uncompressed strips" {
     var raw = [_]u16{ 0, 512, 720, 640 };
     var pixels: [4]Camera = undefined;
     const neutral = [3]f64{ 0.4, 1, 0.6 };

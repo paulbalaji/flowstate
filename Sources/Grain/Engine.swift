@@ -44,6 +44,8 @@ package final class EngineFrame: @unchecked Sendable {
             throw Failure("This RAW file is damaged or incomplete.")
         }
         if status == 1 { throw UnsupportedByEngine() }
+        if status == 11 { throw Failure("Multiple exposures aren’t supported yet.") }
+        if status == 12 { throw Failure("High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.") }
         if status == 5 { throw Failure("Could not develop this RAW. The file may be damaged.") }
         if status == 9 { throw Failure("This photo needs a valid ISO in its EXIF data.") }
         guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
