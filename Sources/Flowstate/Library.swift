@@ -596,9 +596,8 @@ final class Library {
         originalIssues = issues
         if originalOffline, keepCrop() { endTools() }
         // What was read from a file that is not the original doesn't count.
-        for slot in photos.indices where orientationsRead.contains(photos[slot].id) {
+        for slot in photos.indices where photos[slot].orientationRead != nil {
             guard let issue = issues[photos[slot].url], issue != .offline else { continue }
-            orientationsRead.remove(photos[slot].id)
             photos[slot].forgetOrientation()
             if copied?.source.id == photos[slot].id { copied?.source.forgetOrientation() }
         }
@@ -1086,16 +1085,11 @@ final class Library {
     }
 
     @ObservationIgnored private(set) lazy var orientations = OrientationReader { [weak self] in self?.take($0) }
-    /// Read here, not known from Add.
-    @ObservationIgnored private var orientationsRead = Set<Photo.ID>()
 
-    /// Only the orientation, and only while it is still the same file. The catalogue keeps it with the next edit.
+    /// Only the orientation, and only while it is still the same file. The catalogue never keeps it.
     private func take(_ found: [Photo]) {
         for photo in found where issue(for: photo).map({ $0 == .offline }) ?? true {
-            if let slot = model.find(photo.id), photos[slot].digest == photo.digest {
-                photos[slot].takeOrientation(from: photo)
-                orientationsRead.insert(photo.id)
-            }
+            if let slot = model.find(photo.id), photos[slot].digest == photo.digest { photos[slot].takeOrientation(from: photo) }
             if let source = copied?.source, source.id == photo.id, source.digest == photo.digest { copied?.source.takeOrientation(from: photo) }
         }
     }
