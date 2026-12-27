@@ -1,6 +1,6 @@
 # flowstate
 
-A photo workspace for the Mac, for people who know Lightroom. Import a shoot, cull it, make reversible edits and deliver JPEGs or the original RAWs. The layout, most shortcuts and slider names follow Lightroom Classic. Your catalogue, edits and originals stay on your Mac.
+A photo workspace for the Mac, for people who know Lightroom. Import a shoot, cull it, make reversible edits and deliver JPEGs, TIFFs or the original RAWs. The layout, most shortcuts and slider names follow Lightroom Classic. Your catalogue, edits and originals stay on your Mac.
 
 **This is an early preview.** The catalogue format can still change. Keep a separate backup of your originals.
 
@@ -158,7 +158,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Not done yet
 
-**In progress** [One renderer for Develop, previews and export](https://github.com/paulbalaji/flowstate/issues/74). JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile use it. Other RAW files still use Apple RAW. Our own colour profiles will eventually remove the need for Lightroom Classic.
+**In progress** [Consistent colour in Develop, previews and exports](https://github.com/paulbalaji/flowstate/issues/74). This covers JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile. Other RAW files still use Apple RAW. Our own colour profiles will eventually remove the need for Lightroom Classic.
 
 Also open:
 
@@ -173,6 +173,6 @@ There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md
 
 ## Technical documentation
 
-[App structure, data and tests](docs/zig.md) · [Compare with Lightroom](docs/lightroom-rendering.md#compare-with-lightroom-locally) · [Reference tests](docs/reference-rendering.md) · [RAW renderers](docs/raw-profiles.md) · [Apple silicon](docs/apple-silicon.md) · [Screenshots and website](docs/screenshots.md)
+[App structure, data and tests](docs/zig.md) · [Compare with Lightroom](docs/lightroom-rendering.md#compare-with-lightroom-locally) · [Reference tests](docs/reference-rendering.md) · [RAW processing](docs/raw-profiles.md) · [Apple silicon](docs/apple-silicon.md) · [Screenshots and website](docs/screenshots.md)
 
 [Issues](https://github.com/paulbalaji/flowstate/issues) · [MIT licence](LICENSE)
