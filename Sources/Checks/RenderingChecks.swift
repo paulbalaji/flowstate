@@ -93,6 +93,7 @@ extension Checks {
             try run(file, """
                 DROP TABLE exports;
                 DROP TABLE export_values;
+                DROP TABLE brush_nodes;
                 VACUUM; -- remove sqlite_sequence, absent in the old catalogue
                 UPDATE photos SET rendering='{"version":\(version)}', record=json_remove(record,'$.picture','$.edits.finishing.grainType');
                 """)
@@ -173,7 +174,7 @@ extension Checks {
                    key.version(ofOlder: mono, profile: names[5]) == 2 && key.version(ofOlder: colour, profile: names[5]) == nil,
                    "offline copies with the same white balance keep their own profile")
         let copiesOnDisk = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v\(Rendering.current) ") }) else {
+        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v3 ") }) else {
             throw Failure("Missing backup before the treatment update")
         }
         let saved = try Catalogue.project(backup, cache: folder, rendering: 2).load()

@@ -10,7 +10,36 @@ pub const Meter = struct {
     pivot_ev: f64 = middle,
     bright: f64 = 1,
     dark: f64 = 0,
+
+    pub fn room(m: Meter) f64 {
+        return 0.5 / @max(0.15, m.bright);
+    }
+
+    pub fn toe(m: Meter) f64 {
+        return @min(1.2, 0.6 + 5 * @sqrt(m.dark));
+    }
 };
+
+fn meterEnds(m: Meter, white: *f64, black: *f64) void {
+    const whites = white.*;
+    const blacks = black.*;
+    // Raising Whites uses the space above the bright tail. Cap
+    // the gain on night photos where even the lights are dim.
+    const room = m.room();
+    const w2 = whites * whites;
+    white.* *= if (whites > 0)
+        room * (0.18 + 1.13 * whites + (0.5 + 2.2 * room) * w2 * w2)
+    else
+        1.27 + 1.15 * whites + 0.42 * w2;
+    // A high black point has further to travel. Ease small lifts
+    // near black, where the same gain would bring up noise.
+    const toe = m.toe();
+    const b2 = blacks * blacks;
+    black.* *= if (blacks > 0)
+        toe * (0.34 + 1.65 * blacks - 0.86 * b2)
+    else
+        0.85 - 0.3 * blacks + 0.63 * b2 * b2;
+}
 
 /// Shared with the linear DNG probe. Sorts the supplied tile exposures.
 pub fn pivotEV(tiles: []f64) !f64 {
@@ -137,25 +166,7 @@ fn fill(table: *Table, camera: ?Camera, settings: develop.Settings, comptime con
     var whites = @as(f64, settings.whites) / 100;
     var blacks = @as(f64, settings.blacks) / 100;
     if (!contrast) {
-        if (camera) |c| {
-            const m = c.meter;
-            // Raising Whites uses the space above the bright tail. Cap
-            // the gain on night photos where even the lights are dim.
-            const room = 0.5 / @max(0.15, m.bright);
-            const w2 = whites * whites;
-            whites *= if (whites > 0)
-                room * (0.18 + 1.13 * whites + (0.5 + 2.2 * room) * w2 * w2)
-            else
-                1.27 + 1.15 * whites + 0.42 * w2;
-            // A high black point has further to travel. Ease small lifts
-            // near black, where the same gain would bring up noise.
-            const toe = @min(1.2, 0.6 + 5 * @sqrt(m.dark));
-            const b2 = blacks * blacks;
-            blacks *= if (blacks > 0)
-                toe * (0.34 + 1.65 * blacks - 0.86 * b2)
-            else
-                0.85 - 0.3 * blacks + 0.63 * b2 * b2;
-        }
+        if (camera) |c| meterEnds(c.meter, &whites, &blacks);
     }
     var lo: f64 = 0;
     var hi: f64 = 0;
@@ -231,7 +242,12 @@ const Variable = struct {
         if (x >= 1) return x;
         const linear = if (self.inverse) |table| sample(table, @max(x, 0)) else @max(x, 0);
         const ev = if (pic.camera) |c| c.meter.pivot_ev else middle;
-        const y = if (contrast) adjust(linear, ev, @as(f64, a) / 100) else endpoints(linear, @as(f64, a) / 100, @as(f64, b) / 100, pic.camera == null);
+        var whites = @as(f64, a) / 100;
+        var blacks = @as(f64, b) / 100;
+        if (!contrast) {
+            if (pic.camera) |c| meterEnds(c.meter, &whites, &blacks);
+        }
+        const y = if (contrast) adjust(linear, ev, @as(f64, a) / 100) else endpoints(linear, whites, blacks, pic.camera == null);
         const result = if (if (pic.camera) |c| c.curve else null) |c| maps.decode(c.eval(maps.encode(y))) else y;
         return @as(f32, @floatCast(result)) + @min(0, x);
     }

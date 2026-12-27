@@ -182,7 +182,7 @@ package final class BrushSession {
 }
 
 extension Imaging {
-    private func brushGuide(_ width: Int, _ height: Int, guided: Bool, source: () throws -> CIImage) throws -> BrushGuide {
+    private nonisolated func brushGuide(_ width: Int, _ height: Int, guided: Bool, source: () throws -> CIImage) throws -> BrushGuide {
         var bytes: [UInt8]?
         if guided {
             let image = try source()
@@ -193,7 +193,7 @@ extension Imaging {
         return BrushGuide(width: width, height: height, rgba: bytes)
     }
 
-    func brushMasks(_ edits: Edits, _ width: Int, _ height: Int, source: () throws -> CIImage) throws -> MaskSet? {
+    nonisolated func brushMasks(_ edits: Edits, _ width: Int, _ height: Int, source: () throws -> CIImage) throws -> MaskSet? {
         guard let record = edits.masks, let book = record.book else { return nil }
         let set = try MaskSet(record)
         try brushGuide(width, height, guided: book.guided, source: source).bind(set.handle, book: book)
@@ -210,7 +210,7 @@ extension Imaging {
             }
         }
         guard try Self.digest(photo.url) == photo.digest else { throw Failure("The original has changed since import.") }
-        let source = try decodePicture(photo.url, edge: 0)
+        let source = try decodePicture(photo.url)
         let w = Int(source.extent.width), h = Int(source.extent.height)
         try checkMemory(w, h)
         return try brushGuide(w, h, guided: true) { source }
@@ -235,7 +235,7 @@ extension Imaging {
         } else {
             let stamp = try FileStamp(photo.url)
             guard try Self.digest(photo.url) == photo.digest else { throw Failure("The original has changed since import.") }
-            let source = try decodePicture(photo.url, edge: 0)
+            let source = try decodePicture(photo.url)
             let w = Int(source.extent.width), h = Int(source.extent.height)
             try checkMemory(w, h)
             let guide = try brushGuide(w, h, guided: true) { source }

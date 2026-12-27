@@ -38,7 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Save Preset lists changes left out of your preset. Include them in one click. Saving your first preset keeps the presets you were browsing in view.
 - Import and Export make it clearer how to use the current folder. An empty catalogue shows an Import button without blank thumbnails. After export, the status line only lists skips and failures when they happen.
 - New RAW photos start with **Noise Reduction → Colour** at 25 to reduce coloured speckle while keeping fine grain. Reset restores 25. Existing photos keep their noise settings.
-- Develop shows the full saved preview while a RAW photo opens if it already includes all your edits. Moving a slider updates the saved preview straight away when it matches your profile and settings. At 100%, fine detail follows.
+- Develop shows the full saved preview if it already includes all your edits. At Fit, it fades into the finished photo in one step. Moving a slider updates the saved preview straight away when it matches your profile and settings. At 100%, fine detail follows.
 - On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
 - Grid and the filmstrip mark camera previews until your RAW colours are ready. Loupe, Compare and Develop can show a saved preview when a drive is offline.
 - **Add** lists photos straight away, even on slow drives. You can rate and edit while the details load, without copying originals. If you stop Add or disconnect a card, photos you rated or edited keep their place. Reopen the catalogue or reconnect the card to finish adding them.
@@ -59,6 +59,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Replace checks for new links to originals before overwriting and stops if it cannot read a folder of originals.
+- Rating photos during export no longer stalls replacement of existing files in large catalogues.
 - Remove and Find Originals ask you to check again if the catalogue changes before you confirm. You can remove a virtual copy left without its original.
 - Find Exported Edit updates **Now** when you undo or redo an edit.
 - Trying an export again protects originals added, restored or reconnected since the first attempt, even when their filenames differ in case or accents.
@@ -71,7 +73,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keep editing and exporting supported DNGs after another app saves metadata, when flowstate can verify the picture is unchanged.
 - Develop waits for the original before accepting edits you can’t see on a saved preview. Presets, Paste and Sync skip offline photos and show how many they skipped.
 - VoiceOver can adjust Develop sliders, colour wheels and tone curve values. Focus rings, warnings over bright photos, fields and small photo captions are easier to see.
-- Develop reports persistent display failures and marks transparent PNG and TIFF photos as previews when full-size detail is unavailable.
+- Transparent areas in PNG and TIFF photos stay white in previews, including after exposure changes. When the original is offline, flowstate marks previews that cannot show the edits. TIFF exports keep their transparency.
+- Fine detail in JPEG, HEIC, PNG and TIFF photos keeps its brightness when a large photo fits the window. Before, Compare and saved previews use the same resizing as export.
+- JPEG photos up to 2048 pixels on the long edge keep their colours in Develop and saved previews.
+- Photos smaller than 64 pixels on both sides now open at 100% with noise reduction applied.
+- Develop reports persistent display failures. Transparent PNG and TIFF photos now show full detail at 100% and 200%.
+- Tight crops now show the detail available in the original at Fit once you stop dragging.
+- On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually between high ISO settings.
 - The grid toolbar fits the smallest window. In narrow windows, open Shooting Statistics from the Library menu.
 - When every file is skipped, Export says nothing was exported.
 - VoiceOver identifies selected grid photos, star ratings and snapshot actions. Saving a snapshot shows when you are editing a virtual copy.
@@ -89,7 +97,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - After an update, you can paste settings across a RAW shoot without waiting for the drive or scrolling through the photos. flowstate reports how many photos it skipped and why.
 - **After update** includes RAW photos from 0.3.0 with grain or changes to Highlights, Shadows, Whites or Blacks.
 - When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
-- Export protects originals, including photos restored to the catalogue after you confirmed a replacement. It keeps missing originals’ filenames free and ignores unavailable originals elsewhere.
+- Export protects originals, including photos restored to the catalogue after you confirmed a replacement. It keeps missing originals’ filenames free.
 - Background searches no longer redirect actions to different photos.
 - Supported RAW photos now open even if the ISO is missing or unreadable. The ISO 8000 limit on Canon EOS 5D Mark IV CR2 files is gone.
 - Develop keeps the thumbnail visible while a photo opens, shows the last edit after a drag or Undo, and waits for the right photo before you can crop or sample white balance.

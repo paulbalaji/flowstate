@@ -3,6 +3,7 @@
 const std = @import("std");
 const m = @import("masks.zig");
 const d = @import("develop.zig");
+const tone = @import("develop_tone.zig");
 const Kind = enum(u32) { header, linear, radial, begin, end, adjust, mask, brush };
 const Packet = extern struct {
     kind: Kind,
@@ -10,7 +11,7 @@ const Packet = extern struct {
     op: u32 = 0,
     flags: u32 = 0, // Slider bits in the header and at the start of a mask, inversion elsewhere.
     clarity_signs: u32 = 0,
-    values: [15]f32 = @splat(0),
+    values: [17]f32 = @splat(0),
 };
 const pages = std.heap.page_allocator;
 pub const Commands = struct {
@@ -58,12 +59,14 @@ pub const Commands = struct {
         }
     }
 
-    pub fn encode(self: *Commands, s: d.Settings, w: usize, h: usize, ev: f64) !void {
+    pub fn encode(self: *Commands, s: d.Settings, w: usize, h: usize, meter: tone.Meter) !void {
         const set = s.masks orelse return;
         if (set.locked) return error.InvalidMask;
         const grid = m.Grid.init(w, h, set.orientation);
         var header = Packet{ .kind = .header, .op = set.orientation };
-        header.values[0..15].* = .{ grid.step, grid.aspect[0], grid.aspect[1], @floatCast(ev), s.contrast, s.whites, s.blacks, s.highlights, s.shadows, s.texture, s.clarity, s.dehaze, s.luminance, s.sharpen, 1.4 - 0.008 * s.luma_detail };
+        header.values[0..15].* = .{ grid.step, grid.aspect[0], grid.aspect[1], @floatCast(meter.pivot_ev), s.contrast, s.whites, s.blacks, s.highlights, s.shadows, s.texture, s.clarity, s.dehaze, s.luminance, s.sharpen, 1.4 - 0.008 * s.luma_detail };
+        header.values[15] = @floatCast(meter.room());
+        header.values[16] = @floatCast(meter.toe());
         try self.list.append(pages, header);
         for (set.masks) |mask| {
             if (!mask.active()) continue;

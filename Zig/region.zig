@@ -110,7 +110,6 @@ const Original = union(enum) {
                     for (samples[j * pic.width ..][0..pic.width], 0..) |*dst, i| {
                         const x = coordinate(i, size[0], pic.origin[0], grid);
                         dst.* = src.pixels[y * size[0] + x];
-                        if (dst[3] != 65535) return error.Transparency;
                     }
                 }
                 var response: @import("develop_tone.zig").Table = undefined;
@@ -148,7 +147,9 @@ const Original = union(enum) {
         const denoise = s.chroma != 0 or s.luminance != 0;
         // A pyramid or surround map depends on the whole scene. Stop at
         // the last guide and discard its full-size input before detail.
-        if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or (denoise and s.texture != 0)) {
+        // The 64 by 64 noise sample would exceed a tiny original.
+        const whole_noise = denoise and (s.texture != 0 or @max(size[0], size[1]) < 64);
+        if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or whole_noise) {
             var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
             defer allocator.free(whole.pixels);
             try self.read(&whole, false);
@@ -227,12 +228,24 @@ pub const Section = struct {
     fn finish(view: Section, original: Original, src: *d.Picture, s: d.Settings, output: [*]Pixel) !void {
         var dst = if (view.moved) try view.target.picture(view.canvas) else src.*;
         defer if (view.moved) allocator.free(dst.pixels);
-        if (view.moved) try geometry.project(src.*, &dst, view.plan);
+        const alpha = if (original == .picture)
+            try rgb.project(src, &dst, original.picture.pixels, view.plan, allocator)
+        else
+            null;
+        defer if (alpha) |a| allocator.free(a.pixels);
+        if (original == .camera and view.moved) try geometry.project(src.*, &dst, view.plan);
         dst.full_long_edge = @max(view.size[0], view.size[1]);
         dst.grain_edge = view.plan.grain_edge;
         dst.cancelled = src.cancelled;
         try d.applyFrom(&dst, s, allocator, null, .vignette, .calibration);
         try original.encode(&dst, view.rect, output);
+        if (alpha) |a| {
+            const r = view.rect;
+            for (0..r.height) |j| {
+                const y = r.y + j - a.origin[1];
+                rgb.applyAlpha(output[j * r.width ..][0..r.width], a.rows(y, y + 1)[r.x - a.origin[0] ..][0..r.width]);
+            }
+        }
     }
 };
 
@@ -449,10 +462,46 @@ pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const r
     };
     src.draw(.{ width, height }, s, region, output) catch |err| return switch (err) {
         error.Cancelled => 9,
-        error.Transparency => 3,
         else => 7,
     };
     return 0;
+}
+
+test "adjacent native sections reproduce a turned RGB export with detail and grain" {
+    var prng = std.Random.DefaultPrng.init(128);
+    inline for ([_]Size{ .{ 173, 97 }, .{ 57, 41 }, .{ 119, 83 } }, 0..) |size, i| {
+        const w, const h = size;
+        var source: [w * h]Pixel = undefined;
+        for (&source) |*pixel| {
+            for (pixel[0..3]) |*code| code.* = prng.random().int(u16);
+            pixel[3] = 65535;
+        }
+        if (i == 2) for (source[0 .. w * 30]) |*pixel| {
+            for (pixel) |*code| code.* /= 2;
+        };
+        const split = (h + 1) / 2;
+        var full: [w * h]Pixel = undefined;
+        var tile: [split * w]Pixel = undefined;
+        const edits = d.Settings{
+            .turns = 1,
+            .black_and_white = i == 1,
+            .grey_mix = @splat(18),
+            .sharpen = 95,
+            .luminance = 47,
+            .vignette = -35,
+            .grain = 62,
+        };
+        const settings = rgb.Settings{ .develop = &edits, .exposure_ev = 0.35 };
+        try std.testing.expectEqual(0, rgb.sg_rgb_look(&source, w, h, w, &settings, &full, h, w));
+        for ([_]usize{ 0, split }) |x| {
+            const rect = Rect{ .x = x, .width = @min(split, h - x), .height = w };
+            try std.testing.expectEqual(0, sg_native_region(null, null, &source, &settings, w, h, rect, &tile));
+            for (0..w) |y| {
+                const row = y * h + x;
+                try std.testing.expectEqualSlices(Pixel, full[row..][0..rect.width], tile[y * rect.width ..][0..rect.width]);
+            }
+        }
+    }
 }
 
 test "native sections match export across seams, the noise grid and the corners of a rotated camera" {

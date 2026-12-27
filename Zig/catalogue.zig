@@ -825,9 +825,9 @@ pub export fn sg_catalogue_revision(self: *Catalogue) i64 {
 }
 
 pub export fn sg_catalogue_query_originals(self: *Catalogue) ?*Rows {
-    // A virtual copy's key prefixes its absolute path with a version ID.
-    // Even a copy without a master still depends on the source file.
-    return self.prepare("SELECT DISTINCT substr(path,instr(path,'/')) FROM photos") catch null;
+    // Snapshot just the keys in index order. A rating cannot change this
+    // byte string. Catalogue keys never contain NUL, including virtual copies.
+    return self.prepare("SELECT coalesce(group_concat(path,char(0)),'') FROM (SELECT path FROM photos ORDER BY path)") catch null;
 }
 
 pub export fn sg_catalogue_record_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {

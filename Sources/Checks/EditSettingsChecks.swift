@@ -420,8 +420,8 @@ extension Checks {
             var photo = try await engine.ingest(url)
             if MTLCreateSystemDefaultDevice() != nil {
                 let frame = try await engine.canvas(photo, revision: 0)
-                try expect(frame.nativeSize == nil && frame.width == 2048,
-                           "Transparent \(type.identifier) offers only the available preview pixels")
+                try expect(frame.nativeSize == CGSize(width: width, height: height) && frame.width == 2048,
+                           "Transparent \(type.identifier) offers the original at 100%")
             }
             for (label, change) in [("no edits", { _ in }), ("a turn and a crop", { $0.turns = 1; $0.crop = .square })] as [(String, (inout Edits) -> Void)] {
                 photo.edits = Edits()
@@ -437,19 +437,39 @@ extension Checks {
                     guard let frame = CIContext().createCGImage(scaled, from: scaled.extent) else { throw Failure("Clear reference") }
                     return frame
                 }
-                for (place, image) in [("Develop", try await engine.preview(photo, edge: 2048)),
-                                       ("the full picture", try await draw(url, on: engine, edits: photo.edits, edge: 2048))] {
-                    let gap = try gap(image, before(image))
-                    print("Transparent \(url.lastPathComponent), \(label), \(place): mean \(gap.mean), worst \(gap.worst)")
-                    try expect(gap.mean < 0.2, "\(url.lastPathComponent) keeps its transparency in \(place) with \(label)")
-                }
+                let picture = try await draw(url, on: engine, edits: photo.edits, edge: 2048)
+                try expect(try gap(picture, before(picture)).mean < 0.2,
+                           "\(url.lastPathComponent) keeps its transparency for TIFF with \(label)")
+                let preview = try await engine.preview(photo, edge: 2048)
+                let white = try await engine.flattened(before(preview))
+                try expect(try gap(preview, white).mean < 1,
+                           "\(url.lastPathComponent) shows the JPEG background in Develop with \(label)")
                 let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: 2048)
                 let flat = try await engine.flattened(before(exported))
                 try expect(try gap(exported, flat).mean < 1, "\(url.lastPathComponent) exports the same background with \(label)")
             }
             photo.edits = Edits()
-            let tile = try await engine.preview(photo, edge: 640), whole = try await engine.flattened(engine.preview(photo, edge: 2048))
-            try expect(try difference(tile, whole, scaled: true).size < 2, "\(url.lastPathComponent) has the same background in the grid as in an export")
+            photo.edits.exposure = -2
+            let rect = CGRect(x: 1460, y: 800, width: 160, height: 160)
+            guard let patch = try await engine.nativeImage(photo, rect: rect),
+                  let reference = try await draw(url, on: engine, edits: photo.edits, edge: 0).cropping(to: rect) else {
+                throw Failure("Missing full-size transparent section")
+            }
+            try expect(try gap(patch, reference).worst <= 1,
+                       "\(url.lastPathComponent) shows the same translucent edge at 100% as the edited TIFF")
+            let tile = try await engine.thumbnail(photo).image
+            let whole = try await engine.preview(photo, edge: 2048)
+            try expect(try difference(tile, whole, scaled: true).size < 2,
+                       "\(url.lastPathComponent) keeps the white background in the grid after an exposure edit")
+
+            let away = url.appendingPathExtension("away")
+            try FileManager.default.moveItem(at: url, to: away)
+            defer { try? FileManager.default.moveItem(at: away, to: url) }
+            let reopened = Imaging(previews: folder)
+            for preview in [try await reopened.load(photo, edge: 2048), try await reopened.thumbnail(photo)] {
+                try expect(preview.outdated && bytes(preview.image)[0] >= 250,
+                           "\(url.lastPathComponent) marks the offline approximation and keeps its clear corner white")
+            }
         }
     }
 

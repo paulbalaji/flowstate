@@ -379,7 +379,7 @@ kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device
 struct BrushSample { uint kind, width, op, flags, reserved[2]; device const ushort *weights; };
 struct Selection {
     uint kind, count, op, flags, claritySigns;
-    float values[15];
+    float values[17];
 };
 enum LocalIndex { Exposure, Temperature, Tint, Contrast, Whites, Blacks, Highlights, Shadows,
                   Hue, Saturation, TextureAmount, Clarity, Dehaze, NoiseAmount, Sharpness };
@@ -561,6 +561,14 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         float raised = clamp(edits.value[Whites], 0.f, 100.f) / 100;
         float whites = clamp(g[5] + min(0.f, edits.value[Whites]), -100.f, 100.f) / 100;
         float blacks = clamp(g[6] + edits.value[Blacks], -100.f, 100.f) / 100;
+        if (!finished) {
+            // Same scene scaling as meterEnds in develop_tone.zig.
+            float room = g[15], toe = g[16], w2 = whites * whites, b2 = blacks * blacks;
+            whites *= whites > 0 ? room * (.18f + 1.13f * whites + (.5f + 2.2f * room) * w2 * w2)
+                                 : 1.27f + 1.15f * whites + .42f * w2;
+            blacks *= blacks > 0 ? toe * (.34f + 1.65f * blacks - .86f * b2)
+                                 : .85f - .3f * blacks + .63f * b2 * b2;
+        }
         if (whites != 0 || blacks != 0 || raised != 0) {
             float lo = low(v), hi = high(v);
             float dark = localLift(localEnds(lo, whites, blacks, finished), raised), bright = localLift(localEnds(hi, whites, blacks, finished), raised);
@@ -1510,4 +1518,124 @@ kernel void photoHistogram(texture2d<float, access::read> photo [[texture(0)]],
         uint total = atomic_load_explicit(&partial[c + lane], memory_order_relaxed);
         if (total) atomic_fetch_add_explicit(&bins[c + lane], total, memory_order_relaxed);
     }
+}
+
+struct Pass {
+    uint width, height, x, y, w, h;
+    float noise;
+    packed_float3 references[17];
+    uint id, count;
+    float radius, feather, flow;
+    uint follow;
+    packed_float3 points[17];
+};
+
+// A dense patch suppresses single-pixel grain. Tighten the colour
+// tolerance in bright areas where a pale edge would otherwise disappear.
+float3 patch(device const uchar4 *source, constant Pass &p, uint2 xy) {
+    float3 mean = 0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            uint2 q = uint2(clamp(int2(xy) + int2(x,y), int2(0), int2(p.width, p.height) - 1));
+            mean += float3(source[q.y * p.width + q.x].rgb);
+        }
+    }
+    mean /= 9.f;
+    float3 centre = float3(source[xy.y * p.width + xy.x].rgb);
+    // Preserve a step larger than the expected variation in a flat patch.
+    float delta = length(centre - mean);
+    return mix(mean, centre, smoothstep(32.f + 3.f * p.noise, 60.f + 3.f * p.noise, delta));
+}
+
+float match(float3 rgb, float3 reference, float noise) {
+    float tolerance = 1.4f - .8f * smoothstep(150.f, 240.f, reference.g);
+    float lo = 20.f * tolerance + noise;
+    float hi = 60.f * tolerance + noise;
+    return 1.f - smoothstep(lo, hi, length(rgb - reference));
+}
+
+// Regress the completed colour selection of each dab on the original
+// RGB. Do this before feather and the maximum across dabs, so revisiting
+// a pixel can never revise a previous fit or change the pressure profile.
+struct Guide {
+    float3 samples[9];
+    float coefficient[9];
+    float noise;
+
+    void prepare(device const uchar4 *source, constant Pass &p, uint2 xy) {
+        noise = p.noise;
+        float3 centre = float3(source[xy.y * p.width + xy.x].rgb);
+        float3 sum = 0, xx = 0, crossMoment = 0;
+        uint k = 0;
+        for (int y = -4; y <= 4; y += 4) {
+            for (int x = -4; x <= 4; x += 4) {
+                uint2 q = uint2(clamp(int2(xy) + int2(x,y), int2(0), int2(p.width, p.height) - 1));
+                float3 c = patch(source, p, q);
+                samples[k++] = c;
+                sum += c;
+                xx += c * c;
+                crossMoment += c * c.yzx;
+            }
+        }
+        float3 mean = sum / 9.f;
+        float3 v = xx / 9.f - mean * mean + 100.f + noise * noise;
+        float3 u = crossMoment / 9.f - mean * mean.yzx;
+        float3 a = float3(v.x, u.x, u.z);
+        float3 b = float3(u.x, v.y, u.y);
+        float3 c = float3(u.z, u.y, v.z);
+        float3x3 adj = float3x3(cross(b,c), cross(c,a), cross(a,b));
+        float3 target = mix(centre, samples[4], .35f + .6f * smoothstep(1.f, 12.f, noise));
+        float3 slope = adj * (target - mean) / dot(a, adj[0]);
+        for (uint i = 0; i < 9; ++i)
+            coefficient[i] = (1.f + dot(slope, samples[i] - mean)) / 9.f;
+    }
+
+    float weight(float3 reference) {
+        float w = 0;
+        for (uint i = 0; i < 9; ++i)
+            w += coefficient[i] * match(samples[i], reference, noise);
+        return saturate((w - .01f) / .98f);
+    }
+};
+
+// tile.xy is the origin, z marks a newly borrowed tile and w the first
+// packet. Snapshot the whole tile before clipping to the packet.
+kernel void paint(device const uchar4 *source, device ushort *mask, constant Pass &p,
+                  device ushort *base, constant uint4 &tile,
+                  uint2 extent [[threads_per_grid]],
+                  uint2 offset [[thread_position_in_grid]]) {
+    uint2 xy = offset + tile.xy;
+    uint i = xy.y * p.width + xy.x;
+    uint slot = offset.y * extent.x + offset.x;
+    if (tile.z) base[slot] = mask[i];
+    if (xy.x < p.x || xy.y < p.y || xy.x >= p.x + p.w || xy.y >= p.y + p.h) return;
+    float2 pos = float2(xy) + .5f;
+    float soft = max(1.f, p.radius * p.feather);
+    float outer = p.radius + .5f * max(0.f, 1.f - p.radius * p.feather);
+    Guide guide;
+    if (p.follow) guide.prepare(source, p, xy);
+    float3 a = p.points[0];
+    // Include the initial dab and each endpoint even if pressure falls
+    // along the next segment or the pen stays at the same position.
+    float endpoint = a.z * (1.f - smoothstep(outer - soft, outer, distance(pos, a.xy)));
+    float amount = endpoint;
+    if (!tile.w) amount = 0;
+    else if (p.follow) amount *= guide.weight(p.references[0]);
+    for (uint k = 1; k < p.count; k++) {
+        float3 b = p.points[k];
+        float2 d = b.xy - a.xy;
+        float t = saturate(dot(pos - a.xy, d) / max(dot(d,d), 1e-10f));
+        float3 centre = mix(a, b, t);
+        float dab = centre.z * (1.f - smoothstep(outer - soft, outer, distance(pos, centre.xy)));
+        dab = max(dab, endpoint);
+        endpoint = b.z * (1.f - smoothstep(outer - soft, outer, distance(pos, b.xy)));
+        dab = max(dab, endpoint);
+        if (p.follow && dab > amount) dab *= guide.weight(p.references[k]);
+        amount = max(amount, dab);
+        a = b;
+    }
+    if (amount <= 0) return;
+
+    ushort next = ushort(round(clamp(float(base[slot]) + 65535.f * p.flow * amount, 0.f, 65535.f)));
+    mask[i] = p.flow < 0 ? min(mask[i], next) : max(mask[i], next);
 }

@@ -807,7 +807,7 @@ pub const Preview = struct {
         const w = self.width;
         const h = self.height;
         defer plan.masks.deinit();
-        try plan.masks.encode(s, w, h, if (self.frame) |frame| frame.meter.pivot_ev else tone.middle);
+        try plan.masks.encode(s, w, h, if (self.frame) |frame| frame.meter else .{});
         const active = plan.masks.active;
         var camera_settings = options;
         camera_settings.develop = null;
