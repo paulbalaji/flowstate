@@ -37,7 +37,7 @@ pub fn rawIfd(data: []const u8) !Ifd {
         !std.mem.eql(u8, try root.read(272, 2, model.len), model) or
         !std.mem.eql(u8, try root.read(50708, 2, model.len), model) or
         !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x07\x00\x00")) return error.UnsupportedDng;
-    _ = try identity.rotated(dng.short(try root.read(274, 3, 1), .little));
+    _ = try @import("raw_rotation.zig").Rotation.fromRoot(root);
 
     const children = try root.read(330, 4, 5);
     const raw = try Ifd.init(data, .little, dng.word(children, .little));
@@ -77,7 +77,7 @@ pub fn rawIfd(data: []const u8) !Ifd {
 
 pub const Calibration = struct {
     levels: Levels,
-    rotated: bool = false,
+    rotation: @import("raw_rotation.zig").Rotation = .none,
     neutral: [3]f64,
     diagonal: [3]f64,
     baseline: f64,
@@ -102,7 +102,7 @@ pub fn calibration(data: []const u8) !Calibration {
     const root = try Ifd.init(data, .little, 8);
     const raw = try Ifd.init(data, .little, dng.word(try root.read(330, 4, 5), .little));
     var cal = try readCalibration(root, try sensorLevels(root, raw));
-    cal.rotated = try identity.rotated(dng.short(try root.read(274, 3, 1), .little));
+    cal.rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root);
     return cal;
 }
 

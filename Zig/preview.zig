@@ -360,7 +360,7 @@ const Preview = struct {
         if (self.frame) |frame| {
             flags |= 2;
             ev = frame.pivot_ev;
-            if (frame.reverse) flags |= 1 << 26;
+            if (frame.rotation == .half) flags |= 1 << 26;
             try self.camera(frame, options);
         }
         if (!std.meta.eql(s.calibration, @TypeOf(s.calibration){})) {
@@ -686,7 +686,7 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
         .neutral = .{ 0.5, 1, 0.625 },
         .baseline = 0,
         .reduced = true,
-        .reverse = true,
+        .rotation = .half,
     };
     var input: [*]f32 = undefined;
     const source = Source{ .frame = &frame };

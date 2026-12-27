@@ -8,7 +8,6 @@ extension Photo {
     // profile are checked from the verified bytes at export.
     package var proRAWCandidate: Bool {
         format == "DNG" && camera.trimmingCharacters(in: .whitespacesAndNewlines) == "iPhone 18 Pro"
-            && min(width, height) == 6048 && max(width, height) == 8064
     }
 }
 
@@ -43,10 +42,10 @@ extension Imaging {
         try raw.withUnsafeBytes { bytes in
             guard let source = bytes.bindMemory(to: UInt8.self).baseAddress else { throw Failure("Empty input.") }
             try Task.checkCancellation()
-            // Reject other DNG layouts before reserving the 48 MP output buffer.
+            // Reject other DNG layouts before reserving the output buffer.
             switch sg_iphone_import_check(source, bytes.count) {
             case 0: break
-            case 1: throw Failure("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
+            case 1: throw Failure("Expected a supported ProRAW DNG from an iPhone 18 Pro.")
             default: throw Failure("Invalid embedded profile in iPhone 18 Pro DNG.")
             }
         }

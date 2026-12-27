@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Adobe profiles for more RAW files, including full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
 - Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/silvergrain/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
 - Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
 - **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch. RAW files need an Adobe profile in Develop. JPEG, HEIC, PNG and TIFF originals work with any profile.

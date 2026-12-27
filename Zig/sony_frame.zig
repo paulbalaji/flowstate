@@ -20,6 +20,7 @@ fn lateral(table: [16]i16) radial.Polynomial {
 /// uses the full converted sensor, including the columns outside the
 /// decoder's visible area. Never sample padding or invent missing columns.
 pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, shading: ?*const [4]f64, retained: ?[]u16) ![][3]u16 {
+    if (input.aps) return error.UnsupportedArw;
     const p = if (shading != null) try distortion.polynomial(input) else null;
     // The second, common-plane pass reads a two-pixel halo. Project the
     // extra rows and columns from real sensor samples in the first pass.

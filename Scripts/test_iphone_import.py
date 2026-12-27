@@ -1,4 +1,4 @@
-"""Opt-in RenderPairs checks for an untouched, linear iPhone 18 Pro import."""
+"""Opt-in RenderPairs checks for an untouched, linear iPhone import."""
 import os
 from pathlib import Path
 import shutil
@@ -40,13 +40,13 @@ class IPhoneImportTests(unittest.TestCase):
                      ("--perturbed", self.output), (raw, self.output, "--perturbed")):
             with self.subTest(args=args):
                 self.assertIn(b"--iphone-import", self.reject(*args))
-        self.assertIn(b"Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro", self.reject(raw, self.output))
+        self.assertIn(b"Expected a supported ProRAW DNG from an iPhone 18 Pro.", self.reject(raw, self.output))
         self.assertIn(b"TIFF", self.reject(raw, self.output.with_suffix(".jpg")))
         self.output.write_bytes(b"keep")
         self.assertIn(b"already exists", self.reject(raw, self.output))
         self.assertEqual(self.output.read_bytes(), b"keep")
 
-    @unittest.skipUnless(os.getenv("IPHONE_DNG"), "requires a rear iPhone 18 Pro linear DNG")
+    @unittest.skipUnless(os.getenv("IPHONE_DNG"), "requires a rear iPhone linear DNG")
     def test_corrupt_final_tile_leaves_no_partial_export(self):
         raw = self.root / "damaged.DNG"
         shutil.copyfile(os.environ["IPHONE_DNG"], raw)
@@ -55,12 +55,15 @@ class IPhoneImportTests(unittest.TestCase):
             end = linear.dataoffsets[-1] + linear.databytecounts[-1]
         with raw.open("r+b") as stream:
             stream.seek(end - 2)
-            self.assertEqual(stream.read(2), b"\xff\xd9")
-            stream.seek(end - 1)
+            if linear.compression == 7:
+                self.assertEqual(stream.read(2), b"\xff\xd9")
+                stream.seek(end - 1)
+            else:
+                stream.seek(linear.dataoffsets[-1] + 4)
             stream.write(b"\0")
         self.assertIn(b"The file may be damaged", self.reject(raw, self.output))
 
-    @unittest.skipUnless(os.getenv("IPHONE_DNG"), "requires a rear iPhone 18 Pro linear DNG")
+    @unittest.skipUnless(os.getenv("IPHONE_DNG"), "requires a rear iPhone linear DNG")
     def test_embedded_profile_errors_never_fall_back(self):
         raw = self.root / "copy.DNG"
         shutil.copyfile(os.environ["IPHONE_DNG"], raw)
@@ -73,8 +76,8 @@ class IPhoneImportTests(unittest.TestCase):
             self.assertEqual(profile.value, "Apple Embedded Color Profile")
             self.assertEqual(black.value, 1)
             self.assertEqual((tone.dtype, tone.count), (11, 2 * 257))
-            self.assertEqual((gain.dtype, gain.count), (7, 64 + 12 * 16 * 257 * 4))
-            self.assertEqual(struct.unpack_from(">II", gain.value), (12, 16))
+            rows, cols = struct.unpack_from(">II", gain.value)
+            self.assertEqual((gain.dtype, gain.count), (7, 64 + rows * cols * 257 * 4))
             red, green, blue = struct.unpack_from(">3f", gain.value, 44)
 
         # The tone curve uses (x, y) float pairs. The gain table starts with
@@ -88,7 +91,7 @@ class IPhoneImportTests(unittest.TestCase):
             ("off-grid tone knot", mid, struct.pack(">f", .501)),
             ("decreasing tone", mid + 4, struct.pack(">f", 0)),
             ("nonfinite tone", mid + 4, nan),
-            ("transposed gain grid", base, struct.pack(">II", 16, 12)),
+            ("truncated gain grid", base, struct.pack(">II", rows + 1, cols)),
             ("zero gain spacing", base + 8, struct.pack(">d", 0)),
             ("wrong point count", base + 40, struct.pack(">I", 256)),
             ("swapped weights", base + 44, struct.pack(">3f", blue, green, red)),
@@ -106,14 +109,13 @@ class IPhoneImportTests(unittest.TestCase):
                 stream.write(change)
                 stream.flush()
                 try:
-                    message = (b"Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro" if label == "profile name"
-                               else b"Invalid embedded profile")
+                    message = b"Invalid embedded profile"
                     self.assertIn(message, self.reject(raw, self.output))
                 finally:
                     stream.seek(offset)
                     stream.write(original)
 
-    @unittest.skipUnless(os.getenv("IPHONE_DNG"), "requires a rear iPhone 18 Pro linear DNG")
+    @unittest.skipUnless(os.getenv("IPHONE_DNG"), "requires a rear iPhone linear DNG")
     def test_import_writes_upright_prophoto_without_a_dcp(self):
         result = subprocess.run([*self.command, os.environ["IPHONE_DNG"], self.output],
                                 check=True, capture_output=True, timeout=300)
@@ -121,7 +123,13 @@ class IPhoneImportTests(unittest.TestCase):
         self.assertIn(b"untouched import", result.stdout)
         self.assertEqual(set(self.root.iterdir()), {self.output})
         rgb = prophoto.read_tiff(self.output, mmap=True)
-        self.assertEqual(rgb.shape, (8064, 6048, 3))
+        with tifffile.TiffFile(os.environ["IPHONE_DNG"]) as dng:
+            main, = dng.pages
+            raw, = (page for page in main.pages if page.photometric == 34892)
+            shape = raw.shape[:2]
+            if main.tags.valueof(274) in (6, 8):
+                shape = shape[::-1]
+            self.assertEqual(rgb.shape, (*shape, 3))
         self.assertGreater(np.std(rgb[::32, ::32, 1]), 100)
         self.assertFalse(np.array_equal(rgb[::32, ::32, 0], rgb[::32, ::32, 1]))
 

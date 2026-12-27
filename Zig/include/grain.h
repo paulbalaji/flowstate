@@ -29,7 +29,7 @@ extern "C" {
 bool sg_q3_geometry(const uint8_t *bytes, size_t len, double values[17]);
 bool sg_zr_rectilinear(const uint8_t *bytes, size_t len, double values[17]);
 
-// iPhone 18 Pro linear DNG, orientation 6. Preflight checks the layout and
+// iPhone 18 Pro linear DNG. Preflight checks the layout and
 // embedded Apple profile without decoding tiles. 1 means unsupported layout,
 // 3 means a recognised file has an invalid embedded profile.
 int32_t sg_iphone_import_check(const uint8_t *raw, size_t len);

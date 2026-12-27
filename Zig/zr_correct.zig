@@ -1,5 +1,6 @@
 //! Camera-space correction for upright ZR controls.
 const std = @import("std");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const dng = @import("dng_warp.zig");
 const ratio = dng.zrRatio;
 const frame = @import("zr_frame.zig");
@@ -9,12 +10,14 @@ const quantize = @import("warp_probe.zig").quantize;
 const Camera = [3]u16;
 
 pub const Metadata = struct {
+    area: frame.Area,
+    rotation: Rotation = .none,
     root: dng.Ifd,
     raw: dng.Ifd,
     records: dng.Ifd,
     lens: Lens,
     neutral: [3]f64,
-    vignette: [5]f64,
+    vignette: ?[5]f64,
 };
 
 pub fn parse(data: []const u8) !Metadata {
@@ -24,9 +27,13 @@ pub fn parse(data: []const u8) !Metadata {
 // Recheck the original even if the catalogue reports a different ISO.
 pub export fn sg_zr_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
     const layout = dng.zrLayout(bytes[0..len], if (imported) .mandatory else .profile) catch return false;
+    if (layout.rotation != .none) return false;
+    if (layout.area.w != frame.width or layout.area.h != frame.height) {
+        if ((layout.records.read(5, 7, 84) catch return false)[4] != 2) return false;
+    }
     const input = metadata(layout) catch return false;
     _ = losslessRecord(input) catch return false;
-    return supportsProfile(dng.importIso(input.root) catch return false, imported, input.vignette[4] > 0);
+    return supportsProfile(dng.importIso(input.root) catch return false, imported, input.vignette != null);
 }
 
 pub fn supportsProfile(iso: u16, imported: bool, shading: bool) bool {
@@ -63,7 +70,7 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
     if (red < 1 or blue < 1 or try ratio(gains, 16) != 1 or try ratio(gains, 24) != 1)
         return error.UnsupportedNef;
 
-    // Active VignetteInfo stores descending powers r^8 through r^0.
+    // VignetteInfo stores descending powers r^8 through r^0.
     const v = try records.read(6, 7, 116);
     const disabled = std.mem.startsWith(u8, v, "0100\x02\x01");
     if ((!disabled and !std.mem.startsWith(u8, v, "0100\x01\x01")) or v[16] != 8 or
@@ -74,12 +81,14 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
     if (strength < 0 or strength > 1 or (strength == 0) != disabled) return error.UnsupportedNef;
 
     return .{
+        .area = layout.area,
+        .rotation = layout.rotation,
         .root = layout.root,
         .raw = layout.raw,
         .records = records,
         .lens = layout.lens,
         .neutral = .{ 1 / red, 1, 1 / blue },
-        .vignette = .{ try ratio(v, 68), try ratio(v, 52), try ratio(v, 36), try ratio(v, 20), strength },
+        .vignette = if (strength == 0) null else .{ try ratio(v, 68), try ratio(v, 52), try ratio(v, 36), try ratio(v, 20), strength },
     };
 }
 
@@ -94,7 +103,7 @@ fn scaleWhite(code: f64) u16 {
 // High Efficiency NEFs share the strip and TIFF compression tag but have
 // no F0 record. Check the format without judging the compressed data.
 fn losslessRecord(input: Metadata) ![]const u8 {
-    if (dng.word(try input.raw.read(278, 4, 1), .little) != frame.height or
+    if (dng.word(try input.raw.read(278, 4, 1), .little) != input.area.h or
         !try input.raw.matches(284, &.{1})) return error.UnsupportedNef;
     const record = try input.records.read(14, 7, 52);
     if (!std.mem.startsWith(u8, record, "0100") or !frame.supported(record[4..50])) return error.UnsupportedNef;
@@ -120,6 +129,7 @@ test "ZR preflight accepts only the lossless strip and compression record" {
         @memcpy(data[50..56], case.record);
         @memcpy(data[56..66], "\x00\x08\x00\x08\x00\x08\x00\x08\x22\x00");
         var input: Metadata = undefined;
+        input.area = frame.Area.fx;
         input.raw = try dng.Ifd.init(&data, .little, 8);
         input.records = try dng.Ifd.init(&data, .little, 34);
         try std.testing.expectEqual(case.supported, if (losslessRecord(input)) |_| true else |_| false);
@@ -132,30 +142,29 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: fr
     const offset = dng.word(try raw.read(273, 4, 1), .little);
     const size = dng.word(try raw.read(279, 4, 1), .little);
     const payload = try dng.region(raw.data, offset, size);
-    const full = try frame.cameraFrame(allocator, payload, compression, input.neutral, directions);
+    const full = try frame.cameraFrame(allocator, input.area, payload, compression, input.neutral, directions);
     defer allocator.free(full);
-    return corrected(allocator, full, input.lens, input.vignette, .lossless);
+    return corrected(allocator, input.area, full, input.lens, input.vignette, .lossless);
 }
 
 pub fn heCameraFrame(allocator: std.mem.Allocator, raw: []const u16, neutral: [3]f64, lens: Lens, vignette: [5]f64) ![]Camera {
-    const full = try frame.fromMosaic(allocator, raw, neutral, .local);
+    const full = try frame.fromMosaic(allocator, frame.Area.fx, raw, neutral, .local);
     defer allocator.free(full);
-    return corrected(allocator, full, lens, vignette, .he_star);
+    return corrected(allocator, frame.Area.fx, full, lens, vignette, .he_star);
 }
 
-fn corrected(allocator: std.mem.Allocator, camera: []const Camera, lens: Lens, vignette: [5]f64, compression: warp.Compression) ![]Camera {
-    if (camera.len != frame.width * frame.height) return error.InvalidDimensions;
-    const left, const top, const width, const height = frame.crop;
+fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Camera, lens: Lens, vignette: ?[5]f64, compression: warp.Compression) ![]Camera {
+    if (camera.len != area.w * area.h) return error.InvalidDimensions;
+    const left, const top, const width, const height = area.active();
     const crop = try allocator.alloc(Camera, width * height);
     errdefer allocator.free(crop);
     const rows = 128;
     const temp = try allocator.alloc([3]f32, rows * width);
     defer allocator.free(temp);
-    const shading = if (compression == .lossless and vignette[4] == 0) null else &vignette;
     var y: usize = 0;
     while (y < height) : (y += rows) {
         const n = @min(rows, height - y);
-        if (warp.warpRows(camera.ptr, frame.width, frame.height, left, top, temp.ptr, y, n, &lens, shading, compression) != 0)
+        if (warp.warpRows(camera.ptr, area.w, area.h, left, top, temp.ptr, y, n, &lens, if (vignette) |*v| v else null, compression) != 0)
             return error.InvalidLensCorrection;
         for (crop[y * width ..][0 .. n * width], temp[0 .. n * width]) |*pixel, value| {
             inline for (0..3) |c| pixel[c] = scaleWhite(value[c]);
@@ -195,13 +204,13 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     const layout = dng.ZrLayout{ .root = records, .raw = records, .records = records, .lens = std.mem.zeroes(Lens) };
     const input = try metadata(layout);
     try std.testing.expectEqual([3]f64{ 0.5, 1, 0.625 }, input.neutral);
-    try std.testing.expectEqual([5]f64{ 1.0 / 16.0, 2.0 / 16.0, -3.0 / 16.0, 4.0 / 16.0, 3.0 / 8.0 }, input.vignette);
-    try std.testing.expectError(error.InvalidDimensions, corrected(std.testing.allocator, &.{}, input.lens, input.vignette, .lossless));
+    try std.testing.expectEqual([5]f64{ 1.0 / 16.0, 2.0 / 16.0, -3.0 / 16.0, 4.0 / 16.0, 3.0 / 8.0 }, input.vignette.?);
+    try std.testing.expectError(error.InvalidDimensions, corrected(std.testing.allocator, frame.Area.fx, &.{}, input.lens, input.vignette, .lossless));
 
     v[4] = 2;
     try std.testing.expectError(error.UnsupportedNef, metadata(layout));
     dng.zrPair(v, 96, 0, 1);
-    try std.testing.expectEqual(0, (try metadata(layout)).vignette[4]);
+    try std.testing.expect((try metadata(layout)).vignette == null);
     v[4] = 1;
     try std.testing.expectError(error.UnsupportedNef, metadata(layout));
     dng.zrPair(v, 96, 3, 8);

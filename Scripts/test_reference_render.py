@@ -446,7 +446,7 @@ class SDRTests(unittest.TestCase):
 
     def test_iphone_sdr_requires_a_new_tiff_and_a_supported_input(self):
         self.command[-1] = "--iphone-sdr"
-        self.check_sdr_inputs(b"Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro")
+        self.check_sdr_inputs(b"Expected a supported DNG from an iPhone 18 Pro")
 
     @unittest.skipUnless(os.getenv("R6_CR3") and os.getenv("R6_DCP"),
                          "requires an upright ISO 100 R6 Mark III original and matching local profile")
@@ -541,7 +541,7 @@ class SDRTests(unittest.TestCase):
 
     def test_a7iv_sdr_requires_a_new_tiff_and_a_supported_input(self):
         self.command[-1] = "--a7iv-sdr"
-        self.check_sdr_inputs("Expected a supported upright full-size α7 IV ARW".encode(), "other.ARW")
+        self.check_sdr_inputs("Expected a supported full-size α7 IV ARW".encode(), "other.ARW")
 
     def test_a7iv_sdr_noise_accepts_only_neutral_or_color_and_a_new_tiff(self):
         self.command[-1] = "--a7iv-sdr-noise"

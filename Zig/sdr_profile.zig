@@ -616,7 +616,7 @@ pub const Render = struct {
                 const lab = if (blurred) |buf|
                     q3_detail.adjust(samples, buf, self.width, i, first / self.width + y, self.camera.len / self.width)
                 else
-                    gr3_detail.adjust(samples, self.width, i, self.width == gr3.height, mode);
+                    gr3_detail.adjust(samples, self.width, i, self.width < self.camera.len / self.width, mode);
                 if (!std.mem.eql(f64, &lab, &samples[i].lab)) sharp[i] = protectedCodes(original, lab);
             }
         }
@@ -1206,7 +1206,7 @@ pub fn finishCanon(settings: Render, input: cr2.Input, high_pedestal: bool, shad
     job.black = @min(1.0 / 256.0, job.ramp * black);
     const status = runCanon(job);
     if (status != 0) return status;
-    @import("canon_mono_detail.zig").finish(allocator, job.rgba, w, input.orientation, plain, lifted, mosaic) catch return 7;
+    @import("canon_mono_detail.zig").finish(allocator, job.rgba, w, input.grid(), plain, lifted, mosaic) catch return 7;
     return 0;
 }
 

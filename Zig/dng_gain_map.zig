@@ -19,7 +19,7 @@ const Axis = struct {
     }
 };
 
-export fn sg_dng_gain_map(
+pub export fn sg_dng_gain_map(
     pixels: [*][3]u16,
     width: usize,
     height: usize,

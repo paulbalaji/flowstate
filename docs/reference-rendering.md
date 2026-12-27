@@ -1569,6 +1569,58 @@ Use one uncompressed upright RGB16 ProPhoto TIFF per render with its original di
 - In `metrics.low` and `metrics.high`, `candidate_only_rgb` and `reference_only_rgb` count unmatched channels in red, green, blue order. If only red clips to white in the candidate and only blue clips in Lightroom, `high[1][1]` records a pixel with matching counts. The new arrays record one extra red clip and one missing blue clip. Neither affects the pass thresholds.
 - Exit 0 means all measured rows meet the numerical targets, 1 indicates a miss, 2 indicates an invalid capture, failed render or ineligible comparison. Keep every exclusion in the denominator. A changed repeat invalidates that row. Reject whole runs with incorrect input hashes, settings or incomplete capture. Repeat across restarts and report instability before using results for optimisation.
 
+### First scores on 23 public originals
+
+At `9ee08f3`, native RenderPairs passed **40 of 115 requested comparisons**.
+Twenty missed the targets and 55 were excluded. Lightroom Classic 16.1
+build 202612111216, process 15.4, repeated 112 pairs exactly. All 60
+available candidates aligned on all nine required tiles. All 1,078
+supplementary tiles also aligned across the 14 Adobe Standard exports.
+These are full-size diagnostic exports on macOS 27.3. The desktop profile menu
+supports a narrower set of originals.
+
+Each cell gives passes per requested comparison, including exclusions
+in the denominator. The three controlled profiles use As Shot white
+balance at 0 EV. The final column uses Adobe Color at +1 EV on the
+[same catalogue photo](#compare-the-change-from-0-to-1-ev).
+
+| Camera | Untouched | Adobe Standard | Adobe Color | Adobe Monochrome | Color +1 EV |
+|---|---:|---:|---:|---:|---:|
+| [GR III](https://discuss.pixls.us/t/51870) | 1/1 | 1/1 | 1/1 | 1/1 | 1/1 |
+| [5D Mark IV](https://froknowsphoto.com/canon-5d-mark-iv-real-world-review/) | 0/1 | 0/1 | 0/1 | 0/1 | 0/1 |
+| [R6 Mark III](https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples) | 0/3 | 2/3 | 2/3 | 3/3 | 2/3 |
+| α7 IV | 0/10 | 4/10 | 4/10 | 4/10 | 4/10 |
+| [ZR](https://rawdb.dnglab.org/sets/Nikon/ZR) | 2/8 | 2/8 | 2/8 | 2/8 | 2/8 |
+
+All 23 files were available for tuning. We made no adjustments in this
+comparison. The nine files without prior recorded inspection passed
+9/45 requests, with 17 misses and 19 exclusions. Fourteen files
+previously checked during decoder work passed 31/70, with three misses
+and 36 exclusions. Several mode variants share a scene. No eligible
+Q3 or iPhone 18 Pro original was available in this set.
+
+- The rotated ISO 2000 Dual Pixel CR2 missed all five comparisons. At +1 EV
+  Silvergrain rendered 514,054 of 30,105,600 pixels pure white where
+  Lightroom retained at least one channel below the limit. The median
+  Lightroom L* of those pixels was 99.62.
+- Both R6 Mark III C-RAW files passed all controlled comparisons. The
+  lossless forest frame passed only Monochrome. All three untouched
+  imports changed pixels on repeat. There was also no native import
+  treatment for this camera.
+- The three [RawDB Sony modes](https://rawdb.dnglab.org/sets/Sony/ILCE-7M4)
+  tested at ISO 100 and a [24 mm frame](https://discuss.pixls.us/t/49668)
+  passed every controlled comparison. Two [ISO 3200 and 6400
+  frames](https://discuss.pixls.us/t/45242) and a [second ISO 6400
+  scene](https://discuss.pixls.us/t/44945) missed all four each.
+  The [ISO 160 series](https://discuss.pixls.us/t/47443) exceeded the
+  highlight gain limit, excluding 12 renders. None of the ten originals
+  matched an available lens calibration for import.
+- The ZR square and 16:9 crops passed all five comparisons each. All
+  30 FX and DX L/M/S exports aborted in ReleaseSafe. With shading
+  disabled, cubic interpolation returned negative values to the
+  unsigned white scaling step. Decoded sensor agreement alone missed
+  this failure.
+
 ## Reuse the Silvergrain catalogue
 
 Keep the dedicated test catalogue open between batches. Keep its original run directory, generated script, manifest, completion marker and input copies. Store long-lived runs outside build cleanup directories. For the next batch choose a **new** output directory and pass the **original** run as `--reuse-catalogue`. Use the same Lightroom and process versions.
