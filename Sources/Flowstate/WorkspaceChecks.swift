@@ -1610,11 +1610,25 @@ func checkMixedDeliveries(_ root: URL) throws {
     window.isReleasedWhenClosed = false
     window.orderBack(nil)
     defer { window.close() }
-    let field = EntryField(string: "+0.35")
-    field.frame = CGRect(x: 10, y: 10, width: 80, height: 22)
+    let keyboard = WorkspaceKeys.Focus()
+    func field() -> EntryField {
+        let field = EntryField(string: "+0.35")
+        field.frame = CGRect(x: 10, y: 10, width: 80, height: 22)
+        (field.keyboard, keyboard.entry) = (keyboard, field)
+        return field
+    }
+    let late = field()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-    window.contentView?.addSubview(field)
-    try waitFor("The field does not take the keyboard") { field.currentEditor()?.selectedRange.length == 5 }
+    window.contentView?.addSubview(late)
+    try waitFor("The field does not take the keyboard") { late.currentEditor()?.selectedRange.length == 5 }
+    late.removeFromSuperview()
+    guard keyboard.entry == nil else { throw Failure("A number that left the window holds the keys") }
+
+    let closed = field()
+    window.contentView?.addSubview(closed)
+    closed.release()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    guard closed.currentEditor() == nil else { throw Failure("A closed number opens again") }
 }
 
 @MainActor private func checkTypedNumber(_ root: URL) throws -> Bool {
@@ -1642,8 +1656,12 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.keyboard.entry = waiting
         try press(23, "5")
     }
-    lib.keyboard.entry = nil
-    guard lib.photos[0].rating == 0 else { throw Failure("A digit rates the photo while a number is open") }
+    let opening = EntryField(string: "0")
+    (opening.keyboard, lib.keyboard.entry) = (lib.keyboard, opening)
+    window.contentView?.addSubview(opening)
+    try press(23, "5")
+    guard opening.currentEditor()?.string == "5", lib.photos[0].rating == 0 else { throw Failure("A digit rates the photo while a number is open") }
+    opening.removeFromSuperview()
     try press(23, "5")
     guard lib.photos[0].rating == 5 else { throw Failure("Digits no longer rate the photo") }
     try press(29, "0")
@@ -1651,7 +1669,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     let rail = window.convertFromScreen(spoken.frame("Exposure")), row = SliderScale.row
     let number = CGPoint(x: rail.maxX + row.gap + row.field_width - 18, y: rail.midY)
     window.mouse = number
-    for (digit, code, value) in [("5", UInt16(23), 2.5), ("3", 20, 2.3), ("5", 23, 2.5), ("3", 20, 2.3), ("5", 23, 2.5)] {
+    func open() throws {
+        // The last number leaves in the next update.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(with: type, location: number, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
@@ -1660,6 +1680,9 @@ func checkMixedDeliveries(_ root: URL) throws {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         }
         try waitFor("A click on the number does not let you type") { window.firstResponder is NSTextView }
+    }
+    for (digit, code, value) in [("5", UInt16(23), 2.5), ("3", 20, 2.3), ("5", 23, 2.5), ("3", 20, 2.3), ("5", 23, 2.5)] {
+        try open()
         try press(19, "2")
         try press(47, ".")
         try press(code, digit)
@@ -1671,6 +1694,14 @@ func checkMixedDeliveries(_ root: URL) throws {
     }
     try press(23, "5")
     guard lib.photos[0].rating == 5 else { throw Failure("Digits no longer rate the photo after a typed number") }
+    for zoomed in [true, false] {
+        try open()
+        window.makeFirstResponder(nil)
+        // The photo gets the keyboard back a few updates later, more than 0.1 s on a slow Mac.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        try press(49, " ")
+        guard lib.workspace.zoom == zoomed else { throw Failure("Space does not zoom after a number closes") }
+    }
     return true
 }
 
