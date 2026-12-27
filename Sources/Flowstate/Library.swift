@@ -386,7 +386,10 @@ final class Library {
         return model.positions(selected, visible: true).map { items[$0] }
     }
 
+    private static let warmPreview = Task.detached(priority: .utility) { sg_metal_warm() }
+
     init(catalogue: Catalogue) throws {
+        _ = Self.warmPreview
         self.catalogue = catalogue
         let loaded = try catalogue.loadUpdated()
         viewer = Imaging(previews: catalogue.previews)

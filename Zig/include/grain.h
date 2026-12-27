@@ -94,6 +94,7 @@ typedef struct {
 
 // Borrowed id<MTLLibrary> shared by preview and presentation.
 void *sg_metal_library(void);
+bool sg_metal_warm(void);
 
 // Use one preview per picture and one render at a time. For RAW, lend
 // a reduced frame until release. Leave *input untouched. For RGB, pass

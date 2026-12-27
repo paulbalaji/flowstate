@@ -74,9 +74,36 @@ void *sg_metal_library(void) {
     }
 }
 
+// Compile the fixed spatial passes and both halves of the default RAW
+// slider plan. Other colour combinations depend on the photograph's edits.
+bool sg_metal_warm(void) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return false;
+        const uint32_t canvas = 1u << 28;
+        const Pass passes[] = {
+            {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
+            {"sceneRows"}, {"sceneKey"}, {"reduceGuide"}, {"reduceGuide", 1},
+            {"expandGuide"}, {"expandGuide", 1}, {"expandGuide", 2}, {"deliver", canvas},
+            {"measureMap"}, {"measureMap", 1}, {"measureMap", 2}, {"clarityDetail"},
+            {"blurMap"}, {"blurMap", 1}, {"erode"}, {"erode", 1},
+            {"adjustMap"}, {"adjustMap", 1}, {"adjustMap", 2},
+            {"adjustMap", 4}, {"adjustMap", 5}, {"adjustMap", 6},
+            {"noiseFloor"}, {"noiseFloor", 1}, {"sharpenRows"}, {"sharpenColumns"}, {"sharpenColumns", 1},
+            {"across"}, {"across", 1}, {"across", 4}, {"down"}, {"down", 1}, {"down", 4},
+            {"applyWindow"}, {"applyWindow", 1}, {"applyWindow", 4},
+            {"geometry"}, {"geometry", 1}, {"geometry", 2}, {"geometry", 3},
+            {"falloff"}, {"falloff", 1}, {"shade"}, {"soften"}, {"soften", 1}, {"grainField"},
+            {"deliver", canvas | 1}, {"deliver", canvas | 2}, {"deliver", canvas | 3},
+        };
+        for (size_t i = 0; i < sizeof(passes) / sizeof(*passes); ++i)
+            if (!pipeline(&passes[i])) return false;
+        return true;
+    }
+}
+
 #ifdef CHECK_METAL
 int main(void) {
-    return sg_metal_available() && !sg_metal_library();
+    return sg_metal_available() && !sg_metal_warm();
 }
 #endif
 
