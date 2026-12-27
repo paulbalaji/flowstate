@@ -802,6 +802,37 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
     }
 }
 
+test "live RAW sections rotate the sensor once and keep the same pixels across exposure changes" {
+    var samples: [8][3]u16 = .{
+        @splat(0),                .{ 335, 690, 432 },       .{ 5111, 12456, 16789 }, @splat(1256),
+        .{ 27391, 34012, 26098 }, .{ 65535, 33012, 21005 }, @splat(65535),           @splat(7521),
+    };
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .storage = &samples },
+        .width = 4,
+        .height = 2,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+        .rotation = .half,
+    };
+    const rect = @import("region.zig").Rect{ .x = 1, .width = 2, .height = 2 };
+    const section = sg_preview_region(&frame, rect) orelse return unavailable();
+    defer sg_preview_release(section);
+    for ([_]f64{ 0, -1.25, 1.5 }) |ev| {
+        const edits = d.Settings{};
+        const options = raw.Settings{ .exposure_ev = ev, .develop = &edits };
+        var full: [8]Pixel = undefined;
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, &full, 4, 2, &options));
+        var seconds: f64 = undefined;
+        const actual = sg_preview_render(section, &options, &seconds) orelse return error.Metal;
+        for (actual[0..4], [_]usize{ 1, 2, 5, 6 }) |pixel, i| {
+            for (full[i], pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+        }
+    }
+}
+
 test "preview maps signed and above-white primaries once into the selected linear destination" {
     const samples = [_]sdr.Linear{
         .{ -0.04, 0.04, 0.82 }, .{ 1.3, 0.8, 0 },  .{ 0.04, 0.9, 0.06 },
