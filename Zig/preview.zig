@@ -366,10 +366,10 @@ const Preview = struct {
         var flags: u32 = if (encode) 1 else 0;
         const grey = !std.mem.allEqual(f32, &s.grey_mix, 0);
         if (encode and self.linear) flags |= 1 << 27;
-        var ev = tone.middle;
+        var sensor: ?tone.Camera = null;
         if (self.frame) |frame| {
             flags |= 2;
-            ev = frame.pivot_ev;
+            sensor = .{ .pivot_ev = frame.pivot_ev };
             if (options.monochrome) flags |= 1 << 25;
             if (frame.reverse) flags |= 1 << 26;
             try self.camera(frame, options);
@@ -384,11 +384,11 @@ const Preview = struct {
         if (!(@abs(s.contrast) <= 100 and @abs(s.whites) <= 100 and @abs(s.blacks) <= 100 and
             @abs(s.vibrance) <= 100 and @abs(s.saturation) <= 100)) return error.InvalidAmount;
         if (s.contrast != 0) {
-            tone.build(&t.contrast, null, ev, s, true);
+            tone.build(&t.contrast, sensor, s, true);
             flags |= 8;
         }
         if (s.whites != 0 or s.blacks != 0) {
-            tone.build(&t.ends, null, ev, s, false);
+            tone.build(&t.ends, sensor, s, false);
             flags |= 16;
         }
         for (s.mixer) |band| {
@@ -789,5 +789,26 @@ test "finished exposure keeps sky and skin hues in preview and export through ze
             try std.testing.expectApproxEqAbs(position, result, 0.003);
         }
         previous = expected;
+    }
+}
+
+test "finished Whites follow the bright end of the grey wedge before and after exposure" {
+    const rgb = @import("rgb_develop.zig");
+    const code = sdr.proPhoto(0.9);
+    const pixel = [_]Pixel{.{ code, code, code, 65535 }};
+    const linear = &sdr.tables().decode;
+    var input: [*]f32 = undefined;
+    const preview = sg_preview_prepare(1, 1, 1, null, &input) orelse return unavailable();
+    defer sg_preview_release(preview);
+    @memset(input[0..3], @as(f32, @floatCast(linear[code])));
+    // Classic 16.1, 90% linear patch, measured before delivery.
+    for ([_]f32{ -30, 30, -30 }, [_]f64{ 0, 0, 0.68 }, [_]f64{ 0.866, 0.949, 0.951 }) |whites, ev, target| {
+        const edits = d.Settings{ .whites = whites };
+        var exported: [1]Pixel = undefined;
+        try std.testing.expectEqual(0, rgb.sg_rgb_look(&pixel, 1, 1, 1, &.{ .exposure_ev = ev, .develop = &edits }, &exported, 1, 1));
+        try std.testing.expectApproxEqAbs(target, linear[exported[0][0]], 0.003);
+        var seconds: f64 = undefined;
+        const view = sg_preview_render(preview, &.{ .exposure_ev = ev, .develop = &edits }, &seconds) orelse return error.Metal;
+        for (view[0][0..3]) |v| try std.testing.expectApproxEqAbs(linear[exported[0][0]], linear[v], 0.00015);
     }
 }

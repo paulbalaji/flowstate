@@ -251,10 +251,27 @@ For JPEG, HEIC, PNG and TIFF, positive Exposure maps the darkest and brightest c
 
 Fit the response on a linear grey wedge. Check it on colour ramps and six public JPEGs with bright skies. Use the Lightroom Classic 16.1 reset twice, then raise Exposure by 0.33, 0.68, 1 and 2 stops, alone and with both Whites and Highlights at −30. Feed the same unedited ProPhoto RGB16 pixels to the finished picture path. A colour pass requires mean ΔE00 below 1, p95 below 3 and linear Y SSIM above 0.99. Also compare the share of pixels with **all** channels at least 250 in sRGB8, allowing 20% relative error. Count each setting separately.
 
-| Photos and edits | Colour | Near white | Both |
+| Photos and edits before the Whites change | Colour | Near white | Both |
 |---|---:|---:|---:|
 | Wedges and sky JPEGs, Exposure | 32/32 | 29/32 | 29/32 |
 | Same, plus Whites and Highlights | 25/32 | 20/32 | 15/32 |
 | Six further JPEGs, Exposure +0.5, +1 and +2 | 18/18 | 17/18 | 17/18 |
 
 The 14 reset pairs matched exactly. On the six further JPEGs the one miss had 39 near-white pixels against 32 out of 425,600. The previous straight gain missed all 18 comparisons. Combined adjustments remain less reliable, especially on coloured highlights. These checks isolate the adjustment from file decoding and JPEG compression.
+
+### Whites on finished pictures
+
+The preview and export use the same table for Whites. The response for a finished picture comes from the grey wedge. RAW keeps its existing response even when the camera profile has no point curve.
+
+Check the fit on both wedges and three of the sky JPEGs, then freeze it for six further JPEGs. Test Whites and Highlights separately at ±30, then raise Exposure by 0.68 and 2 stops with either or both sliders at −30. All 11 reset pairs matched. Counts below require both marks from the Exposure check.
+
+| Six further JPEGs | Before | After |
+|---|---:|---:|
+| Whites, with and without Exposure | 4/24 | 17/24 |
+| Highlights, with and without Exposure | 14/24 | 14/24 |
+| Both sliders with Exposure | 2/12 | 8/12 |
+| All settings | 20/60 | 39/60 |
+
+Colour alone passed 59/60, up from 58/60. The miss was Whites +30 with mean ΔE00 of 1.044. On the original 32 combined settings above, colour improved from 25 to 29 passes but the count meeting both marks fell from 15 to 12. The near-white share rose from 7.39% to 9.24% across those pixels, against Classic’s 8.05%. At ±60 and ±100 on the two wedges, Whites passed 4/8 and Highlights 0/8.
+
+Highlights stays unchanged. Moving it ahead of Exposure lost fine cloud detail at +2. Using the local brightness estimate to adjust bright tones reduced the Highlights score from 14/24 to 12/24.
