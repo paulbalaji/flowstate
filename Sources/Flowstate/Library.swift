@@ -867,7 +867,7 @@ final class Library {
                 catch { failures.append("\(file.lastPathComponent) · \(error.localizedDescription)") }
             }
             status = "\(added) imported  ·  \(skipped) skipped  ·  \(failures.count) failed"
-            if !failures.isEmpty { error = failures.prefix(6).joined(separator: "\n") }
+            if !failures.isEmpty { error = failures.joined(separator: "\n") }
         }
     }
 

@@ -43,6 +43,8 @@ import SQLite3
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        try checkImportConflicts(root)
+        print("PASS all import conflicts reported and originals preserved")
         try checkBasicReset(root)
         print("PASS Basic group resets, Auto Sync, Undo and Redo")
         try checkOriginalTIFFSelection(root)
@@ -149,6 +151,28 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     ]
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+}
+
+@MainActor private func checkImportConflicts(_ root: URL) throws {
+    let folder = root.appending(path: "Copies")
+    let catalogue = try Catalogue(at: folder)
+    let files = (1...7).map { root.appending(path: "conflict-\($0).jpg") }
+    let originals = try files.map { file in
+        let target = folder.appending(path: file.lastPathComponent)
+        try Data([1]).write(to: file)
+        try Data([2]).write(to: target)
+        return try workspacePhoto(target, bytes: Data([2]))
+    }
+    try catalogue.save(originals)
+    let lib = try Library(catalogue: catalogue)
+    lib.ingest(files, destination: folder, photographer: "")
+    let end = Date(timeIntervalSinceNow: 10)
+    while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    guard lib.job == nil, lib.status.contains("7 failed"),
+          lib.error?.components(separatedBy: "\n") == files.map({ "\($0.lastPathComponent) · Another catalogue entry already uses this destination." }),
+          try originals.allSatisfy({ try Data(contentsOf: $0.url) == Data([2]) }) else {
+        throw Failure("Import hid a conflict or changed an existing copy")
+    }
 }
 
 @MainActor private func checkCrop(_ root: URL) throws {
