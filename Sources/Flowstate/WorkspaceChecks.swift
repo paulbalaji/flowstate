@@ -1473,6 +1473,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     library.includeSubfolders = false
     if hasSession { library.heldPanel = "Basic" }
     projects.open(nil)
+    guard projects.opening && projects.busy else { throw Failure("The project opened synchronously") }
+    for _ in 0..<200 where projects.opening { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+    guard !projects.opening, projects.library !== library else { throw Failure("Project did not open") }
     guard library.heldPanel == nil else { throw Failure("Held eye escaped the project") }
     guard let next = projects.library, next.photos.isEmpty, !undo.canUndo, !undo.canRedo else {
         throw Failure("Relink history escaped the project")
