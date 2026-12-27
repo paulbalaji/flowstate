@@ -169,7 +169,7 @@ In the unreleased build, reopening a project or the default catalogue on this Ma
 
 ### Import another photographer’s card
 
-In the unreleased build, open the project and click **Import photos…** when you insert the card. Type or choose a **Photographer**. Leave it blank to use the artist in each photo. Check the destination shown beside **Copy** before you click **Import**.
+In the unreleased build, open the project and click **Import photos…** when you insert the card. Type or choose a **Photographer**. Leave it blank to use the artist in each photo. Click a folder to choose it, or use **Other…** and press ⇧⌘G to type a path. Under **Where do they go?**, check the destination, selection size and free space before you click **Import**.
 
 The first successful copy sets the project’s starting folder. A new photographer gets a subfolder there. Choose a different folder or untick **Create photographer subfolder** to copy directly into the chosen folder. The project remembers each photographer’s choice after a successful copy. If the drive can’t be verified, choose the destination again.
 
@@ -177,7 +177,7 @@ The first successful copy sets the project’s starting folder. A new photograph
 
 Browse by folder under **Folders** in the Library, even when a drive is offline. Choose **File → Track Folder…** to watch a folder and its subfolders. New photos wait for your review before import. Finish copying before you import them. Hidden files, links and photos stored only in the cloud are skipped.
 
-In the unreleased build, tick **Track Folder** when adding one local folder in place. For cards and USB sticks, use **File → Track Folder…** instead. Click **Review new photos** in Library, check the selection and click **Import**. After a drive reconnects, the review appears only if there are new photos. One Undo removes the reviewed batch from the catalogue and leaves every file in place, including any copies. Right-click the folder and choose **Stop Tracking** to stop checking it.
+In the unreleased build, tick **Track this folder** when adding one local folder in place. For cards and USB sticks, use **File → Track Folder…** instead. Click **Review new photos** in Library, check the selection and click **Import**. After a drive reconnects, the review appears only if there are new photos. One Undo removes the reviewed batch from the catalogue and leaves every file in place, including any copies. Right-click the folder and choose **Stop Tracking** to stop checking it.
 
 ### Locate a moved original
 

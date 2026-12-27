@@ -83,6 +83,7 @@ struct CardMonitor: ViewModifier {
                 // The import may have just finished and reported its failed photos.
                 lib.error = [notice, lib.error].compactMap { $0 }.joined(separator: "\n")
             }
+            .onChange(of: lib.importCards) { offers.removeAll(where: lib.importCards.contains) }
             .onChange(of: lib.sheet) {
                 if lib.sheet != .ingest {
                     lib.offeredCard = nil

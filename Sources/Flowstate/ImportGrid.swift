@@ -9,10 +9,32 @@ final class ImportSelection {
     private(set) var error: String?
     private(set) var sourceCount = 0
     fileprivate private(set) var previews = ImportPreviews()
+    var listing: ObjectIdentifier { ObjectIdentifier(previews) }
 
     // Check all / none stays constant time even on a full card. Only materialise
     // a filtered array when the import starts, in the scanner's stable order.
     private var included = true
+    private var sizes = [URL: Int64]()
+    private var totalBytes: Int64?
+    private var exceptionBytes: Int64 = 0
+
+    var selectedBytes: Int64? { totalBytes.map { included ? $0 - exceptionBytes : exceptionBytes } }
+
+    func measure() async {
+        guard totalBytes == nil, !files.isEmpty, let bytes = await Self.measure(files), !Task.isCancelled else { return }
+        sizes = bytes
+        totalBytes = bytes.values.reduce(0, +)
+        exceptionBytes = exceptions.reduce(0) { $0 + bytes[$1, default: 0] }
+    }
+
+    @concurrent private static func measure(_ files: [URL]) async -> [URL: Int64]? {
+        var sizes = [URL: Int64]()
+        for file in files {
+            guard !Task.isCancelled, let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return nil }
+            sizes[file] = Int64(size)
+        }
+        return sizes
+    }
     private var exceptions = Set<URL>()
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -25,12 +47,15 @@ final class ImportSelection {
     func isSelected(_ url: URL) -> Bool { included != exceptions.contains(url) }
 
     func toggle(_ url: URL) {
-        if !exceptions.insert(url).inserted { exceptions.remove(url) }
+        let bytes = sizes[url, default: 0]
+        if exceptions.insert(url).inserted { exceptionBytes += bytes }
+        else { exceptions.remove(url); exceptionBytes -= bytes }
     }
 
     func selectAll(_ enabled: Bool) {
         included = enabled
         exceptions.removeAll()
+        exceptionBytes = 0
     }
 
     func cancel() {
@@ -45,6 +70,8 @@ final class ImportSelection {
     private func reset(sourceCount: Int) {
         cancel()
         files = []
+        totalBytes = nil
+        sizes = [:]
         error = nil
         previews = ImportPreviews()
         selectAll(true)
@@ -130,12 +157,10 @@ struct ImportGrid: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    Button("All") { selection.selectAll(true) }
-                        .disabled(selection.selectedCount == selection.files.count)
-                        .help("Select all photos")
-                    Button("None") { selection.selectAll(false) }
-                        .disabled(selection.selectedCount == 0)
-                        .help("Deselect all photos")
+                    let all = selection.selectedCount == selection.files.count
+                    Button(all ? "None" : "All") { selection.selectAll(!all) }
+                        .accessibilityLabel(all ? "Deselect all photos" : "Select all photos")
+                        .help(all ? "Deselect all photos" : "Select all photos")
                 }
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
             }
@@ -189,9 +214,12 @@ private struct ImportTile: View {
                 // The tick belongs to the name, so it never covers the photo.
                 HStack(spacing: 5) {
                     Image(systemName: checked ? "checkmark.square" : "square").font(.system(size: 13))
-                    Text(url.lastPathComponent).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
+                    ViewThatFits(in: .vertical) {
+                        Text(url.lastPathComponent).fixedSize(horizontal: false, vertical: true)
+                        Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    }.font(.fileName(Style.body)).frame(maxHeight: 30)
                     Spacer(minLength: 0)
-                }.foregroundStyle(checked ? Color.active : .restInk).frame(height: 24)
+                }.foregroundStyle(checked ? Color.active : .restInk).frame(height: 36)
             }
             .padding(.horizontal, 6).padding(.top, 5)
             .background(checked ? Color.selected : .clear).contentShape(Rectangle())
