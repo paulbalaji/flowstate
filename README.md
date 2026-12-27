@@ -69,7 +69,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - Lightroom adds some sharpening and colour noise reduction to every RAW. This app starts without them. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
-- When the original is offline, Develop shows the last saved preview and labels it.
+- When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid and the filmstrip mark camera previews until your RAW colours are ready.
 
 ## Export TIFFs
 

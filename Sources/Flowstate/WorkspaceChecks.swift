@@ -1052,8 +1052,8 @@ func checkMixedDeliveries(_ root: URL) throws {
                 guard texture.width == width, texture.height == 320, let image = CIImage(mtlTexture: texture, options: nil) else {
                     throw Failure("Wrong grain preview dimensions")
                 }
-                var sample = [UInt8](repeating: 0, count: 320 * 320 * 4)
-                context.render(image, toBitmap: &sample, rowBytes: 320 * 4, bounds: CGRect(x: 0, y: 0, width: 320, height: 320),
+                var sample = [UInt8](repeating: 0, count: 180 * 320 * 4)
+                context.render(image, toBitmap: &sample, rowBytes: 180 * 4, bounds: CGRect(x: 0, y: 0, width: 180, height: 320),
                                format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
                 return sample
             }
@@ -1066,12 +1066,18 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.send(.crop)
     lib.preview(.grain(.nightColour))
     guard lib.previewEdits(for: photo) == nil else { throw Failure("Grain preview replaced the crop guide") }
+    // Both crops deliver a 320 px long edge. The original delivers 480 px.
+    lib.cropEdits.crop = .tall
+    lib.acceptCrop()
+    let portrait = try frame(width: 180)
+    lib.send(.crop)
     lib.cropEdits.crop = .square
     lib.acceptCrop()
     let crop = try frame(width: 320)
+    guard portrait == crop, full != crop else { throw Failure("Coarse grain did not follow the delivered long edge") }
     type.wrappedValue = .standard
-    guard lib.active?.edits.finishing?.grain == 25, full == crop, try frame(width: 320) != crop
-    else { throw Failure("Cropping changed Coarse grain or resetting Type did not") }
+    guard lib.active?.edits.finishing?.grain == 25, try frame(width: 320) != crop
+    else { throw Failure("Resetting Type did not change Coarse grain at the same Amount") }
     return true
 }
 

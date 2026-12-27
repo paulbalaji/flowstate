@@ -2,6 +2,7 @@ import CoreImage
 import Foundation
 import Grain
 import ImageIO
+import Metal
 import UniformTypeIdentifiers
 
 extension Checks {
@@ -417,6 +418,11 @@ extension Checks {
             CGImageDestinationAddImage(file, source, nil)
             guard CGImageDestinationFinalize(file) else { throw Failure("Clear") }
             var photo = try await engine.ingest(url)
+            if MTLCreateSystemDefaultDevice() != nil {
+                let frame = try await engine.canvas(photo, revision: 0)
+                try expect(frame.nativeSize == nil && frame.width == 2048,
+                           "Transparent \(type.identifier) offers only the available preview pixels")
+            }
             for (label, change) in [("no edits", { _ in }), ("a turn and a crop", { $0.turns = 1; $0.crop = .square })] as [(String, (inout Edits) -> Void)] {
                 photo.edits = Edits()
                 change(&photo.edits)

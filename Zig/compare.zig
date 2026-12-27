@@ -66,10 +66,18 @@ export fn sg_compare_swap(s: *Comparison) void {
 export fn sg_compare_move(s: *Comparison, slot: usize, x: f64, y: f64, jump: bool) void {
     if (slot >= s.count) return;
     s.active = slot;
+    var dx = x;
+    var dy = y;
+    if (s.locked and !jump) {
+        for (s.panes[0..s.count]) |pane| {
+            dx = std.math.clamp(dx, -pane.x, 1 - pane.x);
+            dy = std.math.clamp(dy, -pane.y, 1 - pane.y);
+        }
+    }
     for (s.panes[0..s.count], 0..) |*pane, i| {
         if (!jump and !s.locked and i != slot) continue;
-        pane.x = std.math.clamp(if (jump) x else pane.x + x, 0, 1);
-        pane.y = std.math.clamp(if (jump) y else pane.y + y, 0, 1);
+        pane.x = std.math.clamp(if (jump) x else pane.x + dx, 0, 1);
+        pane.y = std.math.clamp(if (jump) y else pane.y + dy, 0, 1);
     }
 }
 
@@ -110,5 +118,17 @@ test "aligning a shifted frame survives linked panning and promotion" {
     for (s.panes, 0..) |pane, i| {
         try std.testing.expectEqual(if (i == 0) @as(f64, 0.625) else 0.5, pane.x);
         try std.testing.expectEqual(if (i == 0) @as(f64, 0.25) else 0.5, pane.y);
+    }
+}
+
+test "linked panning preserves manual alignment at opposite edges" {
+    var s = sg_compare_start(2, 0, 1, 2);
+    s.locked = false;
+    sg_compare_move(&s, 1, 0.2, -0.2, false);
+    s.locked = true;
+    for ([_]f64{ 0.05, -0.05 }) |step| {
+        for (0..10) |_| sg_compare_move(&s, 1, step, -step, false);
+        try std.testing.expectApproxEqAbs(0.2, s.panes[1].x - s.panes[0].x, 1e-12);
+        try std.testing.expectApproxEqAbs(-0.2, s.panes[1].y - s.panes[0].y, 1e-12);
     }
 }

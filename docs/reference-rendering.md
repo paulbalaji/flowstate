@@ -1366,10 +1366,9 @@ This fills the rounded edge with adjacent pixels. The α7 IV shows the remaining
 
 ### Check grain in cropped previews
 
-Grain follows the finished picture. After rotation and straightening,
-divide both crop fractions by the larger fraction. This keeps the scale
-of a full-height or full-width trim. Equally sized outputs of the same
-aspect use the same cell positions across camera resolutions. The reference
+Grain spacing and softening follow the long edge of the finished picture.
+A square, widescreen or tight crop has the same cell positions as the
+whole photo delivered at that long edge. The reference
 is a 6000 × 4000 frame. The uncropped photo sets the strength, with a
 minimum reference edge of 2048 px for smaller originals. Each output
 pixel averages the field over its footprint, including in thumbnails.

@@ -24,16 +24,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
+- Grid and the filmstrip mark camera previews until your RAW colours are ready. Loupe, Compare and Develop can show a saved preview when a drive is offline.
 - **Add** lists photos straight away. You can rate and edit while the details load, without copying originals. Reopening the catalogue resumes interrupted imports for photos you edited.
 - When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together. Retrying skips identical copies and clears unfinished transfers.
 - Copy verifies every selected original before opening the photos. Even a photo that cannot be opened is copied. The report distinguishes missing files from photos that could not be opened.
 - Removing a photo clears its copies, snapshots and export history. Undo restores them in order, even after you import the same photo again.
 - RAW photos export faster, and Develop stays responsive during JPEG and TIFF exports.
 - RAW photos open faster, especially on the Leica Q3, Nikon ZR and Sony α7 IV.
-- Large RAW photos are ready to edit sooner at 100% zoom. Panning brings the next area into focus sooner at 100% and 200%.
+- Large RAW photos use less memory at 100% zoom and release full-size previews when you return to Grid. Panning brings the next area into focus sooner at 100% and 200%.
 - At 100%, Highlights, Shadows, Texture, Clarity, Dehaze, sharpening and noise reduction respond faster on RAW photos, including at high ISO and after cropping or straightening. If you see a softer preview, fine detail fades in when you release the slider, unless Reduce Motion is on.
-- The photo, Navigator, histogram and clipping warnings share the same preview.
-- Grain looks finer in smaller previews and exports. Cropping keeps the same grain size and strength at a given output size. Existing edits with grain can look different.
+- The histogram and Secondary Display follow preset, profile and grain previews.
+- Grain looks finer in smaller previews and exports. Grain spacing follows the long edge of the finished photo, even after cropping. Existing edits with grain can look different.
 
 ### Removed
 
@@ -41,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Develop reports persistent display failures and marks transparent PNG and TIFF photos as previews when full-size detail is unavailable.
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
 - Offline RAW photos keep their saved previews and earlier edits across successive catalogue updates.

@@ -20,12 +20,26 @@ pub fn moments(rgb: RGB) @Vector(2, f32) {
     return .{ @sqrt(y), y };
 }
 
+// Keep the vertical sums starting on exactly the same worker boundaries.
+// A rolling plane retains the two overlapping radii of unedited samples.
+fn bands(width: usize, height: usize) usize {
+    return if (width * height > 8 * 1024 * 1024 and develop.stripCount(width, height) % 8 == 0) 8 else 1;
+}
+
+pub fn windowRows(width: usize, height: usize, radius: usize) usize {
+    const count = bands(width, height);
+    return @min(height, (height + count - 1) / count + 2 * radius);
+}
+
 pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op: anytype) !void {
     const Op = @TypeOf(op);
     const Field = @TypeOf(Op.measure(@as(RGB, @splat(0))));
     const Sum = @Vector(@typeInfo(Field).vector.len, f64);
     const Pass = struct {
         horizontal: []Field,
+        rows: usize,
+        begin: usize = 0,
+        limit: usize = 0,
         saved: ?[]Field = null,
         r: usize,
         trim: Sum,
@@ -45,9 +59,12 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
         fn across(self: @This(), picture: *Picture, first: usize, end: usize) void {
             const w = picture.width;
             const r = self.r;
-            for (first..end) |y| {
+            const start = if (self.begin == 0) first else @max(first, self.begin + r);
+            const stop = @min(end, self.limit + r);
+            if (start >= stop) return;
+            for (start..stop) |y| {
                 const src = picture.pixels[3 * w * y ..][0 .. 3 * w];
-                const dst = self.horizontal[w * y ..][0..w];
+                const dst = self.horizontal[w * (y % self.rows) ..][0..w];
                 var sum = sample(src, 0) * @as(Sum, @splat(@floatFromInt(r)));
                 for (0..r) |i| sum += sample(src, @min(i, w - 1));
                 for (dst, 0..) |*p, x| {
@@ -62,6 +79,7 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
 
         fn down(self: @This(), picture: *Picture, first: usize, end: usize) void {
             const w = picture.width;
+            if (first < self.begin or first >= self.limit) return;
             const h = picture.height;
             const r = self.r;
             var sums: [128]Sum = undefined;
@@ -70,12 +88,12 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
                 const strip = sums[0..@min(sums.len, w - left)];
                 @memset(strip, @splat(0));
                 for (0..2 * r) |i| {
-                    const row = @min(h - 1, (first + i) -| r) * w + left;
+                    const row = @min(h - 1, (first + i) -| r) % self.rows * w + left;
                     for (strip, 0..) |*s, x| s.* += @as(Sum, @floatCast(self.horizontal[row + x]));
                 }
                 for (first..end) |y| {
-                    const add = @min(h - 1, y + r) * w + left;
-                    const sub = (y -| r) * w + left;
+                    const add = @min(h - 1, y + r) % self.rows * w + left;
+                    const sub = (y -| r) % self.rows * w + left;
                     for (strip, 0..) |*s, x| {
                         const incoming: Sum = @floatCast(self.horizontal[add + x]);
                         const outgoing: Sum = @floatCast(self.horizontal[sub + x]);
@@ -97,7 +115,7 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
     // Partial outer taps let subpixel preview radii taper continuously.
     if (!(native_radius > 0 and native_radius <= 2048)) return error.InvalidPicture;
     const r: f64 = native_radius * pic.scale();
-    var pass = Pass{ .horizontal = undefined, .r = @intFromFloat(@ceil(r)), .trim = @splat(@ceil(r) - r), .factor = @splat(1 / (2 * r + 1)), .filter = op };
+    var pass = Pass{ .horizontal = undefined, .rows = undefined, .r = @intFromFloat(@ceil(r)), .trim = @splat(@ceil(r) - r), .factor = @splat(1 / (2 * r + 1)), .filter = op };
     if (comptime @hasDecl(Op, "guide_name")) {
         if (pic.guides) |g| {
             const saved = &@field(g, Op.guide_name);
@@ -110,10 +128,16 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
             }
         }
     }
-    pass.horizontal = try scratch.alloc(Field, pic.width * pic.height);
+    pass.rows = windowRows(pic.width, pic.height, pass.r);
+    pass.horizontal = try scratch.alloc(Field, pic.width * pass.rows);
     defer scratch.free(pass.horizontal);
-    try develop.parallel(pic, pass, Pass.across);
-    try develop.parallel(pic, pass, Pass.down);
+    const count = bands(pic.width, pic.height);
+    for (0..count) |i| {
+        pass.begin = pass.limit;
+        pass.limit = (i + 1) * pic.height / count;
+        try develop.parallel(pic, pass, Pass.across);
+        try develop.parallel(pic, pass, Pass.down);
+    }
 }
 
 // Change lightness and chroma independently. The chroma gain compensates

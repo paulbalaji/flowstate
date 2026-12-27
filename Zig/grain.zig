@@ -475,3 +475,29 @@ test "grain keeps dark skin and bright sky samples inside the channel range" {
         try std.testing.expect(brightest > 0.06 and darkest < 0.84);
     }
 }
+
+test "square, widescreen and tight crops deliver the whole photograph's grain" {
+    const allocator = std.testing.allocator;
+    const buffer = try allocator.alloc(f32, 480 * 320 * 3);
+    defer allocator.free(buffer);
+    var patch: [100 * 200 * 3]f32 = undefined;
+    for (0..textures.len) |kind| {
+        for ([_]Settings{
+            .{},
+            .{ .crop_ratio = 1 },
+            .{ .crop_ratio = 16.0 / 9.0 },
+            .{ .crop = .{ 0.4, 0.3, 0.6, 0.6 } },
+        }, 0..) |crop, i| {
+            var s = crop;
+            s.grain_type = @intCast(kind);
+            s.grain = 70;
+            s.size = 75;
+            s.edge = 200;
+            @memset(buffer, 0.25);
+            var pic = Picture{ .pixels = buffer, .width = 480, .height = 320, .full_long_edge = 6000 };
+            try develop.apply(&pic, s, allocator);
+            try std.testing.expectEqual(200, pic.width);
+            if (i == 0) @memcpy(&patch, pic.pixels[0..patch.len]) else try std.testing.expectEqualSlices(f32, &patch, pic.pixels[0..patch.len]);
+        }
+    }
+}

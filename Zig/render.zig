@@ -1,4 +1,4 @@
-// Crop geometry and thumbnail bounds.
+// Crop geometry.
 const std = @import("std");
 
 pub const Rect = extern struct {
@@ -15,21 +15,9 @@ pub const Bounds = extern struct {
     bottom: f64,
 };
 
-pub const Fit = extern struct {
-    translate_x: f64,
-    translate_y: f64,
-    scale: f64,
-    resize: u32,
-    reserved: u32,
-};
-
-// Swift's generic min and max, including their NaN behaviour, unlike @min and @max.
+// Match Swift min for NaN, unlike @min.
 fn least(a: f64, b: f64) f64 {
     return if (b < a) b else a;
-}
-
-fn greatest(a: f64, b: f64) f64 {
-    return if (b >= a) b else a;
 }
 
 // Classic records opposite corners in sensor coordinates. Straighten
@@ -134,28 +122,6 @@ pub export fn sg_crop_position(start: f64, delta: f64, travel: f64) f64 {
     return std.math.clamp(start + delta / travel, 0, 1);
 }
 
-pub export fn sg_render_fit_edge(extent: ?*const Rect, edge: i64, result: ?*Fit) i32 {
-    const rect = extent orelse return 1;
-    const out = result orelse return 1;
-    const longest = greatest(rect.width, rect.height);
-    const limit: f64 = @floatFromInt(edge);
-    const resize = edge > 0 and longest > limit;
-    out.* = .{
-        .translate_x = -rect.x,
-        .translate_y = -rect.y,
-        .scale = if (resize) limit / longest else 1,
-        .resize = @intFromBool(resize),
-        .reserved = 0,
-    };
-    return 0;
-}
-
-pub export fn sg_render_output(width: f64, height: f64, result: ?*Rect) i32 {
-    const out = result orelse return 1;
-    out.* = .{ .x = 0, .y = 0, .width = @round(width), .height = @round(height) };
-    return 0;
-}
-
 const testing = std.testing;
 
 test "crop honours origin, centre and downward vertical axis" {
@@ -206,25 +172,6 @@ test "crop floors its size and rounds its offset" {
     try testing.expectEqual(@as(i32, 0), sg_render_crop(&extent, 1.25, 0.5, 0.5, &crop));
     // Width 62.5 floors to 62, and the 19.5 offset rounds away from zero.
     try testing.expectEqual(Rect{ .x = 20, .y = 0, .width = 62, .height = 50 }, crop);
-}
-
-test "fit normalises origin and only shrinks" {
-    const extent = Rect{ .x = 5, .y = -7, .width = 300, .height = 400 };
-    var fit: Fit = undefined;
-    for ([_]i64{ 0, -1, 400, 800 }) |edge| {
-        try testing.expectEqual(@as(i32, 0), sg_render_fit_edge(&extent, edge, &fit));
-        try testing.expectEqual(Fit{ .translate_x = -5, .translate_y = 7, .scale = 1, .resize = 0, .reserved = 0 }, fit);
-    }
-    try testing.expectEqual(@as(i32, 0), sg_render_fit_edge(&extent, 100, &fit));
-    try testing.expectEqual(Fit{ .translate_x = -5, .translate_y = 7, .scale = 0.25, .resize = 1, .reserved = 0 }, fit);
-}
-
-test "output rounds half up and accepts infinite extents" {
-    var size: Rect = undefined;
-    try testing.expectEqual(@as(i32, 0), sg_render_output(99.5, 66.49, &size));
-    try testing.expectEqual(Rect{ .x = 0, .y = 0, .width = 100, .height = 66 }, size);
-    try testing.expectEqual(@as(i32, 0), sg_render_output(std.math.inf(f64), 0, &size));
-    try testing.expect(std.math.isInf(size.width));
 }
 
 test "sensor diagonal straightens in pixels before mapping to EXIF orientation" {

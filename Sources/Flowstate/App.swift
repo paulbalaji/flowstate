@@ -214,6 +214,13 @@ struct Workspace: View {
     }
 
     private var single: Bool { lib.develop || lib.loupe }
+    private enum NativeView: Equatable { case grid, compare, photo(String) }
+
+    private var nativeView: NativeView {
+        if lib.comparison != nil { return .compare }
+        if single || state.full, let photo = lib.active { return .photo(photo.digest) }
+        return .grid
+    }
     private static let shades = ["White", "Light Grey", "Medium Grey", "Dark Grey", "Darker Grey", "Black"]
     private var shade: Int32 { sg_canvas_shade(Int32(clamping: canvasShade)) }
     private var backdrop: Color { Color(white: sg_canvas_white(state, shade)) }
@@ -257,8 +264,12 @@ struct Workspace: View {
         .onAppear { lib.undo = undo }
         .onChange(of: lib.presenting) { if lib.presenting { lib.endPreview() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in lib.endPreview() }
-        .task(id: single || state.full ? lib.active?.digest : nil) {
-            await lib.viewer.engine.retainOnly(single || state.full ? lib.active?.digest : nil)
+        .task(id: nativeView) {
+            switch nativeView {
+            case .grid: await lib.viewer.returnToGrid()
+            case .photo(let digest): await lib.viewer.engine.retainOnly(digest)
+            case .compare: break
+            }
         }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
         .onDisappear { secondary.panel?.close() }

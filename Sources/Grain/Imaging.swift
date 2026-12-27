@@ -44,18 +44,23 @@ extension Photo {
 
 extension Edits {
     var needsDetail: Bool { framing != nil || crop.ratio != nil || (finishing?.grain ?? 0) > 0 }
-    // The saved neutral picture already has the lens correction.
-    fileprivate var isNeutral: Bool {
-        var neutral = Edits()
-        neutral.lens = lens
-        return self == neutral
-    }
 }
 
 package actor Imaging {
     private var livePicture: PicturePreview?
     private var canvasRenderer: CanvasFrame.Renderer?
     private var lastCanvas: (id: Photo.ID, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
+
+    // Grid can reuse the finished Fit texture without keeping the buffers
+    // used to recompute it on every slider change.
+    package func returnToGrid() async {
+        await engine.retainOnly(nil)
+        guard !Task.isCancelled else { return }
+        livePicture = nil
+        activePicture = nil
+        activePreview = nil
+        context.clearCaches()
+    }
 
     package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
         // Add assigns a temporary identity until the original has been checked.
@@ -92,14 +97,15 @@ package actor Imaging {
                 livePicture = nil
             }
             if let livePicture, livePicture.opaque {
-                let image = try livePicture.render(photo.edits, device: renderer.queue.device)
-                return try CanvasFrame(renderer: renderer, context: context, image: image, outdated: false, nativeSize: nativeSize(photo))
+                let image = try livePicture.render(photo.edits, edge: 2048, device: renderer.queue.device)
+                unreadable.withLock { _ = $0.remove(photo.id) }
+                return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo))
             }
             // Saved proxies and transparent pixels need their
             // export stages. Never retry a failed live edit with different pixels.
             let picture = try load(photo, edge: 2048)
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
-                                   outdated: picture.outdated, nativeSize: nativeSize(photo))
+                                   source: picture.source)
         }
         lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
         return frame
@@ -267,42 +273,6 @@ package actor Imaging {
         return frame
     }
 
-    private static func planned(_ status: Int32) throws {
-        guard status == 0 else { throw Failure("Could not apply these settings.") }
-    }
-
-    private static func extent(_ image: CIImage) -> sg_render_rect {
-        let rect = image.extent
-        return sg_render_rect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
-    }
-
-    // Unedited thumbnails for import and saved previews.
-    func thumbnail(_ source: CIImage, edge: Int) throws -> CGImage {
-        var image = source
-        var bounds = Self.extent(image), fit = sg_render_fit()
-        try Self.planned(sg_render_fit_edge(&bounds, Int64(edge), &fit))
-        image = image.transformed(by: CGAffineTransform(translationX: fit.translate_x, y: fit.translate_y))
-        if fit.resize == 1 {
-            func scaled(_ input: CIImage) -> CIImage {
-                input.applyingFilter("CILanczosScaleTransform", parameters: [
-                    kCIInputScaleKey: fit.scale, kCIInputAspectRatioKey: 1
-                ])
-            }
-            // Ask Core Image for its rounded bounds, then extend edge pixels so
-            // the Lanczos kernel doesn't mix transparency into the JPEG border.
-            let extent = scaled(image).extent
-            image = scaled(image.clampedToExtent()).cropped(to: extent)
-        }
-        let size = image.extent.size
-        var output = sg_render_rect()
-        try Self.planned(sg_render_output(size.width, size.height, &output))
-        let rect = CGRect(x: output.x, y: output.y, width: output.width, height: output.height)
-        guard let result = context.createCGImage(image, from: rect, format: .RGBA8, colorSpace: Self.rgb) else {
-            throw Failure("Could not create the image.")
-        }
-        return result
-    }
-
     // A picture as its JPEG shows it, on the same background.
     package func flattened(_ image: CGImage) throws -> CGImage {
         guard let source = CGImageSourceCreateWithData(try jpeg(image, quality: 1) as CFData, nil),
@@ -352,8 +322,17 @@ package actor Imaging {
         }
     }
 
-    // Out of date when the original can't be read and the saved picture may not match it.
-    package typealias Preview = (image: CGImage, outdated: Bool)
+    package struct Preview: Sendable {
+        package enum Source: Sendable { case rendered, camera, outdated, offline }
+        package let image: CGImage
+        package let source: Source
+        package var outdated: Bool { source == .outdated }
+
+        package init(_ image: CGImage, source: Source = .rendered) {
+            self.image = image
+            self.source = source
+        }
+    }
 
     package func preview(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false) throws -> CGImage {
         try load(photo, edge: edge, original: original, geometryOnly: geometryOnly).image
@@ -372,8 +351,8 @@ package actor Imaging {
     private func finishedPreview(_ photo: Photo, edits: Edits, edge: Int) throws -> Preview? {
         guard edits != Edits() else { return nil }
         let key = try finishedKey(photo)
-        if let file = file(key), let image = Self.read(file, edge: edge) { return (image, false) }
-        return older(key, edge: edge).map { ($0, true) }
+        if let file = file(key), let image = Self.read(file, edge: edge) { return Preview(image) }
+        return older(key, edge: edge).map { Preview($0, source: .outdated) }
     }
 
     // Earlier RAW imports were saved by lens correction, or by their
@@ -413,7 +392,14 @@ package actor Imaging {
                 // The new decoder can refuse an online original the old app could read.
                 // Keep its last picture for browsing only, never for editing or export.
                 if photo.isRaw, !geometryOnly, let saved = previousRAW(photo, edge: edge) {
-                    return (saved, true)
+                    return Preview(saved, source: .outdated)
+                }
+                // Add may have saved only the embedded thumbnail. It cannot
+                // stand in for edited pixels, metering or a failed online decode.
+                if !geometryOnly, original || photo.edits == Edits(), edge == 2048 || edge == 512,
+                   engineFailure(photo) == nil, (try? FileStamp(photo.url))?.placeholder ?? true,
+                   let url = file(Self.key(photo, "embedded")), let image = Self.read(url, edge: edge) {
+                    return Preview(image, source: .offline)
                 }
             }
             throw error
@@ -425,8 +411,6 @@ package actor Imaging {
         var photo = photo
         if original { photo.edits = Edits() }
         if photo.needsDetails { photo = try reference(photo).restoringChanges(from: photo) }
-        if edge == 640, photo.edits == Edits(), let url = file(Self.key(photo, "embedded")),
-           let image = Self.read(url, edge: edge) { return (image, false) }
         // Reserve space for the filmstrip and two recent Navigator and Develop
         // frames each. Metering and arbitrary sizes never enter the display cache.
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)
@@ -437,10 +421,17 @@ package actor Imaging {
             } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
                 let frame = try EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
                 photo.resolveBalance(frame.asShotWhite)
-                return (try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly), false)
+                return Preview(try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly))
             }
         }
-        if display, let image = cachedPreview(photo, edge: edge) { return (image, false) }
+        if display, let image = cachedPreview(photo, edge: edge) { return Preview(image) }
+        // Add saves a quick thumbnail. A prepared RAW or its saved rendering
+        // takes precedence, including after the prepared frame is evicted.
+        if edge == 640, !geometryOnly, photo.edits == Edits(),
+           (!photo.isRaw || !showsProfile(photo)),
+           let url = file(Self.key(photo, "embedded")), let image = Self.read(url, edge: edge) {
+            return Preview(image, source: photo.isRaw ? .camera : .rendered)
+        }
         // Keep the returned image and active frame, release temporary filter graphs per edit.
         let source = neutralKey(photo, lens: photo.edits.lens)
         var cacheable = display && source.file != nil
@@ -501,7 +492,7 @@ package actor Imaging {
                 cache[edge, default: []].append(frame)
             }
         }
-        return (image, outdated)
+        return Preview(image, source: outdated ? .outdated : .rendered)
     }
 
     private func makeProxy(_ photo: Photo, lens: Bool, edge: Int, stamp: FileStamp) throws -> CGImage {
@@ -511,7 +502,9 @@ package actor Imaging {
         }
         let decoded = try decodePicture(photo.url, edge: 2048)
         try Task.checkCancellation()
-        let frame = try thumbnail(decoded, edge: 2048)
+        guard let frame = context.createCGImage(decoded, from: decoded.extent, format: .RGBA8, colorSpace: Self.rgb) else {
+            throw Failure("Could not create the image.")
+        }
         try Task.checkCancellation()
         // Apply edits to the same thumbnail on the first request and after a cache hit.
         guard let data = try? jpeg(frame, quality: 0.94),
@@ -659,6 +652,6 @@ extension Imaging {
         guard let image = try await nativeImage(photo, rect: rect) else { return nil }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
-        return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: image), outdated: false)
+        return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: image))
     }
 }

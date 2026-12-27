@@ -60,6 +60,7 @@ package final class PhotoSurface: NSView {
     private let generation = OSAllocatedUnfairLock(initialState: 0)
     private var submission = 0
     private var presented = 0
+    private var retries = 0
     private var clipping = false
     private var edits: Edits?
     private var pending: (request: PhotoCanvas, fade: Bool)?
@@ -110,6 +111,7 @@ package final class PhotoSurface: NSView {
         }
         #endif
         if changed || edits != request.picture.edits {
+            retries = 0
             warming?.cancel()
             if request.main, request.picture.isRaw, request.zoom == 1, !request.scrubbing, !request.previewing, !request.viewport.isEmpty {
                 warming = Task(priority: .utility) { [weak self] in
@@ -222,7 +224,7 @@ package final class PhotoSurface: NSView {
         if view.zoom == 0 {
             cancelRefinement()
             detail = nil
-            guard !view.previewing, !ready.settled, !ready.frame.outdated,
+            guard !view.previewing, !ready.settled,
                   view.engine.hasEngineFrame(view.picture), view.engine.needsFit(view.picture) else { return }
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
@@ -261,7 +263,12 @@ package final class PhotoSurface: NSView {
                 let frame = try await view.engine.detail(photo, rect: rect)
                 guard let self, !Task.isCancelled else { return }
                 requested = nil
-                guard let frame else { return }
+                guard let frame else {
+                    // A transparent pixel may only survive at full resolution.
+                    detail = nil
+                    view.prepared(CGSize(width: ready.frame.width, height: ready.frame.height), nil)
+                    return
+                }
                 detail = (frame, rect, photo.edits, true)
                 // Only blend a Fit drag into native detail. Pans and
                 // replacement of a live native frame stay immediate.
@@ -345,6 +352,7 @@ package final class PhotoSurface: NSView {
             #if TIMING
             if submission == draw { answer = nil }
             #endif
+            if submission == draw { retries = 0 }
             presented = draw
             request.changed(.success((frame, sharp)))
         }
@@ -359,17 +367,34 @@ package final class PhotoSurface: NSView {
             if result.status == .completed {
                 generation.withLock { if $0 == batch { submitted.present() } }
             } else {
-                DispatchQueue.main.async { self?.retry(draw) }
+                let error = result.error
+                DispatchQueue.main.async {
+                    guard generation.withLock({ $0 == batch }) else { return }
+                    self?.retry(draw, error: error)
+                }
             }
         }
         command.commit()
     }
 
-    private func retry(_ draw: Int) {
-        guard submission == draw, ready != nil else { return }
+    private func retry(_ draw: Int, error: Error? = nil) {
+        guard submission == draw, presented < draw, ready != nil else { return }
+        let batch = generation.withLock { $0 }
+        // A drawable can be temporarily unavailable. A rejected command
+        // will not improve by resubmitting the same work.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
-            guard let self, submission == draw, presented < draw else { return }
-            redraw()
+            guard let self, submission == draw, presented < draw, generation.withLock({ $0 == batch }),
+                  let ready, ready.request.picture.edits == edits else { return }
+            if error == nil, retries < 2 {
+                retries += 1
+                redraw()
+                return
+            }
+            if let error { Logger().error("Presentation failed: \(error.localizedDescription)") }
+            generation.withLock { $0 += 1 }
+            self.ready = nil
+            cancelRefinement()
+            ready.request.changed(.failure(Failure("Could not display this photo.")))
         }
     }
 }

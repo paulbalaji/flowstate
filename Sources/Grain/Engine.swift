@@ -246,7 +246,7 @@ package actor EngineQueue {
             if section?.rect != rect {
                 section = (rect, try PicturePreview(original.frame, region: rect))
             }
-            guard let live = try section?.preview.render(photo.edits, device: base.texture.device) else { return nil }
+            guard let live = try section?.preview.render(photo.edits, edge: 0, device: base.texture.device) else { return nil }
             image = live
         } else if let guides, guides.rect == rect,
                   let live = try guides.texture(photo.edits, device: base.texture.device) {
@@ -255,7 +255,7 @@ package actor EngineQueue {
             image = CIImage(cgImage: tile)
         } else { return nil }
         try Task.checkCancellation()
-        return try CanvasFrame(renderer: base.renderer, context: base.context, image: image, outdated: false)
+        return try CanvasFrame(renderer: base.renderer, context: base.context, image: image)
     }
 
     package func retainOnly(_ digest: String?) {
@@ -311,6 +311,7 @@ package actor EngineQueue {
             let frame = try autoreleasepool {
                 try native(photo).reduced(edge: 2048)
             }
+            try Task.checkCancellation()
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
                 cache.failures[photo.digest] = nil
@@ -320,6 +321,7 @@ package actor EngineQueue {
             return .ready
         } catch is CancellationError { throw CancellationError() }
         catch {
+            try Task.checkCancellation()
             cache.withLock {
                 $0.failures[photo.digest] = error.localizedDescription
                 if error is UnsupportedByEngine { $0.unsupported.insert(photo.digest) }
@@ -424,16 +426,17 @@ extension Imaging {
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
-        guard let image = try await engine.fit(photo, keep: main, memory: memory) else { return nil }
+        guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, memory: memory) else { return nil }
         try Task.checkCancellation()
         return try CanvasFrame(renderer: base.renderer, context: context, image: CIImage(cgImage: image),
-                               outdated: false, nativeSize: base.nativeSize)
+                               nativeSize: base.nativeSize)
     }
 
     package func settledThumbnail(_ photo: Photo) async throws -> CGImage? {
         guard let image = try await engine.fit(photo, keep: false, memory: memory) else { return nil }
         try Task.checkCancellation()
-        return try thumbnail(CIImage(cgImage: image), edge: 640)
+        return try develop(CIImage(cgImage: image), edits: Edits(), edge: 640,
+                           nativeEdge: max(image.width, image.height), geometryOnly: true)
     }
 
     func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,

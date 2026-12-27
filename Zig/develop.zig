@@ -131,6 +131,10 @@ pub fn strips(context: anytype, length: usize, count: usize, comptime run: anyty
     dispatch_apply_f(count, null, &job, Job.invoke);
 }
 
+pub fn stripCount(width: usize, height: usize) usize {
+    return @min(48, height, 1 + width * height / 32768);
+}
+
 pub fn parallel(picture: *Picture, context: anytype, comptime rows: anytype) !void {
     const Pass = struct {
         picture: *Picture,
@@ -140,7 +144,7 @@ pub fn parallel(picture: *Picture, context: anytype, comptime rows: anytype) !vo
             rows(self.ctx, self.picture, first, end);
         }
     };
-    const count = @min(48, picture.height, 1 + picture.pixels.len / (3 * 32768));
+    const count = stripCount(picture.width, picture.height);
     strips(Pass{ .ctx = context, .picture = picture }, picture.height, count, Pass.run);
 }
 

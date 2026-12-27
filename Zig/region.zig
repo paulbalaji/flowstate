@@ -367,7 +367,15 @@ pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Se
     const pyramid = ((frame.width + 1) / 2) * ((frame.height + 1) / 2);
     const taps = if (view.moved and settings.grain == 0) rect.width * rect.height * @sizeOf(geometry.Tap) else 0;
     const bytes = area * 100 + pyramid * 4 + taps + 8 * 1024 * 1024;
-    if (bytes + area * 12 > 384 * 1024 * 1024) return null;
+    const retained = bytes + area * 12;
+    if (retained > 384 * 1024 * 1024) return null;
+    // Both eager and deferred preparation need the whole linear scene.
+    // Pyramid levels and Texture scratch are live at different times.
+    // Leave 1.6 GB for the original, Fit, Metal and the rest of the app.
+    const pixels = frame.width * frame.height;
+    const texture = if (settings.texture == 0) 0 else @import("texture.zig").scratchBytes(frame.width, frame.height);
+    const scene = pixels * 12 + @max(pixels * 2, texture);
+    if (retained + @max(scene, area * 32) > 1_400_000_000) return null;
     const n = allocator.create(Native) catch return null;
     n.* = .{ .view = view, .original = .{ .camera = .{ .frame = frame, .settings = edits.* } } };
     const memory = allocator.alloc(u8, bytes) catch {

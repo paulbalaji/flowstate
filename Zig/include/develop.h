@@ -68,8 +68,6 @@ int32_t sg_develop(float *pixels, size_t count, size_t width, size_t height,
 
 // Row-major linear ProPhoto to output RGB, with white mapped to (1,1,1).
 // For display, supply the screen's own matrix in the same convention.
-enum { SG_SRGB, SG_DISPLAY_P3, SG_ADOBE_RGB, SG_PROPHOTO };
-int32_t sg_delivery_matrix(int32_t space, double matrix[9]);
 // Map in place after Develop, before the output transfer function.
 // count is width * height * 3 floats. Result is linear destination RGB.
 // 0 success, 1 null argument, 2 invalid layout or matrix, 7 processing error.

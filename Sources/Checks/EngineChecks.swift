@@ -165,14 +165,28 @@ extension Checks {
         // ARC owns the frame and releases it once. A leak would keep it alive
         // after its project closes.
         weak var frame: EngineFrame?
-        frame = try await useEngine(Imaging(previews: previews), url: url, folder: folder)
+        frame = try await useEngine(Imaging(previews: previews), previews: previews, url: url, folder: folder)
         try expect(frame == nil, "\(url.lastPathComponent) releases its frame when the project closes")
     }
 
-    private static func useEngine(_ engine: Imaging, url: URL, folder: URL) async throws -> EngineFrame? {
+    private static func useEngine(_ engine: Imaging, previews: URL, url: URL, folder: URL) async throws -> EngineFrame? {
+        let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        guard let listed = try await add.list([url]).first else { throw Failure("Missing RAW reference") }
+        let added = try await engine.reference(listed)
+        await engine.finishAdding()
+        let early = try await engine.thumbnail(added)
+        try expect(early.source == .camera, "Add identifies the camera preview")
+        let viewer = Imaging(previews: previews)
+        _ = try await viewer.prepareEngine(added)
+        let prepared = try await viewer.thumbnail(added)
         var photo = try await engine.ingest(url)
         let name = photo.camera.trimmingCharacters(in: .whitespaces)
         let initial = try await bytes(engine.preview(photo, edge: 640))
+        try expect(added.digest == photo.digest && added.camera == photo.camera &&
+                   added.width == photo.width && added.height == photo.height,
+                   "\(photo.name) adds by reference with the same camera and dimensions")
+        try expect(try prepared.source == .rendered && bytes(prepared.image) == initial,
+                   "Add replaces the camera thumbnail with the prepared RAW rendering")
         photo.edits.profile = .colour
         var mono = photo, other = photo
         mono.edits.profile = .mono
@@ -369,14 +383,6 @@ extension Checks {
         try await sharedPictures(photo, engine: engine)
         try await checkDamaged(photo, engine: engine, folder: folder)
 
-        // Add writes the embedded preview, so exercise it after the developed thumbnail checks.
-        let batch = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
-        guard let listed = try await batch.list([url]).first else { throw Failure("Missing RAW reference") }
-        let added = try await engine.reference(listed)
-        await engine.finishAdding()
-        try expect(added.digest == photo.digest && added.camera == photo.camera &&
-                   added.width == photo.width && added.height == photo.height,
-                   "\(photo.name) adds by reference with the same camera and dimensions")
         return engine.engine.frame(photo.digest)
     }
 

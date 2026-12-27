@@ -9,7 +9,7 @@ package final class CanvasFrame: @unchecked Sendable {
     let renderer: Renderer
     let context: CIContext
     private var queue: MTLCommandQueue { renderer.queue }
-    package let outdated: Bool
+    package let source: Imaging.Preview.Source
     package let nativeSize: CGSize?
     package var width: Int { texture.width }
     package var height: Int { texture.height }
@@ -34,9 +34,9 @@ package final class CanvasFrame: @unchecked Sendable {
         }
     }
 
-    init(renderer: Renderer, context: CIContext, image: CIImage, outdated: Bool, nativeSize: CGSize? = nil) throws {
+    init(renderer: Renderer, context: CIContext, image: CIImage, source: Imaging.Preview.Source = .rendered, nativeSize: CGSize? = nil) throws {
         self.nativeSize = nativeSize
-        self.outdated = outdated
+        self.source = source
         self.renderer = renderer
         self.context = context
         let queue = renderer.queue
@@ -150,8 +150,8 @@ final class PicturePreview {
 
     deinit { sg_preview_release(handle) }
 
-    func render(_ edits: Edits, device: MTLDevice) throws -> CIImage {
-        try edits.withEngineSettings(edge: 0) { develop in
+    func render(_ edits: Edits, edge: Int, device: MTLDevice) throws -> CIImage {
+        try edits.withEngineSettings(edge: edge) { develop in
             var w = 0, h = 0
             guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
             guard let image = try Self.image(device, width: w, height: h, draw: { texture in

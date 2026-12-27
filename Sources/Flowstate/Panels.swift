@@ -36,7 +36,8 @@ struct Inspector: View {
     private var edits: Edits { lib.previewPhoto(photo).edits }
     private var displayed: Photo {
         var item = lib.cropPreview(photo)
-        if lib.develop && lib.before { item.edits = Edits() }
+        if let preview = lib.previewEdits(for: photo) { item.edits = preview }
+        else if lib.develop && lib.before { item.edits = Edits() }
         return item
     }
 

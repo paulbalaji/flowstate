@@ -183,11 +183,8 @@ pub const Plan = struct {
                 crop.width < 1 or crop.height < 1) return error.InvalidPicture;
         }
         const edge = @max(crop.width, crop.height);
-        // A ratio trim keeps one axis intact. Only enlarging both axes
-        // changes the scale of the grain. Use the unsnapped fractions so
-        // a rounded preview crop cannot shift the field against the export.
+        // Use unsnapped fractions for the aspect of an enlarged crop.
         const fraction = @max(r - l, b - t);
-        const long = @max(source[0], source[1]);
         const bounds = source * pair((r - l) / fraction, (b - t) / fraction);
         const extent = if (framed(s)) @max(bounds[0], bounds[1]) else edge;
         const requested: f64 = @floatFromInt(s.edge);
@@ -203,7 +200,9 @@ pub const Plan = struct {
         const centre = source * pair(0.5, 0.5);
         return .{
             .frame = frame,
-            .grain_edge = @intFromFloat(@round(@max(width, height) * (long / extent))),
+            // Cell spacing follows the delivery. The uncropped native edge
+            // still calibrates strength independently of this geometry.
+            .grain_edge = @intFromFloat(@max(width, height)),
             .projection = Projection.init(size, s),
             .origin = pair(crop.x, size[1] - crop.y - crop.height),
             .size = pair(crop.width, crop.height),
