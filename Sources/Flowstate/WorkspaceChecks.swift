@@ -161,6 +161,21 @@ import os
         }
         if try checkGlow(root) { print("PASS Glow rows select, hide, delete and undo one step at a time") }
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
+        check("a file that claims an impossible size gets no picture in Import") {
+            let photo = root.appending(path: "photo.jpg"), damaged = root.appending(path: "damaged.jpg")
+            for file in [photo, damaged] { try workspaceJPEG().write(to: file) }
+            // A petabyte that takes no room.
+            guard truncate(damaged.path, 1 << 50) == 0 else { throw Failure("Cannot stretch the file") }
+            defer { try? FileManager.default.removeItem(at: damaged) }
+            var shown: [Bool]?
+            Task {
+                let previews = ImportPreviews()
+                shown = [await previews.thumbnail(photo) != nil, await previews.thumbnail(damaged) != nil]
+            }
+            try waitFor("No answer for the damaged file") { shown != nil }
+            guard shown == [true, false] else { throw Failure("Pictures for the whole and the damaged file: \(String(describing: shown))") }
+            return true
+        }
         check("Undo a command separately from the held edit") {
             try checkHeldEdits(root)
             return true
