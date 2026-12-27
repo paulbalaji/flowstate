@@ -82,6 +82,7 @@ extension Edits {
 }
 
 package actor Imaging {
+    var additions = [String: Result<Photo, Error>]()
     let context: CIContext
     let previews: URL
     // Lightroom Classic's resources folder holds the Adobe profiles. flowstate bundles none.
@@ -495,6 +496,9 @@ package actor Imaging {
         try Task.checkCancellation()
         var photo = photo
         if original { photo.edits = Edits() }
+        if photo.needsDetails { photo = try reference(photo).restoringChanges(from: photo) }
+        if edge == 640, photo.edits == Edits(), let url = file(key(photo, "embedded")),
+           let image = Self.read(url, edge: edge) { return (image, false) }
         shareProxy(photo)
         // Reserve space for the filmstrip and two recent Navigator and Develop
         // frames each. Metering and arbitrary sizes never enter the display cache.

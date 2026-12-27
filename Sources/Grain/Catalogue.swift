@@ -138,6 +138,15 @@ package struct Photo: Identifiable, Codable, Sendable {
         return "version:\(virtualCopy.utf8.count):\(virtualCopy):\(url.path)"
     }
     package fileprivate(set) var url: URL
+    // Only an edit made during Add can persist a provisional record.
+    // A retry must see the same file before it can complete the record.
+    struct Pending: Codable, Sendable {
+        let stamp: FileStamp
+        let credit: String
+    }
+    var pending: Pending?
+    package var pendingStamp: FileStamp? { pending?.stamp }
+    package var needsDetails: Bool { pending != nil }
     package let digest: String
     package let width, height: Int
     package let camera, lens, capture, settings: String
@@ -173,6 +182,16 @@ package struct Photo: Identifiable, Codable, Sendable {
 
     // Relinking can change the source URL between an edit and its undo or redo.
     package func restoringChanges(from snapshot: Photo) -> Photo {
+        if let pending = snapshot.pending {
+            var photo = self
+            photo.edits = snapshot.edits
+            photo.flag = snapshot.flag
+            photo.rating = snapshot.rating
+            photo.albums = snapshot.albums
+            photo.correctedCapture = snapshot.correctedCapture
+            if snapshot.photographer != pending.credit { photo.photographer = snapshot.photographer }
+            return photo
+        }
         precondition(digest == snapshot.digest && virtualCopy == snapshot.virtualCopy)
         var restored = snapshot
         restored.url = url

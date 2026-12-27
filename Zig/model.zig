@@ -131,6 +131,17 @@ const Model = struct {
     next: u64 = 1,
     recent: std.AutoHashMapUnmanaged(u64, Recent) = .empty,
 
+    fn addDigest(m: *Model, p: Photo) !void {
+        const digest = p.text(p.row.digest);
+        if (p.row.copy or digest.len == 0) return;
+        const entry = try m.digests.getOrPut(alloc, digest);
+        if (!entry.found_existing) {
+            entry.key_ptr.* = try alloc.dupe(u8, digest);
+            entry.value_ptr.* = 0;
+        }
+        entry.value_ptr.* += 1;
+    }
+
     fn update(m: *Model, bytes: [*]const u8, records: []const Record, slots: []const usize) !void {
         for (records, slots) |input, slot| {
             var r = input;
@@ -144,18 +155,12 @@ const Model = struct {
             if (slot == m.photos.items.len) {
                 m.next += 1;
                 try m.ids.put(alloc, p.id, slot);
-                if (!r.copy) {
-                    const digest = p.text(r.digest);
-                    const entry = try m.digests.getOrPut(alloc, digest);
-                    if (!entry.found_existing) {
-                        entry.key_ptr.* = try alloc.dupe(u8, digest);
-                        entry.value_ptr.* = 0;
-                    }
-                    entry.value_ptr.* += 1;
-                }
+                try m.addDigest(p);
                 try m.photos.append(alloc, p);
             } else {
                 const old = m.photos.items[slot];
+                // A provisional Add has a session ID but no verified digest yet.
+                if (old.row.digest.length == 0) try m.addDigest(p);
                 p.id = old.id;
                 p.offline = old.offline;
                 _ = m.keys.remove(old.text(old.row.key));
@@ -188,6 +193,30 @@ export fn sg_model_destroy(m: *Model) void {
 export fn sg_model_update(m: *Model, bytes: [*]const u8, records: [*]const Record, slots: [*]const usize, count: usize) void {
     m.update(bytes, records[0..count], slots[0..count]) catch @panic("out of memory");
 }
+// Only unsaved provisional rows can disappear. Compact the new tail while
+// keeping the session IDs behind Undo, Redo and recent edits.
+export fn sg_model_discard(m: *Model, slots: [*]const usize, count: usize) void {
+    if (count == 0) return;
+    var dropped: usize = 0;
+    for (slots[0]..m.photos.items.len) |i| {
+        const p = m.photos.items[i];
+        if (dropped < count and slots[dropped] == i) {
+            std.debug.assert(p.row.digest.length == 0);
+            _ = m.ids.remove(p.id);
+            _ = m.keys.remove(p.text(p.row.key));
+            alloc.free(p.data);
+            dropped += 1;
+        } else {
+            const slot = i - dropped;
+            m.photos.items[slot] = p;
+            m.ids.getPtr(p.id).?.* = slot;
+            m.keys.getPtr(p.text(p.row.key)).?.* = slot;
+        }
+    }
+    std.debug.assert(dropped == count);
+    m.photos.items.len -= dropped;
+}
+
 export fn sg_model_offline(m: *Model, slots: [*]const usize, count: usize) void {
     for (m.photos.items) |*p| p.offline = false;
     for (slots[0..count]) |slot| m.photos.items[slot].offline = true;

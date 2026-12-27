@@ -43,6 +43,8 @@ import SQLite3
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        try checkReferenceEdits(root)
+        print("PASS pending edits survive Add, Undo and Redo")
         try checkCopyFirst(root)
         print("PASS unreadable card originals copied and reported")
         try checkImportConflicts(root)
@@ -153,6 +155,82 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     ]
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+}
+
+@MainActor private func checkReferenceEdits(_ root: URL) throws {
+    let folder = root.appending(path: "References")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 48, bitsPerSample: 8,
+                                  samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
+                                  bytesPerRow: 0, bitsPerPixel: 0)!
+    memset(bitmap.bitmapData!, 80, bitmap.bytesPerRow * 48)
+    let bytes = bitmap.representation(using: .jpeg, properties: [:])!
+    let files = try (1...30).map { i in
+        let file = folder.appending(path: "frame-\(i).jpg")
+        try (bytes + Data([UInt8(i)])).write(to: file)
+        return file
+    }
+    let catalogue = try Catalogue(at: root.appending(path: "ReferencesProject"))
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    lib.undo = undo
+    let last = files[29]
+    let original = try Data(contentsOf: last)
+    let hash = SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined()
+    lib.ingest(files, destination: nil, photographer: "")
+    let end = Date(timeIntervalSinceNow: 12)
+    var edited = false
+    while lib.job != nil, Date() < end {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
+        if !edited, lib.visible.count == files.count, let pending = lib.visible.first(where: { $0.id == last.path }),
+           pending.digest != hash {
+            lib.select(pending)
+            lib.change { $0.rating = 4; $0.edits.exposure = 1.25 }
+            edited = true
+        }
+    }
+    defer { lib.stopMonitoring() }
+    let saved = try catalogue.load()
+    guard edited, lib.job == nil, lib.current == last.path, saved.count == files.count,
+          let photo = saved.first(where: { $0.id == last.path }), photo.digest == hash,
+          photo.width == 64, photo.rating == 4, photo.edits.exposure == 1.25,
+          try FileManager.default.contentsOfDirectory(atPath: folder.path).count == files.count,
+          try Data(contentsOf: last) == original else { throw Failure("Add lost a pending photo or its edits") }
+    undo.undo()
+    guard lib.active?.rating == 0, lib.active?.digest == hash, lib.active?.width == 64 else {
+        throw Failure("Undo replaced the verified identity with the provisional one")
+    }
+    undo.redo()
+    guard lib.active?.rating == 4, lib.active?.digest == hash else { throw Failure("Redo lost the verified edit") }
+    if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CARD"] {
+        let card = URL(fileURLWithPath: path)
+        guard let dcim = CardImport.cameraFolder(on: card) else { throw Failure("Missing test DCIM") }
+        let folder = dcim.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "only.jpg")
+        try original.write(to: file, options: .withoutOverwriting)
+        func originals() throws -> Set<String> {
+            guard let entries = FileManager.default.enumerator(at: card, includingPropertiesForKeys: [.fileSizeKey]) else {
+                throw Failure("Cannot check the test volume")
+            }
+            var matches = Set<String>()
+            for case let url as URL in entries where (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == original.count {
+                if try Data(contentsOf: url) == original { matches.insert(url.path) }
+            }
+            return matches
+        }
+        let before = try originals()
+        lib.ingest([file], destination: nil, photographer: "")
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while lib.job != nil, Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        guard lib.job == nil, try originals() == before, before == [file.path],
+              try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["only.jpg"],
+              try catalogue.load().contains(where: { $0.url == file && $0.digest == hash }) else {
+            throw Failure("Add duplicated an original on the volume or lost its reference")
+        }
+        print("PASS Add left exactly one original in the folder and on the test volume")
+    }
 }
 
 @MainActor private func checkCopyFirst(_ root: URL) throws {

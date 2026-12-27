@@ -27,7 +27,7 @@ struct Fields {
     mutating func record(_ p: Photo) -> sg_record {
         var r = sg_record()
         r.key = put(p.id)
-        r.digest = put(p.digest)
+        r.digest = put(p.needsDetails ? "" : p.digest)
         r.folder = put((p.url.path as NSString).deletingLastPathComponent)
         r.credit = put(p.photographer)
         r.albums = put(p.albums.joined(separator: "\0"))
@@ -73,6 +73,11 @@ package final class PhotoModel {
         let rows = slots.map { fields.record(photos[$0]) }
         sg_model_update(model, fields.bytes, rows, slots, rows.count)
         count = max(count, (slots.max() ?? -1) + 1)
+    }
+
+    package func discard(_ slots: [Int]) {
+        sg_model_discard(model, slots, slots.count)
+        count -= slots.count
     }
 
     package func offline(_ slots: [Int]) {

@@ -109,6 +109,36 @@ extension Imaging {
         try flush(directory)
     }
 
+    // Grid requests and background Add share this actor. A visible photo can
+    // jump the queue without another read or a second catalogue entry.
+    package func reference(_ photo: Photo) throws -> Photo {
+        guard let pending = photo.pending else { return photo }
+        if let result = additions[photo.digest] {
+            guard try FileStamp(photo.url) == pending.stamp else { throw Failure("The original changed during import.") }
+            return try result.get()
+        }
+        try Task.checkCancellation()
+        let result = Result<Photo, Error> {
+            try autoreleasepool {
+                guard pending.stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
+                let handle = try FolderDiscovery.openLocal(photo.url)
+                defer { try? handle.close() }
+                let bytes = try handle.readToEnd() ?? Data()
+                guard bytes.count == pending.stamp.size, try FileStamp(photo.url) == pending.stamp else {
+                    throw Failure("The original changed during import.")
+                }
+                let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+                let details = try readSource(photo.url, digest: hash, photographer: pending.credit, bytes: bytes)
+                guard try FileStamp(photo.url) == pending.stamp else { throw Failure("The original changed during import.") }
+                return details
+            }
+        }
+        if !Task.isCancelled { additions[photo.digest] = result }
+        return try result.get()
+    }
+
+    package func finishAdding() { additions.removeAll() }
+
     package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") throws -> Photo {
         let hash = try Self.digest(input)
         let url = folder?.appending(path: input.lastPathComponent) ?? input
@@ -124,9 +154,11 @@ extension Imaging {
         }
     }
 
-    private func readSource(_ input: URL, digest: String, photographer: String) throws -> Photo {
+    private func readSource(_ input: URL, digest: String, photographer: String, bytes: Data? = nil) throws -> Photo {
         try Task.checkCancellation()
-        guard let source = CGImageSourceCreateWithURL(input as CFURL, nil),
+        let imageSource = if let bytes { CGImageSourceCreateWithData(bytes as CFData, nil) }
+                          else { CGImageSourceCreateWithURL(input as CFURL, nil) }
+        guard let source = imageSource,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
             throw Failure("Invalid or unsupported image.")
         }
@@ -170,27 +202,41 @@ extension Imaging {
         if let s = metadata.shutter { settings.append(MetadataField.shutter.label(.number(s))) }
         if let iso = metadata.iso { settings.append("ISO " + MetadataField.iso.label(.number(iso))) }
 
-        let image = try render(decode(input, edge: 2048, lens: true), edits: Edits(), edge: 2048)
+        let image: CGImage
+        if bytes != nil {
+            guard let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 640,
+                kCGImageSourceShouldCacheImmediately: true
+            ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
+            image = embedded
+        } else {
+            image = try render(decode(input, edge: 2048, lens: true), edits: Edits(), edge: 2048)
+        }
         let sample = try render(CIImage(cgImage: image), edits: Edits(), edge: 512)
         let tags = Self.classify(sample)
         let camera = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? image.width
         let height = properties[kCGImagePropertyPixelHeight] as? Int ?? image.height
 
+        let corrections = bytes.flatMap { Self.raw.contains(input.pathExtension.lowercased()) ? LensCorrections.read($0) : nil }
+        let correctable = bytes == nil ? Self.supportsLensCorrection(input) : corrections?.adjustable == true
         var photo = Photo(url: input, digest: digest,
                      width: width, height: height,
                      camera: camera,
                      lens: exif[kCGImagePropertyExifLensModel] as? String ?? aux[kCGImagePropertyExifAuxLensModel] as? String ?? "",
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
                      settings: settings.joined(separator: "  ·  "), tags: tags,
-                     correctable: Self.supportsLensCorrection(input))
+                     correctable: correctable)
         photo.exif = metadata
         photo.rendering = Rendering()
-        if let file = file(neutralKey(photo, lens: true)) {
+        let preview = bytes == nil ? neutralKey(photo, lens: true) : key(photo, "embedded")
+        if let file = file(preview) {
             try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
         }
         // Ingest has already verified the original and any destination copy.
-        photo.requiresLensWarp = Self.requiredLensWarp(input, expected: nil)
+        photo.requiresLensWarp = bytes == nil ? Self.requiredLensWarp(input, expected: nil) : corrections?.required ?? false
         if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
         let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = (tiff[kCGImagePropertyTIFFArtist] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -235,6 +281,23 @@ package actor ImportBatch {
                 candidates[size, default: []].append(url)
             }
         }
+    }
+
+    package func list(_ urls: [URL]) throws -> [Photo] {
+        let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
+        var seen = Set<String>()
+        var result = [Photo]()
+        for url in urls where known[url.path] == nil && seen.insert(url.path).inserted {
+            try Task.checkCancellation()
+            guard let stamp = try? FileStamp(url), !stamp.placeholder else { continue }
+            var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
+                              camera: "", lens: "", capture: "", settings: "", tags: [], correctable: false)
+            photo.pending = Photo.Pending(stamp: stamp, credit: credit)
+            photo.photographer = credit
+            photo.rendering = Rendering()
+            result.append(photo)
+        }
+        return result
     }
 
     package struct Original: Sendable {

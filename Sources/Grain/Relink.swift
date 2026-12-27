@@ -3,7 +3,7 @@ import Foundation
 
 // A large batch may take seconds to hash. Check both ends again after the
 // last hash, so replacing an early file invalidates the whole proposal.
-struct FileStamp: Hashable, Codable {
+package struct FileStamp: Hashable, Codable {
     struct Identity: Hashable, Codable {
         let device: dev_t
         let inode: ino_t

@@ -29,6 +29,7 @@ sg_model *sg_model_create(void);
 void sg_model_destroy(sg_model *model);
 // Existing slots keep their identity even when a file moves. Append in order.
 void sg_model_update(sg_model *model, const uint8_t *bytes, const sg_record *records, const size_t *slots, size_t count);
+void sg_model_discard(sg_model *model, const size_t *slots, size_t count);
 void sg_model_offline(sg_model *model, const size_t *slots, size_t count);
 // Output capacity is the catalogue size. A facet query also writes frequencies.
 size_t sg_model_query(sg_model *model, sg_query query, const uint8_t *bytes,

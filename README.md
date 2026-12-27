@@ -101,7 +101,7 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 
 ## First shoot
 
-1. **Import** with ⇧⌘I. **Add** leaves files where they are. **Copy** checks every selected original before opening photos, even if a RAW cannot be opened. Exact duplicates already copied to that folder are skipped. Inserting a card also offers to import it.
+1. **Import** with ⇧⌘I. **Add** is the default for folders. It leaves originals in place and lets you start editing while photo details load. **Copy** checks every selected original before opening photos, even if a RAW cannot be opened. Exact duplicates already copied to that folder are skipped. Inserting a card also offers to import it.
 2. **Cull** in Grid (G) or Loupe (E). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to move to the next photo. Filter by rating, camera, lens, exposure or time, then drag photos into collections or save the search as a smart collection.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
 4. **Export** with ⇧⌘E. Choose JPEGs, TIFFs, original RAWs or JPEGs with RAWs. Only selected photos are exported.

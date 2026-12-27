@@ -740,11 +740,14 @@ final class Library {
         report(skipped)
     }
 
+    private var savedDuringAdd: Set<Int>?
+
     private func saveChanges(at indices: [Int], _ changed: [Photo], retry: PhotoModel.Inverse? = nil) {
         guard !indices.isEmpty else { return }
         do {
             let inverse = try undo.map { _ in try model.inverse(photos, slots: indices) }
             try catalogue.save(changed)
+            savedDuringAdd?.formUnion(indices)
             if let inverse { registerUndo(inverse) }
             for (i, p) in zip(indices, changed) {
                 if photos[i].edits != p.edits, p.id == current {
@@ -850,6 +853,63 @@ final class Library {
         if monitor != nil { startMonitoring() }
     }
 
+    private func addReferences(_ files: [URL], batch: ImportBatch, queue: JobQueue, discovery: FolderDiscovery?) async throws {
+        let start = photos.count
+        let listed = try await batch.list(files)
+        savedDuringAdd = []
+        photos.append(contentsOf: listed)
+        if let first = listed.first {
+            clearFilters()
+            scope = .all
+            index()
+            select(first)
+        }
+        var changed = [Int]()
+        var receipts = OriginalAudit.Receipts()
+        var failures = [String]()
+        while !Task.isCancelled, let key = try? queue.next(), let file = URL(string: key) {
+            status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
+            do {
+                try await discovery?.validateAddition(file)
+                guard let i = model.find(file.path), let stamp = photos[i].pendingStamp else {
+                    guard try await batch.transfer(file) == nil else { throw Failure("The file became available after scanning. Add it again.") }
+                    queue.finish(skipped: 1)
+                    continue
+                }
+                let details = try await viewer.reference(photos[i])
+                try await discovery?.validateAddition(file)
+                try Task.checkCancellation()
+                let photo = details.restoringChanges(from: photos[i])
+                try catalogue.save([photo])
+                photos[i] = photo
+                if draft?.id == photo.id, let pending = draft { draft = details.restoringChanges(from: pending) }
+                receipts[file] = (stamp, photo.digest)
+                changed.append(i)
+                queue.finish(written: 1)
+                if queue.progress.refresh { index(changed: changed); changed.removeAll() }
+            } catch is CancellationError { break }
+            catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
+        }
+        await viewer.finishAdding()
+        model.update(photos, at: changed)
+        let discard = (start..<photos.count).filter { i in
+            photos[i].needsDetails && savedDuringAdd?.contains(i) != true && draft?.id != photos[i].id
+        }
+        if !discard.isEmpty {
+            model.discard(discard)
+            let dropped = Set(discard)
+            photos = photos.indices.compactMap { dropped.contains($0) ? nil : photos[$0] }
+        }
+        savedDuringAdd = nil
+        index(moved: !discard.isEmpty)
+        if !receipts.isEmpty { startMonitoring(receipts: receipts) }
+        let counts = "\(queue.progress.written) imported  ·  \(queue.progress.skipped) skipped  ·  \(failures.count) failed"
+        status = Task.isCancelled ? "Cancelled  ·  " + counts : counts
+        if !failures.isEmpty || error != nil {
+            error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
+        }
+    }
+
     func ingest(_ files: [URL], destination: URL?, photographer: String, reviewing: Bool = false) {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
@@ -866,6 +926,10 @@ final class Library {
             let queue = try JobQueue(files.map(\.absoluteString))
             var added = 0
             var failures = [String]()
+            if destination == nil {
+                try await addReferences(files, batch: batch, queue: queue, discovery: discovery)
+                return
+            }
             var first: Photo?
             defer {
                 index()
@@ -880,7 +944,7 @@ final class Library {
             // From this point on only the checked copies need to be available.
             var ready = [ImportBatch.Original]()
             while !Task.isCancelled, let key = try? queue.next(), let file = URL(string: key) {
-                status = "\(destination == nil ? "Adding" : "Copying") \(i+1) of \(files.count)  ·  \(file.lastPathComponent)"
+                status = "Copying \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
                 do {
                     try await discovery?.validateAddition(file)
                     let item = try await batch.transfer(file)

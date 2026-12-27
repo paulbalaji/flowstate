@@ -4,13 +4,13 @@ import Grain
 extension Library {
     var canUpdateOriginals: Bool { job == nil && !presenting && draft == nil }
 
-    func startMonitoring() {
+    func startMonitoring(receipts: OriginalAudit.Receipts = [:]) {
         stopMonitoring()
         newPhotos = []
         possibleMoves = []
         offlineFolders = []
         guard !photos.isEmpty || !trackedFolders.isEmpty else { return }
-        monitor = OriginalMonitor(self)
+        monitor = OriginalMonitor(self, receipts: receipts)
         monitor?.request()
     }
 
@@ -31,10 +31,10 @@ extension Library {
     private var pending = false
     private var force = false
 
-    init(_ library: Library) {
+    init(_ library: Library, receipts: OriginalAudit.Receipts) {
         self.library = library
         discovery = FolderDiscovery(excluding: library.catalogue.previews)
-        audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.projectURL)
+        audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.projectURL, receipts: receipts)
         watchFolders()
     }
 

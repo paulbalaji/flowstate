@@ -50,7 +50,7 @@ package enum LensCorrections: Equatable, Sendable {
         return try? Data(contentsOf: url, options: .alwaysMapped)
     }
 
-    fileprivate static func read(_ data: Data) -> sg_lens_corrections? {
+    static func read(_ data: Data) -> sg_lens_corrections? {
         data.withUnsafeBytes { bytes in
             var result = sg_lens_corrections()
             let status = sg_read_lens_corrections(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &result)
