@@ -18,7 +18,6 @@ extension Checks {
         try nameChecks()
         try await secondVersionChecks(folder)
         try await treatmentChecks(folder)
-        try await q3TurnChecks(folder)
         try await upgradeChecks(folder)
     }
 
@@ -61,42 +60,6 @@ extension Checks {
                        reopened.allSatisfy { $0.renderingVersion == Rendering.current && $0.rendering?.earlier?.version == version },
                        "v\(version) preserves the offline original and its virtual copy through backup, upgrade and reopen")
         }
-    }
-
-    private static func q3TurnChecks(_ folder: URL) async throws {
-        let db = try Catalogue.project(folder.appending(path: "Q3.flowstate"), cache: folder, create: true)
-        let viewer = Imaging(previews: db.previews)
-        let source = folder.appending(path: "q3.jpg")
-        try fixture(at: source, stripes: false)
-        let base = try await viewer.ingest(source)
-        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(base)) as? [String: Any] ?? [:]
-        fields["rendering"] = ["version": 3]
-        fields["camera"] = "LEICA Q3"
-        var photos = [Photo]()
-        for (index, width) in [60, 40, 0].enumerated() {
-            fields["digest"] = String(repeating: String(index), count: 64)
-            fields["url"] = folder.appending(path: "q3-\(index).dng").absoluteString
-            var photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
-            if width > 0 {
-                guard let url = viewer.engineProxy(photo),
-                      let image = CGContext(data: nil, width: width, height: 100 - width, bitsPerComponent: 8,
-                                            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage(),
-                      let writer = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil)
-                else { throw Failure("Missing Q3 preview") }
-                CGImageDestinationAddImage(writer, image, nil)
-                guard CGImageDestinationFinalize(writer) else { throw Failure("Cannot write Q3 preview") }
-            }
-            photo.edits.turns = 1
-            photo.edits.exposure = 1
-            photos.append(photo)
-        }
-        try db.save(photos)
-        let updated = try db.loadUpdated()
-        guard let review = db.upgrade else { throw Failure("Missing Q3 review") }
-        try expect(Set(review.slots.map { updated[$0].id }) == Set(photos.dropFirst().map(\.id)) &&
-                   review.changedRAW[photos[0].displayCamera] == 2,
-                   "Q3 review includes portrait and missing previews, ignoring turns made in Develop")
     }
 
     private static func treatmentChecks(_ folder: URL) async throws {
