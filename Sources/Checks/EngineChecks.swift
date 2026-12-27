@@ -284,8 +284,8 @@ extension Checks {
             // The preview is reduced before the tone curve and the export after it.
             // Fine contrast differs a little. The brightness as a whole must not.
             let limit: Drift = switch stack {
-            case 3: noisy ? .noisyMaximum : .maximum
-            case 2: noisy ? .noisySharpened : .sharpened
+            case 3: noisy ? .noisyMaximum : photo.profileCamera == .canon5d4 ? .canonMaximum : .maximum
+            case 2: noisy ? .noisySharpened : photo.profileCamera == .gr3 ? .ricohSharpened : .ordinary
             default: noisy ? .noisy : photo.digest == holedRoof && exposure == 1 ? .holes : .ordinary
             }
             try expect(matches(mean, limit), "\(label) export matches its Develop preview")
@@ -395,17 +395,10 @@ extension Checks {
     // How far an export may be from its preview, in codes of 255.
     enum Drift {
         case ordinary
-        // Only for edits with Sharpening. Temporary, see the notes for 0.2.1
-        // in docs/lightroom-coverage.md. Since 95f77e8 Sharpening is as strong as
-        // in Lightroom and makes fine detail slightly brighter. The reduced
-        // preview has already lost that detail, so it stays slightly darker.
-        // Ricoh GR III measures 1.1. In 0.2.1 limit this to that camera until the
-        // cause is fixed.
-        case sharpened
-        // Texture, Clarity and Sharpening at the maximum on top of each other.
-        // The Canon EOS 5D Mark IV measures 6.8. Temporary. In 0.2.1 limit this to
-        // that camera until the cause is fixed. All others go back to 6.
         case maximum
+        // Sharpening lifts fine detail lost in the reduced preview. The GR III
+        // measures 1.1 brighter, the 5D Mark IV 6.8 with all controls raised.
+        case ricohSharpened, canonMaximum
         // Only for the R6 Mark III photo below at +1 EV, which measures 1.53 and
         // 1.34 in Adobe Color. The preview is reduced before the photo is
         // developed and the export after it. Around fine repeating detail the two
@@ -424,8 +417,9 @@ extension Checks {
     static func matches(_ mean: (size: Double, shift: Double), _ limit: Drift) -> Bool {
         let (size, shift) = switch limit {
         case .ordinary: (1.5, 1.0)
-        case .sharpened: (2.0, 1.5)
-        case .maximum: (7.0, 6.5)
+        case .maximum: (6.0, 5.0)
+        case .ricohSharpened: (2.0, 1.5)
+        case .canonMaximum: (7.0, 6.5)
         case .holes: (1.6, 1.4)
         case .noisy: (4.0, 3.6)
         case .noisySharpened: (4.6, 4.5)

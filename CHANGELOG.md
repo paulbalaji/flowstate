@@ -32,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.
+- Paste and Sync keep your Adobe profile and white balance if the original is offline or another photo has replaced it.
+- A damaged or incomplete RAW file with an Adobe profile now says so even when a Canon CR3 ends just before the picture data.
+- Adobe profiles now work on Ricoh GR III photos that record an ISO above 65535 in the extended EXIF fields.
 
 ## [0.2.0] - 2026-12-27
 
