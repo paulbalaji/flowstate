@@ -42,15 +42,15 @@ typedef struct {
     bool enabled; // defaults to true. Disabled entries keep their slot and Amount.
 } sg_glow;
 
-enum { SG_MAX_GLOWS = 5 };
+enum { SG_MAX_GLOWS = 5 }; // one of each style
 typedef struct {
     uint32_t count;
     sg_glow entries[SG_MAX_GLOWS]; // independent, order has no effect
 } sg_glow_list;
 
 enum { SG_GLOW_SELECT, SG_GLOW_ADD, SG_GLOW_REMOVE, SG_GLOW_RESET, SG_GLOW_TOGGLE };
-// Returns the new selection. Index is the style for Add, otherwise a slot.
-uint32_t sg_glow_edit(sg_glow_list *, uint32_t selected, uint32_t command, uint32_t index);
+// Glows go by their style. Returns the style to show next.
+uint32_t sg_glow_edit(sg_glow_list *, uint32_t selected, uint32_t command, uint32_t style);
 
 // Use sg_develop_defaults before setting individual sliders. All amounts in
 // slider units, signed percentages except where indicated.

@@ -1591,7 +1591,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     var photo = try workspacePhoto(root.appending(path: "lamp.jpg"), bytes: Data([1]))
     var list = sg_glow_list()
     for style in [1, 3] as [UInt32] { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), style) }
-    photo.edits.glow = try GlowList(list)
+    photo.edits.glow = GlowList(list)
     try catalogue.save([photo])
     let lib = try Library(catalogue: catalogue)
     let undo = UndoManager()
@@ -1627,14 +1627,14 @@ func checkMixedDeliveries(_ root: URL) throws {
 
 @MainActor private func checkGlowTarget(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Glow target")), jpeg = try workspaceJPEG()
-    var list = sg_glow_list()
-    for style in [1, 3] as [UInt32] { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), style) }
-    let photos = try (0...1).map { i in
+    let photos = try [[1, 3], [1]].enumerated().map { i, styles in
+        var list = sg_glow_list()
+        for style in styles { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), UInt32(style)) }
         // A photo that is found missing halfway takes no more changes.
         let url = root.appending(path: "target-\(i).jpg")
         try jpeg.write(to: url)
         var photo = try workspacePhoto(url, bytes: jpeg, width: 24, height: 16)
-        photo.edits.glow = try GlowList(list)
+        photo.edits.glow = GlowList(list)
         return photo
     }
     try catalogue.save(photos)
@@ -1664,14 +1664,13 @@ func checkMixedDeliveries(_ root: URL) throws {
     try click("Direction")
     guard target?.available(in: lib) != nil else { throw Failure("Direction is not on show") }
     lib.select(photos[1])
-    guard target?.available(in: lib) == nil else { throw Failure("+ would turn a hidden Motion") }
+    guard target?.available(in: lib) == nil else { throw Failure("+ would turn a missing Motion") }
     lib.select(photos[0])
-    try waitFor("Bloom") { !panel.contains("Glow, Direction") }
-    try panel.press("Motion")
+    try waitFor("Motion again") { panel.contains("Glow, Direction") }
     try click("Amount")
     lib.select(photos[1])
     target?.available(in: lib)?.step(1, coarse: false, fine: false, in: lib)
-    guard let after = lib.photos[1].edits.glow?.value, after.entries.0.amount == 41, after.entries.1.amount == list.entries.1.amount,
+    guard let after = lib.photos[1].edits.glow?.value, after.count == 1, after.entries.0.amount == 41,
           lib.photos[0].edits == photos[0].edits else { throw Failure("+ moved a glow that is not on show") }
     try waitFor("Bloom on the next photo") { !panel.contains("Glow, Direction") }
     try click("Range")
