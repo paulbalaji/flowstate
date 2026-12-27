@@ -51,6 +51,17 @@ package actor Imaging {
     private var canvasRenderer: CanvasFrame.Renderer?
     private var lastCanvas: (id: Photo.ID, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
 
+    // Grid can reuse the finished Fit texture without keeping the buffers
+    // used to recompute it on every slider change.
+    package func returnToGrid() async {
+        await engine.retainOnly(nil)
+        guard !Task.isCancelled else { return }
+        livePicture = nil
+        activePicture = nil
+        activePreview = nil
+        context.clearCaches()
+    }
+
     package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo

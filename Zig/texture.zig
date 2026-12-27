@@ -6,6 +6,12 @@ const local = @import("neighbourhood.zig");
 const RGB = local.RGB;
 const Field = @Vector(6, f32);
 
+const radius = 21;
+
+pub fn scratchBytes(width: usize, height: usize) usize {
+    return width * local.windowRows(width, height, radius) * @sizeOf(Field);
+}
+
 const Texture = struct {
     pub const guide_name = "texture";
     amount: f32,
@@ -41,7 +47,7 @@ pub fn strength(value: f32) f32 {
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     if (s.texture == 0 and !local.Guides.preparing(pic)) return;
-    try local.window(pic, scratch, 21, Texture{ .amount = strength(s.texture) });
+    try local.window(pic, scratch, radius, Texture{ .amount = strength(s.texture) });
 }
 
 test "texture reveals or softens fine blue detail across a strong brightness edge" {

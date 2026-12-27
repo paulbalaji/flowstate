@@ -261,7 +261,7 @@ struct Workspace: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in lib.endPreview() }
         .task(id: nativeView) {
             switch nativeView {
-            case .grid: await lib.viewer.engine.retainOnly(nil)
+            case .grid: await lib.viewer.returnToGrid()
             case .photo(let digest): await lib.viewer.engine.retainOnly(digest)
             case .compare: break
             }
