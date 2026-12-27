@@ -60,6 +60,7 @@ final class Library {
         didSet {
             if oldValue != current {
                 if develop || loupe || workspace.full || comparison != nil { gridPosition = nil }
+                keepingCandidate = false
                 endPreview()
                 keyboard.drag = nil
                 draft = nil
@@ -96,6 +97,7 @@ final class Library {
     var clipping: Bool { workspace.clipping }
     var compare: Bool { workspace.compare }
     var comparison: Compare?
+    var keepingCandidate = false
     var autoSync: Bool {
         get { workspace.auto_sync }
         set { workspace.auto_sync = newValue }
@@ -139,6 +141,10 @@ final class Library {
             if opened.insert(current).inserted, action == .develop { opening = current }
         }
         workspace = next
+        if keepingCandidate && !develop && !loupe {
+            keepingCandidate = false
+            refresh()
+        }
         return true
     }
 
@@ -618,10 +624,10 @@ final class Library {
     /// How the right panel was left. Crop and a closed panel both remove its views.
     var panels = PanelMemory()
     var active: Photo? {
-        if let comparison { return photos[comparison.active] }
-        return model.find(current, visible: true).map { visible[$0] }
+        model.find(current).map { photos[$0] }
     }
     var selection: [Photo] {
+        if selected.count == 1, let active, selected.contains(active.id) { return [active] }
         let items = visible
         return model.positions(selected, visible: true).map { items[$0] }
     }
@@ -713,7 +719,8 @@ final class Library {
 
     func index(moved: Bool = false, changed: [Int] = [], restoring: [UInt64]? = nil) {
         // Compare keeps catalogue positions. Undo can remove a copy or insert it again.
-        if moved { comparison = nil }
+        // Discarding unfinished additions only removes newly appended slots.
+        if moved && incoming == nil { comparison = nil }
         let photos = self.photos
         let rebuild = moved || folders.indexedCount != photos.count
         if rebuild {
@@ -821,14 +828,14 @@ final class Library {
 
     func refresh() {
         // Never expose the previous grid to Select All while text is pending.
+        visible = searchPending ? VisiblePhotos() : VisiblePhotos(photos, slots: query().slots)
+        // Compare can keep judging a photo after a mark filters it out.
+        if comparison != nil || (keepingCandidate && selected.count == 1 && active != nil) { return }
         if searchPending {
-            visible = VisiblePhotos()
             selected.removeAll()
             current = nil
             return
         }
-        visible = VisiblePhotos(photos, slots: query().slots)
-        guard comparison == nil else { return }
         let retained = model.positions(selected, visible: true)
         if retained.count != selected.count, finishTyping() { refresh(); return }
         if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
@@ -851,8 +858,17 @@ final class Library {
         }
     }
 
+    func selectAll() {
+        guard !visible.isEmpty else { return }
+        keepingCandidate = false
+        selected = Set(visible.map(\.id))
+        reconcileAnchor()
+    }
+
     func select(_ photo: Photo, modifiers: NSEvent.ModifierFlags = [], extending: Bool = false) {
         guard !searchPending else { return }
+        comparison = nil
+        if keepingCandidate, model.find(current, visible: true) == nil { selected.removeAll() }
         let id = photo.id
         let shift = modifiers.contains(.shift)
         // Resolve positions only for Shift-click. Ordinary clicks and keyboard
@@ -1087,7 +1103,10 @@ final class Library {
     }
 
     func neighbor(_ amount: Int) -> Photo? {
-        guard let index = model.find(current, visible: true) else { return nil }
+        guard let index = model.find(current, visible: true) else {
+            guard keepingCandidate else { return nil }
+            return amount < 0 ? visible.last : visible.first
+        }
         let next = sg_neighbor(index, visible.count, amount)
         return next < 0 ? nil : visible[next]
     }
@@ -1098,7 +1117,7 @@ final class Library {
     }
 
     func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
-        guard !searchPending else { return }
+        guard !searchPending || comparison != nil || keepingCandidate else { return }
         let ids = targets ?? selected
         let all = model.positions(ids)
         let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
@@ -1119,7 +1138,9 @@ final class Library {
             let inverse = try undo.map { _ in try model.inverse(photos, slots: indices, replacingWith: changed) }
             try catalogue.save(changed)
             if let inverse {
-                registerUndo { library in
+                let pending = changed.contains(where: \.needsDetails) ? inverse : nil
+                if let pending { pendingUndo.add(pending) }
+                registerUndo(pending: pending) { library in
                     let (slots, records) = try library.model.resolve(inverse, in: library.photos)
                     library.saveChanges(at: slots, records)
                 }
@@ -1164,18 +1185,30 @@ final class Library {
         return (redo ? undo?.redoActionName : undo?.undoActionName) == Self.catalogueAction
     }
 
-    func registerUndo(catalogueChange: Bool = false, _ action: @escaping @MainActor (Library) throws -> Void) {
-        undo?.registerUndo(withTarget: self) { library in
+    // Give provisional edits separate targets so UndoManager can drop
+    // empty actions from either stack without losing the rest of a group.
+    @ObservationIgnored private let pendingUndo = NSHashTable<PhotoModel.Inverse>.weakObjects()
+
+    func clearUndo() {
+        undo?.removeAllActions(withTarget: self)
+        for action in pendingUndo.allObjects { undo?.removeAllActions(withTarget: action) }
+    }
+
+    func registerUndo(catalogueChange: Bool = false, pending: PhotoModel.Inverse? = nil,
+                      _ action: @escaping @MainActor (Library) throws -> Void) {
+        let target: AnyObject = pending ?? self
+        undo?.registerUndo(withTarget: target) { [weak self] target in
             MainActor.assumeIsolated {
+                guard let library = self else { return }
                 do {
                     if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
                     try action(library)
                 } catch { library.error = error.localizedDescription }
                 guard library.error != nil, let undo = library.undo else { return }
                 // Dismissing the error moves the failed group back without writing.
-                undo.registerUndo(withTarget: library) { target in
+                undo.registerUndo(withTarget: target) { [weak library] _ in
                     MainActor.assumeIsolated {
-                        target.registerUndo(catalogueChange: catalogueChange, action)
+                        library?.registerUndo(catalogueChange: catalogueChange, pending: pending, action)
                     }
                 }
                 undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
@@ -1217,6 +1250,18 @@ final class Library {
         }
     }
 
+    private func discardPending(_ discard: [Int]) {
+        guard let first = discard.first else { return }
+        // A timed-out job can also discard older unfinished rows.
+        if let comparison, comparison.slots.contains(where: { $0 >= first }) { self.comparison = nil }
+        for action in pendingUndo.allObjects where model.discard(discard, from: action) {
+            undo?.removeAllActions(withTarget: action)
+        }
+        model.remove(discard)
+        let dropped = Set(discard)
+        photos = photos.indices.compactMap { dropped.contains($0) ? nil : photos[$0] }
+    }
+
     func abandonJob() {
         guard let job else { return }
         job.cancel()
@@ -1229,11 +1274,9 @@ final class Library {
         if incoming != nil {
             // Keep edited provisional rows for recovery, just as on a crash.
             let discard = photos.indices.filter { photos[$0].needsDetails && !photos[$0].hasPendingEdits && photos[$0].id != draft?.id }
-            model.remove(discard)
-            let dropped = Set(discard)
-            photos = photos.indices.compactMap { dropped.contains($0) ? nil : photos[$0] }
+            discardPending(discard)
+            index(moved: !discard.isEmpty, changed: Array(photos.indices.prefix(model.count)))
             incoming = nil
-            index(moved: true, changed: Array(photos.indices.prefix(model.count)))
         }
         journal?.close()
         let names = journal?.pending.sorted().joined(separator: ", ") ?? workingFile ?? ""
@@ -1372,11 +1415,7 @@ final class Library {
         let discard = listed.compactMap { model.find($0.id) }.filter { i in
             photos[i].needsDetails && !photos[i].hasPendingEdits && draft?.id != photos[i].id
         }
-        if !discard.isEmpty {
-            model.remove(discard)
-            let dropped = Set(discard)
-            photos = photos.indices.compactMap { dropped.contains($0) ? nil : photos[$0] }
-        }
+        discardPending(discard)
         index(moved: !discard.isEmpty)
         var issues = originalIssues
         for file in files {
@@ -1398,8 +1437,9 @@ final class Library {
         guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
         // A photographer can keep culling while the card copies or Add lists files.
         let anchor = current, selection = selected, place = scope, filters = filter
+        let canFollow = comparison == nil && !keepingCandidate && filters.search.isEmpty
         func follow() -> Bool {
-            filters.search.isEmpty && current == anchor && selected == selection && scope == place && filter == filters
+            canFollow && current == anchor && selected == selection && scope == place && filter == filters
         }
         run(wait: "Finish importing first") { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
@@ -1775,6 +1815,7 @@ extension Library {
         let parentKey = PathKey(first.url.path)
         let copyOnly = removed.count == 1 && first.virtualCopy != nil
         let parent = copyOnly ? try model.identities([parentKey]).first : nil
+        let histories = removed.map { model.history($0.id) ?? [] }
         let saved = try catalogue.remove(removed)
         let survivors = photos.count - removed.count
         let updated = model.updated.intersection(IndexSet(slots))
@@ -1828,6 +1869,9 @@ extension Library {
             library.model.updated.formUnion(updated)
             library.model.rawReview.formUnion(rawReview)
             library.index(moved: true, changed: slots, restoring: ids)
+            for (slot, history) in zip(slots, histories) {
+                for edits in history.reversed() { library.model.remember(edits, at: slot) }
+            }
             if library.model.find(records[0].id, visible: true) != nil { library.select(records[0]) }
             library.monitor?.request()
             library.registerUndo(catalogueChange: true) { try $0.removeVersions(ids) }

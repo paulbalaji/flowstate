@@ -80,7 +80,7 @@ final class Projects {
                 let (db, photos, folders, filters) = try await Self.prepare(url, root: root, create: create)
                 try Task.checkCancellation()
                 let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters)
-                if let library { library.undo?.removeAllActions(withTarget: library) }
+                library?.clearUndo()
                 library?.savePosition()
                 library?.stopMonitoring()
                 library?.heldPanel = nil

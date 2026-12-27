@@ -78,6 +78,19 @@ import Grain
     try key("p")
     guard !lib.visible.contains(where: { $0.id == hidden }), lib.active?.id == hidden,
           lib.active?.flag == .pick else { throw Failure("A filtered candidate lost its next mark") }
+    lib.sheet = .export
+    guard lib.sheetTargets == [hidden] else { throw Failure("Export missed a filtered candidate") }
+    lib.sheet = nil
+    try key("d")
+    undo.beginUndoGrouping()
+    lib.change { $0.edits.exposure = 1 }
+    undo.endUndoGrouping()
+    guard lib.develop, lib.active?.id == hidden, lib.active?.edits.exposure == 1,
+          lib.selection.map(\.id) == [hidden] else { throw Failure("Develop edited a different photo after Compare") }
+    undo.undo()
+    guard lib.active?.id == hidden, lib.active?.edits.exposure == 0 else { throw Failure("Undo lost the filtered candidate") }
+    lib.step(1)
+    guard lib.current == lib.visible.first?.id, lib.selected.count == 1 else { throw Failure("Could not leave the filtered candidate") }
     try key("g")
     lib.filter = SavedFilter(name: "")
     lib.current = order[3]

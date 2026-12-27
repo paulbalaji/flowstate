@@ -189,7 +189,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     struct Pending: Codable, Sendable {
         let stamp: FileStamp
         let credit: String
-        var capture: String?
+        let capture: String?
     }
     var pending: Pending?
     package var pendingStamp: FileStamp? { pending?.stamp }
@@ -583,13 +583,7 @@ package final class Catalogue {
             // An unedited provisional row lives only in the grid. Undo
             // withdraws its earlier edit without losing the in-flight read.
             if !photo.needsDetails || photo.hasPendingEdits {
-                var record = photo
-                // Read the capture time only for an edit saved before Add has
-                // finished. Listing a shoot must not open every original.
-                if let pending = photo.pending, pending.capture == nil, try FileStamp(photo.url) == pending.stamp {
-                    record.pending?.capture = Photo.captureTime(at: photo.url)
-                }
-                data.append(contentsOf: try encoder.encode(record))
+                data.append(contentsOf: try encoder.encode(photo))
             }
             data.append(0)
         }

@@ -905,7 +905,7 @@ struct Workspace: View {
         case .reset: lib.commit(photo, Edits(), reset: true)
         case .auto(let balance): if lib.job == nil { lib.autoAdjust(photo, whiteBalance: balance) }
         case .reveal: Finder.reveal(photo.url)
-        case .selectAll: lib.selected = Set(lib.visible.map(\.id))
+        case .selectAll: lib.selectAll()
         case .rotate(let turn): lib.mark(editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
         case .rate, .flag, .star, .comparePhotos: return false

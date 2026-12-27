@@ -54,6 +54,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export stops if its folder is moved or replaced. If the previous file cannot go to the Trash, the result shows its new name.
 - You can stop opening a project on an unresponsive drive. Moving a preset to the Trash no longer holds up editing.
 - A slow card or drive no longer stops you editing or cancelling during import, export or reconnection.
+- Edits and exports in Compare stay on the highlighted photo when an import finishes. Develop and Loupe open that photo even if its new rating hides it from the grid.
+- Stopping Add no longer blocks Undo. If you rated several photos together, Undo still restores the ratings of those you kept.
+- Locate Original recognises a photo moved during Add without reopening the catalogue.
+- Undo restores Develop History when you remove a photo or virtual copy.
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
 - Offline photos keep their saved previews and earlier edits across catalogue updates. Older previews are marked out of date.

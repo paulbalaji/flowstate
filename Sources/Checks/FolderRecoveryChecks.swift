@@ -15,7 +15,7 @@ extension Checks {
         let db = try Catalogue.project(project, cache: folder, create: true)
         let viewer = Imaging(previews: db.previews)
 
-        // Save an edit mid-Add, move the file before reopening, and require
+        // Move the file mid-Add before saving the edit, then require
         // all three metadata fields before accepting a new fingerprint.
         let interrupted = try Catalogue(at: folder.appending(path: "Interrupted"))
         let batch = try await ImportBatch(engine: viewer, destination: nil, photographer: "", library: [])
@@ -23,9 +23,10 @@ extension Checks {
         try fixture(at: original, stripes: true)
         var pending = try await batch.list([original])[0]
         pending.rating = 4
-        try interrupted.save([pending])
         let destination = nested.appending(path: pending.name)
         try files.moveItem(at: original, to: destination)
+        try interrupted.save([pending])
+        _ = try VerifiedMove.verify([(pending, destination)])
         let bytes = try Data(contentsOf: destination)
         let other = folder.appending(path: "other.jpg")
         try bytes.write(to: other)

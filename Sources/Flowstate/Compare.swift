@@ -103,7 +103,7 @@ import SwiftUI
             lib.send(.grid)
         case .develop, .loupe:
             lib.comparison = nil
-            lib.refresh()
+            lib.keepingCandidate = true
             lib.send(action)
         case .space, .zoom: state.zoom.toggle()
         case .magnify(let direction): state.zoom = direction > 0
@@ -130,7 +130,7 @@ extension Library {
         default: return false
         }
         if let comparison {
-            change([photos[comparison.active].id], update)
+            change(selected, update)
             if advance && error == nil {
                 if comparison.state.active == 0 { comparison.focus(1, in: self) }
                 else { comparison.step(1, in: self) }
