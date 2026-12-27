@@ -123,6 +123,8 @@ struct HeadingButtonStyle: ButtonStyle {
         let visible = shown || focused
         configuration.label.font(.system(size: Style.body))
             .foregroundStyle(!visible ? Color.clear : !enabled ? .disabledInk : hovering ? .ink : .restInk)
+            // Symbols carry room on their right that digits don't.
+            .offset(x: symbol ? 1.5 : 0)
             .padding(.leading, 6).frame(minWidth: symbol ? 20 : nil, alignment: .trailing).frame(height: Style.headerHeight)
             .focusRing(focused && enabled).contentShape(Rectangle()).onHover { hovering = $0 }
     }

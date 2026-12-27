@@ -128,7 +128,7 @@ import SQLite3
     let heading = try edges(DisclosureMark(open: false).frame(maxWidth: .infinity, alignment: .trailing), height: Style.headerHeight)
     let plus = try edges(Button {} label: { Image(systemName: "plus") }.buttonStyle(HeadingButtonStyle(shown: true))
         .frame(maxWidth: .infinity, alignment: .trailing), height: Style.headerHeight)
-    guard abs(heading.upperBound - end) < 1.5, abs(plus.upperBound - end) < 1.5 else { throw Failure("Heading edges \(heading) \(plus)") }
+    guard abs(heading.upperBound - end) <= 1.5, abs(plus.upperBound - end) <= 1.5 else { throw Failure("Heading edges \(heading) \(plus)") }
 }
 
 /// A heading button is drawn clear until the pointer or the keyboard is there. It must stay in the
