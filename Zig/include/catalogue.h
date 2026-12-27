@@ -26,9 +26,13 @@ int32_t sg_catalogue_open(const char *path, bool project, bool create, int64_t n
 // Rolls back any active write and releases the connection. NULL is allowed.
 void sg_catalogue_close(sg_catalogue *catalogue);
 
+// SQLite checks that the open database still owns its pathname.
+bool sg_catalogue_at_path(sg_catalogue *catalogue);
+
 // Snapshot committed data from an open or closed source into a self-contained
 // project. The caller reserves a fresh empty temporary file, owns its cleanup
 // on failure and publishes it only on success. Neither path is created here.
+// Returns -2 if the source moved during the copy.
 int32_t sg_catalogue_backup(const char *source, bool project, const char *temporary);
 
 // Describes the most recent failure. Valid until the next failure or close;

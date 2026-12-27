@@ -180,8 +180,12 @@ final class Library {
     var presenting: Bool { sheet != nil || error != nil }
 
     func cancelPresentation() {
-        if error != nil { error = nil }
-        else if subsetAction != nil { subsetAction = nil }
+        if error != nil {
+            error = nil
+            // UndoManager has finished moving each failed group to the other stack.
+            while undo?.redoActionName == "Retry Undo" { undo?.redo() }
+            while undo?.undoActionName == "Retry Redo" { undo?.undo() }
+        } else if subsetAction != nil { subsetAction = nil }
         else { sheet = nil }
     }
 
@@ -735,21 +739,12 @@ final class Library {
         report(skipped)
     }
 
-    private func saveChanges(at indices: [Int], _ changed: [Photo]) {
+    private func saveChanges(at indices: [Int], _ changed: [Photo], retry: PhotoModel.Inverse? = nil) {
         guard !indices.isEmpty else { return }
         do {
             let inverse = try undo.map { _ in try model.inverse(photos, slots: indices) }
             try catalogue.save(changed)
-            if let inverse {
-                undo?.registerUndo(withTarget: self) { library in
-                    MainActor.assumeIsolated {
-                        do {
-                            let (slots, records) = try library.model.resolve(inverse, in: library.photos)
-                            library.saveChanges(at: slots, records)
-                        } catch { library.error = error.localizedDescription }
-                    }
-                }
-            }
+            if let inverse { registerUndo(inverse) }
             for (i, p) in zip(indices, changed) {
                 if photos[i].edits != p.edits, p.id == current {
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -765,7 +760,29 @@ final class Library {
             }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
             index(changed: indices)
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            self.error = error.localizedDescription
+            guard let retry, let undo, undo.isUndoing || undo.isRedoing else { return }
+            // Moving this group back only restores the retry, without writing any photos.
+            undo.registerUndo(withTarget: self) { library in
+                MainActor.assumeIsolated {
+                    library.registerUndo(retry)
+                    library.undo?.setActionName("")
+                }
+            }
+            undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
+        }
+    }
+
+    private func registerUndo(_ inverse: PhotoModel.Inverse) {
+        undo?.registerUndo(withTarget: self) { library in
+            MainActor.assumeIsolated {
+                do {
+                    let (slots, records) = try library.model.resolve(inverse, in: library.photos)
+                    library.saveChanges(at: slots, records, retry: inverse)
+                } catch { library.error = error.localizedDescription }
+            }
+        }
     }
 
     func run(_ operation: @escaping @MainActor () async throws -> Void) {
@@ -838,7 +855,13 @@ final class Library {
         run { [self] in
             status = "Preparing import…"
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
-            let batch = try await ImportBatch(engine: worker, destination: destination, photographer: photographer, library: photos)
+            let batch: ImportBatch
+            do {
+                batch = try await ImportBatch(engine: worker, destination: destination, photographer: photographer, library: photos)
+            } catch is CancellationError {
+                status = "Cancelled  ·  0 imported  ·  0 skipped  ·  0 failed"
+                return
+            }
             let queue = try JobQueue(files.map(\.absoluteString))
             var failures = [String]()
             var first: Photo?
@@ -851,29 +874,32 @@ final class Library {
                     startMonitoring()
                 }
             }
-            while let key = try queue.next() {
+            while let key = queue.next() {
                 guard let file = URL(string: key) else { throw Failure("Invalid import source.") }
                 status = "Importing \(queue.progress.completed + 1) of \(queue.progress.total)  ·  \(file.lastPathComponent)"
                 do {
                     try await discovery?.validateAddition(file)
-                    let photo = try await batch.add(file) { [self] item in
+                    let photo = try await batch.add(file, publish: { [self] item in
                         try await discovery?.validateAddition(file)
                         try Task.checkCancellation()
                         try catalogue.save([item])
                         photos.append(item)
-                    }
+                    })
                     queue.finish(written: photo == nil ? 0 : 1, skipped: photo == nil ? 1 : 0)
                     if first == nil { first = photo }
                     if queue.progress.refresh { index() }
-                } catch is CancellationError { throw CancellationError() }
+                } catch is CancellationError { break }
                 catch {
                     queue.finish(failed: 1)
-                    if failures.count < 6 { failures.append("\(file.lastPathComponent) · \(error.localizedDescription)") }
+                    failures.append("\(file.path) · \(error.localizedDescription)")
                 }
             }
             let totals = queue.progress
-            status = "\(totals.written) imported  ·  \(totals.skipped) skipped  ·  \(totals.failed) failed"
-            if !failures.isEmpty { error = failures.joined(separator: "\n") }
+            let counts = "\(totals.written) imported  ·  \(totals.skipped) skipped  ·  \(totals.failed) failed"
+            status = Task.isCancelled ? "Cancelled  ·  " + counts : counts
+            if !failures.isEmpty || error != nil {
+                error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
+            }
         }
     }
 
@@ -950,7 +976,8 @@ final class Library {
             let queue = try JobQueue(keys)
             var skipped = [String](), failures = [String]()
             var rendered = [RenderedJPEG]()
-            while let key = try queue.next() {
+            while let key = queue.next() {
+                try Task.checkCancellation()
                 guard let plan = frozen[key] else { throw Failure("Missing export source.") }
                 status = "Exporting \(queue.progress.completed + 1) of \(queue.progress.total)"
                 let report = try await worker.deliver(plan, folder: folder, options: options)

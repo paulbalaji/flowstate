@@ -20,8 +20,8 @@ package final class JobQueue {
 
     deinit { sg_queue_destroy(queue) }
 
-    package func next() throws -> String? {
-        try Task.checkCancellation()
+    package func next() -> String? {
+        guard !Task.isCancelled else { return nil }
         return sg_queue_next(queue).map { String(cString: $0) }
     }
 

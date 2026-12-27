@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 
 - Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
@@ -14,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Silvergrain is now called flowstate.** It starts with a new catalogue. The old one stays where it was, and Silvergrain 0.1.0 can still open it.
+- A new icon: the tone curve as an ƒ.
 - Develop draws JPEG, HEIC, PNG and TIFF photos, and RAW files with an Adobe profile, with its own engine. RAW files with other profiles still use Apple's decoder.
 - While an original is offline, its photo can show an older preview, marked as out of date.
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
@@ -30,6 +33,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Back Up Catalogue warns you if another file has taken the place of the open catalogue.
+- Copy waits for the drive to save the photo and its place in the folder before reporting success.
+- If a save fails during Undo or Redo, you can try the same action again.
+- Auto Sync switches off when you leave Develop, so Reset in Loupe affects only the photo on screen.
+- Copy no longer skips a photo just because it is on another card or in another folder.
+- An import you cancel, or one that loses its card, still lists the photos that failed.
 - A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
 
 ### Known limitations
@@ -51,5 +60,6 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/paulbalaji/flowstate/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0
