@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Every photo starts from one of two profiles. Press V to switch. Develop, previews and exports use the same one.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/profiles/">
+  <meta property="og:title" content="Colour and Monochrome profiles · flowstate">
+  <meta property="og:description" content="Every photo starts from one of two profiles. Press V to switch. Develop, previews and exports use the same one.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/flowers-mono.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1000">
+  <meta property="og:image:height" content="666">
+  <meta property="og:image:alt" content="Wildflowers beside a stream in Monochrome">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Colour and Monochrome profiles · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/profiles/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-3-0/">Since 0.3.0</a></p>
+        <h1 id="title">Colour and Monochrome</h1>
+      </div>
+      <p>Every photo starts from one of two profiles. Press V to switch between them. Neither needs Lightroom or anything else from Adobe.</p>
+    </section>
+
+    <section class="pick photo" role="radiogroup" aria-labelledby="flowers-title">
+      <input id="flowers-one" name="flowers" type="radio">
+      <input id="flowers-two" name="flowers" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/flowers-colour.avif"><img src="/photos/flowers-colour.jpg" fetchpriority="high" width="1024" height="682" alt="Pink and yellow wildflowers beside a stream"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/flowers-mono.avif"><img src="/photos/flowers-mono.jpg" fetchpriority="high" width="1024" height="682" alt="The same flowers and stream in black and white"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="flowers-title">One key</h2>
+        <p class="bar">
+          <label for="flowers-one">Colour</label>
+          <label for="flowers-two">Monochrome</label>
+        </p>
+        <p>Nothing but the profile has changed here. From this point, B&amp;W Mix sets how light or dark each colour becomes, for example to lift the flowers off the leaves.</p>
+        <p class="note">Clements Mountain, exported in 0.5.0</p>
+      </div>
+    </section>
+
+    <section class="prose" id="two" aria-labelledby="two-title">
+      <h2 id="two-title">Why only two</h2>
+      <div>
+        <p>Before 0.3.0 there was also Standard, Vivid, Soft and a pair of Adobe profiles, and the Adobe ones needed Lightroom Classic on your Mac. That was a choice to make before you’d touched a slider.</p>
+        <p>Now there’s one starting point for colour and one for black and white. Everything beyond that is a slider you can see, or a preset that moves those sliders. Develop, thumbnails and exports all use the same profile.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="start" aria-labelledby="start-title">
+      <h2 id="start-title">How a photo starts</h2>
+      <ul>
+        <li><strong>White balance</strong> RAW photos open as shot. Press W and click something neutral to correct it, or set Temp in Kelvin.</li>
+        <li><strong>Exposure</strong> Auto aims for a balanced mid-tone and holds back when highlights would clip. It moves Exposure and leaves the other sliders alone.</li>
+        <li><strong>Noise</strong> New RAW photos start with colour noise reduction at 25 and no sharpening.</li>
+        <li><strong>Lens</strong> Corrections that come with the file are applied by themselves. Lens Corrections says which ones, or why there are none.</li>
+      </ul>
+    </section>
+
+    <section class="prose" id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title">What to expect</h2>
+      <div>
+        <p>The same photo looks different here than in Lightroom, because these aren’t Adobe’s profiles. That also affects presets and imported edits.</p>
+        <p>A preview can still differ slightly from the finished file. Exports are always made from the original, so if the last bit of highlight detail matters, check it there. High ISO photos differ the most, and <a href="/features/high-iso/">we’re working on those</a>.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/raw/">RAW files</a></strong> Which cameras and files open.</li>
+        <li><strong><a href="/features/presets/">Presets</a></strong> What happens to a Lightroom profile.</li>
+        <li><strong><a href="/features/grain/">Film grain</a></strong> Night Colour turns grey in Monochrome.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Drop a JPEG or TIFF on flowstate to find the original and the settings you exported it with, even after a rename.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/find-exported-edit/">
+  <meta property="og:title" content="Find the edit behind an exported photo · flowstate">
+  <meta property="og:description" content="Drop a JPEG or TIFF on flowstate to find the original and the settings you exported it with, even after a rename.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/recall.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1000">
+  <meta property="og:image:height" content="485">
+  <meta property="og:image:alt" content="An exported photo of Oldman Lake beside the current black and white edit">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Find the edit behind an exported photo · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/find-exported-edit/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-4-0/">Since 0.4.0</a></p>
+        <h1 id="title">Find the edit behind an export</h1>
+      </div>
+      <p>Someone sends back a JPEG and asks for a print. You’ve changed the edit since. Drop the file on the window, and flowstate finds the photo and the settings it was exported with.</p>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" srcset="/photos/recall.avif"><img src="/photos/recall.jpg" fetchpriority="high" width="2060" height="1000" alt="A comparison of the exported file on the left and the current black and white edit on the right, with buttons for a virtual copy and a snapshot"></picture>
+      <figcaption>The file was renamed after the export and the photo is black and white by now. flowstate still finds the colour version.</figcaption>
+    </figure>
+
+    <section class="prose" id="use" aria-labelledby="use-title">
+      <h2 id="use-title">Get the earlier edit back</h2>
+      <div>
+        <p>Open the catalogue you exported from. Drop the JPEG or TIFF on the window, or choose it with File → Find Exported Edit… in the menu. If it’s the exact file, the photo opens in Develop with the date of the export.</p>
+        <p>If you’ve changed the edit since, you see both side by side. <strong>Save Snapshot</strong> keeps the exported settings with the photo. <strong>Create Virtual Copy</strong> gives you a second version to work on. Neither touches your current edit.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="changed" aria-labelledby="changed-title">
+      <h2 id="changed-title">If the file was changed</h2>
+      <div>
+        <p>A picture that was resized, saved again or cropped a little isn’t an exact match any more. flowstate then shows possible matches, and you compare them with your file.</p>
+        <p>We tried this with 3,670 public photos, once at half size and once with a crop from the middle. The right photo was among the matches in all 7,340 searches. Seven searches also offered a photo that had nothing to do with it. Frames from the same burst are harder to tell apart.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="versions" aria-labelledby="versions-title">
+      <h2 id="versions-title">Keep two versions on purpose</h2>
+      <div>
+        <p>If you know you’ll want both, don’t rely on an export. Press ⌘’ for a virtual copy. It’s a photo of its own in Library with its own edits, but there’s no second file on disk.</p>
+        <p>For a state you may want to return to, press ⌘N in Develop and give the snapshot a name. Click it under Snapshots to go back. Undo and History only last until you quit, snapshots stay.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title">What it needs</h2>
+      <div>
+        <p>The record of each export is kept in your catalogue, not in the file. So flowstate needs the catalogue you exported from, and the export has to be from 0.4.0 or later. For older files it can only suggest photos that look the same, without a date or settings.</p>
+        <p>The search runs on your Mac and never changes the file.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/presets/">Presets</a></strong> Keep a look for other photos.</li>
+        <li><strong><a href="/features/projects/">Projects and backups</a></strong> Where your edits are kept.</li>
+        <li><strong><a href="/shortcuts/">All shortcuts</a></strong> Every key in Library and Develop.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

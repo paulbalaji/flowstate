@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Bring folders, stars, flags, collections, virtual copies and supported edits from Lightroom Classic 16.1. See the numbers before you import.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/lightroom-import/">
+  <meta property="og:title" content="Import a Lightroom Classic catalogue · flowstate">
+  <meta property="og:description" content="Bring folders, stars, flags, collections, virtual copies and supported edits from Lightroom Classic 16.1. See the numbers before you import.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/lightroom-review.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1000">
+  <meta property="og:image:height" content="577">
+  <meta property="og:image:alt" content="The review before importing a Lightroom catalogue, with what comes across and what stays">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Import a Lightroom Classic catalogue · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/lightroom-import/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-5-0/">Since 0.5.0</a></p>
+        <h1 id="title">Import a Lightroom Classic catalogue</h1>
+      </div>
+      <p>You see what will come across and what won’t before anything is added. Your Lightroom catalogue and your originals stay as they are.</p>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" srcset="/photos/lightroom-review.avif"><img src="/photos/lightroom-review.jpg" fetchpriority="high" width="1560" height="900" alt="The review: a list of what is included, which edits come across and what is left in Lightroom, with an Import button"></picture>
+      <figcaption>The review for a small made-up catalogue with public photos.</figcaption>
+    </figure>
+
+    <section class="steps" id="use" aria-labelledby="use-title">
+      <h2 id="use-title">How to import</h2>
+      <ol>
+        <li>Back up your Lightroom catalogue and close Lightroom Classic.</li>
+        <li>In flowstate, open the project the photos should go into, or make a new one with ⌥⌘N.</li>
+        <li>Choose File → Import Lightroom Catalogue… and select the catalogue. flowstate reads a private copy of it.</li>
+        <li>Read the review, above all what’s left in Lightroom. Then click Import.</li>
+        <li>Look through a few photos in Library. Undo Import takes the whole import back in one step.</li>
+      </ol>
+    </section>
+
+    <section class="facts" id="what" aria-labelledby="what-title">
+      <h2 id="what-title">What comes across</h2>
+      <ul>
+        <li><strong>Your sorting</strong> Folders, stars, picks, rejects and ordinary collections. Photos join a collection of the same name if you already have one.</li>
+        <li><strong>Virtual copies</strong> With their names, ratings and edits. A copy that can’t be matched to its original stays in Lightroom.</li>
+        <li><strong>Edits</strong> The settings flowstate has too, including crop and straighten. In Develop, open Presets to see what was changed or left out for each photo.</li>
+        <li><strong>Photos on other drives</strong> They keep their place in the folders. Connect the drive to see and export them.</li>
+      </ul>
+    </section>
+
+    <section class="prose" id="left" aria-labelledby="left-title">
+      <h2 id="left-title">What stays in Lightroom</h2>
+      <div>
+        <p>Masks, healing, Lens Blur, snapshots, history, stacks, smart collections, collection sets, colour labels, keywords, titles, captions and credits. Keep your Lightroom catalogue for those.</p>
+        <p>Photos whose size or capture time don’t match the catalogue stay out too. The review counts them, so you know how many to look for.</p>
+      </div>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/lightroom-tall.avif"><source type="image/avif" srcset="/photos/lightroom.avif"><img src="/photos/lightroom.jpg" loading="lazy" width="2160" height="1440" alt="Library after an import: twelve photographs with stars and flags, their folders and a collection on the left"></picture>
+      <figcaption>The same catalogue in Library afterwards.</figcaption>
+    </figure>
+
+    <section class="prose" id="again" aria-labelledby="again-title">
+      <h2 id="again-title">Import again later</h2>
+      <div>
+        <p>You don’t have to switch in one day. Import the same catalogue again to add new photos, or edits that were missing the first time. Photos you’ve edited in flowstate since then stay as you left them, even if you reset them.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title">What to expect</h2>
+      <div>
+        <p>We’ve only checked catalogues from Lightroom Classic 16.1, and virtual copies only with catalogues we made up. flowstate stops if it doesn’t recognise the layout. Edits made with a process version other than 15.4 stay in Lightroom.</p>
+        <p>Your photos will look different. Colour and Monochrome are flowstate’s own profiles, not Adobe’s, so try one shoot and compare before you move the rest.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/lightroom/">Coming from Lightroom Classic</a></strong> What’s the same, what’s different and what’s missing.</li>
+        <li><strong><a href="/features/profiles/">Colour and Monochrome</a></strong> Why the same photo looks different.</li>
+        <li><strong><a href="/features/lightroom-export/">Take edits to Lightroom</a></strong> What we plan for the way back.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

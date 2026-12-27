@@ -221,7 +221,8 @@ figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
 .strip p { max-width: 40rem; margin: 1.25rem 0 1.75rem }
 .strip span { display: block; margin-top: .5rem; font-size: .9375rem }
 .shortcuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .75rem calc(var(--gutter) * 1.5) }
-.shortcuts div { display: grid; grid-template-columns: 5.5rem 1fr; align-items: baseline }
+.shortcuts div { display: grid; grid-template-columns: minmax(5.5rem, max-content) 1fr; column-gap: .75rem; align-items: baseline }
+.shortcuts dt { white-space: nowrap }
 .shortcuts kbd { display: inline-block; min-width: 1.75rem; padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); text-align: center }
 
 .facts, #install { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr }

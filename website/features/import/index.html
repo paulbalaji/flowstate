@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Add photos where they are or copy them from a card with a check on each file. Correct a camera clock that was wrong.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/import/">
+  <meta property="og:title" content="Import a shoot · flowstate">
+  <meta property="og:description" content="Add photos where they are or copy them from a card with a check on each file. Correct a camera clock that was wrong.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/capture-time.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1000">
+  <meta property="og:image:height" content="666">
+  <meta property="og:image:alt" content="Adjust capture time moves three photos by 60 minutes">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Import a shoot · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/import/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-1-0/">Since 0.1.0</a></p>
+        <h1 id="title">Import a shoot</h1>
+      </div>
+      <p>Leave your photos where they are, or copy them from the card and have every copy checked. Press ⇧⌘I to start.</p>
+    </section>
+
+    <section class="prose" id="add" aria-labelledby="add-title">
+      <h2 id="add-title">Add or Copy</h2>
+      <div>
+        <p><strong>Add</strong> uses the files where they are and makes no second one. Choose it when the photos are already on the right drive. You can rate them while flowstate is still reading the rest.</p>
+        <p><strong>Copy</strong> is what you want for a card, so cards and USB sticks start with it. flowstate compares every copy with the original, skips files that are already there and keeps a RAW with its JPEG and XMP file. If two names clash, the new file gets a number.</p>
+        <p>Add doesn’t read edits that Lightroom saved in XMP files. <a href="/features/lightroom-import/">Import the Lightroom catalogue</a> for those.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="options" aria-labelledby="options-title">
+      <h2 id="options-title">When you need more</h2>
+      <ul>
+        <li><strong>A second copy</strong> Click Second copy… and choose another drive. That copy is checked against the card too.</li>
+        <li><strong>Several photographers</strong> Set who took the photos and give each one a folder. You can filter by photographer later.</li>
+        <li><strong>A folder that keeps growing</strong> File → Track Folder… watches a folder. New photos wait for you to review them before they’re added.</li>
+      </ul>
+    </section>
+
+    <section class="beside" id="time" aria-labelledby="time-title">
+      <div>
+        <h2 id="time-title">When a camera clock is wrong</h2>
+        <p>Two cameras an hour apart mix up a whole day. Select the photos from the wrong one, right-click and choose Adjust capture time… from the menu.</p>
+        <p>Enter the difference in minutes, or give one photo the right time and the others move with it. If you don’t know the difference, match two or more moments that both cameras caught.</p>
+        <p>Since 0.5.0, exported JPEGs and TIFFs carry the corrected time too. Your originals keep the old one.</p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/capture-time.avif"><img src="/photos/capture-time.jpg" loading="lazy" width="1500" height="1000" alt="Adjust capture time: three photos move by 60 minutes, and the original files stay as they are"></picture>
+    </section>
+
+    <section class="prose" id="next" aria-labelledby="next-title">
+      <h2 id="next-title">Planned: fewer decisions</h2>
+      <div>
+        <p>Two photographers told us what they want from a replacement for Lightroom. Most of it was already in the app, but it has to be easier to find and use.</p>
+        <p>For 0.6.0 we want flowstate to remember where each photographer’s photos go, so the second card needs no setup. Adding a folder should offer to track it. And we’ll count every click between card and first rating, then remove what isn’t needed.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="originals" aria-labelledby="originals-title">
+      <h2 id="originals-title">Planned: fix the time in the original</h2>
+      <div>
+        <p>Other apps still see the wrong time, because it’s in the original file. In 0.6.0 you should be able to correct it there as well. It will be off every time, and it will say how many files it’s about to change.</p>
+        <p>The date has a fixed length, so only those characters need to change. In our tests on copies, every other byte stayed the same in 27 of 27 files. Canon CR3 and Ricoh GR III files are left out, because they store the time in a second place that would then disagree.</p>
+        <p>This is the only case where flowstate would write to an original, and only if you ask.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/compare/">Compare photos</a></strong> Find the sharp frame.</li>
+        <li><strong><a href="/features/raw/">RAW files</a></strong> Which cameras and files open.</li>
+        <li><strong><a href="/features/projects/">Projects and backups</a></strong> Keep each shoot in a file of its own.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

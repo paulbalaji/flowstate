@@ -171,6 +171,8 @@ def problems(pages):
         text = f"{page.title} {page.description} {page.main}"
         if re.search("[–—]|&[mn]dash;", text):
             yield f"{page.path} has a dash that should be a comma or a full stop"
+        if re.search(r"…\.|\w\.\.(?!\.)", re.sub("<[^>]+>", "", text)):
+            yield f"{page.path} has two full stops in a row"
         for word in FILLER.findall(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} says “{word}”. Say what it does instead"
         if not jpeg_size(ROOT / page.image[0].lstrip("/")):
@@ -207,6 +209,11 @@ def problems(pages):
     leads = [next(iter(re.findall(r'<img [^>]*?src="([^"]+)"', page.main)), None) for page in pages if page.path.count("/") == 3]
     for picture in {lead for lead in leads if lead and leads.count(lead) > 2}:
         yield f"{picture} comes first on more than two pages"
+    for file in ROOT.rglob("*.avif"):
+        # Browsers can leave a picture from sips empty when its width or height is odd.
+        sizes = re.findall(rb"ispe\0{4}(.{4})(.{4})", file.read_bytes(), re.S)
+        if any(int.from_bytes(side, "big") % 2 for side in max(sizes, default=())):
+            yield f"/{file.relative_to(ROOT)} needs an even width and height"
     for page in pages:
         if page.path not in linked:
             yield f"No page links to {page.path}"

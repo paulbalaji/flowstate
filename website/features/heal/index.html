@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Cover sensor dust and small marks from a clean part of the same photo. How Heal, Clone and Show Spots work in flowstate, with their limits.">
+  <meta name="description" content="Cover dust and small marks from a clean part of the photo. How to use Heal and Clone in flowstate, and where they fall short.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/heal/">
   <meta property="og:title" content="Heal and clone small spots · flowstate">
-  <meta property="og:description" content="Cover sensor dust and small marks from a clean part of the same photo. How Heal, Clone and Show Spots work in flowstate, with their limits.">
+  <meta property="og:description" content="Cover dust and small marks from a clean part of the photo. How to use Heal and Clone in flowstate, and where they fall short.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/photos/heal-after.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -38,56 +38,50 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when now"><a href="/blog/0-5-0/">In 0.5.0</a></p>
+        <p class="when now"><a href="/blog/0-5-0/">Since 0.5.0</a></p>
         <h1 id="title">Heal small spots</h1>
       </div>
       <p>Cover sensor dust, a mark on a wall or a stone on the ice with a clean part of the same photo. Press Q in Develop and click the spot.</p>
     </section>
 
     <section class="pick photo" role="radiogroup" aria-labelledby="stones-title">
-      <input id="stones-before" name="stones" type="radio">
-      <input id="stones-after" name="stones" type="radio" checked>
+      <input id="stones-one" name="stones" type="radio">
+      <input id="stones-two" name="stones" type="radio" checked>
       <div class="view">
-        <picture class="one"><source type="image/avif" srcset="/photos/heal-before.avif"><img src="/photos/heal-before.jpg" width="1500" height="1000" alt="Glacier ice with dark stones scattered on it"></picture>
+        <picture class="one"><source type="image/avif" srcset="/photos/heal-before.avif"><img src="/photos/heal-before.jpg" fetchpriority="high" width="1500" height="1000" alt="Glacier ice with dark stones scattered on it"></picture>
         <picture class="two"><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" fetchpriority="high" width="1500" height="1000" alt="The same ice without the larger stones"></picture>
       </div>
       <div class="panel">
         <h2 id="stones-title">Eleven stones, eleven clicks</h2>
         <p class="bar">
-          <label for="stones-before">Before</label>
-          <label for="stones-after">After</label>
+          <label for="stones-one">Before</label>
+          <label for="stones-two">After</label>
         </p>
         <p>flowstate chose where to copy from each time. The finer grit is still there, because we left it.</p>
         <p class="note">Part of Grinnell Glacier, exported in 0.5.0</p>
       </div>
     </section>
 
-    <section class="facts" aria-labelledby="use-title">
+    <section class="steps" id="use" aria-labelledby="use-title">
       <h2 id="use-title">Cover a spot</h2>
-      <ul>
-        <li><strong>Click it.</strong> flowstate looks for a clean place in the photo and covers the spot from there.</li>
-        <li><strong>Or paint over it.</strong> Drag along a scratch or a hair to cover it in one go.</li>
-        <li><strong>Pick another source.</strong> Drag either circle if the repair looks wrong. Feather softens its edge and Opacity lets some of the original through.</li>
-        <li><strong>Heal or Clone.</strong> Heal keeps the texture of the source and matches the light and colour around the spot. Clone copies the source as it is.</li>
-        <li><strong>Look for dust.</strong> Show Spots turns the photo into black and white detail, so dust stands out in a plain sky. Raise Threshold to see fainter marks.</li>
-        <li><strong>Take it back.</strong> Each repair is one Undo step. You can also come back later, select one and change or delete it.</li>
-      </ul>
+      <ol>
+        <li>Press Q and click the spot, or paint along a scratch or a hair. flowstate looks for a clean place in the photo and covers the mark from there.</li>
+        <li>If the repair looks wrong, drag either of its circles. Feather softens the edge and Opacity lets some of the original through.</li>
+        <li>Choose Heal or Clone. Heal keeps the texture it copies and matches the light and colour around the spot. Clone copies the place as it is.</li>
+        <li>Turn on Show Spots to look for dust you’ve missed. The photo becomes black and white detail, and Threshold brings out fainter marks.</li>
+      </ol>
     </section>
 
     <figure>
-      <picture>
-        <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/heal-tool-tall.avif">
-        <source type="image/avif" srcset="/photos/heal-tool.avif">
-        <img src="/photos/heal-tool.jpg" loading="lazy" width="2160" height="1440" alt="Heal in Develop at 100%: two circles joined by a line on the ice, small rings on ten more repairs, and Size, Feather and Opacity on the right">
-      </picture>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/heal-tool-tall.avif"><source type="image/avif" srcset="/photos/heal-tool.avif"><img src="/photos/heal-tool.jpg" loading="lazy" width="2160" height="1440" alt="Heal in Develop at 100%: two circles joined by a line on the ice, small rings on ten more repairs, and Size, Feather and Opacity on the right"></picture>
       <figcaption>A selected repair has two circles. The one with the ring in the middle covers the spot, the other is where the copy comes from. Drag the dot on its edge to change the size.</figcaption>
     </figure>
 
-    <section class="facts" aria-labelledby="keys-title">
+    <section class="facts" id="keys" aria-labelledby="keys-title">
       <h2 id="keys-title">Shortcuts</h2>
       <dl class="shortcuts">
         <div><dt><kbd>Q</kbd></dt><dd>Open or close Heal</dd></div>
-        <div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Smaller or larger</dd></div>
+        <div><dt><kbd> [ </kbd> <kbd> ] </kbd></dt><dd>Smaller or larger</dd></div>
         <div><dt><kbd>H</kbd></dt><dd>Hide the markers</dd></div>
         <div><dt><kbd>Delete</kbd></dt><dd>Remove the selected repair</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>Stop a drag, then close Heal</dd></div>
@@ -95,33 +89,31 @@
       </dl>
     </section>
 
-    <section class="facts" aria-labelledby="rest-title">
+    <section class="facts" id="rest" aria-labelledby="rest-title">
       <h2 id="rest-title">With the rest of your edits</h2>
       <ul>
+        <li><strong>Order</strong> Repairs come before every other setting. If you change Exposure later, the repair still fits.</li>
         <li><strong>Crop and Transform</strong> A repair stays on its place in the photo when you crop, turn or straighten.</li>
-        <li><strong>Sliders</strong> Repairs come before every other setting. Changing Exposure later doesn’t change what a repair copied.</li>
-        <li><strong>Copy and Sync</strong> Heal starts unticked. Tick it when the same dust sits on a whole series. Repairs are added once and don’t replace the ones already there.</li>
+        <li><strong>Copy and Sync</strong> Heal starts unticked. Tick it when the same dust sits on a whole series. Existing repairs aren’t replaced.</li>
         <li><strong>Auto Sync and presets</strong> Both leave repairs alone.</li>
-        <li><strong>Versions</strong> Snapshots keep the repairs they were saved with, and a virtual copy has its own.</li>
-        <li><strong>Export</strong> The file has the same repairs as Develop. Your original isn’t changed.</li>
       </ul>
     </section>
 
-    <section class="facts" aria-labelledby="limits-title">
+    <section class="prose" id="limits" aria-labelledby="limits-title">
       <h2 id="limits-title">Where it falls short</h2>
-      <ul>
-        <li><strong>Small marks only.</strong> A repair has to fit inside 1% of the photo. <a href="/features/remove-objects/">Removing larger objects</a> is planned for 0.6.0.</li>
-        <li><strong>Strong edges.</strong> A spot on a roofline or a cable can still leave a trace. Heal works best on even surfaces.</li>
-        <li><strong>Stars.</strong> A long stroke can show in a dense starry sky. Use short ones.</li>
-        <li><strong>You choose the spots.</strong> Show Spots makes them visible, but flowstate doesn’t suggest which ones to cover.</li>
-      </ul>
+      <div>
+        <p>Heal is for small marks. Each repair has to fit inside 1% of the photo, so a person or a sign is too large. <a href="/features/remove-objects/">Removing larger objects</a> is planned for 0.6.0.</p>
+        <p>It works best on even surfaces. A spot on a roofline or a cable can leave a trace, and a long stroke can show in a dense starry sky, so use short ones there.</p>
+        <p>Show Spots makes dust visible, but it doesn’t suggest what to remove. You choose.</p>
+      </div>
     </section>
 
-    <section class="facts" aria-labelledby="more-title">
+    <section class="facts" id="more" aria-labelledby="more-title">
       <h2 id="more-title">Read next</h2>
       <ul>
         <li><strong><a href="/features/remove-objects/">Remove larger objects</a></strong> What we plan for people, signs and bins.</li>
-        <li><strong><a href="/blog/0-5-0/">What’s new in 0.5.0</a></strong> Masks, Heal, Glow and moving from Lightroom Classic.</li>
+        <li><strong><a href="/features/masks/">Masks</a></strong> Change the light or colour of one area.</li>
+        <li><strong><a href="/features/transform/">Straighten buildings</a></strong> Repairs stay where they are.</li>
       </ul>
     </section>
   </main>

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Select two to six photos and press C to check focus at 100%, pan them together and rate the best one.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/compare/">
+  <meta property="og:title" content="Compare photos side by side · flowstate">
+  <meta property="og:description" content="Select two to six photos and press C to check focus at 100%, pan them together and rate the best one.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/compare.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1000">
+  <meta property="og:image:height" content="666">
+  <meta property="og:image:alt" content="Four mountain photographs side by side in Compare, with stars and flags under each">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Compare photos side by side · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/compare/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-4-0/">Since 0.4.0</a></p>
+        <h1 id="title">Compare photos</h1>
+      </div>
+      <p>Several frames of the same moment, and one of them is sharp. Select two to six photos in Library and press C to find it.</p>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/compare-tall.avif"><source type="image/avif" srcset="/photos/compare.avif"><img src="/photos/compare.jpg" fetchpriority="high" width="2160" height="1440" alt="Compare: four mountain photographs in two rows, with stars and flags under each and the second one selected"></picture>
+      <figcaption>Four photos at Fit. Stars and flags go to the one with the outline.</figcaption>
+    </figure>
+
+    <section class="steps" id="use" aria-labelledby="use-title">
+      <h2 id="use-title">Find the sharp one</h2>
+      <ol>
+        <li>Select two to six photos in Grid and press C. If you select just one, its neighbour comes along.</li>
+        <li>Press Z for 100%, where one photo pixel fills one screen pixel. Wait until the loading label has gone before you judge focus.</li>
+        <li>Drag to pan all of them together. If one frame sits differently, press K, move that photo into line and press K again. It keeps its offset from then on.</li>
+        <li>Move the outline with ↑ and ↓. Then P picks that photo, X rejects it and 1 to 5 rate it. The others stay as they are.</li>
+        <li>Step through more candidates with ← and →. When one beats the first photo, press Return to swap the two.</li>
+      </ol>
+    </section>
+
+    <section class="beside" id="hundred" aria-labelledby="hundred-title">
+      <div>
+        <h2 id="hundred-title">Fit hides soft focus</h2>
+        <p>A photo that looks sharp at Fit can still be soft at 100%. That’s why Compare zooms every photo at once and pans them together.</p>
+        <p>If a drive is away, reconnect it first. 100% needs the original.</p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/compare-100.avif"><img src="/photos/compare-100.jpg" loading="lazy" width="2160" height="1440" alt="Compare at 100%: a rock face at Golden Valley next to the ridge above Many Glacier"></picture>
+    </section>
+
+    <section class="facts" id="keys" aria-labelledby="keys-title">
+      <h2 id="keys-title">Shortcuts</h2>
+      <dl class="shortcuts">
+        <div><dt><kbd>C</kbd></dt><dd>Compare the selection</dd></div>
+        <div><dt><kbd>Z</kbd> or <kbd>Space</kbd></dt><dd>Fit or 100%</dd></div>
+        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Next candidate</dd></div>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move the outline</dd></div>
+        <div><dt><kbd>Return</kbd></dt><dd>Swap with the first</dd></div>
+        <div><dt><kbd>K</kbd></dt><dd>Move one photo alone</dd></div>
+        <div><dt><kbd>⇧</kbd> <kbd>←</kbd></dt><dd>Pan with the arrows</dd></div>
+        <div><dt><kbd>G</kbd></dt><dd>Back to Grid</dd></div>
+      </dl>
+    </section>
+
+    <section class="prose" id="loupe" aria-labelledby="loupe-title">
+      <h2 id="loupe-title">Loupe for the rest</h2>
+      <div>
+        <p>Compare is for frames that look alike. For everything else, press E for Loupe and go through the shoot photo by photo. Since 0.5.0, Loupe prepares the next two photos and the one before while you look at the current one.</p>
+        <p>On a RAW you haven’t edited, the label <strong>Camera preview</strong> can appear. You’re then seeing the camera’s own picture and colours, not flowstate’s.</p>
+        <p>You don’t have to wait for a large import. While Add is still reading, you can already compare the photos that have finished.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title">You decide</h2>
+      <div>
+        <p>flowstate doesn’t rank frames or mark the sharpest one. There was a sharpness score, and we removed it in 0.3.0.</p>
+        <p>Bursts aren’t grouped yet either. <a href="/features/stacks/">Stacks</a> are planned for 0.6.0. To compare two edits of the same photo, use Y in Develop.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/stacks/">Stack bursts</a></strong> What we plan for a run of similar frames.</li>
+        <li><strong><a href="/features/import/">Import a shoot</a></strong> From the card to the first rating.</li>
+        <li><strong><a href="/shortcuts/">All shortcuts</a></strong> Every key in Library and Develop.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

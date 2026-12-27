@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Set leaning walls upright with Auto, or draw guides along the edges that should be straight. The crop trims the empty corners.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/transform/">
+  <meta property="og:title" content="Straighten buildings · flowstate">
+  <meta property="og:description" content="Set leaning walls upright with Auto, or draw guides along the edges that should be straight. The crop trims the empty corners.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/lodge-after.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1000">
+  <meta property="og:image:height" content="666">
+  <meta property="og:image:alt" content="Lake McDonald Lodge with its lamp post upright">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Straighten buildings · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/transform/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-5-0/">Since 0.5.0</a></p>
+        <h1 id="title">Straighten buildings</h1>
+      </div>
+      <p>Tilt the camera to fit a building in, and its walls lean. Transform sets them upright again and trims the corners that come up empty.</p>
+    </section>
+
+    <section class="pick photo" role="radiogroup" aria-labelledby="lodge-title">
+      <input id="lodge-one" name="lodge" type="radio">
+      <input id="lodge-two" name="lodge" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/lodge-before.avif"><img src="/photos/lodge-before.jpg" fetchpriority="high" width="1800" height="1200" alt="A wooden lodge behind yellow irises, its walls leaning"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/lodge-after.avif"><img src="/photos/lodge-after.jpg" fetchpriority="high" width="1800" height="1200" alt="The same lodge with its walls and lamp post upright"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="lodge-title">Two lines were enough</h2>
+        <p class="bar">
+          <label for="lodge-one">Before</label>
+          <label for="lodge-two">After</label>
+        </p>
+        <p>Auto found no clear lines in this photo, so we drew two guides ourselves: one along the lamp post, one at the far end of the building.</p>
+        <p>The price is a tighter frame. Here the crop takes the tip of the roof with it.</p>
+        <p class="note">Lake McDonald Lodge by Jacob W. Frank, National Park Service. Exported in 0.5.0</p>
+      </div>
+    </section>
+
+    <section class="steps" id="use" aria-labelledby="use-title">
+      <h2 id="use-title">Auto first, then guides</h2>
+      <ol>
+        <li>Open Transform in Develop and click Auto. It looks for the upright edges of a building. If it finds none, it says so and the photo stays as it was.</li>
+        <li>Then click Guides… and draw along two to four edges, at most two upright and two level. Choose long edges that are far apart. Two short lines next to each other can’t be used.</li>
+        <li>Click Apply. If the building now looks too stiff, take some of it back with Vertical and Horizontal.</li>
+      </ol>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" srcset="/photos/guides.avif"><img src="/photos/guides.jpg" loading="lazy" width="2100" height="1370" alt="Guides: a photo of the lodge with one line along the lamp post and another at the far end of the building"></picture>
+      <figcaption>The two guides for the photo above.</figcaption>
+    </figure>
+
+    <section class="prose" id="rest" aria-labelledby="rest-title">
+      <h2 id="rest-title">With the rest of your edits</h2>
+      <div>
+        <p>Your crop, masks and repairs stay in place when you straighten afterwards. Copy and Sync include Transform once you’ve changed it, so untick it for photos taken from another spot.</p>
+        <p>From Lightroom, an Upright correction comes across when its result was saved with the photo. Otherwise it’s listed as left out.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title">What Auto can’t do</h2>
+      <div>
+        <p>Auto needs a building. It won’t level a tilted horizon at sea. <a href="/features/crop/">Straighten in the crop tool</a> does that: draw along the horizon.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/crop/">Crop and straighten</a></strong> Change the frame and level the horizon.</li>
+        <li><strong><a href="/features/lightroom-import/">Import a Lightroom catalogue</a></strong> Including crops and saved Upright corrections.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

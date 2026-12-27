@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Which RAW files flowstate opens from Leica, Canon, Nikon, Sony, Ricoh and iPhone, and which ISO settings we’ve checked.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/raw/">
+  <meta property="og:title" content="RAW files from seven cameras · flowstate">
+  <meta property="og:description" content="Which RAW files flowstate opens from Leica, Canon, Nikon, Sony, Ricoh and iPhone, and which ISO settings we’ve checked.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/photos/road-after.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1000">
+  <meta property="og:image:height" content="666">
+  <meta property="og:image:alt" content="A mountain road under bright clouds with detail in the dark slopes">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>RAW files from seven cameras · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/raw/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-3-0/">Since 0.3.0</a></p>
+        <h1 id="title">RAW files from seven cameras</h1>
+      </div>
+      <p>flowstate opens RAW files from the seven cameras below. If yours isn’t listed, its RAW files won’t open. JPEG, HEIC, PNG and TIFF photos don’t depend on the camera.</p>
+    </section>
+
+    <section class="pick photo" role="radiogroup" aria-labelledby="road-title">
+      <input id="road-one" name="road" type="radio">
+      <input id="road-two" name="road" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/road-before.avif"><img src="/photos/road-before.jpg" fetchpriority="high" width="1800" height="1200" alt="A mountain road between slopes that are almost black, under bright clouds"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/road-after.avif"><img src="/photos/road-after.jpg" fetchpriority="high" width="1800" height="1200" alt="The same road with rock and gravel visible on the slopes"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="road-title">What’s in the shadows</h2>
+        <p class="bar">
+          <label for="road-one">Before</label>
+          <label for="road-two">After</label>
+        </p>
+        <p>Exposed for the clouds, the slopes come out almost black. The RAW file still holds the rock and gravel.</p>
+        <p>Exposure +0.70, Highlights −60, Shadows +60.</p>
+        <p class="note">EOS R6 Mark III, ISO 125, by ddddavid-he (CC0). Exported in 0.5.0</p>
+      </div>
+    </section>
+
+    <section class="facts" id="cameras" aria-labelledby="cameras-title">
+      <h2 id="cameras-title">Cameras and files</h2>
+      <ul>
+        <li><strong>Leica Q3</strong> 60 MP DNG, including photos taken with the digital zoom. Checked from ISO 100 to 100000. Not the Q3 43.</li>
+        <li><strong>Canon EOS R6 Mark III</strong> Full-size RAW and C-RAW, or a lossless DNG made from them. RAW checked from ISO 100 to 12800, the others at 100.</li>
+        <li><strong>Canon EOS 5D Mark IV</strong> Full-size CR2 or a lossless DNG made from it. Checked from ISO 100 to 8000, and up to 102400 as DNG. No multiple exposures.</li>
+        <li><strong>Nikon ZR</strong> Lossless 14-bit NEF, checked from ISO 100 to 4000. No High Efficiency files.</li>
+        <li><strong>Sony α7 IV</strong> Full-size ARW. Checked up to ISO 25600 uncompressed, 12800 lossless and 6400 compressed.</li>
+        <li><strong>Ricoh GR III</strong> The camera’s own DNG, checked from ISO 100 to 51200. Not the GR IIIx.</li>
+        <li><strong>iPhone 18 Pro</strong> ProRAW and Bayer DNG from the rear cameras, checked up to ISO 12500.</li>
+      </ul>
+    </section>
+
+    <section class="prose" id="iso" aria-labelledby="iso-title">
+      <h2 id="iso-title">Any ISO opens</h2>
+      <div>
+        <p>Until 0.3.1, flowstate refused files at ISO settings we hadn’t checked. Since 0.4.0 it opens supported files at any ISO, even if the camera didn’t record it. The numbers above say what we’ve tried on real files, not what’s allowed.</p>
+        <p>Opening is one thing, matching is another. At high ISO, shadows and colours can differ from Lightroom. <a href="/features/high-iso/">What we plan for high ISO</a></p>
+      </div>
+    </section>
+
+    <section class="prose" id="refused" aria-labelledby="refused-title">
+      <h2 id="refused-title">If a file doesn’t open</h2>
+      <div>
+        <p>flowstate says why, for example that a file is damaged or uses a compression it can’t read. You can still rate, flag and tag a photo that can’t be shown.</p>
+        <p>A camera that’s closely related to one on the list isn’t covered by it. Try a few files from your own camera before you import a whole shoot.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="next" aria-labelledby="next-title">
+      <h2 id="next-title">Later: by format, not by camera</h2>
+      <div>
+        <p>Checking one camera at a time leaves most people out. The plan is to read a file because flowstate understands its format, starting with DNG.</p>
+        <p>A version we’re testing opened 43 of 48 public DNGs from 40 cameras. Colour is still off on some, such as a slight cyan tint on a Pentax K-3 II, and we haven’t compared them with Lightroom. A file that opens with the wrong colour isn’t much use, so there’s no date yet.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/high-iso/">Better high ISO colour</a></strong> What’s planned for 0.6.0.</li>
+        <li><strong><a href="/features/profiles/">Colour and Monochrome</a></strong> What a RAW photo starts with.</li>
+        <li><strong><a href="/features/import/">Import a shoot</a></strong> From the card to the first rating.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>
