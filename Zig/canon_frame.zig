@@ -70,7 +70,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         // The directional decoder already checked the four optical black levels.
         const pedestal = std.mem.min(u16, &black);
         high_pedestal = pedestal >= 2047;
-        noise = raw_noise.fallback(.canon5d4, input.iso, high_pedestal, rows[0..active.len], cr2.active_width, pedestal, cr2.white);
+        if (input.iso >= raw_noise.minimum_measured_iso) noise = raw_noise.measure(rows[0..active.len], active, cr2.active_width, pedestal, cr2.white);
         if (mode == .color_detail and !high_pedestal) return error.ExpectedHighPedestal;
         if (shadows) |pair| {
             const upright = try allocator.alloc(Camera, cr2.width * cr2.height);

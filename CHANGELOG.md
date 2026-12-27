@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - RAW photos from the EOS R6 Mark III at ISO 1600 to 2500 now get the same Colour noise reduction as at ISO 3200. Some had none, which left coloured speckles on skin and in shadows. The EOS 5D Mark IV and α7 IV also get the full effect at ISO 1600.
 - In deep blue stage light, high-ISO RAW photos no longer break hands and faces up into black specks.
+- Dark skin and shadows in RAW photos from ISO 1600 up no longer turn purple or grey when one colour is almost lost in noise. Colour noise reduction now follows the noise measured in each photo.
 - Healed and cloned spots stay repaired while you paint a mask.
 - Undo while drawing a mask or moving a repair cancels just that gesture. Releasing the pointer keeps other edits that arrived while you were drawing.
 - Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.

@@ -7,6 +7,8 @@ const RGB = [3]f64;
 pub const Model = struct {
     a: RGB,
     b: RGB,
+    /// Share of the lift at black that interpolation leaves in the frame.
+    lift: RGB = @splat(1),
 
     pub fn variance(self: Model, signal: RGB) RGB {
         var v: RGB = undefined;
@@ -94,7 +96,7 @@ fn between(iso: u32, upper: u32, low: Model, high: Model) Model {
     const left = atGain(low, lower);
     const right = atGain(high, upper);
     const t = @as(f64, @floatFromInt(iso - lower)) / @as(f64, @floatFromInt(upper - lower));
-    var result: Model = undefined;
+    var result = Model{ .a = undefined, .b = undefined };
     for (0..3) |c| {
         result.a[c] = std.math.lerp(left.a[c], right.a[c], t);
         result.b[c] = std.math.lerp(left.b[c], right.b[c], t);
@@ -130,7 +132,7 @@ pub fn fromDng(raw: dng.Ifd) !?Model {
     const n = dng.word(tag[4..], raw.order);
     if (n != 2 and n != 6) return error.UnsupportedDng;
     const bytes = try raw.read(51041, 12, n);
-    var model: Model = undefined;
+    var model = Model{ .a = undefined, .b = undefined };
     for (&model.a, &model.b, 0..) |*a, *b, c| {
         const pair = bytes[if (n == 2) 0 else 16 * c..];
         a.* = @bitCast(std.mem.readInt(u64, pair[0..8], raw.order));
@@ -158,6 +160,80 @@ test "NoiseProfile distinguishes three planes, a shared pair and malformed metad
     }
 }
 
+/// What black does to a mean and a variance. Nothing is stored below it,
+/// so noise there only counts upwards and dark colours drift towards the
+/// channel with the most noise. Light arrives in whole electrons of size
+/// `a`, which cannot go negative. Only the read noise on top is cut off.
+pub const Clip = struct {
+    const nodes = 64;
+    /// True mean, stored mean and stored variance.
+    truth: [nodes]f64,
+    mean: [nodes]f64,
+    variance: [nodes]f64,
+
+    /// `lift` scales how far the stored mean rises above the true one.
+    pub fn init(a: f64, b: f64, lift: f64) Clip {
+        var self: Clip = undefined;
+        const read = @sqrt(@max(b, 1e-12));
+        const top = 8 * read + 12 * a;
+        // Up to 6 read sigmas per electron, count them. Beyond that the
+        // steps blur into a Gaussian.
+        const counted = 6 * a >= read;
+        var first: [144]f64 = undefined;
+        var second: [144]f64 = undefined;
+        const counts: usize = if (counted) @intFromFloat(top / a + 8 * @sqrt(top / a + 1) + 10) else 0;
+        for (first[0..counts], second[0..counts], 0..) |*m, *s, k| m.*, s.* = moments(@as(f64, @floatFromInt(k)) * a, read);
+        for (&self.truth, &self.mean, &self.variance, 0..) |*truth, *mean, *variance, i| {
+            const t = @as(f64, @floatFromInt(i)) / (nodes - 1);
+            truth.* = top * t * t;
+            var square: f64 = 0;
+            if (counted) {
+                const rate = truth.* / a;
+                var chance = @exp(-rate);
+                mean.* = 0;
+                for (first[0..counts], second[0..counts], 1..) |m, s, k| {
+                    mean.* += chance * m;
+                    square += chance * s;
+                    chance *= rate / @as(f64, @floatFromInt(k));
+                }
+            } else mean.*, square = moments(truth.*, @sqrt(a * truth.* + read * read));
+            variance.* = square - mean.* * mean.*;
+            mean.* = std.math.lerp(truth.*, mean.*, lift);
+        }
+        return self;
+    }
+
+    // First and second moment of a Gaussian cut off below zero.
+    fn moments(mean: f64, sigma: f64) [2]f64 {
+        const x = mean / sigma;
+        const density = @exp(-0.5 * x * x) / @sqrt(2 * std.math.pi);
+        // Abramowitz and Stegun 26.2.17, within 7.5e-8.
+        const t = 1 / (1 + 0.2316419 * x);
+        const share = 1 - density * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+        return .{ mean * share + sigma * density, (mean * mean + sigma * sigma) * share + mean * sigma * density };
+    }
+
+    /// The true mean behind a stored one, and the variance stored with it.
+    /// Null above the reach of black. Below the mean of pure read noise
+    /// the first slope goes on, so averages of noisy cells stay unbiased.
+    pub fn at(self: *const Clip, stored: f64) ?struct { mean: f64, variance: f64 } {
+        if (!(stored < self.mean[nodes - 1])) return null;
+        var low: usize = 0;
+        var high: usize = nodes - 1;
+        while (high - low > 1) {
+            const middle = (low + high) / 2;
+            if (self.mean[middle] <= stored) low = middle else high = middle;
+        }
+        // The first two nodes nearly coincide.
+        if (low == 0) high = 4;
+        const t = (stored - self.mean[low]) / (self.mean[high] - self.mean[low]);
+        return .{
+            .mean = std.math.lerp(self.truth[low], self.truth[high], t),
+            .variance = std.math.lerp(self.variance[low], self.variance[high], @max(0, t)),
+        };
+    }
+};
+
 const Patch = struct {
     signal: f64,
     variance: f64,
@@ -179,14 +255,22 @@ const Patch = struct {
     }
 
     // Shot and read coefficients. Neither can be negative.
-    fn line(patches: []Patch) ?[2]f64 {
+    fn line(patches: []Patch, clipped: bool) ?[2]f64 {
         const bands = 12;
         if (patches.len < 8 * bands) return null;
         std.mem.sortUnstable(Patch, patches, {}, bySignal);
         var a: f64 = 0;
-        var b: f64 = 1;
         var ratios: [512]f64 = undefined;
+        // Start from read noise alone. Starting from a straight line
+        // could settle on none, which no clip can contradict.
+        const sample = ratios[0..@min(512, patches.len)];
+        for (sample, 0..) |*v, i| v.* = patches[i * patches.len / sample.len].variance;
+        std.mem.sortUnstable(f64, sample, {}, std.sort.asc(f64));
+        var b = @max(1e-12, sample[3 * sample.len / 10]);
         for (0..8) |_| {
+            // A clipped file hides part of its noise near black. Compare
+            // with what the current line would have left there.
+            const clip = if (clipped) Clip.init(a, b, 1) else null;
             var xx: f64 = 0;
             var x1: f64 = 0;
             var ww: f64 = 0;
@@ -194,9 +278,14 @@ const Patch = struct {
             var y1: f64 = 0;
             for (0..bands) |i| {
                 const band = patches[i * patches.len / bands .. (i + 1) * patches.len / bands];
-                for (band, ratios[0..band.len]) |p, *ratio| ratio.* = p.variance / (a * p.signal + b);
+                for (band, ratios[0..band.len]) |p, *ratio| {
+                    const dark = if (clip) |*c| c.at(p.signal) else null;
+                    ratio.* = p.variance / (if (dark) |d| d.variance else a * p.signal + b);
+                }
                 std.mem.sortUnstable(f64, ratios[0..band.len], {}, std.sort.asc(f64));
-                const x = band[band.len / 2].signal;
+                const stored = band[band.len / 2].signal;
+                const dark = if (clip) |*c| c.at(stored) else null;
+                const x = if (dark) |d| @max(0, d.mean) else stored;
                 // The 30th percentile of chi-squared(64) / 64.
                 const y = ratios[3 * band.len / 10] / 0.901 * (a * x + b);
                 if (y <= 0) continue;
@@ -226,12 +315,46 @@ const Patch = struct {
     }
 };
 
-/// The model for an RGGB mosaic without a NoiseProfile. Null when the
-/// table covers the file, which needs the pedestal it was measured at.
-/// Below ISO 1600 the camera frame is measured on demand.
-pub fn fallback(body: Body, iso: u32, calibrated: bool, raw: []const u16, w: usize, black: u16, white: u16) ?Model {
-    if (iso < minimum_measured_iso or (calibrated and measured(body, iso) != null)) return null;
-    return estimateMosaic(raw, w, black, white);
+/// The noise of this very file, and how much of the lift at black its own
+/// interpolation passes on. The mosaic still holds the samples below black
+/// that the frame has lost, so the two means tell.
+pub fn measure(raw: []const u16, frame: []const [3]u16, w: usize, black: u16, white: u16) ?Model {
+    var model = estimateMosaic(raw, w, black, white) orelse return null;
+    const grid = 32;
+    const side = 32;
+    const h = raw.len / w;
+    const scale = 65535 / @as(f64, @floatFromInt(white - black));
+    var cut: RGB = @splat(0);
+    var left: RGB = @splat(0);
+    for (0..grid) |row| {
+        const top = 2 * ((2 * row + 1) * (h - side) / (4 * grid));
+        for (0..grid) |column| {
+            const start = 2 * ((2 * column + 1) * (w - side) / (4 * grid));
+            var signed: [3]i64 = @splat(0);
+            var stored: [3]i64 = @splat(0);
+            var kept: @Vector(3, u32) = @splat(0);
+            for (top..top + side) |y| {
+                for (raw[y * w + start ..][0..side], frame[y * w + start ..][0..side], start..) |v, p, x| {
+                    const d = @as(i64, v) - black;
+                    signed[x % 2 + y % 2] += d;
+                    stored[x % 2 + y % 2] += @max(0, d);
+                    kept += @as(@Vector(3, u16), p);
+                }
+            }
+            for (&cut, &left, signed, stored, @as([3]u32, kept), 0..) |*c, *l, s, t, k, i| {
+                // Only shadows where black lifts the mean by a twentieth.
+                if (20 * (t - s) <= t) continue;
+                const sites: f64 = if (i == 1) side * side / 2 else side * side / 4;
+                const truth = @as(f64, @floatFromInt(s)) * scale / sites;
+                c.* += @as(f64, @floatFromInt(t)) * scale / sites - truth;
+                l.* += @as(f64, @floatFromInt(k)) / (side * side) - truth;
+            }
+        }
+    }
+    for (&model.lift, cut, left) |*v, c, l| {
+        if (c > 0) v.* = std.math.clamp(l / c, 0, 1.5);
+    }
+    return model;
 }
 
 /// Measure an RGGB mosaic before anything interpolates it. Flat patches
@@ -244,7 +367,9 @@ pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model
     if (w < 64 or raw.len / w < 64 or white <= black) return null;
     const h = raw.len / w;
     const scale = 1 / @as(f64, @floatFromInt(white - black));
-    var model: Model = undefined;
+    // A black level of zero, or a camera that cuts off at black itself.
+    var clipped = true;
+    var model = Model{ .a = undefined, .b = undefined };
     for (0..3) |c| {
         var patches: [2 * grid * grid]Patch = undefined;
         var n: usize = 0;
@@ -264,6 +389,7 @@ pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model
                             const k = 4 * i;
                             const values = [4]i64{ upper[k], upper[k + 2], lower[k], lower[k + 2] };
                             if (std.mem.max(i64, &values) >= white) continue :next;
+                            if (std.mem.min(i64, &values) < black) clipped = false;
                             total += @intCast(values[0] + values[1] + values[2] + values[3]);
                             const detail = values[0] - values[1] - values[2] + values[3];
                             squares += @intCast(detail * detail);
@@ -276,7 +402,7 @@ pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model
                 }
             }
         }
-        const line = Patch.line(patches[0..n]) orelse return null;
+        const line = Patch.line(patches[0..n], clipped) orelse return null;
         model.a[c] = line[0];
         model.b[c] = line[1];
     }
@@ -303,7 +429,7 @@ fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u1
     if (w < side or raw.len / w < side or white <= black) return null;
     const h = raw.len / w;
     const scale = 1 / @as(f64, @floatFromInt(white - black));
-    var model: Model = undefined;
+    var model = Model{ .a = undefined, .b = undefined };
     for (0..3) |c| {
         var samples: [side * side]Patch = undefined;
         var n: usize = 0;
@@ -408,4 +534,45 @@ test "a mosaic gives back its shot and read noise across eight stops, beside tex
     }
     @memset(raw, 15000);
     try std.testing.expect(estimateMosaic(raw, w, 512, 15000) == null);
+}
+
+test "the cut at black is undone for counted and for blurred light" {
+    var gen = std.Random.DefaultPrng.init(1927);
+    const random = gen.random();
+    // Shot and read noise: electrons stand apart, half blurred, invisible.
+    for ([_][2]f64{ .{ 0.007, 6e-7 }, .{ 0.006, 2e-4 }, .{ 0.0002, 2e-5 } }) |pair| {
+        const a, const b = pair;
+        const clip = Clip.init(a, b, 1);
+        for ([_]f64{ 0.5, 1, 2 }) |level| {
+            const truth = level * @sqrt(b + a * a);
+            var stored: f64 = 0;
+            const n = 200_000;
+            for (0..n) |_| {
+                var electrons: f64 = -1;
+                var chance: f64 = 1;
+                while (chance > @exp(-truth / a)) : (electrons += 1) chance *= random.float(f64);
+                stored += @max(0, electrons * a + @sqrt(b) * random.floatNorm(f64)) / n;
+            }
+            try std.testing.expectApproxEqRel(truth, clip.at(stored).?.mean, 0.03);
+        }
+    }
+}
+
+test "a mosaic cut off at black still gives its read noise" {
+    const w = 1536;
+    const raw = try std.testing.allocator.alloc(u16, w * w);
+    defer std.testing.allocator.free(raw);
+    var gen = std.Random.DefaultPrng.init(2512);
+    const truth = Model{ .a = .{ 0.0036, 0.0037, 0.0042 }, .b = .{ 4.6e-5, 4.9e-5, 6.6e-5 } };
+    for (raw, 0..) |*v, i| {
+        const c = i % w % 2 + i / w % 2;
+        const signal = 0.5 * std.math.exp2(-8 * @as(f64, @floatFromInt(i % w)) / w);
+        const noise = gen.random().floatNorm(f64) * @sqrt(truth.a[c] * signal + truth.b[c]);
+        v.* = @intFromFloat(@round(512 + 14488 * std.math.clamp(signal + noise, 0, 1)));
+    }
+    const model = estimateMosaic(raw, w, 512, 15000).?;
+    for ([_]f64{ 0.002, 0.02, 0.2 }) |signal| {
+        for (model.variance(@splat(signal)), truth.variance(@splat(signal))) |v, expected|
+            try std.testing.expectApproxEqRel(expected, v, 0.2);
+    }
 }

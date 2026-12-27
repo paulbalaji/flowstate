@@ -254,12 +254,12 @@ pub const Five = struct {
                 dst.* = @min(v, self.white);
             }
         }
-        if (self.noise == null) self.noise = raw_noise.fallback(.canon5d4, self.iso, false, raw[0 .. cr2.active_width * cr2.active_height], cr2.active_width, self.black, self.white);
         const rgb = try allocator.alloc([3]u16, cr2.active_width * cr2.active_height);
         defer allocator.free(rgb);
         const bayer = @import("bayer.zig");
         try bayer.rggb(raw[0..rgb.len], cr2.active_width, cr2.active_height, rgb, self.neutral, self.black, self.white);
         bayer.restore(raw[0..rgb.len], rgb, cr2.active_width, @splat(self.black), self.white, null);
+        if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) self.noise = raw_noise.measure(raw[0..rgb.len], rgb, cr2.active_width, self.black, self.white);
         const out = try allocator.alloc([3]u16, cr2.width * cr2.height);
         @import("canon_frame.zig").crop(rgb, cr2.active_width, out, cr2.width, cr2.height, if (self.rotation == .right) 8 else self.rotation.tag());
         return out;

@@ -21,7 +21,8 @@ const Guide = struct {
     strength: f32,
     tolerance: f32,
     radius: f32,
-    counts: bool,
+    /// From ISO 1600 up, what black did to each channel.
+    clips: ?[3]noise.Clip,
     w: usize,
     cols: usize,
     cells: []RGB,
@@ -74,6 +75,10 @@ const Guide = struct {
                 // zero-mean Gaussian clipped at zero averages 0.399σ.
                 // Approximate the falling bias up to two standard deviations.
                 const mean = pooled / all(total);
+                if (self.clips) |*clips| {
+                    self.ratios[pos] = self.measured(clips, mean, total);
+                    continue;
+                }
                 // Only read noise is present at black. Counting the
                 // signal-dependent term here clips real shadow colours.
                 const sigma = @sqrt(self.read + all(1));
@@ -90,6 +95,20 @@ const Guide = struct {
                     self.neutral;
             }
         }
+    }
+
+    // The colour of a pooled mean. Undo what black added, then divide by
+    // the light. The mean is made of many samples, so only their joint
+    // noise may pull it towards the As Shot white.
+    fn measured(self: *const Guide, clips: *const [3]noise.Clip, mean: RGB, cells: f32) RGB {
+        var colour: [3]f32 = mean;
+        for (&colour, clips) |*v, *clip| {
+            if (clip.at(v.*)) |dark| v.* = @floatCast(@max(0, dark.mean));
+        }
+        const light = sum(@as(RGB, colour) * self.weights);
+        const spread = sum((self.shot * colour + self.read) * self.weights * self.weights) / (16 * cells);
+        const doubt = spread / @max(light, @sqrt(spread));
+        return (colour + self.neutral * all(doubt)) / all(@max(0, light) + doubt);
     }
 
     // Each near estimate covers five cells across. Sample it on a
@@ -186,7 +205,7 @@ const Guide = struct {
         // Under deep blue or red light the weights nearly cancel. The
         // light is then noisier than the colours it would scale. Lean on
         // the photon count instead, which every channel adds to.
-        if (self.counts) {
+        if (self.clips != null) {
             var spread = zero;
             var ratios = zero;
             var count = zero;
@@ -247,13 +266,15 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
     const cells = try allocator.alloc(RGB, 2 * rows * cols);
     defer allocator.free(cells);
     const pixels = try allocator.alloc(Pixel, source.len);
+    var clips: [3]noise.Clip = undefined;
+    for (&clips, scaled.a, scaled.b, scaled.lift) |*clip, a, b, lift| clip.* = .init(a, b, lift);
     const guide = Guide{
         .source = source,
         .pixels = pixels,
         .strength = strength,
         .tolerance = 16 * (1.5 - settings.chroma_detail / 100) * (0.75 + settings.chroma / 100),
         .radius = 1 + settings.smoothness / 50 + extra,
-        .counts = iso >= noise.minimum_measured_iso,
+        .clips = if (iso >= noise.minimum_measured_iso) clips else null,
         .w = w,
         .cols = cols,
         .cells = cells[0 .. rows * cols],
@@ -354,4 +375,28 @@ test "deep blue stage light loses its colour noise without black specks" {
     }
     try std.testing.expect(after < 0.7 * before);
     try std.testing.expect(dark < pixels.len / 200);
+}
+
+test "dark skin cut off at black keeps its colour under warm light" {
+    const w = 256;
+    const original = try std.testing.allocator.alloc(Pixel, w * w);
+    defer std.testing.allocator.free(original);
+    var gen = std.Random.DefaultPrng.init(2560);
+    const skin = [3]f64{ 3600, 3600, 1000 };
+    const model = noise.Model{ .a = @splat(0.006), .b = @splat(1.8e-4) };
+    for (original) |*p| for (p, skin) |*v, x| {
+        v.* = @intFromFloat(@max(0, x + 65535 * @sqrt(0.006 * x / 65535 + 1.8e-4) * gen.random().floatNorm(f64)));
+    };
+    const pixels = (try filter(std.testing.allocator, original, w, model, .{ 0.3, 0.6, 0.1 }, .{ 0.8, 1, 0.4 }, 25600, &.{ .chroma = 25 })).?;
+    defer std.testing.allocator.free(pixels);
+    var before: @Vector(3, f64) = @splat(0);
+    var after: @Vector(3, f64) = @splat(0);
+    for (original, pixels) |a, b| {
+        before += @floatFromInt(@as(@Vector(3, u16), a));
+        after += @floatFromInt(@as(@Vector(3, u16), b));
+    }
+    // Black alone makes blue a tenth too strong.
+    try std.testing.expect(before[2] / before[1] > 1.08 * skin[2] / skin[1]);
+    try std.testing.expectApproxEqRel(skin[2] / skin[1], after[2] / after[1], 0.03);
+    try std.testing.expectApproxEqRel(skin[0] / skin[1], after[0] / after[1], 0.03);
 }

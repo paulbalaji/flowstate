@@ -58,10 +58,11 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibratio
         const row = raw[(y + 96) * mosaic.sensor_width + 158 ..][0..w];
         for (row, active[y * w ..][0..w]) |sample, *dst| dst.* = @min(sample, levels.white);
     }
-    if (cal.noise == null) cal.noise = @import("raw_noise.zig").fallback(.r6, levels.iso, levels.black == 2048, active, w, levels.black, levels.white);
     const rgb = try allocator.alloc(Pixel, active.len);
     errdefer allocator.free(rgb);
     try @import("bayer.zig").r6(levels.black, levels.white, active, w, h, rgb, cal.neutral);
+    const noise = @import("raw_noise.zig");
+    if (cal.noise == null and levels.iso >= noise.minimum_measured_iso) cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
     return rgb;
 }
 

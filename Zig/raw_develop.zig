@@ -129,6 +129,12 @@ pub const Prepared = struct {
         const store = try Repairs.init(self);
         try @import("spots.zig").apply(&store, self.width, self.height, @max(self.full_long_edge, self.width, self.height), set);
     }
+
+    // Where the decoder leaves the noise it finds in the mosaic. A
+    // profile in the file comes first. Below ISO 1600 nothing is measured.
+    fn unmeasured(self: *Prepared) ?*?raw_noise.Model {
+        return if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) &self.noise else null;
+    }
 };
 
 // Keep one plane for Develop. A full-size export borrows its own
@@ -137,17 +143,17 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
     if (frame.model == .canon5d4 or frame.model == .r6) return null;
     if (frame.model == .zr) {
         if (frame.raw.len == 0 or (!standard and !(mono and frame.iso != 100))) return null;
-        return .{ .storage = try zr.cameraFrame(allocator, try zr.parse(frame.raw), if (mono) .shared else .local, null) };
+        return .{ .storage = try zr.cameraFrame(allocator, try zr.parse(frame.raw), if (mono) .shared else .local, null, 0) };
     }
     const high_iso_standard = standard and frame.model == .q3 and bayer.isoStrength(frame.iso) > 0;
     if (frame.raw.len == 0 or !(mono or high_iso_standard)) return null;
     const data = frame.raw;
     const camera = if (frame.model == .gr3)
-        try ricoh.cameraFrame(allocator, try gr3.parse(data), .edge_green)
+        try ricoh.cameraFrame(allocator, try gr3.parse(data), .edge_green, null)
     else blk: {
         const geometry = try dng.q3SensorGeometry(data);
         const noise = sdr.q3Noise(if (mono) .monochrome else .prophoto, mono, frame.iso, true);
-        break :blk try sdr.corrected(allocator, data, geometry.grid, frame.neutral, geometry.crop[2], geometry.crop[3], true, noise);
+        break :blk try sdr.corrected(allocator, data, geometry.grid, frame.neutral, geometry.crop[2], geometry.crop[3], true, noise, null);
     };
     errdefer allocator.free(camera);
     return .{ .storage = camera, .floor = try sdr.estimateBlack(allocator, camera[0 .. frame.width * frame.height], frame.sensorWidth(), frame.neutral) };
@@ -267,7 +273,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         if (options.detail and (!options.imported or !@import("gr3_detail.zig").supported(frame.iso, frame.black, frame.white))) return 9;
         const directional = options.imported and (sdr.gr3Shoulder(input.neutral, @exp2(input.baseline), .imported, frame.iso, false) catch return 4) == null;
-        frame.colour.storage = ricoh.cameraFrame(allocator, input, if (directional) .directional else .profile) catch return 5;
+        frame.colour.storage = ricoh.cameraFrame(allocator, input, if (directional) .directional else .profile, frame.unmeasured()) catch return 5;
         if (options.imported) return 0;
     } else |_| if (@import("iphone_dng.zig").parse(data)) |input| {
         if (options.imported or options.detail) return 8;
@@ -335,7 +341,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             const w, const h = input.rawSize();
             frame.mosaic = allocator.alloc(u16, w * h) catch return 5;
         }
-        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null) catch return 5;
+        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null, frame.unmeasured()) catch return 5;
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (options.detail) return 8;
@@ -352,7 +358,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = iso,
         };
         const directions = sdr.zrLosslessDirections(iso, true);
-        frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise) catch return 5;
+        frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise, iso) catch return 5;
         if (options.imported) {
             frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.sensorWidth(), input.neutral) catch return 6);
             return 0;
@@ -377,7 +383,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = iso,
         };
         const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else iso, true);
-        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour) catch return 5;
+        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, frame.unmeasured()) catch return 5;
         if (options.imported or options.srgb) return 0;
         if (!colour.low_iso_colour and bayer.isoStrength(iso) == 0) return 0;
     }
