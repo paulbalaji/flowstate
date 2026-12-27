@@ -10,8 +10,7 @@ if [[ $action == timing ]]; then
     export FLOWSTATE_TIMING=1
     build+=(--scratch-path .build/timing)
 fi
-# The library needs no engine, so it can compile at the same time.
-if [[ $action == library ]]; then exec "${build[@]}" --target Grain >&2; fi
+if [[ $action == library ]]; then exec "${build[@]}" "${@:2}" >&2; fi
 engine=$2
 preview=$3
 shift 3
@@ -27,11 +26,16 @@ tool() {
 }
 
 case "$action" in
-    test)
+    test-host)
         tool KernelBench --check-only
         tool Checks "$@"
         exit ;;
     checks) compile KernelBench; compile Checks; exit ;;
+    tools)
+        compile RenderPairs
+        compile Screenshots
+        cp "$bin/RenderPairs" "$bin/Screenshots" Resources/wordmark.svg .build/
+        exit ;;
     screenshots)
         compile Screenshots
         cp Resources/wordmark.svg "$bin/"
@@ -45,7 +49,6 @@ case "$action" in
     *) exit 2 ;;
 esac
 
-"${build[@]}" --product FlowstateMac
 app=.build/flowstate.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 xcrun swift Scripts/icon.swift .build/flowstate.iconset

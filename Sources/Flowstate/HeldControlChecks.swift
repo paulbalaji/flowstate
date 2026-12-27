@@ -105,10 +105,19 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     }
 }
 
+/// FLOWSTATE_PART=0/3 runs the first of three parts of the table. A scene's place in the list gives its part.
+private func part() throws -> (index: Int, count: Int) {
+    guard let text = ProcessInfo.processInfo.environment["FLOWSTATE_PART"] else { return (0, 1) }
+    let numbers = text.split(separator: "/").map { Int($0) ?? -1 }
+    guard numbers.count == 2, 0 <= numbers[0], numbers[0] < numbers[1] else { throw Failure("FLOWSTATE_PART is \(text), not index/count") }
+    return (numbers[0], numbers[1])
+}
+
 /// Puts every slider the panels show, and the drags on the photo, through the same endings. The sliders come
 /// from the panels, so a new one is part of this without being named here.
 @MainActor private func holdEverything(_ root: URL, _ trail: Trail) throws -> String {
     guard hasSession else { return "SKIP held controls · no macOS GUI session" }
+    let part = try part()
     let lib = try localLibrary(root.appending(path: "Held controls"))
     let projects = Projects(library: lib)
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1000, height: 1400), styleMask: .borderless,
@@ -231,10 +240,10 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     }
     for photo in [second, first] {
         lib.select(photo)
-        for scene in scenes {
+        for (place, scene) in scenes.enumerated() {
             trail.place = "setting up \(scene.name) on photo \(photo.id == first.id ? 1 : 2)"
             try scene.open()
-            if photo.id == second.id, let scroll = lib.keyboard.rows.allObjects.first(where: { $0.window != nil })?.enclosingScrollView {
+            if place % part.count == part.index, photo.id == second.id, let scroll = lib.keyboard.rows.allObjects.first(where: { $0.window != nil })?.enclosingScrollView {
                 try squeeze(spoken, scroll, scene.name)
             }
             var left = try sliders().map(\.name)
@@ -471,7 +480,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     }
 
     var seen = Set<String>(), done = Set<String>()
-    for scene in scenes {
+    for (place, scene) in scenes.enumerated() where place % part.count == part.index {
         trail.place = "opening \(scene.name)"
         let earlier = (cells, ContinuousClock.now)
         try scene.open()

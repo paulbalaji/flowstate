@@ -61,10 +61,9 @@ pub fn build(b: *std.Build) void {
     run.has_side_effects = true;
     b.step("test-core", "Run Zig unit tests").dependOn(&run.step);
 
-    // Build the Swift side while Zig compiles. Captured output lets the steps overlap.
-    const library = b.addSystemCommand(&.{ "Scripts/host.sh", "library" });
-    library.expectExitCode(0);
-    library.has_side_effects = true;
+    // Swift needs the engine only to link, so its libraries compile while Zig does. Captured output lets the steps overlap.
+    const library = swift(b, &.{ "--target", "Grain" });
+    const host = swift(b, &.{ "--product", "FlowstateMac" });
     const checks = b.addSystemCommand(&.{ "Scripts/host.sh", "checks" });
     checks.addFileArg(engine.getEmittedBin());
     checks.addFileArg(preview);
@@ -73,14 +72,22 @@ pub fn build(b: *std.Build) void {
     checks.step.dependOn(&library.step);
 
     const app = b.addSystemCommand(&.{ "Scripts/host.sh", "app" });
-    app.step.dependOn(&library.step);
+    app.step.dependOn(&host.step);
     app.addFileArg(engine.getEmittedBin());
     app.addFileArg(preview);
     app.addFileArg(main.getEmittedBin());
     app.has_side_effects = true;
     b.getInstallStep().dependOn(&app.step);
+
+    // CI builds these with the app and runs them on another Mac.
+    const tools = b.addSystemCommand(&.{ "Scripts/host.sh", "tools" });
+    tools.addFileArg(engine.getEmittedBin());
+    tools.addFileArg(preview);
+    tools.has_side_effects = true;
+    tools.step.dependOn(&app.step);
+    b.step("tools", "Build the app, the private renderer and the capture tool").dependOn(&tools.step);
     inline for (.{
-        .{ "test", "Run engine tests, rendering parity and integration checks" },
+        .{ "test-host", "Run rendering parity and integration checks" },
         .{ "bench", "Benchmark Swift and Zig kernels" },
         .{ "workflow", "Measure import, preview and delivery on generated photographs" },
         .{ "timing", "Measure input to displayed frame in the app window" },
@@ -92,10 +99,21 @@ pub fn build(b: *std.Build) void {
         cmd.addFileArg(preview);
         cmd.addPassthruArgs();
         cmd.has_side_effects = true;
-        if (comptime std.mem.eql(u8, step[0], "test")) {
-            cmd.step.dependOn(&run.step);
+        const named = b.step(step[0], step[1]);
+        named.dependOn(&cmd.step);
+        if (comptime std.mem.eql(u8, step[0], "test-host")) {
             cmd.step.dependOn(&checks.step);
+            const both = b.step("test", "Run every test of the engine and the app");
+            both.dependOn(&run.step);
+            both.dependOn(named);
         }
-        b.step(step[0], step[1]).dependOn(&cmd.step);
     }
+}
+
+fn swift(b: *std.Build, arguments: []const []const u8) *std.Build.Step.Run {
+    const command = b.addSystemCommand(&.{ "Scripts/host.sh", "library" });
+    command.addArgs(arguments);
+    command.expectExitCode(0);
+    command.has_side_effects = true;
+    return command;
 }

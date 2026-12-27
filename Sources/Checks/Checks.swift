@@ -535,6 +535,7 @@ import UniformTypeIdentifiers
 
     static func main() async {
         reportCrashesHere()
+        setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time.
         do {
             if CommandLine.arguments.dropFirst().first == "--brush-timing" { return try await brushTiming() }
             if CommandLine.arguments.dropFirst().first == "--brush-crash" { return try await brushCrash() }
