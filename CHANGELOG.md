@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Import and export now flag incomplete JPEGs that could appear to open with part of the photo missing.
 - Keyboard adjustments to Temp and Tint keep working when you switch between RAW and finished photos.
 - Sync and Paste keep each photo’s white balance when copying between RAW and finished photos. Other settings still transfer.
 - A black and white profile imported on its own can now switch a photo to Monochrome.

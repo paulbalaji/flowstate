@@ -140,10 +140,19 @@ package actor Imaging {
 
     func decodePicture(_ url: URL, edge: Int) throws -> CIImage {
         let failed = Failure("Cannot decode \(url.lastPathComponent) on this Mac.")
-        guard !Self.raw.contains(url.pathExtension.lowercased()) else { throw failed }
+        guard !Self.raw.contains(url.pathExtension.lowercased()),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw failed }
+        if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
+            // Thumbnail creation can report success even when the scan ends early.
+            // A subsampled decode checks the whole stream without a full-size buffer.
+            let options = [kCGImageSourceShouldCacheImmediately: true, kCGImageSourceSubsampleFactor: 8] as CFDictionary
+            guard CGImageSourceCreateImageAtIndex(source, 0, options) != nil,
+                  CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
+                throw Failure("The JPEG is damaged or incomplete.")
+            }
+        }
         if edge > 0 {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  let image = Self.thumbnail(source, edge: edge) else { throw failed }
+            guard let image = Self.thumbnail(source, edge: edge) else { throw failed }
             return CIImage(cgImage: image)
         }
         guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw failed }
