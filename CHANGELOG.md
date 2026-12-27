@@ -61,6 +61,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Changing photos closes the Profile and White Balance menus. A late choice can no longer change the next photo.
+- Undoing a rating or flag after reconnecting a drive keeps the photo’s white balance.
+- Offline copies keep their own colour or black and white preview.
+- The review after an update includes RAW photos with sharpening or noise reduction switched off and their JPEG companions. Exporting a pair may now use the JPEG instead.
+- You can drag Colour noise reduction all the way to zero with the panel folded. RAW Temp shows settings up to 50,000 K.
+- Sync counts photos that need the original before white balance can be copied.
 - Presets that ask for automatic white balance no longer copy Temp and Tint from the original photo. Press ⇧⌘U to set white balance for the current photo.
 - A preset with sharpening and noise reduction at zero no longer switches a paired JPEG export to the RAW.
 - Export keeps virtual copies separate from the original RAW and JPEG pair.
@@ -95,13 +101,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Strong Dehaze now fades smoothly into white.
 - Resized exports no longer gain an extra row or column along the short edge.
 - Raising Exposure on a JPEG, HEIC, PNG or TIFF keeps more sky colour and highlight detail. Auto uses the same adjustment.
-
-### Removed
-
-- **Sharpest first** in the Sort menu and the sharpness number under Metadata.
-
-### Fixed
-
 - A number typed into a slider goes to the photo you typed it for, also when you click another photo before Return, and with Auto Sync on.
 - A dialogue changes the photos it was opened with, even if the selection changes behind it. **Show Photos in Subfolders** waits until it closes.
 - The Photographer filter shows with one photographer when other photos have none.
