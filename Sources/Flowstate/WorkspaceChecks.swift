@@ -102,12 +102,10 @@ import SQLite3
         try checkProfilePlates(root)
         print("PASS profile notice and badge use the photo plate")
         print(try checkSliderKeys(root))
-        print(try checkPhotoDrags(root) ? "PASS curve and colour wheel drags stay with their photo and give the keyboard back" : "SKIP curve and wheel drags · no macOS GUI session")
-        try checkPanelPreview()
-        try checkImportMode()
-        print("PASS panel eyes that always change the photo, and none where nothing would")
-        print(try checkHeldPanel(root) ? "PASS held panel eyes through edits, Undo, view changes, other photos, windows and release" : "SKIP held panel eyes · no macOS GUI session")
-        print(try checkMarkLabels() ? "PASS spoken labels for picks, rejects, imported crops and edits" : "SKIP spoken labels · no macOS GUI session")
+        check("curve and colour wheel drags stay with their photo and give the keyboard back") { try checkPhotoDrags(root) }
+        check("panel eyes that always change the photo, and none where nothing would") { try checkPanelPreview(); try checkImportMode(); return true }
+        check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
+        check("spoken labels for picks, rejects, imported crops and edits") { try checkMarkLabels() }
         return failures == 0 ? 0 : 1
     } catch {
         print("FAIL \(error.localizedDescription)")
@@ -1486,7 +1484,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 @MainActor private final class DragState {
-    var curves = CurveEdits(), wheel = ColourControl(), finished = 0, returned = 0
+    var curves = CurveEdits(), wheel = ColourControl(), exposure = 0.0, finished = 0, returned = 0
 }
 
 /// Real mouse events on the curve, its handles and a colour wheel.
@@ -1501,7 +1499,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     let curve = CurvePanel(value: Binding(get: { state.curves }, set: { state.curves = $0 }), lib: lib, photo: photo)
     let grade = GradeWheel(label: "Midtones", size: 120, showRail: false, control: Binding(get: { state.wheel }, set: { state.wheel = $0 }))
 
-    func check(_ name: String, _ view: some View, _ spot: (CGSize) -> CGPoint, _ value: () -> [Double]) throws {
+    typealias Mouse = (NSEvent.EventType, Double, Double) throws -> Void
+    func stage(_ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ body: (Mouse) throws -> Void) throws {
         state.finished = 0; state.returned = 0
         let host = NSHostingView(rootView: AnyView(view.frame(width: width).environment(lib)
             .environment(\.finishEdit) { state.finished += 1 }.environment(\.focusPhoto) { state.returned += 1 }))
@@ -1523,6 +1522,10 @@ func checkMixedDeliveries(_ root: URL) throws {
             window.sendEvent(event)
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         }
+        try body(mouse)
+    }
+
+    func check(_ name: String, _ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ value: () -> [Double]) throws { try stage(view, spot) { mouse in
         let untouched = value()
         try mouse(.leftMouseDown, 0, 0)
         try mouse(.leftMouseDragged, 14, -14)
@@ -1549,8 +1552,24 @@ func checkMixedDeliveries(_ root: URL) throws {
         // And the next press works again.
         try mouse(.leftMouseDown, 0, 0)
         try mouse(.leftMouseUp, 0, 0)
-        guard state.finished == 2, lib.keyboard.drag == nil else { throw Failure("\(name) is stuck after an interrupted drag") }
-    }
+        guard state.finished == 2, lib.keyboard.drag == nil else {
+            throw Failure("\(name) after an interrupted drag: \(state.finished) edits, drag \(lib.keyboard.drag == nil ? "over" : "stuck"), value \(value())")
+        }
+    } }
+
+    // A click soon after a drag keeps the value. Only two clicks in place reset it.
+    func clicks(_ name: String, _ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ edited: () -> Bool) throws { try stage(view, spot) { mouse in
+        try mouse(.leftMouseDown, 0, 0)
+        try mouse(.leftMouseDragged, 14, 0)
+        try mouse(.leftMouseUp, 14, 0)
+        guard edited() else { throw Failure("\(name) did not move") }
+        try mouse(.leftMouseDown, 14, 0)
+        try mouse(.leftMouseUp, 14, 0)
+        guard edited() else { throw Failure("\(name) was reset by a click after a drag") }
+        try mouse(.leftMouseDown, 14, 0)
+        try mouse(.leftMouseUp, 14, 0)
+        guard !edited() else { throw Failure("\(name) did not reset on a double-click") }
+    } }
 
     // Below the plot come the handles, a gap and four sliders.
     let below: Double = 4 * Double(SliderScale.row.label_height) + 5
@@ -1572,6 +1591,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     try check("Curve", curve, plot) { [state.curves.highlights, state.curves.lights, state.curves.darks, state.curves.shadows] }
     try check("Curve handle", curve, handles) { [state.curves.shadowSplit, state.curves.midtoneSplit, state.curves.highlightSplit] }
     try check("Colour wheel", grade, wheel) { [state.wheel.hue, state.wheel.saturation] }
+    try clicks("Colour wheel", grade, wheel) { state.wheel != ColourControl() }
+    let slider = DevelopRail("Exposure", value: Binding(get: { state.exposure }, set: { state.exposure = $0 }), range: -5...5, digits: 2)
+    try clicks("Slider", slider, { CGPoint(x: $0.width / 2, y: $0.height / 2) }) { state.exposure != 0 }
     return true
 }
 

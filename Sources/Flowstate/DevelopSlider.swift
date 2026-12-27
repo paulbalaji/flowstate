@@ -76,6 +76,7 @@ struct DevelopSlider: View {
     @ViewState private var token: UUID?
     @ViewState private var drag = SliderScale.Drag()
     @GestureState private var pressed = false
+    @ViewState private var clicks = DoubleClick()
     @ViewState private var editing = false
     @ViewState private var hovering = false
     @ViewState private var hoveringValue = false
@@ -162,7 +163,6 @@ struct DevelopSlider: View {
                 .frame(width: geo.size.width, height: geo.size.height)
                 .contentShape(Rectangle())
                 .gesture(slide(width: geo.size.width))
-                .simultaneousGesture(TapGesture(count: 2).onEnded { reset() })
                 .onHover { hovering = $0 }
                 .pointer(.resizeLeftRight, dragging: pressed ? .resizeLeftRight : nil)
                 .accessibilityElement().accessibilityLabel(title).accessibilityValue(label)
@@ -237,7 +237,7 @@ struct DevelopSlider: View {
                                        x: event.location.x, width: width, fine: NSEvent.modifierFlags.contains(.shift)) {
                 value = next
             }
-        }.onEnded { _ in
+        }.onEnded { event in
             defer { release() }
             guard lib.ownsDrag(token) else { return }
             lib.keyboard.drag = nil
@@ -250,6 +250,7 @@ struct DevelopSlider: View {
                 editing = true
             case .idle: break
             }
+            if width != nil, clicks.ends(event) { reset() }
         }
     }
 }
@@ -307,26 +308,42 @@ private struct SliderEntry: NSViewRepresentable {
     }
 }
 
+/// Two presses that stay in place. On macOS 15 SwiftUI also takes a drag for the first click,
+/// so a click soon after a drag would reset what was just set.
+private struct DoubleClick {
+    private var last: Date?
+
+    mutating func ends(_ press: DragGesture.Value) -> Bool {
+        guard hypot(press.translation.width, press.translation.height) < 4 else { last = nil; return false }
+        if let last, press.time.timeIntervalSince(last) < NSEvent.doubleClickInterval { self.last = nil; return true }
+        last = press.time
+        return false
+    }
+}
+
 /// A drag on a curve or a wheel. It belongs to the photo it started on: photo keys wait for the
 /// release, and Esc or a change of photo ends it without saving.
 private struct PhotoDrag: ViewModifier {
     let pressed: GestureState<Bool>
     let changed: (DragGesture.Value) -> Void
     let reset: () -> Void
+    let doubleClick: () -> Void
     @Environment(Library.self) private var lib
     @Environment(\.finishEdit) private var finishEdit
     @Environment(\.focusPhoto) private var focusPhoto
     @ViewState private var token: UUID?
+    @ViewState private var clicks = DoubleClick()
 
     func body(content: Content) -> some View {
         content.gesture(DragGesture(minimumDistance: 0).updating(pressed) { _, state, _ in state = true }.onChanged { event in
             if token == nil { token = lib.beginSlider() }
             guard lib.ownsDrag(token) else { return }
             changed(event)
-        }.onEnded { _ in
+        }.onEnded { event in
             defer { release() }
             guard lib.ownsDrag(token) else { return }
             lib.keyboard.drag = nil
+            if clicks.ends(event) { doubleClick() }
             finishEdit()
             focusPhoto()
         })
@@ -343,7 +360,8 @@ private struct PhotoDrag: ViewModifier {
 }
 
 extension View {
-    func photoDrag(_ pressed: GestureState<Bool>, changed: @escaping (DragGesture.Value) -> Void, reset: @escaping () -> Void = {}) -> some View {
-        modifier(PhotoDrag(pressed: pressed, changed: changed, reset: reset))
+    func photoDrag(_ pressed: GestureState<Bool>, changed: @escaping (DragGesture.Value) -> Void, reset: @escaping () -> Void = {},
+                   doubleClick: @escaping () -> Void = {}) -> some View {
+        modifier(PhotoDrag(pressed: pressed, changed: changed, reset: reset, doubleClick: doubleClick))
     }
 }

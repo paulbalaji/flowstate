@@ -107,6 +107,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A number typed into a slider goes to the photo you typed it for, also when you click another photo before Return, and with Auto Sync on.
 - A dialogue changes the photos it was opened with, even if the selection changes behind it. **Show Photos in Subfolders** waits until it closes.
 - The Photographer filter shows with one photographer when other photos have none.
+- On macOS 15, a quick click after dragging a slider or colour wheel no longer resets it.
 - Slider tracks and the reject mark on a selected photo are easier to see. VoiceOver can use the eye on a panel.
 - You can keep typing in Search when the results change without flagging or rating photos.
 - Press Esc to cancel a drag on a slider, the tone curve or a colour wheel. If the photo changes or you switch apps, the drag stops without saving, even with Auto Sync on. Clicking the handle without moving it keeps the arrow keys on the slider.
