@@ -229,6 +229,7 @@ struct Workspace: View {
                     StudioForm {
                         VStack(alignment: .leading, spacing: 10) {
                             if !change.changedRAW.isEmpty || !change.uncertainRAW.isEmpty {
+                                Text("Estimates based on camera and file type").foregroundStyle(Color.quietInk)
                                 let changed = change.changedRAW.values.reduce(0, +)
                                 Text("\(changed) RAW photo\(changed == 1 ? "" : "s") may look different.")
                                 cameraCounts(change.changedRAW)

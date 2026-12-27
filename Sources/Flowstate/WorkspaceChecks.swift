@@ -535,14 +535,19 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     lens.virtualCopy = "Uncorrected"
     lens.edits = Edits()
     lens.edits.lens = false
-    let untouched = try workspacePhoto(root.appending(path: "untouched.dng"), bytes: Data([3]), camera: "LEICA Q3", version: 2)
-    try db.save([negative, original, copy, lens, untouched])
+    let models = [("Canon EOS 5D Mark IV", "CR2"), ("Canon EOS R6 Mark III", "CR3"), ("LEICA Q3", "DNG"),
+                  ("NIKON ZR", "NEF"), ("ILCE-7M4", "ARW"), ("RICOH GR III       ", "DNG"), ("iPhone 18 Pro", "DNG")]
+    let untouched = try models.enumerated().map { index, camera in
+        try workspacePhoto(root.appending(path: "untouched-\(index).\(camera.1)"), bytes: Data([UInt8(3 + index)]),
+                           camera: camera.0, version: 2)
+    }
+    try db.save([negative, original, copy, lens] + untouched)
     let lib = try Library(catalogue: db)
-    guard let upgrade = lib.upgrade, upgrade.count == 4, upgrade.changedRAW == ["Leica Q3": 1],
+    guard let upgrade = lib.upgrade, upgrade.count == 10, upgrade.changedRAW.count == 7,
           upgrade.rawReview.count == 2, FileManager.default.fileExists(atPath: upgrade.backup.path)
     else { throw Failure("Missing backup or affected photos") }
     lib.showUpdated()
-    guard Set(lib.visible.map(\.id)) == [negative.id, copy.id, lens.id, untouched.id] else { throw Failure("Incorrect update selection") }
+    guard Set(lib.visible.map(\.id)) == Set([negative.id, copy.id, lens.id] + untouched.map(\.id)) else { throw Failure("Incorrect update selection") }
     lib.scope = .rawReview
     guard Set(lib.visible.map(\.id)) == [negative.id, lens.id] else { throw Failure("Wrong camera review") }
     lib.scope = .updated
@@ -552,8 +557,8 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     lib.change(editsOnly: true) { $0.edits.exposure = -1 }
     lib.change { $0.rating = 4 }
     let next = try Library(catalogue: db)
-    guard next.upgrade == nil, next.photos.map(\.edits.exposure) == [1, 0, -1, 0, 0],
-          next.photos.map(\.rating) == [4, 0, 4, 0, 0] else { throw Failure("An unreadable original lost its edits") }
+    guard next.upgrade == nil, next.photos.prefix(4).map(\.edits.exposure) == [1, 0, -1, 0],
+          next.photos.prefix(4).map(\.rating) == [4, 0, 4, 0] else { throw Failure("An unreadable original lost its edits") }
 }
 
 @MainActor func checkPendingSearch(_ root: URL) throws {
@@ -1127,6 +1132,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.active?.edits.white == WhiteBalance(4500, 11), lib.active?.edits.tint == nil else {
         throw Failure("Tint shortcut from JPEG to RAW")
     }
+    let temp = AdjustmentTarget(name: "Basic/Temp", value: Inspector(lib: lib, photo: jpeg).balance(\.temperature),
+                                scale: SliderScale(jpeg.temperatureRange, digits: 0))
+    grouped { lib.setBalance(raw, white: WhiteBalance(15000, 0)) }
+    grouped { temp.step(1, coarse: false, fine: false, in: lib) }
+    guard (lib.active?.edits.white?.temperature ?? 0) > 15000 else { throw Failure("Temp shortcut from JPEG to RAW") }
 }
 
 @MainActor private func checkAutoTarget(_ root: URL) throws {

@@ -258,7 +258,7 @@ struct Inspector: View {
             // Without the photo there is no As Shot number to show or to start from.
             let white = shownWhite(edits), neutral = asShot ?? white ?? WhiteBalance(6000, 0)
             let placeholder = white == nil ? "As Shot" : nil
-            DevelopSlider("Temp", value: balance(\.temperature), range: 2000...(rawPhoto ? 50000 : 10000), neutral: neutral.temperature,
+            DevelopSlider("Temp", value: balance(\.temperature), range: photo.temperatureRange, neutral: neutral.temperature,
                           colors: Color.railTemperature, placeholder: placeholder)
             DevelopSlider("Tint", value: balance(\.tint), range: -150...150, neutral: neutral.tint,
                           colors: Color.railTint, placeholder: placeholder)
