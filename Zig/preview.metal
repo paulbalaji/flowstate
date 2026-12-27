@@ -14,17 +14,14 @@ struct Tables {
     float warmCast, cameraTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
-    float profilePoint[4][4097], encodeRGB[4097], decodeRGB[4097];
-    RGB matrices[2][3], grid[32768];
     float density[2049];
     Span spans[4096][2];
-    RGB hsv[349525];
 };
 struct Colour {
     uint width;
     float exposure, vibrance, saturation, tint;
     RGB hues, sat;
-    uint huesCount, satsCount, valsCount, grid, count;
+    uint count;
 };
 
 float low(float3 v) {
@@ -245,72 +242,12 @@ ushort4 encode(float3 v, device const Tables &t) {
         ushort3(round(float3(linear(t.delivery, x.r), linear(t.delivery, x.g), linear(t.delivery, x.b)))), 65535);
 }
 
-float3 sampleHSV(device const Tables &t, constant Colour &p, float3 pos, uint z) {
-    uint x = min(uint(pos.x), p.huesCount - 1), y = min(uint(pos.y), p.satsCount - 2);
-    uint i = (z * p.huesCount + x) * p.satsCount + y;
-    uint j = (z * p.huesCount + (x + 1) % p.huesCount) * p.satsCount + y;
-    float3 a = t.hsv[i], b = t.hsv[j];
-    a += (float3(t.hsv[i + 1]) - a) * (pos.y - y);
-    b += (float3(t.hsv[j + 1]) - b) * (pos.y - y);
-    return a + (b - a) * (pos.x - x);
-}
-float3 profileHSV(float3 v, device const Tables &t, constant Colour &p) {
-    float3 rgb = saturate(v);
-    float peak = high(rgb), span = peak - low(rgb);
-    if (span == 0) return v;
-    float h = hue(rgb, peak, span), s = span / peak;
-    if (features & (1 << 16)) peak = peak <= .0031308f ? 12.92f * peak : 1.055f * pow(peak, 1.f / 2.4f) - .055f;
-    float3 pos = float3(h / 6 * p.huesCount, s * (p.satsCount - 1), peak * (p.valsCount - 1));
-    uint z = min(uint(pos.z), p.valsCount - 1);
-    float3 a = sampleHSV(t, p, pos, z);
-    if (z + 1 < p.valsCount) a += (sampleHSV(t, p, pos, z + 1) - a) * (pos.z - z);
-    h += a.x / 60;
-    h -= 6 * floor(h / 6);
-    s = saturate(s * a.y);
-    peak = saturate(peak * a.z);
-    if (features & (1 << 16)) peak = peak <= .04045f ? peak / 12.92f : pow((peak + .055f) / 1.055f, 2.4f);
-    float3 mask = saturate(float3(2 - abs(h - 3), abs(h - 2) - 1, abs(h - 4) - 1));
-    return v + (peak * (1 - s * mask) - rgb);
-}
-
 float3 transform(device const RGB *matrix, float3 v) {
     float3 out;
     for (uint i = 0; i < 3; ++i)
         out[i] = matrix[i][0] * v.r + matrix[i][1] * v.g + matrix[i][2] * v.b;
     return out;
 }
-float3 profileRGB(float3 v, device const Tables &t, uint n) {
-    if (features & (1 << 23)) v = transform(t.matrices[0], v);
-    float3 f, result;
-    for (uint i = 0; i < 3; ++i)
-        f[i] = linear(t.encodeRGB, saturate(v[i]) * 4096) * (n - 1);
-    uint3 base = min(uint3(f), n - 2);
-    f -= float3(base);
-    if (features & (1 << 22)) {
-        for (uint i = 0; i < 3; ++i) {
-            float a = t.grid[base[i]][i];
-            result[i] = a + f[i] * (t.grid[base[i] + 1][i] - a);
-        }
-    } else {
-        uint3 order = uint3(0, 1, 2);
-        if (f.x < f.y) order.xy = order.yx;
-        if (f[order.y] < f.z) order.yz = order.zy;
-        if (f[order.x] < f[order.y]) order.xy = order.yx;
-        uint3 stride = uint3(n * n, n, 1);
-        uint j = (base.x * n + base.y) * n + base.z;
-        result = t.grid[j];
-        for (uint i = 0; i < 3; ++i) {
-            uint k = j + stride[order[i]];
-            result += f[order[i]] * (float3(t.grid[k]) - float3(t.grid[j]));
-            j = k;
-        }
-    }
-    for (uint i = 0; i < 3; ++i)
-        result[i] = linear(t.decodeRGB, saturate(result[i]) * 4096);
-    if (features & (1 << 24)) result += v - saturate(v);
-    return (features & (1 << 23)) ? transform(t.matrices[1], result) : result;
-}
-
 // The preparation holds fractional camera averages. Zig folds exposure,
 // white and the D50 forward transform into three rows per slider move.
 float3 sceneColour(float3 rgb) {
@@ -358,26 +295,23 @@ float3 softenWhite(float3 v, float3 colour, float cast) {
     float fraction = (2 * lo - 1) * max(0.f, 1 - 3 * (high(v) - lo));
     return colour + fraction * (y - colour);
 }
-float3 camera(float3 codes, device const Tables &t, bool mono) {
+float3 camera(float3 codes, device const Tables &t) {
     float3 scene = transform(t.cameraMatrix, codes);
-    if (!mono) {
-        float3 src = codes / 65535.f;
-        float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
-        if (middle > 15.f / 16) {
-            float weight = saturate(16 * middle - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
-            scene += weight * (grey(scene) - scene);
-        }
-        scene = sceneColour(scene);
+    float3 src = codes / 65535.f;
+    float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
+    if (middle > 15.f / 16) {
+        float weight = saturate(16 * middle - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
+        scene += weight * (grey(scene) - scene);
     }
+    scene = sceneColour(scene);
     float3 v = saturate(scene);
     float a = low(v), b = high(v);
     float l = linear(t.cameraTone, a * 4096), h = linear(t.cameraTone, b * 4096);
     float3 toned = b == a ? float3(l) : select(l + (h - l) * ((v - a) / (b - a)), float3(h), v == b);
-    if (mono) {
-        float value = .46f * toned.r + .44f * toned.g + .1f * toned.b;
-        if (value == 0) return min(0.f, grey(scene));
-        if (value == 1) return max(1.f, grey(scene));
-        return value;
+    if (features & (1 << 15)) {
+        if (low(scene) > 1) return low(scene);
+        if (high(scene) < 0) return high(scene);
+        return grey(toned);
     }
     float y = grey(v);
     if (y != 0) {
@@ -400,15 +334,10 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
     uint i = pos.y * p.width + pos.x;
     float3 v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
     if (features & 2)
-        v = camera(v, t, (features & (1 << 25)) != 0);
+        v = camera(v, t);
     else
         v *= p.exposure;
     if (features & 4) v = calibrate(v, p);
-    if (features & (1 << 15)) v = profileHSV(v, t, p);
-    if (features & (1 << 17)) v = composite(t.profilePoint[0], v, true);
-    for (uint c = 0; c < 3; ++c)
-        if (features & (1u << (18 + c))) v[c] = lookup(t.profilePoint[c + 1], v[c], true);
-    if (features & (1 << 21)) v = profileRGB(v, t, p.grid);
     if (features & 8)
         for (uint c = 0; c < 3; ++c)
             v[c] = lookup(t.contrast, v[c], false);
@@ -422,6 +351,7 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         v = grey(v);
         v = monochrome(v, original, t.grey);
     }
+    if (features & 2048) v = grey(v);
     if (features & 4096) v = vibrance(v, p.vibrance);
     if (features & 8192) {
         float y = grey(v);

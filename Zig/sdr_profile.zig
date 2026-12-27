@@ -249,7 +249,7 @@ pub const Render = struct {
     width: usize,
     transform: Transform,
     ramp: f64,
-    sensor: union(enum) { matrix_only: union(enum) { direct, mono, colour, soften_white: f64 }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
+    sensor: union(enum) { matrix_only: union(enum) { colour, soften_white: f64 }, iphone: ?profile.Phone, gr3_shoulder: headroom.PatchShoulder, r6: headroom.PatchShoulder, q3: headroom.PatchShoulder, a7iv: headroom.PatchShoulder, zr: headroom.PatchShoulder, gr3: enum { standard, iso500, detail }, canon5d4: ?headroom.PatchShoulder },
     black: f64 = 0,
     pooled_black: f64 = 0,
     response: *const profile.Response,
@@ -308,11 +308,8 @@ pub const Render = struct {
             .matrix_only => blk: {
                 var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
                 for (&rgb) |*c| c.* *= self.ramp;
-                if (self.sensor.matrix_only != .direct and self.sensor.matrix_only != .mono) {
-                    recoverWhite(src, self.transform.neutral, &rgb);
-                    rgb = gamut.sceneColour(rgb);
-                }
-                break :blk rgb;
+                recoverWhite(src, self.transform.neutral, &rgb);
+                break :blk gamut.sceneColour(rgb);
             },
             .gr3, .canon5d4 => blk: {
                 if (self.sensor == .canon5d4) {
@@ -376,11 +373,9 @@ pub const Render = struct {
             return profile.applyLook(look, self.response, linear);
         }
         const toned = curves.applyTone(linear, self.response, profile.lookup);
-        if (self.sensor != .matrix_only or self.sensor.matrix_only == .direct) return toned;
+        if (self.sensor != .matrix_only) return toned;
         const colour = skyBlue(balanceChroma(linear, toned));
         const result = switch (self.sensor.matrix_only) {
-            .mono => return @splat(0.46 * toned[0] + 0.44 * toned[1] + 0.10 * toned[2]),
-            .direct => unreachable,
             .colour => colour,
             .soften_white => |cast| softenWhite(linear, colour, cast),
         };
@@ -393,7 +388,7 @@ pub const Render = struct {
     // Spatial filters may recover an endpoint, in which case keep that
     // measured correction instead. Exposure is already in the scene gain.
     pub fn extended(self: *const Render, i: usize, value: RGB) !Linear {
-        if (self.sensor == .matrix_only and self.sensor.matrix_only != .direct and self.sensor.matrix_only != .mono) {
+        if (self.sensor == .matrix_only) {
             // Develop starts from the same colour as the unedited view.
             // Reinstating one scene channel at the white endpoint can
             // turn a white highlight blue in the mixer. Carry only the
@@ -407,12 +402,9 @@ pub const Render = struct {
         }
         if (@min(value[0], value[1], value[2]) > 0 and @max(value[0], value[1], value[2]) < 1)
             return narrow(value);
-        var scene_rgb = if (self.sensor == .matrix_only) try self.linearPixel(i) else blk: {
-            var light = try matrix.applyForward(self.transform.forward, self.transform.neutral, self.cameraSample(i));
-            for (&light) |*v| v.* *= self.ramp;
-            break :blk light;
-        };
-        if (self.treatment == .monochrome or (self.sensor == .matrix_only and self.sensor.matrix_only == .mono)) scene_rgb = @splat(scene.luminance(scene_rgb));
+        var scene_rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, self.cameraSample(i));
+        for (&scene_rgb) |*v| v.* *= self.ramp;
+        if (self.treatment == .monochrome) scene_rgb = @splat(scene.luminance(scene_rgb));
         return extendEndpoints(value, scene_rgb);
     }
 

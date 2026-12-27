@@ -51,7 +51,6 @@ typedef struct {
         float shadow_tint;
         float hue[3], saturation[3]; // red, green, blue primaries
     } calibration;
-    const struct sg_creative_profile *profile; // borrowed from sg_preset
 } sg_develop_settings;
 
 void sg_develop_defaults(sg_develop_settings *out);
