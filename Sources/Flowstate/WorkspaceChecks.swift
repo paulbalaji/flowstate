@@ -550,6 +550,22 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
     undo.undo()
     guard !undo.canUndo, try catalogue.load().map(\.edits) == original else { throw Failure("Crop Auto Sync Undo") }
+    lib.autoSync = false
+
+    // Quitting and going to another project save it too. A missing one stays out of the recent projects.
+    let projects = Projects(library: lib)
+    lib.select(imported)
+    try key("r")
+    drag(.move, 30, 10)
+    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    let quit = try catalogue.load()[2].edits.framing
+    drag(.move, -50, 0)
+    projects.open(root.appending(path: "Missing.flowstate"))
+    let left = try catalogue.load().map(\.edits)
+    guard lib.error != nil, quit != original[2].framing, left[2].framing != quit, Array(left[0...1]) == Array(original[0...1]) else {
+        throw Failure("Leaving the project lost the crop")
+    }
+    lib.error = nil
 }
 
 @MainActor private func checkExposureMatch(_ root: URL) throws {

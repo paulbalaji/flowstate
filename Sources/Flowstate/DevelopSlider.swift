@@ -66,6 +66,7 @@ struct DevelopSlider: View {
     /// A preference such as thumbnail size, which has no edited state to show.
     private let setting: Bool
     private let resetWhenNeutral: Bool
+    private let unit: String
     @Environment(\.isEnabled) private var enabled
     // Shown in place of a value that is not known yet. The slider waits.
     private let placeholder: String?
@@ -82,8 +83,9 @@ struct DevelopSlider: View {
 
     init(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = -100...100,
          neutral: Double = 0, digits: Int = 0, colors: [Color] = [], compact: Bool = false,
-         setting: Bool = false, resetWhenNeutral: Bool = false, placeholder: String? = nil) {
+         setting: Bool = false, resetWhenNeutral: Bool = false, unit: String = "", placeholder: String? = nil) {
         self.title = title
+        self.unit = unit
         self.placeholder = placeholder
         _value = value
         self.scale = SliderScale(range, digits: digits, neutral: neutral)
@@ -166,7 +168,7 @@ struct DevelopSlider: View {
                 .simultaneousGesture(TapGesture(count: 2).onEnded { reset() })
                 .onHover { hovering = $0 }
                 .pointer(.resizeLeftRight, dragging: pressed ? .resizeLeftRight : nil)
-                .accessibilityElement().accessibilityLabel(title).accessibilityValue(label)
+                .accessibilityElement().accessibilityLabel(title).accessibilityValue(label + unit)
                 .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
             }
             if !compact {
@@ -178,7 +180,7 @@ struct DevelopSlider: View {
                         }
                         .pointer(.iBeam)
                     } else {
-                        Text(readout).font(.figures(Style.body))
+                        Text(readout + unit).font(.figures(Style.body))
                             .fixedSize()
                             .foregroundStyle(!enabled ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)

@@ -34,7 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
 - A photo that needs more memory than your Mac has shows an error instead of opening.
 - The crop menu lists each shape once: Original, 1:1, 4:5, 2:3, 16:9 and Custom. Press X to switch between landscape and portrait.
-- Going to another photo or tool keeps an unfinished crop. Only Escape and Cancel discard it.
+- An unfinished crop is kept when you go to another photo, tool or project, or quit. Only Escape and Cancel discard it.
 - A crop now stays in place when you use Transform, as in Lightroom. Photos that have both an angled or imported crop and Transform settings will look different.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 
