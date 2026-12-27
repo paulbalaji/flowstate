@@ -105,15 +105,30 @@ extension Imaging {
         }
     }
 
+    package static func flush(_ fd: Int32) throws {
+        if fcntl(fd, F_FULLFSYNC) == 0 { return }
+        // Some drives only support fsync. Never mask a write error with a retry.
+        if [EINVAL, ENOTSUP, ENOTTY, ENOSYS].contains(errno), fsync(fd) == 0 { return }
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
     package static func copyVerified(_ source: URL, to destination: URL, expected: String,
+                                     flush: (Int32) throws -> Void = Imaging.flush,
                                      copy: (URL, URL) throws -> Void = FileManager.default.copyItem(at:to:)) throws {
+        let directory = open(destination.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard directory >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(directory) }
         try publish(to: destination) { temporary in
             guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
                 throw Failure("Expected a regular file.")
             }
             try copy(source, temporary)
-            guard try digest(temporary) == expected else { throw Failure("Source changed. Copy discarded.") }
+            let file = try FileHandle(forReadingFrom: temporary)
+            defer { try? file.close() }
+            guard try digest(file) == expected else { throw Failure("Source changed. Copy discarded.") }
+            try flush(file.fileDescriptor)
         }
+        try flush(directory)
     }
 
     package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") throws -> Photo {

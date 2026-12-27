@@ -107,19 +107,34 @@ extension Checks {
         let failed = shoot.appending(path: "Failed.jpg")
         let previous = Set(try manager.contentsOfDirectory(atPath: shoot.path))
         do {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest) { _, temp in
+            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { _, temp in
                 try bytesA.prefix(100).write(to: temp)
                 throw CocoaError(.fileWriteOutOfSpace)
-            }
+            })
             throw Failure("Disk-full simulation should fail.")
         } catch CocoaError.fileWriteOutOfSpace {}
         try expect(try Set(manager.contentsOfDirectory(atPath: shoot.path)) == previous,
                    "out-of-space failure leaves no partial files")
+        for failDirectory in [false, true] {
+            do {
+                try Imaging.copyVerified(a, to: failed, expected: photo.digest, flush: { fd in
+                    var info = stat()
+                    guard fstat(fd, &info) == 0 else { throw Failure("Invalid flush descriptor") }
+                    let directory = info.st_mode & S_IFMT == S_IFDIR
+                    guard manager.fileExists(atPath: failed.path) == directory else { throw Failure("Copy published out of order") }
+                    if directory == failDirectory { throw POSIXError(.EIO) }
+                    try Imaging.flush(fd)
+                })
+                throw Failure("Copy succeeded despite a failed flush")
+            } catch POSIXError.EIO {}
+            try expect(manager.fileExists(atPath: failed.path) == failDirectory, "flush failure reported at publication boundary")
+            if failDirectory { try manager.removeItem(at: failed) }
+        }
         let cancelled = Task {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest) { source, temp in
+            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { source, temp in
                 try FileManager.default.copyItem(at: source, to: temp)
                 withUnsafeCurrentTask { $0?.cancel() }
-            }
+            })
         }
         do {
             try await cancelled.value
@@ -130,10 +145,10 @@ extension Checks {
                    "cancelled transfer cleans up staging and leaves cards intact")
 
         try await expectError("another writer can claim the destination while a copy is staged") {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest) { source, temporary in
+            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { source, temporary in
                 try manager.copyItem(at: source, to: temporary)
                 try bytesB.write(to: failed, options: .withoutOverwriting)
-            }
+            })
         }
         try expect(try Data(contentsOf: failed) == bytesB &&
                    Set(manager.contentsOfDirectory(atPath: shoot.path)) == previous.union([failed.lastPathComponent]),
