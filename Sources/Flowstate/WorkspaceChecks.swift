@@ -256,7 +256,10 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         let end = Date(timeIntervalSinceNow: 10)
         while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
         let names = try FileManager.default.contentsOfDirectory(atPath: out.path).filter { $0.hasPrefix("IMG_") }
-        guard lib.job == nil, names.count == 6 else { throw Failure("Missing or repeated camera family") }
+        guard lib.job == nil, names.count == 6,
+              lib.error?.components(separatedBy: "Invalid or unsupported image.").count == files.count + 1 else {
+            throw Failure("Missing or repeated camera family: \(names), \(lib.error ?? lib.status)")
+        }
         for n in 1...2 {
             let stem = n == 1 ? "IMG_0001" : "IMG_0001-2"
             for (i, ext) in parts.enumerated() {
@@ -300,13 +303,14 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         let file = root.appending(path: failPrimary ? "one.CR3" : "two.CR3")
         let other = (failPrimary ? folder : out).appending(path: file.lastPathComponent)
         let conflict = (failPrimary ? out : folder).appending(path: file.lastPathComponent)
-        try Data([1, 2]).write(to: file)
+        let bytes = Data([1, failPrimary ? 2 : 5])
+        try bytes.write(to: file)
         try Data([3, 4]).write(to: conflict)
         lib.ingest([file], destination: out, second: folder, photographer: "")
         let end = Date(timeIntervalSinceNow: 10)
         while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
         guard lib.job == nil, lib.error?.contains(conflict.deletingLastPathComponent().path) == true,
-              try Data(contentsOf: other) == Data([1, 2]), try Data(contentsOf: conflict) == Data([3, 4]) else {
+              try Data(contentsOf: other) == bytes, try Data(contentsOf: conflict) == Data([3, 4]) else {
             throw Failure("One drive failed without warning or prevented the other copy")
         }
         lib.cancelPresentation()

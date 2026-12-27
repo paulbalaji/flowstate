@@ -310,7 +310,7 @@ struct Inspector: View {
                         }
                         .help(photo.capture.isEmpty ? "Adjust time for selection" : "Adjust time for selection. Original \(photo.capture)")
                     }
-                    detail("Original", "\(photo.width) × \(photo.height)   \(photo.format)")
+                    detail("Original", photo.needsDetails ? photo.format : "\(photo.width) × \(photo.height)   \(photo.format)")
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         field("Credit")
                         Button { lib.sheet = .credit } label: {
@@ -326,9 +326,6 @@ struct Inspector: View {
                         field("Folder")
                         Text(folder).lineLimit(1).truncationMode(.middle).help(folder).textSelection(.enabled)
                     }
-                }.padding(layout.panelInset).panelSurface()
-                heading("Analysis")
-                VStack(alignment: .leading, spacing: 6) {
                     if lib.isDuplicate(photo) {
                         Label("Identical file in library", systemImage: "square.on.square").foregroundStyle(Color.selectionInk)
                     }

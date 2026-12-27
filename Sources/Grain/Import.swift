@@ -318,8 +318,11 @@ package actor ImportBatch {
         for folder in Set(files.map({ $0.deletingLastPathComponent() })) {
             try Task.checkCancellation()
             do {
-                for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-                where file.pathExtension.lowercased() == "xmp" {
+                // URL enumeration can return a different spelling of the same
+                // directory. Keep the exact parent chosen for the original.
+                for name in try FileManager.default.contentsOfDirectory(atPath: folder.path)
+                where (name as NSString).pathExtension.lowercased() == "xmp" {
+                    let file = folder.appending(component: name)
                     sidecars[file.deletingPathExtension(), default: []].append(file)
                 }
             } catch { failures.append("\(folder.path) · Cannot check for sidecars. \(error.localizedDescription)") }
@@ -393,7 +396,8 @@ package actor ImportBatch {
                 }
                 candidates[size] = nil
             }
-            if planned?.sidecar == true, let stamp = try FileStamp(target) {
+            if planned?.exact == true, let stamp = try FileStamp(target),
+               verified[digest]?.contains(where: { $0.url == target && $0.stamp == stamp }) != true {
                 verified[try stamp.verifiedDigest(target), default: []].append((target, stamp))
             }
             // A prior lookup may have hashed this file for another same-size original.

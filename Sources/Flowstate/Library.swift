@@ -990,7 +990,7 @@ final class Library {
             let failed = transferFailures + changed.count
             let unchecked = queue.progress.total - queue.progress.completed
             let total = files.count
-            let scope = omitted == 0 ? "" : "selected "
+            let qualifier = omitted == 0 ? "" : "selected "
             let drives = backup == nil ? "" : " on both drives"
             if Task.isCancelled || unchecked > 0 {
                 status = "Cancelled with \(unchecked) files unchecked and \(failed) failed checks."
@@ -1001,7 +1001,7 @@ final class Library {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
                 status = "Copy incomplete (\(failed) failed checks, \(added) imported) · \(reason)"
             } else {
-                let subject = total == 1 ? "1 \(scope)photo is" : "All \(total) \(scope)photos are"
+                let subject = total == 1 ? "1 \(qualifier)photo is" : "All \(total) \(qualifier)photos are"
                 var details = [String]()
                 if omitted > 0 { details.append("\(omitted) left unselected") }
                 if notAdded > 0 { details.append("\(notAdded) could not be added") }
