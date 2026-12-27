@@ -71,9 +71,9 @@ extension Photo {
             switch group {
             case .parametricCurve: edits.curves?.hasParametricAdjustments == true
             case .grading: edits.colour?.hasGrading == true
-            case .sharpening: finish.sharpen > 0 || (isRaw && finish.disableRawSharpening == true)
-            case .luminanceNoise: finish.luminance > 0 || (isRaw && finish.disableRawLuminanceNoiseReduction == true)
-            case .colorNoise: finish.chroma > 0 || (isRaw && finish.disableRawColorNoiseReduction == true)
+            case .sharpening: finish.sharpen > 0
+            case .luminanceNoise: finish.luminance > 0
+            case .colorNoise: finish.chroma > 0
             case .lensVignette: finish.lensAmount != 0
             case .vignette: finish.amount != 0
             case .grain: finish.grain > 0

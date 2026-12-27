@@ -27,10 +27,7 @@ extension Checks {
 
         // Nobody can add a saved setting without a check here.
         let elsewhere: Set = ["white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "basic.profile",
-                              "finishing.roughness",
-                              // The engine adds no sharpening or noise reduction of its own to turn off.
-                              "finishing.disableRawSharpening", "finishing.disableRawLuminanceNoiseReduction",
-                              "finishing.disableRawColorNoiseReduction"]
+                              "finishing.roughness"]
         func fields(_ value: Any, _ prefix: String = "") -> [String] {
             Mirror(reflecting: value).children.compactMap { $0.label.map { prefix + $0 } }
         }

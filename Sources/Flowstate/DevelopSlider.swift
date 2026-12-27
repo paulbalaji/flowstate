@@ -41,7 +41,6 @@ struct DevelopSlider: View {
     private let scale: SliderScale
     private let colors: [Color]
     private let compact: Bool
-    private let resetWhenNeutral: Bool
     // Shown in place of a value that is not known yet. The slider waits.
     private let placeholder: String?
     @Environment(\.self) private var environment
@@ -58,14 +57,13 @@ struct DevelopSlider: View {
 
     init(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = -100...100,
          neutral: Double = 0, digits: Int = 0, colors: [Color] = [], compact: Bool = false,
-         resetWhenNeutral: Bool = false, placeholder: String? = nil) {
+         placeholder: String? = nil) {
         self.title = title
         self.placeholder = placeholder
         _value = value
         self.scale = SliderScale(range, digits: digits, neutral: neutral)
         self.colors = colors
         self.compact = compact
-        self.resetWhenNeutral = resetWhenNeutral
     }
 
     private var label: String {
@@ -96,7 +94,7 @@ struct DevelopSlider: View {
     }
 
     func resetValue() -> Bool {
-        guard value != scale.neutral || resetWhenNeutral else { return false }
+        guard value != scale.neutral else { return false }
         value = scale.neutral
         return true
     }

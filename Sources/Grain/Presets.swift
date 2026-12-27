@@ -349,16 +349,7 @@ package struct Preset: Identifiable, Sendable {
 
     package func apply(to photo: inout Photo) {
         apply(to: &photo.edits, raw: photo.isRaw)
-        if id.pathExtension.lowercased() == "xmp" {
-            if photo.isRaw {
-                if controls["Sharpness"] == 0 { photo.edits.finishing?.disableRawSharpening = true }
-                if controls["LuminanceSmoothing"] == 0 { photo.edits.finishing?.disableRawLuminanceNoiseReduction = true }
-                if controls["ColorNoiseReduction"] == 0 { photo.edits.finishing?.disableRawColorNoiseReduction = true }
-            } else if photo.edits.finishing == FinishingEdits() {
-                // A no-op on the JPEG must not outrank an edited RAW sibling.
-                photo.edits.finishing = nil
-            }
-        }
+        if photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
     }
 
     package func apply(to edits: inout Edits, raw: Bool = false) {

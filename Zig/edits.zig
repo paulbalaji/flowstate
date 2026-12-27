@@ -30,9 +30,9 @@ const groups = [_]Group{
     .{ .name = "grayMixer", .section = "colour", .fields = "grayMixer" },
     .{ .name = "grading", .section = "colour", .fields = "grading blending balance" },
     .{ .name = "calibration", .section = "colour", .fields = "primaries shadowTint" },
-    .{ .name = "sharpening", .section = "finishing", .fields = "sharpen disableRawSharpening radius detail masking" },
-    .{ .name = "luminanceNoise", .section = "finishing", .fields = "luminance disableRawLuminanceNoiseReduction lumaDetail lumaContrast" },
-    .{ .name = "colorNoise", .section = "finishing", .fields = "chroma disableRawColorNoiseReduction chromaDetail smoothness" },
+    .{ .name = "sharpening", .section = "finishing", .fields = "sharpen radius detail masking" },
+    .{ .name = "luminanceNoise", .section = "finishing", .fields = "luminance lumaDetail lumaContrast" },
+    .{ .name = "colorNoise", .section = "finishing", .fields = "chroma chromaDetail smoothness" },
     .{ .name = "distortion", .section = "finishing", .fields = "distortion" },
     .{ .name = "lensVignette", .section = "finishing", .fields = "lensAmount lensMidpoint" },
     .{ .name = "transform", .section = "finishing", .fields = "vertical horizontal rotation aspect scale offsetX offsetY" },
@@ -155,13 +155,8 @@ const Request = struct {
                     if (eq(key, "centerX") or eq(key, "centerY")) {
                         if (get(result, "framing") != .null) continue;
                     }
-                    var paired = false;
-                    for ([_][2]Text{ .{ "crop", "framing" }, .{ "sharpen", "disableRawSharpening" }, .{ "luminance", "disableRawLuminanceNoiseReduction" }, .{ "chroma", "disableRawColorNoiseReduction" } }) |pair| {
-                        if (eq(key, pair[0]) or eq(key, pair[1])) {
-                            paired = !same(get(old, pair[0]), get(source, pair[0])) or !same(get(old, pair[1]), get(source, pair[1]));
-                            break;
-                        }
-                    }
+                    const paired = (eq(key, "crop") or eq(key, "framing")) and
+                        (!same(get(old, "crop"), get(source, "crop")) or !same(get(old, "framing"), get(source, "framing")));
                     if (!paired and same(get(old, key), next)) continue;
                     if (eq(key, "mixer") or eq(key, "grading") or eq(key, "primaries") or eq(key, "grayMixer")) {
                         try set(a, &result, key, try channels(a, get(old, key), next, get(result, key), eq(key, "grayMixer"), r.channel));

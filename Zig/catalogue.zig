@@ -455,7 +455,7 @@ fn preserve(a: std.mem.Allocator, old: Json, new: *Json, parent: []const u8, def
                 changed = true;
             }
         } else if (!listed(parent, "mixer grading primaries grayMixer") and
-            !listed(key, "focus virtualCopy exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer disableRawSharpening disableRawLuminanceNoiseReduction disableRawColorNoiseReduction"))
+            !listed(key, "focus virtualCopy exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer"))
         {
             try new.object.put(a, key, prior);
             changed = true;
