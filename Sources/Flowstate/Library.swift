@@ -1178,18 +1178,20 @@ final class Library {
     /// What the import under way has finished so far.
     @ObservationIgnored private(set) var incoming: (added: [URL], copied: Bool)?
 
-    private func addReferences(_ files: [URL], batch: ImportBatch, discovery: FolderDiscovery?) async throws {
+    private func addReferences(_ files: [URL], batch: ImportBatch, discovery: FolderDiscovery?,
+                               follow: () -> Bool) async throws {
         var queue = JobQueue(count: files.count)
         let start = photos.count
         let listed = try await batch.list(files)
         photos.append(contentsOf: listed)
         if let first = listed.first {
-            if filter.search.isEmpty {
+            let show = follow()
+            if show {
                 clearFilters()
                 scope = .all
             }
             index()
-            if filter.search.isEmpty { select(first) }
+            if show { select(first) }
         }
         var changed = [Int]()
         var receipts = OriginalAudit.Receipts()
@@ -1246,6 +1248,11 @@ final class Library {
                 photographer: String, reviewing: Bool = false) {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
+        // A photographer can keep culling while the card copies or Add lists files.
+        let anchor = current, selection = selected, place = scope, filters = filter
+        func follow() -> Bool {
+            filters.search.isEmpty && current == anchor && selected == selection && scope == place && filter == filters
+        }
         run { [self] in
             status = "Preparing import…"
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
@@ -1259,7 +1266,7 @@ final class Library {
             incoming = ([], destination != nil)
             defer { incoming = nil }
             guard let destination else {
-                try await addReferences(files, batch: batch, discovery: discovery)
+                try await addReferences(files, batch: batch, discovery: discovery, follow: follow)
                 return
             }
             let backup: ImportBatch?
@@ -1278,7 +1285,7 @@ final class Library {
             defer {
                 index()
                 if let first {
-                    if filter.search.isEmpty {
+                    if follow() {
                         clearFilters()
                         scope = .all
                         select(first)

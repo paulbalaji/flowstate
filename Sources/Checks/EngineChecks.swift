@@ -369,6 +369,15 @@ extension Checks {
 
         try await sharedPictures(photo, engine: engine)
         try await checkDamaged(photo, engine: engine, folder: folder)
+
+        // Add writes the embedded preview, so exercise it after the developed thumbnail checks.
+        let batch = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        guard let listed = try await batch.list([url]).first else { throw Failure("Missing RAW reference") }
+        let added = try await engine.reference(listed)
+        await engine.finishAdding()
+        try expect(added.digest == photo.digest && added.camera == photo.camera &&
+                   added.width == photo.width && added.height == photo.height,
+                   "\(photo.name) adds by reference with the same camera and dimensions")
         return engine.engine.frame(photo.digest)
     }
 

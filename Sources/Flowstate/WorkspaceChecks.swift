@@ -56,6 +56,8 @@ import SQLite3
         print("PASS mixed credit and keyword edits, catalogue save and Undo")
         try checkReferenceEdits(root)
         print("PASS pending edits survive Add, Undo and Redo, previews end on verification")
+        try checkImportCulling(root)
+        print("PASS Add and Copy keep the next rating on the chosen photo")
         try checkCopyRetry(root)
         print("PASS interrupted Copy opens a shared destination once")
         try checkCopyFamilies(root)
@@ -709,6 +711,27 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             throw Failure("Add duplicated an original on the volume or lost its reference")
         }
         print("PASS Add left exactly one original in the folder and on the test volume")
+    }
+}
+
+@MainActor private func checkImportCulling(_ root: URL) throws {
+    // An import can finish between two keystrokes. Keep rating the same burst.
+    let files = (1...3).map { root.appending(path: "References/frame-\($0).jpg") }
+    let out = root.appending(path: "Card")
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+    for destination in [nil, out] {
+        let db = try Catalogue(at: root.appending(path: UUID().uuidString))
+        try db.save(files.prefix(2).map { try workspacePhoto($0, bytes: Data(contentsOf: $0)) })
+        let lib = try Library(catalogue: db)
+        defer { lib.stopMonitoring() }
+        lib.ingest([files[2]], destination: destination, photographer: "")
+        _ = lib.cull(.flag(.pick, advance: true))
+        let end = Date(timeIntervalSinceNow: 10)
+        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        _ = lib.cull(.rate(5, advance: false))
+        let saved = try db.load()
+        guard lib.job == nil, lib.error == nil, saved.first?.flag == .pick,
+              saved.map(\.rating) == [0, 5, 0] else { throw Failure("Import redirected a rating to another photo") }
     }
 }
 
