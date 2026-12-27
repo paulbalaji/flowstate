@@ -345,6 +345,14 @@ package struct DeliveryBatch: Sendable {
     package var folder: URL { location.folder }
     package let options: ExportOptions
 
+    // Remember the destination and choices, never a selection or an authorisation to replace files.
+    package struct Previous: Codable, Sendable {
+        fileprivate let location: WriteLocation
+        package let options: ExportOptions
+    }
+
+    package var previous: Previous { Previous(location: location, options: options) }
+
     // Keep exact names, chosen pair members and the confirmed file stamps.
     // Replanning a shorter selection could renumber it over a successful file.
     package func retry(_ reports: [DeliveryReport]) -> DeliveryBatch? {
@@ -382,6 +390,15 @@ private func numbered(_ stem: String, _ number: Int) throws -> String {
 }
 
 extension Imaging {
+    package func prepareExport(_ selection: [Photo], catalogue: [Photo],
+                               repeating previous: DeliveryBatch.Previous) throws -> DeliveryBatch? {
+        let location = previous.location
+        let folder = URL(fileURLWithPath: location.folder.path, isDirectory: true)
+        guard !location.disconnected, folder.resolvingSymlinksInPath().path == folder.path,
+              (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
+        return try prepareExport(selection, catalogue: catalogue, folder: folder, options: previous.options)
+    }
+
     // Snapshot existing files before the single confirmation. Never extend
     // permission to another file which appears while a batch is running.
     package func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions,

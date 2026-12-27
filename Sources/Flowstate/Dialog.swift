@@ -235,7 +235,6 @@ private struct ExportPanel: View {
     @ViewState private var jpegminiAvailable = false
     @ViewState private var checking: Task<Void, Never>?
     @ViewState private var managingPresets = false
-    @ViewState private var confirmation: DeliveryBatch?
 
     private var defaults: ExportOptions {
         var settings = ExportOptions()
@@ -287,18 +286,11 @@ private struct ExportPanel: View {
     var body: some View {
         let plan = preview
         let reason = managingPresets ? "Finish editing the preset." :
-            (plan.options == nil ? plan.text : destination == nil ? "Choose a folder." : nil)
+            (destination == nil ? lib.exportNotice ?? "Choose a folder." : plan.options == nil ? plan.text : nil)
         VStack(alignment: .leading, spacing: Style.groupGap) {
             HStack(spacing: Style.margin) {
                 Text("Export").font(.system(size: Style.title, weight: .medium))
-                ExportPresets(settings: plan.options, defaults: defaults, managing: $managingPresets) { saved in
-                    options = saved
-                    start = String(saved.startNumber)
-                    limitSize = saved.maxJPEGBytes != nil
-                    kilobytes = String((saved.maxJPEGBytes ?? 1_000_000) / 1000)
-                    edgePreset = Self.edges.contains(saved.longEdge) ? saved.longEdge : nil
-                    customEdge = String(saved.longEdge == 0 ? 2048 : saved.longEdge)
-                }
+                ExportPresets(settings: plan.options, defaults: defaults, managing: $managingPresets, apply: apply)
             }
             ScrollView {
                 VStack(spacing: Style.groupGap) {
@@ -346,15 +338,15 @@ private struct ExportPanel: View {
                 }
                 Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
                 Button(checking == nil ? "Export" : "Checking…") {
-                    guard let destination, let export = plan.options else { return }
+                    guard let destination, var export = plan.options else { return }
+                    export.jpegmini = sendJPEGs
                     checking = Task {
                         defer { checking = nil }
                         do {
                             let batch = try await lib.worker.prepareExport(lib.sheetSelection, catalogue: lib.photos,
                                                                           folder: destination, options: export)
                             try Task.checkCancellation()
-                            if batch.replacements.isEmpty { startExport(batch) }
-                            else { confirmation = batch }
+                            lib.export(batch)
                         } catch is CancellationError { }
                         catch { lib.error = error.localizedDescription }
                     }
@@ -367,33 +359,20 @@ private struct ExportPanel: View {
         .foregroundStyle(Color.ink)
         .disabled(checking != nil)
         .onDisappear { checking?.cancel() }
-        .studioOverlay(presented: confirmation != nil, cancel: { confirmation = nil }) {
-            if let batch = confirmation {
-                let names = batch.replacements
-                VStack(alignment: .leading, spacing: Style.margin) {
-                    Text("Replace existing files?").font(.system(size: Style.title, weight: .medium))
-                    StudioForm {
-                        Text("\(names.count) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
-                             (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
-                    }
-                    HStack {
-                        Spacer()
-                        Button("Cancel") { confirmation = nil }.keyboardShortcut(.cancelAction)
-                        Button("Replace", role: .destructive) { startExport(batch) }
-                    }
-                }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
-            }
-        }
         .onAppear {
             jpegminiAvailable = JPEGmini.application != nil
-            options = defaults
+            if lib.exportNotice != nil, let previous = lib.previousExport { apply(previous.options) }
+            else { options = defaults }
         }
     }
 
-    private func startExport(_ batch: DeliveryBatch) {
-        if includesJPEG && jpegminiAvailable { rememberJPEGmini = batch.options.jpegmini }
-        lib.sheet = nil
-        lib.export(batch, openInJPEGmini: sendJPEGs)
+    private func apply(_ saved: ExportOptions) {
+        options = saved
+        start = String(saved.startNumber)
+        limitSize = saved.maxJPEGBytes != nil
+        kilobytes = String((saved.maxJPEGBytes ?? 1_000_000) / 1000)
+        edgePreset = Self.edges.contains(saved.longEdge) ? saved.longEdge : nil
+        customEdge = String(saved.longEdge == 0 ? 2048 : saved.longEdge)
     }
 
     private static let edges: [Int?] = [0, 1280, 2048, 3000, 4096, 6000, nil]

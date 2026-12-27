@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Export Again** (⌥⇧⌘E) uses the previous folder and settings for the current selection. Replace still asks first. Successful exports offer **Show in Finder** without a dialogue.
 - **Second copy** in Import checks a second drive independently and tells you which destination failed.
 - Drop an exported photo on the window or choose File → Find Original to find the original and save its exported edit as a snapshot or virtual copy. Use the arrow keys to compare possible matches with your file.
 - The catalogue keeps a private record of each finished export, including the photo, edits and export settings.

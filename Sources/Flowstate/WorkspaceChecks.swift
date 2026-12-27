@@ -2429,7 +2429,7 @@ private func checkImportSafety() throws -> Bool {
         }
         for _ in 0..<200 where result == nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
         guard let result else { throw Failure("Export preparation did not end") }
-        library.export(try result.get(), openInJPEGmini: false)
+        library.export(try result.get())
     }
     lib.selected = Set(photos.map(\.id))
     try start(lib, ExportOptions())
@@ -2442,6 +2442,63 @@ private func checkImportSafety() throws -> Bool {
     lib.job?.cancel()
     try finish()
     guard !lib.exporting.isEmpty, lib.exporting.values.allSatisfy({ $0 == .unfinished }) else { throw Failure("After Cancel \(lib.exporting)") }
+
+    lib.cancelPresentation()
+    lib.select(photos[0])
+    UserDefaults.standard.removeObject(forKey: "previousExport")
+    lib.exportAgain()
+    guard lib.sheet == .export, lib.job == nil else { throw Failure("Export Again guessed a destination") }
+    lib.cancelPresentation()
+
+    // Start without a conflict. Repeat with the other photo, then with the same one.
+    try jpeg.write(to: photos[1].url)
+    var repeatOptions = ExportOptions()
+    repeatOptions.conflict = .replace
+    repeatOptions.longEdge = 12
+    repeatOptions.format = .tiff
+    try start(lib, repeatOptions)
+    try finish()
+    guard lib.exportedFolder?.path == folder.path, !lib.presenting else { throw Failure("TIFF export did not finish") }
+    lib.select(photos[1])
+    lib.exportAgain()
+    lib.select(photos[0])
+    try finish()
+    let second = folder.appending(path: "two.tif")
+    guard let image = NSBitmapImageRep(data: try Data(contentsOf: second)), image.pixelsWide == 12, image.bitsPerSample == 16,
+          !lib.presenting else { throw Failure("Export Again lost the selection, folder, size or format") }
+    let first = folder.appending(path: "one.tif")
+    try Data([42]).write(to: first)
+    lib.exportAgain()
+    try finish()
+    guard lib.replacement?.replacements == ["one.tif"], try Data(contentsOf: first) == Data([42]) else {
+        throw Failure("Export Again replaced a file without confirmation")
+    }
+    lib.cancelPresentation()
+    repeatOptions.conflict = .skip
+    try start(lib, repeatOptions)
+    try finish()
+    lib.cancelPresentation()
+    lib.exportAgain()
+    try finish()
+    guard lib.exportSummary?.details.count == 1, try Data(contentsOf: first) == Data([42]) else {
+        throw Failure("Export Again ignored Skip")
+    }
+    lib.cancelPresentation()
+    repeatOptions.conflict = .number
+    try start(lib, repeatOptions)
+    try finish()
+    lib.exportAgain()
+    try finish()
+    guard !lib.presenting, FileManager.default.fileExists(atPath: folder.appending(path: "one-3.tif").path),
+          try Data(contentsOf: first) == Data([42]) else { throw Failure("Export Again lost the numbered TIFF") }
+    try FileManager.default.moveItem(at: folder, to: root.appending(path: "Moved exports"))
+    lib.exportAgain()
+    try finish()
+    guard lib.sheet == .export, !FileManager.default.fileExists(atPath: folder.path) else {
+        throw Failure("Export Again wrote to a missing folder")
+    }
+    lib.cancelPresentation()
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
 
     // One photo, two files. The RAW copy succeeds and the JPEG cannot be rendered.
     let raw = try workspacePhoto(originals.appending(path: "three.dng"), bytes: Data([1, 2, 3]))
