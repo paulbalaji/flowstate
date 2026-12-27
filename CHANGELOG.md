@@ -27,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The website roadmap now shows one change from each release, from flagging a pick to opening a portrait the right way up.
+
 - The crop menu lists each shape once: Original, 1:1, 4:5, 2:3, 16:9 and Custom. Press X to switch between landscape and portrait.
 - An unfinished crop is kept when you go to another photo, tool or project, or quit. Only Escape and Cancel discard it. Export, Copy and Sync use the crop on screen.
 - A crop now stays in place when you use Transform, as in Lightroom. Photos that have both an angled or imported crop and Transform settings will look different.
