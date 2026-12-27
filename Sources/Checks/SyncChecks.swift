@@ -1,9 +1,10 @@
+import Foundation
 import Grain
 
 extension Checks {
     private static func groupChecks() throws {
         let all = Set(EditGroup.allCases)
-        try expect(EditGroup.standard == all.subtracting([.distortion, .lensVignette, .transform, .crop]),
+        try expect(EditGroup.standard == all.subtracting([.distortion, .lensVignette, .transform, .rotation, .crop]),
                    "default sync keeps each frame's lens corrections, perspective and framing")
 
         // Every control differs from neutral. Build expectations independently of the copy engine.
@@ -57,8 +58,9 @@ extension Checks {
             if groups.contains(.lensVignette) {
                 finish.lensAmount = 23; finish.lensMidpoint = 35
             }
+            if groups.contains(.rotation) { finish.rotation = 2 }
             if groups.contains(.transform) {
-                finish.vertical = 8; finish.horizontal = 5; finish.rotation = 2; finish.aspect = 1
+                finish.vertical = 8; finish.horizontal = 5; finish.aspect = 1
                 finish.scale = 105; finish.offsetX = -8; finish.offsetY = 10
             }
             if groups.contains(.vignette) {
@@ -79,6 +81,8 @@ extension Checks {
         }
 
         let source = fixture(all)
+        try expect(source.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation]), "preset defaults protect photo-specific settings")
+        try savedPresetChecks(source)
         for groups in EditGroup.allCases.map({ Set([$0]) }) + [EditGroup.standard, [], all] {
             var target = Edits()
             target.apply(source, groups: groups)
@@ -107,6 +111,81 @@ extension Checks {
         target.apply(source, groups: [.parametricCurve, .pointCurve])
         explicit.curves = source.curves
         try expect(target == explicit, "partial copy preserves untouched neutral records")
+    }
+
+    private static func savedPresetChecks(_ source: Edits) throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let first = PresetStore(root: root), second = PresetStore(root: root)
+        let all = Set(EditGroup.allCases)
+        let full = try first.save(name: "Evening", folder: "Light", edits: source, raw: false, groups: all)
+        guard let reopened = second.scan().presets.first else { throw Failure("Saved preset missing in second catalogue") }
+        var target = Edits()
+        reopened.apply(to: &target)
+        try expect(target == source && reopened.effect(on: nil).adapted.isEmpty, "all saved settings reopen exactly across catalogues")
+        let partial = try second.save(name: "Evening", folder: "Other", edits: Edits(), raw: false, groups: [.grain, .contrast])
+        var expected = source
+        expected.contrast = 1
+        expected.finishing?.grainType = .standard
+        expected.finishing?.grain = 0
+        expected.finishing?.size = 25
+        expected.finishing?.roughness = 50
+        partial.apply(to: &target)
+        let data = try Data(contentsOf: partial.id)
+        let text = String(decoding: data, as: UTF8.self)
+        try expect(target == expected && !text.contains("exposure") && !text.contains("sharpen"), "checked resets leave unselected settings alone on disk and on the photo")
+        do {
+            _ = try second.save(name: "evening", folder: "Light", edits: Edits(), raw: false, groups: [.grain])
+            throw Failure("Unconfirmed replacement")
+        } catch let conflict as PresetConflict {
+            try expect(conflict.existing.id == full.id, "second catalogue must confirm a matching name")
+        }
+        var absolute = Edits()
+        absolute.white = WhiteBalance(4500, 7)
+        let changed = try first.save(name: "Evening", folder: "Light", edits: absolute, raw: true, groups: [.whiteBalance], original: full)
+        changed.apply(to: &target)
+        try expect(target == expected, "absolute white balance skips a finished photo")
+        changed.apply(to: &target, raw: true)
+        try expect(target.white == absolute.white, "absolute white balance applies to RAW")
+        do {
+            _ = try second.save(name: "New", folder: "Other", original: reopened)
+            throw Failure("Stale rename overwrote another catalogue's edits")
+        } catch PresetStore.Error.changed {}
+        try expect(first.scan().presets.count == 2, "stale update preserves both files")
+        guard var record = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var settings = record["settings"] as? [String: Any] else { throw Failure("Missing saved settings") }
+        settings["future"] = ["amount": 47]
+        record["version"] = 2
+        record["settings"] = settings
+        try JSONSerialization.data(withJSONObject: record).write(to: partial.id)
+        guard let newer = first.scan().presets.first(where: { $0.id == partial.id }) else { throw Failure("Missing newer preset") }
+        let moved = try first.save(name: "Morning", folder: "Light", edits: source, raw: false, groups: [.contrast], original: newer)
+        let updated = try Data(contentsOf: moved.id)
+        try expect(moved.effect(on: nil).skipped == ["future"] && String(decoding: updated, as: UTF8.self).contains("47"),
+                   "unknown settings remain named and intact after update")
+        let renamed = try second.save(name: "First light", folder: "Studio", original: moved)
+        let replacement = try first.save(name: renamed.name, folder: renamed.group, edits: source, raw: false,
+                                         groups: [.grain], replacing: renamed)
+        try files.moveItem(at: replacement.id, to: root.appending(path: "Removed"))
+        try second.restore(replacement)
+        guard let restored = first.scan().presets.first(where: { $0.id == replacement.id }) else { throw Failure("Missing restored preset") }
+        try expect(restored.name == "First light" && restored.group == "Studio" && restored.saved?.groups == [.grain] &&
+                   restored.unsupported == ["future"], "rename, confirmed replacement and restore retain future settings")
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root.path)
+        defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path) }
+        do {
+            _ = try second.save(name: "Lost", folder: "Light", original: changed)
+            throw Failure("Read-only folder accepted a rename")
+        } catch PresetStore.Error.readOnly {}
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
+        try Data("{".utf8).write(to: root.appending(path: "Broken.fspreset"))
+        for i in 2..<500 {
+            try data.write(to: root.appending(path: "\(i).fspreset"))
+        }
+        let scan = second.scan()
+        try expect(scan.presets.count == 500 && scan.failures == ["Broken.fspreset · \(PresetStore.Error.damaged.localizedDescription)"],
+                   "a damaged preset does not hide 500 readable files")
     }
 
     static func syncChecks() throws {

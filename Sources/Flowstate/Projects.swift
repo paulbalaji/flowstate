@@ -8,8 +8,11 @@ private extension UTType {
 
 @MainActor @Observable
 final class Projects {
-    private let root = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"].map { URL(fileURLWithPath: $0) }
-        ?? URL.applicationSupportDirectory.appending(path: "flowstate")
+    static var home: URL {
+        ProcessInfo.processInfo.environment["FLOWSTATE_HOME"].map { URL(fileURLWithPath: $0) }
+            ?? URL.applicationSupportDirectory.appending(path: "flowstate")
+    }
+    private let root = Projects.home
     private(set) var library: Library?
     private(set) var startupError: String?
     private var restoring = false

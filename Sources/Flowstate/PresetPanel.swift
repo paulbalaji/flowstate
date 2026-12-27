@@ -8,45 +8,61 @@ import UniformTypeIdentifiers
 struct PresetPanel: View {
     let lib: Library
     @ViewState private var opened = Set<String>()
+    @ViewState private var folded = Set<String>()
     @ViewState private var explained = Set<URL>()
 
     var body: some View {
-        let groups = Dictionary(grouping: lib.presets, by: \.group)
-            .sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
-        SidebarGroup("Presets", empty: lib.presets.isEmpty && lib.presetFailures.isEmpty) {
+        let empty = lib.personal.presets.isEmpty && lib.presets.isEmpty
+        let failures = lib.personal.failures + lib.presetFailures
+        SidebarGroup("Presets", empty: empty && failures.isEmpty) {
             LazyVStack(spacing: 0) {
                 // A click must never change more photos than people expect.
-                if lib.selected.count > 1, !lib.presets.isEmpty {
+                if lib.selected.count > 1, !empty {
                     Text(lib.autoSync ? "A click changes all \(lib.selected.count) photos" : "A click changes this photo only")
                         .lineLimit(1).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
                         .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
                 }
-                ForEach(groups, id: \.key) { name, presets in
-                    if groups.count == 1 {
-                        rows(presets, inset: 0)
-                    } else {
-                        let open = opened.contains(name)
-                        SidebarRow(title: name, count: presets.count, open: open, toggle: { flip(name) }) { flip(name) }
-                            .help(name).accessibilityValue("\(presets.count) presets, " + (open ? "open" : "closed"))
-                        if open { rows(presets, inset: Style.indent) }
-                    }
+                folders(lib.personal.presets, personal: true)
+                if !lib.personal.presets.isEmpty && !lib.presets.isEmpty {
+                    Text("Lightroom").font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                        .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
                 }
-                if !lib.presetFailures.isEmpty {
+                folders(lib.presets, personal: false)
+                if !failures.isEmpty {
                     SidebarRow(title: "Some presets could not be read", symbol: "exclamationmark.triangle", tint: .warning) {
-                        lib.error = lib.presetFailures.prefix(8).joined(separator: "\n")
+                        lib.error = failures.prefix(8).joined(separator: "\n")
                     }
                 }
             }
         } actions: { shown in
             HeadingMenu(title: "Add presets", shown: shown) { close in
+                Button("Save Preset…") { close(); lib.beginPreset() }.disabled(lib.current == nil || lib.draft != nil)
                 Button("Add Presets…") { close(); lib.choosePresets() }.disabled(lib.scanning)
                 Button("Read Presets Again") { close(); lib.loadPresets() }.disabled(lib.scanning)
             }
         }
+        .onChange(of: lib.savedFolder) {
+            if let folder = lib.savedFolder { folded.remove(folder); lib.savedFolder = nil }
+        }
     }
 
-    private func flip(_ group: String) {
-        if !opened.insert(group).inserted { opened.remove(group) }
+    private func folders(_ presets: [Preset], personal: Bool) -> some View {
+        let groups = Dictionary(grouping: presets, by: \.group)
+            .sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
+        return ForEach(groups, id: \.key) { name, items in
+            if !personal && groups.count == 1 && lib.personal.presets.isEmpty {
+                rows(items, inset: 0)
+            } else {
+                let open = personal ? !folded.contains(name) : opened.contains(name)
+                let toggle = {
+                    if personal { folded.formSymmetricDifference([name]) }
+                    else { opened.formSymmetricDifference([name]) }
+                }
+                SidebarRow(title: name, count: items.count, open: open, toggle: toggle, action: toggle)
+                    .help(name).accessibilityValue("\(items.count) presets, " + (open ? "open" : "closed"))
+                if open { rows(items, inset: Style.indent) }
+            }
+        }
     }
 
     private func rows(_ presets: [Preset], inset: CGFloat) -> some View {
@@ -65,6 +81,12 @@ struct PresetPanel: View {
                 Button(several > 1 ? "Apply to This Photo" : "Apply") { if let id = lib.current { lib.apply(preset, to: [id]) } }.disabled(!usable || lib.current == nil)
                 if several > 1 { Button("Apply to \(several) Photos") { lib.apply(preset, to: lib.selected) }.disabled(!usable) }
                 Button(open ? "Hide What It Changes" : "Show What It Changes") { explain(preset, !open) }
+                if preset.saved != nil {
+                    Divider()
+                    Button("Rename or Move…") { lib.beginPreset(preset, rename: true) }
+                    Button("Update with Current Settings…") { lib.beginPreset(preset) }.disabled(lib.current == nil || lib.draft != nil)
+                    Button("Move to Trash", role: .destructive) { lib.deletePreset(preset) }
+                }
             }
             if open { PresetEffect(preset: preset, photo: lib.active).padding(.leading, Style.indent * 2 + inset).padding(.top, 2).padding(.bottom, 8) }
         }
@@ -127,7 +149,12 @@ extension Library {
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         if !inUse(preset) { appliedPreset = AppliedPreset(preset: preset.id, photo: photo.id, before: photo.edits) }
-        change(targets ?? (sync ? selected : [photo.id]), editsOnly: true) { preset.apply(to: &$0) }
+        let ids = targets ?? (sync ? selected : [photo.id])
+        if let saved = preset.saved {
+            apply(saved.edits, raw: saved.raw, to: ids, groups: saved.groups)
+        } else {
+            change(ids, editsOnly: true) { preset.apply(to: &$0) }
+        }
     }
 
     /// The last preset used on this photo, until Undo takes it back.

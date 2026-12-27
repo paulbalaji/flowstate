@@ -123,6 +123,8 @@ struct Flowstate: App {
                     .disabled(library?.photos.isEmpty != false || library?.presenting == true)
             }
             CommandMenu("Settings") {
+                Button("Save Preset…") { library?.beginPreset() }
+                    .disabled(projects.busy || library?.current == nil)
                 Button("Add Presets…") { library?.choosePresets() }.disabled(library?.scanning != false)
                 Button("Read Presets Again") { library?.loadPresets() }.disabled(library?.scanning != false)
                 Divider()
@@ -282,6 +284,10 @@ struct Workspace: View {
             if let sheet = lib.sheet {
                 Group {
                     switch sheet {
+                    case .savePreset, .renamePreset:
+                        SettingsPicker(lib: lib, syncing: false,
+                                       groups: lib.editingPreset?.saved?.groups ?? lib.sheetSource?.edits.presetGroups ?? [],
+                                       presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
                         SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.copyGroups)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)

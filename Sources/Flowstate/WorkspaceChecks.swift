@@ -2125,38 +2125,52 @@ func checkMixedDeliveries(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Reach"))
     let photos = try (0...2).map { try workspacePhoto(root.appending(path: "reach-\($0).jpg"), bytes: Data([UInt8($0)])) }
     try catalogue.save(photos)
-    for sync in [false, true] {
-        let lib = try Library(catalogue: catalogue)
-        let undo = UndoManager()
-        undo.groupsByEvent = false
-        lib.undo = undo
-        lib.send(.develop)
-        lib.select(photos[0])
-        lib.selected = Set(photos[0...1].map(\.id))
-        lib.autoSync = sync
-        func apply(_ targets: Set<Photo.ID>?, _ expected: [Double], _ name: String) throws {
-            undo.beginUndoGrouping()
-            lib.apply(preset, to: targets)
-            undo.endUndoGrouping()
-            guard lib.photos.map(\.edits.exposure) == expected else { throw Failure("\(name) with Auto Sync \(sync ? "on" : "off") changed \(lib.photos.map(\.edits.exposure))") }
-            guard lib.inUse(preset) else { throw Failure("The row of a preset in use is dark") }
-            undo.undo()
-            guard lib.photos.allSatisfy({ $0.edits.exposure == 0 }), !lib.inUse(preset) else { throw Failure("The row stays lit after Undo") }
-            undo.redo()
-            guard lib.inUse(preset) else { throw Failure("The row stays dark after Redo") }
-            undo.undo()
-            guard let photo = lib.active else { throw Failure("No photo") }
-            var edits = photo.edits
-            edits.exposure = 0.3
-            undo.beginUndoGrouping()
-            lib.commit(photo, edits)
-            undo.endUndoGrouping()
-            guard !lib.inUse(preset) else { throw Failure("A slider lights the row of an undone preset") }
-            undo.undo()
+    let personal = PersonalPresets(root: root.appending(path: "Presets"))
+    let other = try Catalogue(at: root.appending(path: "Author"))
+    var source = photos[0]
+    source.edits.exposure = 1
+    try other.save([source])
+    let editor = try Library(catalogue: other)
+    editor.personal = personal
+    editor.select(source)
+    editor.beginPreset()
+    _ = editor.savePreset(name: "Light", folder: "Studio", groups: [.exposure], replacing: nil)
+    guard let saved = personal.presets.first else { throw Failure("The second catalogue cannot see the saved preset") }
+    for preset in [preset, saved] {
+        for sync in [false, true] {
+            let lib = try Library(catalogue: catalogue)
+            lib.personal = personal
+            let undo = UndoManager()
+            undo.groupsByEvent = false
+            lib.undo = undo
+            lib.send(.develop)
+            lib.select(photos[0])
+            lib.selected = Set(photos[0...1].map(\.id))
+            lib.autoSync = sync
+            func apply(_ targets: Set<Photo.ID>?, _ expected: [Double], _ name: String) throws {
+                undo.beginUndoGrouping()
+                lib.apply(preset, to: targets)
+                undo.endUndoGrouping()
+                guard lib.photos.map(\.edits.exposure) == expected else { throw Failure("\(name) with Auto Sync \(sync ? "on" : "off") changed \(lib.photos.map(\.edits.exposure))") }
+                guard lib.inUse(preset) else { throw Failure("The row of a preset in use is dark") }
+                undo.undo()
+                guard lib.photos.allSatisfy({ $0.edits.exposure == 0 }), !lib.inUse(preset) else { throw Failure("The row stays lit after Undo") }
+                undo.redo()
+                guard lib.inUse(preset) else { throw Failure("The row stays dark after Redo") }
+                undo.undo()
+                guard let photo = lib.active else { throw Failure("No photo") }
+                var edits = photo.edits
+                edits.exposure = 0.3
+                undo.beginUndoGrouping()
+                lib.commit(photo, edits)
+                undo.endUndoGrouping()
+                guard !lib.inUse(preset) else { throw Failure("A slider lights the row of an undone preset") }
+                undo.undo()
+            }
+            try apply([photos[0].id], [1, 0, 0], "Apply to This Photo")
+            try apply(lib.selected, [1, 1, 0], "Apply to 2 Photos")
+            try apply(nil, sync ? [1, 1, 0] : [1, 0, 0], "A click")
         }
-        try apply([photos[0].id], [1, 0, 0], "Apply to This Photo")
-        try apply(lib.selected, [1, 1, 0], "Apply to 2 Photos")
-        try apply(nil, sync ? [1, 1, 0] : [1, 0, 0], "A click")
     }
     return true
 }

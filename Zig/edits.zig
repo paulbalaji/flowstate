@@ -35,7 +35,8 @@ const groups = [_]Group{
     .{ .name = "colorNoise", .section = "finishing", .fields = "chroma chromaDetail smoothness" },
     .{ .name = "distortion", .section = "finishing", .fields = "distortion" },
     .{ .name = "lensVignette", .section = "finishing", .fields = "lensAmount lensMidpoint" },
-    .{ .name = "transform", .section = "finishing", .fields = "vertical horizontal rotation aspect scale offsetX offsetY" },
+    .{ .name = "transform", .section = "finishing", .fields = "vertical horizontal aspect scale offsetX offsetY" },
+    .{ .name = "rotation", .section = "finishing", .fields = "rotation" },
     .{ .name = "vignette", .section = "finishing", .fields = "amount midpoint roundness feather highlights" },
     .{ .name = "grain", .section = "finishing", .fields = "grain size roughness grainType" },
     .{ .name = "crop", .fields = "crop framing centerX centerY turns" },
@@ -189,6 +190,114 @@ fn run(bytes: Text) ![]u8 {
 
 export fn sg_edits(data: [*]const u8, count: usize, size: *usize) ?[*]u8 {
     const output = run(data[0..count]) catch return null;
+    size.* = output.len;
+    return output.ptr;
+}
+
+// Each checked group owns just its fields, including explicit nulls for resets.
+// Share the Copy map in both directions. Keep numbers as written by Edits and
+// carry unknown groups and fields through renames and updates.
+const SavedPreset = struct {
+    version: Json,
+    name: Json,
+    folder: Json,
+    raw: bool,
+    settings: Json,
+};
+
+const PresetRequest = struct {
+    defaults: Json,
+    name: ?Json = null,
+    folder: ?Json = null,
+    raw: bool = false,
+    source: ?Json = null,
+    selected: []const Json = &.{},
+};
+
+fn preset(a: Allocator, request: Text, file: Text) ![]u8 {
+    const options: std.json.ParseOptions = .{ .parse_numbers = false };
+    const r = try std.json.parseFromSliceLeaky(PresetRequest, a, request, options);
+    var saved = if (file.len != 0) try std.json.parseFromSliceLeaky(SavedPreset, a, file, options) else SavedPreset{
+        .version = .{ .number_string = "1" },
+        .name = r.name orelse return error.Missing,
+        .folder = r.folder orelse return error.Missing,
+        .raw = r.raw,
+        .settings = .{ .object = .empty },
+    };
+    if (saved.version != .number_string or try std.fmt.parseInt(u32, saved.version.number_string, 10) == 0 or
+        saved.settings != .object) return error.InvalidPreset;
+    if (r.name) |name| {
+        saved.name = name;
+        saved.folder = r.folder orelse return error.Missing;
+        if (r.source) |source| {
+            saved.raw = r.raw;
+            for (groups) |g| {
+                var fields = try mutable(a, get(saved.settings, g.name));
+                const selected = for (r.selected) |choice| {
+                    if (choice == .string and eq(choice.string, g.name)) break true;
+                } else false;
+                const section = if (g.section.len == 0) source else source.object.get(g.section) orelse get(r.defaults, g.section);
+                var keys = std.mem.tokenizeScalar(u8, g.fields, ' ');
+                while (keys.next()) |key| {
+                    if (selected) try fields.object.put(a, key, get(section, key)) else _ = fields.object.swapRemove(key);
+                }
+                try set(a, &saved.settings, g.name, if (fields.object.count() == 0) .null else fields);
+            }
+        }
+        return std.json.Stringify.valueAlloc(std.heap.c_allocator, saved, .{});
+    }
+
+    if (saved.name != .string or saved.name.string.len == 0 or saved.folder != .string or saved.folder.string.len == 0 or saved.settings.object.count() == 0) return error.Missing;
+    var selected: std.ArrayList(Text) = .empty;
+    var skipped: std.ArrayList(Text) = .empty;
+    var edits = try mutable(a, r.defaults);
+    for (edits.object.values()) |*value| {
+        if (value.* == .object) value.* = try mutable(a, value.*);
+    }
+    var it = saved.settings.object.iterator();
+    while (it.next()) |entry| {
+        const name = entry.key_ptr.*;
+        const group = for (groups) |g| {
+            if (eq(name, g.name)) break g;
+        } else {
+            try skipped.append(a, name);
+            continue;
+        };
+        const fields = entry.value_ptr.*;
+        if (fields != .object or fields.object.count() == 0) return error.InvalidPreset;
+        const section = if (group.section.len == 0) &edits else edits.object.getPtr(group.section) orelse return error.Missing;
+        var count: usize = 0;
+        for (fields.object.keys(), fields.object.values()) |key, value| {
+            var keys = std.mem.tokenizeScalar(u8, group.fields, ' ');
+            while (keys.next()) |known| {
+                if (!eq(key, known)) continue;
+                try set(a, section, key, value);
+                count += 1;
+                break;
+            } else try skipped.append(a, key);
+        }
+        if (count != 0) {
+            if (count != std.mem.countScalar(u8, group.fields, ' ') + 1) return error.Missing;
+            try selected.append(a, name);
+        }
+    }
+    for (groups) |g| {
+        if (g.section.len != 0 and same(get(edits, g.section), get(r.defaults, g.section))) try set(a, &edits, g.section, .null);
+    }
+    return std.json.Stringify.valueAlloc(std.heap.c_allocator, .{
+        .name = saved.name,
+        .folder = saved.folder,
+        .raw = saved.raw,
+        .edits = edits,
+        .selected = selected.items,
+        .skipped = skipped.items,
+    }, .{});
+}
+
+export fn sg_edit_preset(request: [*]const u8, len: usize, file: [*]const u8, count: usize, size: *usize) ?[*]u8 {
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+    defer arena.deinit();
+    const output = preset(arena.allocator(), request[0..len], file[0..count]) catch return null;
     size.* = output.len;
     return output.ptr;
 }

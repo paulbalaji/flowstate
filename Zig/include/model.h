@@ -45,6 +45,7 @@ size_t sg_model_positions(const sg_model *model, const uint8_t *bytes, const sg_
 bool sg_model_duplicate(const sg_model *model, const char *digest);
 // Group replacement, Auto Sync or modified controls on one encoded batch.
 uint8_t *sg_edits(const uint8_t *data, size_t count, size_t *size);
+uint8_t *sg_edit_preset(const uint8_t *request, size_t len, const uint8_t *file, size_t count, size_t *size);
 typedef struct sg_inverse sg_inverse;
 sg_inverse *sg_inverse_create(const sg_model *model, const size_t *slots, size_t count, const uint8_t *data, size_t length);
 void sg_inverse_destroy(sg_inverse *action);

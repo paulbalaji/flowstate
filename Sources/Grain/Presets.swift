@@ -2,8 +2,8 @@ import GrainZig
 import Foundation
 
 package struct PresetScan: Sendable {
-    package fileprivate(set) var presets = [Preset]()
-    package fileprivate(set) var failures = [String]()
+    package internal(set) var presets = [Preset]()
+    package internal(set) var failures = [String]()
 }
 
 package struct Preset: Identifiable, Sendable {
@@ -11,6 +11,7 @@ package struct Preset: Identifiable, Sendable {
     package static let legacySettings = URL.applicationSupportDirectory.appending(path: "Adobe/Lightroom/Develop Presets")
     package static let defaultLocations = [adobeSettings, legacySettings]
     package static let extensions = ["xmp", "lrtemplate"]
+    package private(set) var saved: SavedSettings?
     package let id: URL
     package let name: String
     /// The heading Lightroom files this preset under, or else its folder.
@@ -25,6 +26,21 @@ package struct Preset: Identifiable, Sendable {
     package var automaticWhiteBalance: Bool { whiteMode == SG_WB_AUTO }
     private let controls: [String: Double]
     private let pointCurves: [Channel: PointCurve]
+
+    init(url: URL, name: String, folder: String, saved: SavedSettings, skipped: [String]) {
+        id = url
+        self.name = name
+        group = folder
+        self.saved = saved
+        supported = EditGroup.allCases.filter(saved.groups.contains).map(\.title)
+        unsupported = skipped.sorted()
+        adaptedProfile = nil
+        adaptedControls = [:]
+        requestedProfiles = []
+        whiteMode = SG_WB_MANUAL
+        controls = [:]
+        pointCurves = [:]
+    }
 
     private enum Channel: String, Sendable {
         case composite = "ToneCurvePV2012"
@@ -74,6 +90,11 @@ package struct Preset: Identifiable, Sendable {
     }
 
     package func effect(on photo: Photo?) -> Effect {
+        if let saved {
+            let applied = photo.map { saved.applicable(raw: $0.isRaw) } ?? saved.groups
+            let skipped = saved.groups.subtracting(applied).map(\.title)
+            return Effect(changes: supported.filter { !skipped.contains($0) }, adapted: [], skipped: skipped + unsupported)
+        }
         let used = Self.labels(supported), unused = Self.labels(unsupported)
         let treatment = adaptedProfile != nil ? Self.labels([Self.grayscale] + Array(adaptedControls.keys)) : []
         let adapted = used.filter { unused.contains($0) || treatment.contains($0) }
@@ -414,10 +435,14 @@ package struct Preset: Identifiable, Sendable {
 
     package func apply(to photo: inout Photo) {
         apply(to: &photo.edits, raw: photo.isRaw)
-        if photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
+        if saved == nil, photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
     }
 
     package func apply(to edits: inout Edits, raw: Bool = false) {
+        if let saved {
+            edits.apply(saved.edits, groups: saved.applicable(raw: raw))
+            return
+        }
         for (key, value) in controls { _ = Self.applyExtra(key, value, to: &edits) }
         if !pointCurves.isEmpty {
             var curves = edits.curves ?? CurveEdits()

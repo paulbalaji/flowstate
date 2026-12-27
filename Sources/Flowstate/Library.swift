@@ -40,7 +40,7 @@ enum Ordering: String, CaseIterable {
 
 enum Sheet: String, Identifiable {
     case ingest, export, album, credit, time, rename, statistics, findOriginals
-    case copySettings, syncSettings, smart, snapshot, removePhoto
+    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto
     var id: String { rawValue }
 }
 
@@ -319,7 +319,7 @@ final class Library {
             subsetAction = nil
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {
-            case .snapshot, .removePhoto:
+            case .snapshot, .removePhoto, .savePreset:
                 sheetSource = active
                 sheetSelection = active.map { [$0] } ?? []
             case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings:
@@ -329,6 +329,7 @@ final class Library {
                 sheetSelection = []
                 sheetSource = nil
             }
+            if sheet == nil { editingPreset = nil }
             if sheet != .ingest { reviewAdditions = [] }
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
         }
@@ -515,6 +516,9 @@ final class Library {
         get { filter.metadata }
         set { filter.metadata = newValue }
     }
+    var personal = PersonalPresets.shared
+    var editingPreset: Preset?
+    var savedFolder: String?
     var presets = [Preset]()
     var presetFailures = [String]()
     var scanning = false
@@ -563,6 +567,7 @@ final class Library {
     func loadPresets(adding urls: [URL] = []) {
         guard !scanning else { return }
         scanning = true
+        personal.reload()
         let key = "presetLocations"
         let saved = UserDefaults.standard.stringArray(forKey: key) ?? []
         let locations = Set((saved + urls.map(\.path)).map(PathKey.init)).map(\.value).sorted()
@@ -761,7 +766,7 @@ final class Library {
         }
     }
 
-    private func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
+    func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
         if let source, !viewer.canEdit(source) { reportSkipped(1); return }
         let all = model.positions(targets)
         let slots = all.filter { viewer.canEdit(photos[$0]) }
@@ -1000,7 +1005,7 @@ final class Library {
         }
     }
 
-    private func registerUndo(_ action: @escaping @MainActor (Library) throws -> Void) {
+    func registerUndo(_ action: @escaping @MainActor (Library) throws -> Void) {
         undo?.registerUndo(withTarget: self) { library in
             MainActor.assumeIsolated {
                 do { try action(library) }

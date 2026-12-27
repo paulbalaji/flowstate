@@ -1,12 +1,12 @@
 import Foundation
 import GrainZig
 
-package enum EditGroup: String, CaseIterable, Sendable {
+package enum EditGroup: String, CaseIterable, Codable, Sendable {
     // Raw values are persisted in named subsets, independent of display labels.
     case profile, whiteBalance, exposure, contrast, highlights, shadows, whites, blacks
     case texture, clarity, dehaze, vibrance, saturation, parametricCurve, pointCurve
     case mixer, grayMixer, grading, calibration, sharpening, luminanceNoise, colorNoise
-    case distortion, lensVignette, transform, vignette, grain, crop
+    case distortion, lensVignette, transform, rotation, vignette, grain, crop
 
     package var title: String {
         switch self {
@@ -35,6 +35,7 @@ package enum EditGroup: String, CaseIterable, Sendable {
         case .distortion: "Distortion"
         case .lensVignette: "Lens Vignetting"
         case .transform: "Transform"
+        case .rotation: "Rotate"
         case .vignette: "Post-Crop Vignette"
         case .grain: "Grain"
         case .crop: "Crop & Rotation"
@@ -55,7 +56,7 @@ package enum EditGroup: String, CaseIterable, Sendable {
             case .calibration: groups.calibration
             case .sharpening, .luminanceNoise, .colorNoise: groups.detail
             case .distortion, .lensVignette: groups.lens
-            case .transform: groups.transform
+            case .transform, .rotation: groups.transform
             case .vignette, .grain: groups.effects
             case .crop: groups.crop
             }
@@ -64,6 +65,10 @@ package enum EditGroup: String, CaseIterable, Sendable {
 }
 
 extension Edits {
+    package var presetGroups: Set<EditGroup> {
+        modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation])
+    }
+
     package var modifiedGroups: Set<EditGroup> {
         // Imported presets can store explicit zeros in otherwise neutral settings.
         var source = self
