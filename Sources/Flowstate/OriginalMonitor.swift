@@ -127,6 +127,7 @@ extension Library {
                 guard !Task.isCancelled, let self, let library = self.library else { return }
                 if library.canUpdateOriginals {
                     library.showOriginalIssues(issues)
+                    try await library.resolveBalances()
                     if verifyAll {
                         library.status = "Last check · " + (issues.isEmpty ? "All originals verified" : "\(issues.count) unavailable")
                     }
@@ -137,8 +138,10 @@ extension Library {
                 library.checkingOriginals = false
                 resume()
             } catch {
-                // The only throwing path is cancellation. cancel() cleared this task.
-                assert(error is CancellationError)
+                guard !(error is CancellationError), let self, let library = self.library else { return }
+                task = nil
+                library.checkingOriginals = false
+                library.error = error.localizedDescription
             }
         }
     }
