@@ -193,25 +193,7 @@ struct Workspace: View {
         }
         .studioOverlay(presented: lib.exportSummary != nil, cancel: lib.cancelPresentation) {
             if let summary = lib.exportSummary {
-                VStack(alignment: .leading, spacing: Style.groupGap) {
-                    Text(summary.cancelled ? "Export cancelled" : "Export complete").font(.system(size: Style.title, weight: .medium))
-                    Text(summary.counts).font(.figures(Style.body))
-                    Text(summary.folder.path).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head)
-                        .foregroundStyle(Color.quietInk).help(summary.folder.path)
-                    if !summary.details.isEmpty {
-                        StudioForm { Text(summary.details.joined(separator: "\n")).textSelection(.enabled) }
-                            .frame(maxHeight: 240)
-                    }
-                    HStack {
-                        Button("Show in Finder") { NSWorkspace.shared.open(summary.folder) }
-                        Spacer()
-                        Button("Done", action: lib.cancelPresentation).keyboardShortcut(.defaultAction)
-                            .buttonStyle(StudioButtonStyle(primary: true))
-                    }
-                }
-                .font(.system(size: Style.body)).foregroundStyle(Color.ink)
-                .buttonStyle(StudioButtonStyle()).padding(Style.margin).frame(width: 460)
-                .background(Color.panel).border(Color.rule)
+                ExportResults(lib: lib, summary: summary)
             }
         }
         .studioOverlay(presented: lib.error != nil, cancel: lib.cancelPresentation) {

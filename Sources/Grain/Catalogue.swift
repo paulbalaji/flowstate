@@ -3,6 +3,7 @@ import GrainZig
 import os
 
 package struct Failure: LocalizedError {
+    static let changedOriginal = Failure("Original changed since import. Locate the original file in Library.")
     package let errorDescription: String?
     package init(_ message: String) { errorDescription = message }
 }
@@ -256,6 +257,7 @@ package struct RelinkIndex {
 // Zig/catalogue.zig owns the connection, schema and transactions.
 package final class Catalogue {
     private let db: OpaquePointer
+    private let location: WriteLocation
     var atOriginalPath: Bool { sg_catalogue_at_path(db) }
     package let previews: URL
 
@@ -289,11 +291,12 @@ package final class Catalogue {
         // Projects share these previews. PreviewKey names each file.
         previews = cache.appending(path: "Previews")
         try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
+        location = WriteLocation(file.deletingLastPathComponent())
         var handle: OpaquePointer?
         guard sg_catalogue_open(file.path, project, create, Int64(rendering), &handle) == 0, let handle else {
             // A failed open still hands over its message and must be closed. deinit does not run here.
             defer { sg_catalogue_close(handle) }
-            throw Failure(String(cString: sg_catalogue_error(handle)))
+            throw location.catalogueFailure(handle)
         }
         db = handle
         if sg_catalogue_pending(db) {
@@ -305,7 +308,7 @@ package final class Catalogue {
 
     deinit { sg_catalogue_close(db) }
 
-    private func failure() -> Failure { Failure(String(cString: sg_catalogue_error(db))) }
+    private func failure() -> Failure { location.catalogueFailure(db) }
 
     private func check(_ status: Int32) throws {
         guard status == 0 else { throw failure() }

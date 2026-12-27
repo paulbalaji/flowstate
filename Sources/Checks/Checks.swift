@@ -395,11 +395,19 @@ import UniformTypeIdentifiers
         let monoPair = try paired.plan([renderedSibling, negative])
         let mono = try await engine.deliver(monoPair[0], folder: folder, options: paired)
         try expect(mono.failed.count == 1 && mono.written.isEmpty, "dormant B&W Mix on JPEG keeps the Monochrome RAW")
-        let changed = try options.plan([jpeg, dng])
-        let partial = try await engine.deliver(changed[0], folder: folder, options: options)
+        let changed = try await engine.prepareExport([jpeg, dng], catalogue: [], folder: folder, options: options)
+        let partial = try await engine.export(changed)[0]
         try expect(try partial.renderedJPEG?.verifiedURL() == partial.written.first && partial.written.count == 1 && partial.failed.count == 1 &&
                    !FileManager.default.fileExists(atPath: folder.appending(path: "changed-0001.DNG").path),
                    "changed RAW fails independently without publishing bad bytes")
+        guard let retry = changed.retry([partial]) else { throw Failure("Lost RAW from partial pair") }
+        try FileManager.default.removeItem(at: dng.url)
+        try FileManager.default.copyItem(at: jpeg.url, to: dng.url)
+        let recovered = try await engine.export(retry)[0]
+        try expect(try recovered.written.map(\.lastPathComponent) == ["changed-0001.DNG"] &&
+                   recovered.skipped.isEmpty && recovered.failed.isEmpty &&
+                   Data(contentsOf: recovered.written[0]) == Data(contentsOf: jpeg.url),
+                   "retry delivers just the missing RAW without revisiting its finished JPEG")
         try FileManager.default.removeItem(at: cr3.url)
         options.prefix = "missing"
         let missing = try await engine.deliver(options.plan([cr3])[0], folder: folder, options: options)

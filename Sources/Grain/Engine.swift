@@ -188,7 +188,7 @@ package actor EngineQueue {
         do {
             cache.withLock { $0.full = nil }
             let full = try autoreleasepool {
-                try EngineFrame(Imaging.verifiedOriginal(photo, for: "Preview"), lightroom: lightroom)
+                try EngineFrame(Imaging.verifiedOriginal(photo), lightroom: lightroom)
             }
             let frame = try full.reduced(edge: 2048)
             cache.withLock { cache in

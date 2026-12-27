@@ -30,11 +30,13 @@ const Catalogue = struct {
     writing: enum { none, normal, relink } = .none,
     message: [*c]const u8 = "",
     owned: [*c]u8 = null,
+    system_error: c_int = 0,
 
     fn fail(self: *Catalogue, text: [*:0]const u8) Error {
         c.sqlite3_free(@ptrCast(self.owned));
         self.owned = null;
         self.message = text;
+        self.system_error = 0;
         return error.Catalogue;
     }
 
@@ -43,6 +45,12 @@ const Catalogue = struct {
         const text = c.sqlite3_mprintf("%s", c.sqlite3_errmsg(self.db));
         if (text == null) return self.fail("out of memory");
         c.sqlite3_free(@ptrCast(self.owned));
+        self.system_error = switch (c.sqlite3_errcode(self.db) & 255) {
+            c.SQLITE_FULL => @backingInt(std.c.E.NOSPC),
+            c.SQLITE_READONLY => @backingInt(std.c.E.ROFS),
+            c.SQLITE_CANTOPEN, c.SQLITE_IOERR => c.sqlite3_system_errno(self.db),
+            else => 0,
+        };
         self.owned = text;
         self.message = text;
         return error.Catalogue;
@@ -100,7 +108,11 @@ const Catalogue = struct {
     fn connect(self: *Catalogue, path: [*:0]const u8, project: bool, create: bool) Error!void {
         const creation: c_int = if (create) c.SQLITE_OPEN_CREATE else 0;
         const flags = @as(c_int, c.SQLITE_OPEN_READWRITE) | creation;
-        if (c.sqlite3_open_v2(path, &self.db, flags, null) != c.SQLITE_OK) return self.fail(open_failure);
+        if (c.sqlite3_open_v2(path, &self.db, flags, null) != c.SQLITE_OK) {
+            const failure = self.fail(open_failure);
+            if (self.db != null) self.system_error = c.sqlite3_system_errno(self.db);
+            return failure;
+        }
         if (c.sqlite3_create_function(self.db, "picture_matches", 2, c.SQLITE_UTF8 | c.SQLITE_DIRECTONLY, null, matchesPicture, null, null) != c.SQLITE_OK)
             return self.sqliteFail();
         // Two instances can open the same catalogue at once. Saves still fail straight away.
@@ -296,6 +308,10 @@ pub export fn sg_catalogue_backup(source: ?[*:0]const u8, project: bool, tempora
 pub export fn sg_catalogue_error(catalogue: ?*const Catalogue) [*c]const u8 {
     const self = catalogue orelse return open_failure;
     return self.message;
+}
+
+pub export fn sg_catalogue_errno(catalogue: ?*const Catalogue) c_int {
+    return if (catalogue) |self| self.system_error else 0;
 }
 
 pub export fn sg_catalogue_query_photos(self: *Catalogue) ?*Rows {

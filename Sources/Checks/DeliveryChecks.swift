@@ -154,6 +154,10 @@ extension Checks {
         let stale = try await engine.export(replacement)
         try expect(try stale[0].failed == ["Job-0001.jpg · File changed since confirmation."]
                    && Data(contentsOf: existing) == Data([9]), "confirmation cannot replace a later arrival")
+        guard let retry = replacement.retry(stale) else { throw Failure("Missing failed replacement") }
+        let refused = try await engine.export(retry)
+        try expect(try refused[0].failed == stale[0].failed && Data(contentsOf: existing) == Data([9]),
+                   "retry cannot replace a file that appeared after confirmation")
         let saved = root.appending(path: "previous")
         let clash = try await engine.prepareExport([source], catalogue: [], folder: root, options: options) { url in
             try FileManager.default.moveItem(at: url, to: saved)
@@ -180,6 +184,12 @@ extension Checks {
                    Data(contentsOf: backup) == old && Data(contentsOf: existing).count > 500 &&
                    !files.fileExists(atPath: root.appending(path: "Job-0002.jpg").path),
                    "stopping a batch reports the completed replacement and leaves the next file alone")
+        guard let remaining = batch.retry(stopped) else { throw Failure("Lost unfinished export") }
+        let finished = try await engine.export(remaining)
+        try expect(try stopped.flatMap(\.missing).map(\.source.id) == [next.id] &&
+                   finished.flatMap(\.written).map(\.lastPathComponent) == ["Job-0002.jpg"] &&
+                   remaining.retry(finished) == nil && Data(contentsOf: backup) == old,
+                   "retry keeps the interrupted sequence and leaves the completed replacement alone")
         options.conflict = .number
         let numbered = try await engine.export(prepare())
         try expect(numbered[0].written.first?.lastPathComponent == "Job-0001-3.jpg", "numbering preserves existing files")

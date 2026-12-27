@@ -687,11 +687,27 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard sqlite3_open(root.appending(path: "Basic/Catalogue.sqlite").path, &writer) == SQLITE_OK else {
         throw Failure("Cannot open test writer")
     }
+    // Neither a failed rating nor the transient slider preview should
+    // survive a rejected save or create a step ahead of the last real edit.
+    guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK,
+          let saved = lib.active else { throw Failure("Cannot stage a failed save") }
+    lib.mark { $0.rating = 5 }
+    guard lib.error == "Changes weren’t saved. database is locked", lib.active?.rating == saved.rating,
+          saved.rating != 5 else { throw Failure("Rejected rating remained visible") }
+    lib.cancelPresentation()
+    var draft = saved
+    draft.edits.exposure = 2
+    lib.draft = draft
+    lib.commit(saved, draft.edits)
+    guard lib.error == "Changes weren’t saved. database is locked", let current = lib.active,
+          lib.previewPhoto(current).edits == saved.edits, lib.photos.map(\.edits) == resetPhotos,
+          sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Rejected edit remained visible") }
+    lib.cancelPresentation()
     for redo in [false, true] {
         guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock test catalogue") }
         let before = lib.photos.map(\.edits)
         if redo { undo.redo() } else { undo.undo() }
-        guard lib.error == "database is locked", lib.photos.map(\.edits) == before,
+        guard lib.error == "Changes weren’t saved. database is locked", lib.photos.map(\.edits) == before,
               sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Locked edit changed photos") }
         lib.cancelPresentation()
         if redo { undo.redo() } else { undo.undo() }

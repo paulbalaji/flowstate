@@ -27,7 +27,11 @@ extension Checks {
             try disk("create", "-quiet", "-size", "192m", "-fs", format, "-volname", "FSTEST", image.path)
             try disk("attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
             var failure: Error?
+            var pending: DeliveryBatch?
             do {
+                var options = ExportOptions()
+                options.prefix = "Pending"
+                pending = try await engine.prepareExport([photo], catalogue: [], folder: volume, options: options)
                 try await deliveryOnVolume(photo, engine: engine, volume: volume, format: format)
                 let library = try Catalogue(at: root.appending(path: "Publication"))
                 try library.save([photo])
@@ -37,6 +41,13 @@ extension Checks {
             try disk("detach", volume.path)
             try manager.removeItem(at: image)
             if let failure { throw failure }
+            guard let pending else { throw Failure("Missing eject fixture") }
+            let stopped = try await engine.export(pending)[0]
+            let file = volume.appending(path: "Pending-0001.jpg")
+            defer { try? manager.removeItem(at: file) }
+            try expect(stopped.written.isEmpty && !manager.fileExists(atPath: file.path) &&
+                       stopped.failed == ["Pending-0001.jpg · “FSTEST” is disconnected. Reconnect it and try again. Originals are safe. No partial file was exported."],
+                       "\(format) never delivers into a bare mount folder after ejection")
         }
     }
 

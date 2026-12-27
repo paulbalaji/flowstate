@@ -18,7 +18,7 @@ typedef struct sg_catalogue_rows sg_catalogue_rows;
 // Strings passed in are NUL-terminated UTF-8 and are not retained.
 
 // Always sets *out. On failure *out is either NULL (out of memory) or a handle
-// good only for sg_catalogue_error and sg_catalogue_close; the caller must
+// good only for error reporting and sg_catalogue_close; the caller must
 // close it. create = false never creates a file and requires a writable project.
 // Fails without writing if any photo has a rendering version above newest.
 int32_t sg_catalogue_open(const char *path, bool project, bool create, int64_t newest,
@@ -38,6 +38,8 @@ int32_t sg_catalogue_backup(const char *source, bool project, const char *tempor
 // Describes the most recent failure. Valid until the next failure or close;
 // rollback leaves it intact. Never NULL, including for a NULL catalogue.
 const char *sg_catalogue_error(const sg_catalogue *catalogue);
+// System cause captured before rollback, or zero if unavailable.
+int sg_catalogue_errno(const sg_catalogue *catalogue);
 
 // Return NULL on failure. The caller closes the rows exactly once.
 sg_catalogue_rows *sg_catalogue_query_photos(sg_catalogue *catalogue);

@@ -167,7 +167,17 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var replaced = [URL: String]()
     package fileprivate(set) var skipped = [String]()
-    package fileprivate(set) var failed = [String]()
+    package struct Missing: Sendable {
+        fileprivate let output: Delivery.Output
+        package let reason: String? // nil when the batch stopped before publication
+        package var source: Photo { output.source }
+        package var filename: String { output.name }
+    }
+
+    package fileprivate(set) var missing = [Missing]()
+    package var failed: [String] {
+        missing.compactMap { item in item.reason.map { "\(item.filename) · \($0)" } }
+    }
     package fileprivate(set) var fingerprints = [URL: Data]()
 
     fileprivate mutating func finish(_ data: Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
@@ -175,7 +185,7 @@ package struct DeliveryReport: Sendable {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         let digest = Data(SHA256.hash(data: data))
         let expected = digest.map { String(format: "%02x", $0) }.joined()
-        if output.kind == .original && expected != output.source.digest { throw Failure("Source changed. Copy discarded.") }
+        if output.kind == .original && expected != output.source.digest { throw Failure.changedOriginal }
         try Task.checkCancellation()
         let temporary = url.deletingLastPathComponent().appending(path: ".\(UUID())")
         let fd = open(temporary.path, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
@@ -336,8 +346,25 @@ extension ExportOptions {
 
 package struct DeliveryBatch: Sendable {
     fileprivate var plans: [Delivery]
-    package let folder: URL
+    fileprivate let location: WriteLocation
+    package var folder: URL { location.folder }
     package let options: ExportOptions
+
+    // Keep exact names, chosen pair members and the confirmed file stamps.
+    // Replanning a shorter selection could renumber it over a successful file.
+    package func retry(_ reports: [DeliveryReport]) -> DeliveryBatch? {
+        let remaining = reports.compactMap { report -> Delivery? in
+            guard !report.missing.isEmpty else { return nil }
+            return Delivery(outputs: report.missing.map { item in
+                var output = item.output
+                // A failed destination check never authorised a replacement.
+                output.problem = nil
+                return output
+            })
+        }
+        return remaining.isEmpty ? nil : DeliveryBatch(plans: remaining, location: location, options: options)
+    }
+
     package var replacements: [String] {
         plans.flatMap { $0.outputs.compactMap { $0.replacing == nil ? nil : $0.name } }
     }
@@ -364,6 +391,7 @@ extension Imaging {
     package func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions,
                                trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) throws -> DeliveryBatch {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
+        let location = WriteLocation(folder)
         var plans = try options.plan(selection)
         var protected = Set<String>(), originals = Set<FileStamp.Identity>()
         for photo in catalogue + selection {
@@ -391,8 +419,10 @@ extension Imaging {
                     let url = folder.appending(path: name, directoryHint: .notDirectory)
                     var info = stat()
                     let exists = lstat(url.path, &info) == 0
-                    if !exists && errno != ENOENT {
-                        output.problem = "Cannot check this destination."
+                    let code = errno
+                    output.name = name
+                    if !exists && code != ENOENT && !protected.contains(name.lowercased()) {
+                        output.problem = location.exportFailure(POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO))
                         resolved.append(output)
                         continue
                     }
@@ -400,7 +430,6 @@ extension Imaging {
                     let original = protected.contains(name.lowercased()) ||
                         (exists && originals.contains(.init(device: info.st_dev, inode: info.st_ino)))
                     let occupied = exists || (suffix > 1 && reserved.contains(name.lowercased()))
-                    output.name = name
                     switch Int(sg_delivery_conflict(options.conflict == .number, options.conflict == .replace,
                                                     occupied, original, !linked)) {
                     case SG_NUMBER: suffix += 1; continue retry
@@ -437,21 +466,25 @@ extension Imaging {
                 break
             }
         }
-        return DeliveryBatch(plans: plans, folder: folder, options: options)
+        return DeliveryBatch(plans: plans, location: location, options: options)
     }
 
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions,
                          journal: Catalogue.Journal? = nil) async throws -> DeliveryReport {
         try Task.checkCancellation()
+        return try await deliver(item, location: WriteLocation(folder), options: options, journal: journal)
+    }
+
+    private func deliver(_ item: Delivery, location: WriteLocation, options: ExportOptions,
+                         journal: Catalogue.Journal?) async throws -> DeliveryReport {
         var item = item
         item.resolvePair()
         var report = DeliveryReport()
         if let name = item.missingRaw { report.skipped.append("\(name) · No RAW selected.") }
         for output in item.outputs {
-            if Task.isCancelled { break }
-            let destination = folder.appending(path: output.name)
+            let destination = location.folder.appending(path: output.name)
             if let problem = output.problem {
-                report.failed.append("\(output.name) · \(problem)")
+                report.missing.append(.init(output: output, reason: problem))
                 continue
             }
             if let skip = output.skip {
@@ -459,14 +492,21 @@ extension Imaging {
                 continue
             }
             do {
+                try Task.checkCancellation()
                 if output.replacing == nil, FileManager.default.fileExists(atPath: destination.path) {
                     report.skipped.append("\(output.name) · Already exists.")
                     continue
                 }
                 let (data, picture) = try render(output, options: options)
+                guard !location.disconnected else { throw POSIXError(.ENODEV) }
                 try await report.finish(data, picture: picture, at: destination, output: output, options: options, journal: journal)
-            } catch is CancellationError { break }
-            catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
+            } catch is CancellationError {
+                report.missing.append(.init(output: output, reason: nil))
+            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                report.missing.append(.init(output: output, reason: "Original missing. Reconnect the drive or locate the original in Library."))
+            } catch {
+                report.missing.append(.init(output: output, reason: location.exportFailure(error)))
+            }
         }
         return report
     }
@@ -508,12 +548,8 @@ extension Imaging {
             func submit(_ worker: Imaging) {
                 guard let i = queue.next() else { return }
                 group.addTask {
-                    do {
-                        return (i, worker, try await worker.deliver(batch.plans[i], folder: batch.folder, options: options, journal: journal))
-                    } catch is CancellationError {
-                        // Cancelled before this worker started. Drain its siblings.
-                        return (i, worker, DeliveryReport())
-                    }
+                    let result = try await worker.deliver(batch.plans[i], location: batch.location, options: options, journal: journal)
+                    return (i, worker, result)
                 }
             }
             for i in 0..<min(workers, batch.count) {
@@ -521,9 +557,19 @@ extension Imaging {
             }
             while let (index, worker, report) = try await group.next() {
                 results[index] = report
-                queue.finish(written: report.written.count, skipped: report.skipped.count, failed: report.failed.count)
+                queue.finish(written: report.written.count, skipped: report.skipped.count, failed: report.missing.count)
                 await progress(queue.progress.completed)
                 submit(worker)
+            }
+            // The queue issues consecutive slots. After the workers drain,
+            // only this tail was never started.
+            for i in queue.progress.completed..<batch.count {
+                let item = batch.plans[i]
+                if let name = item.missingRaw { results[i].skipped.append("\(name) · No RAW selected.") }
+                for output in item.outputs {
+                    if let skip = output.skip { results[i].skipped.append("\(output.name) · \(skip)") }
+                    else { results[i].missing.append(.init(output: output, reason: nil)) }
+                }
             }
             return results
         }

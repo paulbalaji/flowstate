@@ -817,7 +817,8 @@ final class Library {
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
             index(changed: indices)
         } catch {
-            self.error = error.localizedDescription
+            status = "Ready"
+            self.error = "Changes weren’t saved. " + error.localizedDescription
         }
     }
 
@@ -967,9 +968,33 @@ final class Library {
         let cancelled: Bool
         let folder: URL
         let counts: String
+        let groups: [(reason: String, items: [DeliveryReport.Missing])]
         let details: [String]
+        let retry: DeliveryBatch?
+        let openInJPEGmini: Bool
     }
     var exportSummary: ExportSummary?
+
+    func retryExport() {
+        guard job == nil, let summary = exportSummary, let retry = summary.retry else { return }
+        exportSummary = nil
+        export(retry, openInJPEGmini: summary.openInJPEGmini)
+    }
+
+    func showMissingExports() {
+        guard let summary = exportSummary else { return }
+        let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } })
+        exportSummary = nil
+        var slots = model.positions(ids, visible: true)
+        if slots.count != ids.count {
+            recall(SavedFilter(name: ""))
+            slots = model.positions(ids, visible: true)
+        }
+        guard let first = slots.first else { return }
+        send(.grid)
+        select(visible[first])
+        selected = Set(slots.map { visible[$0].id })
+    }
 
     func export(_ batch: DeliveryBatch, openInJPEGmini: Bool) {
         run { [self] in
@@ -979,9 +1004,12 @@ final class Library {
             }
             let written = results.reduce(0) { $0 + $1.written.count }
             let skipped = results.flatMap(\.skipped)
-            let failures = results.flatMap(\.failed)
-            var details = failures + skipped
-            status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(failures.count) failed"
+            let missing = results.flatMap(\.missing)
+            let stopped = missing.count { $0.reason == nil }
+            let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
+            var details = skipped
+            status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(missing.count - stopped) failed"
+            if stopped > 0 { status += "  ·  \(stopped) unfinished" }
             let rendered = results.compactMap(\.renderedJPEG)
             if openInJPEGmini && !rendered.isEmpty && !Task.isCancelled {
                 do {
@@ -997,7 +1025,9 @@ final class Library {
                     else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
                 }
             }
-            exportSummary = ExportSummary(cancelled: Task.isCancelled, folder: batch.folder, counts: status, details: details)
+            exportSummary = ExportSummary(cancelled: Task.isCancelled, folder: batch.folder, counts: status,
+                                          groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
+                                          details: details, retry: batch.retry(results), openInJPEGmini: openInJPEGmini)
         }
     }
 

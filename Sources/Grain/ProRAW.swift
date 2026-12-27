@@ -28,10 +28,10 @@ extension Imaging {
 
     static let originalLimit = 256 << 20
 
-    static func verifiedOriginal(_ photo: Photo, for purpose: String = "Export") throws -> Data {
+    static func verifiedOriginal(_ photo: Photo) throws -> Data {
         let raw = try readCameraFile(photo.url, limit: originalLimit)
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-        guard digest == photo.digest else { throw Failure("Original changed since import. \(purpose) skipped.") }
+        guard digest == photo.digest else { throw Failure.changedOriginal }
         let damaged = raw.withUnsafeBytes { sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         guard !damaged else { throw Failure("This RAW file is damaged or incomplete.") }
         try Task.checkCancellation()

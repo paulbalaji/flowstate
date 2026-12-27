@@ -39,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- If an export fails or you cancel it, review every missing file by reason, select the photos in Library or try just those files again.
+- When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
 - You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives. You can also replace existing exports on those drives and on Mac OS Extended drives.
 - Removing a photo clears its copies, snapshots and export history. Undo restores them in order, even after you import the same photo again.
 - Replacing an export keeps the previous file in place until the new one is ready and the catalogue can save its details.
