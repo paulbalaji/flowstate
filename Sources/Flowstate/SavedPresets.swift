@@ -53,7 +53,7 @@ extension Library {
         }
         do {
             let saved = try personal.store.save(name: name, folder: folder, edits: source?.edits, raw: source?.isRaw ?? false,
-                                                groups: groups.subtracting([.heal]), original: editingPreset, replacing: replacing)
+                                                groups: groups, original: editingPreset, replacing: replacing)
             if let prior = editingPreset ?? replacing {
                 undoPreset(saved, previous: prior, restoring: editingPreset == nil ? nil : replacing, removing: nil)
             }
