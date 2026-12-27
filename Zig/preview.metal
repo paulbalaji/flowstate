@@ -276,9 +276,17 @@ float3 transform(device const RGB *matrix, float3 v) {
 }
 // The preparation holds fractional camera averages. Zig folds exposure,
 // white and the D50 forward transform into three rows per slider move.
+// Same as light in gamut.zig.
+float lampLight(float y, float peak) {
+    float share = y / max(1e-30f, peak);
+    if (peak <= 0 || share >= .0699f) return y;
+    float rise = max(0.f, share - .0501f);
+    return peak * (.06f + rise * rise / (4 * .0099f));
+}
 float3 sceneColour(float3 rgb) {
-    float y = grey(rgb);
+    float plain = grey(rgb), y = lampLight(plain, high(rgb));
     if (y <= 0) return y;
+    if (y != plain) rgb += y - plain;
     float lo = low(rgb), knee = .04f * y;
     if (lo >= knee) return rgb;
     float floor = knee * knee / (2 * knee - lo);

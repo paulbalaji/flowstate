@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import counts the photos while it scans a folder, and says how many were already there after a copy.
 - When an import stops or photos fail, you see one line for each reason instead of one for each photo.
 - Once every copy has been checked, Import says that you can take the card out. The import then goes on without it.
+- Previews take up less space. An edit replaces the preview it drew before instead of leaving it on disk.
 
 ### Fixed
 
@@ -29,6 +30,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Lens no longer shows the previous photo’s text while it reads the next one.
 - Lens no longer asks you to connect the original of a RAW over 256 MB. flowstate can’t open files that large.
 - Heal picks its source from the original RAW again. In 0.5.2 it could use a saved preview and sometimes chose a worse match.
+- flowstate opens its window at every start. If you closed the window before quitting and macOS is set to keep windows, it used to start without one.
+- Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG. Previews of all RAW photos are drawn again once, as you scroll to or open them.
+- At high ISO, Loupe could keep a slightly noisier preview than the photo shows in Develop, if the grid drew it first.
 
 ## [0.5.2] - 2026-12-27
 
