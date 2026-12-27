@@ -34,7 +34,7 @@ header img { width: 1.75rem }
 nav { display: flex; gap: clamp(.625rem, 8.5vw - 1.2rem, 2rem) }
 nav a { color: var(--text); text-decoration: none; padding: .5rem 0 }
 nav a:hover, nav [aria-current] { color: var(--bright) }
-nav [aria-current] { background: linear-gradient(var(--red) 0 0) 0 100% / 1.5rem 4px no-repeat }
+nav [aria-current] { background: linear-gradient(var(--red) 0 0) 0 100% / 100% 4px no-repeat }
 
 /* The photograph takes the height that the headline and download leave free. */
 .hero img { height: calc(100svh - min(9.4vw, 11.25rem) - 9.25rem); min-height: 15rem; max-height: 66.6vw; object-fit: cover; object-position: 50% 38% }
@@ -54,7 +54,7 @@ legend, .pick input { position: absolute; width: 1px; height: 1px; overflow: hid
 .pick input { scroll-margin-block: 6rem }
 .bar { display: flex; gap: 1.75rem }
 .bar label { position: relative; padding: .625rem 0; cursor: pointer }
-.bar label::after { content: ""; position: absolute; left: 0; bottom: .25rem; width: 1.5rem; height: 4px }
+.bar label::after { content: ""; position: absolute; left: 0; bottom: .25rem; right: 0; height: 4px }
 .bar label:hover, .bar a:hover { color: var(--bright) }
 .bar a { margin-left: auto; padding: .625rem 0; color: var(--text) }
 input:nth-of-type(1):checked ~ * label:nth-of-type(1), input:nth-of-type(1):checked ~ .bar label:nth-of-type(1),
