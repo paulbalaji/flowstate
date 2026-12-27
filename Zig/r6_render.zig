@@ -25,7 +25,7 @@ pub const Source = struct {
 };
 
 pub fn inspect(data: []const u8) !Source {
-    if (std.mem.startsWith(u8, data, "II")) {
+    if (std.mem.startsWith(u8, data, "II") or std.mem.startsWith(u8, data, "MM")) {
         const cal = try mosaic.calibration(data);
         return .{ .cal = cal, .geometry = try geometry.read(data), .planes = null };
     }

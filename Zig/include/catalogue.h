@@ -45,6 +45,7 @@ const char *sg_catalogue_error(const sg_catalogue *catalogue);
 int sg_catalogue_errno(const sg_catalogue *catalogue);
 
 // Return NULL on failure. The caller closes the rows exactly once.
+sg_catalogue_rows *sg_catalogue_query_originals(sg_catalogue *catalogue);
 sg_catalogue_rows *sg_catalogue_query_photos(sg_catalogue *catalogue);
 sg_catalogue_rows *sg_catalogue_query_filters(sg_catalogue *catalogue);
 sg_catalogue_rows *sg_catalogue_query_tracked_folders(sg_catalogue *catalogue);
@@ -73,12 +74,12 @@ int32_t sg_catalogue_save_tracked_folders(sg_catalogue *catalogue, const char *r
 // Begin takes the write lock and rejects changes made by other connections.
 // A failed begin or commit has already rolled back. After a failed put, or to
 // abandon a write, call rollback; it does nothing when no write is active.
-int32_t sg_catalogue_original(sg_catalogue *catalogue, const char *path);
 int32_t sg_catalogue_record_export(sg_catalogue *catalogue, const char *key, const char *photo, const char *edits,
                                   const char *settings, int64_t rendering, const uint8_t digest[32]);
 void sg_picture(const uint8_t grey[32400], uint8_t result[724]);
 bool sg_picture_matches(const uint8_t query[724], const uint8_t photo[400]);
 sg_catalogue_rows *sg_catalogue_exports(sg_catalogue *catalogue, const char *hex, const uint8_t query[724]);
+int64_t sg_catalogue_revision(sg_catalogue *catalogue);
 int64_t sg_catalogue_changes(sg_catalogue *catalogue);
 int32_t sg_catalogue_begin_relink(sg_catalogue *catalogue);
 int32_t sg_catalogue_relink_photo(sg_catalogue *catalogue, const char *old_path,

@@ -12,11 +12,8 @@ import SwiftUI
     init?(_ lib: Library) {
         guard !lib.develop, lib.job == nil, let current = lib.current else { return nil }
         let selected = lib.selected
-        var positions = [Photo.ID: Int]()
-        for i in lib.photos.indices { positions[lib.photos[i].id] = i }
-        let order = lib.visible.compactMap { photo in
-            selected.count <= 2 || selected.contains(photo.id) ? positions[photo.id] : nil
-        }
+        let visible = lib.visible.slots
+        let order = selected.count <= 2 ? visible : visible.filter { selected.contains(lib.photos[$0].id) }
         guard order.count > 1, let first = order.firstIndex(where: { lib.photos[$0].id == current }) else { return nil }
         let second = order.firstIndex { lib.photos[$0].id != current && selected.contains(lib.photos[$0].id) }
         original = selected

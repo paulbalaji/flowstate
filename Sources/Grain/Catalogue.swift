@@ -203,15 +203,15 @@ package struct Photo: Identifiable, Codable, Sendable {
         return edits != initialEdits || flag != .none || rating != 0 || !albums.isEmpty
             || correctedCapture != nil || photographer != pending.credit || copyright != nil || !keywords.isEmpty
     }
-    package let digest: String
-    package let width, height: Int
+    package fileprivate(set) var digest: String
+    package fileprivate(set) var width, height: Int
     var exifOrientation: Int?
-    package let camera, lens, capture, settings: String
+    package fileprivate(set) var camera, lens, capture, settings: String
     package var exif: CameraSettings?
     package var cameraSettings: CameraSettings { exif ?? CameraSettings(legacy: settings) }
     var correctedCapture: String?
     package var displayCapture: String { correctedCapture ?? capture }
-    package let correctable: Bool
+    package fileprivate(set) var correctable: Bool
     package var requiresLensWarp: Bool?
     var nefWarpChecked: Bool?
     package var edits = Edits()
@@ -238,20 +238,31 @@ package struct Photo: Identifiable, Codable, Sendable {
 
     // Relinking can change the source URL between an edit and its undo or redo.
     package func restoringChanges(from snapshot: Photo) -> Photo {
-        if let pending = snapshot.pending {
-            var photo = self
-            photo.edits = snapshot.edits
-            photo.flag = snapshot.flag
-            photo.rating = snapshot.rating
-            photo.albums = snapshot.albums
-            photo.correctedCapture = snapshot.correctedCapture
-            photo.copyright = snapshot.copyright
-            photo.creditKeywords = snapshot.creditKeywords
-            if needsDetails || snapshot.photographer != pending.credit { photo.photographer = snapshot.photographer }
-            return photo
-        }
-        precondition(digest == snapshot.digest && virtualCopy == snapshot.virtualCopy)
         var restored = snapshot
+        if snapshot.needsDetails {
+            // Keep all edits from the snapshot. Only the source details can
+            // have become known between a provisional edit and its Undo.
+            restored.pending = pending
+            restored.digest = digest
+            restored.width = width
+            restored.height = height
+            restored.exifOrientation = exifOrientation
+            restored.camera = camera
+            restored.lens = lens
+            restored.capture = capture
+            restored.settings = settings
+            restored.exif = exif
+            if snapshot.pending?.credit == "", snapshot.photographer.isEmpty, let artist = exif?.artist {
+                restored.photographer = artist
+            }
+            restored.correctable = correctable
+            restored.requiresLensWarp = requiresLensWarp
+            restored.nefWarpChecked = nefWarpChecked
+            restored.picture = picture
+            restored.rendering = rendering
+        } else {
+            precondition(digest == snapshot.digest && virtualCopy == snapshot.virtualCopy)
+        }
         restored.url = url
         return restored
     }
@@ -374,6 +385,12 @@ package final class Catalogue {
     }
 
     private func failure() -> Failure { location.catalogueFailure(db) }
+
+    package func revision() throws -> Int64 {
+        let current = sg_catalogue_revision(db)
+        guard current >= 0 else { throw failure() }
+        return current
+    }
 
     private func check(_ status: Int32) throws {
         guard status == 0 else { throw failure() }
@@ -799,11 +816,33 @@ extension Catalogue {
         func finished(_ name: String) { pending.remove(name) }
         package func close() { closed = true }
 
-        func isOriginal(_ url: URL) throws -> Bool {
-            guard !closed else { throw CancellationError() }
-            let found = sg_catalogue_original(catalogue.db, url.path)
-            guard found >= 0 else { throw catalogue.failure() }
-            return found == 1
+        private var originals: OriginalFiles?
+        private var revision: Int64 = -1
+
+        // Never probe a drive on the workspace actor. If the catalogue changed
+        // while the files were being checked, discard that result and start over.
+        @concurrent private static func inspect(_ paths: [String], folder: URL, replacing: Bool) async throws -> OriginalFiles {
+            try OriginalFiles(paths.map { URL(fileURLWithPath: $0, isDirectory: false) }, in: folder, replacing: replacing)
+        }
+
+        func isOriginal(_ url: URL, replacing identity: FileStamp.Identity? = nil, recovery: Bool = false) async throws -> Bool {
+            let folder = url.deletingLastPathComponent()
+            let replacing = recovery || identity != nil
+            while true {
+                guard !closed else { throw CancellationError() }
+                let current = try catalogue.revision()
+                if let originals, revision == current, originals.folder == folder, !replacing || originals.replacing {
+                    return originals.contains(url.lastPathComponent, identity: identity)
+                }
+                var paths = [String]()
+                guard let rows = sg_catalogue_query_originals(catalogue.db) else { throw catalogue.failure() }
+                do {
+                    defer { sg_catalogue_rows_close(rows) }
+                    while let path = try catalogue.next(rows) { paths.append(String(decoding: path, as: UTF8.self)) }
+                }
+                originals = try await Self.inspect(paths, folder: folder, replacing: replacing)
+                revision = current
+            }
         }
 
         func record(_ source: Photo, options: ExportOptions, digest: Data,
@@ -817,10 +856,13 @@ extension Catalogue {
             let photo = ExportRecord.Source(url: source.url, virtualCopy: source.virtualCopy, digest: source.digest,
                                             filename: filename, bytes: bytes, picture: picture)
             let db = catalogue.db
+            let current = sg_catalogue_changes(db)
             try digest.withUnsafeBytes { raw in
                 try catalogue.check(sg_catalogue_record_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
                                                              Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress))
             }
+            // Recording an export cannot change any original path.
+            if revision == current { revision = sg_catalogue_changes(db) }
         }
     }
 

@@ -6,8 +6,8 @@
 
 ## Current RAW comparison path
 
-The offline reference path for Adobe profile comparisons in RenderPairs is
-`sg_raw_prepare`, optional `sg_raw_reference_reduce`, `sg_raw_render`, then
+The [offline Adobe comparison](../Sources/RenderPairs/ProfileTIFF.swift) uses
+`sg_raw_prepare`, `sg_raw_render`, then
 `sg_raw_release`. The input selects lens correction, interpolation and
 import detail. The render selects the camera profile, colour or monochrome
 profile, white balance, exposure and Develop settings. A null camera profile
@@ -20,7 +20,7 @@ At the endpoints of the measured SDR curves, carry signed scene values
 through the edits. Encode the result after the last stage. Reduced frames
 keep the original calibration and scale the radius of colour noise reduction.
 During a drag, Develop draws the reduced frame. On noisy photos, averaging
-the sensor values before the profile can [change shadow colour and brightness](raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges).
+the sensor values before the profile can change shadow colour and brightness.
 Once the photo is still, Fit uses the native frame from the first tested
 high ISO where either profile differed by more than one 8-bit sRGB code
 on average. That was ISO 800 on the iPhone, 3200 on the Q3, 4000 on the
@@ -88,6 +88,8 @@ For full verification, record firmware, macOS, capture mode, lens and orientatio
 
 ### Camera checks on macOS 27.3
 
+**Historical results.** From here to [Capture two baselines](#capture-two-baselines), each result refers to the build tested. The Apple RAW decoder, its lens switches and the app’s Adobe profile choices have since been removed. Use the [camera list](../README.md#required-raw-cameras) for current support.
+
 All seven bodies passed the delivery check on at least one sample. The iPhone 18 Pro passed with both mosaic and linear RGB DNGs. Its full-size RGB16 diagnostic TIFFs also responded to exposure. The [three desktop linear DNG comparisons](#compare-iphone-18-pro-linear-dngs) below missed the Lightroom targets. Mosaic colour and tone remain unverified.
 
 In a separate exposure test, RenderPairs exported full-size 16-bit sRGB TIFFs at 0, −1, +1 and 0 EV in that order. Sixteen originals covering all seven bodies and two [rescue DNGs](raw-profiles.md#recover-an-unsupported-mosaic) passed. This includes Dual Pixel, mRAW and sRAW on the 5D Mark IV. For each input, mean encoded luma sampled every 31 pixels on both axes increased from −1 through 0 to +1 EV. All 18 repeats at 0 EV matched pixel for pixel. On the initial 11 inputs, applying a 0 EV preset also matched untouched flowstate output pixel for pixel in both JPEG and TIFF. Every input retained its original bytes. This checks the direction and repeatability of the edit. Comparing the amount of the change to Lightroom requires separate Develop exports.
@@ -107,19 +109,19 @@ On macOS 27.3, at least one original from each model passed full-size JPEG expor
 
 On 18 public scenes from six bodies, the [offline camera pipelines](raw-profiles.md#protect-shadows-on-lossless-zr-imports) passed 51 of 52 comparisons with Lightroom Classic. That covers 18/18 controlled neutral, 18/18 controlled Adobe Color and 15/16 untouched imports. Separate [calibrated Adobe Monochrome replays](#controlled-monochrome-measurements) passed 18/18. Highlight clipping and Clarity still differ.
 
-The app uses macOS RAW decoding. On [six public frames](#test-both-sdr-looks-from-app-neutral), the app passed 0/11 eligible import and neutral comparisons. Offline profile replays from that neutral output passed 0/12. The app’s own Monochrome treatment passed [0/18](#can-a-brightness-curve-fix-monochrome) on an expanded set. These tests lack an iPhone 18 Pro reference.
+The following results used macOS RAW decoding. On [six public frames](#test-both-sdr-looks-from-app-neutral), the app passed 0/11 eligible import and neutral comparisons. Offline profile replays from that neutral output passed 0/12. The app’s own Monochrome treatment passed [0/18](#can-a-brightness-curve-fix-monochrome) on an expanded set. These tests lack an iPhone 18 Pro reference.
 
 See [the 198 profile TIFF comparisons](raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges) for differences from Lightroom across the supported ISO ranges.
 
-| Camera | Required original | Sample results |
+| Camera | Required original | Historical results |
 |---|---|---|
-| Leica Q3 | DNG | Passed. [Profile TIFF export](../README.md#required-raw-cameras) supports Adobe Color and Adobe Monochrome at ISO 100–500. The [offline sensor path](raw-profiles.md#test-relative-interpolation-on-the-q3) passed 7/7 neutral and 7/7 Adobe Color. [Untouched Adobe Color imports](raw-profiles.md#compare-native-q3-import-detail) passed 12/14 development frames and 3/3 new exposures in RenderPairs. |
-| Canon EOS R6 Mark III | CR3 | Passed. Desktop [profile TIFFs](../README.md#required-raw-cameras) accept supported full-size CR3s and lossless DNG conversions at ISO 100–6400, upright or rotated left. All [15 original and converted pairs](raw-profiles.md#compare-an-original-r6-mark-iii-cr3) matched at every sensor site. Offline, [eight RF45mm and RF50mm frames](raw-profiles.md#check-r6-bayer-detail-on-controlled-renders) and [four RF20mm frames](raw-profiles.md#check-r6-detail-on-the-rf20mm-lens) at ISO 100 passed neutral and Adobe Color with optional Bayer detail, and Adobe Monochrome without it. At [+1 EV](raw-profiles.md#limit-r6-monochrome-clipping-at-1-ev), eleven of twelve frames passed both Adobe profiles. One failed alignment. [RenderPairs lens correction](raw-profiles.md#correct-r6-lens-distortion-and-shading-from-the-cr3) passed neutral and Adobe Color on six original CR3s across all three lenses with automatic lateral CA off. A separate [offline MLX test](raw-profiles.md#calibrate-r6-detail-after-lens-correction) combined those two renders to improve Adobe Color detail at 0 EV on eleven development scenes. None of the twelve files repeated exactly on untouched import. |
-| Nikon ZR | NEF | Six upright lossless NEFs passed [lens alignment](#nikon-zr-lens-alignment) with one zoom lens. The Apple RAW path missed the colour targets. The [profile TIFF export](../README.md#required-raw-cameras) supports upright lossless NEFs at ISO 100–400. The [combined offline decoder](raw-profiles.md#compare-relative-reconstruction-on-lossless-nikon-zr-files) passed 6/6 neutral and 6/6 Adobe Color comparisons. At [+1 EV](raw-profiles.md#compare-nikon-zr-at-1-ev), all six passed Adobe Color and Adobe Monochrome. Five matched across Lightroom runs. With [experimental `--zr-detail`](raw-profiles.md#protect-shadows-on-lossless-zr-imports), it passed 6/6 untouched imports. High Efficiency★ failed in the app. The [LibRaw diagnostic](raw-profiles.md#nikon-zr-decode-check) is separate. |
-| Canon EOS 5D Mark IV | CR2 | Standard RAW, Dual Pixel RAW, mRAW and sRAW passed. A multiple-exposure CR2 failed. [Profile TIFF export](../README.md#required-raw-cameras) supports standard and Dual Pixel RAW at ISO 100–6400, upright or rotated left. The [offline Dual Pixel primary image](raw-profiles.md#check-the-5d-mark-iv-dual-pixel-primary-image) passed all four comparisons using the standard RAW exposure estimate from the same shoot. The [Zig CR2 probe](raw-profiles.md#decode-a-5d-mark-iv-cr2-in-zig) passed all eight comparisons on two full-size controls from one shoot. On [six more files](raw-profiles.md#compare-the-5d-mark-iv-recipes-on-six-new-files), the native `RenderPairs` comparison passed 2/6 neutral, [3/6 Adobe Color](raw-profiles.md#recover-5d-mark-iv-adobe-color-highlights-at-iso-100), [6/6 Adobe Monochrome](raw-profiles.md#preserve-5d-mark-iv-monochrome-endpoints-at-high-iso) and 1/6 untouched import comparisons. [Seven additional ISO 100 files](raw-profiles.md#check-seven-more-5d-mark-iv-files-at-iso-100) passed both controlled Adobe profiles. |
-| Sony α7 IV (ILCE-7M4) | ARW | Passed. [Profile TIFF export](../README.md#required-raw-cameras) supports upright compressed ISO 100–250 and lossless ISO 100–6400 originals. The [offline Zig ARW2 probe](raw-profiles.md#decode-the-compressed-sony-mosaic-in-zig) passed neutral, Adobe Color, Adobe Monochrome and [untouched import](raw-profiles.md#combine-scene-colour-and-dng-sharpening) on one upright compressed frame. On [six lossless frames](raw-profiles.md#decode-lossless-sony-tiles-and-check-both-adobe-profiles), the directional probe passed neutral, both Adobe profiles and [untouched zoom import](raw-profiles.md#correct-sony-zoom-geometry-on-import) at ISO 100 (5/5 each) and missed at ISO 12,800 (0/1 each). [Experimental Monochrome](raw-profiles.md#test-lossless-sony-monochrome-at-iso-12800) passed the single ISO 12,800 frame. [Filtered neutral and Adobe Color](raw-profiles.md#compare-sony-neutral-and-adobe-color-at-iso-12800) improved on that frame but still missed both colour targets. |
-| Ricoh GR III | DNG | Passed. Native RenderPairs passed [34/34 untouched imports](raw-profiles.md#check-clockwise-gr-iii-portraits). Neutral, Adobe Color and Adobe Monochrome each passed 34/34 at both 0 and +1 EV. Both [desktop TIFF profiles](../README.md#required-raw-cameras) matched the corresponding 0 EV RenderPairs pixels on all 34 files. Only two scenes were at ISO 500. |
-| iPhone 18 Pro | DNG | Mosaic and linear RGB DNG passed. The default Apple RAW path missed the [Lightroom targets](#compare-iphone-18-pro-linear-dngs) on three linear DNGs, one per rear camera. The [offline linear DNG comparison](raw-profiles.md#render-an-iphone-18-pro-sdr-comparison) passed neutral, Adobe Color, Adobe Monochrome and [neutral at +1 EV](raw-profiles.md#check-iphone-neutral-at-1-ev) on all three. The embedded-profile renderer passed the untouched import targets on the same three files. [Develop](../README.md#use-an-adobe-profile-in-develop) supports Adobe Color and Adobe Monochrome on these three rear cameras. |
+| Leica Q3 | DNG | Passed. The [offline sensor path](raw-profiles.md#test-relative-interpolation-on-the-q3) passed 7/7 neutral and 7/7 Adobe Color. [Untouched Adobe Color imports](raw-profiles.md#compare-native-q3-import-detail) passed 12/14 development frames and 3/3 new exposures in RenderPairs. |
+| Canon EOS R6 Mark III | CR3 | Passed. All [15 original and converted pairs](raw-profiles.md#compare-an-original-r6-mark-iii-cr3) matched at every sensor site. Offline, [eight RF45mm and RF50mm frames](raw-profiles.md#check-r6-bayer-detail-on-controlled-renders) and [four RF20mm frames](raw-profiles.md#check-r6-detail-on-the-rf20mm-lens) at ISO 100 passed neutral and Adobe Color with optional Bayer detail, and Adobe Monochrome without it. At [+1 EV](raw-profiles.md#limit-r6-monochrome-clipping-at-1-ev), eleven of twelve frames passed both Adobe profiles. One failed alignment. [RenderPairs lens correction](raw-profiles.md#correct-r6-lens-distortion-and-shading-from-the-cr3) passed neutral and Adobe Color on six original CR3s across all three lenses with automatic lateral CA off. A separate [offline MLX test](raw-profiles.md#calibrate-r6-detail-after-lens-correction) combined those two renders to improve Adobe Color detail at 0 EV on eleven development scenes. None of the twelve files repeated exactly on untouched import. |
+| Nikon ZR | NEF | Six upright lossless NEFs passed [lens alignment](#nikon-zr-lens-alignment) with one zoom lens. The Apple RAW path missed the colour targets. The [combined offline decoder](raw-profiles.md#compare-relative-reconstruction-on-lossless-nikon-zr-files) passed 6/6 neutral and 6/6 Adobe Color comparisons. At [+1 EV](raw-profiles.md#compare-nikon-zr-at-1-ev), all six passed Adobe Color and Adobe Monochrome. Five matched across Lightroom runs. With [experimental `--zr-detail`](raw-profiles.md#protect-shadows-on-lossless-zr-imports), it passed 6/6 untouched imports. High Efficiency★ failed in the app. The [LibRaw diagnostic](raw-profiles.md#nikon-zr-decode-check) is separate. |
+| Canon EOS 5D Mark IV | CR2 | Standard RAW, Dual Pixel RAW, mRAW and sRAW passed with Apple RAW. A multiple-exposure CR2 failed. The [offline Dual Pixel primary image](raw-profiles.md#check-the-5d-mark-iv-dual-pixel-primary-image) passed all four comparisons using the standard RAW exposure estimate from the same shoot. The [Zig CR2 probe](raw-profiles.md#decode-a-5d-mark-iv-cr2-in-zig) passed all eight comparisons on two full-size controls from one shoot. On [six more files](raw-profiles.md#compare-the-5d-mark-iv-recipes-on-six-new-files), the native `RenderPairs` comparison passed 2/6 neutral, [3/6 Adobe Color](raw-profiles.md#recover-5d-mark-iv-adobe-color-highlights-at-iso-100), [6/6 Adobe Monochrome](raw-profiles.md#preserve-5d-mark-iv-monochrome-endpoints-at-high-iso) and 1/6 untouched import comparisons. [Seven additional ISO 100 files](raw-profiles.md#check-seven-more-5d-mark-iv-files-at-iso-100) passed both controlled Adobe profiles. |
+| Sony α7 IV (ILCE-7M4) | ARW | Passed. The [offline Zig ARW2 probe](raw-profiles.md#decode-the-compressed-sony-mosaic-in-zig) passed neutral, Adobe Color, Adobe Monochrome and [untouched import](raw-profiles.md#combine-scene-colour-and-dng-sharpening) on one upright compressed frame. On [six lossless frames](raw-profiles.md#decode-lossless-sony-tiles-and-check-both-adobe-profiles), the directional probe passed neutral, both Adobe profiles and [untouched zoom import](raw-profiles.md#correct-sony-zoom-geometry-on-import) at ISO 100 (5/5 each) and missed at ISO 12,800 (0/1 each). [Experimental Monochrome](raw-profiles.md#test-lossless-sony-monochrome-at-iso-12800) passed the single ISO 12,800 frame. [Filtered neutral and Adobe Color](raw-profiles.md#compare-sony-neutral-and-adobe-color-at-iso-12800) improved on that frame but still missed both colour targets. |
+| Ricoh GR III | DNG | Passed. Native RenderPairs passed [34/34 untouched imports](raw-profiles.md#check-clockwise-gr-iii-portraits). Neutral, Adobe Color and Adobe Monochrome each passed 34/34 at both 0 and +1 EV. Both former desktop TIFF profiles matched the corresponding 0 EV RenderPairs pixels on all 34 files. Only two scenes were at ISO 500. |
+| iPhone 18 Pro | DNG | Mosaic and linear RGB DNG passed. The former Apple RAW path missed the [Lightroom targets](#compare-iphone-18-pro-linear-dngs) on three linear DNGs, one per rear camera. The [offline linear DNG comparison](raw-profiles.md#render-an-iphone-18-pro-sdr-comparison) passed neutral, Adobe Color, Adobe Monochrome and [neutral at +1 EV](raw-profiles.md#check-iphone-neutral-at-1-ev) on all three. The embedded-profile renderer passed the untouched import targets on the same three files. |
 
 The [offline DNG rescue tool](raw-profiles.md#recover-an-unsupported-mosaic) can make editable copies of two tested variants that macOS failed to open directly. Keep the originals. The [camera test procedure](#verify-the-required-raw-cameras) tracks decoding and delivery separately from colour, lens correction and detail.
 
@@ -180,7 +182,6 @@ local Adobe Standard profile for each rear camera. A separate
 [embedded profile comparison](raw-profiles.md#compare-an-untouched-iphone-18-pro-import) passed
 all three untouched Apple ProRaw imports. The app’s former unedited TIFF export matched those RGB16
 pixels on each original, including after a crop, +2 EV and Monochrome.
-The ordinary Develop and JPEG paths still use Apple RAW.
 
 ### Explicit zero sharpening in the app
 
@@ -230,8 +231,7 @@ also accepts neutral ProPhoto RGB16 exports from RenderPairs. Supply
 one `--neutral` per input in capture order. This tests whether applying
 a local Look alone can bridge the gap between Apple's base colour and
 Lightroom. The last two columns use offline replay, including the
-measured response and omitting +8 Clarity on Monochrome. The app still
-uses Apple's camera profile.
+measured response and omitting +8 Clarity on Monochrome. That build used Apple's camera profile.
 
 Each row uses one public original with the renderer at `6e0a722` and
 Lightroom Classic 16.1, process 15.4. All values are full-frame mean
@@ -261,7 +261,7 @@ Use the same six originals and neutral XMP settings as above, adding
 `ConvertToGrayscale="True"`. Check that RenderPairs reports the native
 Monochrome treatment and leaves the Adobe camera profile unapplied.
 Compare each full-size ProPhoto RGB16 TIFF directly with the two
-Lightroom Adobe Monochrome exports. The app uses Core Image desaturation.
+Lightroom Adobe Monochrome exports. That build used Core Image desaturation.
 
 | Camera | Mean ΔE00 | p95 ΔE00 | Linear Y SSIM |
 |---|---:|---:|---:|
@@ -483,7 +483,7 @@ change the result.
 
 ### Embedded lens correction in the app
 
-With lens correction enabled, the [Zig reader](../Zig/dng_warp.zig) checks the file layout, crop, orientation and per-channel mappings. A [Core Image kernel](../Sources/Grain/EmbeddedWarp.swift) samples the Apple RAW frame once with Apple lens correction off. Both maps use active-area pixel indices and account for the default crop. This operates on decoded RGB. It does not load an Adobe profile or reproduce camera-space sampling.
+With lens correction enabled, the [Zig reader](../Zig/dng_warp.zig) checks the file layout, crop, orientation and per-channel mappings. A [former Core Image kernel](https://github.com/paulbalaji/flowstate/blob/cccf4e1c8d67629bcfff607f5ce3904164e1f924/Sources/Grain/EmbeddedWarp.swift) sampled the Apple RAW frame once with Apple lens correction off. Both maps use active-area pixel indices and account for the default crop. This operates on decoded RGB. It does not load an Adobe profile or reproduce camera-space sampling.
 
 The controls cover four 60 MP Q3 DNGs with a 9520 × 6336 default crop, orientations 1 and 8, and six upright 14-bit lossless ZR NEFs with a 6048 × 4032 crop. Unsupported layouts, parameters or kernel creation fall back to Apple. Lens off bypasses both corrections. Existing lens-on previews for those camera and format pairs regenerate on request. A disconnected catalogue can show its previous preview until the source returns.
 
@@ -533,7 +533,7 @@ For Lightroom, use Adobe Color over Adobe Standard at zero exposure with
 lens, detail and other Basic adjustments off. Set temperature and tint to
 the numeric As Shot readings. Move one control at a time to −50 and +50,
 or −1000 and +1000 K for Temperature. Repeat the numeric reset last.
-flowstate uses Apple RAW and Standard. Move Temperature by the same
+That build used Apple RAW and Standard. Move Temperature by the same
 amount from its 6500 K neutral, leaving tint at zero. This compares slider
 travel. Absolute Kelvin calibration remains untested. Each engine
 repeated its own reset pixel for pixel. The five numeric Lightroom resets matched their
@@ -1576,14 +1576,12 @@ list with the same keys. Keep the manifest outside the repository.
 
 ```sh
 .build/metrics-env/bin/python Scripts/app_score.py "$lab/scores.tsv"
-.build/metrics-env/bin/python Scripts/app_score.py "$lab/scores.tsv" --path matched
 ```
 
-The default `--path apple` is what Develop and normal JPEG export use today.
-That path has no Adobe Color, so `color` scores the neutral edit. `mono`
-uses the app's own Monochrome. `--path matched` uses the profile TIFF export
-in RenderPairs. It never falls back to Apple RAW. Originals it cannot
-render are excluded, and so are neutral rows.
+The default path still has the old name `apple`. It uses the built-in Colour
+profile for `import`, `neutral` and `color`, and Monochrome for `mono`.
+Only the Lightroom reference changes between the three colour requests.
+With `--path matched`, RenderPairs rejects the request and the scorer excludes the row. Use the [explicit camera profile comparison](#current-raw-comparison-path) for Adobe profiles.
 
 The report groups frames by camera and treatment. Each group's mean and p95
 average the per-frame values. Exclusions are counted with a reason and never
@@ -3508,7 +3506,7 @@ For each run compare to `I00a` and `I00b` after verifying the
 triplicate. Both lens switches are off. Sharpening 40 and colour noise
 reduction 25 are active. These are edited controls.
 
-* After Look uses `Scripts/import_detail.py --stage both`.
+* After the profile, the experiment used [the retired script](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Scripts/import_detail.py) with `--stage both`.
 * Before Look uses `Scripts/profile_render.py --import-iso 100`.
   Follow with `Scripts/import_detail.py --stage sharpen` for the
   unit baseline. For the recorded DNG baseline of 1.25, include
@@ -3563,11 +3561,11 @@ Only after rendering does the command use reference pixels to report 77 displace
 
 | Stage | Observed path and reference evidence | Next test and decision |
 | --- | --- | --- |
-| Sensor and geometry | [Imaging.swift](../Sources/Grain/Imaging.swift) obtains rendered colour from CIRAWFilter. The [camera-space probe](raw-profiles.md) starts with LibRaw. The SDK applies required plane warps before the colour stages. | Compare native active area, black and white levels, orientation, crop and warp centres. Use patterned edges with independent red, green and blue displacement. Check Q3 first, then the R6 Mark III with optional lens and CA switches varied independently. [#113](https://github.com/paulbalaji/flowstate/issues/113) |
-| WB and camera colour | The offline [Zig profile renderer](../Zig/profile_render.zig) supports a subset of illuminant interpolation, forward matrices, HueSatMap, LookTable and profile tone. The app reports unsupported CameraProfile and Look requests. | Use identical camera samples, compare daylight and tungsten, then isolate WB, profile matrix, each map and each enhanced Look. Never apply a second camera transform to already rendered RGB. Use local profiles only. [#85](https://github.com/paulbalaji/flowstate/issues/85) |
+| Sensor and geometry | [Imaging.swift](../Sources/Grain/Imaging.swift) uses [EngineFrame](../Sources/Grain/Engine.swift) for supported RAW files. The [camera-space probe](raw-profiles.md) starts with LibRaw. The SDK applies required plane warps before the colour stages. | Compare native active area, black and white levels, orientation, crop and warp centres. Use patterned edges with independent red, green and blue displacement. Check Q3 first, then the R6 Mark III with optional lens and CA switches varied independently. [#113](https://github.com/paulbalaji/flowstate/issues/113) |
+| WB and camera colour | The offline [Zig profile renderer](../Zig/profile_render.zig) supports a subset of illuminant interpolation, forward matrices, HueSatMap, LookTable and profile tone. The app maps profile requests to Colour or Monochrome. | Use identical camera samples, compare daylight and tungsten, then isolate WB, profile matrix, each map and each enhanced profile. Never apply a second camera transform to already rendered RGB. Use local profiles only. [#85](https://github.com/paulbalaji/flowstate/issues/85) |
 | Tone and clipping | [Zig tone interpolation](../Zig/dcp_curve.zig) already preserves the relative middle channel. Missing curves default to identity in the offline path. The measured chart response includes black treatment. SDK-style SDR clipping can destroy blue detail before exposure compensation. | Isolate black handling and tone separately. Carry floating-point headroom through candidate stages. Track endpoints before and after each operation. Compare colour gradients and near-white texture with the matched ramp and a second negative-baseline shoot. [#112](https://github.com/paulbalaji/flowstate/issues/112) |
 | Preview and export | Develop and Before use the available RAW at all exposures. The grid, filmstrip and offline previews use a JPEG proxy. The histogram is sampled. Export reopens the original. [Curves](../Sources/Grain/Curves.swift) and [colour](../Sources/Grain/Colour.swift) use bounded lookup tables. | Compare −0.01, 0 and +0.01 EV across preview, reconnect and export. Separate display ICC, diagnostic ProPhoto and final JPEG. Inspect highlights before restricting working values to an output gamut. [#115](https://github.com/paulbalaji/flowstate/issues/115) |
-| Persistence | [Catalogue.swift](../Sources/Grain/Catalogue.swift) stores edits and their [rendering version](zig.md#rendering-versions). Preview names include the version and macOS build. They have a place for the profile, which stays empty until a renderer uses one. macOS updates can still change Apple RAW output, which a version cannot reproduce. | Give the Zig pipeline the next version before it becomes the default. [#116](https://github.com/paulbalaji/flowstate/issues/116) |
+| Persistence | [Catalogue.swift](../Sources/Grain/Catalogue.swift) stores edits and their [rendering version](zig.md#rendering-versions). [Preview keys](../Sources/Grain/Rendering.swift) include the source digest, version, decoder and picture. | Check cache invalidation after an edit, reopening and reconnection. [#116](https://github.com/paulbalaji/flowstate/issues/116) |
 
 ## References for every rendering loop
 

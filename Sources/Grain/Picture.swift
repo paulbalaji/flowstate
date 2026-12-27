@@ -35,6 +35,16 @@ package struct OriginalSearch {
     package let filename: String
     package let image: CGImage?
     package let matches: [OriginalMatch]
+
+    // Preserve the exported edit and ordering while Undo changes today's edit.
+    package func current(in photos: [Photo], model: PhotoModel) -> OriginalSearch? {
+        var updated = [OriginalMatch]()
+        for match in matches {
+            guard let slot = model.find(match.photo.id), photos[slot].digest == match.photo.digest else { return nil }
+            updated.append(OriginalMatch(photo: photos[slot], record: match.record, exact: match.exact))
+        }
+        return OriginalSearch(filename: filename, image: image, matches: updated)
+    }
 }
 
 extension Catalogue.Journal {

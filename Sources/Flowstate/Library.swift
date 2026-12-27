@@ -47,6 +47,7 @@ enum Sheet: String, Identifiable {
 @MainActor @Observable
 final class Library {
     let catalogue: Catalogue
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     let viewer: Imaging
     private(set) var worker: Imaging
     private let model = PhotoModel()
@@ -419,6 +420,9 @@ final class Library {
         return item
     }
     var originalSearch: OriginalSearch?
+    func currentSearch(_ search: OriginalSearch) -> OriginalSearch? {
+        search.current(in: photos, model: model)
+    }
     var presenting: Bool { upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil || replacement != nil }
 
     func cancelPresentation() {
@@ -437,6 +441,19 @@ final class Library {
 
     /// What a dialogue acts on: the photos and the current photo it was opened with.
     private(set) var sheetSelection = [Photo]()
+    private var sheetRevision: Int64?
+
+    func confirmCatalogueChange() -> Bool {
+        let revision = sheetRevision
+        sheet = nil
+        do {
+            guard try catalogue.revision() == revision else {
+                throw Failure("The catalogue changed. Check the photos and try again.")
+            }
+            return true
+        } catch { self.error = error.localizedDescription; return false }
+    }
+
     private(set) var sheetSource: Photo?
     var sheetTargets: Set<Photo.ID> { Set(sheetSelection.map(\.id)) }
 
@@ -446,6 +463,7 @@ final class Library {
             subsetAction = nil
             // Export, Copy and the others work with the crop on screen.
             if sheet != nil { keepCrop() }
+            sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? try? catalogue.revision() : nil
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
@@ -715,6 +733,15 @@ final class Library {
         // Only edited, unfinished references survive an interrupted Add.
         // Resume their checked read before the original audit starts.
         resumeAdding()
+        pressure.setEventHandler { [weak self] in
+            guard let self else { return }
+            let photo = active
+            Task { [viewer, worker] in
+                await viewer.trimCaches(keeping: photo)
+                await worker.trimCaches(keeping: nil)
+            }
+        }
+        pressure.activate()
         #if TIMING
         WindowTiming.current = { [unowned self] in current?.value }
         #endif
@@ -775,6 +802,7 @@ final class Library {
         }
         model.update(photos, at: changed, searchable: searchStarted, restoring: restoring, folder: folders.folder)
         model.update(photos, at: Array(model.count..<photos.count), searchable: searchStarted, folder: folders.folder)
+        if let originalSearch { self.originalSearch = currentSearch(originalSearch) }
         if rebuild {
             if changed.isEmpty || restoring != nil, !originalIssues.isEmpty { indexAvailability() }
             if let path = selectedFolder { folders.reveal(path) }
@@ -1884,7 +1912,7 @@ extension Library {
     func confirmRemoval() {
         guard sheet == .removePhoto else { return }
         let items = sheetSelection
-        sheet = nil
+        guard confirmCatalogueChange() else { return }
         do { try removeVersions(model.identities(items.map(\.id))) }
         catch { self.error = error.localizedDescription }
     }
@@ -1896,7 +1924,7 @@ extension Library {
         let first = removed[0]
         let parentKey = PathKey(first.url.path)
         let copyOnly = removed.count == 1 && first.virtualCopy != nil
-        let parent = copyOnly ? try model.identities([parentKey]).first : nil
+        let parent = copyOnly && model.find(parentKey) != nil ? try model.identities([parentKey]).first : nil
         let histories = removed.map { model.history($0.id) ?? [] }
         let saved = try catalogue.remove(removed)
         let survivors = photos.count - removed.count
@@ -1904,7 +1932,7 @@ extension Library {
         let rawReview = model.rawReview.intersection(IndexSet(slots))
         model.remove(slots)
         for slot in slots.reversed() { photos.remove(at: slot) }
-        if copyOnly, selected.contains(first.id) {
+        if parent != nil, selected.contains(first.id) {
             current = parentKey
             selected.insert(parentKey)
         }
@@ -1919,7 +1947,7 @@ extension Library {
                     throw Failure("The original for this virtual copy is missing or has changed.")
                 }
                 records[0] = first.rejoining(library.photos[slot])
-            } else {
+            } else if !copyOnly {
                 // A renamed reimport is a match only among newly added originals.
                 // Never take over a duplicate that was already in the project.
                 if existing.map({ library.photos[$0].digest }) != first.digest {

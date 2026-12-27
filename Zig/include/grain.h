@@ -58,6 +58,7 @@ typedef struct {
     bool signed_noise;
     bool zoom;
     bool srgb; // Q3 directional reference only
+    bool built_in; // No alternative reference interpolation after decode
     const double *shading_rows; // borrowed during prepare, five doubles per row
     size_t row_count;
 } sg_raw_input;

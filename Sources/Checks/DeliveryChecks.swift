@@ -100,8 +100,75 @@ extension Checks {
         }
     }
 
+    @MainActor static func retryOriginalChecks(_ source: Photo, engine: Imaging, folder: URL, sensitive: Bool = false) async throws {
+        enum Change { case added, hardLink, symbolicFolder, relinked, moved, distinctCase }
+        let files = FileManager.default
+        let changes: [Change] = sensitive ? [.distinctCase] : [.added, .hardLink, .symbolicFolder, .relinked, .moved]
+        for change in changes {
+            let root = folder.appending(path: "Retry-\(change)")
+            let db = try Catalogue(at: root)
+            let input = root.appending(path: "Source.jpg")
+            let bytes = try Data(contentsOf: source.url)
+            try bytes.write(to: input)
+            var photo = try await engine.ingest(input)
+            photo.edits.exposure = 1
+            try db.save([photo])
+            try files.removeItem(at: input)
+            let target = root.appending(path: "Café-0001.jpg")
+            let previous = root.appending(path: "Camera.jpg")
+            try fixture(at: target, stripes: true)
+            let original = try Data(contentsOf: target)
+            var options = ExportOptions()
+            options.prefix = "Café"
+            options.conflict = .replace
+            let plan = try await engine.prepareExport([photo], catalogue: [photo], folder: root, options: options) { _ in
+                throw POSIXError(.ENOTSUP)
+            }
+            let journal = Catalogue.Journal(db)
+            let failed = try await engine.export(plan, journal: journal)
+            guard plan.replacements == [target.lastPathComponent], let retry = plan.retry(failed) else {
+                throw Failure("Missing offline replacement")
+            }
+            try bytes.write(to: input)
+            let camera: URL
+            switch change {
+            case .added:
+                camera = root.appending(path: "Cafe\u{301}-0001.jpg")
+            case .hardLink:
+                camera = previous
+                try files.linkItem(at: target, to: camera)
+            case .symbolicFolder:
+                let alias = folder.appending(path: "Alias")
+                try files.createSymbolicLink(at: alias, withDestinationURL: root)
+                camera = alias.appending(path: target.lastPathComponent)
+            case .relinked, .moved:
+                try original.write(to: previous)
+                let old = try await engine.ingest(previous)
+                try db.save([old])
+                if change == .moved { try files.removeItem(at: target); try files.moveItem(at: previous, to: target) }
+                else { try files.removeItem(at: previous) }
+                camera = target
+                try db.relink(old, to: camera)
+            case .distinctCase:
+                camera = root.appending(path: "CAFÉ-0001.JPG")
+                try original.write(to: camera, options: .withoutOverwriting)
+            }
+            if change != .relinked && change != .moved { try db.save([try await engine.ingest(camera)]) }
+            func inode() throws -> NSNumber? {
+                try files.attributesOfItem(atPath: camera.path)[.systemFileNumber] as? NSNumber
+            }
+            let before = try inode()
+            let result = try await engine.export(retry, journal: journal)[0]
+            try expect(try result.failed == [target.lastPathComponent + " · Original photo protected."] &&
+                       result.written.isEmpty && before != nil && inode() == before &&
+                       Data(contentsOf: camera) == original && Data(contentsOf: target) == original,
+                       "Retry protects the original in place after \(change)")
+        }
+    }
+
     static func conflictChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let files = FileManager.default
+        try await retryOriginalChecks(source, engine: engine, folder: folder)
         let root = folder.appending(path: "conflicts")
         try files.createDirectory(at: root, withIntermediateDirectories: false)
         let existing = root.appending(path: "Job-0001.jpg")

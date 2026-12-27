@@ -178,21 +178,55 @@ pub fn nefRequiresWarp(data: []const u8) bool {
     return directory(data, order, word(data[4..8], order), true, .nef) catch false;
 }
 
+// TIFF and DNG metadata that never selects a sensor layout or colour transform.
+// XMP (including Develop settings), IPTC and Photoshop resources are opaque.
+pub fn descriptive(tag: u16) bool {
+    return switch (tag) {
+        269, 270, 282, 283, 285, 296, 297, 305, 306, 315, 316, 700 => true,
+        18246, 18249, 32781, 33432, 33723, 34377, 34665, 34853, 36867, 36868, 37393, 37510, 40091...40095 => true,
+        50709, 50735, 50736, 50741, 50781, 50827, 50828, 51105 => true, // Camera, lens and original file
+        50941, 50942, 50966...50973, 51089...51091, 51111, 51112, 59932 => true, // Preview settings, digests and padding
+        else => false,
+    };
+}
+
+// Only for IFD0 when the sensor lives in a separate SubIFD.
+pub fn previewTag(tag: u16) bool {
+    return switch (tag) {
+        254, 256...259, 262, 271...274, 277...279, 284, 322...325, 330, 513, 514, 529...532 => true,
+        else => descriptive(tag),
+    };
+}
+
 // The renderer accepts a narrower range of layouts than the preset conflict check.
 pub const Ifd = struct {
     data: []const u8,
     order: Endian,
     rows: []const [12]u8,
+    offset: usize = 0,
+
+    pub fn root(data: []const u8) !Ifd {
+        const order = try byteOrder(data);
+        return init(data, order, word(data[4..], order));
+    }
 
     pub fn init(data: []const u8, order: Endian, offset: usize) !Ifd {
         const rows = try entries(data, order, offset);
-        var previous: u16 = 0;
-        for (rows) |*row| {
+        // Camera and rewritten directories can be unsorted. A repeated
+        // tag is ambiguous even if its first occurrence was out of order.
+        var highest: u16 = 0;
+        for (rows, 0..) |*row, i| {
             const tag = short(row, order);
-            if (tag <= previous) return error.InvalidDirectory;
-            previous = tag;
+            if (tag == 0) return error.InvalidDirectory;
+            if (tag <= highest) {
+                for (rows[0..i]) |*prior| if (short(prior, order) == tag) return error.InvalidDirectory;
+            } else highest = tag;
         }
-        return .{ .data = data, .order = order, .rows = rows };
+        return .{ .data = data, .order = order, .rows = rows, .offset = offset };
+    }
+
+    fn overlaps(self: Ifd, start: usize, length: usize) bool {
+        return start < self.offset + 6 + 12 * self.rows.len and start + length > self.offset;
     }
 
     pub fn find(self: Ifd, tag: u16) ?*const [12]u8 {
@@ -213,7 +247,10 @@ pub const Ifd = struct {
             5, 10, 12 => 8,
             else => unreachable,
         });
-        return if (size <= 4) row[8..][0..size] else region(self.data, word(row[8..], self.order), size);
+        if (size <= 4) return row[8..][0..size];
+        const start = word(row[8..], self.order);
+        if (self.overlaps(start, size)) return error.InvalidOffset;
+        return region(self.data, start, size);
     }
 
     // Preview and mask counts can vary independently of the sensor layout.
@@ -221,7 +258,29 @@ pub const Ifd = struct {
         const entry = self.find(330) orelse return error.MissingTag;
         const count = word(entry[4..], self.order);
         if (count == 0) return error.InvalidDirectory;
-        return self.read(330, 4, count);
+        const offsets = try self.read(330, 4, count);
+        for (0..count) |i| {
+            if (self.overlaps(word(offsets[4 * i ..], self.order), 6)) return error.InvalidOffset;
+        }
+        return offsets;
+    }
+
+    // Only skip well-formed, optional corrections on paths with no
+    // implementation for this list. Opcode streams are always big-endian.
+    pub fn optionalOpcodes(self: Ifd, tag: u16) !void {
+        const entry = self.find(tag) orelse return;
+        const list = try self.read(tag, 7, word(entry[4..], self.order));
+        if (list.len < 4) return error.UnsupportedDng;
+        var rest = list[4..];
+        const count = word(list, .big);
+        if (count > 256) return error.UnsupportedDng;
+        for (0..count) |_| {
+            if (rest.len < 16 or word(rest[8..], .big) & 1 == 0) return error.UnsupportedDng;
+            const size = word(rest[12..], .big);
+            if (size > rest.len - 16) return error.UnsupportedDng;
+            rest = rest[16 + @as(usize, size) ..];
+        }
+        if (rest.len != 0) return error.UnsupportedDng;
     }
 
     pub fn matches(self: Ifd, tag: u16, comptime expected: []const u16) !bool {
@@ -264,8 +323,8 @@ fn q3Crop(raw: Ifd) ![4]usize {
 }
 
 fn q3Layout(data: []const u8) !Q3 {
-    const order = try byteOrder(data);
-    const main = try Ifd.init(data, order, word(data[4..], order));
+    const main = try Ifd.root(data);
+    const order = main.order;
     const version = try main.read(50706, 1, 4);
     const orientation = short(try main.read(274, 3, 1), order);
     if (version[0] != 1 or version[1] < 3 or (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8) or
@@ -386,18 +445,16 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
         !try raw.matches(50714, &.{ 512, 512, 512, 512 }) or
         word(try raw.read(50717, 4, 1), order) != 16383 or
         (raw.find(50733) != null and word(try raw.read(50733, 4, 1), order) != 0)) return error.UnsupportedDng;
-    // No linearisation table or horizontal/vertical black deltas.
-    for ([_]u16{ 50712, 50715, 50716 }) |tag| if (raw.find(tag) != null) return error.UnsupportedDng;
     const op = try raw.read(51008, 7, 28);
     if (word(op[20..], .big) != 0 or word(op[24..], .big) != 0) return error.UnsupportedDng;
 
-    // The probe uses only the embedded ColorMatrix pair. Decline other
-    // calibration, white balance, profile tables and baseline adjustments.
     for (root.rows) |*row| switch (short(row, order)) {
-        50723...50727, 50729, 50739, 50831...50834, 50879 => return error.UnsupportedDng,
-        50933, 50934, 50937...50940, 50964, 50965, 50981, 50982, 51109, 51110 => return error.UnsupportedDng,
-        52525, 52529...52534, 52537, 52538, 52543, 52544 => return error.UnsupportedDng,
-        else => {},
+        50706...50708, 50721, 50722, 50728, 50730...50732, 50734, 50778, 50779 => {},
+        else => |tag| if (!previewTag(tag)) return error.UnsupportedDng,
+    };
+    for (raw.rows) |*row| switch (short(row, order)) {
+        254, 256...259, 262, 273, 277...279, 284, 33421, 33422, 50711, 50713, 50714, 50717...50720, 50733, 50738, 50780, 50829, 51008, 51022, 51041, 51125 => {},
+        else => |tag| if (!descriptive(tag)) return error.UnsupportedDng,
     };
     const light1 = short(try root.read(50778, 3, 1), order);
     const light2 = short(try root.read(50779, 3, 1), order);
@@ -457,6 +514,7 @@ pub fn q3SensorGeometry(data: []const u8) !Q3Geometry {
     const orientation = layout.orientation;
     var result: [17]f64 = undefined;
     const corrected = if (q3Optics(raw, &result)) true else |_| blk: {
+        try raw.optionalOpcodes(51022);
         for (0..3) |i| result[5 + i * 4 ..][0..4].* = .{ 1, 0, 0, 0 };
         break :blk false;
     };
@@ -1045,9 +1103,7 @@ test "Q3 declines unsupported crops, orientations, opcodes and unbounded maps wi
     for ([_]f64{ 0.01, -0.121, std.math.inf(f64), std.math.nan(f64) }) |v| {
         var b = original;
         std.mem.writeInt(u64, b[368..376], @bitCast(v), .big);
-        const geometry = try q3Geometry(&b);
-        try std.testing.expect(!geometry.corrected);
-        try std.testing.expectEqualSlices(f64, &.{ 1, 0, 0, 0 }, geometry.grid[5..9]);
+        try std.testing.expectError(error.UnsupportedDng, q3Geometry(&b));
         try std.testing.expect(!sg_q3_geometry(&b, b.len, &out));
     }
     try std.testing.expectEqualSlices(f64, &before, &out);
@@ -1227,6 +1283,10 @@ test "Q3 calibration refuses unsupported levels, phase, lighting and adjustments
     }
     for ([_]u16{ 50723, 50727, 50729, 50831, 50964, 51109, 52530 }) |tag| {
         var b = original;
+        // Leave space for IFD0's link before the sensor directory.
+        @memmove(b[682..880], b[680..878]);
+        put(&b, 298, 682, .little);
+        b[680] = 0;
         b[520] += 1;
         const i: usize = if (tag < 50728) 618 else if (tag < 50730) 630 else 666;
         @memmove(b[i + 12 .. 678], b[i..666]);
@@ -1261,4 +1321,15 @@ test "extended EXIF uses the declared LONG and rejects mismatched or truncated v
         field(&bytes, 52, .little, 34864 + kind, 4, 1, 100000);
         try std.testing.expectError(error.UnsupportedDng, sensitivity(root));
     }
+}
+
+test "TIFF roots reject truncated and self-referencing camera directories" {
+    var nef = zrFixture();
+    try std.testing.expectError(error.InvalidOffset, zrLayout(nef[0..59], .profile));
+    put(&nef, 80, 8, .little);
+    try std.testing.expectError(error.InvalidOffset, zrLayout(&nef, .profile));
+    var q3 = q3Fixture();
+    try std.testing.expectError(error.InvalidOffset, q3Geometry(q3[0..85]));
+    put(&q3, 298, 8, .little);
+    try std.testing.expectError(error.InvalidOffset, q3Geometry(&q3));
 }

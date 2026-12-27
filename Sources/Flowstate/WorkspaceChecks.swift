@@ -71,8 +71,16 @@ import os
         print("PASS offline copies, snapshots, filtering, batch edits, pairing, removal and Undo")
         try checkCredits(root)
         print("PASS mixed credit and keyword edits, catalogue save and Undo")
-        try checkReferenceEdits(root)
-        print("PASS pending edits survive Add, Undo and Redo, previews end on verification")
+        // Each of these says what it found, so one run shows every failure.
+        var failures = 0
+        func check(_ name: String, _ body: () throws -> Bool) {
+            do { print((try body() ? "PASS " : "SKIP ") + name) }
+            catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
+        }
+        check("pending edits survive Add, Undo and Redo, previews end on verification") {
+            try checkReferenceEdits(root)
+            return true
+        }
         try checkImportCulling(root)
         print("PASS Add and Copy keep the next rating on the chosen photo")
         try checkCopyRetry(root)
@@ -115,12 +123,6 @@ import os
         try checkFolders(root: root)
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
-        // Each of these says what it found, so one run shows every failure.
-        var failures = 0
-        func check(_ name: String, _ body: () throws -> Bool) {
-            do { print((try body() ? "PASS " : "SKIP ") + name) }
-            catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
-        }
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
@@ -132,6 +134,9 @@ import os
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
         check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
+        check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
+        check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }
+        check("Retry protects a restored original across filename case") { try checkRestoredReplacement(root) }
         check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
         check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
         check("marks for photos an export did not write") { try checkExportMarks(root) }
@@ -141,6 +146,7 @@ import os
         let contrast = Contrast.shared, increased = contrast.increased
         defer { contrast.increased = increased }
         contrast.increased = false
+        check("a number typed into a slider reaches the slider and never rates the photo") { try checkLateEntry(); return try checkTypedNumber(root) }
         try checkSliderRail()
         try checkSidebarGrid()
         print(try checkSidebarButtons() ? "PASS heading buttons and chevrons in the left panel reachable by VoiceOver" : "SKIP sidebar accessibility · no macOS GUI session")
@@ -650,6 +656,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             lib.change {
                 $0.rating = 4
                 $0.edits.exposure = 1.25
+                $0.photographer = "Assistant"
                 $0.copyright = "Studio"
                 $0.editKeywords("Proof", replacing: [])
             }
@@ -664,7 +671,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard edited, lib.job == nil, lib.current == PathKey(last.path), saved.count == files.count,
           let photo = saved.first(where: { $0.id == PathKey(last.path) }), photo.digest == hash, !photo.needsDetails,
           photo.width == 64, photo.rating == 4, photo.edits.exposure == 1.25,
-          photo.copyright == "Studio", photo.keywords == ["Proof"],
+          photo.photographer == "Assistant", photo.copyright == "Studio", photo.keywords == ["Proof"],
           try FileManager.default.contentsOfDirectory(atPath: folder.path).count == files.count,
           try Data(contentsOf: last) == original else { throw Failure("Add lost a pending photo or its edits") }
     guard saved.map(\.url) == files else { throw Failure("An early rating changed export order after reopening") }
@@ -673,8 +680,11 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard lib.active?.rating == 0, lib.active?.keywords == [], lib.active?.copyright == nil, lib.active?.digest == hash, lib.active?.width == 64 else {
         throw Failure("Undo replaced the verified identity with the provisional one")
     }
+    let savedCredit = try catalogue.load().last?.photographer
+    let creditUndone = lib.active?.photographer == "" && savedCredit == ""
     undo.redo()
-    guard lib.active?.rating == 4, lib.active?.keywords == ["Proof"], lib.active?.digest == hash else { throw Failure("Redo lost the verified edit") }
+    guard lib.active?.rating == 4, lib.active?.photographer == "Assistant", lib.active?.keywords == ["Proof"],
+          lib.active?.digest == hash else { throw Failure("Redo lost the verified edit") }
     for undoFirst in [false, true] {
         let project = root.appending(path: UUID().uuidString)
         let interrupted = try Library(catalogue: Catalogue(at: project))
@@ -747,6 +757,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             guard try interrupted.catalogue.load().last?.rating == 0 else { throw Failure("Lost Undo after reconnection") }
         }
     }
+    guard creditUndone else { throw Failure("Undo kept the credit assigned during Add") }
     if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CARD"] {
         let card = URL(fileURLWithPath: path)
         guard let dcim = CardImport.cameraFolder(on: card) else { throw Failure("Missing test DCIM") }
@@ -2252,6 +2263,108 @@ func checkMixedDeliveries(_ root: URL) throws {
     return true
 }
 
+/// On macOS 15 SwiftUI can put the field into the window later than the next update.
+@MainActor private func checkLateEntry() throws {
+    guard hasSession else { return }
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 200, height: 60), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.orderBack(nil)
+    defer { window.close() }
+    let keyboard = WorkspaceKeys.Focus()
+    func field() -> EntryField {
+        let field = EntryField(string: "+0.35")
+        field.frame = CGRect(x: 10, y: 10, width: 80, height: 22)
+        (field.keyboard, keyboard.entry) = (keyboard, field)
+        return field
+    }
+    let late = field()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    window.contentView?.addSubview(late)
+    try waitFor("The field does not take the keyboard") { late.currentEditor()?.selectedRange.length == 5 }
+    late.removeFromSuperview()
+    guard keyboard.entry == nil else { throw Failure("A number that left the window holds the keys") }
+
+    let closed = field()
+    window.contentView?.addSubview(closed)
+    closed.release()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    guard closed.currentEditor() == nil else { throw Failure("A closed number opens again") }
+}
+
+@MainActor private func checkTypedNumber(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let jpeg = try workspaceJPEG(), url = root.appending(path: "typed.jpg")
+    try jpeg.write(to: url)
+    let catalogue = try Catalogue(at: root.appending(path: "TypedNumber"))
+    try catalogue.save([workspacePhoto(url, bytes: jpeg, width: 24, height: 16)])
+    let lib = try Library(catalogue: catalogue)
+    lib.send(.develop)
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
+    let spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade)), in: window)
+    window.orderBack(nil)
+    defer { spoken.close() }
+    func press(_ code: UInt16, _ text: String) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
+        else { throw Failure("No key event") }
+        if window.firstResponder is NSTextView || lib.keyboard.view?.handle?(event) != true { window.sendEvent(event) }
+    }
+    try waitFor("No Exposure slider") { spoken.frame("Exposure").width > 0 && lib.keyboard.view?.handle != nil }
+
+    // Digits rate the photo, but not while a number is open and still waits for the keyboard.
+    try withExtendedLifetime(EntryField(string: "0")) { waiting in
+        lib.keyboard.entry = waiting
+        try press(23, "5")
+    }
+    let opening = EntryField(string: "0")
+    (opening.keyboard, lib.keyboard.entry) = (lib.keyboard, opening)
+    window.contentView?.addSubview(opening)
+    try press(23, "5")
+    guard opening.currentEditor()?.string == "5", lib.photos[0].rating == 0 else { throw Failure("A digit rates the photo while a number is open") }
+    opening.removeFromSuperview()
+    try press(23, "5")
+    guard lib.photos[0].rating == 5 else { throw Failure("Digits no longer rate the photo") }
+    try press(29, "0")
+
+    let rail = window.convertFromScreen(spoken.frame("Exposure")), row = SliderScale.row
+    let number = CGPoint(x: rail.maxX + row.gap + row.field_width - 18, y: rail.midY)
+    window.mouse = number
+    func open() throws {
+        // The last number leaves in the next update.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: number, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+            else { throw Failure("No mouse event") }
+            window.sendEvent(event)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        try waitFor("A click on the number does not let you type") { window.firstResponder is NSTextView }
+    }
+    for (digit, code, value) in [("5", UInt16(23), 2.5), ("3", 20, 2.3), ("5", 23, 2.5), ("3", 20, 2.3), ("5", 23, 2.5)] {
+        try open()
+        try press(19, "2")
+        try press(47, ".")
+        try press(code, digit)
+        try press(36, "\r")
+        try waitFor("The number keeps the keyboard after Return") { !(window.firstResponder is NSTextView) && lib.keyboard.entry == nil }
+        guard lib.photos[0].edits.exposure == value, lib.photos[0].rating == 0 else {
+            throw Failure("Typing \(value) gives Exposure \(lib.photos[0].edits.exposure) and \(lib.photos[0].rating) stars")
+        }
+    }
+    try press(23, "5")
+    guard lib.photos[0].rating == 5 else { throw Failure("Digits no longer rate the photo after a typed number") }
+    for zoomed in [true, false] {
+        try open()
+        window.makeFirstResponder(nil)
+        // The photo gets the keyboard back a few updates later, more than 0.1 s on a slow Mac.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+        try press(49, " ")
+        guard (lib.workspace.zoom != 0) == zoomed else { throw Failure("Space does not zoom after a number closes") }
+    }
+    return true
+}
+
 /// Use the real workspace key monitor and key loop. This window never takes focus from another app.
 @MainActor private func checkSliderKeys(_ root: URL) throws -> String {
     guard hasSession else { return "SKIP slider keys · no macOS GUI session" }
@@ -2780,6 +2893,118 @@ private func checkImportSafety() throws -> Bool {
     return jpeg
 }
 
+@MainActor private func checkRemovalAfterUndo(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Undo during removal")
+    let catalogue = try Catalogue(at: folder)
+    let photo = try workspacePhoto(folder.appending(path: "Frame.jpg"), bytes: Data([1]))
+    let copy = photo.copyVersion()
+    try catalogue.save([photo, copy])
+    let library = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    library.undo = undo
+    library.select(copy)
+    undo.beginUndoGrouping()
+    library.askToRemove()
+    library.confirmRemoval()
+    undo.endUndoGrouping()
+    library.select(photo)
+    library.askToRemove()
+    guard library.sheetSelection.map(\.id) == [photo.id], undo.canUndo else { throw Failure("Expected only the original") }
+    undo.undo()
+    let restored = library.photos.contains { $0.id == copy.id }
+    undo.beginUndoGrouping()
+    library.confirmRemoval()
+    undo.endUndoGrouping()
+    let saved = try Catalogue(at: folder).load()
+    guard !restored || Set(saved.map(\.id)) == [photo.id, copy.id] else {
+        throw Failure("The old confirmation separated a restored copy from its original or removed both")
+    }
+    return true
+}
+
+@MainActor private func checkCurrentMatch(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Undo during lookup")
+    let catalogue = try Catalogue(at: folder)
+    let bytes = try workspaceJPEG()
+    let photo = try workspacePhoto(root.appending(path: "Match.jpg"), bytes: bytes)
+    try bytes.write(to: photo.url)
+    try catalogue.save([photo])
+    let library = try Library(catalogue: catalogue)
+    let options = ExportOptions()
+    let plan = try options.plan([photo])[0]
+    library.run {
+        let result = try await library.worker.deliver(plan, folder: folder, options: options, journal: Catalogue.Journal(catalogue))
+        guard result.written.count == 1 else { throw Failure("Export failed. \(result.failed)") }
+    }
+    try waitFor("Export") { library.job == nil }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    library.undo = undo
+    undo.beginUndoGrouping()
+    library.change([photo.id]) { $0.edits.exposure = -2 }
+    undo.endUndoGrouping()
+    library.findOriginal(folder.appending(path: "Match.jpg"))
+    try waitFor("Lookup") { library.job == nil }
+    guard let hit = library.originalSearch?.matches.first, hit.exact, hit.comparison.edits.exposure == -2,
+          undo.canUndo else { throw Failure("Expected a changed exact match") }
+    undo.undo()
+    if let current = library.originalSearch?.matches.first, current.comparison.edits != library.active?.edits {
+        throw Failure("Now still shows the edit that was undone")
+    }
+    return true
+}
+
+@MainActor private func checkRestoredReplacement(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Retry after Undo")
+    let db = try Catalogue(at: folder)
+    let jpeg = try workspaceJPEG()
+    let camera = try workspacePhoto(folder.appending(path: "Print-0001.JPG"), bytes: jpeg)
+    try jpeg.write(to: camera.url)
+    let destination = folder.appending(path: "Print-0001.jpg")
+    guard FileManager.default.fileExists(atPath: destination.path) else { return false }
+    var source = try workspacePhoto(root.appending(path: "source-for-retry.jpg"), bytes: jpeg + [1])
+    source.edits.exposure = 1
+    try db.save([camera, source])
+    let lib = try Library(catalogue: db)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    lib.select(camera)
+    undo.beginUndoGrouping()
+    lib.askToRemove()
+    lib.confirmRemoval()
+    undo.endUndoGrouping()
+    var options = ExportOptions()
+    options.conflict = .replace
+    options.prefix = "Print"
+    var result: Result<DeliveryBatch, Error>?
+    Task {
+        do {
+            result = .success(try await lib.worker.prepareExport([source], catalogue: lib.photos, folder: folder, options: options) { _ in
+                throw POSIXError(.ENOTSUP)
+            })
+        } catch { result = .failure(error) }
+    }
+    try waitFor("No replacement plan") { result != nil }
+    guard let batch = try result?.get(), batch.replacements == [destination.lastPathComponent] else { throw Failure("Missing replacement") }
+    lib.export(batch)
+    lib.confirmReplacement()
+    try waitFor("First export did not end") { lib.job == nil }
+    guard lib.exportSummary?.retry != nil else { throw Failure("Missing retry for offline source") }
+    try (jpeg + [1]).write(to: source.url)
+    undo.undo()
+    guard try db.load().contains(where: { $0.id == camera.id }) else { throw Failure("Undo did not restore the original") }
+    lib.retryExport()
+    lib.confirmReplacement()
+    try waitFor("Retry did not end") { lib.job == nil }
+    guard try Data(contentsOf: camera.url) == jpeg else {
+        throw Failure("Retry replaced a restored .JPG original through the .jpg export name")
+    }
+    guard lib.exportSummary?.groups.first?.reason == "Original photo protected." else { throw Failure("Unexpected retry result") }
+    return true
+}
+
 @MainActor private func checkExportDestination(_ root: URL, replace: Bool) throws -> Bool {
     let manager = FileManager.default
     let folder = root.appending(path: replace ? "Retained" : "Redirected")
@@ -3280,10 +3505,14 @@ private struct PanelHost: View {
     private let window: NSWindow
     let host: NSView
 
-    init(_ view: some View, size: CGSize) throws {
+    convenience init(_ view: some View, size: CGSize) throws {
+        try self.init(view, in: NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless, backing: .buffered, defer: false))
+    }
+
+    init(_ view: some View, in window: NSWindow) throws {
         _ = NSApplication.shared
         host = NSHostingView(rootView: view)
-        window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        self.window = window
         window.isReleasedWhenClosed = false
         window.contentView = host
         host.layoutSubtreeIfNeeded()

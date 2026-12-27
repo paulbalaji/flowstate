@@ -21,6 +21,7 @@ const Input = extern struct {
     signed_noise: bool = false,
     zoom: bool = false,
     srgb: bool = false,
+    built_in: bool = false,
     shading_rows: ?[*]const shading.Row = null,
     row_count: usize = 0,
 };
@@ -193,11 +194,12 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
         if (options.detail and (input.iso < 2500 or input.iso > 8000)) return 9;
         const w, const h = input.dimensions();
+        const pair = !options.built_in and input.uprightIso100();
         var shadows = canon.Shadows{};
-        const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (input.uprightIso100()) &shadows else null) catch |err| {
+        const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (pair) &shadows else null) catch |err| {
             return if (err == error.ExpectedHighPedestal) 9 else 5;
         };
-        const curve = input.uprightIso100() and !@import("canon_mono.zig").needsShoulder(source.pixels, w, input.neutral);
+        const curve = pair and !@import("canon_mono.zig").needsShoulder(source.pixels, w, input.neutral);
         frame.* = .{
             .model = .{ .canon5d4 = .{
                 .high_pedestal = source.high_pedestal,
@@ -333,13 +335,14 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         if (options.detail) return 8;
-        if (input.rotation != .none) return 1;
         const crop = input.area.active();
+        const w, const h = input.rotation.size(crop[2], crop[3]);
         const iso = dng.sensitivity(input.root) catch 0;
         frame.* = .{
             .model = .zr,
-            .width = crop[2],
-            .height = crop[3],
+            .rotation = input.rotation,
+            .width = w,
+            .height = h,
             .neutral = input.neutral,
             .baseline = sdr.zr_baseline,
             .iso = iso,
@@ -347,7 +350,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const directions = sdr.zrLosslessDirections(iso, true);
         frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise) catch return 5;
         if (options.imported) {
-            frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.width, input.neutral) catch return 6);
+            frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.sensorWidth(), input.neutral) catch return 6);
             return 0;
         }
     } else |err| {
@@ -374,7 +377,8 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (options.imported or options.srgb) return 0;
         if (!colour.low_iso_colour and bayer.isoStrength(iso) == 0) return 0;
     }
-    frame.raw = allocator.dupe(u8, data) catch return 5;
+    // Only reference profiles can request another interpolation.
+    if (!options.built_in) frame.raw = allocator.dupe(u8, data) catch return 5;
     return 0;
 }
 

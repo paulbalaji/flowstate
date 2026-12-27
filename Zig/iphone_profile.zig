@@ -45,16 +45,15 @@ pub const Profile = struct {
     /// The camera, orientation and linear image layout are checked by
     /// iphone.parse. Only this treatment requires Apple's named profile.
     pub fn init(allocator: std.mem.Allocator, bytes: []const u8, input: *const iphone.Input) !Profile {
-        if (bytes.len < 8 or !std.mem.startsWith(u8, bytes, "MM\x00*")) return error.InvalidHeader;
-        const root = try dng.Ifd.init(bytes, .big, dng.word(bytes[4..], .big));
+        const root = try dng.Ifd.root(bytes);
         if (!std.mem.eql(u8, try root.read(50936, 2, 29), "Apple Embedded Color Profile\x00"))
             return error.UnsupportedDng;
         return fromTags(allocator, root, try iphone.linearImage(root), input.tiles.height, input.tiles.width);
     }
 
     fn fromTags(allocator: std.mem.Allocator, root: dng.Ifd, raw: dng.Ifd, width: usize, height: usize) !Profile {
-        if (dng.word(try raw.read(51110, 4, 1), .big) != 1) return error.UnsupportedDng;
-        const tone = dcp.Curve{ .bytes = try root.read(50940, 11, 2 * points), .endian = .big };
+        if (dng.word(try raw.read(51110, 4, 1), raw.order) != 1) return error.UnsupportedDng;
+        const tone = dcp.Curve{ .bytes = try root.read(50940, 11, 2 * points), .endian = root.order };
         // Curve.init also requires finite ordinates and the two SDR endpoints.
         var previous: f64 = -1;
         for (0..points) |i| {

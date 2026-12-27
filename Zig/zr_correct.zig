@@ -126,18 +126,18 @@ test "ZR preflight accepts only the lossless strip and compression record" {
         .{ .rows = 4040, .planar = 1, .tag = 14, .record = "0200F0", .supported = false },
     };
     for (cases) |case| {
-        var data: [102]u8 = @splat(0);
+        var data: [108]u8 = @splat(0);
         data[8] = 2;
         dng.field(&data, 10, .little, 278, 4, 1, case.rows);
         dng.field(&data, 22, .little, 284, 3, 1, case.planar);
-        data[34] = 1;
-        dng.field(&data, 36, .little, case.tag, 7, 52, 50);
-        @memcpy(data[50..56], case.record);
-        @memcpy(data[56..66], "\x00\x08\x00\x08\x00\x08\x00\x08\x22\x00");
+        data[38] = 1;
+        dng.field(&data, 40, .little, case.tag, 7, 52, 56);
+        @memcpy(data[56..62], case.record);
+        @memcpy(data[62..72], "\x00\x08\x00\x08\x00\x08\x00\x08\x22\x00");
         var input: Metadata = undefined;
         input.area = frame.Area.fx;
         input.raw = try dng.Ifd.init(&data, .little, 8);
-        input.records = try dng.Ifd.init(&data, .little, 34);
+        input.records = try dng.Ifd.init(&data, .little, 38);
         try std.testing.expectEqual(case.supported, if (losslessRecord(input)) |_| true else |_| false);
     }
 }

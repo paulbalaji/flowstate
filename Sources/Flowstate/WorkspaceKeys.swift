@@ -22,7 +22,7 @@ struct WorkspaceKeys: NSViewRepresentable {
         weak var view: KeyView?
         var drag: Library.SliderDrag?
         /// The slider number being typed.
-        weak var entry: NSTextField?
+        weak var entry: EntryField?
         /// Keyboard navigation in System Settings, which Control-F7 also changes.
         var reachesAll = { NSApp.isFullKeyboardAccessEnabled }
 

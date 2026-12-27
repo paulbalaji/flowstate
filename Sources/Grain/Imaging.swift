@@ -62,6 +62,21 @@ package actor Imaging {
         context.clearCaches()
     }
 
+    package func trimCaches(keeping photo: Photo?) async {
+        frames.withLock { cache in
+            cache = cache.mapValues { frames in
+                frames.filter { $0.source.digest == photo?.digest && $0.edits == photo?.edits }
+            }
+        }
+        if lastCanvas?.id != photo?.id { lastCanvas = nil }
+        if activePicture?.digest != photo?.digest { activePicture = nil }
+        activePreview = nil
+        listing = nil
+        savedPictures.removeAll()
+        context.clearCaches()
+        await engine.trimCaches(keeping: photo)
+    }
+
     package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
