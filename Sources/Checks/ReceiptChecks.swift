@@ -92,8 +92,11 @@ extension Checks {
         let copies = try await engine.prepareExport([raw, alternate], catalogue: [raw, alternate], folder: root, options: options)
         let results = try await engine.export(copies, journal: journal)
         let matches = try catalogue.exports(of: raw.url)
-        try expect(results.flatMap(\.written).count == 2 && matches.map(\.photo.virtualCopy) == [alternate.virtualCopy, nil] &&
-                   matches.map(\.edits) == [alternate.edits, raw.edits], "identical exported bytes retain both source versions")
+        // Parallel exports can finish in either order. Undo must restore that order below.
+        try expect(results.flatMap(\.written).count == 2 && matches.count == 2 &&
+                   matches.contains { $0.photo.virtualCopy == alternate.virtualCopy && $0.edits == alternate.edits } &&
+                   matches.contains { $0.photo.virtualCopy == nil && $0.edits == raw.edits },
+                   "identical exported bytes retain both source versions")
         let removed = try catalogue.remove([alternate])
         let remaining = try catalogue.exports(of: raw.url)
         try catalogue.restore(removed, as: [alternate])
