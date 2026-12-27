@@ -67,7 +67,8 @@
         <h2 id="time-title">When a camera clock is wrong</h2>
         <p>If two cameras were an hour apart, sorting by time mixes up the shoot. Select the photos from the camera with the wrong time, right-click and choose Adjust Capture Time…</p>
         <p>Enter the difference in minutes, or give one photo the right time and the others move with it. If you don’t know the difference, match two or more moments that both cameras caught.</p>
-        <p>Since 0.5.0, exported JPEGs and TIFFs carry the corrected time too. Your originals keep the old one.</p>
+        <p>Since 0.5.0, exported JPEGs and TIFFs carry the corrected time too.</p>
+        <p id="originals">Your originals keep the time the camera wrote. To change it safely, flowstate would need a second copy of every file, repair after a crash and a separate Undo. It would be the only feature that could damage an original.</p>
       </div>
       <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/capture-time-tall.avif"><source type="image/avif" srcset="/photos/capture-time.avif"><img src="/photos/capture-time.jpg" data-card="none" loading="lazy" width="1500" height="1000" alt="Adjust Capture Time shifts three photos by 60 minutes without changing the originals"></picture>
     </section>
@@ -78,15 +79,6 @@
         <p>With two photographers on a job, you have to enter a name and check the destination for every card. flowstate remembers one folder for all cards until you quit.</p>
         <p>We’re testing a change for 0.6.0. Each project would remember a folder per photographer. You’d see the destination, photo count and free space together, and could tick Track this folder when adding a folder.</p>
         <p>This isn’t in the release yet and may change.</p>
-      </div>
-    </section>
-
-    <section class="prose" id="originals" aria-labelledby="originals-title">
-      <h2 id="originals-title">Proposed change to originals</h2>
-      <div>
-        <p>Other apps still see the wrong time in the original. We’re planning an option for 0.6.0 to correct it there too. Work hasn’t started. You’d opt in each time and see how many files would change.</p>
-        <p>The date takes up a fixed number of characters. We tried changing just those characters on copies of 27 files. Every other byte stayed the same in all 27. Canon CR3 and Ricoh GR III files store the time in two places, so we’d leave them out to avoid conflicting dates.</p>
-        <p>This is the only case where flowstate would write to an original, and only if you ask.</p>
       </div>
     </section>
 
