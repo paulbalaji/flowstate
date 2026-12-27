@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
+
 - Preparing a large export is faster when many folders contain the same filenames.
 - Large catalogues open faster. The first search prepares results in the background.
 - Develop and export now process JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile in the same way. RAW files with other profiles still use Apple's decoder.
