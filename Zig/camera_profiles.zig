@@ -43,6 +43,7 @@ const Calibration = struct {
     // Relative to the file baseline, or full-range codes without one.
     exposure_ev: f64 = 0,
     warm_cast: f64 = 0,
+    sample_noise: bool = false,
 };
 
 // Linear DNG. The telephoto control overstates mid-grey lightness
@@ -53,7 +54,7 @@ pub const telephoto = Calibration{ .exposure_ev = -1.0 / 12.0, .warm_cast = 0.5 
 // manufacturer coefficients are distributed. All other pairs use the
 // Apache-2.0 measurements and CC BY 4.0 observer credited above.
 pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
-    .q3 = .{}, // Leica DNG
+    .q3 = .{ .sample_noise = true }, // Leica DNG
     .gr3 = .{}, // Ricoh DNG
     .iphone = .{}, // Apple linear DNG, per module
     .canon5d4 = .{ .matrices = eos5d4, .exposure_ev = 1.0 / 3.0 }, // EOS 5D Mark IV

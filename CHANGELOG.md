@@ -31,10 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Paste and Sync keep your Adobe profile and white balance if the original is offline or another photo has replaced it.
 - A damaged or incomplete RAW file with an Adobe profile now says so even when a Canon CR3 ends just before the picture data.
 - Adobe profiles now work on Ricoh GR III photos that record an ISO above 65535 in the extended EXIF fields.
-
-### Known limitations
-
-- On very noisy Leica Q3 photos, above ISO 5000, the exported JPEG is a little brighter than what you see in Develop, mostly in the shadows. It shows most with Sharpening or strong edits. We measured up to 3.4 of 255 brightness levels with ordinary edits, 4.2 with Sharpening and 8.5 with every control near its maximum.
+- On noisy Leica Q3 photos, Develop now matches the brightness of exported JPEGs with ordinary edits. With strong Sharpening the JPEG can still be slightly brighter. We measured differences of 1.04 levels out of 255 at ISO 6400 and 1.90 at ISO 12500, rising to 6.51 with every control near its maximum.
 
 ## [0.1.0] - 2026-12-26
 

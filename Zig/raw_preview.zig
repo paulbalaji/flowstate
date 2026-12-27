@@ -32,10 +32,149 @@ pub const Cube = struct {
     }
 };
 
+// Estimate the spread of native pixels about each area mean. Cap the
+// observed energy at the camera prediction to limit scene detail in the
+// model, retaining correlations introduced by interpolation and warping.
+const Model = @import("raw_noise.zig").Model;
+const tone = @import("develop_tone.zig");
+const Six = @Vector(6, f64);
+pub const Moments = struct {
+    sum: Six = @splat(0),
+
+    pub fn add(self: *Moments, p: Camera, weight: f64) void {
+        const v: @Vector(3, f64) = @floatFromInt(@as(@Vector(3, u16), p));
+        self.sum += outer(v) * @as(Six, @splat(weight));
+    }
+    fn outer(v: @Vector(3, f64)) Six {
+        const r, const g, const b = v;
+        return .{ r * r, g * g, b * b, r * g, r * b, g * b };
+    }
+    pub fn spread(self: Moments, mean: [3]f64, area: f64, model: Model) [6]f32 {
+        var cov = self.sum / @as(Six, @splat(area)) - outer(mean);
+        const expected = @reduce(.Add, @as(@Vector(3, f64), model.variance(mean)));
+        const observed = cov[0] + cov[1] + cov[2];
+        if (observed > expected) cov *= @as(Six, @splat(expected / observed));
+        return @as(@Vector(6, f32), @floatCast(cov));
+    }
+};
+
+// Pool native covariance by mean camera colour. One lookup per occupied
+// cube vertex, so every slider move reuses the area measurements.
+const bins = steps / 2 + 1;
+const Bin = struct { sum: @Vector(6, f32) = @splat(0), count: f32 = 0 };
+pub const Spread = struct {
+    values: [bins * bins * bins]Bin,
+    pub fn create(means: []const Linear, cov: []const [6]f32) !*Spread {
+        const s = try allocator.create(Spread);
+        @memset(&s.values, .{});
+        for (means, cov) |m, c| {
+            var base: usize = 0;
+            inline for (m, [_]usize{ 1, bins, bins * bins }) |channel, stride| base += (axis[@intFromFloat(@round(channel))].lo / 2) * stride;
+            inline for (0..8) |j| {
+                const offset = (j & 1) + ((j >> 1) & 1) * bins + (j >> 2) * bins * bins;
+                s.values[base + offset].sum += c;
+                s.values[base + offset].count += 1;
+            }
+        }
+        // Factor each covariance once, keeping the lower triangle.
+        for (&s.values) |*bin| {
+            if (bin.count == 0) continue;
+            const rr, const gg, const bb, const rg, const rb, const gb = bin.sum / @as(@Vector(6, f32), @splat(bin.count));
+            const r = @sqrt(@max(0, rr));
+            const gr = rg / @max(1e-4, r);
+            const br = rb / @max(1e-4, r);
+            const g = @sqrt(@max(0, gg - gr * gr));
+            const bg = (gb - gr * br) / @max(1e-4, g);
+            const b = @sqrt(@max(0, bb - br * br - bg * bg));
+            bin.sum = .{ r, gr, g, br, bg, b };
+            if (rr + gg + bb < 16) bin.count = 0;
+        }
+        return s;
+    }
+    fn at(self: *const Spread, index: usize) Bin {
+        const x = (index % side + 1) / 2;
+        const y = (index / side % side + 1) / 2;
+        const z = (index / (side * side) + 1) / 2;
+        return self.values[x + bins * (y + bins * z)];
+    }
+};
+
+pub const Tables = struct {
+    contrast: tone.Table = undefined,
+    ends: tone.Table = undefined,
+    has_contrast: bool = false,
+    has_ends: bool = false,
+
+    pub fn init(self: *Tables, settings: *@import("develop.zig").Settings, ev: f64, curve: ?@import("dcp_curve.zig").Curve) !void {
+        if (!(@abs(settings.contrast) <= 100 and @abs(settings.whites) <= 100 and @abs(settings.blacks) <= 100)) return error.InvalidAmount;
+        self.has_contrast = settings.contrast != 0;
+        self.has_ends = settings.whites != 0 or settings.blacks != 0;
+        if (self.has_contrast) tone.build(&self.contrast, curve, ev, settings.*, true);
+        if (self.has_ends) tone.build(&self.ends, curve, ev, settings.*, false);
+        settings.contrast = 0;
+        settings.whites = 0;
+        settings.blacks = 0;
+    }
+
+    fn map(self: *const Tables, rgb: *Linear) void {
+        if (self.has_contrast) {
+            for (rgb) |*c| c.* = tone.sample(&self.contrast, c.*);
+        }
+        if (self.has_ends) tone.mapEndpoints(&self.ends, rgb);
+    }
+};
+
 const Preview = struct {
     job: *const sdr.Render,
     cube: *Cube,
     failed: bool = false,
+    spread: ?*const Spread,
+    tables: ?*const Tables,
+
+    fn evaluate(self: *const Preview, point: *const sdr.Render) !Vec {
+        const rgb = if (point.treatment == .monochrome) blk: {
+            const code = if (point.gr3_hue) |projection|
+                try point.gr3HueCode(0, projection)
+            else if (point.r6_hue_weight) |weight| val: {
+                var plain = point.*;
+                plain.sensor.r6.extended = false;
+                break :val try point.r6HueCode(&plain, 0, weight);
+            } else if (point.hue_projection) val: {
+                const mono = @import("mono_projection.zig");
+                var pair = mono.pack(point.look.?, point.response, try point.linearPixel(0));
+                if (point.sensor == .iphone) break :val mono.uniform(pair, .iphone);
+                pair[0] = sdr.monoLights(pair[0], pair[1]);
+                break :val mono.uniform(pair, .a7iv);
+            } else @import("canon_mono.zig").previewCode(point.monoCode(try point.develop(0)), point.canon_plus);
+            break :blk @as([3]f64, @splat(sdr.tables().decode[code]));
+        } else try point.develop(0);
+
+        var linear = try point.extended(0, rgb);
+        if (self.tables) |tables| tables.map(&linear);
+        return linear;
+    }
+
+    fn average(self: *const Preview, point: *const sdr.Render, index: usize) !Vec {
+        const spread = self.spread orelse return self.evaluate(point);
+        const bin = spread.at(index);
+        if (bin.count == 0) return self.evaluate(point);
+        const r, const gr, const g, const br, const bg, const b = bin.sum;
+        const centre: Vec = @floatFromInt(@as(@Vector(3, u16), point.camera[0]));
+        var sum: Vec = @splat(0);
+        // The four sign patterns of a tetrahedron have zero mean and
+        // unit covariance. The triangular factor restores the measured
+        // correlations before clipping, profiling and averaging.
+        for (0..4) |i| {
+            const u: f32 = if (i & 1 == 0) 1 else -1;
+            const v: f32 = if (i & 2 == 0) 1 else -1;
+            const w = u * v;
+            const delta: Vec = .{ r * u, gr * u + g * v, br * u + bg * v + b * w };
+            const colour = @min(@as(Vec, @splat(65535)), @max(@as(Vec, @splat(0)), centre + delta));
+            point.camera[0] = @as(@Vector(3, u16), @intFromFloat(@round(colour)));
+            sum += try self.evaluate(point);
+        }
+        return sum * @as(Vec, @splat(0.25));
+    }
 
     fn vertex(self: *const Preview, point: *const sdr.Render, index: usize) !Vec {
         // Workers may compute the same vertex. Publish RGB and generation together.
@@ -43,23 +182,8 @@ const Preview = struct {
         var word = @atomicLoad(u128, slot, .monotonic);
         if (@as([4]u32, @bitCast(word))[3] != self.cube.generation) {
             point.camera[0] = .{ knot(index % side), knot(index / side % side), knot(index / (side * side)) };
-            const rgb = if (point.treatment == .monochrome) blk: {
-                const code = if (point.gr3_hue) |projection|
-                    try point.gr3HueCode(0, projection)
-                else if (point.r6_hue_weight) |weight| val: {
-                    var plain = point.*;
-                    plain.sensor.r6.extended = false;
-                    break :val try point.r6HueCode(&plain, 0, weight);
-                } else if (point.hue_projection) val: {
-                    const mono = @import("mono_projection.zig");
-                    var pair = mono.pack(point.look.?, point.response, try point.linearPixel(0));
-                    if (point.sensor == .iphone) break :val mono.uniform(pair, .iphone);
-                    pair[0] = sdr.monoLights(pair[0], pair[1]);
-                    break :val mono.uniform(pair, .a7iv);
-                } else @import("canon_mono.zig").previewCode(point.monoCode(try point.develop(0)), point.canon_plus);
-                break :blk @as([3]f64, @splat(sdr.tables().decode[code]));
-            } else try point.develop(0);
-            word = @bitCast((try point.extended(0, rgb)) ++ [1]f32{@bitCast(self.cube.generation)});
+            const rgb = try self.average(point, index);
+            word = @bitCast(@as(Linear, rgb) ++ [1]f32{@bitCast(self.cube.generation)});
             @atomicStore(u128, slot, word, .monotonic);
         }
         return @as(Entry, @bitCast(word))[0..3].*;
@@ -122,7 +246,7 @@ const axis = blk: {
     break :blk entries;
 };
 
-pub fn render(job: *const sdr.Render, cache: ?*Cube) !void {
+pub fn render(job: *const sdr.Render, cache: ?*Cube, spread: ?*const Spread, tables: ?*const Tables) !void {
     // Concurrent readers never wait on or invalidate another render.
     const borrowed = cache != null and @cmpxchgStrong(bool, &cache.?.busy, false, true, .acquire, .monotonic) == null;
     const cube = if (borrowed) cache.? else try Cube.create();
@@ -132,7 +256,7 @@ pub fn render(job: *const sdr.Render, cache: ?*Cube) !void {
         @memset(&cube.words, 0);
         cube.generation = 1;
     }
-    var preview = Preview{ .job = job, .cube = cube };
+    var preview = Preview{ .job = job, .cube = cube, .spread = spread, .tables = tables };
     const n = job.camera.len;
     @import("develop.zig").strips(&preview, n, @min(96, 1 + n / 16384), Preview.run);
     if (preview.failed) return error.InvalidSample;
