@@ -220,6 +220,7 @@ const Report = extern struct {
     ambiguous: usize = 0,
     mismatched: usize = 0,
     duplicates: usize = 0,
+    defaults: usize = 0,
 };
 
 const Item = extern struct {
@@ -234,6 +235,7 @@ const Item = extern struct {
     orientation: i32,
     settings: ?[*:0]const u8,
     length: usize,
+    defaults: bool,
 };
 
 const Visit = *const fn (?*anyopaque, *const Item) callconv(.c) c_int;
@@ -281,7 +283,7 @@ const rows =
     \\ coalesce(i.captureTime,''),i.rating,i.pick,i.fileWidth,i.fileHeight,a.memberships,
     \\ CASE i.orientation WHEN 'AB' THEN 1 WHEN 'BC' THEN 6 WHEN 'CD' THEN 3 WHEN 'DA' THEN 8 ELSE 0 END,
     \\ CASE WHEN d.image IS NOT NULL AND (coalesce(d.hasDevelopAdjustmentsEx,d.hasDevelopAdjustments,1) NOT IN (-1,0)
-    \\   OR d.hasMasks OR d.hasBigData OR d.hasRetouch IS NOT NULL) THEN coalesce(d.text,'') END
+    \\   OR d.hasMasks OR d.hasBigData OR d.hasRetouch IS NOT NULL) THEN 1 ELSE 0 END,d.text
     \\ FROM Adobe_images i LEFT JOIN AgLibraryFile f ON i.rootFile=f.id_local
     \\ LEFT JOIN AgLibraryFolder g ON f.folder=g.id_local LEFT JOIN AgLibraryRootFolder r ON g.rootFolder=r.id_local
     \\ LEFT JOIN Adobe_imageDevelopSettings d ON d.image=i.id_local
@@ -367,7 +369,9 @@ const Plan = struct {
                 continue;
             }
             const absolute = std.fmt.bufPrintSentinel(&buf, "{s}{s}{s}.{s}", .{ root, folder, base, ext }, 0) catch return error.InvalidCatalogue;
-            const settings = if (c.sqlite3_column_type(items, 13) == c.SQLITE_NULL) null else try text(items, 13);
+            const edited = c.sqlite3_column_int(items, 13) != 0;
+            const current = if (c.sqlite3_column_type(items, 14) == c.SQLITE_NULL) "" else try text(items, 14);
+            const settings = if (edited) current else null;
             const item = Item{
                 .id = id.ptr,
                 .path = absolute.ptr,
@@ -380,6 +384,7 @@ const Plan = struct {
                 .orientation = c.sqlite3_column_int(items, 12),
                 .settings = if (settings) |s| s.ptr else null,
                 .length = if (settings) |s| s.len else 0,
+                .defaults = !edited and current.len > 0 and @import("preset.zig").hasDetailDefaults(current),
             };
             const accepted = self.visit(self.context, &item);
             if (settings != null and (accepted >= 0 or accepted == -4)) report.edits += 1;
@@ -414,6 +419,7 @@ const Plan = struct {
             report.ambiguous += total(items, 11) - links;
             report.offline += @intCast(accepted & 1);
             report.added += 1;
+            if (item.defaults) report.defaults += 1;
             if (item.rating != 0) report.ratings += 1;
             if (item.pick != 0) report.flags += 1;
         }

@@ -20,13 +20,14 @@ typedef struct sg_catalogue_rows sg_catalogue_rows;
 typedef struct {
     size_t originals, added, offline, skipped, unsupported, ratings, flags, memberships;
     size_t edits, updated, copies, labels, sets, rules, snapshots, history, stacks, keywords;
-    size_t captions, titles, credits, unread, ambiguous, mismatched, duplicates;
+    size_t captions, titles, credits, unread, ambiguous, mismatched, duplicates, defaults;
 } sg_classic_report;
 typedef struct {
     const char *id, *path, *albums, *capture;
     int32_t rating, pick, width, height, orientation;
     const char *settings;
     size_t length;
+    bool defaults;
 } sg_classic_item;
 bool sg_classic_match(int64_t width, int64_t height, const char *capture,
                       int64_t w, int64_t h, const char *exif, bool same_path);

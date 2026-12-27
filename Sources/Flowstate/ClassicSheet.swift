@@ -38,6 +38,7 @@ struct ClassicSheet: View {
                              count(r.flags, "flag"), count(r.memberships, "collection membership")])
         let left = list([
             count(r.copies, "virtual copy", plural: "virtual copies"), count(r.snapshots, "snapshot"),
+            r.defaults > 0 ? "default Detail settings on \(count(r.defaults, "photo"))" : "",
             count(r.history, "history step"), count(r.stacks, "stack"), count(r.sets, "collection set"),
             count(r.rules, "smart collection"), count(r.ambiguous, "ambiguous collection membership"),
             count(r.labels, "colour label"), count(r.keywords, "keyword assignment"),

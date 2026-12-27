@@ -38,6 +38,8 @@ For photos marked as edited, flowstate reads the current settings only. Process 
 
 The Edits row counts photos using flowstate profiles, photos with some settings left out and photos whose edits stayed in Lightroom. In Develop, the Lightroom import note under Presets lists changes, substitutions and omissions. These include masks, healing, Lens Blur, Glow, Guided Upright data, lens profiles and a vignette style without an amount. The original profile data does not transfer.
 
+If the composite tone curve starts above black or ends below white, the import note identifies the extension to the ends of the range. Photos marked unedited keep flowstate’s defaults. The review and the photo’s note flag nonzero Lightroom defaults for sharpening and noise reduction separately from edits.
+
 The import records Lightroom image identifiers in the project so a repeat cannot replace edits or resurrect photos you removed. A repeat can bring edits to a previously imported photo without them. A local edit protects it even after Reset. Cancel rolls back the whole transaction. Undo Import removes new photos and restores previous edits, notes and eligibility together.
 
 **Separate command-line experiment.**

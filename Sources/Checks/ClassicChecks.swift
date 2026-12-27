@@ -151,6 +151,29 @@ extension Checks {
                    aliases.photos.last?.edits.exposure == 2 && aliases.left == 0,
                    "Classic counts one file once and keeps the later entry’s edits and rating")
 
+        // The straight segment between these two knots crosses (70, 65).
+        // Adding flat ends changes its tangents and darkens the shadows.
+        try sql("""
+          UPDATE Adobe_imageDevelopSettings SET text='s={ProcessVersion="15.4", CameraProfile="Adobe Color",
+            ToneCurvePV2012={10,10,250,230}}' WHERE image=1
+          """)
+        let inset = try await destination.reviewClassic(source, existing: []).photos[0]
+        try sql("UPDATE Adobe_imageDevelopSettings SET text='s={ProcessVersion=\"11.0\", Exposure2012=5}' WHERE image=1")
+        let tone = inset.edits.curves?.composite.sample(70.0 / 255) ?? 0
+        let disclosed = (inset.classicNote?.skipped ?? []) + (inset.classicNote?.adapted ?? [])
+        try expect(abs(tone * 255 - 65) < 0.001 || disclosed.contains(where: { $0.lowercased().contains("curve") }),
+                   "Classic preserves the inset curve or discloses its change")
+
+        try sql("""
+          UPDATE Adobe_imageDevelopSettings SET hasDevelopAdjustmentsEx=-1,
+            text='s={ProcessVersion="15.4", Sharpness=40, ColorNoiseReduction=25}' WHERE image=2
+          """)
+        let defaults = try await destination.reviewClassic(source, existing: []).photos[1]
+        try sql("UPDATE Adobe_imageDevelopSettings SET text='s={ProcessVersion=\"15.4\", Exposure2012=3}' WHERE image=2")
+        try expect((defaults.edits.finishing?.sharpen == 40 && defaults.edits.finishing?.chroma == 25) ||
+                   defaults.classicNote?.skipped.isEmpty == false,
+                   "Classic preserves or discloses non-zero detail settings even when Lightroom calls them defaults")
+
         // Another addition occupied the second path after review. The first
         // insert and its ledger entry must disappear when the second fails.
         let occupied = try Catalogue(at: root.appending(path: "Occupied"))

@@ -52,7 +52,7 @@ fn code(s: Str) !f64 {
     return @as(f64, @floatFromInt(value)) / 255;
 }
 
-fn curve(a: Allocator, node: *const Node, composite: bool) !d.Curve {
+fn curve(a: Allocator, node: *const Node, extended: ?*bool) !d.Curve {
     var points: [256]Point = undefined;
     var count: usize = 0;
     const seq = node.child("rdf:Seq");
@@ -83,7 +83,8 @@ fn curve(a: Allocator, node: *const Node, composite: bool) !d.Curve {
     if (count < 2) return invalid;
     // Only the composite gets a flat toe and shoulder. Extra channel
     // knots change the natural spline and shift the midtone hue.
-    if (composite) {
+    if (extended) |changed| {
+        changed.* = points[0].x > 0 or points[count - 1].x < 1;
         if (points[0].x > 0) {
             std.mem.copyBackwards(Point, points[1..][0..count], points[0..count]);
             points[0].x = 0;
@@ -235,12 +236,25 @@ const Info = extern struct {
     mode: WhiteMode = .manual,
     treatment: bool = false,
     crop: bool = false,
+    extended_curve: bool = false,
 };
 
 const profile_keys = [_]Str{ "CameraProfile", "CameraProfileDigest", "ProfileName", "Look", "RGBTable", "LookTable" };
 
 fn optionalScalar(parent: *const Node, key: Str, low: f64, high: f64) ?f64 {
     return scalar(parent.child(key) orelse return null, low, high) catch null;
+}
+
+// Lightroom stores camera defaults even on photos marked unedited.
+// Do not pass these off as user edits or lock out a later import.
+pub fn hasDetailDefaults(input: Str) bool {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const root = file.read(arena.allocator(), input, .catalogue) catch return false;
+    for ([_]Str{ "Sharpness", "ColorNoiseReduction", "LuminanceSmoothing" }) |key| {
+        if ((optionalScalar(root, key, 0, 150) orelse 0) > 0) return true;
+    }
+    return false;
 }
 
 // Nested profile hints must have one unambiguous source.
@@ -374,7 +388,7 @@ const Preset = struct {
                 continue;
             }
             if (channel(key)) |i| {
-                self.edits.curves[i] = curve(a, node, i == 0) catch |err| {
+                self.edits.curves[i] = curve(a, node, if (i == 0) &self.info.extended_curve else null) catch |err| {
                     if (strict or err == error.OutOfMemory) return err;
                     valid_profile = false;
                     try self.record(key, false);

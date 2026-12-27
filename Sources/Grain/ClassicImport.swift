@@ -56,7 +56,8 @@ package struct ClassicImport: Sendable {
             preset.apply(to: &photo)
             let groups = photo.edits.modifiedGroups
             let changes = EditGroup.allCases.filter { groups.contains($0) && $0 != .profile }.map(\.title)
-            let adapted = [preset.adaptedProfile].compactMap { $0 }
+            var adapted = [preset.adaptedProfile].compactMap { $0 }
+            if preset.extendedCurve { adapted.append("Tone curve extended to black or white") }
             photo.classicNote = .init(changes: changes.isEmpty && adapted.isEmpty ? Preset.labels(preset.supported) : changes,
                                       adapted: adapted, skipped: skipped)
             if !skipped.isEmpty { partial += 1 }
@@ -101,7 +102,9 @@ package struct ClassicImport: Sendable {
             photo.albums = names
             photo.rendering = Rendering()
             do { try transfer(item, to: &photo) } catch { return -1 }
-            if photo.classicNote?.applied == false { left += 1 }
+            if item.defaults {
+                photo.classicNote = .init(changes: [], adapted: [], skipped: ["Lightroom’s default Detail settings"])
+            } else if photo.classicNote?.applied == false { left += 1 }
             photos.append(photo)
             return Int32(names.count * 2 + (available ? 0 : 1))
         }
