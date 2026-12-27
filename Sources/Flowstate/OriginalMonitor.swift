@@ -52,7 +52,7 @@ extension Library {
 
     func watchFolders() {
         guard let library else { return }
-        let folders = Set(library.photos.lazy.map { $0.url.deletingLastPathComponent() })
+        let folders = library.originalFolders
         watch?.cancel()
         watch = Task { [weak self, events, trees = library.trackedFolders] in
             await events.watch(folders: folders, trees: trees) { [weak self] in self?.request() }

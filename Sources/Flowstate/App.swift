@@ -722,11 +722,20 @@ struct Workspace: View {
                     let grid = WorkspaceLayout.Grid(width: viewport.size.width, preferred: lib.thumbnail,
                                                     height: viewport.size.height, style: state.grid_style)
                     let position = lib.gridPosition, height = viewport.size.height
+                    let items = lib.visible
+                    let rows = (items.count + grid.columns - 1) / grid.columns
                     ScrollViewReader { proxy in
                         ScrollView {
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: grid.gap), count: grid.columns), spacing: grid.gap) {
-                                ForEach(lib.visible) { item in
-                                    interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }.id(item.id)
+                            // Looking up a distant row must not ask every preceding photo for its identity.
+                            LazyVStack(alignment: .leading, spacing: grid.gap) {
+                                ForEach(0..<rows, id: \.self) { row in
+                                    let start = row * grid.columns
+                                    HStack(spacing: grid.gap) {
+                                        ForEach(items[start..<min(start + grid.columns, items.count)]) { item in
+                                            interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }
+                                                .frame(width: grid.cell)
+                                        }
+                                    }
                                 }
                             }.padding(grid.inset)
                             .id("grid")
@@ -738,7 +747,12 @@ struct Workspace: View {
                         .onChange(of: lib.current, initial: true) { old, id in
                             if old == id, let position {
                                 proxy.scrollTo("grid", anchor: UnitPoint(x: 0, y: position))
-                            } else if let id { proxy.scrollTo(id) }
+                            } else if let index = lib.visibleIndex(id) {
+                                proxy.scrollTo(index / grid.columns)
+                            }
+                        }
+                        .onChange(of: grid.columns) {
+                            if let position { proxy.scrollTo("grid", anchor: UnitPoint(x: 0, y: position)) }
                         }
                     }
                 }

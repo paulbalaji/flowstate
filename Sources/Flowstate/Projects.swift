@@ -35,7 +35,7 @@ final class Projects {
 
     // The background task owns the connection until the backup and upgrade
     // are complete. Only the main actor uses it after the handover.
-    @concurrent private static func prepare(_ file: URL?, root: URL, create: Bool) async throws -> sending (Catalogue, [Photo], [URL], [SavedFilter]) {
+    @concurrent private static func prepare(_ file: URL?, root: URL, create: Bool) async throws -> sending (Catalogue, [Photo], [URL], [SavedFilter], Library.InitialIndex) {
         let db: Catalogue
         if let file {
             let path = create ? file : file.standardizedFileURL.resolvingSymlinksInPath()
@@ -43,7 +43,9 @@ final class Projects {
             db = try Catalogue.project(path, cache: root, create: create)
         } else { db = try Catalogue(at: root) }
         try Task.checkCancellation()
-        return try (db, db.loadUpdated(), db.trackedFolders(), db.savedFilters())
+        let photos = try db.loadUpdated()
+        try Task.checkCancellation()
+        return try (db, photos, db.trackedFolders(), db.savedFilters(), Library.InitialIndex(db, photos))
     }
 
     func stopOpening() {
@@ -77,9 +79,9 @@ final class Projects {
             do {
                 if let backup, let url { try await Catalogue.restore(from: backup, to: url) }
                 try Task.checkCancellation()
-                let (db, photos, folders, filters) = try await Self.prepare(url, root: root, create: create)
+                let (db, photos, folders, filters, index) = try await Self.prepare(url, root: root, create: create)
                 try Task.checkCancellation()
-                let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters)
+                let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters, prepared: index)
                 library?.clearUndo()
                 library?.savePosition()
                 library?.stopMonitoring()

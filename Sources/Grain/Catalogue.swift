@@ -503,23 +503,27 @@ package final class Catalogue {
     private func readPhotos(_ visit: (Photo, Data) throws -> Void) throws {
         guard let rows = sg_catalogue_query_photos(db) else { throw failure() }
         defer { sg_catalogue_rows_close(rows) }
+        typealias Page = Result<[(Photo, Data)], Error>
+        let queue = DispatchQueue.global(qos: .userInitiated)
+        var pending = [(DispatchWorkItem, OSAllocatedUnfairLock<Page?>)]()
         var done = false
-        while !done {
-            // Only this thread steps SQLite. Decode a bounded batch of independent
-            // pages in parallel, then visit in row order, including any failure.
-            var batch = [Data]()
-            while !done && batch.count < 4 {
+        // Only this thread steps SQLite. Overlap the next read with decoding,
+        // waiting only for the oldest page to preserve row and error order.
+        while !done || !pending.isEmpty {
+            if !done && pending.count < 4 {
                 var count = 0
                 guard let page = sg_catalogue_page(db, rows, &count, &done) else { throw failure() }
-                batch.append(Data(bytesNoCopy: page, count: count, deallocator: .custom { sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1) }))
-            }
-            let pages = batch
-            let results = pages.map { _ in OSAllocatedUnfairLock<Result<[(Photo, Data)], Error>?>(initialState: nil) }
-            DispatchQueue.concurrentPerform(iterations: pages.count) { i in
-                let result = Result { try Self.decodePage(pages[i]) }
-                results[i].withLock { $0 = result }
-            }
-            for result in results {
+                let bytes = Data(bytesNoCopy: page, count: count, deallocator: .custom { sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1) })
+                let result = OSAllocatedUnfairLock<Page?>(initialState: nil)
+                let decode = DispatchWorkItem {
+                    let value = Result { try Self.decodePage(bytes) }
+                    result.withLock { $0 = value }
+                }
+                pending.append((decode, result))
+                queue.async(execute: decode)
+            } else {
+                let (decode, result) = pending.removeFirst()
+                decode.wait()
                 for (photo, record) in try result.withLock({ $0! }).get() { try visit(photo, record) }
             }
         }

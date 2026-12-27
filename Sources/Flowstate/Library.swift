@@ -50,7 +50,7 @@ final class Library {
     private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     let viewer: Imaging
     private(set) var worker: Imaging
-    private let model = PhotoModel()
+    private let model: PhotoModel
     private(set) var photos: [Photo]
     private(set) var visible = VisiblePhotos()
     var selected = Set<Photo.ID>() { willSet { if newValue != selected { finishTyping() } } }
@@ -587,7 +587,8 @@ final class Library {
     }
 
     var job: Task<Void, Never>?
-    @ObservationIgnored private var folders = FolderIndex()
+    @ObservationIgnored private var folders: FolderIndex
+    var originalFolders: Set<URL> { folders.originalFolders(photos) }
     private(set) var folderRows = [FolderRow]()
     var includeSubfolders = true {
         didSet {
@@ -680,33 +681,47 @@ final class Library {
         try self.init(catalogue: catalogue, loaded: catalogue.loadUpdated(), folders: catalogue.trackedFolders(), filters: catalogue.savedFilters())
     }
 
-    init(catalogue: Catalogue, loaded: [Photo], folders: [URL], filters: [SavedFilter]) {
+    // Prepare the parent folders and the rows that refer to them together,
+    // before Projects hands the catalogue to the main actor.
+    struct InitialIndex {
+        var folders = FolderIndex()
+        let model = PhotoModel()
+        let position: ProjectPosition?
+
+        init(_ catalogue: Catalogue, _ photos: [Photo]) {
+            position = ProjectPosition.read(catalogue)
+            if let change = catalogue.upgrade {
+                model.updated = IndexSet(change.slots)
+                model.rawReview = IndexSet(change.rawReview)
+            }
+            folders.update(photos)
+            let searching = position?.filter.search.isEmpty == false
+            if searching { model.search = PhotoSearch([]) }
+            model.update(photos, at: Array(photos.indices), searchable: searching, folder: folders.folder)
+        }
+    }
+
+    init(catalogue: Catalogue, loaded: [Photo], folders: [URL], filters: [SavedFilter], prepared: InitialIndex? = nil) {
         _ = Self.warmPreview
+        let initial = prepared ?? InitialIndex(catalogue, loaded)
+        self.folders = initial.folders
+        model = initial.model
         self.catalogue = catalogue
         viewer = Imaging(previews: catalogue.previews)
-        if let change = catalogue.upgrade {
-            model.updated = IndexSet(change.slots)
-            model.rawReview = IndexSet(change.rawReview)
-            upgrade = change
-        }
+        upgrade = catalogue.upgrade
         worker = Imaging(previews: catalogue.previews)
         trackedFolders = folders
         savedFilters = filters
-        let position = ProjectPosition.read(catalogue)
+        let position = initial.position
         if let position {
-            // Include search text in the initial index. Never publish a provisional
-            // selection or let a later search completion override the first click.
-            if !position.filter.search.isEmpty {
-                searchStarted = true
-                model.search = PhotoSearch([])
-            }
+            searchStarted = model.search != nil
             includeSubfolders = position.includeSubfolders
             scope = position.scope
             ordering = position.ordering
             filter = position.filter
         }
         photos = loaded
-        index()
+        index(initial: true)
         if let position { resume(position) }
         // Only edited, unfinished references survive an interrupted Add.
         // Resume their checked read before the original audit starts.
@@ -768,14 +783,14 @@ final class Library {
         }
     }
 
-    func index(moved: Bool = false, changed: [Int] = [], restoring: [UInt64]? = nil) {
+    func index(initial: Bool = false, moved: Bool = false, changed: [Int] = [], restoring: [UInt64]? = nil) {
         // Compare keeps catalogue positions. Undo can remove a copy or insert it again.
         // Discarding unfinished additions only removes newly appended slots.
         if moved && incoming == nil { comparison = nil }
         let photos = self.photos
-        let rebuild = moved || folders.indexedCount != photos.count
+        let rebuild = initial || moved || folders.indexedCount != photos.count
         if rebuild {
-            folders.update(photos, moved: moved)
+            if !initial { folders.update(photos, moved: moved) }
             pendingBalances = Dictionary(grouping: photos.indices.filter { photos[$0].pendingBalance }) { photos[$0].digest }
         }
         model.update(photos, at: changed, searchable: searchStarted, restoring: restoring, folder: folders.folder)
