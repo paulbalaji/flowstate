@@ -60,6 +60,7 @@ package final class PhotoSurface: NSView {
     private let generation = OSAllocatedUnfairLock(initialState: 0)
     private var submission = 0
     private var presented = 0
+    private var retries = 0
     private var clipping = false
     private var edits: Edits?
     private var pending: (request: PhotoCanvas, fade: Bool)?
@@ -109,6 +110,7 @@ package final class PhotoSurface: NSView {
         }
         #endif
         if changed || edits != request.picture.edits {
+            retries = 0
             warming?.cancel()
             if request.main, request.picture.isRaw, request.zoom == 1, !request.scrubbing, !request.previewing, !request.viewport.isEmpty {
                 warming = Task(priority: .utility) { [weak self] in
@@ -321,6 +323,7 @@ package final class PhotoSurface: NSView {
             #if TIMING
             if submission == draw { answer = nil }
             #endif
+            if submission == draw { retries = 0 }
             presented = draw
             request.changed(.success((frame, sharp)))
         }
@@ -335,17 +338,34 @@ package final class PhotoSurface: NSView {
             if result.status == .completed {
                 generation.withLock { if $0 == batch { submitted.present() } }
             } else {
-                DispatchQueue.main.async { self?.retry(draw) }
+                let error = result.error
+                DispatchQueue.main.async {
+                    guard generation.withLock({ $0 == batch }) else { return }
+                    self?.retry(draw, error: error)
+                }
             }
         }
         command.commit()
     }
 
-    private func retry(_ draw: Int) {
-        guard submission == draw, ready != nil else { return }
+    private func retry(_ draw: Int, error: Error? = nil) {
+        guard submission == draw, presented < draw, ready != nil else { return }
+        let batch = generation.withLock { $0 }
+        // A drawable can be temporarily unavailable. A rejected command
+        // will not improve by resubmitting the same work.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
-            guard let self, submission == draw, presented < draw else { return }
-            redraw()
+            guard let self, submission == draw, presented < draw, generation.withLock({ $0 == batch }),
+                  let ready, ready.request.picture.edits == edits else { return }
+            if error == nil, retries < 2 {
+                retries += 1
+                redraw()
+                return
+            }
+            if let error { Logger().error("Presentation failed: \(error.localizedDescription)") }
+            generation.withLock { $0 += 1 }
+            self.ready = nil
+            cancelRefinement()
+            ready.request.changed(.failure(Failure("Could not display this photo.")))
         }
     }
 }

@@ -89,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A persistent display failure now shows an error instead of retrying indefinitely.
 - Returning to Grid from Compare releases the full-size photo.
 - The histogram and Secondary Display follow preset, profile and grain previews.
 - Transparent PNG and TIFF photos show Preview only when full-size detail is unavailable.
