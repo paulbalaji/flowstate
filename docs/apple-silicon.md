@@ -186,3 +186,18 @@ The Bayer scenario extrapolates the measured 8-to-15-worker curve as (cores / 8)
 For [#140, lead 22](https://github.com/paulbalaji/flowstate/issues/140), the Q3 warp justified a vector trial. It took 169.44 ms of 499.16 ms for RAW preparation on the M5 Pro, above the 100 ms threshold. The untimed warp control took 494.73 ms for preparation.
 
 These are medians of seven alternating runs after one warm-up per build, in an exclusive timing slot on macOS 27.3.1. Zig 0.17.1 safe targeted M1. Each process read the same Fotopolis Q3 ISO 1600 DNG (L1000161, 9,520 × 6,336) before timing `sg_raw_prepare` with the built-in profile. The inner timer covered `warp_probe.correct`, including strip allocation and conversion to RGB16. Neither time includes display or export encoding.
+
+Keep the paired projection with the cubic sampler inlined. Reading contiguous taps and pairing positions alone changed the Q3 warp from 164.47 to 165.50 ms. No body gained 5% in that trial. The second trial also moved the identity check outside the column loop and took the phase from the low five bits of the position in units of 1/32 pixel. The reversed vertical grid still rounds up to phase 32.
+
+The final comparison alternated the original and second trial with identical instrumentation, using the same protocol as above. Peak resident memory is the largest process high-water mark in the seven measured runs, in decimal MB. The warp sped up on all four. The ZR change in total preparation was below the 5% threshold.
+
+| Camera | Warp before ms | Warp after ms | Warp speedup | Prepare before ms | Prepare after ms | Peak before MB | Peak after MB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Q3 | 164.78 | 138.07 | 1.19× | 471.46 | 445.09 | 819.28 | 819.28 |
+| ZR | 53.36 | 39.99 | 1.33× | 224.74 | 218.47 | 380.40 | 380.40 |
+| R6 Mark III | 62.81 | 44.41 | 1.41× | 294.60 | 276.81 | 502.51 | 502.46 |
+| α7 IV | 62.48 | 44.08 | 1.42× | 181.64 | 163.77 | 439.88 | 439.84 |
+
+Full corrected RGB16 Wyhash values matched on L1000161, Nikon_ZR_FX_L, ddddavid_95A1895 and ILCE-7M4_ISO_100_14bits_Compressed_RAW. Excluded pblog_nikon_zr_02 (High Efficiency★, status 12 before correction). The regression test hashes the float output for the four lens fits on synthetic odd crops, both phase grids, four orientations and one, three and five strip jobs. No tuning or Lightroom comparison.
+
+Keep the tap order and separate rounding of products and sums. See the Apple Silicon CPU Optimization Guide 5.0 §§3.5.4 and 3.5.7, the [Arm Neon reference](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html) for FMLA and FRINTM, and [Zig 0.17.1](https://ziglang.org/documentation/0.17.1/#mulAdd) for fused rounding. The M1-targeted build emitted paired multiplies and adds separately.
