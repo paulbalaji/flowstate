@@ -239,4 +239,35 @@ import SQLite3
         }
         return true
     }
+
+    func replacedCrop() throws -> Bool {
+        let ways: [(String, (Library) -> Void)] = [
+            ("Paste", { $0.paste() }), ("Reset", { lib in if let photo = lib.active { lib.commit(photo, Edits(), reset: true) } }),
+            ("Previous", { $0.applyPrevious() }), ("a preset", { lib in if let preset = lib.personal.presets.first { lib.apply(preset) } })
+        ]
+        for (name, act) in ways {
+            let (lib, undo, photos) = try open("replaced " + name)
+            try crop(lib)
+            lib.beginSettings(.copySettings)
+            lib.confirmSettings([.crop])
+            lib.beginPreset()
+            _ = lib.savePreset(name: "Square", folder: "Studio", groups: [.crop], replacing: nil)
+            lib.send(.finishTool)
+            lib.select(photos[2])
+            turn()
+            undo.removeAllActions()
+            try crop(lib, angle: 8)
+            let unfinished = lib.cropEdits
+            act(lib)
+            turn()
+            let after = name == "Reset" ? photos[2].edits : lib.photos[0].edits
+            guard lib.error == nil, lib.cropEdits == after, lib.photos[2].edits == after else { throw Failure("\(name) over an unfinished crop") }
+            undo.undo()
+            turn()
+            guard lib.cropEdits == unfinished, lib.photos[2].edits == unfinished else { throw Failure("Undo \(name) does not go back to the unfinished crop") }
+            undo.undo()
+            guard !undo.canUndo, lib.photos[2].edits == photos[2].edits else { throw Failure("Undo the crop before \(name)") }
+        }
+        return true
+    }
 }

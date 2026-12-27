@@ -192,11 +192,13 @@ final class Library {
 
     // Until Return, Undo goes back one drag at a time. Afterwards the whole crop is one step.
     @ObservationIgnored private var cropSteps = NSObject()
+    @ObservationIgnored private var leaving = false
 
     private func stepCrop(to edits: Edits) {
         let prior = cropEdits, steps = cropSteps
         pendingCrop = edits
         before = false
+        guard !leaving else { return }
         undo?.registerUndo(withTarget: steps) { [weak self] steps in
             MainActor.assumeIsolated {
                 guard let self, self.cropSteps === steps, self.cropTool else { return }
@@ -225,14 +227,31 @@ final class Library {
     func keepCrop() -> Bool {
         guard cropTool else { return true }
         guard WorkspaceKeys.finishEntry() else { return false }
+        // Undo of single drags ends here, so the last one needs no step.
+        leaving = true
         crop.release()
         crop.finish()
+        leaving = false
         guard let pending = pendingCrop, let current else { return true }
         // The steps go before the saved crop takes their place in Undo.
         pendingCrop = nil
-        if save(pending, to: current) { return true }
+        if ownStep({ save(pending, to: current) }) { return true }
         pendingCrop = pending
         return false
+    }
+
+    /// Undo joins everything done in one event. The crop stays a step of its own when Paste or Reset follows at once.
+    private func ownStep(_ change: () -> Bool) -> Bool {
+        guard let undo, undo.groupsByEvent, undo.groupingLevel == 0 else { return change() }
+        let revision = historyRevision
+        undo.groupsByEvent = false
+        defer { undo.groupsByEvent = true }
+        undo.beginUndoGrouping()
+        let done = change()
+        undo.endUndoGrouping()
+        // Drop the step again when nothing was saved.
+        if historyRevision == revision { undo.undo() }
+        return done
     }
 
     @discardableResult
@@ -1014,6 +1033,7 @@ final class Library {
     }
 
     func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
+        guard !reset || keepCrop() else { return }
         endPreview()
         draft = nil
         before = false
@@ -1276,7 +1296,7 @@ final class Library {
     }
 
     func paste() {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, canPaste, let copied, let current else { return }
+        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, canPaste, keepCrop(), let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
         let targets = batch ? selected : [current]
         apply(copied.source.edits, raw: copied.source.isRaw, to: targets, groups: copied.groups, copying: copied.source,
@@ -1285,7 +1305,7 @@ final class Library {
 
     func applyPrevious() {
         guard develop, !presenting, WorkspaceKeys.finishEntry(), draft == nil, let current, selected == [current],
-              let previousPhoto else { return }
+              let previousPhoto, keepCrop() else { return }
         apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases), copying: previousPhoto)
     }
 

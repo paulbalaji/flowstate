@@ -136,6 +136,7 @@ import os
         check("crops for photos of unknown orientation never hold up the window") { try walks.unknownOrientation() }
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
         check("a crop outlives its original going away") { try walks.driveGone() }
+        check("Paste, Reset, Previous and presets keep an unfinished crop in Undo") { try walks.replacedCrop() }
         try checkExposureMatch(root)
         print("PASS Match Total Exposures in Library and Develop, mixed cameras, skips and one-step Undo")
         try checkRelink(library.catalogue, root: root)
