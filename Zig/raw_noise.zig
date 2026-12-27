@@ -162,7 +162,7 @@ pub fn estimate(raw: []const u16, w: usize, black: u16, white: u16) ?Model {
     return estimatePatches(u16, raw, w, black, white);
 }
 
-// With no recorded gain or noise profile, measure the camera RGB that
+// With no calibrated gain or noise profile, measure the camera RGB that
 // the preview will actually average. Keep the same two-pixel spacing to
 // reduce correlation between interpolated neighbours.
 pub fn estimateCamera(pixels: []const [3]u16, w: usize) ?Model {

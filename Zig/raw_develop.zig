@@ -120,6 +120,12 @@ pub const Prepared = struct {
     fn pixels(self: *const Prepared, plane: Plane) []Camera {
         return plane.storage[0 .. self.width * self.height];
     }
+
+    // A conversion need not retain the gain calibration of the original.
+    fn estimateConversionNoise(self: *Prepared) void {
+        if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso)
+            self.noise = raw_noise.estimateCamera(self.pixels(self.colour), self.sensorWidth());
+    }
 };
 
 // Keep one plane for Develop. A full-size export borrows its own
@@ -220,9 +226,11 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .rotation = if (file.rotation == .half or file.rotation == .right) .half else .none,
             .neutral = file.neutral,
             .iso = file.iso,
+            .noise = file.noise,
             .baseline = file.baseline,
             .colour = .{ .storage = file.cameraFrame(allocator) catch return 5 },
         };
+        frame.estimateConversionNoise();
         return 0;
     } else |_| if (r6.inspect(data)) |file| {
         if (options.imported or options.detail) return 8;
@@ -233,6 +241,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         frame.colour.floor = r6.prepare(data, file, options.lens, frame.colour.storage) catch |err| {
             return if (err == error.UnsupportedLens) 1 else 5;
         };
+        if (file.planes == null) frame.estimateConversionNoise();
         return 0;
     } else |_| if (gr3.parse(data)) |input| {
         const w, const h = input.dimensions();
