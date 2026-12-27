@@ -30,7 +30,7 @@ A [LightCraft #146 contributor](https://github.com/storytold/lightcraft/issues/1
 
 [PhotoCraft’s RAW developer](https://github.com/storytold/photocraft/blob/27daf5bb780c61197d7b8896650b0762cba1c742/crates/raw/src/look.rs#L1-L42) credits [LightCraft’s camera preview method](https://github.com/storytold/lightcraft/blob/a26951f6d52a7d648611b7ff11acde72ff354c54/docs/camera-preview-colour.md) and implements its own fit to the embedded camera JPEG. [PhotoCraft reserves one in three grid cells](https://github.com/storytold/photocraft/blob/27daf5bb780c61197d7b8896650b0762cba1c742/crates/raw/src/look.rs#L533-L591) and rejects a colour matrix and tone curve if their mean CIE76 error on those cells exceeds 85% of the fallback error.
 
-For Silvergrain, compare a curve alone against a matrix plus curve using Lightroom reset TIFFs as the target. Reserve whole scenes for validation. Report neutral drift and clipped channels separately so a lower average error cannot hide either regression.
+For flowstate, compare a curve alone against a matrix plus curve using Lightroom reset TIFFs as the target. Reserve whole scenes for validation. Report neutral drift and clipped channels separately so a lower average error cannot hide either regression.
 
 ## Next tests
 

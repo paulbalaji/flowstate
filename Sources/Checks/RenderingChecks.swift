@@ -25,7 +25,7 @@ extension Checks {
     // Version 1 catalogues hold edited JPEG and RAW photos, some with the original away.
     @MainActor private static func secondVersionChecks(_ folder: URL) async throws {
         let manager = FileManager.default, cache = folder.appending(path: "Second")
-        let file = folder.appending(path: "Second.silvergrain")
+        let file = folder.appending(path: "Second.flowstate")
         let library = try Catalogue.project(file, cache: cache, create: true, rendering: 1)
         let engine = Imaging(previews: library.previews)
         var photos = [Photo]()
@@ -53,7 +53,7 @@ extension Checks {
         for photo in first[2...] { try manager.removeItem(at: photo.url) }
         let before = try storedPhotos(file)
 
-        let copy = folder.appending(path: "SecondCopy.silvergrain")
+        let copy = folder.appending(path: "SecondCopy.flowstate")
         try manager.copyItem(at: file, to: copy)
         let opened = try Catalogue.project(copy, cache: cache), moved = try opened.loadUpdated()
         try expect(before.count == 4 && storedPhotos(copy) == before && storedPhotos(file) == before, "the second version changes no record")
@@ -77,7 +77,7 @@ extension Checks {
         let cache = folder.appending(path: "Existing")
         let source = folder.appending(path: "existing.dng")
         try syntheticDNG(model: "RICOH GR III", at: source)
-        let file = folder.appending(path: "Existing.silvergrain")
+        let file = folder.appending(path: "Existing.flowstate")
         let digest = try await Imaging(previews: folder).ingest(source).digest
         func record(_ edits: String, _ copy: String = "") -> String {
             """
@@ -97,7 +97,7 @@ extension Checks {
             INSERT INTO photos VALUES('\(source.path)','\(master)'),('\(copyID)','\(proof)');
             """)
 
-        let copy = folder.appending(path: "Moved.silvergrain")
+        let copy = folder.appending(path: "Moved.flowstate")
         try FileManager.default.copyItem(at: file, to: copy)
         let library = try Catalogue.project(file, cache: cache)
         let written = try library.load()
@@ -178,7 +178,7 @@ extension Checks {
     // The step that replaces Apple RAW, with this build's renderer standing in for the next one.
     @MainActor private static func switchChecks(_ folder: URL) async throws {
         let manager = FileManager.default
-        let file = folder.appending(path: "Switch.silvergrain")
+        let file = folder.appending(path: "Switch.flowstate")
         let source = folder.appending(path: "switch.dng"), away = folder.appending(path: "switch-away.dng")
         try syntheticDNG(model: "RICOH GR III", at: source)
         let cache = folder.appending(path: "Switch")
@@ -234,7 +234,7 @@ extension Checks {
         let bytes = try Data(contentsOf: file), home = folder.appending(path: "Home")
         try manager.createDirectory(at: home, withIntermediateDirectories: false)
         try manager.copyItem(at: file, to: home.appending(path: "Catalogue.sqlite"))
-        let backup = folder.appending(path: "Refused.silvergrain")
+        let backup = folder.appending(path: "Refused.flowstate")
         let refused: [(String, () async throws -> Void)] = [
             ("project", { _ = try Catalogue.project(file, cache: cache) }),
             ("default catalogue", { _ = try Catalogue(at: home) }),
@@ -246,7 +246,7 @@ extension Checks {
                 throw Failure("Opened a newer \(name)")
             } catch {
                 try expect(error.localizedDescription ==
-                           "A newer version of Silvergrain updated this catalogue. Open it with that version.",
+                           "A newer version of flowstate updated this catalogue. Open it with that version.",
                            "a newer \(name) is refused, found \(error.localizedDescription)")
             }
         }

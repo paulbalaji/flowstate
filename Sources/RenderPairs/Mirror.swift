@@ -32,7 +32,7 @@ enum ProjectMirror {
 
     static func run(_ arguments: [String]) async throws {
         guard arguments.count == 3 else {
-            throw Failure("Usage: Scripts/zig.sh render -- --mirror manifest.json new.silvergrain cache-directory")
+            throw Failure("Usage: Scripts/zig.sh render -- --mirror manifest.json new.flowstate cache-directory")
         }
         let manifest = URL(fileURLWithPath: arguments[0])
         let base = manifest.deletingLastPathComponent()
@@ -40,8 +40,8 @@ enum ProjectMirror {
         let project = URL(fileURLWithPath: arguments[1])
         let cache = URL(fileURLWithPath: arguments[2], isDirectory: true)
         let files = FileManager.default
-        guard project.pathExtension.lowercased() == "silvergrain" else {
-            throw Failure("Choose a new .silvergrain project.")
+        guard project.pathExtension.lowercased() == "flowstate" else {
+            throw Failure("Choose a new .flowstate project.")
         }
         for destination in [project, report] {
             guard (try? files.attributesOfItem(atPath: destination.path)) == nil else {
@@ -157,7 +157,7 @@ enum ProjectMirror {
         }
         // Publish only a complete, closed database. No originals or sidecars
         // are copied into the project folder.
-        let staged = project.deletingLastPathComponent().appending(path: ".\(UUID().uuidString).silvergrain")
+        let staged = project.deletingLastPathComponent().appending(path: ".\(UUID().uuidString).flowstate")
         defer { try? files.removeItem(at: staged) }
         do {
             let library = try Catalogue.project(staged, cache: cache, create: true)

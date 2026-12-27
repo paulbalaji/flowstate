@@ -1,6 +1,6 @@
 """Measure an offline Q3 import correction on public ProPhoto RGB16 exports.
 
-For each exposure supply Silvergrain controlled Adobe Color and untouched
+For each exposure supply flowstate controlled Adobe Color and untouched
 import renders, then two independent Lightroom import exports.
 Fit once in memory. Report one JSON object per evaluation.
 """

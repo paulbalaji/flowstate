@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_METER_H
-#define SILVERGRAIN_METER_H
+#ifndef FLOWSTATE_METER_H
+#define FLOWSTATE_METER_H
 
 #include <stdbool.h>
 #include <stddef.h>

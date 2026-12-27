@@ -27,7 +27,7 @@ package enum LensCorrections: Equatable, Sendable {
         switch self {
         case .notRAW: return "Lens profiles are for RAW photos."
         case .offline: return "Connect the original to see its lens corrections."
-        case .unreadable: return "Silvergrain can’t read lens corrections from this file."
+        case .unreadable: return "flowstate can’t read lens corrections from this file."
         case .found(let carried, let applied):
             guard !carried.isEmpty else { return "This file has no lens corrections." }
             let done = profile.usesEngine ? applied : [], missing = carried.filter { !done.contains($0) }

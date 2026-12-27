@@ -34,40 +34,40 @@ case "$action" in
     *) exit 2 ;;
 esac
 
-"${build[@]}" --product SilvergrainMac
-app=.build/Silvergrain.app
+"${build[@]}" --product FlowstateMac
+app=.build/flowstate.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-xcrun swift Scripts/icon.swift .build/Silvergrain.iconset
-iconutil --convert icns .build/Silvergrain.iconset --output .build/Silvergrain.icns
-cp .build/Silvergrain.icns "$app/Contents/Resources/Silvergrain.icns"
-xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libSilvergrainMac.a" "$engine" "$preview" \
+xcrun swift Scripts/icon.swift .build/flowstate.iconset
+iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
+cp .build/flowstate.icns "$app/Contents/Resources/flowstate.icns"
+xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libFlowstateMac.a" "$engine" "$preview" \
     -Xlinker -dead_strip -lsqlite3 -lxml2 -lz -framework Metal -framework AppKit \
-    -o "$app/Contents/MacOS/Silvergrain"
+    -o "$app/Contents/MacOS/flowstate"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>com.paulbalaji.Silvergrain</string>
-  <key>CFBundleName</key><string>Silvergrain</string>
-  <key>CFBundleExecutable</key><string>Silvergrain</string>
-  <key>CFBundleIconFile</key><string>Silvergrain.icns</string>
+  <key>CFBundleIdentifier</key><string>com.paulbalaji.flowstate</string>
+  <key>CFBundleName</key><string>flowstate</string>
+  <key>CFBundleExecutable</key><string>flowstate</string>
+  <key>CFBundleIconFile</key><string>flowstate.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>UTExportedTypeDeclarations</key>
   <array><dict>
-    <key>UTTypeIdentifier</key><string>com.paulbalaji.silvergrain.project</string>
-    <key>UTTypeDescription</key><string>Silvergrain Project</string>
+    <key>UTTypeIdentifier</key><string>com.paulbalaji.flowstate.project</string>
+    <key>UTTypeDescription</key><string>flowstate Project</string>
     <key>UTTypeConformsTo</key><array><string>public.data</string></array>
     <key>UTTypeTagSpecification</key><dict>
-      <key>public.filename-extension</key><array><string>silvergrain</string></array>
+      <key>public.filename-extension</key><array><string>flowstate</string></array>
     </dict>
   </dict></array>
   <key>CFBundleDocumentTypes</key>
   <array><dict>
-    <key>CFBundleTypeName</key><string>Silvergrain Project</string>
+    <key>CFBundleTypeName</key><string>flowstate Project</string>
     <key>CFBundleTypeRole</key><string>Editor</string>
     <key>LSHandlerRank</key><string>Owner</string>
-    <key>LSItemContentTypes</key><array><string>com.paulbalaji.silvergrain.project</string></array>
+    <key>LSItemContentTypes</key><array><string>com.paulbalaji.flowstate.project</string></array>
   </dict></array>
   <key>CFBundleVersion</key><string>1</string>
   <key>CFBundleShortVersionString</key><string>0.2.0</string>

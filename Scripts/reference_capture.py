@@ -52,7 +52,7 @@ def verified_catalogue(base, lightroom, process):
 
     def checked(path):
         if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
-            raise ValueError("Expected an unaliased Silvergrain test run")
+            raise ValueError("Expected an unaliased flowstate test run")
         return path
 
     manifest = json.loads(checked(base / "manifest.json").read_text())

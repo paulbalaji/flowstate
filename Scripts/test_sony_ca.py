@@ -52,7 +52,7 @@ class SonyCATests(unittest.TestCase):
 
     def test_native_probe_keeps_directional_geometry_and_levels(self):
         expected, _ = self.tables()
-        self.meta.update(decoder="silvergrain-arw2", demosaic="a7iv-directional")
+        self.meta.update(decoder="flowstate-arw2", demosaic="a7iv-directional")
         self.meta.pop("requestedQuality")
         for method in ("a7iv-directional", "a7iv-relative"):
             with patch.dict(self.meta, demosaic=method):
@@ -66,7 +66,7 @@ class SonyCATests(unittest.TestCase):
     def test_lossless_checks_both_padded_and_recorded_dimensions(self):
         expected, _ = self.tables()
         self.meta.pop("requestedQuality")
-        self.meta.update(decoder="silvergrain-sony-ljpeg", demosaic="a7iv-directional", rawWidth=7168, rawHeight=5120)
+        self.meta.update(decoder="flowstate-sony-ljpeg", demosaic="a7iv-directional", rawWidth=7168, rawHeight=5120)
         with self.assertRaises(ValueError):
             self.tables()
         raw = self.main.pages[0]
@@ -80,19 +80,19 @@ class SonyCATests(unittest.TestCase):
         with patch.dict(self.meta, demosaic="a7iv-mono-noise", iso=12800):
             np.testing.assert_array_equal(expected, self.tables()[0])
             for bad in (dict(iso=100), dict(iso=None), dict(iso=12800.), dict(requestedQuality=-1),
-                        dict(decoder="silvergrain-arw2", rawWidth=7040, rawHeight=4688)):
+                        dict(decoder="flowstate-arw2", rawWidth=7040, rawHeight=4688)):
                 with self.subTest(bad=bad), patch.dict(self.meta, **bad), self.assertRaises(ValueError):
                     sony_ca.check_probe(self.meta)
         for fields in [{28672: 2}, {28728: (7040, 4688)}]:
             with patch.dict(self.tags, fields), self.assertRaises(ValueError):
                 self.tables()
-        for fields in [dict(rawWidth=7040), dict(rawHeight=4688), dict(decoder="silvergrain-arw2")]:
+        for fields in [dict(rawWidth=7040), dict(rawHeight=4688), dict(decoder="flowstate-arw2")]:
             with patch.dict(self.meta, **fields), self.assertRaises(ValueError):
                 self.tables()
 
     def test_lossless_conversion_drops_two_rows_but_preserves_physical_crop(self):
         self.meta.pop("requestedQuality")
-        self.meta.update(decoder="silvergrain-sony-ljpeg", demosaic="a7iv-directional", rawWidth=7168, rawHeight=5120)
+        self.meta.update(decoder="flowstate-sony-ljpeg", demosaic="a7iv-directional", rawWidth=7168, rawHeight=5120)
         main = self.main
         main.photometric = 2
         main.tags.update({50706: True, 50708: self.meta["model"],
@@ -149,7 +149,7 @@ class SonyCATests(unittest.TestCase):
             # The lossless conversion has a different optical centre. The
             # stored JPEG tile padding is never part of its optical model.
             meta.pop("requestedQuality")
-            meta.update(decoder="silvergrain-sony-ljpeg", rawWidth=7168, rawHeight=5120)
+            meta.update(decoder="flowstate-sony-ljpeg", rawWidth=7168, rawHeight=5120)
             info.update(active=[0, 0, 7038, 4686], rawSize=(7038, 4686), cx=3507., cy=2335.,
                         radius=np.hypot(3519, 2343))
             planes[0, 0] = .5

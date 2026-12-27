@@ -13,9 +13,9 @@ extension Color {
 }
 
 @_cdecl("sg_macos_run")
-@MainActor public func runMacHost() { Silvergrain.main() }
+@MainActor public func runMacHost() { Flowstate.main() }
 
-struct Silvergrain: App {
+struct Flowstate: App {
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = 2
     private var library: Library? { projects.library }
@@ -27,7 +27,7 @@ struct Silvergrain: App {
 
     var body: some Scene {
         let size = initialSize
-        Window("Silvergrain", id: "main") {
+        Window("flowstate", id: "main") {
             Group {
                 if let library {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
@@ -43,7 +43,7 @@ struct Silvergrain: App {
             .preferredColorScheme(.dark).tint(.gray)
             .onAppear {
                 // Test runs stay behind whatever is being used on this Mac.
-                if ProcessInfo.processInfo.environment["SILVERGRAIN_BACKGROUND"] != nil {
+                if ProcessInfo.processInfo.environment["FLOWSTATE_BACKGROUND"] != nil {
                     NSApp.setActivationPolicy(.accessory)
                     DispatchQueue.main.async { NSApp.windows.forEach { $0.orderBack(nil) } }
                     return
@@ -163,7 +163,7 @@ struct Workspace: View {
         .studioOverlay(presented: lib.error != nil, cancel: lib.cancelPresentation) {
             if let error = lib.error {
                 VStack(alignment: .leading, spacing: 14) {
-                    Label("Silvergrain", systemImage: "exclamationmark.triangle").font(.headline)
+                    Label("flowstate", systemImage: "exclamationmark.triangle").font(.headline)
                     StudioForm { Text(error).textSelection(.enabled) }
                     Button("OK", action: lib.cancelPresentation).keyboardShortcut(.defaultAction)
                         .buttonStyle(StudioButtonStyle(primary: true)).frame(maxWidth: .infinity, alignment: .trailing)
@@ -208,7 +208,7 @@ struct Workspace: View {
     func moduleBar(height: CGFloat) -> some View {
         HStack(spacing: 0) {
             Image(systemName: "camera.aperture").font(.system(size: 23)).foregroundStyle(Color(white: 0.78))
-            Text("Silvergrain").font(.system(size: 16, weight: .medium)).padding(.leading, 8)
+            Text("flowstate").font(.system(size: 16, weight: .medium)).padding(.leading, 8)
             Divider().frame(height: 15).padding(.horizontal, 12)
             Menu {
                 ProjectActions(projects: projects)

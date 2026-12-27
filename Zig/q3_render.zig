@@ -209,7 +209,7 @@ pub fn main(init: std.process.Init) !void {
         .black = @as([4]u16, @splat(512)),
         .white = 16383,
         .neutral = calibration.neutral,
-        .decoder = if (relative) @as([]const u8, "silvergrain-q3-relative") else "silvergrain-q3",
+        .decoder = if (relative) @as([]const u8, "flowstate-q3-relative") else "flowstate-q3",
     }, .{});
     try @import("camera_export.zig").write(io, dir, args[2], pixels, meta);
 }

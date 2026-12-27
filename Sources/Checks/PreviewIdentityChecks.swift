@@ -87,7 +87,7 @@ extension Checks {
         try expect(tileCrop.width == 600 && tileCrop.height == 600, "offline grid crops to the aspect ratio before resizing")
         try bytes.write(to: source)
 
-        if let path = ProcessInfo.processInfo.environment["SILVERGRAIN_TEST_REDUCED_CR2"] {
+        if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_REDUCED_CR2"] {
             let samples = URL(fileURLWithPath: path)
             for name in ["medium.CR2", "small.CR2"] {
                 let original = try await engine.ingest(samples.appending(path: name))
@@ -105,7 +105,7 @@ extension Checks {
             }
         }
 
-        if let path = ProcessInfo.processInfo.environment["SILVERGRAIN_TEST_DNG"] {
+        if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_DNG"] {
             guard path.hasPrefix("/") else { throw Failure("Use an absolute synthetic DNG path.") }
             try await rawPreviewChecks(input: URL(fileURLWithPath: path), folder: folder)
         }
@@ -357,7 +357,7 @@ extension Checks {
         try bytes.write(to: source, options: .withoutOverwriting)
         let engine = Imaging(previews: cache)
         let neutral = try await engine.ingest(source)
-        guard neutral.camera == "Silvergrain Synthetic Bayer 1" else {
+        guard neutral.camera == "flowstate Synthetic Bayer 1" else {
             throw Failure("Use a chart from Scripts/synthetic_dng.py.")
         }
 

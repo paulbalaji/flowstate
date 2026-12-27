@@ -683,7 +683,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
 }
 
 @MainActor private func checkSettings(_ root: URL) throws {
-    let project = root.appending(path: "Settings.silvergrain")
+    let project = root.appending(path: "Settings.flowstate")
     let suite = UUID().uuidString
     guard let defaults = UserDefaults(suiteName: suite) else { throw Failure("Temporary subset preferences") }
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -969,11 +969,11 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     undo.undo()
 
     let home = root.appending(path: "isolated")
-    let previous = ProcessInfo.processInfo.environment["SILVERGRAIN_HOME"]
-    guard setenv("SILVERGRAIN_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    let previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", home.path, 1) == 0 else { throw Failure("Cannot isolate project") }
     defer {
-        if let previous { setenv("SILVERGRAIN_HOME", previous, 1) }
-        else { unsetenv("SILVERGRAIN_HOME") }
+        if let previous { setenv("FLOWSTATE_HOME", previous, 1) }
+        else { unsetenv("FLOWSTATE_HOME") }
     }
     let projects = Projects(library: library)
     library.scope = .folder(archive.deletingLastPathComponent().path)
