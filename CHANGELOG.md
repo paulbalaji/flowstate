@@ -87,6 +87,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Grain keeps the same spacing and softness when you export a crop and the whole photo at the same long edge.
 - Loupe, Compare and Develop show a labelled preview when a drive goes offline after Add.
 - Grid and the filmstrip mark camera previews and replace them with your RAW colours when ready.
 
