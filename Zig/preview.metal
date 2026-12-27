@@ -137,17 +137,22 @@ float3 vibrance(float3 v, float amount) {
     float peak = high(v), span = peak - low(v);
     if (span == 0 || peak <= 0) return v;
     float s = min(1.f, span / peak), x = min(1.f, peak);
-    float light = min(1.f, 1.35f * x / (x + .038f)) * (1 - .64f * x);
     float boost, shift;
     if (amount > 0) {
+        float light = min(1.f, 1.35f * x / (x + .038f)) * (1 - .64f * x);
         float red =
             v.r == peak ? saturate(v.g >= v.b ? (.83f - (v.g - v.b) / span) * 3 : 1 - (v.b - v.g) / span) : 0;
         float protect = red * red * (3 - 2 * red);
         boost = amount * light * (1.38f - 1.12f * s) * (1 - .8f * protect);
         shift = boost * max(span * (.42f - .23f * x + .39f * protect), peak - 1.5f * grey(v));
     } else {
-        boost = amount * (1 + (1 + amount) * (.30f - .65f * s * s - .7f * s * x));
-        shift = span * (amount * light * (1.90f - 1.48f * s));
+        float shadow = max(0.f, 1 - 12.5f * x);
+        float light = 1 - shadow * shadow * shadow;
+        float s2 = s * s;
+        float retained = light * s * (.24f + .24f * x + (.43f - .2f * x) * s2 * s2);
+        float bend = ((.30f + s * (1.25f - .55f * s)) * (1 - s) + .04f * s) * (1 - .60f * x);
+        boost = amount * (1 - retained + (1 + amount) * bend);
+        shift = span * amount * light * (1 - x) * (1.76f - 1.66f * s);
     }
     return v + ((v - peak) * boost + shift);
 }
@@ -353,6 +358,7 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         for (uint c = 0; c < 3; ++c)
             v[c] = lookup(t.contrast, v[c], false);
     if (features & 16) v = composite(t.ends, v, false);
+    if (features & 4096) v = vibrance(v, p.vibrance);
     if (features & 32) v = mixer(v, t.bands);
     if (features & 64) v = composite(t.point[0], v, true);
     for (uint c = 0; c < 3; ++c)
@@ -363,7 +369,6 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
         v = monochrome(v, original, t.grey);
     }
     if (features & 2048) v = grey(v);
-    if (features & 4096) v = vibrance(v, p.vibrance);
     if (features & 8192) {
         float y = grey(v);
         v = y + (v - y) * p.saturation;

@@ -400,7 +400,7 @@ const Preview = struct {
             const needs_colour = flags & (4 | 8 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
             flags |= if (self.frame != null and !needs_colour) @as(u32, 1 << 15) else 2048;
         }
-        if (s.vibrance != 0) flags |= 4096;
+        if (s.vibrance != 0 and !grey and !options.monochrome and !s.black_and_white) flags |= 4096;
         if (s.saturation != 0) flags |= 8192;
         for (s.grading) |zone| {
             if (zone.saturation != 0 or zone.luminance != 0) {
