@@ -9,26 +9,30 @@ struct FolderRow: Identifiable {
     let count: Int
     let expanded: Bool
     let hasChildren: Bool
-    var id: String { path }
+    var id: PathKey { PathKey(path) }
 
     static func label(_ path: String) -> String {
         path == "/" ? "/" : (path as NSString).lastPathComponent
     }
 }
 
-// Slots are the same stable catalogue positions used by undo. Intern parent
-// paths once, so filtering tests two integers even for offline originals.
+// Intern parent paths for the sidebar tree and folder moves.
 struct FolderIndex {
     private var slotGroups = [Int]()
-    private var groups = [String: Int]()
+    private var groups = [PathKey: Int]()
     private var counts = [Int]()
     private var groupNodes = [Int]()
     private var nodes = [sg_folder_node]()
     private var paths = [String]()
-    private var positions = [String: Int]()
-    private var expanded = Set<String>()
+    private var positions = [PathKey: Int]()
+    private var expanded = Set<PathKey>()
 
     var indexedCount: Int { slotGroups.count }
+
+    func folder(at slot: Int) -> String {
+        let node = groupNodes[slotGroups[slot]]
+        return node < 0 ? "" : paths[node]
+    }
 
     mutating func update(_ photos: [Photo], moved: Bool = false) {
         if moved {
@@ -37,7 +41,9 @@ struct FolderIndex {
             counts.removeAll(keepingCapacity: true)
         }
         for photo in photos.dropFirst(indexedCount) {
-            let path = (photo.url.path as NSString).deletingLastPathComponent
+            let bytes = photo.url.path.utf8
+            let slash = bytes.lastIndex(of: 47) ?? bytes.startIndex
+            let path = PathKey(slash == bytes.startIndex ? "/" : String(decoding: bytes[..<slash], as: UTF8.self))
             let group = groups[path] ?? counts.count
             if group == counts.count {
                 groups[path] = group
@@ -48,10 +54,9 @@ struct FolderIndex {
         }
 
         // Keep descendants adjacent even when another folder starts with the
-        // same characters (e.g. Trip, Trip/Day 1, Trip-2). Normalise each unique
-        // directory once so decomposed file names share their parent.
+        // same characters (e.g. Trip, Trip/Day 1, Trip-2).
         let ordered = groups.map { path, group in
-            let bytes = Array(path.precomposedStringWithCanonicalMapping.utf8)
+            let bytes = Array(path.value.utf8)
             return (path: bytes, key: bytes.map { $0 == UInt8(ascii: "/") ? 0 : $0 }, group: group)
         }.sorted { $0.key.lexicographicallyPrecedes($1.key) }
         var bytes = [UInt8]()
@@ -71,14 +76,14 @@ struct FolderIndex {
             nodes.removeAll()
         }
         paths = nodes.map { String(decoding: bytes[$0.offset..<($0.offset + $0.length)], as: UTF8.self) }
-        positions = Dictionary(uniqueKeysWithValues: paths.enumerated().map { ($1, $0) })
+        positions = Dictionary(uniqueKeysWithValues: paths.enumerated().map { (PathKey($1), $0) })
         groupNodes = Array(repeating: -1, count: groups.count)
         for (path, group) in groups { groupNodes[group] = positions[path] ?? -1 }
         expanded = expanded.filter { positions[$0] != nil }
     }
 
     func range(_ path: String, recursive: Bool) -> Range<Int> {
-        guard let index = positions[path] else { return 0..<0 }
+        guard let index = positions[PathKey(path)] else { return 0..<0 }
         return index..<(recursive ? nodes[index].end : index + 1)
     }
 
@@ -87,14 +92,14 @@ struct FolderIndex {
     }
 
     mutating func toggle(_ path: String) {
-        if !expanded.insert(path).inserted { expanded.remove(path) }
+        if !expanded.insert(PathKey(path)).inserted { expanded.remove(PathKey(path)) }
     }
 
     mutating func reveal(_ path: String) {
-        guard var index = positions[path] else { return }
+        guard var index = positions[PathKey(path)] else { return }
         while nodes[index].parent >= 0 {
             index = nodes[index].parent
-            expanded.insert(paths[index])
+            expanded.insert(PathKey(paths[index]))
         }
     }
 
@@ -105,7 +110,7 @@ struct FolderIndex {
             let node = nodes[index]
             let path = paths[index]
             let branch = node.end > index + 1
-            let open = branch && expanded.contains(path)
+            let open = branch && expanded.contains(PathKey(path))
             result.append(FolderRow(path: path, name: FolderRow.label(path), depth: node.depth,
                                     count: recursive ? node.total : node.direct, expanded: open, hasChildren: branch))
             index = open ? index + 1 : node.end

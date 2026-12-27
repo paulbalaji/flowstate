@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
 - Develop, previews and export use the same profiles. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
 - Lens corrections are automatic.
@@ -29,11 +30,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Sharpest first** and the sharpness score. Import no longer measures sharpness.
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
 - Adobe profiles in Develop and the need for Lightroom Classic. Choose Colour or Monochrome instead.
 
 ### Fixed
 
+- Retrying a copy after a failed save now adds the photo even if the drive changed the spelling of its filename.
+- Select All is unavailable until the first search finishes. Importing photos keeps the search active.
+- You can track two folders whose names use different spellings of the same Unicode character.
+- Selecting or editing one photo no longer affects another whose filename uses a different spelling of the same Unicode character.
+- Preparing a large export is faster when many folders contain the same filenames.
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
 - Ricoh GR III photos now open with more ISO settings, including those above 65535.
 - A damaged or incomplete RAW file now says so even when a Canon CR3 ends just before the picture data.

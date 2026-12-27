@@ -128,7 +128,6 @@ import UniformTypeIdentifiers
         try expect(try Data(contentsOf: copy.url) == original && copy.digest == photo.digest && plain.digest != photo.digest,
                    "copy from card and exact duplicate detection")
         try await expectError("copy collision") { _ = try await engine.ingest(input, copyTo: root) }
-        try expect(photo.focus > plain.focus, "edge detail ranks above a flat frame")
         try expect(photo.camera == "Test Camera" && photo.matches("camera sample") && photo.settings.contains("1/100"), "EXIF and search")
         print("Vision labels for synthetic stripes", photo.tags)
         try library.save([photo, plain, copy])
@@ -220,6 +219,12 @@ import UniformTypeIdentifiers
         options.format = .raw
         let rawPlan = try options.plan([plain, dng, cr3])
         try expect(rawPlan.map(\.filenames) == [[], ["sample.DNG"], ["sample-2.CR3"]], "duplicate stems on two cards")
+        let numbered = try standIn(plain, at: other.appending(path: "Sample-2.DNG"))
+        let repeatedStem = try standIn(plain, at: other.appending(path: "sample.NEF"))
+        let numberedAgain = try standIn(plain, at: other.appending(path: "Sample-2.CR3"))
+        let names = try options.plan([dng, numbered, cr3, numberedAgain, repeatedStem])
+        try expect(names.map(\.filenames) == [["sample.DNG"], ["Sample-2.DNG"], ["sample-3.CR3"],
+                                             ["Sample-2-2.CR3"], ["sample-4.NEF"]], "reserved suffixes across cards")
         let skipped = try await engine.deliver(rawPlan[0], folder: folder, options: options)
         try expect(skipped.skipped.count == 1 && skipped.written.isEmpty, "JPEG-only frame skipped in RAW mode")
         let raw = try await engine.deliver(rawPlan[2], folder: folder, options: options)

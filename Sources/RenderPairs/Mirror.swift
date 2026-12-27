@@ -66,7 +66,7 @@ enum ProjectMirror {
         // Read originals once. Copies may precede their masters and must not
         // inherit a master's independently supplied edits or selection state.
         var originals = [String: Photo]()
-        var paths = Set<String>()
+        var paths = Set<PathKey>()
         var results = inputs.map { Result(id: $0.id) }
         for (index, input) in inputs.enumerated() where input.master == nil {
             try Task.checkCancellation()
@@ -75,7 +75,7 @@ enum ProjectMirror {
                 results[index].error = "Original is missing or unreadable."
                 continue
             }
-            guard paths.insert(source.path).inserted else {
+            guard paths.insert(PathKey(source.path)).inserted else {
                 results[index].error = "Duplicate original path."
                 continue
             }
@@ -91,7 +91,7 @@ enum ProjectMirror {
         for (index, input) in inputs.enumerated() where results[index].error == nil {
             try Task.checkCancellation()
             guard var photo = originals[input.master ?? input.id],
-                  input.master == nil || input.source(relativeTo: base)?.path == photo.url.path else {
+                  input.master == nil || input.source(relativeTo: base)?.path.utf8.elementsEqual(photo.url.path.utf8) == true else {
                 results[index].error = "Virtual copy has no matching imported master."
                 continue
             }

@@ -47,8 +47,13 @@ sg_catalogue_rows *sg_catalogue_query_tracked_folders(sg_catalogue *catalogue);
 // on these rows, and its length excludes the terminator.
 int32_t sg_catalogue_next(sg_catalogue *catalogue, sg_catalogue_rows *rows,
                           const char **record, size_t *length);
-// Compare the current photo row's stored key with the decoded record's ID.
-bool sg_catalogue_photo_matches(sg_catalogue_rows *rows, const char *key);
+// Validate records and settings before committing pending schema work.
+bool sg_catalogue_pending(const sg_catalogue *catalogue);
+// Alternating NUL-terminated keys and JSON records. Free every returned page.
+uint8_t *sg_catalogue_page(sg_catalogue *catalogue, sg_catalogue_rows *rows, size_t *length, bool *done);
+void sg_bytes_free(uint8_t *bytes, size_t length);
+int32_t sg_catalogue_save(sg_catalogue *catalogue, const uint8_t *data, size_t length,
+                          const uint8_t *defaults, size_t size);
 void sg_catalogue_rows_close(sg_catalogue_rows *rows);
 
 // Atomically replace only the tracked folders JSON array.
@@ -57,7 +62,6 @@ int32_t sg_catalogue_save_tracked_folders(sg_catalogue *catalogue, const char *r
 // Begin takes the write lock and rejects changes made by other connections.
 // A failed begin or commit has already rolled back. After a failed put, or to
 // abandon a write, call rollback; it does nothing when no write is active.
-int32_t sg_catalogue_begin_photos(sg_catalogue *catalogue);
 int32_t sg_catalogue_begin_relink(sg_catalogue *catalogue);
 int32_t sg_catalogue_relink_photo(sg_catalogue *catalogue, const char *old_path,
                                   const char *new_path, const char *url);
@@ -65,8 +69,6 @@ int32_t sg_catalogue_relink_photo(sg_catalogue *catalogue, const char *old_path,
 // still commits or rolls back the complete relink, including this record.
 int32_t sg_catalogue_relink_folders(sg_catalogue *catalogue, const char *record);
 int32_t sg_catalogue_begin_filters(sg_catalogue *catalogue);
-int32_t sg_catalogue_put_photo(sg_catalogue *catalogue, const char *path,
-                               const char *record);
 int32_t sg_catalogue_put_filters(sg_catalogue *catalogue, const char *record);
 int32_t sg_catalogue_commit(sg_catalogue *catalogue);
 void sg_catalogue_rollback(sg_catalogue *catalogue);

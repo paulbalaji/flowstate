@@ -20,12 +20,6 @@ package struct SavedFilter: Codable, Sendable, Equatable {
     }
 
     package func matches(_ photo: Photo) -> Bool {
-        matchesAttributes(photo) && metadata.matches(photo)
-    }
-
-    package func matchesAttributes(_ photo: Photo) -> Bool {
-        (exact ? photo.rating == stars : photo.rating >= stars)
-            && (credit.isEmpty || photo.photographer == credit)
-            && (search.isEmpty || photo.matches(search))
+        PhotoModel.matches(photo, filter: self)
     }
 }

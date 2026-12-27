@@ -33,7 +33,7 @@ import Grain
         defer { try? files.removeItem(at: scratch) }
         let paths = arguments.map { URL(fileURLWithPath: $0).standardizedFileURL }
         let project = try Catalogue.project(paths[0], cache: scratch)
-        guard let photo = try project.load().first(where: { $0.url.path == paths[1].path }) else {
+        guard let photo = try project.load().first(where: { $0.url.path.utf8.elementsEqual(paths[1].path.utf8) }) else {
             throw Failure("The old path is not in this project.")
         }
         if commit {

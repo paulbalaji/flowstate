@@ -42,6 +42,21 @@ import Grain
         throw Failure("Folder expansion or membership lost during import")
     }
 
+    // A previously tracked folder may be offline. Adding its twin must
+    // preserve both byte spellings even on hosts that cannot create both.
+    let prior = URL(string: home.absoluteString + "/%E2%84%AB")!
+    let added = home.appending(path: "A\u{30A}", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: added, withIntermediateDirectories: false)
+    try catalogue.saveTrackedFolders([prior])
+    let watches = try Library(catalogue: catalogue)
+    watches.trackFolder(added)
+    watches.stopMonitoring()
+    let roots = try catalogue.trackedFolders()
+    guard roots.count == 2, roots[0].path.utf8.elementsEqual(prior.path.utf8),
+          roots[1].path.utf8.elementsEqual(added.standardizedFileURL.resolvingSymlinksInPath().path.utf8) else {
+        throw Failure("Tracking dropped a folder with an equivalent name")
+    }
+
     try catalogue.save([direct, master, proof, sibling] + volumes)
     try catalogue.saveTrackedFolders([shoot])
     let tracked = try Library(catalogue: catalogue)
