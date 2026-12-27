@@ -14,6 +14,8 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 ROOT = Path(__file__).resolve().parent.parent / "website"
 SITE, HUB = "https://flowstate.rocks", "https://github.com/paulbalaji/flowstate"
 MENU = [("/features/", "Features"), ("/blog/", "Blog"), ("/releases/", "Releases"), ("/roadmap/", "Roadmap"), ("/install/", "Install")]
+README = (ROOT.parent / "README.md").read_text()
+MENU_ITEMS = tuple(name for file in (ROOT.parent / "Sources" / "Flowstate").glob("*.swift") for name in re.findall(r'"([^"\\]+…)"', file.read_text()))
 PREVIEW = ("/preview.jpg", "A mountain in Glacier National Park at sunrise above the flowstate name and mark")
 # Words that praise without saying anything.
 FILLER = re.compile(r"\b(leverag\w+|seamless\w*|robust\w*|holistic\w*|comprehensive\w*|effortless\w*|powerful\w*|best practices?|tl;dr)\b", re.I)
@@ -180,6 +182,17 @@ def problems(pages):
         for section in re.findall(r'<section class="beside".*?</section>', text, re.S):
             if any(int(width) < 1000 for width in re.findall(r'<img[^>]* width="(\d+)"', section)):
                 yield f"{page.path} stretches a small picture. Use class=\"beside small\""
+        # Names of menu items and the ISO settings we checked come from the app and the README.
+        if page.path.startswith(("/features/", "/lightroom/", "/install/")):
+            words = re.sub("<[^>]+>", " ", text)
+            for end in re.finditer("…", words):
+                if not words[:end.end()].endswith(MENU_ITEMS):
+                    yield f"{page.path} names a menu item the app doesn’t have: {words[:end.end()][-40:]}"
+        if page.path == "/features/raw/":
+            for camera, about in re.findall(r"<li><strong>(.*?)</strong>(.*?)</li>", text):
+                rows = " ".join(line for line in README.splitlines() if line.startswith(f"| {camera} |"))
+                for number in set(re.findall(r"\d+", about)) - set(re.findall(r"\d+", rows)):
+                    yield f"{page.path} says {number} for the {camera}, but the README doesn’t"
         if FEEDBACK.search(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} mentions someone’s feedback. Give the reason itself"
         if not jpeg_size(ROOT / page.image[0].lstrip("/")):

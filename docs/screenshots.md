@@ -23,8 +23,9 @@ These photographs appear only on the website. They are not in the sample downloa
 |---|---|---|
 | [Chief Mountain](https://www.flickr.com/photos/glaciernps/48490364537/) | National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3ASpring_Sunset_over_Glacier_National_Park_%2848490364537%29.jpg) |
 | [Sun Point](https://www.flickr.com/photos/glaciernps/54005563175/) | Sophia Britto, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3ASun_Point_and_St_Mary_Lake_%2854005563175%29.jpg) |
+| [Alpenglow](https://www.flickr.com/photos/glaciernps/50299037863/) | National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3AMountain_Landscape_at_Sunset_-_Flickr_-_GlacierNPS.jpg) |
 | Lodge | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3ALake_McDonald_Lodge_%2819345505936%29.jpg) |
-| Road, `ddddavid_95A4475.CR3` from an EOS R6 Mark III | `ddddavid-he`, CC0 | [lightcraft-r6iii-cc0-samples](https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples) |
+| Road, River, Hall and Stall: `ddddavid_95A4475.CR3`, `ddddavid_95A1895.CR3`, `ddddavid_95A3034.CR3` and `ddddavid_95A4903.CR3` from an EOS R6 Mark III | `ddddavid-he`, CC0 | [lightcraft-r6iii-cc0-samples](https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples) |
 
 The About window uses the same public domain Howe Ridge photograph, credited to Jacob W. Frank, National Park Service.
 
@@ -86,7 +87,7 @@ The other pictures show the workspace at 1080 × 720 points, captured offscreen 
 |---|---|---|
 | `compare` | Compare with Golden Valley, Fifty Mountain, Many Glacier and Mount Wilbur | 1080 × 1350 at (0, 78) |
 | `grain` | Golden Valley at 100% in Develop. Grain is Speckled, Amount 45, Size 25, Roughness 50. The left panel and filmstrip are hidden. | 1040 × 1300 at (1120, 72) |
-| `presets` | Many Glacier in Develop with four saved presets and Black and White applied. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
+| `presets` | Many Glacier in Develop with four saved presets and Black and White applied. All presets and folders in it, Landscape too, are made up. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
 | `lightroom` | Library after importing a made-up Lightroom catalogue with eleven samples and one virtual copy. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
 | `heal-tool` | Grinnell at 100% in Develop with Heal open, centred on (84%, 65.5%), after the eleven clicks above. The first repair is selected. The left panel and filmstrip are hidden. | 944 × 1180 at (380, 104) |
 
@@ -166,6 +167,7 @@ CI runs it with `--check`. It fails if:
 - a feature page has no picture of its own, or an AVIF has an odd width or height, which some browsers leave blank
 - a page sends readers to a GitHub issue or the README instead of a page here
 - the roadmap skips a version
+- a feature page names a menu item the app doesn’t have, or an ISO setting for a camera that isn’t in the README
 - a small picture would be stretched
 - the text has a dash as punctuation, two full stops in a row, a word that says nothing or a mention of who asked for something
 
