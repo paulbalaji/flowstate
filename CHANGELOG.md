@@ -6,8 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Free crop. Drag a corner or an edge, drag inside the frame to move the photo and outside it to turn the photo. The lock keeps the shape.
+- An Angle slider and a straighten tool in Crop. Draw a line along the horizon and the photo turns to match.
+- Crops and angles imported from Lightroom open in the crop tool, where you can change them.
+
 ### Changed
 
+- The crop shapes are now Original, 1:1, 4:5, 2:3, 16:9 and Custom. Photos cropped to another shape keep it.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 - A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
 - The area around the photo starts in Darker Grey. A background you have already chosen stays.

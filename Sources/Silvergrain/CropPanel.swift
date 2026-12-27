@@ -2,6 +2,7 @@ import Grain
 import SwiftUI
 
 struct CropPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     let lib: Library
     private var crop: CropSession { lib.crop }
 
@@ -15,9 +16,9 @@ struct CropPanel: View {
                 button(crop.locked ? "lock.fill" : "lock.open", crop.locked ? "Unlock the shape" : "Lock the shape", active: crop.locked) { crop.locked.toggle() }
             }
             DevelopSlider("Angle", value: $crop.angle, range: -45...45, digits: 2)
-                .environment(\.finishEdit, { crop.finish() })
+                .environment(\.finishEdit, { withAnimation(still ? nil : .easeOut(duration: 0.18)) { crop.finish() } })
             HStack(spacing: 6) {
-                button("level", "Straighten. Draw a line along the horizon or a wall. ⌘-drag on the photo does the same.", name: "Straighten",
+                button("level", "Straighten, draw along the horizon (or hold ⌘ and drag)", name: "Straighten",
                        active: crop.levelling) { crop.toggleLevel() }
                 button("rotate.left", "Rotate left (⌘[)", name: "Rotate left") { lib.rotateCrop(-1) }
                 button("rotate.right", "Rotate right (⌘])", name: "Rotate right") { lib.rotateCrop(1) }

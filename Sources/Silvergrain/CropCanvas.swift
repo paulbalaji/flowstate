@@ -16,14 +16,14 @@ struct CropCanvas: View {
         GeometryReader { area in
             if let frame = session.frame, let anchor = session.anchor {
                 let view = CropView(area: area.size, photo: frame.photo)
-                CropPicture(anchorX: anchor.x, anchorY: anchor.y, view: view, frame: frame, image: image,
+                CropPicture(anchorX: anchor.x, anchorY: anchor.y, scale: view.scale(turning: frame, from: session.turned), area: view, frame: frame, image: image,
                             quarters: turns - drawn, turning: session.turning, line: line)
                     .overlay {
                         CropPointer(session: session, view: view, frame: frame, levelling: session.levelling,
                                     settle: settle, line: { line = $0 })
                     }
-                    .accessibilityElement().accessibilityLabel("Crop frame")
-                    .accessibilityValue("\(Int(frame.size.width.rounded())) by \(Int(frame.size.height.rounded())) pixels")
+                    .accessibilityElement()
+                    .accessibilityLabel("Crop frame, \(Int(frame.size.width.rounded())) by \(Int(frame.size.height.rounded())) pixels")
             }
         }
         .onAppear { learn() }
@@ -40,7 +40,7 @@ struct CropCanvas: View {
 /// Between points in the view and pixels of the photo.
 private struct CropView: Equatable {
     let area: CGSize
-    let scale: Double
+    var scale: Double
     var middle: CGPoint { CGPoint(x: area.width / 2, y: area.height / 2) }
 
     init(area: CGSize, photo: CGSize) {
@@ -48,6 +48,19 @@ private struct CropView: Equatable {
         // Room around the whole photo for its handles and for turning.
         let margin = min(26, min(area.width, area.height) * 0.08)
         scale = max(0.001, min((area.width - 2 * margin) / photo.width, (area.height - 2 * margin) / photo.height))
+    }
+
+    /// Smaller while turning, so the photo's corners stay in view. A photo that
+    /// was already cut off keeps that much, or it would jump at the first move.
+    func scale(turning frame: CropFrame, from start: CropFrame?) -> Double {
+        guard let start else { return scale }
+        func room(_ frame: CropFrame) -> Double {
+            let photo = frame.photo
+            return [CGPoint.zero, CGPoint(x: photo.width, y: 0), CGPoint(x: 0, y: photo.height), CGPoint(x: photo.width, y: photo.height)]
+                .map { point($0, anchor: frame.centre, degrees: frame.degrees) }
+                .reduce(1) { min($0, (middle.x - 4) / max(1, abs($1.x - middle.x)), (middle.y - 4) / max(1, abs($1.y - middle.y))) }
+        }
+        return scale * min(1, room(frame) / room(start))
     }
 
     /// Where a photo pixel lands while `anchor` is in the middle.
@@ -64,18 +77,26 @@ private struct CropView: Equatable {
 }
 
 private struct CropPicture: View, @preconcurrency Animatable {
-    /// The photo pixel in the middle of the view. Only this one glides.
-    var anchorX, anchorY: Double
-    let view: CropView
+    /// The photo pixel in the middle of the view, and the size. Only these glide.
+    var anchorX, anchorY, scale: Double
+    let area: CropView
     let frame: CropFrame
     let image: CGImage
     let quarters: Int
     let turning: Bool
     let line: (from: CGPoint, to: CGPoint)?
 
-    var animatableData: AnimatablePair<Double, Double> {
-        get { AnimatablePair(anchorX, anchorY) }
-        set { (anchorX, anchorY) = (newValue.first, newValue.second) }
+    @Environment(\.displayScale) private var pixels
+
+    var animatableData: AnimatablePair<AnimatablePair<Double, Double>, Double> {
+        get { AnimatablePair(AnimatablePair(anchorX, anchorY), scale) }
+        set { (anchorX, anchorY, scale) = (newValue.first.first, newValue.first.second, newValue.second) }
+    }
+
+    private var view: CropView {
+        var view = area
+        view.scale = scale
+        return view
     }
 
     var body: some View {
@@ -104,25 +125,33 @@ private struct CropPicture: View, @preconcurrency Animatable {
             var window = Path(CGRect(origin: .zero, size: size).insetBy(dx: -2, dy: -2))
             window.addRect(rect)
             layer.clip(to: window, style: FillStyle(eoFill: true))
-            layer.fill(outside, with: .color(.well.opacity(0.66)))
+            // The stroke covers the photo's soft edge once it's turned.
+            layer.opacity = 0.66
+            layer.fill(outside, with: .color(.well))
+            layer.stroke(outside, with: .color(.well), lineWidth: 1.5)
         }
 
         func stroke(_ path: Path, _ strength: Double, width: Double = 1) {
             context.stroke(path, with: .color(.well.opacity(0.35 * strength)), lineWidth: width + 1.2)
             context.stroke(path, with: .color(.active.opacity(strength)), lineWidth: width)
         }
-        func grid(_ fractions: [Double]) -> Path {
-            var path = Path()
-            for f in fractions {
-                path.move(to: CGPoint(x: rect.minX + f * rect.width, y: rect.minY))
-                path.addLine(to: CGPoint(x: rect.minX + f * rect.width, y: rect.maxY))
-                path.move(to: CGPoint(x: rect.minX, y: rect.minY + f * rect.height))
-                path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + f * rect.height))
+        // A light and a dark line side by side, each one pixel of the screen.
+        // Whichever the photo hides, the other one shows, at the same weight.
+        let hair = 1 / pixels
+        func grid(_ fractions: [Double], _ strength: Double) {
+            for (colour, shift, weight) in [(Color.active, 0.0, 0.9), (.well, hair, 0.55)] {
+                var path = Path()
+                for f in fractions {
+                    let x = ((rect.minX + f * rect.width) * pixels).rounded() / pixels + shift
+                    let y = ((rect.minY + f * rect.height) * pixels).rounded() / pixels + shift
+                    path.addRect(CGRect(x: x, y: rect.minY, width: hair, height: rect.height))
+                    path.addRect(CGRect(x: rect.minX, y: y, width: rect.width, height: hair))
+                }
+                context.fill(path, with: .color(colour.opacity(weight * strength)))
             }
-            return path
         }
-        if turning { stroke(grid([1, 2, 4, 5, 7, 8].map { $0 / 9 }), 0.35, width: 0.6) }
-        stroke(grid([1.0 / 3, 2.0 / 3]), turning ? 0.65 : 0.5, width: 0.7)
+        if turning { grid([1, 2, 4, 5, 7, 8].map { $0 / 9 }, 0.45) }
+        grid([1.0 / 3, 2.0 / 3], 0.75)
         stroke(Path(rect), 0.9)
         context.fill(handles(rect), with: .color(.well.opacity(0.5)))
         context.fill(handles(rect, inset: 0.6), with: .color(.active))

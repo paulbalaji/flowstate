@@ -56,7 +56,7 @@ Turn on **Match Lightroom** under **File Settings** in **Export** to render a su
 - It is off by default. Silvergrain remembers your choice when you export.
 - Lightroom Classic must be installed. Silvergrain reads its profiles and includes none of its own.
 - **Develop does not preview it.** These JPEGs will look different.
-- Crops, quarter turns, crop angles imported from Lightroom, long edge and file size limits still apply. Any other active edit, including **Transform → Rotate**, sends the photo to the standard export.
+- Crops, quarter turns, crop angles, long edge and file size limits still apply. Any other active edit, including **Transform → Rotate**, sends the photo to the standard export.
 - Unsupported files, RAWs over 256 MiB and RAW and JPEG pairs developed from the JPEG also use the standard export. The status bar counts these as not matched.
 - If a supported photo fails, for example because a profile is missing, it is reported and the rest of the batch continues. Turn the option off to export it if the RAW is intact.
 
@@ -118,7 +118,7 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 
 F shows the photo full view, Tab hides the side panels and F5 to F8 toggle each panel. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 
-Crops use fixed shapes such as 3:2, 4:5, 16:9 and square. Press X while cropping to swap orientation and **Return** to apply. Changing photo or tool first discards the crop. You cannot resize a crop freely yet, and the crop tool has no straighten control. **Transform → Rotate** can level a photo. Imported crops and angles are kept.
+To crop, drag a corner or an edge. Drag inside the frame to move the photo, or outside it to turn the photo. The lock keeps the shape, and holding Shift does the opposite of the lock for one drag. To straighten, use the **Angle** slider, or click the level and draw a line along the horizon. Holding ⌘ while you draw does the same. X swaps orientation, a double-click brings back the whole photo, **Return** applies and Escape cancels. Changing photo or tool first discards the crop. Crops and angles imported from Lightroom open in the same tool.
 
 If two cameras disagree on the time, right-click selected photos and choose **Adjust capture time…**. The originals’ EXIF does not change.
 
@@ -175,7 +175,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 Also open:
 
 - Wider ISO, compression and lens coverage on the seven cameras.
-- [Masks](https://github.com/paulbalaji/silvergrain/issues/52), [healing](https://github.com/paulbalaji/silvergrain/issues/22), and [free crop and a straighten tool](https://github.com/paulbalaji/silvergrain/issues/51).
+- [Masks](https://github.com/paulbalaji/silvergrain/issues/52) and [healing](https://github.com/paulbalaji/silvergrain/issues/22).
 - [Compare and Survey](https://github.com/paulbalaji/silvergrain/issues/46), [colour labels](https://github.com/paulbalaji/silvergrain/issues/47) and [saved edit history](https://github.com/paulbalaji/silvergrain/issues/50).
 - [Export presets, batch TIFFs, output sharpening and watermarks](https://github.com/paulbalaji/silvergrain/issues/55).
 - [Tethering](https://github.com/paulbalaji/silvergrain/issues/57), [HDR and panorama merging](https://github.com/paulbalaji/silvergrain/issues/56).

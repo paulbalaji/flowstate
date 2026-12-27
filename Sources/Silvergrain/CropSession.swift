@@ -61,6 +61,9 @@ final class CropSession {
     /// The finer grid helps to judge what is level.
     var turning: Bool { drag == .turn || drag == .level || (drag == nil && live != nil) }
 
+    /// Where a turn began, while it lasts.
+    var turned: CropFrame? { drag == .turn || drag == nil ? start : nil }
+
     private func save(_ next: CropFrame?) {
         guard let library, let next, next != saved else { return }
         library.cropEdits.setCrop(next)
@@ -77,8 +80,8 @@ final class CropSession {
         }
     }
 
-    var canSwap: Bool { drag == nil && saved.map { abs($0.size.width - $0.size.height) >= 1 } ?? false }
-    func swap() { if canSwap, let saved { save(saved.shaped(1 / saved.ratio)) } }
+    var canSwap: Bool { frame.map { abs($0.size.width - $0.size.height) >= 1 } ?? false }
+    func swap() { if drag == nil, canSwap, let saved { save(saved.shaped(1 / saved.ratio)) } }
 
     /// To the right turns the photo clockwise.
     var angle: Double {
