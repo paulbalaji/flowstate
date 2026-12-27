@@ -7,11 +7,11 @@
   <updated>2026-12-27T22:00:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
-    <title>When a card comes out too early · flowstate 0.5.2</title>
+    <title>See your edits while the drive is away · flowstate 0.5.2</title>
     <link href="https://flowstate.rocks/blog/0-5-2/"/>
     <id>https://flowstate.rocks/blog/0-5-2/</id>
     <updated>2026-12-27T22:00:00Z</updated>
-    <summary>flowstate could crash if a card or drive went away while it was reading a RAW. 0.5.2 fixes that and a missing preview for edited RAWs on a disconnected drive.</summary>
+    <summary>flowstate 0.5.2 shows edited RAWs again when their drive isn’t connected and only the unedited picture was saved. It also fixes a rare crash.</summary>
   </entry>
   <entry>
     <title>Cancel a drag without letting go · flowstate 0.5.1</title>
