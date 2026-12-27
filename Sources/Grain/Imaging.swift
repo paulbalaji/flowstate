@@ -202,6 +202,7 @@ package actor Imaging {
     @concurrent package nonisolated func trialPreview(_ photo: Photo) async throws -> Preview? {
         if let exact = try await savedThumbnail(photo) { return exact }
         if let url = try loupeFile(photo), let image = Self.read(url, edge: 640) { return Preview(image) }
+        // Grid draws a brush or a Subject from the original too. A saved RAW lacks the highlights a mask can bring back.
         guard photo.edits.masks?.book == nil, !photo.mayHaveAlpha else { return nil }
         // The RAW settings already in a saved picture have to match.
         let saved = photo.isRaw ? engineProxy(photo) : file(neutralKey(photo, lens: photo.edits.lens))
@@ -224,8 +225,8 @@ package actor Imaging {
         package func suits(_ photo: Photo) -> Bool { digest == photo.digest && frame.colour == photo.edits.rawColour }
     }
 
-    /// Brush and Subject follow the whole original.
-    package static func canReduce(_ photo: Photo) -> Bool { photo.isRaw && photo.edits.masks?.book == nil }
+    /// A brush follows the whole original.
+    package static func canReduce(_ photo: Photo) -> Bool { photo.isRaw && photo.edits.masks?.needsOriginal != true }
 
     @concurrent package nonisolated func openTrial(_ photo: Photo) async throws -> TrialOriginal {
         try Task.checkCancellation()

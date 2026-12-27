@@ -104,7 +104,8 @@ package struct Preset: Identifiable, Sendable {
     package func effect(on photo: Photo?) -> Effect {
         if let saved {
             let applied = photo.map { saved.applicable(raw: $0.isRaw) } ?? saved.groups
-            let skipped = saved.groups.subtracting(applied).map(\.title)
+            var skipped = saved.groups.subtracting(applied).map(\.title)
+            if let photo, !canAddMasks(to: photo) { skipped.append(EditGroup.masks.title) }
             return Effect(changes: supported.filter { !skipped.contains($0) }, adapted: [], skipped: skipped + unsupported)
         }
         let used = Self.labels(supported)
@@ -299,8 +300,9 @@ package struct Preset: Identifiable, Sendable {
 
     /// False when the photo's own masks can't be combined with the preset's, which then stay away.
     package func canAddMasks(to photo: Photo) -> Bool {
-        guard let maskRecord, let own = photo.edits.masks else { return true }
-        return MaskSet.add(maskRecord, to: own) != nil
+        let saved = saved.flatMap { $0.groups.contains(.masks) ? $0.edits.masks : nil }
+        guard let added = maskRecord ?? saved, let own = photo.edits.masks else { return true }
+        return MaskSet.add(added, to: own) != nil
     }
 
     /// A saved crop has to fit the photo, so its sides have to be known.
@@ -310,13 +312,9 @@ package struct Preset: Identifiable, Sendable {
     }
 
     /// The parts that only some photos go without, such as White Balance from a RAW on a JPEG.
-    package func missing(on photo: Photo, after edits: Edits) -> [String] {
+    package func missing(on photo: Photo) -> [String] {
         let everywhere = effect(on: nil).skipped
-        var parts = effect(on: photo).skipped.filter { !everywhere.contains($0) }
-        if let saved, saved.groups.contains(.masks), saved.edits.masks != nil, photo.edits.masks == edits.masks {
-            parts.append(EditGroup.masks.title)
-        }
-        return parts
+        return effect(on: photo).skipped.filter { !everywhere.contains($0) }
     }
 
     package func apply(to photo: inout Photo) {

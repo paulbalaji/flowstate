@@ -255,6 +255,7 @@ import os
         check("Locate Original after interrupted Add") { try checkInterruptedMarks(root, .move) }
         check("Grain Type, Auto Sync, Undo, crop pixels and reset") { try checkGrain(root) }
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
+        check("Try with clicks and keys, a disconnected photo, Quit and one Undo") { try checkTrialScreen(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
@@ -1298,16 +1299,19 @@ let menuCheck = "--check-menu"
     }
 }
 
-/// The import screen in the real workspace, with the mouse and the keyboard.
-@MainActor private final class ImportStage {
+/// The real workspace, with the mouse and the keyboard.
+@MainActor final class Stage {
     let lib: Library
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
     let spoken: SpokenView
 
-    init(_ project: URL, photo: URL) throws {
+    convenience init(_ project: URL, photo: URL) throws {
         let catalogue = try Catalogue(at: project)
         try catalogue.save([workspacePhoto(photo, bytes: Data(contentsOf: photo), width: 24, height: 16)])
-        let lib = try Library(catalogue: catalogue)
+        try self.init(Library(catalogue: catalogue))
+    }
+
+    init(_ lib: Library) throws {
         self.lib = lib
         spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade))
             .modifier(CardMonitor(lib: lib)), in: window)
@@ -1339,8 +1343,8 @@ let menuCheck = "--check-menu"
         try waitFor("A click on \(name) does not let you type") { self.window.firstResponder is NSTextView }
     }
 
-    func key(_ code: UInt16, _ text: String) throws {
-        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+    func key(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
         else { throw Failure("No key event") }
         // Like the key monitor: a field keeps its keys, except for Escape in a dialogue.
@@ -1376,7 +1380,7 @@ let menuCheck = "--check-menu"
     let before = try files()
     let first = root.appending(path: "import-first.jpg")
     try jpeg.write(to: first)
-    let stage = try ImportStage(root.appending(path: "Import screen project"), photo: first)
+    let stage = try Stage(root.appending(path: "Import screen project"), photo: first)
     defer { stage.close() }
     let lib = stage.lib, catalogue = lib.catalogue, window = stage.window, spoken = stage.spoken
     func click(_ name: String) throws { try stage.click(name) }
@@ -1459,7 +1463,7 @@ let menuCheck = "--check-menu"
     let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
     try jpeg.write(to: first)
     for i in 1...3 { try (jpeg + Data([UInt8(i)])).write(to: card.appending(path: "DCIM/\(i).jpg")) }
-    let stage = try ImportStage(base.appending(path: "Project"), photo: first), lib = stage.lib
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib
     defer { stage.close() }
     lib.ingest([card.appending(path: "DCIM/1.jpg")], destination: start, photographer: "")
     try waitFor("The first copy did not finish") { lib.job == nil }
@@ -1502,7 +1506,7 @@ let menuCheck = "--check-menu"
     defer { sqlite3_close(db) }
     guard sqlite3_open(damaged.appending(path: "Catalogue.sqlite").path, &db) == SQLITE_OK,
           sqlite3_exec(db, "INSERT INTO catalogue_metadata VALUES('import/','{')", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot damage the destinations") }
-    let other = try ImportStage(damaged, photo: first)
+    let other = try Stage(damaged, photo: first)
     defer { other.close() }
     try other.open(card, "Import 3 photos")
     guard other.lib.error == nil else { throw Failure("Import shows an error about its saved destinations") }

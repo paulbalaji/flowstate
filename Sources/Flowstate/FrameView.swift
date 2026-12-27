@@ -511,6 +511,8 @@ private struct Thumbnail: View {
 
     private func draw(_ trial: PresetTrial) async throws -> Imaging.Preview {
         var result = try await engine.trialPreview(photo)
+        // Without its original a photo keeps its own edits, and looks as it does in Grid.
+        if result == nil, trial.keepsEdits(photo) { result = try await engine.thumbnail(photo) }
         if result == nil {
             // Opening the original takes longer. Show the photo as it is until then.
             if rendered == nil, let i = trial.index[photo.id], let saved = try await engine.savedThumbnail(trial.items[i]) {

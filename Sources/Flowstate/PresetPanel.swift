@@ -25,6 +25,8 @@ struct PresetPanel: View {
     @ViewState private var opened = Set<String>()
     @ViewState private var folded = Set<String>()
     @ViewState private var explained = Set<URL>()
+    /// The row above the presets in Try, for the keyboard.
+    private static let current = URL(filePath: "/Current")
 
     var body: some View {
         let empty = lib.personal.presets.isEmpty && lib.presets.isEmpty
@@ -34,7 +36,19 @@ struct PresetPanel: View {
             LazyVStack(spacing: 0) {
                 // A click must never change more photos than people expect.
                 if let session {
-                    SidebarRow(title: "Current", selected: session.pinned == nil) { lib.pinPreset(nil) }
+                    SidebarRow(title: "Current", ringed: focused == Self.current, selected: session.pinned == nil) { lib.pinPreset(nil) }
+                        .id(Self.current)
+                        .focusable().focusEffectDisabled()
+                        .focused($focused, equals: Self.current)
+                        .focusedValue(\.presetRow, true)
+                        .onKeyPress(keys: [.upArrow, .downArrow, .return]) { key in
+                            switch key.key {
+                            case .return: lib.pinPreset(nil)
+                            case .downArrow: move(from: Self.current, by: 1)
+                            default: break
+                            }
+                            return .handled
+                        }
                     Text("Click a preset to keep it in view. Click a photo to leave it out.")
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                         .padding(.leading, Style.indent).padding(.vertical, 6)
@@ -76,7 +90,7 @@ struct PresetPanel: View {
                 opened.insert(preset.group)
                 focused = preset.id
                 scroll.scrollTo(preset.id)
-            }
+            } else if session != nil { focused = Self.current }
         }
         .onChange(of: lib.current) { focused = nil }
         .onChange(of: lib.active?.digest) { focused = nil }
@@ -148,7 +162,7 @@ struct PresetPanel: View {
                     switch key.key {
                     case .return: apply()
                     case .escape: lib.endPreview(); focusPhoto()
-                    default: move(from: preset, by: key.key == .upArrow ? -1 : 1)
+                    default: move(from: preset.id, by: key.key == .upArrow ? -1 : 1)
                     }
                     return .handled
                 }
@@ -179,10 +193,15 @@ struct PresetPanel: View {
         }
     }
 
-    private func move(from preset: Preset, by offset: Int) {
+    private func move(from id: URL, by offset: Int) {
         let groups = folders(lib.personal.presets, personal: true) + folders(lib.presets, personal: false)
         let rows = groups.filter(\.open).flatMap(\.items)
-        guard let index = rows.firstIndex(where: { $0.id == preset.id }) else { return }
+        guard !rows.isEmpty, let index = id == Self.current ? -1 : rows.firstIndex(where: { $0.id == id }) else { return }
+        if session != nil, index + offset < 0 {
+            scroll.scrollTo(Self.current)
+            focused = Self.current
+            return lib.endPreview()
+        }
         let next = rows[min(rows.count - 1, max(0, index + offset))]
         scroll.scrollTo(next.id)
         focused = next.id

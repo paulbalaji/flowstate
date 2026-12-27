@@ -111,7 +111,7 @@ import SwiftUI
             var photo = original
             preset.apply(to: &photo)
             return Change(edits: photo.edits, stamp: stamp, skip: photo.edits == original.edits ? .unchanged : nil,
-                          missing: preset.missing(on: original, after: photo.edits))
+                          missing: preset.missing(on: original))
         }
     }
 
@@ -126,6 +126,12 @@ import SwiftUI
         if changed.contains(items[i].id) { return "Changed since" }
         if failures[items[i].id] != nil { return "Can’t be shown" }
         return plan.isEmpty ? nil : plan[i].skip?.title
+    }
+
+    /// Its original can't be opened, so nothing here can change how it looks.
+    func keepsEdits(_ photo: Photo) -> Bool {
+        guard let i = index[photo.id], items[i].edits == photo.edits else { return false }
+        return issues[photo.url] != nil || photo.localStamp == nil
     }
 
     func failed(_ id: Photo.ID, _ reason: String) {
