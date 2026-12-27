@@ -2197,11 +2197,11 @@ final class Library {
             } else {
                 let subject = total == 1 ? "1 \(qualifier)photo is" : "All \(total) \(qualifier)photos are"
                 var details = [String]()
-                if (1..<total).contains(copied) { details.append("\(total - copied) \(total - copied == 1 ? "was" : "were") already there") }
+                if copied > 0, copied < total { details.append("\(total - copied) \(total - copied == 1 ? "was" : "were") already there") }
                 if omitted > 0 { details.append("\(omitted) left unselected") }
                 if notAdded > 0 { details.append("\(notAdded) could not be added") }
                 let note = details.isEmpty ? "" : ", \(details.joined(separator: ", "))"
-                status = "\(subject) \(copied == 0 ? "already there and checked again" : "copied and checked")\(drives)\(note)."
+                status = "\(subject) \(copied == 0 && total > 0 ? "already there and checked again" : "copied and checked")\(drives)\(note)."
                 if failures.isEmpty, total > 0, let parent {
                     try catalogue.remember(parent, for: photographer)
                 }
