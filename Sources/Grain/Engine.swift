@@ -518,7 +518,7 @@ extension Imaging {
         return key(photo, saved.profile.rawValue + "_" + balanceKey(saved) + exposure + curve)
     }
 
-    package nonisolated func engineProxy(_ photo: Photo) -> URL? { try? file(Self.engineKey(photo)) }
+    package nonisolated func engineProxy(_ photo: Photo) -> URL? { try? savedFile(Self.engineKey(photo), of: photo) }
 
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
         try await engine.prepare(photo)

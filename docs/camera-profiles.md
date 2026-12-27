@@ -26,11 +26,15 @@ We compared floors of 2, 4, 6 and 8% with a compression towards the gamut edge, 
 
 Compression came slightly closer, but over 0.1% of pixels changed by more than 8 of 255 on 16 of 148 photos that had Y ≤ 0 on under 0.1% of pixels. The 6% floor did so on 5. In a made-up fade from blue to violet, measured before tone, compression also left a dark band of 2 to 18 L*. The 2, 6 and 8% floors left none there.
 
-Local lightness detail in nine of the worst affected photos went from a correlation of 0.37 with the JPEG to 0.88. Its contrast went from 24 to 57% of the JPEG’s. No variant did better than that. Two of the nine lost contrast, one from 147 to 45%.
+Local lightness detail in nine of the worst affected photos went from a correlation of 0.37 with the JPEG to 0.88. Its contrast went from 24 to 57% of the JPEG’s. No variant did better than that. Two of the nine lost contrast. The larger loss, from 147 to 45% in a crowd photo, is real contrast and not noise. Shapes 17 to 97 pixels wide at 100%, such as clothes against the haze, went from 141 to 58% of the JPEG’s. Before, clipping had exaggerated them. Details 3 to 17 pixels wide have 89%. What went away as noise are the black speckles, 29% of the pixels at 100%.
+
+We tried once to win that back by lifting each area as a whole and keeping the ratio between a pixel’s light and its surroundings. The crowd photo went from 49 to 75%, but the median of the nine fell from 60 to 53% at a long edge of 1400 pixels, and dark rings appeared around lamps. We dropped it.
 
 With RAW Colour noise reduction at 25, 10 of 109 such photos changed over 0.1% of their pixels by more than 1 of 255 at a long edge of 1400 pixels, and 4 by more than 8. 35 stayed bit-identical. The rest changed less.
 
 The floor also lifts single noisy pixels in near-black shadows. In dark crops of 20 photos at +3 EV with RAW Colour noise reduction off, two changed by more than 8 of 255 on 11 to 15% of pixels, and blue rose by 5 to 6. At the default 25 it was 1% or less. On the 5D Mark IV crop’s photo that brought blue in the darkest tenth from 57 to 80% of the area average, so it removes part of an old error.
+
+Saved RAW previews get a new name, so they are drawn again once. An original that is offline or can’t be read keeps the picture it had. Only the RAW itself tells whether a photo has such light, and opening it costs as much as drawing the preview. So this covers every RAW photo, not only those with lamps.
 
 Three limits remain. The lamps are still about 14 L* darker than the JPEG and bluer. The brightest lamp areas look flat, because blue reaches white before the other channels. After tone, a made-up blue with next to no red (up to 5% of blue after white balance) dips by up to 15 L* in its fade to violet. No photo here had that colour.
 

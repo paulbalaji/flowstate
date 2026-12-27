@@ -131,6 +131,19 @@ extension Checks {
                    "an unsupported file is remembered without reading it again")
         try expect(try await Imaging(previews: previews).prepareEngine(raw) == .offline,
                    "an offline original is reported")
+        // Rename a saved picture as 0.5.0 did.
+        let earlier = URL(fileURLWithPath: shared.path.replacingOccurrences(of: ".raw2.", with: ".raw."))
+        try files.moveItem(at: shared, to: earlier)
+        guard let kept = try await Imaging(previews: previews).openingPreview(copy) else { throw Failure("Lost an offline picture from 0.5.0") }
+        try expect(earlier != shared && kept.image.width == opening.image.width && viewer.engineProxy(copy) == earlier,
+                   "an offline RAW keeps the picture that 0.5.0 saved")
+        func redrawn() throws -> [String] { try files.contentsOfDirectory(atPath: previews.path).filter { $0.contains(".raw2.") } }
+        for file in try redrawn() { try files.removeItem(at: previews.appending(path: file)) }
+        copy.edits = copy.initialEdits
+        guard let unedited = viewer.engineProxy(copy)?.path.replacingOccurrences(of: ".raw2.", with: ".raw.") else { throw Failure("Missing preview name") }
+        if !files.fileExists(atPath: unedited) { try files.copyItem(atPath: earlier.path, toPath: unedited) }
+        try await Imaging(previews: previews).renewThumbnail(copy)
+        try expect(try redrawn().isEmpty, "a picture from 0.5.0 never becomes a new thumbnail")
 
         let env = ProcessInfo.processInfo.environment
         try await maskRAWChecks(env["MASK_RAWS"], folder: folder)
@@ -204,6 +217,18 @@ extension Checks {
         let viewer = Imaging(previews: previews)
         _ = try await viewer.prepareEngine(added)
         let prepared = try await viewer.thumbnail(added)
+        // Pictures from 0.5.0 can show blue lamps black. Stand in the camera's
+        // picture for them and expect a new one, not the old one.
+        let drawn = try FileManager.default.contentsOfDirectory(atPath: previews.path).filter { $0.contains(".raw2.") }
+        for file in drawn {
+            let old = previews.appending(path: file.replacingOccurrences(of: ".raw2.", with: ".raw."))
+            try FileManager.default.removeItem(at: previews.appending(path: file))
+            try? FileManager.default.removeItem(at: old)
+            try await viewer.writeRenderedJPEG(early.image, to: old, options: ExportOptions())
+        }
+        let again = try await Imaging(previews: previews).thumbnail(added)
+        try expect(try !drawn.isEmpty && again.source == .rendered && bytes(again.image) == bytes(prepared.image),
+                   "\(added.name) draws a new thumbnail in place of the one from 0.5.0")
         var photo = try await engine.ingest(url)
         let name = photo.camera.trimmingCharacters(in: .whitespaces)
         let initial = try await bytes(engine.preview(photo, edge: 640))
