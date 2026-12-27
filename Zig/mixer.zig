@@ -91,7 +91,7 @@ fn rows(table: *const Wheel, picture: *d.Picture, first: usize, end: usize) void
         if (turn == 0 and sat == 0 and lum == 0) continue;
 
         const s = @min(1, span / peak);
-        const strength = if (sat > 0) sat * (1 - s) else sat;
+        const strength = @max(0, sat) * (1 - s);
         // The same hue patch responds less near black. Scale the move
         // with the square root of the peak and taper lifts to keep the
         // strongest channel below white. Taper cuts by luminance so
@@ -103,28 +103,26 @@ fn rows(table: *const Wheel, picture: *d.Picture, first: usize, end: usize) void
         const amount = 3 * s * @abs(lum) * @sqrt(value);
         const lift = if (lum < 0) 0 else amount;
         const gain = (1 + lift) / (1 + amount * (if (lum < 0) headroom else value));
-        // Hue rotates around the peak. Desaturation draws both extrema
-        // towards their midpoint. Limit the resulting luminance shift
-        // smoothly at either end, without changing the new hue or span.
-        const level = peak + 0.5 * span * @min(0, sat);
         // Bright patches lose saturation on a lift and gain it on a cut.
         // Scale the ratio of chroma to the neutral component. This keeps
         // greys and fully saturated colours fixed without clipping.
         const width = span * (1 + strength);
-        const fraction = if (level > 0) @min(1, width / level) else 1;
+        const fraction = s * (1 + strength);
         const stretch = 2 * @abs(lum) * value;
         const extra = if (lum < 0) stretch else 0;
         const weight = if (lum < 0) fraction else 1 - fraction;
         const chroma = width * (1 + extra) / (1 + stretch * weight);
         const tint = colour.hueVector(hue + turn);
         const centre: f32 = @floatCast(scene.luminance(tint));
-        const shift = @mulAdd(f32, chroma, centre - 1, level - y);
+        const shift = @mulAdd(f32, chroma, centre - 1, peak - y);
         const room = if (shift < 0) light else 1 - light;
-        // Anchor the result at the peak to avoid subtracting and adding
-        // the same chroma when the requested shift fits.
+        // Limit brightness shifts from hue and luminance before
+        // desaturating so opposite colours fade to the same grey.
         const keep = if (room > 0) headroom * room / (room + @abs(shift)) else 0;
-        const top = @mulAdd(f32, shift, keep - 1, level);
-        inline for (0..3) |c| rgb[c] = gain * @mulAdd(f32, chroma, @as(f32, @floatCast(tint[c])) - 1, top);
+        // Draw the adjusted extrema towards their new midpoint.
+        const cut = @min(0, sat);
+        const top = @mulAdd(f32, shift, keep - 1, peak) + 0.5 * chroma * cut;
+        inline for (0..3) |c| rgb[c] = gain * @mulAdd(f32, chroma * (1 + cut), @as(f32, @floatCast(tint[c])) - 1, top);
     }
 }
 
@@ -150,6 +148,21 @@ test "opposing hue edits preserve colour order across the red seam and every ban
             }
             previous = hue;
         }
+    }
+}
+
+test "opposite colours fade to the same grey without a brightness cast" {
+    var strip = [_][3]f32{
+        .{ 0.94, 0.94, 0.06 },
+        .{ 0.06, 0.06, 0.94 },
+        .{ 0.5, 0.5, 0.5 },
+    };
+    var picture = d.Picture{ .pixels = @ptrCast(&strip), .width = strip.len, .height = 1, .full_long_edge = strip.len };
+    var settings = d.Settings{};
+    for (&settings.mixer) |*band| band.saturation = -100;
+    try apply(&picture, settings, std.testing.allocator);
+    for (strip) |rgb| {
+        for (rgb) |channel| try std.testing.expectApproxEqAbs(@as(f32, 0.5), channel, 0.00001);
     }
 }
 

@@ -31,7 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts in presets.
+- Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
 - A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.
