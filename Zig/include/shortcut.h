@@ -64,7 +64,11 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_DELETE_MASK = 50,
     SG_ACTION_STEP_MASK = 51,    // -1 up, 1 down. Option moves the mask
     SG_ACTION_RENAME_MASK = 52,
-    SG_ACTION_BRUSH_SIZE = 53
+    SG_ACTION_BRUSH_SIZE = 53,
+    SG_ACTION_STACK = 55,
+    SG_ACTION_UNSTACK = 56,
+    SG_ACTION_TOGGLE_STACK = 57,
+    SG_ACTION_PROMOTE = 58
 } sg_action;
 
 typedef struct {

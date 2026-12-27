@@ -126,6 +126,13 @@ final class Library {
             default: break
             }
         }
+        switch action {
+        case .stack: stackSelection(); return true
+        case .unstack: unstack(); return true
+        case .toggleStack: if let current { toggleStack(current) }; return true
+        case .promote: promote(); return true
+        default: break
+        }
         if action == .comparePhotos {
             guard let session = Compare(self) else { return false }
             send(.grid)
@@ -778,6 +785,8 @@ final class Library {
             scope = .all
         default: break
         }
+        if scope == position.scope, let id = position.photo, let slot = model.find(id),
+           photos[slot].digest == position.digest { revealStackMember(id) }
         if scope == position.scope, let index = visibleIndex(position.photo),
            visible[index].digest == position.digest {
             select(visible[index])
@@ -2226,5 +2235,96 @@ extension Library {
               photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true else { return }
         // A snapshot belongs to one version, even with Auto Sync on.
         updateEdits([photo.id]) { $0.edits = snapshot.edits }
+    }
+}
+
+extension Library {
+    var canStack: Bool {
+        job == nil && comparison == nil && !presenting && !searchPending && !editingText &&
+        !cropTool && !masking && draft == nil && current != nil
+    }
+
+    func stack(_ id: Photo.ID?) -> sg_stack? {
+        guard let slot = model.find(id) else { return nil }
+        return model.stack(at: slot)
+    }
+
+    var activeStack: sg_stack? { stack(current) }
+    var statisticsPhotos: [Photo] { model.allMatches(visible) }
+
+    func revealStackMember(_ id: Photo.ID) {
+        guard let slot = model.find(id), let info = model.stack(at: slot), !info.expanded, slot != info.top else { return }
+        model.expand(at: slot, true)
+        refresh()
+    }
+
+    func toggleStack(_ id: Photo.ID) {
+        guard canStack, let slot = model.find(id), let info = model.stack(at: slot), !info.partial else { return }
+        let top = photos[info.top]
+        model.expand(at: slot, !info.expanded)
+        select(top)
+        refresh()
+        status = "\(info.shots) shots · " + (info.expanded ? "1 selected" : photoCountLabel(info.files))
+    }
+
+    private func stackSelection() {
+        guard canStack, let slot = model.find(current), selected.count >= 2 else { return }
+        let slots = model.positions(selected, visible: true).map { visible.slots[$0] }
+        guard slots.count == selected.count, slots.contains(slot), slots.allSatisfy(canGroup) else {
+            status = "Select originals outside existing stacks"
+            return
+        }
+        applyStacks(StackPlan(photos, slots: slots, manualTop: slot))
+    }
+
+    private func canGroup(_ slot: Int) -> Bool {
+        let photo = photos[slot]
+        return photo.virtualCopy == nil && !photo.needsDetails && model.stack(at: slot) == nil
+    }
+
+    private func applyStacks(_ plan: StackPlan) {
+        guard plan.count > 0 else { status = "No separate shots to stack"; return }
+        let activeSlot = model.find(current)
+        let changed = plan.members.map { member in
+            var photo = photos[member.slot]
+            photo.stack = member.stack
+            return photo
+        }
+        saveChanges(at: plan.members.map(\.slot), changed)
+        guard error == nil else { return }
+        if let activeSlot, let info = model.stack(at: activeSlot), !info.partial {
+            select(photos[info.top])
+        }
+        status = "\(plan.shots) shots in " + (plan.count == 1 ? "1 stack" : "\(plan.count) stacks")
+    }
+
+    private func unstack() {
+        guard canStack, let slot = model.find(current), let info = model.stack(at: slot), !info.partial else { return }
+        let slots = model.members(at: slot)
+        saveChanges(at: slots, updated(slots) { $0.stack = nil })
+        if error == nil { status = "Unstacked \(info.shots) shots" }
+    }
+
+    private func promote() {
+        guard canStack, let slot = model.find(current), let info = model.stack(at: slot),
+              !info.partial, info.number > 1 else { return }
+        let slots = model.members(at: slot)
+        saveChanges(at: slots, promoted(slot, in: slots))
+        if error == nil { status = "Moved shot \(info.number) of \(info.shots) to the top" }
+    }
+
+    private func promoted(_ winner: Int, in slots: [Int]) -> [Photo] {
+        let shot = photos[winner].stack?.shot
+        var rank: UInt32 = 1
+        var previous: UInt32?
+        return slots.map { i in
+            var photo = photos[i]
+            if photo.stack?.shot == shot { photo.stack?.shot = 1 }
+            else {
+                if previous != photo.stack?.shot { rank += 1; previous = photo.stack?.shot }
+                photo.stack?.shot = rank
+            }
+            return photo
+        }
     }
 }

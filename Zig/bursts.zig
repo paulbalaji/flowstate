@@ -52,7 +52,8 @@ export fn sg_bursts(bytes: [*]const u8, rows: [*]Frame, count: usize, manual: bo
         const first = frames[i];
         var end = i + 1;
         while (end < count and frames[end].time == first.time and
-            std.mem.eql(u8, first.source.read(bytes), frames[end].source.read(bytes))) end += 1;
+            std.mem.eql(u8, first.source.read(bytes), frames[end].source.read(bytes)) and
+            (!manual or std.mem.eql(u8, first.stem.read(bytes), frames[end].stem.read(bytes)))) end += 1;
         const pair = end == i + 2 and first.time >= 0 and first.source.length != 0 and
             (first.fraction.length == 0) == (frames[i + 1].fraction.length == 0) and
             ((first.kind == 1 and frames[i + 1].kind == 2) or (first.kind == 2 and frames[i + 1].kind == 1)) and

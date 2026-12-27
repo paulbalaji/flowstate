@@ -57,6 +57,10 @@ pub const Action = enum(u8) {
     step_mask = 51,
     rename_mask = 52,
     brush_size = 53,
+    stack = 55,
+    unstack = 56,
+    toggle_stack = 57,
+    promote = 58,
     _,
 };
 
@@ -107,6 +111,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
             } };
         }
         if (direction != 0 and input.single) return .{ .action = .magnify, .value = direction };
+        if (key == 'g') return .{ .action = if (shift) .unstack else .stack };
         if (key == 'u') return .{ .action = .auto, .shift = shift };
         if (shift) return .{ .action = switch (key) {
             'i' => .ingest,
@@ -149,6 +154,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
         0xf702, 0xf703 => return .{ .action = .navigate, .value = if (key == 0xf702) -1 else 1, .shift = shift },
         else => {},
     }
+    if (key == 's' and !input.masking and !input.cropping) return .{ .action = if (shift) .promote else .toggle_stack };
     if (input.masking and input.brushing and (key == '[' or key == ']'))
         return .{ .action = .brush_size, .value = if (key == '[') -1 else 1, .shift = shift };
     if (input.masking) switch (key) {
