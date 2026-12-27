@@ -502,6 +502,19 @@ pub export fn sg_catalogue_changes(self: *Catalogue) i64 {
     return c.sqlite3_total_changes64(self.db);
 }
 
+// Only the header field belongs to this write. A Develop or export snapshot
+// can be older than the user's latest edits.
+pub export fn sg_catalogue_orientation(self: *Catalogue, keys: [*:0]const u8, digest: [*:0]const u8, value: [*:0]const u8) i32 {
+    self.begin(
+        \\UPDATE photos SET record=json_set(record,'$.exifOrientation',CAST(?3 AS INTEGER))
+        \\WHERE path IN (SELECT value FROM json_each(?1)) AND record->>'digest'=?2
+        \\AND record->>'exifOrientation' IS NULL AND CAST(?3 AS INTEGER) BETWEEN 1 AND 8
+    ) catch return -1;
+    defer self.rollback();
+    self.put(&.{ keys, digest, value }) catch return -1;
+    return status(self.commit());
+}
+
 pub export fn sg_catalogue_begin_dng(self: *Catalogue) i32 {
     return status(self.begin(
         \\UPDATE photos SET record=json_replace(record,'$.digest',?3),dng=unhex(?4)

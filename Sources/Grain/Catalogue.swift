@@ -198,6 +198,8 @@ package struct Photo: Identifiable, Codable, Sendable {
         copy.url = original.url
         copy.digest = original.digest
         copy.dngDigest = original.dngDigest
+        copy.exifOrientation = original.exifOrientation
+        copy.orientationRead = original.orientationRead
         return copy
     }
 
@@ -282,7 +284,6 @@ package struct Photo: Identifiable, Codable, Sendable {
             restored.pending = pending
             restored.width = width
             restored.height = height
-            restored.exifOrientation = exifOrientation
             restored.camera = camera
             restored.lens = lens
             restored.capture = capture
@@ -299,6 +300,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         } else {
             precondition(virtualCopy == snapshot.virtualCopy)
         }
+        restored.exifOrientation = exifOrientation
         restored.orientationRead = orientationRead
         restored.url = url
         restored.digest = digest
@@ -827,6 +829,7 @@ package final class Catalogue {
                 try Task.checkCancellation()
                 let oldID = family[i].catalogueKey
                 family[i].url = move.destination
+                if family[i].needsOrientation { family[i].takeOrientation(from: original) }
                 var completed = ""
                 if let details = move.details {
                     family[i] = details.restoringChanges(from: family[i])
@@ -1002,6 +1005,17 @@ extension Catalogue {
 }
 
 extension Catalogue {
+    package func acceptOrientation(_ update: OriginalAudit.Orientation, for family: [Photo]) throws -> [Photo] {
+        let keys = try JSONEncoder().encode(family.map(\.catalogueKey))
+        try check(sg_catalogue_orientation(db, String(decoding: keys, as: UTF8.self), update.digest, String(update.value)))
+        return family.map { photo in
+            var result = photo
+            result.exifOrientation = update.value
+            result.orientationRead = nil
+            return result
+        }
+    }
+
     package func acceptDNGUpdates(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
         try check(sg_catalogue_begin_dng(db))
         defer { sg_catalogue_rollback(db) }

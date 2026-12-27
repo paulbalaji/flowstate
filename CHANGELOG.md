@@ -33,6 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Older catalogues remember which way up a photo goes once Develop or Export has checked the original.
+- Pasting a crop no longer skips photos just after reconnecting them or moving their folder. Export uses the known orientation when choosing between a RAW and its JPEG.
+- Export tells you to start again if a drive returns without a usable destination folder.
 - A single click in the filmstrip or grid selects the photo immediately. Double-clicking in the grid still opens Loupe.
 - VoiceOver in Compare skips photos and loading messages outside the visible selection.
 

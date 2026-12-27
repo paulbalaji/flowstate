@@ -31,6 +31,7 @@ extension Library {
     private let events = FolderEvents()
     private var watch: Task<Void, Never>?
     private var baseline: NSObjectProtocol?
+    private var orientation: NSObjectProtocol?
     private var task: Task<Void, Never>?
     private var pending = false
     private var force = false
@@ -39,6 +40,14 @@ extension Library {
         self.library = library
         discovery = FolderDiscovery(excluding: library.catalogue.previews)
         audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.projectURL, receipts: receipts)
+        orientation = NotificationCenter.default.addObserver(forName: OriginalAudit.Orientation.verified, object: nil, queue: nil) { [weak self] note in
+            guard let update = note.object as? OriginalAudit.Orientation else { return }
+            Task { @MainActor in
+                guard let library = self?.library, library.monitor === self else { return }
+                do { try library.applyOrientation(update) }
+                catch { library.error = error.localizedDescription }
+            }
+        }
         baseline = NotificationCenter.default.addObserver(forName: OriginalAudit.baseline, object: nil, queue: nil) { [weak self] note in
             guard let update = note.object as? OriginalAudit.Update else { return }
             Task { @MainActor in
@@ -63,6 +72,7 @@ extension Library {
 
     func stop() {
         if let baseline { NotificationCenter.default.removeObserver(baseline) }
+        if let orientation { NotificationCenter.default.removeObserver(orientation) }
         watch?.cancel()
         Task { [events] in await events.stop() }
         cancelDiscovery()

@@ -418,7 +418,7 @@ extension Photo {
         // Ingest stores sensor dimensions. Only consult EXIF if orientation matters.
         let upright = trims(width, height), sideways = trims(height, width)
         guard upright != sideways else { return upright }
-        guard let orientation = exifOrientation ?? originalOrientation else { return true }
+        guard let orientation = exifOrientation ?? orientationRead ?? originalOrientation else { return true }
         return (5...8).contains(orientation) ? sideways : upright
     }
 
@@ -428,10 +428,19 @@ extension Photo {
     var originalOrientation: Int? {
         if Thread.isMainThread { Self.headerReadsOnMain += 1 }
         guard let stamp = try? FileStamp(url), !stamp.placeholder,
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return Self.orientation(source)
+    }
+
+    static func orientation(_ source: CGImageSource) -> Int? {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               properties[kCGImagePropertyPixelWidth] != nil else { return nil }
         return properties[kCGImagePropertyOrientation] as? Int ?? 1
+    }
+
+    func verifiedOrientation(_ value: Int?) -> OriginalAudit.Orientation? {
+        guard exifOrientation == nil, !needsDetails, let value, (1...8).contains(value) else { return nil }
+        return OriginalAudit.Orientation(url: url, digest: digest, value: value)
     }
 
     var isJPEG: Bool { ["JPG", "JPEG"].contains(format) }

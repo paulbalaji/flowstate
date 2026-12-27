@@ -106,6 +106,8 @@ void sg_catalogue_rows_close(sg_catalogue_rows *rows);
 // Atomically replace only the tracked folders JSON array.
 int32_t sg_catalogue_save_tracked_folders(sg_catalogue *catalogue, const char *record);
 
+int32_t sg_catalogue_orientation(sg_catalogue *catalogue, const char *keys, const char *digest, const char *value);
+
 // Begin takes the write lock and rejects changes made by other connections.
 // A failed begin or commit has already rolled back. After a failed put, or to
 // abandon a write, call rollback; it does nothing when no write is active.

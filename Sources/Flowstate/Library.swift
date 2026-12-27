@@ -537,6 +537,7 @@ final class Library {
     @ObservationIgnored var matchStatus: String?
     private(set) var upgrade: Catalogue.Upgrade?
     private var pendingBalances = [String: [Int]]()
+    @ObservationIgnored private var unorientedCopies = [URL: [Int]]()
 
     func showUpdated() {
         let show = upgrade?.count ?? 0
@@ -771,7 +772,7 @@ final class Library {
     var selection: [Photo] {
         if selected.count == 1, let active, selected.contains(active.id) { return [active] }
         let items = visible
-        return model.positions(selected, visible: true).map { items[$0] }
+        return model.positions(selected, visible: true).map { photos[items.slots[$0]] }
     }
 
     private static let warmPreview = Task.detached(priority: .utility) { sg_metal_warm() }
@@ -885,6 +886,8 @@ final class Library {
         let rebuild = initial || moved || folders.indexedCount != photos.count
         if rebuild {
             if !initial { folders.update(photos, moved: moved) }
+            let copies = photos.indices.filter { photos[$0].virtualCopy != nil && photos[$0].needsVerifiedOrientation }
+            unorientedCopies = Dictionary(grouping: copies) { photos[$0].url }
             pendingBalances = Dictionary(grouping: photos.indices.filter { photos[$0].pendingBalance }) { photos[$0].digest }
         }
         model.update(photos, at: changed, searchable: searchStarted, restoring: restoring, folder: folders.folder)
@@ -1138,7 +1141,24 @@ final class Library {
 
     @ObservationIgnored private(set) lazy var orientations = OrientationReader { [weak self] in self?.take($0) }
 
-    /// Only the orientation, and only while it is still the same file. The catalogue never keeps it.
+    func applyOrientation(_ update: OriginalAudit.Orientation) throws {
+        var slots = unorientedCopies[update.url] ?? []
+        if let original = model.find(PathKey(update.url.path)) { slots.append(original) }
+        slots = slots.filter {
+            let photo = photos[$0]
+            return photo.url == update.url && photo.digest == update.digest && photo.needsVerifiedOrientation
+        }
+        guard !slots.isEmpty else { return }
+        let changes = try catalogue.acceptOrientation(update, for: slots.map { photos[$0] })
+        for (slot, photo) in zip(slots, changes) {
+            photos[slot] = photo
+            if let source = copied?.source, source.id == photo.id, source.digest == photo.digest {
+                copied?.source = photo.restoringChanges(from: source)
+            }
+        }
+    }
+
+    /// A header read without checking the original's digest stays in memory.
     private func take(_ found: [Photo]) {
         for photo in found where issue(for: photo).map({ $0 == .offline }) ?? true {
             if let slot = model.find(photo.id), photos[slot].digest == photo.digest { photos[slot].takeOrientation(from: photo) }
@@ -1711,7 +1731,12 @@ final class Library {
         var moved = [Int]()
         for i in photos.indices {
             let old = photos[i]
-            guard let updated = replacements[old.url]?[old.virtualCopy] else { continue }
+            guard var updated = replacements[old.url]?[old.virtualCopy] else { continue }
+            // The background read may have finished while the move was being checked.
+            if updated.needsOrientation, updated.digest == old.digest { updated.takeOrientation(from: old) }
+            if let source = copied?.source, source.id == old.id, source.digest == updated.digest {
+                copied?.source = updated.restoringChanges(from: source)
+            }
             if selected.remove(old.id) != nil { selected.insert(updated.id) }
             if lastDevelopID == old.id { lastDevelopID = updated.id }
             if previousDevelopID == old.id { previousDevelopID = updated.id }
