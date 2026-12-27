@@ -68,6 +68,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Auto no longer applies to photos selected while it is working or discards a slider adjustment you started in the meantime.
 - Import and export now flag incomplete JPEGs that could appear to open with part of the photo missing.
 - Keyboard adjustments to Temp and Tint keep working when you switch between RAW and finished photos.
+- Canon EOS R6 Mark III CR3 photos open a little brighter while keeping detail in highlights.
 - Leica Q3 photos with odd-sized digital zoom crops and more high ISO photos from the Leica Q3 and Canon EOS R6 Mark III now open. This includes ISO 100000 on the Q3.
 - Full-size Canon EOS 5D Mark IV photos converted to lossless DNG can now open.
 - More Nikon ZR, Sony α7 IV and Ricoh GR III photos open, including those with missing lens corrections. Lens Corrections shows which corrections were applied.

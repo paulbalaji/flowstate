@@ -673,7 +673,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, response: *profile.Re
         measured.telephoto
     else
         measured.cameras.get(frame.model);
-    profileTone(calibration.exposure_ev, response);
+    const headroom = if (frame.model == .r6) frame.model.r6.cal.levels.headroom_ev else 0;
+    profileTone(calibration.exposure_ev + headroom, response);
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -2108,6 +2109,23 @@ test "profile tone deepens shadows and lifts midtones without clipping" {
         try std.testing.expect(curve[64] < 0.015625);
         try std.testing.expect(curve[1024] > 0.25);
     }
+}
+
+test "R6 specular headroom lifts grey and keeps bright steps distinct" {
+    var pixels = [_]Camera{ @splat(12000), @splat(62000), @splat(65535) };
+    var frame = testFrame(.{ .r6 = .{
+        .cal = .{ .levels = .{ .iso = 6400, .black = 2048, .white = 14351 }, .neutral = @splat(1), .diagonal = @splat(1), .baseline = 0, .signature = "" },
+        .geometry = @import("r6_geometry.zig").uncorrected,
+    } }, &pixels, pixels.len);
+    frame.camera_profile = measured.cameras.get(.r6).matrices;
+    var image: [pixels.len]Linear = undefined;
+    try std.testing.expectEqual(0, sg_raw_profile_linear(&frame, 1, &image, 9, &.{}));
+    const original = image;
+    frame.model.r6.cal.levels.headroom_ev = 0.1;
+    try std.testing.expectEqual(0, sg_raw_profile_linear(&frame, 1, &image, 9, &.{}));
+    try std.testing.expect(image[0][1] > original[0][1]);
+    try std.testing.expect(image[1][1] < image[2][1]);
+    try std.testing.expectEqual(original[2], image[2]);
 }
 
 test "measured profiles preserve As Shot grey without a file or an external profile" {

@@ -40,6 +40,16 @@ The same RAW files work in Develop, JPEG export and [TIFF export](#export-tiffs)
 | Ricoh GR III | Any that the file records. Tested from 100 to 51200 | Original DNG. Not the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | Any | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
+The ISO ranges above show which files we opened and checked. They do not promise a colour match. Here is what we found when checking high ISO results against Lightroom.
+
+- **Leica Q3** · 44 photos up to ISO 100000. From ISO 25000, shadows looked greener and yellower in exports and slightly pinker in Develop.
+- **Canon EOS R6 Mark III** · 31 full-size RAW photos up to ISO 12800. Develop and exports still tended to look a little darker.
+- **Canon EOS 5D Mark IV** · Four original RAW photos up to ISO 8000. The ISO 8000 export looked slightly lighter.
+- **Nikon ZR** · No high ISO photos compared with Lightroom. We cannot say how shadows or grain compare.
+- **Sony α7 IV** · 11 photos up to ISO 25600. Some exports looked brighter, especially in black and white.
+- **Ricoh GR III** · 46 photos up to ISO 51200. Lighter midtones often looked brighter in Develop and exports. All six photos from ISO 1600 upwards showed the same test chart.
+- **iPhone 18 Pro** · No high ISO photos compared with Lightroom. Our checks up to ISO 12500 cannot tell us how closely colour or grain matches.
+
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. If a Bayer DNG needs a lens correction that flowstate cannot apply, it still opens with the earlier corrections. Later corrections are skipped. Front camera files and colour accuracy on the newer file types remain unverified.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
