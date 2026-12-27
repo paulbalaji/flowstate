@@ -127,7 +127,7 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 
 ### Choose grain
 
-In the unreleased build, open **Grain** in Develop and choose **Type**. Try Standard, Speckled or Coarse for neutral grain. Soft Colour and Night Colour add flecks of colour that turn grey in Monochrome.
+In the unreleased build, open **Grain** in Develop and choose **Type**. Try Standard, Speckled or Coarse for neutral grain. Night Colour adds flecks of colour that turn grey in Monochrome.
 
 If Amount is zero, choosing any type except Standard sets it to 25. One Undo takes both changes back. Double-click **Type** to return to Standard and keep Amount, Size and Roughness. Lightroom presets that include grain use Standard.
 
@@ -220,7 +220,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 What comes next:
 
-- **0.4.0, in progress** · [Free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [your own presets](https://github.com/paulbalaji/flowstate/issues/25), [types of film grain](https://github.com/paulbalaji/flowstate/issues/128), [Compare](https://github.com/paulbalaji/flowstate/issues/46) for two to six photos and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Supported RAWs open [whatever the ISO](https://github.com/paulbalaji/flowstate/issues/126), and the GPU updates the photo as you drag a slider.
+- **0.4.0, in progress** · [Free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [your own presets](https://github.com/paulbalaji/flowstate/issues/25), [four types of film grain](https://github.com/paulbalaji/flowstate/issues/128), [Compare](https://github.com/paulbalaji/flowstate/issues/46) for two to six photos and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Supported RAWs open [whatever the ISO](https://github.com/paulbalaji/flowstate/issues/126), and the GPU updates the photo as you drag a slider.
 - **0.5.0, planned** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22) and importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with its edits.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 

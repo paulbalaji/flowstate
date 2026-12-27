@@ -12,8 +12,8 @@ extension Photo {
     package var initialEdits: Edits { isRaw ? .rawDefaults : Edits() }
 }
 
-package enum GrainType: UInt32, Codable, CaseIterable, Sendable {
-    case standard, speckled, coarse, softColour, nightColour
+package enum GrainType: String, Codable, CaseIterable, Sendable {
+    case standard = "Standard", speckled = "Speckled", coarse = "Coarse", nightColour = "Night Colour"
 }
 
 // Catalogues saved before the grain picker have only the three sliders.

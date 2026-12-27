@@ -47,7 +47,7 @@ typedef struct {
     float vignette, midpoint, roundness, feather, vignette_highlights;
     uint32_t vignette_style; // 1 highlight priority, 2 colour priority, 3 paint overlay
     float grain, size, roughness;
-    uint32_t grain_type; // Standard, Speckled, Coarse, Soft Colour, Night Colour
+    uint32_t grain_type; // Standard, Speckled, Coarse, Night Colour
     struct {
         float shadow_tint;
         float hue[3], saturation[3]; // red, green, blue primaries

@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Skip, number or confirm replacement of existing exports. Replace asks each time and keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
 - After a failure or cancellation, see counts and retry missing files. A finished file stays out of retries even if the catalogue could not save its details.
 - Set and search credit, copyright and keywords for a selection. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
-- Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain. The two colour types stay neutral in Monochrome.
+- Choose Standard, Speckled, Coarse or Night Colour in Grain. Night Colour stays neutral in Monochrome.
 - Check focus at 100% or 200% in Loupe and Develop. Click to zoom, drag to pan and keep the same area in view as you step through photos.
 - Press C in Library to compare two to six photos. Check focus at 100% and pan together or press K to move one photo. Use Left and Right to change the candidate and Return to put it first.
 - Free crop. Drag a corner or an edge, drag inside the frame to move the photo and outside it to turn the photo. The lock keeps the shape.

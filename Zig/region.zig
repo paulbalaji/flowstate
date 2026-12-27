@@ -512,13 +512,14 @@ test "native sections match export across seams, the noise grid and the corners 
         .{ .contrast = 28, .whites = 60, .blacks = -40, .texture = 25, .turns = 1, .crop_ratio = 1.3, .centre_x = 0.2, .grain = 33 },
         .{ .highlights = -45, .shadows = 32, .dehaze = 20, .clarity = 43, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .grain = 25 },
     };
-    for (0..cases.len + 10) |index| {
-        // Compare all five textures at 1:1 on the whole photo and a quarter-width crop.
+    const textures = @import("grain.zig").texture_count;
+    for (0..cases.len + 2 * textures) |index| {
+        // Compare each texture at 1:1 on the whole photo and a quarter-width crop.
         const s = if (index < cases.len) cases[index] else d.Settings{
             .grain = 60,
             .size = 67,
-            .grain_type = @intCast((index - cases.len) % 5),
-            .crop = if (index < cases.len + 5) .{ 0, 0, 1, 1 } else .{ 0.375, 0.375, 0.625, 0.625 },
+            .grain_type = @intCast((index - cases.len) % textures),
+            .crop = if (index < cases.len + textures) .{ 0, 0, 1, 1 } else .{ 0.375, 0.375, 0.625, 0.625 },
         };
         const plan = try geometry.Plan.init(w, h, s);
         const settings = raw.Settings{ .develop = &s, .exposure_ev = 0.35 };
