@@ -682,11 +682,11 @@ struct Workspace: View {
             }
             return true
         }
-        // SwiftUI can keep Tab on the canvas. Use AppKit's key loop, which
-        // skips hidden and disabled controls and honours Keyboard navigation.
+        // On the photo Tab hides panels, as in Lightroom Classic. From a control, or with Keyboard navigation on, it moves focus.
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
-           let window = event.window {
+           owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
+            // On macOS 15 SwiftUI gives its focus views to other controls on every update, so Tab may not reach the sliders.
             if event.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) }
             else { window.selectNextKeyView(nil) }
             return true
@@ -704,6 +704,8 @@ struct Workspace: View {
             if lib.job == nil { lib.sheet = .ingest }
             return true
         }
+        // A hidden panel can take the focused control with it.
+        if case .panels = key { focusPhoto() }
         guard let photo = lib.active else { return false }
         if lib.send(key) { return true }
         switch key {

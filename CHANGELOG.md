@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Tab and Shift-Tab move between controls. Use the arrows to adjust a focused slider. Hold Option with Tab or Shift-Tab to hide the side panels or all panels.
+- Tab still hides the side panels, and Shift-Tab all panels, while the photo or grid has the keyboard. From a slider or button they move between controls, and the arrows adjust a focused slider. With **Keyboard navigation** on in macOS, Tab always moves between controls, and Option-Tab and Option-Shift-Tab hide the panels.
 - An empty library shows where the first photos will go. Photos waiting for export dim in the filmstrip and carry an arrow until written. A photo that failed, or was still waiting when you cancelled, keeps a **Not exported** mark until the next export.
 - The first time you open a photo directly from the grid in Develop, it brightens over a fifth of a second. Reduce Motion turns this off.
 - A new wordmark, clearer numbers and file names, and a photograph of Howe Ridge in About flowstate.
