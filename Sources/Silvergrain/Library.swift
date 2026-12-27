@@ -54,7 +54,15 @@ final class Library {
     var selected = Set<String>()
     var current: String? {
         didSet {
-            if oldValue != current { pendingCrop = nil; heldPanel = nil }
+            if oldValue != current {
+                // A filter or rating can take the photo away. Its crop is saved once the list has settled.
+                if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true {
+                    DispatchQueue.main.async { [weak self] in self?.save(pendingCrop, to: oldValue) }
+                }
+                crop.cancelDrag()
+                pendingCrop = nil
+                heldPanel = nil
+            }
             if develop { recordDevelopPhoto() }
         }
     }
@@ -106,7 +114,12 @@ final class Library {
         }
         var next = workspace
         guard sg_workspace_send(&next, action.command) else { return false }
-        if !next.crop { pendingCrop = nil; crop.close() }
+        if cropTool, !next.crop {
+            guard keepCrop() else { return true }
+            next = workspace
+            _ = sg_workspace_send(&next, action.command)
+        }
+        if !next.crop { crop.close() }
         if next.develop && !develop { recordDevelopPhoto() }
         workspace = next
         return true
@@ -165,18 +178,33 @@ final class Library {
     }
 
     func acceptCrop() {
-        guard cropTool, !presenting, WorkspaceKeys.finishEntry(), draft == nil else { return }
+        guard !presenting, draft == nil, keepCrop() else { return }
+        endTools()
+    }
+
+    /// Saves the crop so far. Only Escape and Cancel throw one away. False if it could not be saved.
+    @discardableResult
+    func keepCrop() -> Bool {
+        guard cropTool else { return true }
+        guard WorkspaceKeys.finishEntry() else { return false }
         crop.release()
         crop.finish()
-        if let pending = pendingCrop, let photo = active {
-            var updated = photo.edits
-            updated.apply(pending, groups: [.crop])
-            // The steps go before the saved crop takes their place in Undo.
-            pendingCrop = nil
-            if updated != photo.edits { commit(photo, updated) }
-            if error != nil { pendingCrop = pending; return }
-        }
-        endTools()
+        guard let pending = pendingCrop, let current else { return true }
+        // The steps go before the saved crop takes their place in Undo.
+        pendingCrop = nil
+        if save(pending, to: current) { return true }
+        pendingCrop = pending
+        return false
+    }
+
+    @discardableResult
+    private func save(_ pending: Edits, to id: String) -> Bool {
+        guard let photo = photos.first(where: { $0.id == id }) else { return true }
+        var updated = photo.edits
+        updated.apply(pending, groups: [.crop])
+        guard updated != photo.edits else { return true }
+        commit(photo, updated)
+        return error == nil
     }
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
@@ -461,6 +489,8 @@ final class Library {
 
     func select(_ photo: Photo, modifiers: NSEvent.ModifierFlags = [], extending: Bool = false) {
         let id = photo.id
+        // With Auto Sync the crop belongs to the photos selected until now.
+        if id != current { guard keepCrop() else { return } }
         let shift = modifiers.contains(.shift)
         // Resolve positions only for Shift-click. Ordinary clicks and keyboard
         // extension can update the ID set directly.
@@ -540,7 +570,9 @@ final class Library {
     }
 
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
+        guard keepCrop() else { return }
         endTools()
+        let photo = photos.first { $0.id == photo.id } ?? photo
         run { [self] in
             let reading = try await viewer.meter(photo, point: point)
             try Task.checkCancellation()

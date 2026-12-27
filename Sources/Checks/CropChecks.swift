@@ -75,16 +75,17 @@ enum CropChecks {
         try Checks.expect(worst < 4, "the frame on screen is the picture that is rendered, at any angle and turn (off by \(worst) of 900 pixels)")
 
         // Fixed shapes from before free crops move over when they are next changed.
-        var same = true
-        for shape in Crop.allCases where shape != .original { for turns in 0..<4 { for centre in [0.0, 0.37, 1] {
+        var same = true, transform = FinishingEdits()
+        (transform.vertical, transform.rotation, transform.offsetX) = (30, 3, 8)
+        for finishing in [nil, transform] { for shape in Crop.allCases where shape != .original { for turns in 0..<4 { for centre in [0.0, 0.37, 1] {
             var old = Edits()
-            (old.crop, old.turns, old.centerX, old.centerY) = (shape, turns, centre, 1 - centre)
+            (old.crop, old.turns, old.centerX, old.centerY, old.finishing) = (shape, turns, centre, 1 - centre, finishing)
             var new = old
             new.setCrop(old.cropFrame(photo: shown(turns)))
             let before = try await engine.render(input, edits: old, edge: 0), after = try await engine.render(input, edits: new, edge: 0)
             same = same && new.crop == .original && before.width == after.width && bytes(before) == bytes(after)
-        } } }
-        try Checks.expect(same, "older fixed shapes keep every pixel as free crops")
+        } } } }
+        try Checks.expect(same, "older fixed shapes keep every pixel as free crops, with and without Transform")
 
         // The tool draws the frame on the photo after Transform. The result has to match it.
         for turns in 0..<4 {

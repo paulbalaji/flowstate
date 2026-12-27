@@ -385,8 +385,10 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     second.edits.exposure = -1
     var imported = try workspacePhoto(root.appending(path: "crop-c.jpg"), bytes: Data([3]), width: 900, height: 600)
     imported.edits.framing = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 5)
-    let original = [first, second, imported].map(\.edits)
-    try catalogue.save([first, second, imported])
+    var level = try workspacePhoto(root.appending(path: "crop-d.jpg"), bytes: Data([4]), width: 900, height: 600)
+    level.edits.framing = CropFraming(rect: [0.1234, 0.2, 0.8, 0.7651], angle: 0, sensorOrientation: 8)
+    let original = [first, second, imported, level].map(\.edits)
+    try catalogue.save([first, second, imported, level])
     let lib = try Library(catalogue: catalogue)
     let undo = UndoManager()
     lib.undo = undo
@@ -455,14 +457,34 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     undo.undo()
     guard !undo.canUndo, lib.photos.map(\.edits) == original else { throw Failure("Undo the whole crop") }
 
-    // A crop never lands on another photo or on top of a newer edit.
+    // Going to another photo or tool saves the crop on the photo it was made for.
     lib.select(first)
     try key("r")
-    step { lib.crop.swap() }
+    try step { try key("x") }
     guard lib.photos.map(\.edits) == original, lib.active?.flag == Flag.none else { throw Failure("Crop swap escaped staging") }
-    lib.select(second)
-    try key("\r")
-    guard !lib.cropTool, lib.photos.map(\.edits) == original, !undo.canUndo else { throw Failure("Redirected pending crop") }
+    step { lib.select(second) }
+    guard lib.cropTool, lib.photos[0].edits.framing != nil, lib.photos[1...].map(\.edits) == Array(original[1...]),
+          try catalogue.load().map(\.edits) == lib.photos.map(\.edits) else { throw Failure("Changing photo lost the crop") }
+    lib.crop.press(.move)
+    lib.crop.pull(by: CGSize(width: 25, height: 0), swept: 0, shift: false, minimum: 20)
+    try step { try key("g") }
+    guard !lib.cropTool, lib.photos[1].edits.framing != nil, lib.photos[2...].map(\.edits) == Array(original[2...]) else { throw Failure("Library lost the crop") }
+    undo.undo()
+    undo.undo()
+    guard !undo.canUndo, lib.photos.map(\.edits) == original else { throw Failure("Undo crops kept by leaving") }
+    lib.send(.develop)
+    lib.select(imported)
+    try key("r")
+    drag(.move, 30, 10)
+    step { lib.filter.stars = 1 }
+    lib.filter.stars = 0
+    guard lib.photos[2].edits.framing != original[2].framing, lib.photos[0...1].map(\.edits) == Array(original[0...1]) else { throw Failure("A filter lost the crop") }
+    undo.undo()
+    if lib.cropTool { try key("\u{1b}") }
+    lib.send(.develop)
+    undo.removeAllActions()
+
+    // A crop leaves newer edits alone.
     lib.select(first)
     try key("r")
     step { lib.crop.swap() }

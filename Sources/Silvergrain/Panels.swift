@@ -268,7 +268,7 @@ struct Inspector: View {
                 // A band of its own between what the camera did and what you do. Healing and masks join here.
                 Hairline()
                 HStack(spacing: 14) {
-                    tool(.adjust, !lib.cropTool, "Edit", "Edit") { lib.endTools() }
+                    tool(.adjust, !lib.cropTool, "Edit", "Edit") { if lib.keepCrop() { lib.endTools() } }
                     tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
                     Spacer(minLength: 0)
                 }

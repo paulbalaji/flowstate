@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The crop menu lists each shape once: Original, 1:1, 4:5, 2:3, 16:9 and Custom. Press X to switch between landscape and portrait.
+- Going to another photo or tool keeps an unfinished crop. Only Escape and Cancel discard it.
 - A crop now stays in place when you use Transform, as in Lightroom. Photos that have both an angled or imported crop and Transform settings will look different.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 - A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
