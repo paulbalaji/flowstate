@@ -6,7 +6,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
     case profile, whiteBalance, exposure, contrast, highlights, shadows, whites, blacks
     case texture, clarity, dehaze, vibrance, saturation, parametricCurve, pointCurve
     case mixer, grayMixer, grading, calibration, sharpening, luminanceNoise, colorNoise
-    case distortion, lensVignette, transform, rotation, vignette, grain, crop, heal, masks
+    case distortion, lensVignette, transform, rotation, vignette, glow, grain, crop, heal, masks
 
     package var title: String {
         switch self {
@@ -37,6 +37,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .transform: "Transform"
         case .rotation: "Rotate (Transform)"
         case .vignette: "Post-Crop Vignette"
+        case .glow: "Glow"
         case .grain: "Grain"
         case .crop: "Crop & Rotation"
         case .heal: "Heal"
@@ -46,7 +47,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
 }
 
 extension Photo {
-    package var copyGroups: Set<EditGroup> { modifiedGroups.subtracting([.crop, .masks]) }
+    package var copyGroups: Set<EditGroup> { modifiedGroups.subtracting([.crop, .heal, .masks]) }
 
     package var modifiedGroups: Set<EditGroup> {
         var groups = edits.modifiedGroups
@@ -104,8 +105,21 @@ extension Edits {
     // RAW temperature and tint are absolute. A finished picture has only
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
-                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil) throws -> (edits: [Edits], skipped: Int) {
+                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false) throws -> (edits: [Edits], skipped: Int) {
         var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
+        // Only transfers between photos combine local work. Internal group
+        // restoration (including Undo and panel comparisons) still replaces it.
+        if previous == nil {
+            for i in photos.indices {
+                let own = photos[i].edits
+                if groups.contains(.heal) {
+                    values[i].repairs = try repairs.map { try $0.adding(to: own.repairs) } ?? own.repairs
+                }
+                if groups.contains(.masks), preset || masks?.hasSubject != true {
+                    values[i].masks = masks.flatMap { MaskSet.add($0, to: own.masks) } ?? own.masks
+                }
+            }
+        }
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
         var skipped = 0
         if balance {

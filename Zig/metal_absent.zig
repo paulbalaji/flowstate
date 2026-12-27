@@ -20,3 +20,4 @@ export fn sg_brush_encode(_: *anyopaque, _: *const anyopaque, _: usize, _: u32, 
 export fn sg_brush_submit(_: *anyopaque) bool {
     return false;
 }
+export fn sg_metal_lend(_: *anyopaque, _: *const anyopaque) void {}

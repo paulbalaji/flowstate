@@ -41,7 +41,7 @@ extension Photo {
     /// Whether Develop changed anything besides the crop, which has its own mark.
     var developed: Bool {
         let edit = edits
-        if edit.repairs != nil { return true }
+        if edit.glow != nil || edit.repairs != nil { return true }
         if edit.exposure != 0 || edit.contrast != 1 || edit.saturation != 1 ||
             (edit.vibrance ?? 0) != 0 { return true }
         if isRaw ? edit.white != nil : edit.warmth != 0 || (edit.tint ?? 0) != 0 { return true }

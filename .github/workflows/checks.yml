@@ -1,3 +1,6 @@
+# GitHub's own runners cost nothing for a public repository, with about five Macs at a time. We looked at Depot on
+# 27 December 2026: its runners for GitHub need an organisation, and Depot CI costs about $0.08 per macOS minute.
+# Look again for macOS 27, which GitHub does not offer yet.
 name: macOS
 on: [push, pull_request]
 
@@ -19,7 +22,7 @@ jobs:
       contents: read
       actions: read
     outputs:
-      code: ${{ steps.changes.outputs.code }}
+      jobs: ${{ steps.choose.outputs.jobs }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -32,35 +35,37 @@ jobs:
             grep -qF "screenshots/$scene.jpg" website/index.html
             grep -qF "website/screenshots/$scene.jpg" README.md
           done
-      - name: Look for changes outside the documentation and website
-        id: changes
-        shell: bash
+      - name: Check the pages, links and sitemap of the website
+        run: python3 Scripts/website.py --check
+      - name: Choose the jobs that these changes can break
+        id: choose
         env:
-          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
-        # A branch is compared with main, so a cancelled run never leaves code untested.
-        # On main, documentation skips the other jobs only when the previous push passed.
-        # A tag skips them when its commit already passed on main.
-        run: |
-          passed() {
-            local runs
-            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs?event=push&branch=main&status=success&head_sha=$1" --jq .total_count) && [[ $runs -gt 0 ]]
-          }
-          code=true base=
-          case $GITHUB_REF in
-            refs/tags/*) if passed "$(git rev-parse HEAD)"; then code=false; fi ;;
-            refs/heads/main) if passed "$BEFORE"; then base=$BEFORE; fi ;;
-            *) base=$(git merge-base origin/main HEAD) || base= ;;
-          esac
-          if [[ -n $base ]] && changed=$(git diff --name-only --no-renames "$base" HEAD) &&
-             ! grep -qvE '^(docs/|website/|[^/]+\.md$|LICENSE$|wrangler\.jsonc$)' <<< "$changed"; then
-            code=false
-          fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+        run: python3 Scripts/ci_jobs.py
+
+  # Branches can read main's caches and not each other's. This fills them, as a commit that passed runs nothing else here.
+  cache:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15, compiled: app }
+          - { os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+        with:
+          compiled: ${{ matrix.compiled }}
+      - if: matrix.compiled
+        run: Scripts/zig.sh objects
 
   portable:
     needs: site
-    if: needs.site.outputs.code == 'true'
+    if: contains(fromJSON(needs.site.outputs.jobs), 'portable')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
@@ -76,7 +81,7 @@ jobs:
 
   tools:
     needs: site
-    if: needs.site.outputs.code == 'true'
+    if: contains(fromJSON(needs.site.outputs.jobs), 'tools')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
@@ -84,44 +89,89 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
+        with:
+          compiled: kernels
       - name: Check comparison metrics on synthetic data
         run: .build/toolchain/bin/python -W error Scripts/run_tests.py
 
-  check:
+  # The next three build on a Mac at the same time. The app is the longest, so nothing is in it that can run elsewhere.
+  engine:
     needs: site
-    if: needs.site.outputs.code == 'true'
+    if: contains(fromJSON(needs.site.outputs.jobs), 'engine')
     runs-on: macos-15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+        with:
+          compiled: tests
+      - name: Test the Zig engine
+        run: Scripts/zig.sh test-core
+
+  native:
+    needs: site
+    if: contains(fromJSON(needs.site.outputs.jobs), 'native')
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - name: Test the Zig core, rendering parity and Swift integration
+        with:
+          compiled: app
+      - name: Test rendering parity and the Swift integration
         run: |
           .build/toolchain/bin/python Scripts/synthetic_dng.py "$RUNNER_TEMP/Chart.dng"
-          FLOWSTATE_TEST_DNG="$RUNNER_TEMP/Chart.dng" Scripts/zig.sh test
+          FLOWSTATE_TEST_DNG="$RUNNER_TEMP/Chart.dng" Scripts/zig.sh test-host
 
   package:
     needs: site
-    if: needs.site.outputs.code == 'true'
+    if: contains(fromJSON(needs.site.outputs.jobs), 'package')
     runs-on: macos-15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - name: Package and verify the macOS app
+        with:
+          compiled: app
+      - name: Package the app and build the tools that go with it
         run: |
+          Scripts/package.sh tools
+          # Preserve executable permissions and the signed bundle across runners.
+          tar -C .build -cf "$RUNNER_TEMP/app.tar" flowstate.app RenderPairs Screenshots wordmark.svg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: ${{ runner.temp }}/app.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # The rest runs the packaged app.
+  install-15:
+    needs: [site, package]
+    if: contains(fromJSON(needs.site.outputs.jobs), 'install-15')
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+          path: .build
+      - name: Install the app, which checks its workspace on macOS 15, and install it again over itself
+        run: |
+          tar -C .build -xf .build/app.tar
           FLOWSTATE_INSTALL_DIR="$(mktemp -d)"
           export FLOWSTATE_INSTALL_DIR
-          Scripts/install.sh
-          Scripts/install.sh
+          Scripts/install.sh .build/flowstate.app
+          Scripts/install.sh .build/flowstate.app
           codesign --verify --strict "$FLOWSTATE_INSTALL_DIR/flowstate.app"
           contents="$FLOWSTATE_INSTALL_DIR/flowstate.app/Contents"
           icon=$(plutil -extract CFBundleIconFile raw "$contents/Info.plist")
@@ -130,99 +180,46 @@ jobs:
             test -s "$FLOWSTATE_INSTALL_DIR/App.iconset/icon_${size}x${size}.png"
             test -s "$FLOWSTATE_INSTALL_DIR/App.iconset/icon_${size}x${size}@2x.png"
           done
-          "$FLOWSTATE_INSTALL_DIR/flowstate.app/Contents/MacOS/flowstate" --check-workspace
-          # Preserve executable permissions and the signed bundle across runners.
-          tar -C "$FLOWSTATE_INSTALL_DIR" -cf "$RUNNER_TEMP/flowstate.tar" flowstate.app
-      - uses: actions/upload-artifact@v7
-        with:
-          name: packaged-app
-          path: ${{ runner.temp }}/flowstate.tar
-          if-no-files-found: error
-          retention-days: 1
       - name: Render an XMP adjustment and capture the demo workspace
+        if: ${{ !cancelled() }}
         run: |
-          .build/toolchain/bin/python - <<'PY'
-          import json
-          import subprocess
-          import tempfile
-          from pathlib import Path
-          from urllib.parse import unquote, urlsplit
-          from PIL import Image
-
-          with tempfile.TemporaryDirectory() as scratch:
-              root = Path(scratch)
-              source, settings = root / "source.jpg", root / "settings.xmp"
-              Image.new("RGB", (96, 64), (80, 80, 80)).save(source)
-              settings.write_text('''<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-                <rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
-                  crs:Exposure2012="1.0"/></rdf:RDF>''')
-              pair = {"raw": str(source), "settings": str(settings)}
-              (root / "inputs.json").write_text(json.dumps([pair, dict(pair, tiff=True)]))
-              subprocess.run(["Scripts/zig.sh", "render", "--", scratch], check=True)
-              result = json.loads((root / "0.json").read_text())
-              assert result["written"] and "Exposure2012" in result["supported"], result
-              with Image.open(root / "0/frame-0001.jpg") as output:
-                  assert output.size == (96, 64)
-                  assert output.convert("RGB").getpixel((48, 32))[0] > 80
-              from Scripts.tone_metrics import read_tiff
-              rgb = read_tiff(root / "1/frame-0001.tif")
-              assert rgb.shape == (64, 96, 3) and rgb[32, 48, 0] > 80 * 257
-              import sqlite3
-              manifest = root / "manifest.json"
-              row = dict(raw=str(source), albums=["Selects"], rating=4, flag="pick")
-              manifest.write_text(json.dumps([dict(row, id="master", settings=str(settings)),
-                                              dict(row, id="copy", master="master", mono=True)]))
-              project = root / "fixture.flowstate"
-              original = source.read_bytes()
-              command = ["Scripts/zig.sh", "render", "--", "--mirror", manifest, project, root]
-              journal = root / "fixture.flowstate-journal"
-              journal.write_bytes(b"recovery")
-              refused = subprocess.run(command, capture_output=True, text=True)
-              assert refused.returncode != 0 and "A catalogue recovery file already exists here." in refused.stderr, refused
-              assert journal.read_bytes() == b"recovery" and not project.exists()
-              journal.unlink()
-              subprocess.run(command, check=True)
-              with sqlite3.connect(project) as db:
-                  records = [json.loads(r[0]) for r in db.execute("SELECT record FROM photos ORDER BY rowid")]
-              assert len(records) == 2 and records[0]["url"] == records[1]["url"]
-              assert records[0]["edits"]["exposure"] == 1
-              assert records[1]["virtualCopy"] == "copy" and records[1]["edits"]["basic"]["profile"] == "Monochrome"
-              assert source.read_bytes() == original and all(row["albums"] == ["Selects"] for row in records)
-              moved = root / "new location.jpg"
-              source.rename(moved)
-              locate = ["Scripts/zig.sh", "render", "--"]
-              matches = subprocess.check_output(locate + ["--find-original", project, source, root])
-              candidate, = json.loads(matches)
-              assert moved.samefile(candidate)
-              subprocess.run(locate + ["--relink", project, source, moved], check=True)
-              with sqlite3.connect(project) as db:
-                  updated = [json.loads(r[0]) for r in db.execute("SELECT record FROM photos ORDER BY rowid")]
-              target = updated[0]["url"]
-              assert moved.samefile(unquote(urlsplit(target).path))
-              assert updated == [dict(record, url=target) for record in records]
-              assert moved.read_bytes() == original
-              moved.rename(source)
-              subprocess.run(["Scripts/zig.sh", "screenshots", "--", scratch, str(source)], check=True)
-              for scene in ("develop", "library"):
-                  with Image.open(root / f"{scene}.jpg") as frame:
-                      assert frame.width >= 1320 and frame.height >= 830
-                      assert frame.width * 830 == frame.height * 1320
-          PY
-          RENDER_PAIRS="$(swift build -c release --show-bin-path)/RenderPairs" .build/toolchain/bin/python -W error Scripts/run_tests.py test_reference_render test_iphone_import test_app_score
+          python3 -m venv .build/toolchain
+          .build/toolchain/bin/python -m pip install --no-compile --disable-pip-version-check 'numpy>=2,<3' 'Pillow>=11.1,<13' 'tifffile>=2024.1'
+          RENDER_PAIRS="$PWD/.build/RenderPairs" SCREENSHOTS="$PWD/.build/Screenshots" .build/toolchain/bin/python -W error Scripts/run_tests.py test_app_tools test_reference_render test_iphone_import test_app_score
 
   workspace-26:
-    needs: package
+    needs: [site, package]
+    if: contains(fromJSON(needs.site.outputs.jobs), 'workspace-26')
     runs-on: macos-26
     timeout-minutes: 5
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: packaged-app
+          name: app
       - name: Check the packaged workspace on macOS 26
         run: |
-          tar -xf flowstate.tar
+          tar -xf app.tar
           codesign --verify --strict flowstate.app
-          FLOWSTATE_HOME="$(mktemp -d)"
-          export FLOWSTATE_HOME FLOWSTATE_BACKGROUND=1
-          export SILVERGRAIN_HOME="$FLOWSTATE_HOME" SILVERGRAIN_BACKGROUND=1
-          flowstate.app/Contents/MacOS/flowstate --check-workspace
+          FLOWSTATE_BACKGROUND=1 FLOWSTATE_HOME="$(mktemp -d)" flowstate.app/Contents/MacOS/flowstate --check-workspace
+
+  controls-26:
+    needs: [site, package]
+    if: contains(fromJSON(needs.site.outputs.jobs), 'controls-26')
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+      - name: End a drag on every control of the packaged app on macOS 26
+        env:
+          # Taken from the matrix itself, so the parts always cover the whole table.
+          FLOWSTATE_PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
+        run: |
+          tar -xf app.tar
+          codesign --verify --strict flowstate.app
+          FLOWSTATE_BACKGROUND=1 FLOWSTATE_HOME="$(mktemp -d)" flowstate.app/Contents/MacOS/flowstate --check-controls

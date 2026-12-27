@@ -22,6 +22,14 @@ extension Checks {
             throw Failure("Accepted an unsupported RAW layout")
         } catch { try expect(error.localizedDescription == unsupported, "import rejects an unsupported RAW layout") }
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(jpeg)) as? [String: Any] ?? [:]
+        // A drive that goes away takes the pages of a mapped file with it, and the next look at one ends the app.
+        guard let held = LensCorrections.original(input) else { throw Failure("Cannot read the DNG") }
+        let backing = held.withUnsafeBytes { memory in
+            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            _ = proc_regionfilename(getpid(), UInt64(UInt(bitPattern: memory.baseAddress)), &path, UInt32(path.count))
+            return String(cString: path)
+        }
+        try expect(!backing.hasSuffix("/ricoh.dng") && held == Data(contentsOf: input), "lens data is read and never mapped")
         fields["url"] = input.absoluteString
         fields["digest"] = try SHA256.hash(data: Data(contentsOf: input)).map { String(format: "%02x", $0) }.joined()
         let raw = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
@@ -131,6 +139,16 @@ extension Checks {
                    "an unsupported file is remembered without reading it again")
         try expect(try await Imaging(previews: previews).prepareEngine(raw) == .offline,
                    "an offline original is reported")
+        // Only the unedited picture is saved. An edit has to use it while the drive is away.
+        var away = raw
+        away.edits = raw.initialEdits
+        guard let unedited = viewer.engineProxy(away) else { throw Failure("Missing preview name") }
+        try await engine.writeRenderedJPEG(picture, to: unedited, options: ExportOptions())
+        away.edits.exposure = 0.5
+        for edge in [640, 2048] {
+            let shown = try await Imaging(previews: previews).load(away, edge: edge)
+            try expect(shown.outdated, "an edited offline RAW shows its unedited picture, marked, at \(edge)")
+        }
 
         let env = ProcessInfo.processInfo.environment
         try await maskRAWChecks(env["MASK_RAWS"], folder: folder)

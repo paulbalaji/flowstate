@@ -323,12 +323,14 @@ package struct DeliveryReport: Sendable {
             Imaging.recordBaseline(output.source, data)
         }
         try Task.checkCancellation()
-        let temporary = url.deletingLastPathComponent().appending(path: ".\(UUID())")
+        let temporary = url.deletingLastPathComponent().appending(path: ".flowstate-\(UUID().uuidString).partial")
         let directory = parent.fileDescriptor
         try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
         let fd = openat(directory, temporary.lastPathComponent, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        // Says that the file is in use. Where a drive has no locks, clearPartials can’t take one and leaves it alone.
+        flock(fd, LOCK_EX | LOCK_NB)
         var info = stat()
         defer {
             var current = stat()
@@ -392,6 +394,7 @@ extension Photo {
             case .colorNoise: finish.chroma > 0
             case .lensVignette: finish.lensAmount != 0
             case .vignette: finish.amount != 0
+            case .glow: edits.glow?.active == true
             case .grain: finish.grain > 0
             case .crop: hasDeliveryCrop
             case .whiteBalance: isRaw ? edits.white != nil || pendingBalance : edits.warmth != 0 || (edits.tint ?? 0) != 0
@@ -576,6 +579,17 @@ package struct DeliveryBatch: Sendable {
         return remaining.isEmpty ? nil : DeliveryBatch(plans: remaining, location: location, parent: parent, options: options)
     }
 
+    /// The same files, drawn with the edits their photos have now.
+    package func updating(_ current: (Photo) -> Photo) -> DeliveryBatch {
+        var batch = self
+        for plan in batch.plans.indices {
+            for output in batch.plans[plan].outputs.indices {
+                batch.plans[plan].outputs[output].source = current(plans[plan].outputs[output].source)
+            }
+        }
+        return batch
+    }
+
     package var replacements: [String] {
         plans.flatMap { $0.outputs.compactMap { $0.replacing == nil ? nil : $0.name } }
     }
@@ -754,6 +768,7 @@ extension Imaging {
         let parent = batch.parent.reconnected(at: batch.location)
         let hold = parent.hold()
         defer { try? hold?.close() }
+        try? Self.clearPartials(in: batch.location.folder, directory: parent.fileDescriptor)
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
             var results = [DeliveryReport](repeating: DeliveryReport(), count: batch.count)
             var queue = JobQueue(count: batch.count, workers: workers)

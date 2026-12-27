@@ -184,6 +184,7 @@ private func run(_ directory: URL, verify: Bool) async throws {
 
 @main enum WorkflowBench {
     static func main() async {
+        reportCrashesHere()
         do {
             guard CommandLine.arguments.count == 3, ["run", "verify"].contains(CommandLine.arguments[1]) else {
                 throw Failure("Usage: WorkflowBench run NEW_DIR | verify EXISTING_DIR")

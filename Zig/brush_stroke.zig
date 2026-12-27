@@ -106,7 +106,9 @@ pub const Node = struct {
 };
 
 pub const Drag = struct {
-    canvas: b.Canvas,
+    // The event thread records only the settings and original points. A
+    // preview can paint the same samples independently, even after a lift.
+    canvas: ?b.Canvas,
     dirty: b.Region = .{},
     serial: u32 = 0,
     settings: Settings = undefined,
@@ -115,7 +117,7 @@ pub const Drag = struct {
     last: Point = undefined,
 
     pub fn begin(self: *Drag, s: Settings) !void {
-        if (!s.valid() or (s.follow != 0 and self.canvas.guide == null)) return invalid;
+        if (!s.valid() or (s.follow != 0 and self.canvas != null and self.canvas.?.guide == null)) return invalid;
         self.settings = s;
         self.serial += 1;
         self.run = null;
@@ -124,7 +126,8 @@ pub const Drag = struct {
     }
 
     pub fn input(self: *Drag, view: handles.View, pos: handles.P, pressure: f32) !void {
-        if (view.width != self.canvas.width or view.height != self.canvas.height or self.bytes.items.len < 16 or
+        if (self.canvas) |canvas| if (view.width != canvas.width or view.height != canvas.height) return invalid;
+        if (self.bytes.items.len < 16 or
             !b.unit(pressure) or !(@abs(pos.x) <= 1e12 and @abs(pos.y) <= 1e12)) return invalid;
         var upright = view;
         upright.orientation = 1;
@@ -152,14 +155,16 @@ pub const Drag = struct {
         const run = self.bytes.items[self.run.?..];
         std.mem.writeInt(u32, run[0..4], @intCast((run.len - 4) / 12), .little);
         const pair = [_]Point{ self.last, point };
-        try self.canvas.paint(self.serial, self.settings, if (first) pair[1..] else &pair, first);
-        try self.canvas.submit();
+        if (self.canvas) |canvas| {
+            try canvas.paint(self.serial, self.settings, if (first) pair[1..] else &pair, first);
+            try canvas.submit();
+        }
         self.last = point;
     }
 
     pub fn deinit(self: *Drag) void {
         self.bytes.deinit(alloc);
-        self.canvas.deinit();
+        if (self.canvas) |canvas| canvas.deinit();
     }
 };
 
@@ -206,10 +211,10 @@ pub const Book = struct {
                     continue;
                 }
                 try self.roots.ensureUnusedCapacity(alloc, 1);
-                const node = if (subject) try source.getSubject(key) orelse {
+                const node = (if (subject) try source.getSubject(key) else try source.getBrush(key)) orelse {
                     self.missing = true;
                     continue;
-                } else try source.get(key);
+                };
                 if (node.is_subject != subject) {
                     node.release();
                     return invalid;
@@ -231,18 +236,93 @@ pub const Book = struct {
     }
 };
 
+// A preset is self-contained. Write parents before children and share every
+// common prefix. Zero starts a stroke chain, maxInt marks a Subject plane.
+const subject_tag = std.math.maxInt(u32);
+
+fn pack(book: *const Book) ![]u8 {
+    var bytes: std.ArrayList(u8) = .empty;
+    errdefer bytes.deinit(alloc);
+    var indices: std.AutoHashMapUnmanaged(Head, u32) = .empty;
+    defer indices.deinit(alloc);
+    var chain: std.ArrayList(*Node) = .empty;
+    defer chain.deinit(alloc);
+    var roots = book.roots.valueIterator();
+    while (roots.next()) |root| {
+        var next: ?*Node = root.*;
+        while (next) |node| : (next = node.parent) {
+            if (indices.contains(node.key)) break;
+            try chain.append(alloc, node);
+        }
+        while (chain.pop()) |node| {
+            const parent: u32 = if (node.parent) |p| indices.get(p.key).? else if (node.is_subject) subject_tag else 0;
+            try bytes.appendSlice(alloc, std.mem.asBytes(&parent));
+            const size: u32 = @intCast(node.data.len);
+            try bytes.appendSlice(alloc, std.mem.asBytes(&size));
+            try bytes.appendSlice(alloc, node.data);
+            try indices.put(alloc, node.key, indices.count() + 1);
+        }
+    }
+    return bytes.toOwnedSlice(alloc);
+}
+
+pub export fn sg_brush_pack(book: *const Book, length: *usize) ?[*]u8 {
+    const bytes = pack(book) catch return null;
+    length.* = bytes.len;
+    return bytes.ptr;
+}
+
+fn unpack(bytes: []const u8, book: *Book) !void {
+    var nodes: std.ArrayList(?*Node) = .empty;
+    defer nodes.deinit(alloc);
+    var rest = bytes;
+    var remaining: usize = max_edit;
+    while (rest.len >= 8) {
+        const parent = std.mem.readInt(u32, rest[0..4], .little);
+        const len = std.mem.readInt(u32, rest[4..8], .little);
+        rest = rest[8..];
+        if (len > rest.len or len > remaining or len < 9) break;
+        const data = rest[0..len];
+        rest = rest[len..];
+        remaining -= len;
+        try nodes.append(alloc, null);
+        const node = if (parent == subject_tag) blk: {
+            alpha.validate(data) catch continue;
+            break :blk try Node.subject(data);
+        } else blk: {
+            if (parent >= nodes.items.len) continue;
+            const prior = if (parent == 0) null else nodes.items[parent - 1] orelse continue;
+            if (prior) |p| if (p.is_subject) continue;
+            break :blk Node.create(prior, data) catch continue;
+        };
+        defer node.release();
+        const entry = try book.roots.getOrPut(alloc, node.key);
+        if (!entry.found_existing) entry.value_ptr.* = node.retain();
+        nodes.items[nodes.items.len - 1] = entry.value_ptr.*;
+    }
+}
+
+pub export fn sg_brush_unpack(set: *const m.Set, data: ?[*]const u8, len: usize, out: *?*Book) c_int {
+    var all: Book = .{ .missing = true };
+    defer all.deinit();
+    if (data) |bytes| unpack(bytes[0..len], &all) catch return 4;
+    // Recomputed hashes must match the exact heads in the saved edit.
+    return sg_brush_select(set, &all, null, null, out);
+}
+
 const Sources = struct {
     first: ?*const Book,
     other: ?*const Book,
     lift: ?*Node,
     fn getSubject(self: Sources, key: Head) !?*Node {
-        return self.get(key) catch |err| if (self.first != null and self.first.?.missing) null else err;
+        return self.getBrush(key);
     }
-    fn get(self: Sources, key: Head) !*Node {
+    fn getBrush(self: Sources, key: Head) !?*Node {
         if (self.lift) |n| if (std.mem.eql(u8, &n.key, &key)) return n.retain();
         for ([_]?*const Book{ self.first, self.other }) |src| if (src) |book| {
             if (book.roots.get(key)) |node| return node.retain();
         };
+        if ((self.first != null and self.first.?.missing) or (self.other != null and self.other.?.missing)) return null;
         return error.MissingBrush;
     }
 };
@@ -255,7 +335,10 @@ pub export fn sg_brush_select(set: *const m.Set, first: ?*const Book, other: ?*c
 pub export fn sg_has_subject(book: *const Book) bool {
     return book.has_subject;
 }
-pub export fn sg_subject_missing(book: *const Book) bool {
+pub export fn sg_mask_missing(book: *const Book, set: *const m.Set, index: usize) bool {
+    return book.missing and index < set.masks.len and missingData(book, set.masks[index].components);
+}
+pub export fn sg_brush_incomplete(book: *const Book) bool {
     return book.missing;
 }
 pub export fn sg_brush_release(book: *Book) void {
@@ -268,17 +351,23 @@ pub export fn sg_brush_guided(book: *const Book) bool {
     return false;
 }
 
+pub export fn sg_brush_recorder() ?*Drag {
+    const drag = alloc.create(Drag) catch return null;
+    drag.* = .{ .canvas = null };
+    return drag;
+}
+
 pub export fn sg_brush_open(w: u32, h: u32, guide: ?[*]const [4]u8, parent: ?*Node) ?*Drag {
     const drag = alloc.create(Drag) catch return null;
     drag.* = .{ .canvas = b.Canvas.init(w, h, guide) catch {
         alloc.destroy(drag);
         return null;
     } };
-    if (parent) |node| drag.serial = node.replay(drag.canvas) catch {
+    if (parent) |node| drag.serial = node.replay(drag.canvas.?) catch {
         sg_brush_close(drag);
         return null;
     };
-    drag.canvas.dirty = &drag.dirty;
+    drag.canvas.?.dirty = &drag.dirty;
     return drag;
 }
 pub export fn sg_brush_close(drag: *Drag) void {
@@ -323,10 +412,10 @@ fn uses(parts: []const m.Component, key: Head) bool {
     return false;
 }
 
-fn missingSubject(book: *const Book, parts: []const m.Component) bool {
+fn missingData(book: *const Book, parts: []const m.Component) bool {
     for (parts) |part| switch (part.shape) {
-        .group => |items| if (missingSubject(book, items)) return true,
-        .subject => |key| if (!book.roots.contains(b.head(key) catch return true)) return true,
+        .group => |items| if (missingData(book, items)) return true,
+        .brush, .subject => |key| if (!book.roots.contains(b.head(key) catch return true)) return true,
         else => {},
     };
     return false;
@@ -335,13 +424,15 @@ fn missingSubject(book: *const Book, parts: []const m.Component) bool {
 pub export fn sg_brush_bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, guide: ?[*]const [4]u8, live: ?*Drag) bool {
     if (set.brushes.count() != 0 or set.frame.width != 0) return false;
     const a = set.owner.allocator();
-    if (live) |drag| set.brushes.put(a, pending, &drag.canvas) catch return false;
+    if (live) |drag| {
+        if (drag.canvas) |*canvas| set.brushes.put(a, pending, canvas) catch return false else return false;
+    }
     const roots = book orelse return true;
     if (roots.missing) {
         // Disable the entire dependent layer before inversion or subtraction.
         // Keep the original record intact for recovery from a backup.
         const masks = a.dupe(m.Mask, set.masks) catch return false;
-        for (masks) |*mask| if (missingSubject(roots, mask.components)) {
+        for (masks) |*mask| if (missingData(roots, mask.components)) {
             mask.unsupported = .{ .kind = "Subject", .data = "" };
         };
         set.masks = masks;

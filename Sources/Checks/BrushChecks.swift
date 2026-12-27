@@ -194,16 +194,15 @@ extension Checks {
         photo.edits = Edits()
         try reopened.save([photo])
         try expect(try reopened.load()[0].edits.masks == nil && text(file, count) == "500", "Reset removes the head and retains Undo data")
-        for (sql, reason) in [("UPDATE brush_nodes SET stroke=zeroblob(32) WHERE parent IS NULL", "A saved brush stroke is damaged."),
-                              ("DELETE FROM brush_nodes WHERE parent IS NULL", "A saved brush stroke is missing.")] {
+        for sql in ["UPDATE brush_nodes SET stroke=zeroblob(32) WHERE parent IS NULL", "DELETE FROM brush_nodes WHERE parent IS NULL"] {
             try run(recovered, sql)
             let broken = try archive.load()[0]
-            do { _ = try await engine.preview(broken, edge: 315); throw Failure("Drew invalid brush data") }
-            catch let failure as Failure where failure.localizedDescription == reason {}
+            guard let warning = broken.edits.masks?.maskWarning else { throw Failure("No warning for missing paint") }
+            _ = try await engine.preview(broken, edge: 315)
             do { try await archive.backup(to: folder.appending(path: "Invalid.flowstate")); throw Failure("Copied invalid brush data") }
-            catch let failure as Failure where failure.localizedDescription == reason {}
+            catch let failure as Failure where failure.localizedDescription == warning {}
         }
-        print("PASS missing and damaged parents each stop rendering and backup with the exact reason")
+        print("PASS missing or damaged paint leaves other edits visible and prevents an incomplete backup")
     }
 }
 

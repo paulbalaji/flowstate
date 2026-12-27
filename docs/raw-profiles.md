@@ -65,15 +65,16 @@ red and blue use the four axial neighbours two pixels away. Ignore
 positions outside the mosaic. Round to the nearest integer, with ties
 up. If all four neighbours are missing, try the square ring two pixels
 away, then four pixels away. Average the unmarked sites on the same
-Bayer phase in the first usable ring. Require the whole ring to fit
-inside the mosaic. Reject the site if neither ring supplies a sample.
+Bayer phase in the first usable ring, on whichever sides lie inside the
+mosaic. Reject the file if neither ring supplies a sample.
 One ISO 50000 original had 16 such clusters among 777,622 zero samples.
 
 In the final eight columns of the 9,536-column mosaic, outside the
-default crop, use the existing margin rule instead of those rings.
+default crop, first use the existing margin rule.
 Check the original row two, four, six and eight columns to the left,
 in that order. Copy the first unmarked sample. These offsets preserve
-the Bayer phase. Reject the site if all four are marked.
+the Bayer phase. If all four are marked, use the rings two, four, six
+and eight pixels away. Reject the file if none supplies a sample.
 
 Seven of nine ISO 100 originals from
 [Photolari’s Barcelona shoot](https://photolari.com/leica-q3-que-tiene-de-especial-esta-compacta-de-6000-euros/)

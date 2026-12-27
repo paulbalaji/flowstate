@@ -232,12 +232,12 @@ private final class NativeGuides: @unchecked Sendable {
         }
     }
 
-    func texture(_ edits: Edits, device: MTLDevice) throws -> CIImage? {
+    func texture(_ edits: Edits, light: PicturePreview?, device: MTLDevice) throws -> CIImage? {
         var settings = camera.settings(edits)
         return try edits.withEngineSettings(edge: 0, raw: true) { develop in
             settings.develop = develop
             return try PicturePreview.image(device, width: Int(rect.width), height: Int(rect.height)) {
-                sg_guides_texture(handle, &settings, $0)
+                sg_guides_texture(handle, &settings, light?.handle, $0)
             }
         }
     }
@@ -299,6 +299,17 @@ package actor EngineQueue {
     }
 
     private var section: (rect: CGRect, preview: PicturePreview)?
+    // The whole photo at Fit, whose light every glowing section shares.
+    private var light: PicturePreview?
+
+    private func light(for photo: Photo) throws -> PicturePreview? {
+        guard photo.edits.glow?.active == true, let whole = frame(photo) else { return nil }
+        if light?.camera !== whole {
+            light = nil
+            light = try PicturePreview(whole)
+        }
+        return light
+    }
 
     // Navigator and histogram may still be rendering Fit on Imaging.
     // Draw the section on the original's serial queue, sharing the
@@ -309,11 +320,12 @@ package actor EngineQueue {
         if original?.frame.suits(photo.edits) == false { _ = try native(photo) }
         guard let original else { return nil }
         if section?.rect != rect { section = (rect, try PicturePreview(original.frame, region: rect)) }
+        let glow = try light(for: photo)
         let image: CIImage
-        if let live = try section?.preview.section(photo.edits, device: base.texture.device) {
+        if let live = try section?.preview.section(photo.edits, light: glow, device: base.texture.device) {
             image = live
         } else if let guides, guides.rect == rect,
-                  let live = try guides.texture(photo.edits, device: base.texture.device) {
+                  let live = try guides.texture(photo.edits, light: glow, device: base.texture.device) {
             image = live
         } else if let tile = try guidedImage(photo, rect: rect) {
             image = CIImage(cgImage: tile)
@@ -331,7 +343,7 @@ package actor EngineQueue {
     }
 
     package func retainOnly(_ digest: String?) {
-        if original?.digest != digest { guides = nil; section = nil; original = nil }
+        if original?.digest != digest { guides = nil; section = nil; light = nil; original = nil }
         if finished?.digest != digest { finished = nil; repaired = nil }
     }
 
@@ -360,7 +372,6 @@ package actor EngineQueue {
     // Keep full-size work on the original's queue. The visible canvas
     // can still answer a new drag from its reduced frame.
     func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
-        guard photo.edits.masks?.book == nil else { return nil }
         try Task.checkCancellation()
         if let match = fits.last(where: { $0.digest == photo.digest && $0.edits == photo.edits }) {
             return match.image
@@ -371,7 +382,10 @@ package actor EngineQueue {
             let frame = try native(photo, keep: keep)
             guard frame.needsFit || photo.needsCropFit else { return nil }
             try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
-            image = try frame.image(photo.edits, edge: 2048, geometryOnly: false)
+            let masks = try imaging.brushMasks(photo.edits, frame.width, frame.height) {
+                CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
+            }
+            image = try frame.image(photo.edits, edge: 2048, geometryOnly: false, prepared: masks)
         } else {
             guard photo.needsCropFit else { return nil }
             if keep { retainOnly(photo.digest) }
@@ -553,7 +567,7 @@ extension Imaging {
     }
 
     package nonisolated func needsFit(_ photo: Photo) -> Bool {
-        guard photo.edits.masks?.book == nil, !photo.needsDetails, !photo.pendingBalance else { return false }
+        guard photo.edits.masks?.needsOriginal != true, !photo.needsDetails, !photo.pendingBalance else { return false }
         if photo.needsCropFit { return true }
         guard photo.isRaw else { return false }
         return engine.frame(photo)?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)

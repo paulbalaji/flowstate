@@ -21,6 +21,7 @@ extension Edits {
         tone(&settings)
         colour(&settings)
         finish(&settings)
+        if let glow { settings.glow = glow.value }
         // RAW colour noise was removed on the sensor grid before the profile.
         if raw { settings.chroma = 0 }
         var local: OpaquePointer?

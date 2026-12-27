@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Colour and Monochrome replace the Adobe profiles in 0.3.0. You can export edited 16-bit TIFFs, but RAW files from outside the seven supported cameras no longer open.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T06:13:42Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-3-0/">
+  <meta property="og:title" content="Editing without Lightroom · flowstate 0.3.0">
+  <meta property="og:description" content="Colour and Monochrome replace the Adobe profiles in 0.3.0. You can export edited 16-bit TIFFs, but RAW files from outside the seven supported cameras no longer open.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/0-3-0/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Edit without Lightroom, flowstate 0.3.0. Part of a picture: The same glacier edited in Colour, warmer and with more contrast">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Editing without Lightroom · flowstate 0.3.0</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-3-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">flowstate 0.3.0, 27 December 2026</p>
+        <h1 id="title">Edit without Lightroom</h1>
+      </div>
+      <div>
+        <p>Check your camera before updating. flowstate 0.3.0 only opens RAW files from seven cameras. It also replaces the Adobe profiles with Colour and Monochrome, so you can edit without Lightroom Classic installed.</p>
+        <p class="get"><a href="#before">Before you update</a> <a id="all-title" href="https://github.com/paulbalaji/flowstate/releases/tag/v0.3.0">Release notes and download</a></p>
+      </div>
+    </section>
+
+    <section class="pick photo" role="radiogroup" aria-labelledby="grinnell-title">
+      <input id="grinnell-original" name="grinnell" type="radio">
+      <input id="grinnell-colour" name="grinnell" type="radio" checked>
+      <input id="grinnell-mono" name="grinnell" type="radio">
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/grinnell-original.avif"><img src="/photos/grinnell-original.jpg" loading="lazy" width="1800" height="1200" alt="Grey-blue ice below a mountain at Grinnell Glacier before editing"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/grinnell-edited.avif"><img src="/photos/grinnell-edited.jpg" fetchpriority="high" width="1800" height="1200" alt="The same glacier edited in Colour, warmer and with more contrast"></picture>
+        <picture class="three"><source type="image/avif" srcset="/photos/grinnell-mono.avif"><img src="/photos/grinnell-mono.jpg" loading="lazy" width="1800" height="1200" alt="The same glacier in Monochrome with dark ice"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="grinnell-title">Two profiles</h2>
+        <p class="bar">
+          <label for="grinnell-original">Original</label>
+          <label for="grinnell-colour">Colour</label>
+          <label for="grinnell-mono">Monochrome</label>
+        </p>
+        <p>New photos start in Colour. Press V to switch to Monochrome and back.</p>
+        <p>Develop, thumbnails and exports all use the same two, on RAWs as well as JPEGs, HEICs, PNGs and TIFFs.</p>
+        <p class="note">Grinnell Glacier, exported in 0.3.0</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="own-title">
+      <h2 id="own-title">Why replace the Adobe profiles?</h2>
+      <div>
+        <p>An app meant to replace Lightroom can’t depend on it. In 0.2.0, the closest colours came from Adobe’s profiles. They only worked with Lightroom Classic on the same Mac.</p>
+        <p>We removed those profiles along with Standard, Vivid and Soft. Older black and white edits now open in Monochrome. The rest open in Colour. Check older edits before relying on them, as the colours can differ from Lightroom’s.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="cameras-title">
+      <h2 id="cameras-title">Which RAWs still open?</h2>
+      <div>
+        <p>We used to pass RAWs from other cameras to macOS. Some opened, but we hadn’t tested them or adjusted the colour for those cameras. We’ve stopped opening those files. You can still rate, flag and tag them.</p>
+        <p>We’ve added EOS R6 Mark III C-RAW, uncompressed α7 IV files and iPhone 18 Pro ProRAW with JPEG XL. High Efficiency files from Nikon and Canon multiple exposures still don’t open, but now you’re told why. <a href="/features/raw/">Which files open</a></p>
+        <p>We set aside 13 photos to compare with Lightroom. None came close in both profiles across Develop and export. Noisy photos are the hard part, and <a href="/features/high-iso/">that work isn’t finished</a>.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="tiff-title">
+      <h2 id="tiff-title">TIFFs with your edits</h2>
+      <div>
+        <p>TIFF export used to ignore every edit and take one photo at a time. It now keeps your edits and crop and handles a batch. You get 16-bit files in ProPhoto RGB, Display P3 or sRGB, for when the work continues in another editor.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="grey-title">
+      <h2 id="grey-title">A grey workspace</h2>
+      <div>
+        <p>The workspace is now neutral grey so the photo stands out. Sliders are longer and line up. A mark below each shows the default and you can see which ones you’ve changed.</p>
+        <p>Sharpening and noise reduction each show a single amount. Click the name for the controls you use less often. Grain has its own panel.</p>
+        <p>Hold the eye on a panel to see the photo without that panel’s changes.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="presets-title">
+      <h2 id="presets-title">Presets say what they do</h2>
+      <div>
+        <p>Open a preset and you see what it changes, what happens to its profile and what it skips on this photo. A click applies it to the current photo only, unless Auto Sync is on. To change the whole selection, Control-click the preset.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="cards-title">
+      <h2 id="cards-title">Why cards default to Copy</h2>
+      <div>
+        <p>Choose Add on a memory card and you can’t edit or export those photos once you eject it. Import now defaults to Copy for cards and USB sticks and Add for folders. You can also copy, export and back up to exFAT and FAT32 drives.</p>
+        <p>Sharpest first is gone, and Import no longer measures sharpness.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="before" aria-labelledby="before-title">
+      <h2 id="before-title">Before you update</h2>
+      <ul>
+        <li><strong>Back up first.</strong> In 0.2.0, choose File → Back Up Catalogue… and back up your originals separately.</li>
+        <li><strong>Export what you want to keep.</strong> Older edits can look different in the new profiles.</li>
+        <li><strong>Check your camera.</strong> RAWs from other cameras no longer open.</li>
+        <li><strong>There’s a way back.</strong> flowstate saves a dated backup when it updates the catalogue. Open a copy of it in 0.2.0. Edits made after the update aren’t in it.</li>
+      </ul>
+    </section>
+
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

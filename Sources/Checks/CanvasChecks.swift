@@ -85,6 +85,17 @@ extension Checks {
                 throw Failure("Missing crop detail at Fit")
             }
             try await compareCanvas([(fit, expected)], clipping: false)
+            var masked = striped
+            let subject = try [Float](repeating: 1, count: 6).withUnsafeBufferPointer {
+                try MaskSet.subject(nil, mask: nil, combine: .add, width: 3, height: 2, pixels: $0, stride: 3).record
+            }
+            let exposure = MaskSlider.all.first { $0.name == "Exposure" }!.id
+            masked.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure, -1), to: subject).record
+            let soft = try await viewer.canvas(masked, revision: 0)
+            guard viewer.needsFit(masked), let settled = try await viewer.settledCanvas(masked, over: soft, main: true) else {
+                throw Failure("Missing crop detail at Fit with a Subject mask")
+            }
+            try await compareCanvas([(settled, try await viewer.preview(masked, edge: 2048))], clipping: false)
             try await viewer.keepPreview(striped)
             let reopened = Imaging(previews: root)
             guard let saved = try await reopened.openingPreview(striped), saved.size == area.size,

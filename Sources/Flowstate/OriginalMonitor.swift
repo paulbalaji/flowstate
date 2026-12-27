@@ -23,6 +23,8 @@ extension Library {
 }
 
 @MainActor final class OriginalMonitor {
+    /// How long a file has to stay the same before it counts as complete.
+    static var settling = Duration.seconds(2)
     private weak var library: Library?
     private let audit: OriginalAudit
     let discovery: FolderDiscovery
@@ -113,6 +115,7 @@ extension Library {
               library.canUpdateOriginals else { return }
         pendingDiscovery = false
         library.scanningFolders = true
+        let removed = (try? library.catalogue.removedOriginals()) ?? []
         folderTask = Task(priority: .utility) { [weak self, roots = library.trackedFolders, photos = library.photos, discovery] in
             defer {
                 if !Task.isCancelled, let self {
@@ -123,7 +126,7 @@ extension Library {
             }
             do {
                 while !Task.isCancelled {
-                    let changes = try await discovery.scan(roots: roots, photos: photos)
+                    let changes = try await discovery.scan(roots: roots, photos: photos, removed: removed)
                     guard !Task.isCancelled, let self, let library = self.library else { return }
                     guard library.canUpdateOriginals else { pendingDiscovery = true; return }
                     library.newPhotos = changes.additions
@@ -131,7 +134,7 @@ extension Library {
                     library.offlineFolders = changes.offline
                     if !changes.settling { return }
                     // The final write may already have fired its only notification.
-                    try await Task.sleep(for: .seconds(2))
+                    try await Task.sleep(for: Self.settling)
                     guard library.canUpdateOriginals else { pendingDiscovery = true; return }
                     pendingDiscovery = false
                 }

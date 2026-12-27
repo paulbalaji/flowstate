@@ -31,6 +31,7 @@ package struct Preset: Identifiable, Sendable {
     private let controls: [String: Double]
     private var perspective: Perspective?
     private var framing: CropFraming?
+    private let glow: GlowList?
     private let pointCurves: [Channel: PointCurve]
 
     init(url: URL, name: String, folder: String, saved: SavedSettings, skipped: [String]) {
@@ -48,6 +49,7 @@ package struct Preset: Identifiable, Sendable {
         requestedProfiles = []
         whiteMode = SG_WB_MANUAL
         controls = [:]
+        glow = nil
         pointCurves = [:]
     }
 
@@ -134,6 +136,7 @@ package struct Preset: Identifiable, Sendable {
             ("Lens corrections", ["LensProfile", "EmbeddedLens", "LensManual", "Vignette", "AutoLateralCA", "Defringe", "ChromaticAberration"]),
             ("Transform", ["Perspective", "Upright"]),
             ("Vignette", ["PostCropVignette"]),
+            ("Glow", ["Glow"]),
             ("Grain", ["Grain"]),
             ("Calibration", ["ShadowTint", "RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation"]),
             ("Crop", ["Crop"]),
@@ -263,6 +266,7 @@ package struct Preset: Identifiable, Sendable {
             if matrix != [1,0,0,0,1,0,0,0,1] { perspective = Perspective(.lightroom, matrix) }
         }
         pointCurves = curves
+        glow = edits.glow.count > 0 ? GlowList(edits.glow) : nil
         if info.crop {
             framing = CropFraming.fromSensor(rect: [edits.crop.0, edits.crop.1, edits.crop.2, edits.crop.3],
                                              angle: edits.straighten, width: width, height: height, orientation: orientation)
@@ -336,6 +340,8 @@ package struct Preset: Identifiable, Sendable {
             edits.finishing = finish == FinishingEdits() ? nil : finish
         }
         if let framing { edits.framing = framing }
+        // An Amount of zero turns every glow off.
+        if controls["Glow"] != nil { edits.glow = glow }
         // Treatment may clear a neutral Basic record. Apply it first so
         // explicitly supplied zero sliders survive in either field order.
         if let mono = controls[Self.grayscale] { Self.assign(Self.grayscale, mono, to: &edits) }

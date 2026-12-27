@@ -98,6 +98,7 @@ package struct Edits: Codable, Hashable, Sendable {
     package var colour: ColourEdits?
     package var finishing: FinishingEdits?
     package var masks: MaskRecord?
+    package var glow: GlowList?
     package var repairs: RepairRecord?
     package var exposure = 0.0
     package var contrast = 1.0
@@ -173,7 +174,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package struct Snapshot: Codable, Identifiable, Sendable {
         package let id: UUID
         package var name: String
-        package let edits: Edits
+        package internal(set) var edits: Edits
 
         package init(name: String, edits: Edits) {
             self.id = UUID()
@@ -564,8 +565,15 @@ package final class Catalogue {
     // Undo and History store the same references as the photo JSON.
     // Resolve their nodes from this project before displaying or saving.
     package func restoreMasks(in photo: inout Photo) {
-        photo.edits.masks?.readBrushes(db)
+        restoreMasks(in: &photo.edits)
+        if let count = photo.snapshots?.count {
+            for index in 0..<count { restoreMasks(in: &photo.snapshots![index].edits) }
+        }
         photo.rendering?.earlier?.edits.masks?.readBrushes(db)
+    }
+
+    package func restoreMasks(in edits: inout Edits) {
+        if edits.masks?.book == nil { edits.masks?.readBrushes(db) }
     }
 
     private static func decodePage(_ page: Data) throws -> [(Photo, Data)] {
@@ -594,9 +602,8 @@ package final class Catalogue {
         try readPhotos { photo, _ in
             try Task.checkCancellation()
             if photo.renderingVersion < rendering { updatingPhotos = true }
-            if let reason = photo.edits.masks?.brushFailure ?? photo.rendering?.earlier?.edits.masks?.brushFailure
-                ?? photo.edits.masks?.subjectWarning ?? photo.rendering?.earlier?.edits.masks?.subjectWarning {
-                throw Failure(reason)
+            for case let mask? in [photo.edits.masks, photo.rendering?.earlier?.edits.masks] + (photo.snapshots ?? []).map({ $0.edits.masks }) {
+                if let reason = mask.brushFailure ?? mask.maskWarning { throw Failure(reason) }
             }
         }
         _ = try savedFilters()
@@ -628,7 +635,8 @@ package final class Catalogue {
         fileprivate let classic: Bool
     }
 
-    package func remove(_ photos: [Photo], undoClassic: Bool = false, restoringEdits: [Photo] = []) throws -> Removal {
+    /// With `forgetting`, a tracked folder may offer the photos again.
+    package func remove(_ photos: [Photo], undoClassic: Bool = false, restoringEdits: [Photo] = [], forgetting: Bool = false) throws -> Removal {
         // A whole library can exceed SQLite's limit for a single JSON value.
         // Keep Undo in pages, all under one transaction.
         try check(sg_catalogue_begin_removal(db))
@@ -644,6 +652,7 @@ package final class Catalogue {
             pages.append(String(decoding: UnsafeBufferPointer(start: rows, count: length), as: UTF8.self))
         }
         for photo in restoringEdits { try writeClassicEdits(photo, undo: true) }
+        if !undoClassic && !forgetting { try setRemoved(photos, true) }
         try check(sg_catalogue_commit(db))
         return Removal(rows: pages, classic: undoClassic)
     }
@@ -656,7 +665,21 @@ package final class Catalogue {
             try check(sg_catalogue_restore(db, page, String(decoding: targets, as: UTF8.self), removal.classic))
         }
         for photo in reapplyingEdits { try writeClassicEdits(photo, undo: false) }
+        try setRemoved(photos, false)
         try check(sg_catalogue_commit(db))
+    }
+
+    private func setRemoved(_ photos: [Photo], _ removed: Bool) throws {
+        let digests = photos.filter { $0.virtualCopy == nil && !$0.needsDetails }.map(\.digest)
+        try check(sg_catalogue_set_removed(db, String(decoding: JSONEncoder().encode(digests), as: UTF8.self), removed))
+    }
+
+    /// The contents of originals that were removed from this catalogue.
+    package func removedOriginals() throws -> Set<String> {
+        guard let rows = sg_catalogue_removed(db) else { throw failure() }
+        defer { sg_catalogue_rows_close(rows) }
+        guard let data = try next(rows) else { return [] }
+        return try JSONDecoder().decode(Set<String>.self, from: data)
     }
 
     private var importOrder = [Photo.ID: Int64]()
@@ -691,7 +714,11 @@ package final class Catalogue {
         var data = [UInt8]()
         var books = [OpaquePointer?]()
         for photo in photos {
-            for case let masks? in [photo.edits.masks, photo.rendering?.earlier?.edits.masks] {
+            // The node table is append-only. Undo, History, copies and exports can
+            // still use a chain after its last visible brush has been reset.
+            var records = [photo.edits.masks, photo.rendering?.earlier?.edits.masks]
+            if let snapshots = photo.snapshots { records += snapshots.map { $0.edits.masks } }
+            for case let masks? in records {
                 if let reason = masks.brushFailure { throw Failure(reason) }
                 if let book = masks.book {
                     guard photo.renderingVersion >= sg_brush_version() else { throw Failure("Update this catalogue before painting.") }
@@ -864,6 +891,18 @@ package final class Catalogue {
         try check(sg_catalogue_commit(db))
     }
 
+    package func importDestinations() throws -> [String: CardImport.Destination] {
+        guard let rows = sg_catalogue_import_destinations(db) else { throw failure() }
+        defer { sg_catalogue_rows_close(rows) }
+        guard let data = try next(rows) else { return [:] }
+        return try JSONDecoder().decode([String: CardImport.Destination].self, from: data)
+    }
+
+    package func remember(_ destination: CardImport.Destination, for credit: String) throws {
+        let record = String(decoding: try JSONEncoder().encode(destination), as: UTF8.self)
+        try check(sg_catalogue_save_destination(db, credit.catalogueText, record))
+    }
+
     package func trackedFolders() throws -> [URL] {
         guard let rows = sg_catalogue_query_tracked_folders(db) else { throw failure() }
         defer { sg_catalogue_rows_close(rows) }
@@ -905,7 +944,7 @@ package struct ExportRecord: Decodable, Sendable {
     let owner: String
     let ownerDigest: String?
     package let photo: Source
-    package let edits: Edits
+    package internal(set) var edits: Edits
     package let settings: ExportOptions
     package let rendering: Int
     package let finished: Int64
@@ -983,9 +1022,10 @@ extension Catalogue {
                                             filename: filename, bytes: bytes, picture: picture)
             let db = catalogue.db
             let current = sg_catalogue_changes(db)
+            defer { withExtendedLifetime(source.edits.masks?.book) {} }
             try digest.withUnsafeBytes { raw in
                 try catalogue.check(sg_catalogue_record_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
-                                                             Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress))
+                                                             Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress, source.edits.masks?.book?.handle))
             }
             // Recording an export cannot change any original path.
             if revision == current { revision = sg_catalogue_changes(db) }
@@ -999,7 +1039,9 @@ extension Catalogue {
         defer { sg_catalogue_rows_close(rows) }
         var results = [ExportRecord]()
         while let bytes = try next(rows) {
-            results.append(try JSONDecoder().decode(ExportRecord.self, from: bytes))
+            var record = try JSONDecoder().decode(ExportRecord.self, from: bytes)
+            restoreMasks(in: &record.edits)
+            results.append(record)
         }
         return results
     }
