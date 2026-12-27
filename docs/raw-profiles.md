@@ -6709,10 +6709,12 @@ need separate comparisons.
 
 ### Compare a reduced GR III preview
 
-[Scripts/gr3_preview.py](../Scripts/gr3_preview.py) tests a 2048 × 1366
+This historical comparison uses revision `0a74a213`. Current previews use the shared RAW reduction.
+
+[Scripts/gr3_preview.py](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Scripts/gr3_preview.py) tests a 2048 × 1366
 preview (1366 × 2048 in portrait) at 0 EV. It decodes the original 24 MP
 lossless DNG and reduces the mosaic before applying the camera profile.
-Develop, proxies and full-size exports still use their existing renderers.
+This experiment did not change Develop, saved previews or full-size exports.
 
 Use the local Ricoh GR III Adobe Standard DCP and the corresponding Adobe
 XMP. Supply separate, identical, full-size ProPhoto RGB16 Lightroom
@@ -6729,11 +6731,11 @@ alone cannot establish which settings generated the pair.
   "$mono" "$mono_repeat" --mono "$mono_xmp"
 ```
 
-The [sensor reducer](../Zig/gr3_reduce.zig) integrates each preview
+The [sensor reducer](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Zig/gr3_reduce.zig) integrates each preview
 footprint in sensor coordinates. It interpolates missing green along
 the flatter axis and uses the local colour-to-green ratio to move red
-and blue to the same footprint. The [renderer](../Zig/gr3_preview.zig)
-uses the reduced camera samples for black estimation and the SDR Look.
+and blue to the same footprint. The [renderer](https://github.com/paulbalaji/flowstate/blob/0a74a2137b32d3c7539aa9c7416ed78448634e5f/Zig/gr3_preview.zig)
+uses the reduced camera samples for black estimation and the SDR profile.
 It omits native-scale sharpening and Bayer-phase corrections. For
 import colour it fits a* and b* against L* in 3 × 3 and 5 × 5 windows.
 It favours the smaller window at edges and keeps channel endpoints.
