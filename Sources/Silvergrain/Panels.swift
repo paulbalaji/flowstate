@@ -355,8 +355,8 @@ struct Inspector: View {
         .toggleStyle(StudioToggleStyle())
         .environment(\.inspectorLayout, layout)
         .foregroundStyle(Color.ink).background(Color.panel)
-        .onChange(of: photo.id) { lib.draft = nil }
-        .onDisappear { lib.draft = nil }
+        .onChange(of: photo.id) { lib.draft = nil; lib.heldPanel = nil }
+        .onDisappear { lib.draft = nil; lib.heldPanel = nil }
     }
 
     @ViewState private var histogramOpen = true
@@ -853,15 +853,7 @@ private struct Fold<Content: View>: View {
                         .padding(.leading, layout.panelInset + Style.axis - 7 - 28)
                 }
             }
-            .onChange(of: peeking) {
-                if peeking && lib.draft == nil && !lib.before {
-                    var preview = photo
-                    preview.edits = withoutPanel(title, photo.edits, correctable: photo.correctable)
-                    lib.draft = preview
-                } else if !peeking && lib.draft?.id == photo.id && lib.draft?.edits == withoutPanel(title, photo.edits, correctable: photo.correctable) {
-                    lib.draft = nil
-                }
-            }
+            .onChange(of: peeking) { lib.heldPanel = peeking ? title : nil }
         } content: {
             if open {
                 content().padding(.horizontal, layout.panelInset).padding(.bottom, 14)

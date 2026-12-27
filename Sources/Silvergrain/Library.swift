@@ -154,6 +154,9 @@ final class Library {
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
         var item = previewPhoto(photo)
+        if let heldPanel, photo.id == current {
+            item.edits = withoutPanel(heldPanel, item.edits, correctable: item.correctable)
+        }
         guard cropTool, photo.id == current else { return item }
         if let pendingCrop { item.edits.apply(pendingCrop, groups: [.crop]) }
         if showFullFrame, item.edits.framing == nil {
@@ -170,6 +173,9 @@ final class Library {
     private var pendingSettings: (source: String, edits: Edits, selection: Set<String>)?
     var history = [String: [Edits]]()
     var draft: Photo?
+    /// The Develop panel whose eye is held down. Only the pictures leave it out. Sliders and saving
+    /// never see it, so nothing that changes meanwhile can keep it or save it.
+    var heldPanel: String?
 
     func previewPhoto(_ item: Photo) -> Photo {
         if let draft, draft.id == item.id { return draft }

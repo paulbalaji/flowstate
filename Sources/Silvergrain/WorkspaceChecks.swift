@@ -61,8 +61,9 @@ import SwiftUI
         print("PASS text contrast on every surface, also with Increase Contrast")
         try checkPanelPreview()
         print("PASS panel eyes that always change the photo, and none where nothing would")
-        try checkMarkLabels()
-        print("PASS spoken labels for picks, rejects, imported crops and edits")
+        try checkHeldPanel(root)
+        print("PASS held panel eyes through rotate, slider steps, Paste, Undo, Redo and another photo")
+        print(try checkMarkLabels() ? "PASS spoken labels for picks, rejects, imported crops and edits" : "SKIP spoken labels · no macOS GUI session")
         return 0
     } catch {
         print("FAIL \(error.localizedDescription)")
@@ -139,8 +140,69 @@ import SwiftUI
     guard withoutPanel("Lens Corrections", edits, correctable: false).finishing?.distortion == 0 else { throw Failure("Manual lens preview") }
 }
 
+/// Whatever happens while an eye is held, the picture leaves the panel out, the saved edits stay
+/// whole, and letting go shows them again.
+@MainActor private func checkHeldPanel(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Held"))
+    var first = try workspacePhoto(root.appending(path: "held-a.CR2"), bytes: Data([1]), correctable: true)
+    first.edits.exposure = 0.5
+    var second = try workspacePhoto(root.appending(path: "held-b.CR2"), bytes: Data([2]), correctable: true)
+    second.edits.exposure = -1
+    try catalogue.save([first, second])
+    for panel in ["Lens Corrections", "Basic"] {
+        let lib = try Library(catalogue: catalogue)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        lib.undo = undo
+        lib.select(second)
+        lib.send(.develop)
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.exposure])
+        lib.cancelPresentation()
+        lib.select(first)
+        let original = lib.photos.map(\.edits)
+        func step(_ name: String, _ action: () -> Void) throws {
+            lib.heldPanel = panel
+            undo.beginUndoGrouping()
+            action()
+            undo.endUndoGrouping()
+            guard let active = lib.active, lib.error == nil else { throw Failure("Held eye, \(name)") }
+            let saved = active.edits, hidden = withoutPanel(panel, saved, correctable: true)
+            guard lib.cropPreview(active).edits == hidden, hidden != saved, lib.previewPhoto(active).edits == saved, lib.draft == nil,
+                  saved.lens, try catalogue.load().first(where: { $0.id == active.id })?.edits == saved else { throw Failure("Held eye during \(name)") }
+            lib.heldPanel = nil
+            guard lib.cropPreview(active).edits == saved else { throw Failure("Held eye after \(name)") }
+        }
+        try step("rotate") { lib.mark { $0.edits.turns = 1 } }
+        guard lib.active?.edits.turns == 1 else { throw Failure("Rotation while an eye is held") }
+        try step("a slider step") {
+            guard let active = lib.active else { return }
+            var edits = lib.previewPhoto(active).edits
+            edits.contrast = 1.2
+            lib.commit(active, edits)
+        }
+        guard lib.active?.edits.turns == 1, lib.active?.edits.exposure == 0.5, lib.active?.edits.lens == true else { throw Failure("Slider step after an eye was held") }
+        try step("Paste") { lib.paste() }
+        guard lib.active?.edits.exposure == -1 else { throw Failure("Paste while an eye is held") }
+        for _ in 0..<3 {
+            lib.heldPanel = panel
+            undo.undo()
+            lib.heldPanel = nil
+        }
+        guard lib.photos.map(\.edits) == original, try catalogue.load().map(\.edits) == original else { throw Failure("Undo while an eye is held") }
+        lib.heldPanel = panel
+        undo.redo()
+        guard lib.active?.edits.turns == 1 else { throw Failure("Redo while an eye is held") }
+        undo.undo()
+        try step("another photo") { lib.select(second) }
+        guard lib.photos.map(\.edits) == original, lib.cropPreview(first).edits == first.edits else { throw Failure("Another photo while an eye is held") }
+    }
+}
+
 /// What VoiceOver finds in the marks around a photo.
-@MainActor private func checkMarkLabels() throws {
+@MainActor private func checkMarkLabels() throws -> Bool {
+    guard hasSession else { return false }
+    _ = NSApplication.shared
     let host = NSHostingView(rootView: HStack {
         FlagMark(flag: .pick)
         FlagMark(flag: .reject)
@@ -166,6 +228,7 @@ import SwiftUI
     }
     collect(host)
     guard labels == ["Picked", "Rejected", "Imported crop", "Developed"] else { throw Failure("Labels on photo marks: \(labels)") }
+    return true
 }
 
 @MainActor private func checkContrast() throws {
@@ -208,8 +271,11 @@ private final class PointerWindow: NSWindow {
 }
 
 // The window is never shown. It only says where the mouse is and whether it is active.
+/// Windows need somebody logged in at the screen.
+private var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
+
 @MainActor private func checkPointer() throws -> Bool {
-    guard CGSessionCopyCurrentDictionary() != nil else { return false }
+    guard hasSession else { return false }
     _ = NSApplication.shared
     let window = PointerWindow(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40), styleMask: .borderless,
                                backing: .buffered, defer: false)
@@ -267,11 +333,11 @@ private final class PointerWindow: NSWindow {
     return true
 }
 
-func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1, height: Int = 1) throws -> Photo {
+func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1, height: Int = 1, correctable: Bool = false) throws -> Photo {
     let record: [String: Any] = [
         "url": url.absoluteString, "digest": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
         "width": width, "height": height, "camera": camera, "lens": "", "capture": "2026:04:20 05:12:09", "settings": "",
-        "tags": [], "focus": 0, "correctable": false, "flag": "none", "rating": 0, "photographer": "",
+        "tags": [], "focus": 0, "correctable": correctable, "flag": "none", "rating": 0, "photographer": "",
         "albums": ["Set"], "edits": try JSONSerialization.jsonObject(with: JSONEncoder().encode(Edits()))
     ]
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))

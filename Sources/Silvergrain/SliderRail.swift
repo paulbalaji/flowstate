@@ -57,8 +57,10 @@ struct SliderRail: View {
             }
             if let neutral {
                 let origin = snapped(neutral), thick = scale < 2 ? 2.0 : 1.5
-                // Handle and gap cover the first five points. Less than two more would look like dirt beside them.
-                if live, colors.isEmpty, abs(x - origin) >= 7 {
+                // Under two visible points would look like dirt beside the handle. Measured from the widest
+                // handle, under the pointer and with its focus ring, so the fill never comes and goes with either.
+                let widest = (scale < 2 ? 5.5 : 5) + 3.5
+                if live, colors.isEmpty, abs(x - origin) >= widest + 2 {
                     context.fill(Path(CGRect(x: min(origin, x) - 0.5, y: middle - thick, width: abs(x - origin) + 1, height: 2 * thick)), with: .color(fill))
                 }
                 // Clear of the point, so the two never read as one long line.
