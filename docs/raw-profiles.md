@@ -6136,23 +6136,26 @@ that Lightroom Classic 16.1 selected at import, with sharpening 50 and
 colour noise reduction 25. Use `--iphone-sdr` below for the controlled
 Adobe profiles and +1 EV.
 
-Develop and edited TIFF export use Adobe Color or Adobe Monochrome instead.
+Only RenderPairs uses the embedded profile for this comparison. In the app,
+TIFF export from ProRAW requires Adobe Color or Adobe Monochrome in Develop.
 
-The Zig path accepts the measured 48 MP rear-camera layout with
-orientation 6. It recovers the as-shot white from AnalogBalance and
+The linear DNG path reads image dimensions, tile geometry, orientation
+and gain grid from the file. It recovers the as-shot white from AnalogBalance and
 the two embedded colour matrices. After baseline exposure, it samples
 the [DNG 1.6 ProfileGainTableMap](https://www.paulbourke.net/dataformats/dng/dng_spec_1_6_0_0.pdf#page=70)
-in sensor coordinates using linear ProPhoto RGB. The map has 12 rows,
-16 columns and 257 gains per site. RGB can exceed one until after gain.
-The renderer subtracts 0.005, divides by 0.995 and compresses the last
-4% of the range by up to 0.002 before applying the embedded 257-point
+in sensor coordinates using linear ProPhoto RGB. The original 48 MP
+controls have 12 rows, 16 columns and 257 gains per site. RGB can
+exceed one until after gain. From 0.01 upwards the renderer subtracts
+0.005 and divides by 0.995. Below 0.01 a quadratic joins that line
+smoothly to zero so the offset cannot erase all low values. The renderer
+compresses the last 4% by up to 0.002 before applying the embedded 257-point
 tone curve. It sharpens fine texture less in shadows than in midtones.
 After sharpening, it compares each pixel’s colour with its four nearest
 neighbours. In midtones it smooths changes in hue more than changes in
 saturation. It skips the preview and semantic mask.
 Unsupported tables or curves fail without a fallback.
 
-We tested one development scene per lens. The default Apple RAW path
+We tested one development scene per lens at 48 MP in orientation 6. The default Apple RAW path
 missed all three import targets. The embedded-profile renderer passed all
 three. The app’s former unedited ProRAW TIFF matched it exactly.
 Each 6048 × 8064 ProPhoto RGB16 render repeated exactly. All 27
@@ -11440,3 +11443,11 @@ but missed the mean ΔE00 target. Across 949,297 reference colour
 transitions between 4×4 blocks, misses rose from 8,949 with native
 detail to 34,359 with the four-frame fit. Keep this comparison
 separate from the default import and from controlled Develop tests.
+
+## Decoder checks by file layout
+
+Camera samples are checked before the profile and any comparison with Lightroom. For iPhone, the file supplies the active area, tile grid, rotation, colour matrices, white balance, exposure and levels. An iPhone model name on its own is insufficient. Bayer tiles use two independent lossless JPEG predictors. GainMap in OpcodeList3 acts on RGB **after demosaicing**, before rotating the frame, as specified in [DNG 1.6, page 56](https://paulbourke.org/dataformats/dng/dng_spec_1_6_0_0.pdf#page=56). The linear ProRAW path reads either lossless JPEG or JPEG XL. For JPEG XL, ImageIO exposes a high-precision data provider. No drawing or display conversion occurs. Recover the ten-bit indices before applying the DNG linearisation table once.
+
+Two full-size R6 Mark III C-RAW mosaics matched LibRaw 0.22.1 on all 64,588,800 active sites. Compare the inclusive Canon crop, since the visible rectangle reported by the reference library omits its last row and column. The sample probes reject rotated originals. Profile rendering applies lens and detail corrections before rotating. CR3 lateral corrections use the recorded tables without a focal length allowlist. The separate shading and distortion calibration remains limited.
+
+The Q3 digital zoom crop and the GR III crop modes remain unverified for export. The existing Q3 correction in Develop and JPEG export still requires orientation 1 or 8. A synthetic half-turn test covers detail phase, and clockwise originals are available for the shared pipeline. Nikon ZR crops with distortion correction and 5D Mark IV composites remain unverified. The reduced 5D Mark IV baseline of +0.20 EV was chosen on two development frames and still needs independent validation.

@@ -1,5 +1,4 @@
-//! What Auto and the eyedropper draw: the whole photo very small, or only the
-//! picked area. Both take the preview's own path.
+//! Draw only the area under the eyedropper from the reduced preview.
 const std = @import("std");
 const raw = @import("raw_develop.zig");
 const geometry = @import("geometry.zig");
@@ -54,7 +53,7 @@ pub export fn sg_raw_meter_area(source: ?*const raw.Prepared, settings: ?*const 
     };
     // The picture of a reversed frame is turned after it is drawn.
     for (0..h) |row| {
-        const from = if (src.reverse) (src.height - y - h + row) * src.width + src.width - x - w else (y + row) * src.width + x;
+        const from = if (src.rotation == .half) (src.height - y - h + row) * src.width + src.width - x - w else (y + row) * src.width + x;
         @memcpy(pixels[row * w ..][0..w], src.colour.averages[from..][0..w]);
     }
     // One table serves every step of a search. A new one is blank, so skip
@@ -82,7 +81,7 @@ test "the picked area follows crop, turns and reversed frames, and must lie in t
     };
     var size: [2]usize = undefined;
     for (cases) |c| {
-        src.reverse = c.reverse;
+        src.rotation = if (c.reverse) .half else .none;
         var out: ?*raw.Prepared = null;
         try std.testing.expectEqual(0, sg_raw_meter_area(&src, &c.s, &c.sides, &out, &size));
         defer raw.sg_raw_release(out);

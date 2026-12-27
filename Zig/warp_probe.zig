@@ -6,8 +6,10 @@ const RGB = [3]f32;
 const Camera = [3]u16;
 const Radial = [3][4]f64;
 
-// np.rint rounds ties to even. Input is in [0, 65535].
+// Saturate camera codes before rounding ties to even.
 pub fn quantize(code: f64) u16 {
+    if (!(code > 0)) return 0;
+    if (code >= 65535) return 65535;
     const lower = @floor(code);
     const whole: u16 = @intFromFloat(lower);
     const fraction = code - lower;
@@ -60,7 +62,8 @@ fn sample4x4Strided(input: [*]const Camera, width: usize, height: usize, stride:
         }
         value += line * weight;
     }
-    return value;
+    // Negative cubic lobes can overshoot either end at a hard edge.
+    return std.math.clamp(value, 0, 65535);
 }
 
 /// Inverse map upright destination pixel indices to the source. Input is a
@@ -86,7 +89,7 @@ pub export fn sg_warp_rectilinear(
 }
 
 /// Camera RGB16 includes active margins. Crop and centre use the same
-/// upright active coordinates. Return floating codes, including overshoot.
+/// upright active coordinates. Return floating codes, saturated to the sensor range.
 pub export fn sg_warp_camera(
     camera: ?[*]const Camera,
     width: usize,
@@ -104,6 +107,33 @@ pub export fn sg_warp_camera(
     rotated: bool,
 ) c_int {
     return warp(Camera, camera, width, height, width, rgb_out, left, top, columns, rows, cx, cy, radius, k, bicubic, rotated);
+}
+
+// A camera correction reads the full source, including its bicubic
+// margins. Split only the destination. Keep eight float rows per worker.
+pub fn correct(allocator: std.mem.Allocator, pixels: []Camera, width: usize, context: anytype, comptime project: anytype, comptime code: anytype) !void {
+    const Crop = struct {
+        ctx: @TypeOf(context),
+        dst: []Camera,
+        pitch: usize,
+
+        fn rows(self: *const @This(), scratch: []RGB, first: usize, end: usize) !void {
+            var y = first;
+            while (y < end) : (y += 8) {
+                const n = @min(8, end - y);
+                try project(self.ctx, scratch.ptr, y, n);
+                for (self.dst[y * self.pitch ..][0 .. n * self.pitch], scratch[0 .. n * self.pitch]) |*pixel, v| {
+                    inline for (0..3) |c| pixel[c] = code(v[c]);
+                }
+            }
+        }
+    };
+    const crop = Crop{ .ctx = context, .dst = pixels, .pitch = width };
+    try @import("raw_blocks.zig").run(RGB, allocator, width * 8, pixels.len / width, &crop, Crop.rows);
+}
+
+pub fn clipped(value: f64) u16 {
+    return quantize(std.math.clamp(value, 0, 65535));
 }
 
 /// Upright bicubic camera warp. The source starts at the active origin.
@@ -284,7 +314,7 @@ test "strided camera warp skips the four extra columns and excludes them from th
     try testing.expectEqual(1, warpCameraStrided(active, 8, 6, 7, &actual, 2, 2, 1, 1, 3, 2.5, 5, &k));
 }
 
-test "camera cubic uses neighbours even at phase zero and returns signed overshoot" {
+test "camera cubic uses neighbours even at phase zero and clips undershoot" {
     const row = [_]Camera{ .{ 0, 48, 0 }, .{ 48, 0, 15 }, .{ 48, 0, 0 }, .{ 0, 48, 0 } };
     var input: [16]Camera = undefined;
     for (&input, 0..) |*pixel, i| pixel.* = row[i % 4];
@@ -298,7 +328,7 @@ test "camera cubic uses neighbours even at phase zero and returns signed oversho
     try testing.expectEqual(RGB{ 48, 0, 13 }, out[0]);
     const k: Radial = .{ .{ 1.5, 0, 0, 0 }, .{ 1.5, 0, 0, 0 }, .{ 1, 0, 0, 0 } };
     try testing.expectEqual(0, sg_warp_camera(&input, 4, 4, &out, 1, 1, 1, 1, 0, 1, 2, &k, true, false));
-    try testing.expectEqual(RGB{ 58, -10, 15 }, out[0]);
+    try testing.expectEqual(RGB{ 58, 0, 15 }, out[0]);
 }
 
 test "identity preserves extended linear values at exact edges including one-column frames" {
@@ -364,4 +394,21 @@ test "reject malformed dimensions, radial parameters and samples without clampin
     try testing.expectEqual(3, sg_warp_rectilinear(&input, 2, 2, &out, 0, 2, 1, 1, 2, &identity));
     input[3] = .{ 1, 1, std.math.inf(f32), 1 };
     try testing.expectEqual(3, sg_warp_rectilinear(&input, 2, 2, &out, 0, 2, 1, 1, 2, &identity));
+}
+
+test "high contrast stripes saturate on both camera phase grids, strided and direct warps" {
+    var stripes: [16]Camera = undefined;
+    for (&stripes, 0..) |*pixel, i| pixel.* = if (i % 4 == 1 or i % 4 == 2) .{ 65535, 0, 1234 } else .{ 0, 65535, 1234 };
+    const map: Radial = @splat(.{ 1.5, 0, 0, 0 });
+    var out: [1]RGB = undefined;
+    for ([_]bool{ false, true }) |turned| {
+        try testing.expectEqual(0, sg_warp_camera(&stripes, 4, 4, &out, 1, 1, 1, 1, 0, 1, 2, &map, true, turned));
+        try testing.expectEqual(RGB{ 65535, 0, 1234 }, out[0]);
+    }
+    try testing.expectEqual(0, warpCameraStrided(&stripes, 4, 4, 4, &out, 1, 1, 1, 1, 0, 1, 2, &map));
+    try testing.expectEqual(RGB{ 65535, 0, 1234 }, out[0]);
+    try testing.expectEqual(0, sampleCubic(&stripes, 4, 4, 1, 1, 1, 0.5, 0).?);
+    try testing.expectEqual(65535, sample4x4(&stripes, 4, 4, 0, 1, 1, cubic(0.5), cubic(0)).?);
+    for ([_]f64{ -7573.218, std.math.nan(f64), -std.math.inf(f64), 0.5, 1.5, 65535.5, std.math.inf(f64) }, [_]u16{ 0, 0, 0, 0, 2, 65535, 65535 }) |v, expected|
+        try testing.expectEqual(expected, quantize(v));
 }

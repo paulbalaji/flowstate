@@ -101,18 +101,8 @@ package final class EngineFrame: @unchecked Sendable {
         guard scale < 1 else { return self }
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
-        let status = sg_raw_reduce(handle, w, h, &frame)
+        let status = sg_raw_reference_reduce(handle, w, h, &frame)
         guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
-        return EngineFrame(self, handle: frame, width: w, height: h)
-    }
-
-    // The whole photo, very small, for Auto.
-    func small(edge: Int) throws -> EngineFrame {
-        let scale = min(1, Double(edge) / Double(max(width, height)))
-        let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
-        var frame: OpaquePointer?
-        let status = sg_raw_reduce(handle, w, h, &frame)
-        guard status == 0, let frame else { throw Failure("Could not measure this photo (\(status)).") }
         return EngineFrame(self, handle: frame, width: w, height: h)
     }
 

@@ -102,14 +102,7 @@ pub fn interpolate(active: []const u16, width: usize, height: usize, rgb: []Came
             try bayer.canon5d4(level, false, active, width, height, rgb, neutral),
         else => unreachable,
     }
-    // Preserve the measured sites with the probe's single precision
-    // multiplier and truncation, including both green planes.
-    const scale: f32 = 65535.0 / @as(f32, @floatFromInt(white - common));
-    for (active, rgb, 0..) |code, *pixel, i| {
-        const channel = (i & 1) + ((i / width) & 1);
-        const pedestal = if (code == white) black[plane(i % width, i / width)] else common;
-        pixel[channel] = @intFromFloat(@as(f32, @floatFromInt(code -| pedestal)) * scale);
-    }
+    bayer.restore(active, rgb, width, .{ black[0], black[1], black[3], black[2] }, white, null);
 }
 
 test "masked RGBG averages ignore the guard columns and preserve both green planes" {

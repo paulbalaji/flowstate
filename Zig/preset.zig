@@ -4,6 +4,7 @@ const std = @import("std");
 const d = @import("develop.zig");
 const Raw = @import("raw_develop.zig").Settings;
 const file = @import("preset_file.zig");
+const profiles = @import("profile_choice.zig");
 const creative = @import("creative_profile.zig");
 const Point = @import("curve.zig").Point;
 const Node = file.Node;
@@ -36,7 +37,7 @@ fn code(s: Str) !f64 {
     return @as(f64, @floatFromInt(value)) / 255;
 }
 
-fn curve(a: Allocator, node: *const Node, amount: f64) !d.Curve {
+fn curve(a: Allocator, node: *const Node) !d.Curve {
     var points: [256]Point = undefined;
     var count: usize = 0;
     const seq = node.child("rdf:Seq");
@@ -67,8 +68,7 @@ fn curve(a: Allocator, node: *const Node, amount: f64) !d.Curve {
     if (count < 2) return invalid;
     // Keep inset endpoints. Adding flat knots would also change the
     // curvature of the interior intervals in the natural spline.
-    for (points[0..count]) |*p| p.y = std.math.clamp(p.x + amount * (p.y - p.x), 0, 1);
-    if (amount == 0 or (count == 2 and points[0].x == 0 and points[0].y == 0 and points[1].x == 1 and points[1].y == 1)) return .{};
+    if (count == 2 and points[0].x == 0 and points[0].y == 0 and points[1].x == 1 and points[1].y == 1) return .{};
     return .{ .points = (try a.dupe(Point, points[0..count])).ptr, .count = count };
 }
 
@@ -162,11 +162,16 @@ fn body(n: *const Node) *const Node {
     return n.child("rdf:Description") orelse n;
 }
 
+fn label(parent: *const Node, key: Str) Str {
+    const n = parent.child(key) orelse return "";
+    if (n.child("rdf:Alt")) |alt| return alt.value("rdf:li");
+    return n.text;
+}
+
 const Preset = struct {
     arena: std.heap.ArenaAllocator,
     raw: Raw = .{},
     edits: d.Settings = .{},
-    profile: creative.Profile = .{},
     unavailable: ?[*:0]const u8 = null,
     keys: [2]std.ArrayList([*:0]const u8) = .{ .empty, .empty },
 
@@ -175,37 +180,21 @@ const Preset = struct {
         try self.keys[@intFromBool(applied)].append(a, try a.dupeSentinel(u8, key, 0));
     }
 
-    fn table(self: *Preset, root: *const Node, params: *const Node, node: *const Node, amount: f64, scratch: Allocator) !bool {
+    fn monochromeTable(root: *const Node, params: *const Node, node: *const Node, scratch: Allocator) !bool {
         const id = node.text;
         if (id.len != 32 or std.mem.indexOfNone(u8, id, "0123456789abcdefABCDEF") != null) return error.InvalidTable;
         const key = try std.mem.concat(scratch, u8, &.{ "Table_", id });
         const encoded = params.child(key) orelse root.child(key) orelse return false;
-        const rgb = is(node.key, "RGBTable");
-        const a = self.arena.allocator();
-        const bytes = try creative.unpack(if (rgb) scratch else a, encoded.text, id);
-
-        if (rgb) {
-            const scale = if (params.child("RGBTableAmount")) |v| try scalar(v, 0, 2) else 1;
-            const grid = try creative.Table.init(a, bytes, amount * scale);
-            if (amount * scale != 0) self.profile.rgb = grid;
-        } else {
-            const grid = try creative.hsv(bytes, amount);
-            if (amount != 0) self.profile.colour = grid;
-        }
-        return true;
+        return creative.monochrome(scratch, encoded.text, id, is(node.key, "RGBTable"));
     }
 
     fn map(self: *Preset, node: *const Node, parent: *const Node) !bool {
         const key = node.key;
         if (is(key, "Exposure2012")) {
             self.raw.exposure_ev = try scalar(node, -5, 5);
-        } else if (is(key, "ConvertToGrayscale")) {
-            // RAW monochrome selects an external camera treatment. Presets
-            // instead use the shared mix on the colour image, also for JPEG.
-            self.edits.black_and_white = try boolean(node);
-        } else if (std.mem.startsWith(u8, key, "GrayMixer") and parent.child("ConvertToGrayscale") != null and
-            !try boolean(parent.child("ConvertToGrayscale").?))
-        {
+        } else if (is(key, "ConvertToGrayscale") or is(key, "CameraProfile") or is(key, "ProfileName")) {
+            return true;
+        } else if (std.mem.startsWith(u8, key, "GrayMixer") and !self.edits.black_and_white and parent.child("ConvertToGrayscale") != null) {
             return false;
         } else if (is(key, "WhiteBalance") or is(key, "Temperature") or is(key, "Tint")) {
             const mode = parent.value("WhiteBalance");
@@ -223,7 +212,7 @@ const Preset = struct {
         return true;
     }
 
-    fn fields(self: *Preset, root: *const Node, parent: *const Node, profile: bool, amount: f64, scratch: Allocator) !void {
+    fn fields(self: *Preset, parent: *const Node, profile: bool, scratch: Allocator) !void {
         var seen: std.StringHashMapUnmanaged(void) = .empty;
         var item = parent.first;
         while (item) |node| : (item = node.next) {
@@ -237,22 +226,14 @@ const Preset = struct {
             if (is(key, "ToneCurveName2012") and parent.child("ToneCurvePV2012") != null) continue;
             if (is(key, "RGBTableAmount") and parent.child("RGBTable") != null) continue;
             if (is(key, "LookTable") or is(key, "RGBTable")) {
-                const applied = self.table(root, parent, node, amount, scratch) catch |err| switch (err) {
-                    error.UnsupportedTable => false,
-                    else => return err,
-                };
-                try self.record(key, applied);
+                try self.record(key, false);
                 continue;
             }
+            if (profile) continue;
             if (channel(key)) |i| {
-                const knots = try curve(self.arena.allocator(), node, amount);
-                if (profile) self.profile.curves[i] = knots else self.edits.curves[i] = knots;
+                self.edits.curves[i] = try curve(self.arena.allocator(), node);
                 try self.record(key, true);
-            } else {
-                // Profile parameters must not overwrite the user's own sliders.
-                const applied = if (parent != root and !is(key, "ConvertToGrayscale")) false else try self.map(node, parent);
-                try self.record(key, applied);
-            }
+            } else try self.record(key, try self.map(node, parent));
         }
     }
 
@@ -265,28 +246,31 @@ const Preset = struct {
         const nested = root.child("Look");
         if (nested != null and standalone) return invalid;
         const wrapper = if (nested) |n| body(n) else root;
-        const amount = if (wrapper.child("Amount")) |n| try scalar(n, 0, 2) else 1;
-        try self.fields(root, root, standalone, if (standalone) amount else 1, scratch);
         const params = if (wrapper.child("Parameters")) |p| body(p) else wrapper;
-        if (nested != null) {
-            try self.fields(root, params, true, amount, scratch);
-            try self.record("Look", self.profile.colour != null or self.profile.rgb != null);
+        const has_profile = standalone or nested != null;
+        var request = profiles.Request{
+            .profile = label(root, "ProfileName"),
+            .name = if (has_profile) label(wrapper, "Name") else "",
+            .group = if (has_profile) label(wrapper, "Group") else "",
+            .camera = root.value("CameraProfile"),
+        };
+        if (request.camera.len == 0) request.camera = params.value("CameraProfile");
+        for ([_]*const Node{ root, wrapper, params }) |n| {
+            if (n.child("ConvertToGrayscale")) |mode| request.grayscale = try boolean(mode) or request.grayscale;
         }
-        if (self.profile.colour != null or self.profile.rgb != null or !std.meta.eql(self.profile.curves, (creative.Profile{}).curves)) self.edits.profile = &self.profile;
-        // A profile name alone carries no rendering data. Prefer an explicit
-        // treatment, including a colour reset, over a hint in the name.
-        const named = if (nested == null) "" else wrapper.value("Name");
-        const camera = root.value("CameraProfile");
-        const missing = if (self.edits.profile == null and named.len != 0) named else camera;
-        if (missing.len != 0) {
-            self.unavailable = try self.arena.allocator().dupeSentinel(u8, missing, 0);
-            if (root.child("ConvertToGrayscale")) |mode| {
-                self.edits.black_and_white = try boolean(mode);
-            } else if (params.child("ConvertToGrayscale") == null) {
-                self.edits.black_and_white = std.ascii.endsWithIgnoreCase(missing, "Monochrome") or
-                    std.ascii.startsWithIgnoreCase(missing, "B&W ") or is(missing, "B&W");
-            }
+        for ([_]Str{ "RGBTable", "LookTable" }) |key| {
+            const table = params.child(key) orelse continue;
+            const mono = monochromeTable(root, params, table, scratch) catch |err| switch (err) {
+                error.UnsupportedTable => false,
+                else => return err,
+            };
+            request.table_monochrome = request.table_monochrome or mono;
         }
+        const mapped = profiles.map(request);
+        self.edits.black_and_white = mapped.selection == .monochrome;
+        if (mapped.replaced) self.unavailable = try self.arena.allocator().dupeSentinel(u8, request.original(), 0);
+        try self.fields(root, standalone, scratch);
+        if (has_profile) try self.record("Look", true);
         if (self.keys[0].items.len + self.keys[1].items.len == 0) return invalid;
         const a, const b, const c = self.edits.splits;
         const l, const t, const r, const bottom = self.edits.crop;
@@ -317,6 +301,10 @@ pub export fn sg_preset_read(bytes: ?[*]const u8, len: usize, out: ?*?*Preset) c
 
 pub export fn sg_preset_settings(preset: *const Preset) *const Raw {
     return &preset.raw;
+}
+
+pub export fn sg_preset_profile(preset: *const Preset) profiles.Selection {
+    return if (preset.edits.black_and_white) .monochrome else .colour;
 }
 
 pub export fn sg_preset_unavailable_profile(preset: *const Preset) ?[*:0]const u8 {
@@ -378,30 +366,28 @@ test "whole legacy and XMP presets produce the same pixels without applying a ma
         defer sg_preset_release(handle);
         const settings = sg_preset_settings(handle);
         try std.testing.expectEqual(1, settings.exposure_ev);
-        try std.testing.expectEqual(14, handle.keys[1].items.len);
-        try std.testing.expectEqual(2, handle.keys[0].items.len);
-        try std.testing.expectEqualStrings("CameraProfile", std.mem.span(sg_preset_key(handle, false, @intFromBool(is(bytes, template))).?));
+        try std.testing.expectEqual(15, handle.keys[1].items.len);
+        try std.testing.expectEqual(1, handle.keys[0].items.len);
+        try std.testing.expectEqualStrings("Unavailable", std.mem.span(sg_preset_unavailable_profile(handle).?));
         var pixels = input;
         try std.testing.expectEqual(0, d.sg_develop(&pixels, 6, 2, 1, 2, settings.develop));
         try std.testing.expectEqualSlices(f32, &reference, &pixels);
     }
 }
 
-test "standalone and nested profiles own the table and curve and honour Amount" {
-    const cases = [_]struct { Str, [3]f32 }{
-        .{ start ++ "c:PresetType=\"Look\" c:Amount=\"0\" " ++ cube ++ ">" ++ point_curve ++ end, .{ 1, 0, 0 } },
-        .{ start ++ "c:PresetType=\"Look\" c:Amount=\"1\" " ++ cube ++ ">" ++ point_curve ++ end, .{ 0, 0, 0.215861 } },
-        .{ start ++ "><c:Look><r:Description c:Amount=\"0.5\"><c:Parameters><r:Description " ++ cube ++ "/></c:Parameters></r:Description></c:Look>" ++ end, .{ 0.5, 0, 0.5 } },
-        .{ start ++ "c:Amount=\"0.5\" " ++ rotation ++ ">" ++ end, .{ 1, 1, 0 } },
-        .{ start ++ rotation ++ ">" ++ point_curve ++ end, .{ 0, 0.215861, 0 } },
-    };
-    for (cases) |case| {
-        const handle = try fixture(case[0]);
+test "profile amount, tables and nested curves never overwrite the picture edits" {
+    for ([_]Str{
+        start ++ "c:PresetType=\"Look\" c:Amount=\"0\" " ++ cube ++ ">" ++ point_curve ++ end,
+        start ++ "c:PresetType=\"Look\" c:Amount=\"1\" " ++ cube ++ ">" ++ point_curve ++ end,
+        start ++ "><c:Look><r:Description c:Amount=\"0.5\"><c:Parameters><r:Description " ++ cube ++ "/></c:Parameters></r:Description></c:Look>" ++ end,
+        start ++ rotation ++ ">" ++ point_curve ++ end,
+    }) |bytes| {
+        const handle = try fixture(bytes);
         defer sg_preset_release(handle);
         var pixels = [_]f32{ 1, 0, 0, -0.1, 0.5, 1.2 };
+        const before = pixels;
         try std.testing.expectEqual(0, d.sg_develop(&pixels, 6, 2, 1, 4, sg_preset_settings(handle).develop));
-        for (pixels[0..3], case[1]) |actual, expected| try std.testing.expectApproxEqAbs(expected, actual, 1e-5);
-        for (pixels) |x| try std.testing.expect(std.math.isFinite(x));
+        try std.testing.expectEqualSlices(f32, &before, &pixels);
     }
 }
 
@@ -430,7 +416,7 @@ test "missing profiles retain the requested treatment and other preset edits" {
     const mono = "<c:Look><r:Description c:Name=\"Adobe Monochrome\"/></c:Look>";
     const cases = [_]struct { Str, Str, bool }{
         .{ start ++ "c:Saturation=\"-50\">" ++ mono ++ end, "Adobe Monochrome", true },
-        .{ start ++ "c:Saturation=\"-50\" c:ConvertToGrayscale=\"False\">" ++ mono ++ end, "Adobe Monochrome", false },
+        .{ start ++ "c:Saturation=\"-50\" c:ConvertToGrayscale=\"False\">" ++ mono ++ end, "Adobe Monochrome", true },
         .{ start ++ "c:Saturation=\"-50\" c:CameraProfile=\"Unavailable\" c:ConvertToGrayscale=\"True\">" ++ end, "Unavailable", true },
         .{ start ++ "c:Saturation=\"-50\" c:CameraProfile=\"Adobe Color\">" ++ end, "Adobe Color", false },
         .{ start ++ "c:Saturation=\"-50\"><c:Look><r:Description c:Name=\"B&amp;W example\"/></c:Look>" ++ end, "B&W example", true },

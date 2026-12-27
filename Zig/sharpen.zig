@@ -32,12 +32,12 @@ pub const Parameters = extern struct {
         const a = s.sharpen / 50;
         const t = s.detail / 25;
         const m = s.masking / 100;
-        const threshold = m * (0.032 + 0.118 * m * m);
+        const threshold = m * (0.026 + 0.079 * m * m);
         const r = s.radius * scale;
         const strength = a * scale;
         return .{
-            .spacing = @max(1, r),
-            .fine = strength * (0.31 + 1.09 * @min(1, t) + 0.55 * @max(0, t - 1)) / @max(1, r),
+            .spacing = 1 + 0.75 * @max(0, r - 1),
+            .fine = strength * (0.65 + 0.75 * @min(1, t) + 0.55 * @max(0, t - 1)) / @max(1, r),
             .broad = strength * (1.15 - 0.37 * t - 2.9 * @max(0, 1 - s.radius)),
             .boost = 0.98 * std.math.pow(f32, strength, 2.79) * std.math.pow(f32, t, 0.61) / @max(1, r),
             .balance = 0.067 + 0.32 * a,
@@ -95,13 +95,18 @@ const Filter = struct {
                 if (root <= 0.038 or root >= 1) continue;
                 const mean = self.blur(self.buffer[x..], y, pic.width);
                 const variance = @max(0, mean[2] - mean[1] * mean[1]);
-                const edge = if (self.p.mask > 0) variance / (variance + self.p.mask) else 1;
+                const square = variance * variance;
+                const edge = if (self.p.mask > 0) square / (square + self.p.mask * self.p.mask) else 1;
+                // Distinguish fine ripples from strong structure. Apply the
+                // extra contrast before limiting the final excursion.
+                const contrast = 1 + 0.65 * variance * (variance - 0.004) / (square + 0.000009);
                 const small = root - mean[0];
                 const large = mean[0] - mean[1];
                 const extra = self.p.boost * (small - self.p.balance * large);
                 // Limit high-frequency gain on strong edges and taper
                 // the result near black and white before restoring colour.
-                const change = self.p.fine * small + self.p.broad * large + extra / @sqrt(1 + self.p.suppress * variance + 300 * extra * extra);
+                const change = contrast * (self.p.fine * small + self.p.broad * large +
+                    extra / @sqrt(1 + self.p.suppress * variance + 300 * extra * extra));
                 const fade = std.math.clamp(@min((root - 0.038) / 0.267, (1 - root) / 0.234), 0, 1);
                 const lift = fade * fade * (3 - 2 * fade) * edge * change / @sqrt(1 + 41 * change * change);
                 const gain = @max(0, 1 + lift / root);

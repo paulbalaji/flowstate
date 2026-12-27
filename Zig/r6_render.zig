@@ -20,7 +20,7 @@ pub const Source = struct {
     planes: ?crx.Planes,
 
     pub fn dimensions(self: *const Source) [2]usize {
-        return if (self.cal.rotated) .{ camera.height, camera.width } else .{ camera.width, camera.height };
+        return self.cal.rotation.size(camera.width, camera.height);
     }
 };
 
@@ -41,8 +41,8 @@ pub export fn sg_r6_dimensions(bytes: [*]const u8, len: usize, width: *usize, he
 
 // The lens fit covers original CR3 files with three RF lenses.
 fn correctionLens(file: cr3.Frame) !@import("r6_lens.zig").Lens {
-    if (file.cal.levels != .base or file.cal.rotated) return error.UnsupportedLens;
-    return @import("r6_lens.zig").fit(file.lens);
+    if (file.cal.levels != .base or file.cal.rotation != .none) return error.UnsupportedLens;
+    return @import("r6_lens.zig").fit(file.calibrated_lens);
 }
 
 // Keep the extra four columns and two rows outside ActiveArea used in
@@ -76,21 +76,6 @@ pub fn cameraTransform(p: @import("dcp.zig").Profile, neutral: RGB, diagonal: RG
     const temperature = try @import("dcp_neutral.zig").infer(p, reference);
     return Transform.init(p, "Canon EOS R6 Mark III", temperature, neutral);
 }
-pub fn rotateLeft(src: anytype, dst: anytype, width: usize, height: usize) void {
-    for (0..height) |y| {
-        for (0..width) |x| dst[(width - 1 - x) * height + y] = src[y * width + x];
-    }
-}
-
-test "R6 orientation 8 rotates the finished RGBA frame left" {
-    var pixels: [6][4]u16 = undefined;
-    for (&pixels, 1..) |*p, i| p.* = @splat(@intCast(i));
-    var result: [6][4]u16 = undefined;
-    rotateLeft(&pixels, &result, 3, 2);
-    for (result, [_]u16{ 3, 6, 2, 5, 1, 4 }) |pixel, code|
-        try std.testing.expectEqual(@as([4]u16, @splat(code)), pixel);
-}
-
 // Only mix in the hue projection near equal red and blue gains.
 // Taper to the original projection at a five percent difference.
 pub fn hueWeight(neutral: RGB) u32 {

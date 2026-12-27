@@ -1,4 +1,4 @@
-//! Mandatory per-channel correction for the R6 Mark III conversion.
+//! Per-channel correction from the R6 Mark III conversion when present.
 const std = @import("std");
 const dng = @import("dng_warp.zig");
 const identity = @import("r6_identity.zig");
@@ -9,6 +9,14 @@ pub const Geometry = struct {
     planes: [3][4]f64,
     radius: f64,
     wide: bool,
+    corrected: bool = true,
+};
+
+pub const uncorrected = Geometry{
+    .planes = @splat(.{ 1, 0, 0, 0 }),
+    .radius = std.math.hypot(@as(f64, 3492), 2332),
+    .wide = false,
+    .corrected = false,
 };
 
 pub fn read(data: []const u8) !Geometry {
@@ -17,7 +25,9 @@ pub fn read(data: []const u8) !Geometry {
     const root = try dng.Ifd.init(data, .little, 8);
     const exif = try dng.Ifd.init(data, .little, dng.word(try root.read(34665, 4, 1), .little));
     try checkIndex(exif, try dng.importIso(root));
-    return geometry(try raw.read(51022, 7, 184), try wideLens(exif, maker(root)));
+    const wide = try wideLens(exif, maker(root));
+    if (raw.find(51022) == null) return uncorrected;
+    return geometry(try raw.read(51022, 7, 184), wide);
 }
 
 // SensitivityType 2 identifies RecommendedExposureIndex as the ISO source.
@@ -35,31 +45,25 @@ fn maker(root: dng.Ifd) ?[]const u8 {
     return bytes[12..];
 }
 
-fn checkMaker(tiff: []const u8, id: u16) !void {
+fn checkMaker(tiff: []const u8, wide: bool) !void {
     if (try container.optionalField(tiff, 0x10, 4, 1)) |model|
         if (dng.word(model, .little) != identity.model_id) return error.UnsupportedDng;
     if (try container.optionalField(tiff, 1, 3, 73)) |settings|
         if (dng.short(settings[6..], .little) != identity.raw_quality) return error.UnsupportedQuality;
     if (try container.optionalField(tiff, 0x93, 3, 91)) |file|
-        if (dng.short(file[122..], .little) != id) return error.UnsupportedLens;
+        if (wide != (dng.short(file[122..], .little) == identity.rf20.id)) return error.UnsupportedLens;
 }
 
 fn wideLens(exif: dng.Ifd, note: ?[]const u8) !bool {
-    const focal = try exif.read(37386, 5, 1);
-    const den: u64 = dng.word(focal[4..], .little);
-    if (den == 0) return error.UnsupportedLens;
-    inline for (identity.lenses) |lens_spec| {
-        const name = lens_spec.name;
-        const mm = lens_spec.mm;
-        if (dng.word(focal, .little) == mm * den) {
-            const model = exif.read(42036, 2, name.len + 1) catch "";
-            if (std.mem.eql(u8, model, name ++ "\x00")) {
-                if (note) |tiff| try checkMaker(tiff, lens_spec.id);
-                return mm == 20;
-            }
-        }
+    const name = identity.rf20.name ++ "\x00";
+    const wide = std.mem.eql(u8, exif.read(42036, 2, name.len) catch "", name);
+    if (note) |tiff| try checkMaker(tiff, wide);
+    if (wide) {
+        const focal = try exif.read(37386, 5, 1);
+        const den: u64 = dng.word(focal[4..], .little);
+        if (den == 0 or dng.word(focal, .little) != identity.rf20.mm * den) return error.UnsupportedLens;
     }
-    return error.UnsupportedLens;
+    return wide;
 }
 
 fn parameter(op: []const u8, index: usize) f64 {
@@ -123,43 +127,41 @@ test "R6 warp keeps the Bayer grid and uses the far active corner" {
     try std.testing.expectError(error.InvalidCenter, geometry(&op, false));
 }
 
-test "R6 lens model agrees with its EXIF focal length" {
+test "R6 conversion selects RF20 detail without requiring a listed lens" {
     var data: [80]u8 = @splat(0);
     data[8] = 2;
     dng.field(&data, 10, .little, 37386, 5, 1, 38);
-    data[42] = 1;
-    inline for (identity.lenses) |spec| {
-        const name = spec.name;
-        const mm = spec.mm;
-        dng.field(&data, 22, .little, 42036, 2, name.len + 1, 46);
-        @memcpy(data[46..][0 .. name.len + 1], name ++ "\x00");
-        data[38] = @intCast(mm);
-        const exif = try dng.Ifd.init(&data, .little, 8);
-        try std.testing.expectEqual(mm == 20, try wideLens(exif, null));
-        data[46] = 'X';
-        try std.testing.expectError(error.UnsupportedLens, wideLens(exif, null));
-    }
-    data[46] = 'R';
     data[38] = 20;
-    try std.testing.expectError(error.UnsupportedLens, wideLens(try dng.Ifd.init(&data, .little, 8), null));
+    data[42] = 1;
+    const name = identity.rf20.name ++ "\x00";
+    dng.field(&data, 22, .little, 42036, 2, name.len, 46);
+    @memcpy(data[46..][0..name.len], name);
+    const exif = try dng.Ifd.init(&data, .little, 8);
+    try std.testing.expect(try wideLens(exif, null));
+    data[38] = 24;
+    try std.testing.expectError(error.UnsupportedLens, wideLens(exif, null));
+    data[46] = 'X';
+    try std.testing.expect(!try wideLens(exif, null));
+    data[8] = 0;
+    try std.testing.expect(!try wideLens(try dng.Ifd.init(&data, .little, 8), null));
 }
 
 test "R6 conversion rejects contradictory Canon quality, body and RF lens metadata" {
     var note: [374]u8 = @splat(0);
-    try checkMaker(&note, 330); // Optional tags omitted.
+    try checkMaker(&note, false); // Optional tags omitted.
     note[8] = 3;
     dng.field(&note, 10, .little, 1, 3, 73, 46);
     dng.field(&note, 22, .little, 0x10, 4, 1, 0x80000518);
     dng.field(&note, 34, .little, 0x93, 3, 91, 192);
     note[52] = 4;
     std.mem.writeInt(u16, note[314..316], 330, .little);
-    try checkMaker(&note, 330);
-    try std.testing.expectError(error.UnsupportedLens, checkMaker(&note, 325));
+    try checkMaker(&note, false);
+    try std.testing.expectError(error.UnsupportedLens, checkMaker(&note, true));
     note[52] = 7;
-    try std.testing.expectError(error.UnsupportedQuality, checkMaker(&note, 330));
+    try std.testing.expectError(error.UnsupportedQuality, checkMaker(&note, false));
     note[52] = 4;
     note[30] ^= 1;
-    try std.testing.expectError(error.UnsupportedDng, checkMaker(&note, 330));
+    try std.testing.expectError(error.UnsupportedDng, checkMaker(&note, false));
 }
 
 test "R6 checks a declared RecommendedExposureIndex when present" {

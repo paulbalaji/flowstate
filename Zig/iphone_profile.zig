@@ -1,4 +1,4 @@
-//! Apple Embedded Color Profile for the three measured linear iPhone DNGs.
+//! Apple Embedded Color Profile in linear iPhone DNGs.
 //! The controlled Adobe Standard path ignores these two profile tags.
 const std = @import("std");
 const dng = @import("dng_warp.zig");
@@ -21,7 +21,7 @@ const Axis = struct {
     first: usize,
     fraction: f64,
 
-    fn at(value: f64, comptime count: usize) Axis {
+    fn at(value: f64, count: usize) Axis {
         const t = std.math.clamp(value, 0, @as(f64, @floatFromInt(count - 1)));
         const first = @min(@as(usize, @intFromFloat(t)), count - 2);
         return .{ .first = first, .fraction = t - @as(f64, @floatFromInt(first)) };
@@ -33,6 +33,10 @@ const Axis = struct {
 };
 
 pub const Profile = struct {
+    row_count: usize,
+    column_count: usize,
+    width: usize,
+    height: usize,
     curve: Curve,
     grid: []const f32,
     position: [4]f64,
@@ -45,29 +49,32 @@ pub const Profile = struct {
         const root = try dng.Ifd.init(bytes, .big, dng.word(bytes[4..], .big));
         if (!std.mem.eql(u8, try root.read(50936, 2, 29), "Apple Embedded Color Profile\x00"))
             return error.UnsupportedDng;
-        return fromTags(allocator, root, try iphone.linearImage(root), input.baseline);
+        return fromTags(allocator, root, try iphone.linearImage(root), input.tiles.height, input.tiles.width);
     }
 
-    fn fromTags(allocator: std.mem.Allocator, root: dng.Ifd, raw: dng.Ifd, baseline: f64) !Profile {
+    fn fromTags(allocator: std.mem.Allocator, root: dng.Ifd, raw: dng.Ifd, width: usize, height: usize) !Profile {
         if (dng.word(try raw.read(51110, 4, 1), .big) != 1) return error.UnsupportedDng;
         const tone = dcp.Curve{ .bytes = try root.read(50940, 11, 2 * points), .endian = .big };
         // Curve.init also requires finite ordinates and the two SDR endpoints.
         var previous: f64 = -1;
         for (0..points) |i| {
             const x, const y = tone.at(i);
-            if (x != @as(f64, @floatFromInt(i)) / (points - 1) or !(y > previous)) return error.InvalidCurve;
+            if (x != @as(f64, @floatFromInt(i)) / (points - 1) or !(y >= previous)) return error.InvalidCurve;
             previous = y;
         }
 
         // ProfileGainTableMap is a big-endian stream with the gain index
         // varying fastest. It is independent of any lens shading opcode.
-        const data = try raw.read(52525, 7, map_bytes);
-        if (dng.word(data, .big) != rows or dng.word(data[4..], .big) != cols or
-            dng.word(data[40..], .big) != points) return error.UnsupportedDng;
+        const entry = raw.find(52525) orelse return error.MissingTag;
+        const data = try raw.read(52525, 7, dng.word(entry[4..], raw.order));
+        if (data.len < 64 or dng.word(data[40..], .big) != points) return error.UnsupportedDng;
+        const ny: usize = dng.word(data, .big);
+        const nx: usize = dng.word(data[4..], .big);
+        if (ny < 2 or nx < 2 or ny * nx > (data.len - 64) / (4 * points) or data.len != 64 + ny * nx * points * 4) return error.UnsupportedDng;
         var position: [4]f64 = undefined;
-        for (&position, geometry, 0..) |*value, expected, i| {
+        for (&position, 0..) |*value, i| {
             value.* = @bitCast(std.mem.readInt(u64, data[8 + 8 * i ..][0..8], .big));
-            if (!(@abs(value.* - expected) <= 1e-7)) return error.UnsupportedDng;
+            if (!std.math.isFinite(value.*) or @abs(value.*) > 1 or (i < 2 and value.* <= 0)) return error.UnsupportedDng;
         }
 
         // Apple splits the index equally between a luma estimate and
@@ -78,21 +85,24 @@ pub const Profile = struct {
             weight.* = @as(f32, @bitCast(dng.word(data[44 + 4 * i ..], .big)));
             sum += weight.*;
         }
-        const scale = sum * @exp2(baseline);
-        if (!(scale >= 0.9 and scale <= 1.1) or weights[3] != 0) return error.UnsupportedDng;
+        if (!(sum > 0 and std.math.isFinite(sum)) or weights[3] != 0) return error.UnsupportedDng;
         for (weights, proportions) |weight, expected| {
             if (@abs(weight / sum - expected) > 1e-7) return error.UnsupportedDng;
         }
 
-        const grid = try allocator.alloc(f32, samples);
+        const grid = try allocator.alloc(f32, ny * nx * points);
         errdefer allocator.free(grid);
         for (grid, 0..) |*value, i| {
             value.* = @bitCast(dng.word(data[64 + 4 * i ..], .big));
             if (!(value.* > 0 and value.* <= 16)) return error.InvalidGain;
         }
         return .{
+            .width = width,
+            .height = height,
             .curve = try Curve.init(allocator, tone),
             .grid = grid,
+            .row_count = ny,
+            .column_count = nx,
             .position = position,
             .weights = weights,
         };
@@ -112,7 +122,7 @@ pub const Profile = struct {
     }
 
     fn sample(self: Profile, row: usize, col: usize, index: Axis) f64 {
-        const i = (row * cols + col) * points + index.first;
+        const i = (row * self.column_count + col) * points + index.first;
         return index.mix(self.grid[i], self.grid[i + 1]);
     }
 
@@ -121,8 +131,10 @@ pub const Profile = struct {
     /// before clipping lets the table compress highlights above one.
     pub fn gain(self: Profile, x: usize, y: usize, rgb: [3]f64) f64 {
         const sy, const sx, const oy, const ox = self.position;
-        const row = Axis.at(((6047.5 - @as(f64, @floatFromInt(x))) / 6048 - oy) / sy, rows);
-        const col = Axis.at(((@as(f64, @floatFromInt(y)) + 0.5) / 8064 - ox) / sx, cols);
+        const full_width: f64 = @floatFromInt(self.width);
+        const h: f64 = @floatFromInt(self.height);
+        const row = Axis.at(((full_width - 0.5 - @as(f64, @floatFromInt(x))) / full_width - oy) / sy, self.row_count);
+        const col = Axis.at(((@as(f64, @floatFromInt(y)) + 0.5) / h - ox) / sx, self.column_count);
         const w = self.weights;
         const t = w[0] * rgb[0] + w[1] * rgb[1] + w[2] * rgb[2] + w[4] * @max(rgb[0], rgb[1], rgb[2]);
         const index = Axis.at(t * (points - 1), points);
@@ -167,7 +179,7 @@ fn fixture() ![]u8 {
 fn readFixture(data: []const u8) !Profile {
     const root = try dng.Ifd.init(data, .big, 8);
     const raw = try dng.Ifd.init(data, .big, 26);
-    return Profile.fromTags(std.testing.allocator, root, raw, 1);
+    return Profile.fromTags(std.testing.allocator, root, raw, 6048, 8064);
 }
 
 pub fn testProfile(comptime quadratic: bool) !Profile {
@@ -208,11 +220,11 @@ test "Apple profile rejects a malformed curve, map, weights and black mode" {
     try std.testing.expectError(error.UnsupportedDng, readFixture(data));
     data[39] = 1;
     const tone = data[tone_offset..];
-    putFloat(tone[12..], 0);
+    putFloat(tone[12..], -1);
     try std.testing.expectError(error.InvalidCurve, readFixture(data));
     putFloat(tone[12..], 1.0 / 256.0);
     const map = data[map_offset..];
-    for ([_]usize{ 3, 7, 8, 43, 56 }) |i| {
+    for ([_]usize{ 3, 7, 43, 56 }) |i| {
         const saved = map[i];
         map[i] ^= 1;
         try std.testing.expectError(error.UnsupportedDng, readFixture(data));

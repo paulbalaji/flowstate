@@ -358,9 +358,9 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     var first = try workspacePhoto(dng.url, bytes: Data([4]), camera: camera, width: 8064, height: 6048)
     first.edits.exposure = 1
     let jpeg = try workspacePhoto(root.appending(path: "phone.jpg"), bytes: Data([5]), camera: camera, width: 6048, height: 8064)
-    guard first.proRAWCandidate, !dng.proRAWCandidate, dng.profileCamera == nil,
+    guard first.proRAWCandidate, dng.proRAWCandidate, dng.profileCamera == .iphone,
           !jpeg.proRAWCandidate else {
-        throw Failure("ProRAW camera, dimensions or extension")
+        throw Failure("ProRAW camera or extension")
     }
     let ricoh = try workspacePhoto(root.appending(path: "ricoh.DNG"), bytes: Data([6]), camera: "RICOH GR III       ")
     let other = try workspacePhoto(root.appending(path: "other.DNG"), bytes: Data([7]), camera: "RICOH GR IIIx")
