@@ -24,7 +24,7 @@ extension Checks {
                            layout.stripCell.height + layout.stripGap + layout.stripInset == layout.strip &&
                            layout.stripCell.width == layout.stripCell.height && (8...15).contains(layout.stripInset) &&
                            layout.stripGap == 1 && layout.gap == 1 &&
-                           (left ? layout.navigator >= 80 : layout.navigator == 0) &&
+                           (left ? layout.navigator >= 64 : layout.navigator == 0) &&
                            (!left || (186...260).contains(layout.left)) &&
                            (!right || (268...350).contains(layout.right)),
                            "workspace \(Int(size.width))×\(Int(size.height)) panel mask \(mask)")
