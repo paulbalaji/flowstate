@@ -24,7 +24,7 @@ package struct FileStamp: Hashable, Codable {
         return digest
     }
 
-    init?(_ url: URL) throws {
+    package init?(_ url: URL) throws {
         var info = stat()
         guard stat(url.path, &info) == 0 else {
             if errno == ENOENT || errno == ENOTDIR { return nil }
@@ -65,12 +65,24 @@ extension Photo {
         return exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? ""
     }
 
-    // Only an interrupted Add lacks a fingerprint. Without an EXIF date,
+    // An interrupted Add lacks a fingerprint. Without an EXIF date,
     // require the original modification time too. The user confirms the match.
     func pendingMatch(_ file: URL, _ stamp: FileStamp) -> Bool {
-        guard let pending, name == file.lastPathComponent, stamp.size == pending.stamp.size,
+        guard let pending, name == file.lastPathComponent, !stamp.placeholder else { return false }
+        if classicID != nil {
+            guard let info = Self.properties(at: file), width > 1, height > 1,
+                  info[kCGImagePropertyPixelWidth] as? Int == width,
+                  info[kCGImagePropertyPixelHeight] as? Int == height else { return false }
+            let exif = info[kCGImagePropertyExifDictionary] as? [CFString: Any]
+            if let date = exif?[kCGImagePropertyExifDateTimeOriginal] as? String, !capture.isEmpty {
+                return String(capture.prefix(19)).replacingOccurrences(of: "-", with: ":")
+                    .replacingOccurrences(of: "T", with: " ") == date
+            }
+            return file == url
+        }
+        guard let prior = pending.stamp, stamp.size == prior.size,
               !stamp.placeholder, let date = pending.capture, date == Self.captureTime(at: file) else { return false }
-        return !date.isEmpty || (stamp.seconds == pending.stamp.seconds && stamp.nanos == pending.stamp.nanos)
+        return !date.isEmpty || (stamp.seconds == prior.seconds && stamp.nanos == prior.nanos)
     }
 }
 

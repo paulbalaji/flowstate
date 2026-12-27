@@ -51,6 +51,7 @@ import UniformTypeIdentifiers
         let flat = card.appending(path: "plain.jpg")
         try fixture(at: input, stripes: true)
         try fixture(at: flat, stripes: false)
+        try await classicChecks(root)
         // Simulate a Lightroom JPEG with a Camera Raw packet in APP1.
         let packet = """
         <x:xmpmeta xmlns:x="adobe:ns:meta/">

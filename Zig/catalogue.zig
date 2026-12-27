@@ -24,6 +24,7 @@ const Rows = c.sqlite3_stmt;
 const Catalogue = struct {
     db: ?*c.sqlite3 = null,
     writer: ?*c.sqlite3_stmt = null,
+    classic: ?*Rows = null,
     version: c_int = 0,
     newest: i64,
     next_photo: i64 = 0,
@@ -152,13 +153,18 @@ const Catalogue = struct {
         self.version = try self.dataVersion();
     }
 
-    fn begin(self: *Catalogue, sql: [*:0]const u8) Error!void {
+    fn beginWrite(self: *Catalogue) Error!void {
         if (self.writing != .schema) try self.exec("BEGIN IMMEDIATE");
         self.writing = .normal;
         errdefer self.rollback();
         // Only commits from *other* connections advance this connection's data_version.
         const version = try self.dataVersion();
         if (version != self.version) return self.fail("The catalogue changed elsewhere. Reopen it before saving.");
+    }
+
+    fn begin(self: *Catalogue, sql: [*:0]const u8) Error!void {
+        try self.beginWrite();
+        errdefer self.rollback();
         self.writer = try self.prepare(sql);
     }
 
@@ -179,6 +185,8 @@ const Catalogue = struct {
     fn finishWriter(self: *Catalogue) void {
         _ = c.sqlite3_finalize(self.writer);
         self.writer = null;
+        _ = c.sqlite3_finalize(self.classic);
+        self.classic = null;
     }
 
     fn relinkFolders(self: *Catalogue, record: [*:0]const u8) Error!void {
@@ -397,6 +405,47 @@ pub export fn sg_catalogue_rows_close(rows: ?*Rows) void {
     _ = c.sqlite3_finalize(rows);
 }
 
+// Created only on a successful first import. The source ID survives renames
+// and normal removal. Undo Import alone forgets it. A reset does not make
+// a local Develop edit eligible for a later automatic transfer.
+const ledger_schema =
+    \\CREATE TABLE IF NOT EXISTS classic_imports(id TEXT PRIMARY KEY, edited INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID
+;
+
+pub export fn sg_catalogue_classic_ids(self: *Catalogue) ?*Rows {
+    if (scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE name='classic_imports'", "0"))
+        return self.prepare("SELECT NULL WHERE 0") catch null;
+    return self.prepare("SELECT id FROM classic_imports") catch null;
+}
+
+pub export fn sg_catalogue_begin_classic(self: *Catalogue, count: i64) i32 {
+    self.begin("INSERT INTO photos(path,record,rendering,rowid) VALUES(?1,?2,json_extract(?2,'$.rendering'),?3)") catch return -1;
+    self.exec(ledger_schema) catch {
+        self.rollback();
+        return -1;
+    };
+    const start = sg_catalogue_reserve(self, count);
+    if (start == 0) {
+        self.rollback();
+        return -1;
+    }
+    self.next_photo = start;
+    self.classic = self.prepare("INSERT INTO classic_imports(id) VALUES(?)") catch {
+        self.rollback();
+        return -1;
+    };
+    return 0;
+}
+
+pub export fn sg_catalogue_put_classic(self: *Catalogue, key: [*:0]const u8, record: [*:0]const u8, source: [*:0]const u8) i32 {
+    const insert = self.classic orelse return status(self.fail("No Lightroom import is active."));
+    defer _ = c.sqlite3_reset(insert);
+    defer _ = c.sqlite3_clear_bindings(insert);
+    if (c.sqlite3_bind_text(insert, 1, source, -1, null) != c.SQLITE_OK or c.sqlite3_step(insert) != c.SQLITE_DONE)
+        return status(self.sqliteFail());
+    return sg_catalogue_put_photo(self, key, record);
+}
+
 fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
     return status(self.begin(
         \\INSERT INTO photos(path,record,rendering,rowid) VALUES(?1,?2,json_extract(?2,'$.rendering'),?3)
@@ -575,16 +624,23 @@ fn write(self: *Catalogue, sql: [*:0]const u8, args: []const [*:0]const u8) Erro
 
 // Only Undo holds the deleted rows. Keep the exact stored records, including
 // unknown fields, and the original rowids for import and delivery order.
-pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: usize, length: *usize) ?[*]u8 {
-    self.begin(
-        \\SELECT json_group_array(json_object('id',p.rowid,'record',p.record,'rendering',p.rendering,
+pub export fn sg_catalogue_begin_removal(self: *Catalogue) i32 {
+    return status(self.beginWrite());
+}
+
+pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: usize, length: *usize, classic: bool) ?[*]u8 {
+    const selection =
+        \\'id',p.rowid,'record',p.record,'rendering',p.rendering,
         \\ 'exports',(SELECT json_group_array(json_array(x.id,hex(x.fingerprint),a.value,e.value,s.value,x.rendering,x.finished))
         \\ FROM exports x JOIN export_values a ON a.id=x.photo JOIN export_values e ON e.id=x.edits
         \\ JOIN export_values s ON s.id=x.settings WHERE x.owner=p.rowid))),
         \\ (SELECT max(rowid) FROM photos)
         \\FROM json_each(?) k CROSS JOIN photos p WHERE p.path=k.value
-    ) catch return null;
-    defer self.rollback();
+    ;
+    const classic_prefix = "SELECT json_group_array(json_object('path',p.path,'edited',(SELECT edited FROM classic_imports WHERE id=p.record->>'classicID'),";
+    const ordinary_prefix = "SELECT json_group_array(json_object(";
+    self.finishWriter();
+    self.writer = self.prepare(if (classic) classic_prefix ++ selection else ordinary_prefix ++ selection) catch return null;
     const row = self.writer.?;
     if (c.sqlite3_bind_text(row, 1, keys, -1, null) != c.SQLITE_OK or c.sqlite3_step(row) != c.SQLITE_ROW) {
         _ = status(self.sqliteFail());
@@ -600,7 +656,7 @@ pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: 
         _ = status(self.fail("Cannot save the removed photos for Undo."));
         return null;
     };
-    removeRows(self, keys, count) catch {
+    removeRows(self, keys, count, classic) catch {
         alloc.free(saved);
         return null;
     };
@@ -608,36 +664,43 @@ pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: 
     return saved.ptr;
 }
 
-fn removeRows(self: *Catalogue, keys: [*:0]const u8, count: usize) Error!void {
+fn removeRows(self: *Catalogue, keys: [*:0]const u8, count: usize, classic: bool) Error!void {
     try self.exec("PRAGMA secure_delete=ON");
     try write(self, "DELETE FROM exports WHERE owner IN (SELECT rowid FROM photos WHERE path IN (SELECT value FROM json_each(?)))", &.{keys});
     if (c.sqlite3_changes(self.db) != 0) try self.exec(
         \\DELETE FROM export_values WHERE id NOT IN
         \\ (SELECT photo FROM exports UNION SELECT edits FROM exports UNION SELECT settings FROM exports)
     );
+    if (classic) {
+        try write(self, "DELETE FROM classic_imports WHERE id IN (SELECT record->>'classicID' FROM photos WHERE path IN (SELECT value FROM json_each(?)))", &.{keys});
+        if (c.sqlite3_changes64(self.db) != count) return self.fail("The imported photos changed. Try again.");
+    }
     try write(self, "DELETE FROM photos WHERE path IN (SELECT value FROM json_each(?))", &.{keys});
     if (c.sqlite3_changes64(self.db) != count) return self.fail("The selection changed. Try again.");
-    try self.commit();
 }
 
-pub export fn sg_catalogue_restore(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) i32 {
-    defer self.rollback();
-    return status(restoreRows(self, saved, targets));
+pub export fn sg_catalogue_restore(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8, classic: bool) i32 {
+    return status(restoreRows(self, saved, targets, classic));
 }
 
-fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) Error!void {
-    // A matching reimport can already have deliveries of its own.
-    try self.begin(
-        \\UPDATE exports SET owner=json_extract(?1,'$[0].id')
-        \\WHERE owner=(SELECT rowid FROM photos WHERE path=json_extract(?2,'$[0][0]'))
-    );
-    try self.put(&.{ saved, targets });
-    try write(self,
-        \\INSERT INTO photos(rowid,path,record,rendering)
-        \\SELECT r.value->>'id', t.value->>0, json_replace(r.value->>'record','$.url',t.value->>1), r.value->>'rendering'
-        \\FROM json_each(?1) r JOIN json_each(?2) t ON t.key=r.key WHERE true
-        \\ON CONFLICT(path) DO UPDATE SET rowid=excluded.rowid,record=excluded.record,rendering=excluded.rendering
-    , &.{ saved, targets });
+fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8, classic: bool) Error!void {
+    if (classic) {
+        // Restore the exact paths. Never replace a photo added after Undo.
+        try write(self, "INSERT INTO classic_imports(id,edited) SELECT json_extract(value,'$.record') ->> 'classicID',value->>'edited' FROM json_each(?)", &.{saved});
+        try write(self, "INSERT INTO photos(rowid,path,record,rendering) SELECT value->>'id',value->>'path',value->>'record',value->>'rendering' FROM json_each(?)", &.{saved});
+    } else {
+        // A matching reimport can already have deliveries of its own.
+        try write(self,
+            \\UPDATE exports SET owner=json_extract(?1,'$[0].id')
+            \\WHERE owner=(SELECT rowid FROM photos WHERE path=json_extract(?2,'$[0][0]'))
+        , &.{ saved, targets });
+        try write(self,
+            \\INSERT INTO photos(rowid,path,record,rendering)
+            \\SELECT r.value->>'id', t.value->>0, json_replace(r.value->>'record','$.url',t.value->>1), r.value->>'rendering'
+            \\FROM json_each(?1) r JOIN json_each(?2) t ON t.key=r.key WHERE true
+            \\ON CONFLICT(path) DO UPDATE SET rowid=excluded.rowid,record=excluded.record,rendering=excluded.rendering
+        , &.{ saved, targets });
+    }
     const deliveries = " FROM json_each(?) r, json_each(r.value,'$.exports') x ";
     try write(self,
         \\INSERT OR IGNORE INTO export_values(value)
@@ -650,10 +713,9 @@ fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) E
         \\JOIN export_values p ON p.value=x.value->>2 JOIN export_values e ON e.value=x.value->>3
         \\JOIN export_values s ON s.value=x.value->>4
     , &.{saved});
-    try self.commit();
 }
 
-pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64) i32 {
+pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64, edited: ?[*:0]const u8) i32 {
     if (sg_catalogue_begin_photos(self) != 0) return -1;
     defer self.rollback();
     const prior = self.prepare(
@@ -717,6 +779,7 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
         }
         if (sg_catalogue_put_photo(self, key.ptr, record.ptr) != 0) return -1;
     }
+    if (edited) |ids| write(self, "UPDATE classic_imports SET edited=1 WHERE id IN (SELECT value FROM json_each(?))", &.{ids}) catch return -1;
     return status(self.commit());
 }
 

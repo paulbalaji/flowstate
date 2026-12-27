@@ -1,6 +1,7 @@
 comptime {
     _ = @import("portable.zig");
     _ = @import("catalogue.zig");
+    _ = @import("classic.zig");
     _ = @import("model.zig");
     _ = @import("jobs.zig");
     _ = @import("edits.zig");
