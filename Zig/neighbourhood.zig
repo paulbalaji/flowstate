@@ -4,6 +4,7 @@ const std = @import("std");
 const develop = @import("develop.zig");
 const Picture = develop.Picture;
 
+pub const Guides = @import("guides.zig").Guides;
 pub const RGB = @Vector(3, f32);
 
 pub fn luminance(rgb: RGB) f32 {
@@ -25,10 +26,17 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
     const Sum = @Vector(@typeInfo(Field).vector.len, f64);
     const Pass = struct {
         horizontal: []Field,
+        saved: ?[]Field = null,
         r: usize,
         trim: Sum,
         factor: Sum,
         filter: Op,
+
+        fn replay(self: @This(), picture: *Picture, first: usize, end: usize) void {
+            const start = first * picture.width;
+            for (picture.rows(first, end), self.saved.?[start .. end * picture.width]) |*rgb, mean|
+                rgb.* = self.filter.adjust(rgb.*, mean);
+        }
 
         fn sample(pixels: []const f32, x: usize) Sum {
             return @floatCast(Op.measure(pixels[x * 3 ..][0..3].*));
@@ -74,9 +82,13 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
                         s.* += incoming;
                         const mean: Field = @floatCast((s.* - self.trim * (incoming + outgoing)) * self.factor);
                         const i = y * w + left + x;
+                        s.* -= outgoing;
+                        if (self.saved) |saved| {
+                            saved[i] = mean;
+                            if (comptime @hasDecl(Op, "guide_name")) if (self.filter.amount == 0) continue;
+                        }
                         const rgb = picture.pixels[i * 3 ..][0..3];
                         rgb.* = self.filter.adjust(rgb.*, mean);
-                        s.* -= outgoing;
                     }
                 }
             }
@@ -85,9 +97,21 @@ pub fn window(pic: *Picture, scratch: std.mem.Allocator, native_radius: f32, op:
     // Partial outer taps let subpixel preview radii taper continuously.
     if (!(native_radius > 0 and native_radius <= 2048)) return error.InvalidPicture;
     const r: f64 = native_radius * pic.scale();
-    const horizontal = try scratch.alloc(Field, pic.width * pic.height);
-    defer scratch.free(horizontal);
-    const pass = Pass{ .horizontal = horizontal, .r = @intFromFloat(@ceil(r)), .trim = @splat(@ceil(r) - r), .factor = @splat(1 / (2 * r + 1)), .filter = op };
+    var pass = Pass{ .horizontal = undefined, .r = @intFromFloat(@ceil(r)), .trim = @splat(@ceil(r) - r), .factor = @splat(1 / (2 * r + 1)), .filter = op };
+    if (comptime @hasDecl(Op, "guide_name")) {
+        if (pic.guides) |g| {
+            const saved = &@field(g, Op.guide_name);
+            if (g.phase == .section) {
+                saved.* = try g.storage.allocator().alloc(Field, pic.width * pic.height);
+                pass.saved = saved.*;
+            } else if (g.phase == .drag and @field(g.reuse, Op.guide_name)) {
+                pass.saved = saved.*;
+                return develop.parallel(pic, pass, Pass.replay);
+            }
+        }
+    }
+    pass.horizontal = try scratch.alloc(Field, pic.width * pic.height);
+    defer scratch.free(pass.horizontal);
     try develop.parallel(pic, pass, Pass.across);
     try develop.parallel(pic, pass, Pass.down);
 }

@@ -49,7 +49,7 @@ pub const Cache = struct {
         return self.work;
     }
 
-    fn sameCurves(self: *const Cache, settings: d.Settings) bool {
+    pub fn sameCurves(self: *const Cache, settings: d.Settings) bool {
         var start: usize = 0;
         for (self.settings.curves, settings.curves) |old, curve| {
             if (old.count != curve.count) return false;

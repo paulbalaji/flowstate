@@ -1,5 +1,7 @@
 import Foundation
 import CryptoKit
+import CoreImage
+import Metal
 import Grain
 import GrainZig
 import SwiftUI
@@ -100,6 +102,7 @@ import SQLite3
             do { print((try body() ? "PASS " : "SKIP ") + name) }
             catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
         }
+        check("Grain Type, Auto Sync, Undo, crop pixels and reset") { try checkGrain(root) }
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
@@ -954,6 +957,77 @@ func checkMixedDeliveries(_ root: URL) throws {
             } else { disconnectAfterFirst(lib, name: name) }
         }
     }
+}
+
+@MainActor private func checkGrain(_ root: URL) throws -> Bool {
+    guard hasSession, MTLCreateSystemDefaultDevice() != nil else { return false }
+    // A flat field isolates the texture from the change of subject under a crop.
+    let catalogue = try Catalogue(at: root.appending(path: "Grain"))
+    let url = root.appending(path: "Grey.png")
+    guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 320,
+            bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+          let pixels = bitmap.bitmapData else { throw Failure("No grain chart") }
+    memset(pixels, 128, bitmap.bytesPerRow * bitmap.pixelsHigh)
+    guard let data = bitmap.representation(using: .png, properties: [:]) else { throw Failure("No grey PNG") }
+    try data.write(to: url)
+    let photo = try workspacePhoto(url, bytes: data, width: 480, height: 320)
+    let copy = photo.copyVersion()
+    try catalogue.save([photo, copy])
+    let lib = try Library(catalogue: catalogue)
+    lib.select(photo)
+    lib.send(.develop)
+    lib.selected = [photo.id, copy.id]
+    lib.autoSync = true
+    let undo = UndoManager()
+    lib.undo = undo
+    let type = Inspector(lib: lib, photo: photo).grainType
+    type.wrappedValue = .coarse
+    guard try catalogue.load().allSatisfy({ $0.edits.grainType == .coarse && $0.edits.finishing?.grain == 25 })
+    else { throw Failure("Grain Type or Amount lost in Auto Sync") }
+    undo.undo()
+    guard lib.photos.allSatisfy({ $0.edits == photo.edits }) else { throw Failure("Partial grain Undo") }
+    undo.redo()
+    lib.autoSync = false
+
+    // Read the prepared Metal texture from the offscreen Develop view.
+    let context = CIContext()
+    func frame(width: Int) throws -> [UInt8] {
+        guard let active = lib.active else { throw Failure("No grain photo") }
+        let item = lib.cropPreview(active)
+        let view = try SpokenView(FrameView(engine: lib.viewer, photo: item, edge: 2048), size: CGSize(width: 480, height: 320))
+        defer { view.close() }
+        func surface(_ view: NSView) -> PhotoSurface? {
+            if let photo = view as? PhotoSurface { return photo }
+            for child in view.subviews {
+                if let photo = surface(child) { return photo }
+            }
+            return nil
+        }
+        let end = Date(timeIntervalSinceNow: 5)
+        while Date() < end {
+            if let texture = try surface(view.host)?.captureTexture() {
+                guard texture.width == width, texture.height == 320, let image = CIImage(mtlTexture: texture, options: nil) else {
+                    throw Failure("Wrong grain preview dimensions")
+                }
+                var sample = [UInt8](repeating: 0, count: 320 * 320 * 4)
+                context.render(image, toBitmap: &sample, rowBytes: 320 * 4, bounds: CGRect(x: 0, y: 0, width: 320, height: 320),
+                               format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+                return sample
+            }
+            view.settle()
+        }
+        throw Failure("Missing grain preview")
+    }
+    let full = try frame(width: 480)
+    lib.send(.crop)
+    lib.cropEdits.crop = .square
+    lib.acceptCrop()
+    let crop = try frame(width: 320)
+    type.wrappedValue = .standard
+    guard lib.active?.edits.finishing?.grain == 25, full == crop, try frame(width: 320) != crop
+    else { throw Failure("Cropping changed Coarse grain or resetting Type did not") }
+    return true
 }
 
 @MainActor private func checkCrop(_ root: URL) throws {
@@ -2395,7 +2469,7 @@ private struct PanelHost: View {
 /// Holds a view in a window that is never shown, so VoiceOver's own calls can be made on it.
 @MainActor private final class SpokenView {
     private let window: NSWindow
-    private let host: NSView
+    let host: NSView
 
     init(_ view: some View, size: CGSize) throws {
         _ = NSApplication.shared

@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Skip, number or confirm replacement of existing exports. Check the results for the whole batch and open the folder in Finder.
 - Set and search credit, copyright and keywords for a selection. Suggestions keep finished keywords. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
 
-- Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain.
+- Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain. The two colour types stay neutral in Monochrome.
 - Check focus at 100% or 200% in Loupe and Develop. Click to zoom, drag to pan and keep the same area in view as you step through photos.
 - Support for full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
 - **Colour** and **Monochrome** for supported RAW files and JPEG, HEIC, PNG and TIFF photos, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
@@ -57,6 +57,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
 - Opening an older catalogue saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
+- At 100%, RAW photos can stay sharp as you adjust Highlights, Shadows, Texture, Clarity, Dehaze, sharpening or noise reduction after a short pause.
 - At 100% and 200%, panning brings the next area into focus sooner. Loading filmstrip thumbnails no longer holds up the first slider drag.
 - Sliders respond faster in Develop. The photo, Navigator, histogram and clipping warnings share the same preview.
 - Grain looks finer in smaller previews and exports. Cropping keeps the same grain size and strength at a given output size. Existing edits with grain can look different.
@@ -129,6 +130,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Grid and filmstrip previews use the same Exposure and Whites adjustments for RAW photos as Develop.
 - Offline photos keep their earlier previews, marked out of date. Editing one photo keeps the saved previews of copies in other projects.
 - Batch edits skip RAW photos that can’t be shown. You can still flag, rate and tag them.
+- Grain no longer forms a woven pattern in dark areas.
 - Retrying a copy after a failed save now adds the photo even if the drive changed the spelling of its filename.
 - Select All is unavailable until the first search finishes. Importing photos keeps the search active.
 - You can track two folders whose names use different spellings of the same Unicode character.

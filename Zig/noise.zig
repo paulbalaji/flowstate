@@ -28,6 +28,7 @@ pub fn noiseFloor(pic: *develop.Picture) f32 {
 }
 
 const Colour = struct {
+    pub const guide_name = "colour";
     amount: f32,
     threshold: f32,
 
@@ -56,6 +57,7 @@ const Colour = struct {
 };
 
 const Luminance = struct {
+    pub const guide_name = "light";
     amount: f32,
     noise: f32,
     contrast: f32,
@@ -76,10 +78,11 @@ const Luminance = struct {
 };
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.chroma == 0 and s.luminance == 0) return;
+    const prepare = local.Guides.preparing(pic);
+    if (s.chroma == 0 and s.luminance == 0 and !prepare) return;
     const floor = pic.noise_floor orelse noiseFloor(pic);
     const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
-    if (s.chroma != 0) {
+    if (s.chroma != 0 or prepare) {
         const sigma = (0.027 + 0.00032 * s.chroma + 7 * floor + 0.16 * high) * (1.64 - 0.0128 * s.chroma_detail);
         const radius = (3.9 + 0.046 * s.smoothness) * (1 + 100 * floor);
         try local.window(pic, scratch, radius, Colour{
@@ -87,7 +90,7 @@ pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Alloca
             .threshold = sigma * sigma,
         });
     }
-    if (s.luminance != 0) {
+    if (s.luminance != 0 or prepare) {
         const amount = s.luminance / 100;
         // Keep a small tolerance for visible fluctuations on clean
         // files without widening the filter on already noisy frames.

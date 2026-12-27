@@ -46,6 +46,7 @@ package final class PhotoSurface: NSView {
     private var view: PhotoCanvas?
     private var detail: (frame: CanvasFrame, rect: CGRect, edits: Edits)?
     private var requested: (rect: CGRect, edits: Edits)?
+    private var warming: Task<Void, Never>?
     private var refining: Task<Void, Never>?
     private let generation = OSAllocatedUnfairLock(initialState: 0)
     private var submission = 0
@@ -74,6 +75,7 @@ package final class PhotoSurface: NSView {
     func stop() {
         generation.withLock { $0 += 1 }
         ready = nil
+        warming?.cancel()
         rendering?.cancel()
         refining?.cancel()
         view = nil
@@ -93,6 +95,17 @@ package final class PhotoSurface: NSView {
                                          requested: CACurrentMediaTime(), complete: true)
         }
         #endif
+        if changed || edits != request.picture.edits {
+            warming?.cancel()
+            if request.main, request.picture.isRaw, request.zoom == 1, !request.scrubbing, !request.viewport.isEmpty {
+                warming = Task(priority: .utility) { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                    await self?.refining?.value
+                    guard !Task.isCancelled else { return }
+                    await request.engine.engine.prepareGuides(request.picture, rect: request.viewport)
+                }
+            }
+        }
         view = request
         clipping = request.clipping
         guard settle || edits != request.picture.edits else {
@@ -104,7 +117,8 @@ package final class PhotoSurface: NSView {
         refining?.cancel()
         requested = nil
         if !request.scrubbing {
-            detail = nil
+            // Keep the last matching tile until the padded section arrives.
+            if detail?.edits != request.picture.edits { detail = nil }
             generation.withLock { $0 += 1 }
             ready = nil
         }
@@ -124,7 +138,7 @@ package final class PhotoSurface: NSView {
                     // During a drag only the visible pixels need to answer
                     // the input. Keep Fit underneath for any newly exposed area.
                     if next.scrubbing, next.zoom > 0, let base = ready?.frame,
-                       let live = try await next.engine.dragDetail(next.picture, rect: next.viewport) {
+                       let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base) {
                         guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
                         ready = (base, next)
                         detail = (live, next.viewport, next.picture.edits)

@@ -16,6 +16,7 @@ pub const Picture = struct {
     origin: [2]usize = .{ 0, 0 },
     canvas: ?[2]usize = null,
     noise_floor: ?f32 = null,
+    guides: ?*@import("guides.zig").Guides = null,
     grain_edge: usize = 0,
     // A monochrome camera profile has already discarded the source hues.
     colour_guide: ?[]const [3]f32 = null,

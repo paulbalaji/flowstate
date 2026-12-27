@@ -6,7 +6,8 @@ import Metal
 // presentation, even if another edit replaces this frame in the meantime.
 package final class CanvasFrame: @unchecked Sendable {
     package let texture: MTLTexture
-    private let renderer: Renderer
+    let renderer: Renderer
+    let context: CIContext
     private var queue: MTLCommandQueue { renderer.queue }
     package let outdated: Bool
     package var width: Int { texture.width }
@@ -35,6 +36,7 @@ package final class CanvasFrame: @unchecked Sendable {
     init(renderer: Renderer, context: CIContext, image: CIImage, outdated: Bool) throws {
         self.outdated = outdated
         self.renderer = renderer
+        self.context = context
         let queue = renderer.queue
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
             width: Int(image.extent.width), height: Int(image.extent.height), mipmapped: false)

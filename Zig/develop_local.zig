@@ -50,7 +50,7 @@ const Tone = struct {
     }
 };
 
-const Scene = struct { mean: f32, shadow: f32 };
+pub const Scene = struct { mean: f32, shadow: f32 };
 
 // Estimate occupancy of both ends with soft thresholds. A bright tail
 // broadens Shadows, while a large near-black field narrows it.
@@ -97,10 +97,15 @@ pub fn strengths(s: develop.Settings) !Strengths {
 }
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.highlights == 0 and s.shadows == 0) return;
+    const build = if (pic.guides) |g| g.phase == .scene else false;
+    if (!build and s.highlights == 0 and s.shadows == 0) return;
+    const key = if (pic.guides) |g| blk: {
+        if (build) g.scene = sceneKey(pic);
+        break :blk g.scene;
+    } else sceneKey(pic);
     const gain = try strengths(s);
     try pyramid.filter(pic, scratch, Tone{
-        .key = sceneKey(pic),
+        .key = key,
         .highlights = gain.highlights,
         .shadows = gain.shadows,
     });
