@@ -187,6 +187,13 @@ extension Checks {
         try expect(engine.cachedPreview(photo, edge: 640) != nil,
                    "\(name) caches its Colour thumbnail")
 
+        // Sync can change white balance before Develop has opened this RAW.
+        var synced = photo
+        synced.edits.white = WhiteBalance(3200, 17)
+        let syncedGrid = try await engine.load(synced, edge: 640)
+        try expect(try !syncedGrid.outdated && bytes(syncedGrid.image) != initial,
+                   "\(name) shows synced white balance at zero exposure before opening Develop")
+
         let clock = ContinuousClock()
         var started = clock.now
         try expect(try await engine.prepareEngine(photo) == .ready && engine.hasEngineFrame(photo), "\(name) prepares")

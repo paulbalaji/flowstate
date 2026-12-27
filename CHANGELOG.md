@@ -68,6 +68,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - High Efficiency Nikon files and Canon multiple exposures now say why they cannot open.
 - You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives.
 - Sync and Paste skip white balance if an older RAW adjustment still needs its offline original.
+- Export keeps virtual copies separate from the original RAW and JPEG pair.
+- RAW thumbnails show a synced white balance even before you open the photo in Develop.
+- Auto no longer applies to photos selected while it is working or discards a slider adjustment you started in the meantime.
+- Import and export now flag incomplete JPEGs that could appear to open with part of the photo missing.
+- Keyboard adjustments to Temp and Tint keep working when you switch between RAW and finished photos.
 - Sync and Paste keep each photo’s white balance when copying between RAW and finished photos. Other settings still transfer.
 - A black and white profile imported on its own can now switch a photo to Monochrome.
 - Older RAW Temp and Tint adjustments now start from each photo’s As Shot values. Offline photos wait until the original is back.

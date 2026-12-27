@@ -31,6 +31,21 @@ extension Checks {
         fields["url"] = accepted.absoluteString
         fields["digest"] = SHA256.hash(data: layout).map { String(format: "%02x", $0) }.joined()
         let broken = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        // ImageIO can produce a thumbnail and a full frame from half a JPEG.
+        let truncated = folder.appending(path: "truncated.jpg")
+        let bytes = try Data(contentsOf: input)
+        let fragment = bytes.prefix(bytes.count / 2)
+        try fragment.write(to: truncated)
+        do {
+            _ = try await engine.ingest(truncated)
+            throw Failure("Imported half a JPEG")
+        } catch let failure as Failure {
+            try expect(failure.errorDescription == "The JPEG is damaged or incomplete.", "refuse a truncated JPEG on import")
+        }
+        // Earlier catalogues can already contain a matching digest for the partial file.
+        fields["url"] = truncated.absoluteString
+        fields["digest"] = SHA256.hash(data: fragment).map { String(format: "%02x", $0) }.joined()
+        let partial = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         // This file has other bytes than at import.
         let replaced = folder.appending(path: "replaced.jpg")
         try files.copyItem(at: input, to: replaced)
@@ -38,7 +53,8 @@ extension Checks {
         try (Data(contentsOf: replaced) + [0]).write(to: replaced)
 
         options.prefix = "batch"
-        let photos = [(broken, "damaged"), (changed, "changed since import"), (jpeg, nil)]
+        let photos = [(broken, "damaged"), (changed, "changed since import"),
+                      (partial, "The JPEG is damaged or incomplete."), (jpeg, nil)]
         for (index, (photo, reason)) in photos.enumerated() {
             options.startNumber = index + 1
             let report = try await engine.deliver(options.plan([photo])[0], folder: folder, options: options)

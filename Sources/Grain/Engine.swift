@@ -323,7 +323,9 @@ extension Imaging {
             if let prepared = engine.frame(photo.digest) {
                 frame = prepared
             } else {
-                guard photo.rendering?.earlier != nil || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
+                // A grid cell has no pending Develop frame to replace an As Shot stand-in.
+                let needsWhite = edge == 640 && edits.white != nil
+                guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0,
                       let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
                 frame = try EngineFrame(Self.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)

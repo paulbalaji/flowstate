@@ -61,6 +61,8 @@ import SQLite3
         print("PASS Colour Mixer and B&W Mix targets, profile changes and resets")
         try checkProfiles(root)
         print("PASS Profiles through V, Copy, Paste, Sync, Undo and Redo")
+        try checkAutoTarget(root)
+        print("PASS Auto respects selection changes and slider edits while metering")
         try checkSettings(root)
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
@@ -587,6 +589,18 @@ func checkMixedDeliveries(_ root: URL) throws {
             for stem in stems { expected.append("\(stem)\(suffix).\(ext)") }
         }
         guard names == expected else { throw Failure("Missing or repeated \(format.rawValue) filename") }
+
+        if format == .raw { continue }
+        let jpeg = photos[2], raw = photos[3]
+        var proof = raw
+        proof.virtualCopy = "Proof"
+        proof.edits.profile = .mono
+        for selection in [[proof, jpeg], [jpeg, proof, raw]] {
+            let versions = try options.plan(selection).flatMap(\.filenames)
+            guard versions == ["pair.\(ext)", "pair-2.\(ext)"] else {
+                throw Failure("A virtual copy hid a selected photo or split a RAW and JPEG pair")
+            }
+        }
     }
 }
 
@@ -1088,6 +1102,62 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.select(second)
     grouped { lib.paste() }
     guard profiles() == [.mono, .mono, .colour] else { throw Failure("Paste Monochrome") }
+
+    // A selected slider remains the keyboard target when the photo changes.
+    func tint(_ photo: Photo) -> AdjustmentTarget {
+        AdjustmentTarget(name: "Basic/Tint", value: Inspector(lib: lib, photo: photo).balance(\.tint),
+                         scale: SliderScale(-150...150, digits: 0))
+    }
+    let fromRaw = tint(second)
+    lib.select(jpeg)
+    grouped { fromRaw.step(1, coarse: false, fine: true, in: lib) }
+    guard let finished = lib.active, finished.edits.tint == 1, finished.edits.white == nil else {
+        throw Failure("Tint shortcut from RAW to JPEG")
+    }
+    let fromJPEG = tint(finished)
+    lib.select(first)
+    guard let raw = lib.active else { throw Failure("Missing RAW selection") }
+    grouped { lib.setBalance(raw, white: WhiteBalance(4500, 10)) }
+    grouped { fromJPEG.step(1, coarse: false, fine: true, in: lib) }
+    guard lib.active?.edits.white == WhiteBalance(4500, 11), lib.active?.edits.tint == nil else {
+        throw Failure("Tint shortcut from JPEG to RAW")
+    }
+}
+
+@MainActor private func checkAutoTarget(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Meter"))
+    let image = CIImage(color: CIColor(red: 0.2, green: 0.2, blue: 0.2))
+        .cropped(to: CGRect(x: 0, y: 0, width: 64, height: 64))
+    let file = root.appending(path: "meter.jpg")
+    try CIContext().writeJPEGRepresentation(of: image, to: file, colorSpace: CGColorSpaceCreateDeviceRGB())
+    let first = try workspacePhoto(file, bytes: Data(contentsOf: file), width: 64, height: 64)
+    var copy = first
+    copy.virtualCopy = "Proof"
+    try catalogue.save([first, copy])
+    let lib = try Library(catalogue: catalogue)
+    lib.select(first)
+    lib.send(.develop)
+    lib.autoSync = true
+    func meter(_ whileWaiting: () -> Void) throws {
+        lib.autoAdjust(first, whiteBalance: false)
+        whileWaiting()
+        let end = Date(timeIntervalSinceNow: 10)
+        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        guard lib.job == nil, lib.error == nil else { throw Failure(lib.error ?? "Auto did not finish") }
+    }
+    try meter { lib.selected.insert(copy.id) }
+    guard try catalogue.load().allSatisfy({ $0.edits == first.edits }) else {
+        throw Failure("Auto applied to a later selection")
+    }
+    try meter { lib.draft = first; lib.draft?.edits.exposure = -1 }
+    guard lib.draft?.edits.exposure == -1, lib.active?.edits == first.edits else {
+        throw Failure("Auto discarded a later slider change")
+    }
+    lib.draft = nil
+    try meter {}
+    guard try catalogue.load().allSatisfy({ $0.edits.exposure > 0 }) else {
+        throw Failure("Auto missed the unchanged selection")
+    }
 }
 
 @MainActor private func checkSettings(_ root: URL) throws {

@@ -139,7 +139,9 @@ extension ExportOptions {
         let inputs = selection.map { photo in
             let root = photo.url.deletingPathExtension()
             let stem = root.lastPathComponent
-            return sg_delivery_source(id: fields.raw(photo.catalogueKey), family: fields.raw(root.path),
+            // Only the camera originals form a pair. Each virtual copy is a separate edit.
+            let family = photo.virtualCopy == nil ? root.path : photo.catalogueKey
+            return sg_delivery_source(id: fields.raw(photo.catalogueKey), family: fields.raw(family),
                                       camera: fields.put(photo.camera), capture: fields.put(photo.capture),
                                       stem: fields.raw(stem), folded: fields.put(stem.lowercased()),
                                       raw: photo.isRaw, jpeg: photo.isJPEG)
