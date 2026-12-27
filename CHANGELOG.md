@@ -6,11 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-27
+
 ### Fixed
 
 - Ricoh GR III and iPhone 18 Pro DNGs open after Lightroom or another app saves ratings, keywords or copyright details in the photo.
 - Canon EOS 5D Mark IV CR2s and supported Canon DNG conversions open after another app rewrites their metadata or replaces a preview.
 - Nikon ZR photos open in portrait orientation and respect rotations saved by other apps.
+- Retrying an import can recover a complete copy when the destination drive rounds the file’s modification time.
 - On macOS 15, a click on a slider’s number could send what you typed to the photo as a star rating. The number now always gets it.
 
 ## [0.3.0] - 2026-12-27
@@ -182,7 +185,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.3.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/paulbalaji/flowstate/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/paulbalaji/flowstate/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/paulbalaji/flowstate/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0
