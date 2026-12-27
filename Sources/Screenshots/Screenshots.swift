@@ -10,6 +10,7 @@ import SwiftUI
 @main @MainActor
 enum Screenshots {
     static func main() async {
+        reportCrashesHere()
         do { try await capture() }
         catch {
             FileHandle.standardError.write(Data("Capture failed: \(error.localizedDescription)\n".utf8))
