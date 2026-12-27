@@ -29,6 +29,7 @@ struct CurvePanel: View {
     let lib: Library
     let photo: Photo
     @Environment(\.finishEdit) private var finishEdit
+    @Environment(\.focusPhoto) private var focusPhoto
     @ViewState private var mode = CurveMode.region
     @ViewState private var selected: Int?
     @ViewState private var dragging: Int?
@@ -124,7 +125,7 @@ struct CurvePanel: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true }.onChanged { event in
                 dragCurve(event, size: geo.size)
-            }.onEnded { _ in dragging = nil; finishEdit() })
+            }.onEnded { _ in dragging = nil; finishEdit(); focusPhoto() })
             .pointer(.crosshair, dragging: !pressed ? nil : mode == .region ? .resizeUpDown : .closedHand)
             .help(mode == .region ? "Drag vertically in a tonal region" : "Click to add a point. Drag a point to move it.")
         }.aspectRatio(1, contentMode: .fit)
@@ -185,7 +186,7 @@ struct CurvePanel: View {
                 splitter = index
                 let keys = [\CurveEdits.shadowSplit, \.midtoneSplit, \.highlightSplit]
                 value[keyPath: keys[index-1]] = min(bounds[index+1] - 1, max(bounds[index-1] + 1, x.rounded()))
-            }.onEnded { _ in splitter = nil; finishEdit() })
+            }.onEnded { _ in splitter = nil; finishEdit(); focusPhoto() })
             .pointer(.resizeLeftRight, dragging: splitting ? .resizeLeftRight : nil)
             .help("Drag the handles to change the tonal regions")
         }.frame(height: 17)
