@@ -203,6 +203,24 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .panel h2 + p:not(.bar) { margin-top: 1rem }
 figure { margin: 0; padding: var(--gap) var(--side) 0 }
 figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
+/* Paragraphs, or steps that follow each other. */
+.prose, .steps { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr }
+.prose > div { max-width: 40rem }
+.prose p + p { margin-top: 1rem }
+.steps ol { max-width: 40rem; counter-reset: step }
+.steps li { counter-increment: step; position: relative; padding-left: 2.25rem }
+.steps li + li { margin-top: 1rem }
+.steps li::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600 }
+/* A few sentences next to a picture. */
+.beside { display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.75rem var(--gutter); align-items: center }
+.beside h2 { margin-bottom: 1.25rem }
+.beside p + p { margin-top: 1rem }
+.beside div { max-width: 32rem }
+/* The same part of one photo in several versions. */
+.strip ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 1.5rem .5rem }
+.strip p { max-width: 40rem; margin: 1.25rem 0 1.75rem }
+.strip span { display: block; margin-top: .5rem; font-size: .9375rem }
+.sketch { max-width: 61rem }
 .shortcuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .75rem calc(var(--gutter) * 1.5) }
 .shortcuts div { display: grid; grid-template-columns: 5.5rem 1fr; align-items: baseline }
 .shortcuts kbd { display: inline-block; min-width: 1.75rem; padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); text-align: center }
@@ -231,7 +249,7 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 
 /* Below this width the photograph moves under the version number. */
 @media (max-width: 60rem) {
-  .intro, .topic, .facts, #install { grid-template-columns: minmax(0, 1fr) }
+  .intro, .topic, .facts, .prose, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 }
   .panel { padding: 1.75rem var(--side) 0 }

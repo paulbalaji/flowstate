@@ -15,8 +15,22 @@ ROOT = Path(__file__).resolve().parent.parent / "website"
 SITE, HUB = "https://flowstate.rocks", "https://github.com/paulbalaji/flowstate"
 MENU = [("/features/", "Features"), ("/blog/", "Blog"), ("/releases/", "Releases"), ("/roadmap/", "Roadmap"), ("/install/", "Install")]
 PREVIEW = ("/preview.jpg", "A mountain in Glacier National Park at sunrise above the flowstate name and mark")
+# Words that praise without saying anything.
+FILLER = re.compile(r"\b(leverag\w+|seamless\w*|robust\w*|holistic\w*|comprehensive\w*|effortless\w*|powerful\w*|best practices?|tl;dr)\b", re.I)
 # How things work belongs on a page here, so nothing else on GitHub is linked.
 ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md)|/issues/new)?")
+
+
+def jpeg_size(file):
+    """Width and height from the frame header of a JPEG."""
+    data = file.read_bytes() if file.is_file() else b""
+    at = 2
+    while data[at:at + 1] == b"\xff":
+        marker, length = data[at + 1], int.from_bytes(data[at + 2:at + 4], "big")
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")
+        at += 2 + length
+    return None
 
 
 class Page:
@@ -38,6 +52,7 @@ class Page:
     def shared(self):
         menu = "\n".join(f'      <a href="{path}"{self.current(path)}>{name}</a>' for path, name in MENU)
         published = f'\n  <meta property="article:published_time" content="{self.published}">' if self.published else ""
+        size = jpeg_size(ROOT / self.image[0].lstrip("/")) or (0, 0)
         return f"""<!doctype html>
 <html lang="en-GB">
 <head>
@@ -50,6 +65,9 @@ class Page:
   <meta property="og:description" content="{self.description}">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="{SITE}{self.image[0]}">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="{size[0]}">
+  <meta property="og:image:height" content="{size[1]}">
   <meta property="og:image:alt" content="{self.image[1]}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
@@ -102,6 +120,10 @@ class Links(HTMLParser):
                 self.links.append(value)
 
 
+def pictures(page):
+    return {link for link in Links(page.main).links if link.startswith("/photos/")}
+
+
 def sitemap(pages):
     places = "\n".join(f"  <url><loc>{SITE}{page.path}</loc></url>" for page in pages)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -146,8 +168,18 @@ def problems(pages):
                 yield f"{page.path} has the same {name} as another page"
         for name in {name for name in found.ids if found.ids.count(name) > 1}:
             yield f"{page.path} uses the id {name} twice"
-        if re.search("[–—]|&[mn]dash;", page.main):
+        text = f"{page.title} {page.description} {page.main}"
+        if re.search("[–—]|&[mn]dash;", text):
             yield f"{page.path} has a dash that should be a comma or a full stop"
+        for word in FILLER.findall(re.sub("<[^>]+>", " ", text)):
+            yield f"{page.path} says “{word}”. Say what it does instead"
+        if not jpeg_size(ROOT / page.image[0].lstrip("/")):
+            yield f"{page.path} needs a JPEG as its preview picture"
+        # A page about a feature or a plan shows something no other one does.
+        if page.path.startswith("/features/") and page.path != "/features/":
+            others = {picture for other in pages if other.path.startswith("/features/") and other.path not in ("/features/", page.path) for picture in pictures(other)}
+            if not pictures(page) - others:
+                yield f"{page.path} has no picture of its own"
         # The menu is on every page, so only <main> shows whether something leads to a page.
         own = Links(page.main).links
         for link in dict.fromkeys(found.links):
@@ -166,6 +198,9 @@ def problems(pages):
                 yield f"{page.path} links to {link}, but there is no such place on that page"
             if path != page.path and (link in own or path in dict(MENU)):
                 linked.add(path)
+    leads = [next(iter(re.findall(r'<img [^>]*?src="([^"]+)"', page.main)), None) for page in pages if page.path.count("/") == 3]
+    for picture in {lead for lead in leads if lead and leads.count(lead) > 2}:
+        yield f"{picture} comes first on more than two pages"
     for page in pages:
         if page.path not in linked:
             yield f"No page links to {page.path}"
