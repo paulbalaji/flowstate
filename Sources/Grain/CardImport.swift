@@ -3,6 +3,30 @@ import Foundation
 import IOKit
 
 package enum CardImport {
+    @concurrent package static func mountedCard(_ volume: URL) async -> URL? {
+        Self.volume(containing: volume)
+    }
+
+    @concurrent package static func sources(_ folders: Set<URL>) async -> Set<URL> {
+        Set(folders.compactMap { Task.isCancelled ? nil : removable(containing: $0) })
+    }
+
+    @concurrent package static func prepareCopies(_ first: URL, second: URL?, photographer: String?,
+                                                   cards: Set<URL>, files: [URL]) async throws -> (URL, URL?, Set<URL>) {
+        try Task.checkCancellation()
+        var sources = Set<URL>()
+        if second != nil {
+            for folder in Set(files.map({ $0.deletingLastPathComponent() })) {
+                try Task.checkCancellation()
+                sources.insert((try? folder.resourceValues(forKeys: [.volumeURLKey]).volume) ?? folder)
+            }
+        }
+        _ = try checkDrives(first, second, cards: cards, sources: sources)
+        let backup = try second.map { try prepare(in: $0, photographer: photographer, cards: cards) }
+        let destination = try prepare(in: first, photographer: photographer, cards: cards)
+        return (destination, backup, sources)
+    }
+
     // Mounted camera media gets a prompt. Other volumes remain available via the manual picker.
     package static func volume(containing source: URL) -> URL? {
         guard let values = try? source.resourceValues(forKeys: [
@@ -81,6 +105,8 @@ package enum CardImport {
     }
 
     package static func checkDrives(_ first: URL, _ second: URL?, cards: Set<URL>, sources: Set<URL> = []) throws -> Bool {
+        try Task.checkCancellation()
+        if cards.isEmpty && second == nil { return true }
         let session = DASessionCreate(nil)
         func drive(_ url: URL) -> Drive {
             var drive = Drive()
@@ -92,6 +118,7 @@ package enum CardImport {
             let target = drive(folder)
             var separate = target.complete && !target.devices.isEmpty
             for other in others {
+                try Task.checkCancellation()
                 let source = drive(other)
                 var a = stat(), b = stat()
                 let sameVolume = stat(other.path, &a) == 0 && stat(folder.path, &b) == 0 && a.st_dev == b.st_dev
@@ -119,6 +146,7 @@ package enum CardImport {
     }
 
     package static func prepare(in shoot: URL, photographer: String?, cards: Set<URL>) throws -> URL {
+        try Task.checkCancellation()
         let root = shoot.standardizedFileURL.resolvingSymlinksInPath()
         let dest = try destination(in: root, photographer: photographer)
         let manager = FileManager.default
@@ -139,6 +167,7 @@ package enum CardImport {
                     throw Failure("The photographer folder must be a directory inside the shoot.")
                 }
             } else {
+                try Task.checkCancellation()
                 try manager.createDirectory(at: dest, withIntermediateDirectories: false)
             }
         }

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Reopen a project on this Mac at the same photo in Library or Develop, with your folder or collection, filters, sort order and place in the grid. If the photo is gone or hidden, the grid opens at a nearby photo.
 - Choose **Second copy** in Import to check two destinations independently against the card. The report tells you which copy failed.
 - Drop an exported photo on the window or choose File → Find Exported Edit to open the original and save the exported edit as a snapshot or virtual copy. If several exports match, flowstate selects the one with the same filename first. Use the arrow keys to compare possible matches. The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
 - Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N creates a collection from the selection. New Project moves to ⌥⌘N.
@@ -31,11 +32,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A crop now stays in place when you use Transform, as in Lightroom. Photos that have both an angled or imported crop and Transform settings will look different.
 - The grid shows how many photos are selected, even when only one is selected. The Export button calls out a single selection among several photos. Copy, Paste and Sync confirm what they did.
 - Save Preset lists changes left out of your preset. Include them in one click. Saving your first preset keeps the presets you were browsing in view.
-- Import and Export make it clearer how to use the current folder. An empty catalogue no longer numbers blank spaces or offers photo navigation.
+- Import and Export make it clearer how to use the current folder. An empty catalogue shows an Import button without blank thumbnails. After export, the status line only lists skips and failures when they happen.
 - New RAW photos start with **Noise Reduction → Colour** at 25 to reduce coloured speckle while keeping fine grain. Reset restores 25. Existing photos keep their noise settings.
+- In Develop, moving a slider while a RAW photo opens updates the saved preview straight away when it matches your profile and settings. At 100%, fine detail follows.
 - On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
 - Grid and the filmstrip mark camera previews until your RAW colours are ready. Loupe, Compare and Develop can show a saved preview when a drive is offline.
-- **Add** lists photos straight away. You can rate and edit while the details load, without copying originals. If you stop Add or disconnect a card, photos you rated or edited keep their place. Reopen the catalogue or reconnect the card to finish adding them.
+- **Add** lists photos straight away, even on slow drives. You can rate and edit while the details load, without copying originals. If you stop Add or disconnect a card, photos you rated or edited keep their place. Reopen the catalogue or reconnect the card to finish adding them.
 - When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together. Retrying skips identical copies and clears unfinished transfers.
 - Copy verifies every selected original before opening the photos. Even a photo that cannot be opened is copied. The report distinguishes missing files from photos that could not be opened.
 - During import and export, Undo and Redo wait before adding or removing photos and virtual copies. You can still undo edits, stars and flags.
@@ -57,9 +59,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The grid toolbar fits the smallest window. In narrow windows, open Shooting Statistics from the Library menu.
 - When every file is skipped, Export says nothing was exported.
 - VoiceOver identifies selected grid photos, star ratings and snapshot actions. Saving a snapshot shows when you are editing a virtual copy.
+- Export stops if its folder is moved or replaced. If the previous file cannot go to the Trash, the result shows its new name.
+- You can stop opening a project on an unresponsive drive. Moving a preset to the Trash no longer holds up editing.
+- A slow card or drive no longer stops you editing or cancelling during import, export or reconnection.
+- Edits and exports in Compare stay on the highlighted photo when an import finishes. Develop and Loupe open that photo even if its new rating hides it from the grid.
+- Stopping Add no longer blocks Undo. If you rated several photos together, Undo still restores the ratings of those you kept.
+- Once Add has read the capture time, Locate Original recognises a moved photo without reopening the catalogue.
+- Undo restores Develop History when you remove a photo or virtual copy.
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
-- Offline RAW photos keep their saved previews and earlier edits across successive catalogue updates.
+- Offline photos keep their saved previews and earlier edits across catalogue updates. Older previews are marked out of date.
+- After an update, you can paste settings across a RAW shoot without waiting for the drive or scrolling through the photos. flowstate reports how many photos it skipped and why.
+- **After update** includes RAW photos from 0.3.0 with grain or changes to Highlights, Shadows, Whites or Blacks.
 - When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
 - Export protects originals, including photos restored to the catalogue after you confirmed a replacement. It keeps missing originals’ filenames free and ignores unavailable originals elsewhere.
 - Background searches no longer redirect actions to different photos.

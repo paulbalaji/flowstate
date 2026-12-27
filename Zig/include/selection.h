@@ -37,6 +37,7 @@ typedef enum sg_anchor : uint8_t {
 
 sg_selection_plan sg_select(sg_selection_input input);
 sg_anchor sg_selection_anchor(intptr_t visible_count, intptr_t selected_count, bool active_selected);
+intptr_t sg_nearest_visible(intptr_t count, intptr_t position, intptr_t next, intptr_t previous);
 
 #ifdef __cplusplus
 }

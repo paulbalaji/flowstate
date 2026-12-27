@@ -45,7 +45,7 @@ struct ExportResults: View {
                 Hairline()
             }
             HStack {
-                Button("Show in Finder") { NSWorkspace.shared.open(summary.folder) }
+                Button("Show in Finder") { Finder.show(summary.folder) }
                 if summary.retry != nil {
                     Button("Show in Library", action: lib.showMissingExports)
                 }

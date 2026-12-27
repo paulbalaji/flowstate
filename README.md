@@ -60,7 +60,7 @@ We have [few examples](docs/raw-profiles.md#profile-tiffs-across-the-supported-i
 
 In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos start in Colour. Press V to switch between the two. Older black and white edits open in Monochrome and other edits open in Colour.
 
-- The first view of a photo takes a few seconds. Until then you see a temporary picture with the profile name below it, and Temp and Tint wait unless you have already set them.
+- A RAW photo can take a few seconds to open. If a saved preview matches your profile and RAW settings, you can see slider changes on it while you wait. At 100%, the preview stays enlarged until fine detail is ready. Temp and Tint wait unless you have already set them.
 - The eyedropper (W) sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure aims for a mid-tone average and holds back when highlights would clip. It changes only Exposure, while Lightroom’s Auto also moves other sliders.
 - **Lens Corrections** says which corrections the file carries and which are applied.
@@ -164,6 +164,8 @@ The first time you open an older catalogue, flowstate saves a dated backup besid
 **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the catalogue or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
 Work in the default catalogue or choose **File → New Project** for a separate `.flowstate` project (⌥⌘N in the unreleased build). Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
+
+In the unreleased build, reopening a project or the default catalogue on this Mac brings back your photo, folder or collection, filters, sort order and place in the grid. Develop reopens only on the same photo or virtual copy. If it’s gone or hidden, you return to the grid at a nearby photo. Click **Filtered** to clear a search or filter. Restored backups start in the grid.
 
 **File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. When an older catalogue needs an update, flowstate first saves a backup beside it. Earlier versions can open that backup. Use the current version for the updated catalogue.
 

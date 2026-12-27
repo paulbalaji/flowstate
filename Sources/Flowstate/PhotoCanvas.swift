@@ -9,6 +9,7 @@ struct PhotoCanvas: NSViewRepresentable {
     let revision: Int
     let clipping: Bool
     let main: Bool
+    let developing: Bool
     let scrubbing: Bool
     let previewing: Bool
     let viewport: CGRect
@@ -55,6 +56,7 @@ package final class PhotoSurface: NSView {
     private var view: PhotoCanvas?
     private var detail: Tile?
     private var requested: (rect: CGRect, edits: Edits)?
+    private var opening: Task<Void, Error>?
     private var warming: Task<Void, Never>?
     private var refining: Task<Void, Never>?
     private let generation = OSAllocatedUnfairLock(initialState: 0)
@@ -88,6 +90,7 @@ package final class PhotoSurface: NSView {
         generation.withLock { $0 += 1 }
         ready = nil
         saved = nil
+        opening?.cancel()
         warming?.cancel()
         rendering?.cancel()
         cancelRefinement()
@@ -121,6 +124,10 @@ package final class PhotoSurface: NSView {
                     await request.engine.engine.prepareGuides(request.picture, rect: request.viewport)
                 }
             }
+        }
+        if request.zoom == 0 || !request.developing {
+            opening?.cancel()
+            opening = nil
         }
         view = request
         clipping = request.clipping
@@ -172,7 +179,7 @@ package final class PhotoSurface: NSView {
                     // Reuse the slider path while the preview fits the same
                     // viewport. A new crop needs its own dimensions first.
                     let native = next.previewing && next.zoom > 0 ? await next.engine.nativeSize(next.picture) : nil
-                    if next.scrubbing || native == next.canvas, next.zoom > 0, let base = ready,
+                    if next.scrubbing || native == next.canvas, next.zoom > 0, opening == nil, let base = ready,
                        let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base.frame) {
                         guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
                         ready = (base.frame, next, false)
@@ -189,6 +196,9 @@ package final class PhotoSurface: NSView {
                     let frame = try await next.engine.canvas(next.picture, revision: next.revision)
                     try Task.checkCancellation()
                     guard generation.withLock({ $0 == batch }) else { continue }
+                    // A first drag may have changed the thumbnail during
+                    // decode. Don't flash the unedited RAW over that change.
+                    if ready == nil, !next.scrubbing, pending != nil { continue }
                     #if TIMING
                     if next.main {
                         answer = WindowTiming.Update(area: .canvas, photo: next.picture.id.value, input: next.input,
@@ -259,8 +269,19 @@ package final class PhotoSurface: NSView {
         if let detail, detail.exact, detail.edits == photo.edits, detail.rect.contains(ahead) { return }
         let rect = pixels.insetBy(dx: -160, dy: -160).intersection(bounds)
         requested = (rect, photo.edits)
+        // On returning from Grid only Fit is resident. A drag can draw
+        // from it immediately while the original opens on the detail queue.
+        if view.developing, photo.isRaw, opening == nil, detail == nil, view.engine.hasEngineFrame(photo) {
+            opening = Task(priority: .userInitiated) { [weak self] in
+                defer { if !Task.isCancelled { self?.opening = nil } }
+                try await view.engine.prepareOriginal(photo, rect: rect)
+            }
+        }
+        let loading = opening
         refining = Task(priority: .userInitiated) { [weak self] in
             do {
+                try await loading?.value
+                try Task.checkCancellation()
                 let frame = try await view.engine.detail(photo, rect: rect)
                 guard let self, !Task.isCancelled else { return }
                 requested = nil

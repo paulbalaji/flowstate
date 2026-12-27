@@ -319,17 +319,19 @@ package actor ImportBatch {
     private var unavailable: String?
     private var receipts = [URL: FileStamp]()
 
-    private var directory: FileHandle?
+    private var directory: DestinationDirectory?
     private var queued = Set<FileStamp.Identity>()
 
     // Keep the folder open across drive validation, transfer and the last
     // check. A replaced path cannot redirect publication or a retry.
     private func checkFolder(_ folder: URL) throws -> dev_t {
-        var opened = stat(), current = stat()
-        guard let directory, fstat(directory.fileDescriptor, &opened) == 0,
-              lstat(folder.path, &current) == 0, opened.st_dev == current.st_dev,
-              opened.st_ino == current.st_ino else { throw Failure("The destination changed during import.") }
-        return opened.st_dev
+        guard let directory else { throw Failure("The destination changed during import.") }
+        return try directory.checkDirectory(folder, during: "import")
+    }
+
+    package func checkDrives(second: ImportBatch?, cards: Set<URL>, sources: Set<URL>) throws -> Bool {
+        guard let destination else { return true }
+        return try CardImport.checkDrives(destination, second?.destination, cards: cards, sources: sources)
     }
 
     package var copiedPhotos: Int {
@@ -355,7 +357,7 @@ package actor ImportBatch {
         }
         if let destination {
             do {
-                let parent = try FolderDiscovery.openLocal(destination, directory: true)
+                let parent = try DestinationDirectory(destination)
                 directory = parent
                 try Imaging.clearPartials(in: destination, directory: parent.fileDescriptor)
                 for url in try await engine.files(in: [destination]) {
@@ -377,12 +379,21 @@ package actor ImportBatch {
             var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
                               camera: "", lens: "", capture: "", settings: "", correctable: false)
             photo.edits = photo.initialEdits
+            // Listing a shoot must not open every original.
             photo.pending = Photo.Pending(stamp: stamp, credit: credit)
             photo.photographer = credit
             photo.rendering = Rendering()
             result.append(photo)
         }
         return result
+    }
+
+    // A change during this read invalidates only the matching evidence.
+    // The normal reference check still reports the file by name.
+    package func captureTime(for photo: Photo) -> String? {
+        guard let stamp = photo.pendingStamp, (try? FileStamp(photo.url)) == stamp else { return nil }
+        let capture = autoreleasepool { Photo.captureTime(at: photo.url) }
+        return (try? FileStamp(photo.url)) == stamp ? capture : nil
     }
 
     package struct File: Sendable {
@@ -637,7 +648,7 @@ package actor ImportBatch {
             }
         }
         if destination != nil, recovery == nil {
-            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory, flush: flush, beforePublish: {
+            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory?.handle, flush: flush, beforePublish: {
                 // Each drive has its own receipts. A JPEG cannot vouch for a
                 // competing RAW with the same stem, even on a successful retry.
                 for ext in companions {

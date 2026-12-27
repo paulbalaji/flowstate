@@ -28,7 +28,7 @@ package struct Rendering: Codable, Hashable, Sendable {
 
 extension Photo {
     package var pendingBalance: Bool {
-        isRaw && edits.relativeBalance
+        edits.relativeBalance && isRaw
     }
 
     package mutating func resolveBalance(_ asShot: WhiteBalance) {

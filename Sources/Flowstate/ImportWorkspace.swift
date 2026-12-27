@@ -36,6 +36,8 @@ struct ImportWorkspace: View {
     @ViewState private var message: String?
     @ViewState private var dropping = false
     @ViewState private var reviewing = false
+    @ViewState private var probing: Task<Void, Never>?
+    @ViewState private var roots = [URL]()
 
     private var copy: Bool { importing.copy }
 
@@ -148,13 +150,16 @@ struct ImportWorkspace: View {
                 return
             }
             guard let card = lib.offeredCard else { return }
-            guard let folder = CardImport.cameraFolder(on: card) else {
-                message = "Card unavailable. Choose another source."
-                return
-            }
-            select([folder])
+            select([card.appending(component: "DCIM", directoryHint: .isDirectory)])
         }
-        .onDisappear { selection.cancel() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { event in
+            guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
+                  roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) else { return }
+            probing?.cancel()
+            selection.scan([])
+            message = "Drive disconnected. Choose another source."
+        }
+        .onDisappear { probing?.cancel(); selection.cancel() }
         .onChange(of: name) { message = nil }
         .onChange(of: destination) { message = nil }
         .onChange(of: byPhotographer) { message = nil }
@@ -171,7 +176,19 @@ struct ImportWorkspace: View {
         reviewing = review
         source = first.hasDirectoryPath ? first : first.deletingLastPathComponent()
         let folders = Set(roots.map { $0.hasDirectoryPath ? $0 : $0.deletingLastPathComponent() })
-        let cards = Set(folders.compactMap { CardImport.removable(containing: $0) })
+        probing?.cancel()
+        selection.scan([])
+        self.roots = roots
+        message = "Checking source…"
+        probing = Task {
+            let cards = await CardImport.sources(folders)
+            guard !Task.isCancelled, lib.sheet == .ingest else { return }
+            show(roots, cards: cards, folderCount: folders.count, review: review)
+        }
+    }
+
+    private func show(_ roots: [URL], cards: Set<URL>, folderCount: Int, review: Bool) {
+        guard let first = roots.first else { return }
         if cards != lib.importCards { name = "" }
         lib.offeredCard = nil
         lib.importCards = cards
@@ -184,10 +201,10 @@ struct ImportWorkspace: View {
             if destination == nil { destination = lib.lastCardDestination }
         }
         if review {
-            selection.review(roots, folderCount: folders.count)
+            selection.review(roots, folderCount: folderCount)
             return
         }
-        if roots.count == 1, first.path == "/" || first.standardizedFileURL == URL.homeDirectory.standardizedFileURL {
+        if roots.count == 1, first.path == "/" || first.path == URL.homeDirectory.path {
             selection.scan([])
             message = "Choose a photo folder inside this location."
             return
@@ -197,7 +214,6 @@ struct ImportWorkspace: View {
 
     private func chooseFiles() {
         let panel = NSOpenPanel()
-        panel.directoryURL = source
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
@@ -216,23 +232,9 @@ struct ImportWorkspace: View {
 
     private func submit() {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
-        var folder: URL?, backup: URL?
-        if copy {
-            guard let destination else { return }
-            do {
-                _ = try CardImport.checkDrives(destination, second, cards: lib.importCards)
-                if let second {
-                    backup = try CardImport.prepare(in: second, photographer: subfolder, cards: lib.importCards)
-                }
-                folder = try CardImport.prepare(in: destination, photographer: subfolder,
-                                                cards: lib.importCards)
-                if !lib.importCards.isEmpty { lib.lastCardDestination = destination }
-            } catch {
-                message = error.localizedDescription
-                return
-            }
-        }
-        lib.ingest(selection.selectedFiles, destination: folder, second: backup,
+        guard !copy || destination != nil else { return }
+        lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? second : nil,
+                   subfolder: subfolder,
                    omitted: selection.files.count - selection.selectedCount,
                    photographer: name.trimmingCharacters(in: .whitespacesAndNewlines), reviewing: reviewing)
         lib.sheet = nil

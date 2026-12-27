@@ -1,6 +1,31 @@
 import Darwin
 import Foundation
 
+// Import and export hold the chosen folder across confirmation and retries.
+// Dismissing a dialogue can release the last reference on the main thread.
+final class DestinationDirectory: Sendable {
+    let handle: FileHandle
+    var fileDescriptor: Int32 { handle.fileDescriptor }
+
+    init(_ folder: URL) throws { handle = try FolderDiscovery.openLocal(folder, directory: true) }
+
+    deinit {
+        if Thread.isMainThread {
+            DispatchQueue.global(qos: .utility).async { [handle] in try? handle.close() }
+        }
+    }
+
+    @discardableResult
+    func checkDirectory(_ folder: URL, during operation: String) throws -> dev_t {
+        var opened = stat(), current = stat()
+        guard fstat(fileDescriptor, &opened) == 0, lstat(folder.path, &current) == 0,
+              opened.st_dev == current.st_dev, opened.st_ino == current.st_ino else {
+            throw Failure("The destination changed during \(operation).")
+        }
+        return opened.st_dev
+    }
+}
+
 extension Imaging {
     // A card copy can use names relative to its open folder. Projects may
     // instead move from a private staging folder on the same volume.

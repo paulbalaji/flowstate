@@ -61,6 +61,11 @@ extension Checks {
         let refused = try await engine.export(stale, journal: other)[0]
         try expect(try refused.failed == ["\(file.lastPathComponent) · The catalogue changed elsewhere. Reopen it before saving."] &&
                    refused.replaced.isEmpty && Data(contentsOf: file) == Data([5]), "a stale catalogue leaves the previous export in place")
+        // A missing original added since planning still owns its recovery name.
+        let reserved = root.appending(path: file.deletingPathExtension().lastPathComponent + "-2.jpg")
+        try fixture(at: reserved, stripes: true)
+        try catalogue.save([try await engine.ingest(reserved)])
+        try FileManager.default.removeItem(at: reserved)
         // A reader allows BEGIN IMMEDIATE but prevents COMMIT after the rename.
         do {
             var reader: OpaquePointer?
@@ -70,7 +75,8 @@ extension Checks {
             let reports = try await engine.export(stale, journal: journal)
             let report = reports[0]
             try expect(try report.written == [file] && report.replaced[file] != nil && stale.retry(reports) == nil &&
-                       report.recordFailures.count == 1 && Data(contentsOf: file) != Data([5]),
+                       report.recordFailures.count == 1 && Data(contentsOf: file) != Data([5]) &&
+                       !FileManager.default.fileExists(atPath: reserved.path),
                        "a failed receipt keeps the finished replacement and recovery location out of retry")
         }
 

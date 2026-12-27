@@ -4,15 +4,24 @@ import Grain
 extension Library {
     func trackFolder(_ url: URL) {
         guard canUpdateOriginals, url.isFileURL else { return }
+        run { [self] in
+            status = "Checking folder…"
+            let root = try await Self.checkedFolder(url)
+            try Task.checkCancellation()
+            status = "Ready"
+            if trackedFolders.contains(where: { $0.path.utf8.elementsEqual(root.path.utf8) }) { scanFolders(); return }
+            setTrackedFolders(trackedFolders + [root])
+        }
+    }
+
+    @concurrent private static func checkedFolder(_ url: URL) async throws -> URL {
         let root = url.standardizedFileURL.resolvingSymlinksInPath()
         let info = try? root.resourceValues(forKeys: [.isDirectoryKey, .volumeIsLocalKey])
         guard info?.isDirectory == true, info?.volumeIsLocal == true, root.path != "/",
               root.path != URL.homeDirectory.resolvingSymlinksInPath().path else {
-            error = "Choose a local photo folder inside this location."
-            return
+            throw Failure("Choose a local photo folder inside this location.")
         }
-        if trackedFolders.contains(where: { $0.path.utf8.elementsEqual(root.path.utf8) }) { scanFolders(); return }
-        setTrackedFolders(trackedFolders + [root])
+        return root
     }
 
     func stopTracking(_ root: URL) {

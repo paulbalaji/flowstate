@@ -15,8 +15,8 @@ extension Checks {
         let db = try Catalogue.project(project, cache: folder, create: true)
         let viewer = Imaging(previews: db.previews)
 
-        // Save an edit mid-Add, move the file before reopening, and require
-        // all three metadata fields before accepting a new fingerprint.
+        // An early rating can reach disk before the capture time. Never
+        // identify a moved file by name and size alone.
         let interrupted = try Catalogue(at: folder.appending(path: "Interrupted"))
         let batch = try await ImportBatch(engine: viewer, destination: nil, photographer: "", library: [])
         let original = folder.appending(path: "pending.jpg")
@@ -24,8 +24,16 @@ extension Checks {
         var pending = try await batch.list([original])[0]
         pending.rating = 4
         try interrupted.save([pending])
+        let early = try interrupted.load()[0]
+        pending.pendingCapture = await batch.captureTime(for: pending)
         let destination = nested.appending(path: pending.name)
         try files.moveItem(at: original, to: destination)
+        do {
+            _ = try VerifiedMove.verify([(early, destination)])
+            throw Failure("Accepted a moved photo before reading its capture time")
+        } catch let error as Failure where error.errorDescription == "The chosen file does not match the original." {}
+        try interrupted.save([pending])
+        _ = try VerifiedMove.verify([(pending, destination)])
         let bytes = try Data(contentsOf: destination)
         let other = folder.appending(path: "other.jpg")
         try bytes.write(to: other)
@@ -47,6 +55,8 @@ extension Checks {
         let same = try Catalogue(at: folder.appending(path: "Same"))
         try same.save(reopened)
         try bytes.write(to: original)
+        let replacement = await batch.captureTime(for: early)
+        try expect(replacement == nil, "a replacement cannot supply matching evidence for an unfinished edit")
         let finished = try same.relink(reopened[0], to: original)
         try expect(try finished.first?.needsDetails == false && same.load().first?.rating == 4,
                    "confirming a restored file at the same path keeps pending edits")

@@ -53,6 +53,7 @@ sg_catalogue_rows *sg_catalogue_query_tracked_folders(sg_catalogue *catalogue);
 int32_t sg_catalogue_next(sg_catalogue *catalogue, sg_catalogue_rows *rows,
                           const char **record, size_t *length);
 // Validate records and settings before committing pending schema work.
+int32_t sg_catalogue_resume_schema(sg_catalogue *catalogue);
 bool sg_catalogue_pending(const sg_catalogue *catalogue);
 // Alternating NUL-terminated keys and JSON records. Free every returned page.
 uint8_t *sg_catalogue_page(sg_catalogue *catalogue, sg_catalogue_rows *rows, size_t *length, bool *done);
@@ -73,11 +74,12 @@ int32_t sg_catalogue_save_tracked_folders(sg_catalogue *catalogue, const char *r
 // A failed begin or commit has already rolled back. After a failed put, or to
 // abandon a write, call rollback; it does nothing when no write is active.
 int32_t sg_catalogue_original(sg_catalogue *catalogue, const char *path);
-int32_t sg_catalogue_begin_export(sg_catalogue *catalogue, const char *key, const char *photo, const char *edits,
+int32_t sg_catalogue_record_export(sg_catalogue *catalogue, const char *key, const char *photo, const char *edits,
                                   const char *settings, int64_t rendering, const uint8_t digest[32]);
 void sg_picture(const uint8_t grey[32400], uint8_t result[724]);
 bool sg_picture_matches(const uint8_t query[724], const uint8_t photo[400]);
 sg_catalogue_rows *sg_catalogue_exports(sg_catalogue *catalogue, const char *hex, const uint8_t query[724]);
+int64_t sg_catalogue_changes(sg_catalogue *catalogue);
 int32_t sg_catalogue_begin_relink(sg_catalogue *catalogue);
 int32_t sg_catalogue_relink_photo(sg_catalogue *catalogue, const char *old_path,
                                   const char *new_path, const char *url, const char *completed);

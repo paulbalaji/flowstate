@@ -16,8 +16,7 @@ struct EngineNote: View {
                         Text(name)
                     }.help("Loading \(name). Colours will change when it is ready.")
                 case .offline:
-                    let saved = lib.viewer.showsProfile(photo)
-                    Label(saved ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
+                    Label(current.savedProfile ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
                         .help("Reconnect the original to edit with \(name).")
                 case .failed(let reason):
                     if photo.rendering?.earlier == nil {
@@ -114,17 +113,21 @@ private struct DevelopPhoto: View {
     @ViewState private var whole: (image: CGImage, turns: Int)?
     @ViewState private var display = Display()
     @ViewState private var shown = false
+    @ViewState private var opening: (image: CGImage, size: CGSize)?
+    @ViewState private var drafts: AsyncStream<Photo>.Continuation?
     @ViewState private var size: CGSize?
     @ViewState private var source = Imaging.Preview.Source.rendered
     @ViewState private var failure: String?
     @ViewState private var loading = false
+
+    private var developing: Bool { main && openingIn?.develop == true }
 
     var body: some View {
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         ZStack {
             // The first drawable must be visible as soon as Metal presents it.
             if broken == nil, failure == nil, !shown, zoom == 0, whole == nil {
-                if let thumbnail = engine.cachedPreview(photo, edge: 640) {
+                if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) {
                     Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
                 } else {
                     Color.clear.overlay { if loading && !previewing { ProgressView().controlSize(.small) } }
@@ -138,7 +141,7 @@ private struct DevelopPhoto: View {
             }
             if broken == nil {
                 GeometryReader { area in
-                    let dimensions = native ?? size ?? CGSize(width: 1, height: 1)
+                    let dimensions = native ?? opening?.size ?? size ?? CGSize(width: 1, height: 1)
                     let factor = zoom == 0 ? min(area.size.width / dimensions.width, area.size.height / dimensions.height)
                                            : CGFloat(zoom) / scale
                     let visible = CGSize(width: min(area.size.width, dimensions.width * factor),
@@ -148,6 +151,15 @@ private struct DevelopPhoto: View {
                         centre: centre.wrappedValue, zoom: zoom)
                     canvas(dimensions, pixels)
                         .frame(width: visible.width, height: visible.height)
+                        .background(alignment: .topLeading) {
+                            if zoom > 0, let opening, !shown, failure == nil {
+                                Image(decorative: opening.image, scale: 1).resizable()
+                                    .frame(width: dimensions.width * factor, height: dimensions.height * factor)
+                                    .offset(x: -pixels.minX * factor, y: -pixels.minY * factor)
+                                    .frame(width: visible.width, height: visible.height, alignment: .topLeading)
+                                    .clipped()
+                            }
+                        }
                         .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
                         .frame(width: area.size.width, height: area.size.height)
                         .overlay(alignment: .bottomLeading) {
@@ -161,6 +173,27 @@ private struct DevelopPhoto: View {
             }
             if let crop, let whole, broken == nil, failure == nil {
                 CropCanvas(session: crop, photo: photo, image: whole.image, drawn: whole.turns, turns: photo.edits.turns)
+            }
+            if developing, !shown, !previewing, broken == nil, failure == nil, photo.isRaw {
+                Color.clear.allowsHitTesting(false)
+                    .onChange(of: photo.edits) { drafts?.yield(photo) }
+                    .task {
+                        guard !engine.hasEngineFrame(photo) else { return }
+                        // Finish one frame even if a faster slider sends more
+                        // changes. Keep only the newest waiting value.
+                        let (changes, input) = AsyncStream.makeStream(of: Photo.self, bufferingPolicy: .bufferingNewest(1))
+                        drafts = input
+                        input.yield(photo)
+                        for await request in changes {
+                            let preview = try? await engine.openingPreview(request)
+                            guard !Task.isCancelled else { return }
+                            // Keep the saved picture until the first drawable
+                            // presents, even if preparation has just finished.
+                            if preview == nil, engine.hasEngineFrame(request) { return }
+                            opening = preview
+                        }
+                    }
+                    .onDisappear { drafts = nil; opening = nil }
             }
             if let reason = broken ?? failure {
                 Label(reason, systemImage: "exclamationmark.triangle")
@@ -182,7 +215,8 @@ private struct DevelopPhoto: View {
 
     private func canvas(_ dimensions: CGSize, _ pixels: CGRect) -> some View {
         PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
-                    scrubbing: scrubbing, previewing: previewing, viewport: pixels, canvas: dimensions, zoom: native == nil ? 0 : zoom,
+                    developing: developing, scrubbing: scrubbing, previewing: previewing, viewport: pixels, canvas: dimensions,
+                    zoom: native == nil && opening == nil ? 0 : zoom,
                     prepared: { frame, full in
             let preview = CGSize(width: frame.width, height: frame.height)
             if size != preview { size = preview }
@@ -352,7 +386,7 @@ private struct Thumbnail: View {
                 rendered = (request, result, originalRevision)
                 // Leave embedded thumbnails alone while browsing. Once edited
                 // or opened in Develop, share the settled picture when idle.
-                if !result.outdated, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
+                if result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
                     try await Task.sleep(for: .milliseconds(600))
                     if let image = try await engine.settledThumbnail(photo) {
                         try Task.checkCancellation()
