@@ -103,7 +103,17 @@ package final class PhotoSurface: NSView {
         }
     }
 
-    package override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); redraw() }
+    package override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let event = NSWindow.didChangeOcclusionStateNotification
+        NotificationCenter.default.removeObserver(self, name: event, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged(_:)), name: event, object: window)
+            redraw()
+        }
+    }
+    @objc private func visibilityChanged(_ notification: Notification) { redraw() }
+
     package override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); redraw() }
     package override func setFrameSize(_ newSize: NSSize) {
         if frame.size == newSize { return }
@@ -111,8 +121,10 @@ package final class PhotoSurface: NSView {
         redraw()
     }
 
+    // Offscreen capture reads the prepared texture directly. There is no
+    // display to present a drawable on until the window becomes visible.
     private func redraw() {
-        guard let (frame, request) = ready, window != nil, !bounds.isEmpty else { return }
+        guard let (frame, request) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
         submission += 1
         let draw = submission, batch = generation
         let size = convertToBacking(bounds).size
@@ -136,7 +148,7 @@ package final class PhotoSurface: NSView {
             presented = draw
             request.changed(.success(frame))
         }
-        drawable.addPresentedHandler { result in
+        drawable.addPresentedHandler { @Sendable result in
             let visible = result.presentedTime > 0
             DispatchQueue.main.async { shown(visible) }
         }
@@ -145,7 +157,7 @@ package final class PhotoSurface: NSView {
             if success { drawable.present() }
             else { retry(draw) }
         }
-        command.addCompletedHandler { result in
+        command.addCompletedHandler { @Sendable result in
             let success = result.status == .completed
             DispatchQueue.main.async { finish(success) }
         }
@@ -154,8 +166,7 @@ package final class PhotoSurface: NSView {
 
     private func retry(_ draw: Int) {
         guard submission == draw, ready != nil else { return }
-        let delay = window?.occlusionState.contains(.visible) == true ? 0.02 : 0.5
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
             guard let self, submission == draw, presented < draw else { return }
             redraw()
         }

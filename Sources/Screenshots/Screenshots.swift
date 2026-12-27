@@ -79,6 +79,11 @@ enum Screenshots {
             try catalogue.save([photo])
         }
         _ = NSApplication.shared
+        if let device = MTLCreateSystemDefaultDevice() {
+            NSLog("Offscreen capture on %@. Compositing prepared textures without presenting drawables.", device.name)
+        } else {
+            NSLog("No Metal device. Capturing the workspace layout only.")
+        }
         for name in ["develop", "library"] {
             let view = try previewWorkspace(catalogue: catalogue, develop: name == "develop")
             let size = CGSize(width: 1320, height: 830)
@@ -87,10 +92,12 @@ enum Screenshots {
                                   backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = host
+            NSLog("Laying out %@", name)
             window.layoutIfNeeded()
             try await Task.sleep(for: .seconds(2))
             host.layoutSubtreeIfNeeded()
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("No bitmap.") }
+            NSLog("Capturing %@", name)
             host.cacheDisplay(in: host.bounds, to: bitmap)
             try includePhotos(host, in: bitmap)
             guard let bytes = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.94]) else { throw Failure("Cannot encode screenshot.") }
