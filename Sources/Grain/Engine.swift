@@ -488,7 +488,10 @@ extension Imaging {
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
-        guard base.source == .rendered, let image = try await engine.fit(photo, keep: main, memory: memory) else { return nil }
+        if let revision = base.provisionalRevision {
+            return try await canvas(photo, revision: revision)
+        }
+        guard photo.isRaw, base.source == .rendered, let image = try await engine.fit(photo, keep: main, memory: memory) else { return nil }
         try Task.checkCancellation()
         return try CanvasFrame(renderer: base.renderer, context: context, image: CIImage(cgImage: image),
                                nativeSize: base.nativeSize)
@@ -636,9 +639,8 @@ extension EngineQueue {
             }
         }
         try Task.checkCancellation()
-        if result == 3 { return nil }
         guard result == 0 else { throw Failure("Could not draw the full-size detail (\(result)).") }
-        return try Imaging.wrapCameraRGB16(pixels, width: box.width, height: box.height, proPhoto: true)
+        return try Imaging.wrapCameraRGB16(pixels, width: box.width, height: box.height, proPhoto: true, alpha: camera == nil)
     }
 }
 

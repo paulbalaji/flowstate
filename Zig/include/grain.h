@@ -240,6 +240,12 @@ int32_t sg_rgb_look(const uint16_t *source, size_t width, size_t height,
                     size_t full_long_edge, const sg_rgb_settings *settings,
                     uint16_t *rgba, size_t out_width, size_t out_height);
 
+// Reduce an original with the export weights, without a full linear buffer.
+// read supplies width * rows ProPhoto RGBA16 pixels from the top, or cancels.
+int32_t sg_rgb_reduce(const void *context,
+                      bool (*read)(const void *context, size_t first, size_t rows, uint16_t *pixels),
+                      size_t width, size_t height, uint16_t *out, size_t out_width, size_t out_height);
+
 // A file from a supported camera whose picture is cut short.
 bool sg_raw_damaged(const uint8_t *bytes, size_t len);
 
