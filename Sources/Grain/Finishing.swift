@@ -3,6 +3,10 @@ import CoreImage.CIFilterBuiltins
 import Foundation
 import GrainZig
 
+package enum GrainType: UInt32, Codable, CaseIterable, Sendable {
+    case standard, smooth, coarse, softColour, nightColour
+}
+
 package struct FinishingEdits: Codable, Hashable, Sendable {
     // Older records stored zero amounts even without an explicit RAW request.
     // Editing an amount restores its decoder default. Detail bypass resets all three.
@@ -46,6 +50,7 @@ package struct FinishingEdits: Codable, Hashable, Sendable {
     package var feather = 50.0
     package var highlights = 0.0
 
+    package var grainType = GrainType.standard
     package var grain = 0.0
     package var size = 25.0
     package var roughness = 50.0
@@ -84,6 +89,8 @@ package struct FinishingEdits: Codable, Hashable, Sendable {
         case "GrainFrequency" where (0...100).contains(value): roughness = value
         default: return false
         }
+        // An imported Lightroom grain recipe always uses Standard.
+        if key.hasPrefix("Grain") { grainType = .standard }
         return true
     }
 

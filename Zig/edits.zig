@@ -38,7 +38,7 @@ const groups = [_]Group{
     .{ .name = "lensVignette", .section = "finishing", .fields = "lensAmount lensMidpoint" },
     .{ .name = "transform", .section = "finishing", .fields = "vertical horizontal rotation aspect scale offsetX offsetY" },
     .{ .name = "vignette", .section = "finishing", .fields = "amount midpoint roundness feather highlights" },
-    .{ .name = "grain", .section = "finishing", .fields = "grain size roughness" },
+    .{ .name = "grain", .section = "finishing", .fields = "grain size roughness grainType" },
     .{ .name = "crop", .fields = "crop framing centerX centerY turns" },
 };
 

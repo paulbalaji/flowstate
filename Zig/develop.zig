@@ -96,6 +96,7 @@ pub const Settings = extern struct {
     grain: f32 = 0,
     size: f32 = 25,
     roughness: f32 = 50,
+    grain_type: u32 = 0,
     calibration: @import("develop_calibration.zig").Settings = .{},
 };
 

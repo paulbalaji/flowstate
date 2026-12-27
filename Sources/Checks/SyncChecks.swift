@@ -67,7 +67,7 @@ extension Checks {
                 finish.highlights = 7
             }
             if groups.contains(.grain) {
-                finish.grain = 18; finish.size = 15; finish.roughness = 34
+                finish.grainType = .nightColour; finish.grain = 18; finish.size = 15; finish.roughness = 34
             }
             if groups.contains(.crop) {
                 value.crop = .square; value.turns = 2; value.centerX = 0.3; value.centerY = 0.7

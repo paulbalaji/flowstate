@@ -1365,6 +1365,18 @@ is a 6000 × 4000 frame. Strength follows the output resolution down to
 the native crop dimensions. With a specific long edge, a small crop with
 grain can fill the original canvas before the grain is drawn.
 
+Standard keeps the original two fields and is the default for Lightroom
+presets. The other textures are available to the renderer only. Smooth
+uses small, softly joined clusters. Coarse spreads the two sizes further
+apart. Soft Colour and Night Colour add progressively more variation in
+the shadows and between channels. Monochrome removes the colour component.
+
+The [Kodak granularity curves](https://www.kodak.com/content/pdfs/KODAK-VISION3-5219-7219-technical-information.pdf#page=3)
+show how grain varies with density. [Newson et al.](https://www.ipol.im/pub/art/2017/192/)
+discuss the effect of grain size distributions at different scales.
+The texture values in [grain.zig](../Zig/grain.zig) are creative choices.
+They do not identify or reproduce individual films.
+
 The table below predates this change.
 
 For each required camera, crop one public RAW to a centred square. Request a
