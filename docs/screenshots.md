@@ -17,12 +17,14 @@ The [National Park Service](https://www.nps.gov/glac/learn/photosmultimedia/phot
 | [Howe Ridge](https://www.flickr.com/photos/glaciernps/25711252203/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3APastel_Sunrise_over_Howe_Ridge_%2825711252203%29.jpg) |
 | [Many Glacier](https://www.flickr.com/photos/glaciernps/19431136310/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3AMany_Glacier_Valley_Sunrise_%2819431136310%29.jpg) |
 
-Two more photographs appear only on the Features page. They are not in the sample download.
+These photographs appear only on the website. They are not in the sample download.
 
 | Sample | Credit | Source |
 |---|---|---|
 | [Chief Mountain](https://www.flickr.com/photos/glaciernps/48490364537/) | National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3ASpring_Sunset_over_Glacier_National_Park_%2848490364537%29.jpg) |
 | [Sun Point](https://www.flickr.com/photos/glaciernps/54005563175/) | Sophia Britto, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3ASun_Point_and_St_Mary_Lake_%2854005563175%29.jpg) |
+| Lodge | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3ALake_McDonald_Lodge_%2819345505936%29.jpg) |
+| Road, `ddddavid_95A4475.CR3` from an EOS R6 Mark III | `ddddavid-he`, CC0 | [lightcraft-r6iii-cc0-samples](https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples) |
 
 The About window uses the same public domain Howe Ridge photograph, credited to Jacob W. Frank, National Park Service.
 
@@ -90,6 +92,33 @@ The other pictures show the workspace at 1080 × 720 points, captured offscreen 
 
 Save the phone crops as `-tall.avif`, with an even width and height. Use `sips` as above at quality 55 for AVIF, and 70 at 1000 pixels wide for JPEG.
 
+## Feature page pictures
+
+Each page under `website/features/` has at least one picture of its own. Exports are from 0.5.0 unless noted, with only the settings below changed. Crops are in pixels from the top left of the export.
+
+| File | Sample | How to remake it |
+|---|---|---|
+| `lodge-before`, `lodge-after` | Lodge | Export at 3608 on the long edge. Take 2405 × 1603 at (0, 150) before and at (0, 0) after, then resize to 1800 × 1200. The guides run from (6%, 52%) to (7.5%, 44%) and from (74.5%, 12%) to (76.5%, 54%). |
+| `road-before`, `road-after` | Road | Exposure +0.70, Highlights −60, Shadows +60. 1800 × 1200 |
+| `flowers-colour`, `flowers-mono` | Clements | Colour and Monochrome, nothing else. 1024 × 682 |
+| `grain-standard`, `grain-speckled`, `grain-coarse`, `grain-night` | Saint Mary | Amount 60, Size 35, Roughness 50. Export at 2400 on the long edge, take 440 × 330 at (820, 1190) and double it without smoothing |
+| `glow-diffusion`, `glow-bloom`, `glow-halation`, `glow-motion`, `glow-streak` | Sun Point | Amount 70, Range 50, Spread 60. 800 wide |
+
+These show the workspace, captured offscreen like the pictures above.
+
+| File | Workspace | Crop |
+|---|---|---|
+| `compare-100` | Compare at 100% with Golden Valley and Fifty Mountain | None |
+| `masks-subject` | Lodge with Subject and the overlay on | Phone 1040 × 1300 at (600, 72) |
+| `crop-tool` | Fifty Mountain in Crop, turned 3.5° | Phone 1040 × 1300 at (1120, 72) |
+| `guides` | The Guides sheet with the two guides above | 2100 × 1370 at (30, 30) |
+| `save-preset` | Save Preset with Clements open | 1500 × 1050 at (330, 190) |
+| `recall` | Find Exported Edit with Oldman Lake. The renamed export is in Colour and the photo is now in Monochrome | 2060 × 1000 at (50, 230) |
+| `capture-time` | Adjust capture time on three photos in Library | 1500 × 1000 at (100, 300) |
+| `lightroom-review` | The review for the made-up Lightroom catalogue, before Import | 1560 × 900 at (300, 270) |
+
+`remove-sketch.svg` and `projects-sketch.svg` are drawings. Say so under any picture of something that isn’t in the app yet.
+
 ## Roadmap pictures
 
 In `website/releases/index.html`, put the newest release first and give it the `released` class for the red mark. The home page repeats that release. In `website/roadmap/index.html`, keep `id="next"` on the first upcoming release. Show one change per version at 12∶5, with the same framing on phones and laptops. Use a working build for upcoming tools and replace the picture if the tool changes before release. Leave the picture out while there is nothing real to show.
@@ -111,7 +140,7 @@ Save each crop as a PNG outside the site, then use `sips` as above, at quality 6
 
 [flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`: the home page, Features, Blog, Releases, Roadmap, Install and a page for each feature or plan. They need no build step.
 
-Each page has its own title, description and `<main>`. [`Scripts/website.py`](../Scripts/website.py) writes everything around that, plus the sitemap and the blog feed. Change the header, menu or footer there, then run `python3 Scripts/website.py`. To add a page, create `website/NAME/index.html` with these parts and run it again. A preview picture is optional.
+Each page has its own title, description and `<main>`. [`Scripts/website.py`](../Scripts/website.py) writes everything around that, plus the sitemap and the blog feed. Change the header, menu or footer there, then run `python3 Scripts/website.py`. To add a page, create `website/NAME/index.html` with these parts and run it again. A preview picture is optional and has to be a JPEG.
 
 ```html
 <title>Heal and clone small spots · flowstate</title>
@@ -122,15 +151,26 @@ Each page has its own title, description and `<main>`. [`Scripts/website.py`](..
 </main>
 ```
 
-CI runs it with `--check`. It fails if a shared part is out of date, a link or picture is missing, nothing links to a page, two pages share a title or a page sends readers to a GitHub issue or the README instead of a page here.
+CI runs it with `--check`. It fails if:
 
-A page for a feature or a plan goes in `website/features/NAME/` and keeps that address when the feature ships. Put the state on top: **In 0.5.0** or **Planned for 0.6.0**. A planned page says what is decided and what is open, with a sketch at most.
+- a shared part is out of date, a link or picture is missing or nothing links to a page
+- two pages share a title, or more than two start with the same photo
+- a feature page has no picture of its own, or an AVIF has an odd width or height, which some browsers leave blank
+- a page sends readers to a GitHub issue or the README instead of a page here
+- the roadmap skips a version
+- the text has a dash as punctuation, two full stops in a row or a word that says nothing
+
+The check can’t tell whether a sentence is true. Start with what the reader gets, give the reason and say where it stops. Check every claim against the app, the changelog or a test, and leave out what you can’t back. Say about Lightroom only what [the coverage list](lightroom-coverage.md) or our own measurements show.
+
+Inside `<main>`, use the layout that fits the text: `steps` for things done in order, `prose` for reasons and limits, `beside` for one point next to a picture, `facts` only for a list of equal things, `strip` for the same photo in several versions and `shortcuts` for keys. Leave out any part a page doesn’t need. A page that would say less than half of [Heal](../website/features/heal/index.html) belongs on the page next to it.
+
+A page for a feature or a plan goes in `website/features/NAME/` and keeps that address when the feature ships. Put the state on top: **Since 0.5.0** or **Planned for 0.6.0**. A planned page says what is decided and what is open, with a sketch at most.
 
 At a release:
 
 1. Write the post in `website/blog/0-6-0/`, with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos, why, and what to know before updating. Link to the feature pages. Leave the full list to the changelog.
 2. Move the version from Roadmap to Releases and update it on the home page and under Install.
-3. Change **Planned for** to **In** on the pages of the features it adds.
+3. Change **Planned for** to **Since** on the pages of the features it adds.
 
 Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
 
