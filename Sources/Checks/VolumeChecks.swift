@@ -48,9 +48,13 @@ extension Checks {
                 try await publishFiles(photo, library: library, volume: volume, format: format)
             }
             catch { failure = error }
+            if let failure {
+                // A failed check can still hold a file open. Never let ejecting hide the reason.
+                try? disk("detach", "-force", volume.path)
+                throw failure
+            }
             try disk("detach", volume.path)
             try manager.removeItem(at: image)
-            if let failure { throw failure }
             guard let pending else { throw Failure("Missing eject fixture") }
             let stopped = try await engine.export(pending)[0]
             let file = volume.appending(path: "Pending-0001.jpg")
