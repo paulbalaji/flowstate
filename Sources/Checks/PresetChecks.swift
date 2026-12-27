@@ -32,15 +32,15 @@ extension Checks {
         let scan = Preset.discover(in: [root, fixture])
         try expect(scan.presets.count == 1 && scan.failures.isEmpty, "discover nested XMP once across overlapping inputs")
         guard let preset = scan.presets.first else { throw Failure("Expected a preset") }
-        try expect(preset.name == "Test & Verify" && preset.supported.count == 8 && preset.profileWarning == nil &&
-                   preset.unsupported == ["MaskGroupBasedCorrections", "ProcessVersion", "ToneCurvePV2012"],
+        try expect(preset.name == "Test & Verify" && preset.supported.count == 7 && preset.adaptedProfile == nil &&
+                   preset.unsupported == ["LensProfileEnable", "MaskGroupBasedCorrections", "ProcessVersion", "ToneCurvePV2012"],
                    "XMP names, namespaces and unsupported controls")
         var edits = Edits()
         edits.crop = .wide
         preset.apply(to: &edits)
         try expect(edits.exposure == 0.7 && edits.contrast == 1.1 && edits.saturation == 0.75 &&
                    edits.warmth == -4500 && edits.tint == -9 && edits.vibrance == 0.35 &&
-                   !edits.lens && edits.crop == .wide && edits.basic?.clarity == 10, "apply global controls only and preserve unrelated edits")
+                   edits.lens && edits.crop == .wide && edits.basic?.clarity == 10, "apply global controls only and preserve unrelated edits")
         try expect(try Data(contentsOf: fixture) == Data(xml.utf8), "preset source bytes unchanged")
         let changed = xml.replacingOccurrences(of: "+0.70", with: "nan")
             .replacingOccurrences(of: "2000", with: "1e999")
@@ -98,57 +98,17 @@ extension Checks {
             return bytes
         }
         let lens = try read(#"c:LensProfileEnable="1" c:LensProfileName="Private lens" c:LensProfileDigest="secret" c:EmbeddedLensProfileName="Private embedded" c:Exposure2012="1""#)
-        try expect(!photo.correctable && !Imaging.supportsLensCorrection(photo.url), "JPEG has no RAW lens switch")
-        for available in [false, true] {
-            var supported = lens.supported, unsupported = lens.unsupported
-            let report = Preset.LensReport(photo: photo, preset: lens, correctable: available,
-                                           supported: &supported, unsupported: &unsupported)
-            let identities = ["EmbeddedLensProfileName", "LensProfileDigest", "LensProfileName"]
-            let expected = identities + ["LensProfileEnable"]
-            try expect(report.appleToggleAvailable == available && report.appleToggleMapped == available &&
-                       !report.profileApplied && !report.pixelEffectVerified && report.requested.sorted() == expected.sorted() &&
-                       supported == (available ? ["Exposure2012", "LensProfileEnable"] : ["Exposure2012"]) &&
-                       unsupported == (available ? identities : expected.sorted()),
-                       "lens capability only maps the vendor switch on a supported frame")
-            let encoded = String(decoding: try JSONEncoder().encode(report), as: UTF8.self)
-            try expect(!encoded.contains("Private") && !encoded.contains("secret"), "lens report omits names and digests")
-        }
-        let off = try read(#"c:LensProfileEnable="0" c:Exposure2012="0.75""#)
-        var fixture = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
-        fixture["correctable"] = true
-        var frame = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fixture))
-        frame.requiresLensWarp = true
+        var frame = photo
         frame.edits.lens = false
-        off.apply(to: &frame)
-        var mapped = off.supported, unmapped = off.unsupported
-        let warp = Preset.LensReport(photo: frame, preset: off, correctable: frame.correctable,
-                                     supported: &mapped, unsupported: &unmapped)
-        try expect(frame.edits.lens && frame.edits.exposure == 0.75 && warp.embeddedWarpRequired &&
-                   warp.appleToggleAvailable && !warp.appleToggleMapped && mapped == ["Exposure2012"] &&
-                   unmapped == ["LensProfileEnable"], "mandatory DNG warp keeps Apple corrections on and reports the conflict")
-        frame.edits.lens = false
+        lens.apply(to: &frame)
+        try expect(!frame.edits.lens && frame.edits.exposure == 1 && lens.unsupported.contains("LensProfileEnable"),
+                   "an external lens profile cannot override embedded corrections")
         let tone = try read(#"c:Exposure2012="0.5""#)
-        tone.apply(to: &frame)
-        try expect(!frame.edits.lens, "a tone preset preserves an explicit native lens choice")
-        lens.apply(to: &frame)
-        try expect(frame.edits.lens && !lens.conflictsWithWarp(on: frame), "explicit lens enable agrees with mandatory warp")
-        frame.requiresLensWarp = nil
-        lens.apply(to: &frame)
-        try expect(frame.requiresLensWarp == nil, "lens enable does not inspect a legacy record")
-        off.apply(to: &frame)
-        try expect(frame.requiresLensWarp == false && !frame.edits.lens, "lens disable resolves a legacy non-DNG once")
+        var fixture = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
         fixture["url"] = folder.appending(path: "offline.dng").absoluteString
         fixture.removeValue(forKey: "requiresLensWarp")
-        var offline = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fixture))
+        let offline = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fixture))
         let zero = try read(#"c:Sharpness="0""#)
-        let mixedDetail = try read(#"c:Sharpness="0" c:LuminanceSmoothing="5" c:ColorNoiseReduction="0""#)
-        let missing = mixedDetail.support(on: offline)
-        try expect(missing.supported == ["LuminanceSmoothing"] && missing.unsupported == ["ColorNoiseReduction", "Sharpness"],
-                   "unavailable RAW decoder controls stay separate from positive finishing amounts")
-        let ordinary = mixedDetail.support(on: photo)
-        try expect(ordinary.supported == mixedDetail.supported && ordinary.unsupported.isEmpty &&
-                   tone.support(on: offline).supported == ["Exposure2012"],
-                   "JPEG and omitted RAW controls keep ordinary preset support")
         var jpegFrame = photo
         zero.apply(to: &jpegFrame)
         try expect(jpegFrame.edits.finishing == nil, "zero sharpening preserves JPEG finishing defaults")
@@ -243,77 +203,16 @@ extension Checks {
         raw.edits = allDetail
         raw.edits.finishing?.luminance = 0
         try expect(raw.edits == both, "manual luminance reset keeps sharpening and colour noise overrides")
-        for prior in [true, false] {
-            offline.edits.lens = prior
-            off.apply(to: &offline)
-            try expect(offline.requiresLensWarp == nil && offline.edits.lens == prior &&
-                       offline.edits.exposure == 0.75 && off.conflictsWithWarp(on: offline),
-                       "legacy offline DNG preserves its lens choice while other controls apply")
-        }
-        fixture["url"] = folder.appending(path: "offline.NEF").absoluteString
-        fixture["requiresLensWarp"] = false
-        fixture["camera"] = "NIKON ZR"
-        var zr = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fixture))
-        try expect(off.conflictsWithWarp(on: zr), "legacy NEF placeholder is unknown before preset application")
-        for prior in [true, false] {
-            zr.edits.lens = prior
-            off.apply(to: &zr)
-            try expect(zr.requiresLensWarp == nil && zr.edits.lens == prior && zr.edits.exposure == 0.75,
-                       "legacy offline ZR retains its lens choice and accepts other controls")
-        }
-        var replaced = zr
-        replaced.edits.lens = true
-        try Data("replacement".utf8).write(to: replaced.url)
-        off.apply(to: &replaced)
-        try expect(replaced.requiresLensWarp == nil && replaced.edits.lens && off.conflictsWithWarp(on: replaced),
-                   "a different file at the original path cannot supply lens metadata")
-        try FileManager.default.removeItem(at: replaced.url)
-        try FileManager.default.copyItem(at: photo.url, to: replaced.url)
-        off.apply(to: &replaced)
-        try expect(replaced.requiresLensWarp == false && !replaced.edits.lens && !off.conflictsWithWarp(on: replaced),
-                   "the original bytes are inspected when restored")
-        try FileManager.default.removeItem(at: replaced.url)
-        zr.requiresLensWarp = true
-        off.apply(to: &zr)
-        try expect(zr.edits.lens && off.conflictsWithWarp(on: zr), "known required ZR warp survives disconnection")
-        zr.edits.lens = false
-        tone.apply(to: &zr)
-        try expect(!zr.edits.lens, "manual ZR override survives unrelated presets")
-        fixture["nefWarpChecked"] = true
-        var optional = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fixture))
-        optional.edits.lens = true
-        off.apply(to: &optional)
-        try expect(!optional.edits.lens && !off.conflictsWithWarp(on: optional), "checked ZR without required warp allows disable")
-        fixture.removeValue(forKey: "nefWarpChecked")
-        fixture["camera"] = "NIKON Z 8"
-        var other = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fixture))
-        other.edits.lens = true
-        off.apply(to: &other)
-        try expect(!other.edits.lens, "legacy non-ZR NEF still maps lens disable offline")
-        var unavailable = photo
-        unavailable.requiresLensWarp = true
-        for prior in [true, false] {
-            unavailable.edits.lens = prior
-            off.apply(to: &unavailable)
-            try expect(unavailable.edits.lens == prior, "warp conflict without a vendor switch preserves the existing choice")
-        }
-        let invalidLens = try read(#"c:LensProfileEnable="9""#)
-        var supported = invalidLens.supported, unsupported = invalidLens.unsupported
-        let rejected = Preset.LensReport(photo: photo, preset: invalidLens, correctable: true,
-                                         supported: &supported, unsupported: &unsupported)
-        try expect(!rejected.appleToggleMapped && unsupported == ["LensProfileEnable"],
-                   "available Apple corrections cannot validate an invalid request")
 
         var fixed = photo
         fixed.edits.warmth = -450
         fixed.edits.tint = 7
         var adobe = fixed.edits
-        adobe.profile = .adobeColor
-        try read(#"c:WhiteBalance="Custom" c:Temperature="3600" c:Tint="+23""#).apply(to: &adobe)
+        try read(#"c:WhiteBalance="Custom" c:Temperature="3600" c:Tint="+23""#).apply(to: &adobe, raw: true)
         try expect(adobe.white == WhiteBalance(3600, 23) && adobe.warmth == -450 && adobe.tint == 7,
-                   "a preset sets absolute Temp and Tint with an Adobe profile")
-        try read(#"c:WhiteBalance="As Shot" c:Temperature="3600" c:Tint="+23""#).apply(to: &adobe)
-        try expect(adobe.white == nil && adobe.warmth == -450, "a preset restores As Shot with an Adobe profile")
+                   "a preset sets absolute Temp and Tint on a RAW photo")
+        try read(#"c:WhiteBalance="As Shot" c:Temperature="3600" c:Tint="+23""#).apply(to: &adobe, raw: true)
+        try expect(adobe.white == nil && adobe.warmth == -450, "a preset restores As Shot on a RAW photo")
         let neutral = try await jpeg(photo, "neutral-wb")
         for (i, detail) in ["", #"c:Temperature="3600" c:Tint="+23""#].enumerated() {
             let preset = try read(#"c:WhiteBalance="As Shot" "# + detail)
@@ -329,43 +228,38 @@ extension Checks {
         try expect(unchanged.edits.warmth == -450 && unchanged.edits.tint == 7,
                    "omitting white balance preserves the target corrections")
         let baseline = try await jpeg(fixed, "baseline")
-        let cases = [
-            (#"c:CameraProfile="Unknown Fixture""#, ["CameraProfile"]),
-            (#"c:CameraProfileDigest="fixture-digest""#, ["CameraProfileDigest"]),
-            (#"c:CameraProfile="Vivid" c:CameraProfileDigest="fixture-digest""#, ["CameraProfile", "CameraProfileDigest"]),
-            (#"c:ProfileName="Unknown Fixture""#, ["ProfileName"])
-        ]
-        for (index, item) in cases.enumerated() {
-            let preset = try read(item.0)
-            var candidate = fixed
-            preset.apply(to: &candidate.edits)
-            let report = preset.profileReport(after: candidate.edits)
-            let output = try await jpeg(candidate, "unsupported-\(index)")
-            try expect(preset.profileWarning != nil && preset.unsupported == item.1 && preset.supported.isEmpty &&
-                       report.requested == item.1 && report.applied.isEmpty && report.nativeLook == "Standard" &&
-                       candidate.edits == fixed.edits && output == baseline,
-                       "unsupported \(item.1) preserves fixed white balance and full-size JPEG bytes")
-        }
         var edited = fixed
-        var basic = BasicEdits()
-        basic.profile = .mono
-        edited.edits.basic = basic
+        edited.edits.profile = .mono
         let native = try await jpeg(edited, "native")
-        try expect(native != baseline, "native monochrome look changes rendered JPEG")
-
-        let mixed = try read(#"c:Exposure2012="0.50" c:CameraProfileDigest="123""#,
-                             "<c:CameraProfile>Vivid</c:CameraProfile>")
-        mixed.apply(to: &edited.edits)
-        try expect(mixed.profileWarning?.contains("Vivid") == true && mixed.supported == ["Exposure2012"] &&
-                   mixed.unsupported == ["CameraProfile", "CameraProfileDigest"] &&
-                   edited.edits.basic?.profile == .mono && edited.edits.exposure == 0.5,
-                   "a matching built-in name cannot substitute for a requested camera profile")
+        try expect(native != baseline, "Monochrome changes rendered JPEG")
+        for (index, xml) in [#"c:CameraProfile="Unknown Fixture""#, #"c:ProfileName="Modern 08""#,
+                             #"c:CameraProfile="Vivid" c:CameraProfileDigest="fixture-digest""#].enumerated() {
+            let preset = try read(xml)
+            var candidate = edited
+            preset.apply(to: &candidate)
+            let output = try await jpeg(candidate, "adapted-\(index)")
+            try expect(preset.adaptedProfile != nil && preset.unsupported.isEmpty && candidate.edits == fixed.edits && output == baseline,
+                       "colour profiles restore Colour without losing the current white balance")
+        }
+        let translated = try read(#"c:Saturation="4""#, #"<c:Look><r:Description c:Name="Modern 01" c:Amount="0.5"/></c:Look>"#)
+        var adjusted = fixed
+        translated.apply(to: &adjusted)
+        var manualColour = fixed
+        manualColour.edits.saturation = 1 + 12.0 / 100
+        let translatedJPEG = try await jpeg(adjusted, "translated")
+        let manualJPEG = try await jpeg(manualColour, "manual")
+        try expect(adjusted.edits == manualColour.edits && translatedJPEG == manualJPEG && translatedJPEG != baseline,
+                   "profile strength is fully editable with Saturation")
+        let bw = try read(#"c:GrayMixerBlue="15" c:GrayMixerAqua="-16""#, #"<c:Look><r:Description c:Name="B&amp;W 03"/></c:Look>"#)
+        var mixed = fixed
+        mixed.edits.colour = ColourEdits()
+        mixed.edits.colour?.setGrayMixer("Blue", value: 20)
+        bw.apply(to: &mixed)
+        try expect(mixed.edits.profile == .mono && mixed.edits.contrast == 1.2 && mixed.edits.colour?.grayMixer == ["Aqua": -66],
+                   "a profile and an explicit blue mix can cancel an earlier adjustment")
         let ambiguous = try read(#"c:CameraProfile="First""#, "<c:CameraProfile>Second</c:CameraProfile>")
-        try expect(ambiguous.profileWarning != nil && ambiguous.profileWarning?.contains("First") == false &&
-                   ambiguous.unsupported == ["CameraProfile"], "conflicting profile names are never guessed")
-        let look = try read("", #"<c:Look><r:Description c:Name="Look" c:Exposure2012="3"/></c:Look>"#)
-        try expect(look.profileWarning != nil && look.unsupported == ["Look"] && look.supported.isEmpty,
-                   "creative profile contents cannot leak into global edits")
+        ambiguous.apply(to: &edited)
+        try expect(edited.edits.profile == .mono, "conflicting profile names cannot change treatment")
         let parameters = """
         <c:Look><r:Description><c:Parameters>
           <r:Description c:ConvertToGrayscale="True" c:Clarity2012="8" c:Exposure2012="3"/>
@@ -382,10 +276,9 @@ extension Checks {
                    hinted.edits.tint == fixed.edits.tint && rendered == native,
                    "monochrome hint matches the native render without applying the requested profiles")
         monochrome.apply(to: &treatment)
-        try expect(monochrome.supported == ["ConvertToGrayscale"] && monochrome.unsupported == ["CameraProfile", "Look"] &&
-                   monochrome.profileWarning?.contains("monochrome") == true && treatment.basic?.profile == .mono &&
+        try expect(monochrome.adaptedProfile != nil && monochrome.unsupported.isEmpty && treatment.profile == .mono &&
                    treatment.basic?.clarity == 0 && treatment.exposure == 0,
-                   "Look parameters supply only a monochrome hint and retain unsupported profile warnings")
+                   "nested profile parameters cannot overwrite the global sliders")
         let compact = """
         <c:Parameters r:parseType="Resource">
           <c:ConvertToGrayscale>1</c:ConvertToGrayscale><c:Exposure2012>3</c:Exposure2012>
@@ -401,7 +294,7 @@ extension Checks {
             var target = fixed
             preset.apply(to: &target.edits)
             let output = try await jpeg(target, "resource-\(i)")
-            try expect(preset.supported == ["ConvertToGrayscale"] && preset.unsupported == ["Look"] &&
+            try expect(preset.supported == ["ConvertToGrayscale"] && preset.unsupported.isEmpty &&
                        output == native, "compact Look supplies only a monochrome hint")
         }
         for body in [compact + compact, "<c:Mask>\(compact)</c:Mask>", "<r:Description>\(compact)</r:Description>"] {
@@ -438,7 +331,7 @@ extension Checks {
         try expect(invalidGrade.supported == ["SplitToningBalance"] && invalidGrade.unsupported == ["ColorGradeBalance"] &&
                    equal.supported.count == 2 && equal.unsupported.isEmpty,
                    "invalid or matching Colour Grading leaves valid legacy controls intact")
-        let colour = try read(#"c:ConvertToGrayscale="False""#, parameters)
+        let colour = try read(#"c:ConvertToGrayscale="False""#)
         var bands = Edits()
         try read(#"c:GrayMixerRed="60" c:GrayMixerOrange="-50" c:LuminanceAdjustmentRed="5""#).apply(to: &bands)
         let manual = try read(#"c:AutoGrayscaleMix="False" c:GrayMixerRed="0" c:GrayMixerAqua="-101""#,
@@ -468,7 +361,7 @@ extension Checks {
                    restored == explicitColour && restored != baseline,
                    "returning to colour restores both XMP controls")
         colour.apply(to: &treatment)
-        try expect(treatment == Edits(), "explicit colour overrides the monochrome Look and resets native monochrome")
+        try expect(treatment == Edits(), "explicit colour resets Monochrome")
         for preset in [try read("", "<c:ConvertToGrayscale>1</c:ConvertToGrayscale>"),
                        try read("", #"<c:Look><r:Description c:ConvertToGrayscale="True"/></c:Look>"#)] {
             var plain = Edits()
@@ -485,8 +378,8 @@ extension Checks {
         let legacy = "s={type='Develop',value={settings={CameraProfile='Unknown Legacy',LensProfileEnable=true}}}"
         try Data(legacy.utf8).write(to: file)
         let preset = Preset.discover(in: [file]).presets.first
-        try expect(preset?.profileWarning?.contains("Unknown Legacy") == true &&
-                   preset?.unsupported == ["CameraProfile"] && preset?.supported == ["LensProfileEnable"],
+        try expect(preset?.adaptedProfile?.contains("Unknown Legacy") == true &&
+                   preset?.unsupported == ["LensProfileEnable"] && preset?.supported == ["ConvertToGrayscale"],
                    "legacy camera profiles stay distinct from the lens correction toggle")
     }
 

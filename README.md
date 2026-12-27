@@ -19,18 +19,13 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 ## Before you rely on it
 
-- **Colour in Develop does not match Lightroom unless you choose an [Adobe profile](#use-an-adobe-profile-in-develop).** RAW files with other profiles use Apple’s RAW decoder, in Develop and in JPEGs.
-- **Adobe profiles need Lightroom Classic installed** and accept only the files listed below.
-- **[TIFF export](#export-tiffs) of RAW files needs an Adobe profile in Develop**, so it accepts only the files listed below too.
-- **Presets are approximate.** Develop has no masks or healing, and presets do not select Adobe profiles.
+- **Colour and Monochrome** are built in. You can edit and export without Lightroom. Colours may differ from Lightroom, and older edits can look different.
+- **RAW support** is limited to the cameras and file types below. If a file can’t open, flowstate tells you why.
+- **Presets are approximate.** You can see which profile was adapted and which settings were skipped before you apply a preset.
 
 ## Required RAW cameras
 
-Support focuses on these seven cameras. Other files macOS can decode may open, but we do not test or tune for them. RAW decoding also depends on your macOS version.
-
-On macOS 27.3, at least one original from each camera exported a full-size JPEG. Two kinds of file did not open: Nikon ZR High Efficiency★ and Canon 5D Mark IV multiple exposures. Plain High Efficiency from the ZR is untested.
-
-These are the limits for Adobe profiles in **Develop** and for [TIFFs](#export-tiffs) from RAW files.
+The same RAW files work in Develop, JPEG export and [TIFF export](#export-tiffs).
 
 | Camera | ISO | File | Orientation |
 |---|---|---|---|
@@ -40,37 +35,36 @@ These are the limits for Adobe profiles in **Develop** and for [TIFFs](#export-t
 | Nikon ZR | 100 to 400 | Lossless 14-bit NEF with Nikon’s lens data. Cropped files need distortion correction off. No High Efficiency | Landscape |
 | Sony α7 IV | 100 to 6400 | Full-size lossless or uncompressed ARW | Landscape or portrait |
 | Sony α7 IV | 100 to 250 | Full-size compressed ARW | Landscape or portrait |
-| Ricoh GR III | Any that the file records, up to 65534. Tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
+| Ricoh GR III | Any that the file records. Tested at 100 to 500 | Original DNG. Not the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | Any | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
-On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. Front camera files and colour accuracy on the newer file types remain unverified. Adobe profiles need a matching camera profile for the lens used.
+On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. Front camera files and colour accuracy on the newer file types remain unverified.
 
 - **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 - **α7 IV**: The file must contain the camera’s chromatic aberration data.
 
-**Above ISO 1600, results match Lightroom Classic less closely.** We have [few examples](docs/raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges) of standard 5D Mark IV RAW at ISO 200 to 5000, Nikon ZR with a NIKKOR lens above ISO 100 and lossless α7 IV at ISO 101 to 399. See the [results by camera](docs/reference-rendering.md#results-by-camera).
+We have [few examples](docs/raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges) of standard 5D Mark IV RAW at ISO 200 to 5000, Nikon ZR with a NIKKOR lens above ISO 100 and lossless α7 IV at ISO 101 to 399.
 
-## Use an Adobe profile in Develop
+## Choose a profile in Develop
 
-In **Basic**, set **Profile** to **Adobe Color** or **Adobe Monochrome** to edit with the profiles from Lightroom Classic on this Mac. New and existing photos keep their profile until you change it.
+In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos start in Colour. Press V to switch between the two. Older black and white edits open in Monochrome and other edits open in Colour.
 
 - The first view of a photo takes a few seconds. Until then you see a temporary picture with the profile name below it, and Temp and Tint wait unless you have already set them.
 - The eyedropper (W) sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure aims for a mid-tone average and holds back when highlights would clip. It changes only Exposure, while Lightroom’s Auto also moves other sliders.
 - **Lens Corrections** says which corrections the file carries and which are applied.
-- Temp and Tint work as in Lightroom. A photo stores As Shot or its own Kelvin and Tint, and the WB menu uses Lightroom’s numbers. Other profiles keep separate values, where 6500 and 0 mean As Shot.
+- RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
 - Lightroom adds some sharpening and colour noise reduction to every RAW. This app starts without them. For a similar start, set **Sharpening → Amount** to 40 and **Manual Noise Reduction → Colour** to 25.
-- You can’t turn lens corrections on or off with an Adobe profile yet. The other controls work, but we have not compared all of them with Lightroom across their whole range.
-- Copy, Sync and Paste carry the profile. flowstate checks each original first. A photo that cannot use the profile, or whose original is offline or has been replaced, keeps its own profile and white balance, and the status bar counts it.
-- If a file does not work with the profile, or Lightroom’s profiles are missing, you see the reason in place of the photo and cannot export a JPEG or TIFF. Choose another profile to see the photo.
+- Lens corrections are automatic. You can still adjust distortion and vignetting manually.
+- Copy, Sync and Paste carry the profile.
 - When the original is offline, Develop shows the last saved preview and labels it.
 
 ## Export TIFFs
 
 Choose **TIFF** in **Export** to continue in another editor. You get a full-size 16-bit file with your edits and crop, and you can export a batch. Set the **Colour space** to ProPhoto RGB, Display P3 or sRGB, and a long edge if you want smaller files.
 
-RAW files need an [Adobe profile](#use-an-adobe-profile-in-develop) in Develop. JPEG, HEIC, PNG and TIFF originals work with any profile. A photo that can’t be exported is listed with the reason, and the rest of the batch continues. For a RAW and JPEG pair, flowstate exports the RAW.
+A photo that can’t be exported is listed with the reason, and the rest of the batch continues. For a RAW and JPEG pair, flowstate exports the RAW.
 
 ## Install
 
@@ -140,7 +134,7 @@ You can browse offline photos from saved previews, but exporting needs the origi
 
 ## Bring presets and catalogues from Lightroom
 
-The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. It lists settings it cannot apply before you use them. Masks, Adobe profiles and automatic B&W mixes are not supported. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
+The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Choose a preset to see its settings. Black and white profiles become Monochrome and other profiles become Colour. Presets that use Modern 01 adjust Saturation. Those that use B&W 03 adjust Contrast and the Aqua and Blue sliders in B&W Mix. You can change these settings after applying the preset. Masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
 
 ### Try a Classic catalogue locally
 
@@ -158,7 +152,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Not done yet
 
-**In progress** [Consistent colour in Develop, previews and exports](https://github.com/paulbalaji/flowstate/issues/74). This covers JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile. Other RAW files still use Apple RAW. Our own colour profiles will eventually remove the need for Lightroom Classic.
+**In progress** [Consistent colour across cameras](https://github.com/paulbalaji/flowstate/issues/120) and [Lightroom presets](https://github.com/paulbalaji/flowstate/issues/25). Develop, previews and export use the same two built-in profiles.
 
 Also open:
 

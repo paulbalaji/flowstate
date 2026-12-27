@@ -9,7 +9,7 @@ extension Checks {
         // Every control differs from neutral. Build expectations independently of the copy engine.
         func fixture(_ groups: Set<EditGroup>) -> Edits {
             var value = Edits(), basic = BasicEdits(), colour = ColourEdits(), finish = FinishingEdits()
-            if groups.contains(.profile) { basic.profile = .vivid }
+            if groups.contains(.profile) { basic.profile = .mono }
             if groups.contains(.whiteBalance) { value.warmth = 0.3; value.tint = 19 }
             if groups.contains(.exposure) { value.exposure = 1.5 }
             if groups.contains(.contrast) { value.contrast = 1.3 }
@@ -151,7 +151,7 @@ extension Checks {
         target.tint = -25
         target.turns = 2
         target.basic?.highlights = -20
-        target.basic?.profile = .vivid
+        target.basic?.profile = .mono
         target.finishing = FinishingEdits()
         target.finishing?.sharpen = 45
         target.finishing?.grain = 16
@@ -168,7 +168,7 @@ extension Checks {
         try expect(target == original, "auto sync no-op preserves all settings")
         target.sync(from: before, to: after)
         try expect(target.exposure == 1.5 && target.tint == nil && target.turns == 2, "auto sync isolates changed controls")
-        try expect(target.basic?.shadows == 27 && target.basic?.highlights == -20 && target.basic?.profile == .vivid,
+        try expect(target.basic?.shadows == 27 && target.basic?.highlights == -20 && target.basic?.profile == .mono,
                    "auto sync preserves unrelated basic adjustments")
         try expect(target.finishing?.radius == 1.8 && target.finishing?.sharpen == 45 && target.finishing?.grain == 16,
                    "auto sync changes radius independently of sharpening and grain")

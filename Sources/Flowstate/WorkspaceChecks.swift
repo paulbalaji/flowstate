@@ -47,14 +47,12 @@ import SQLite3
         print("PASS all import conflicts reported and originals preserved")
         try checkBasicReset(root)
         print("PASS Basic group resets, Auto Sync, Undo and Redo")
-        try checkProfileCameras(root)
-        print("PASS unedited TIFF command for one Canon photo only")
         try checkDetailReset(root)
         print("PASS explicit RAW detail resets, Auto Sync, Undo and Redo")
         try checkMixers(root)
         print("PASS Colour Mixer and B&W Mix targets, profile changes and resets")
-        try checkAdobeProfiles(root)
-        print("PASS Adobe profiles through V, Copy, Paste, Sync, Undo and Redo")
+        try checkProfiles(root)
+        print("PASS Profiles through V, Copy, Paste, Sync, Undo and Redo")
         try checkSettings(root)
         print("PASS named subsets, selective Copy, Paste, Sync and Previous across cameras, Undo and Redo")
         try checkCrop(root)
@@ -350,95 +348,6 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
 }
 
-@MainActor private func checkProfileCameras(_ root: URL) throws {
-    let camera = "iPhone 18 Pro"
-    let dng = try workspacePhoto(root.appending(path: "phone.DNG"), bytes: Data([4]), camera: camera)
-    var first = try workspacePhoto(dng.url, bytes: Data([4]), camera: camera, width: 8064, height: 6048)
-    first.edits.exposure = 1
-    let jpeg = try workspacePhoto(root.appending(path: "phone.jpg"), bytes: Data([5]), camera: camera, width: 6048, height: 8064)
-    guard first.proRAWCandidate, dng.proRAWCandidate, dng.profileCamera == .iphone,
-          !jpeg.proRAWCandidate else {
-        throw Failure("ProRAW camera or extension")
-    }
-    let ricoh = try workspacePhoto(root.appending(path: "ricoh.DNG"), bytes: Data([6]), camera: "RICOH GR III       ")
-    let other = try workspacePhoto(root.appending(path: "other.DNG"), bytes: Data([7]), camera: "RICOH GR IIIx")
-    var nikon = try workspacePhoto(root.appending(path: "nikon.NEF"), bytes: Data([8]), camera: "NIKON ZR")
-    guard nikon.profileCamera == nil else { throw Failure("Missing ZR ISO") }
-    var exif = nikon.cameraSettings
-    exif.iso = 401
-    nikon.exif = exif
-    guard nikon.profileCamera == nil else { throw Failure("Unsupported ZR ISO") }
-    nikon.exif?.iso = 400
-    var leica = try workspacePhoto(root.appending(path: "leica.DNG"), bytes: Data([9]), camera: "LEICA Q3",
-                                   width: 9520, height: 6336)
-    guard leica.profileCamera == nil else { throw Failure("Missing Q3 ISO") }
-    leica.exif = leica.cameraSettings
-    for iso in [99.0, 50001] {
-        leica.exif?.iso = iso
-        guard leica.profileCamera == nil else { throw Failure("Unsupported Q3 ISO") }
-    }
-    leica.exif?.iso = 6400
-    var alternate = try workspacePhoto(root.appending(path: "alternate.DNG"), bytes: Data([10]), camera: "LEICA Q3 43",
-                                       width: 9520, height: 6336)
-    alternate.exif = leica.exif
-    guard alternate.profileCamera == nil else { throw Failure("Q3 43 selected for Q3 export") }
-    let model = "Canon EOS 5D Mark IV"
-    var canon = try workspacePhoto(root.appending(path: "canon.CR2"), bytes: Data([11]), camera: model)
-    guard canon.profileCamera == nil else { throw Failure("Missing 5D Mark IV ISO") }
-    canon.exif = canon.cameraSettings
-    for iso in [99.0, 6401] {
-        canon.exif?.iso = iso
-        guard canon.profileCamera == nil else { throw Failure("Unsupported 5D Mark IV ISO") }
-    }
-    canon.exif?.iso = 3200
-    var previous = try workspacePhoto(root.appending(path: "previous.CR2"), bytes: Data([12]), camera: "Canon EOS 5D Mark III")
-    previous.exif = canon.exif
-    guard previous.profileCamera == nil else { throw Failure("5D Mark III selected for 5D Mark IV export") }
-    var converted = try workspacePhoto(root.appending(path: "converted.DNG"), bytes: Data([13]), camera: model)
-    converted.exif = canon.exif
-    guard converted.profileCamera == nil else { throw Failure("Converted DNG selected for 5D Mark IV export") }
-    var sony = try workspacePhoto(root.appending(path: "sony.ARW"), bytes: Data([14]), camera: "ILCE-7M4",
-                                  width: 7008, height: 4672)
-    guard sony.profileCamera == nil else { throw Failure("Missing Sony α7 IV ISO") }
-    sony.exif = sony.cameraSettings
-    for iso in [99.0, 6401] {
-        sony.exif?.iso = iso
-        guard sony.profileCamera == nil else { throw Failure("Unsupported Sony α7 IV ISO \(iso)") }
-    }
-    sony.exif?.iso = 6400
-    guard sony.profileCamera == .a7iv else { throw Failure("Sony α7 IV selection at ISO 6400") }
-    sony.exif?.iso = 250
-    var otherSony = try workspacePhoto(root.appending(path: "other.ARW"), bytes: Data([15]), camera: "ILCE-7RM4",
-                                       width: 7008, height: 4672)
-    otherSony.exif = sony.exif
-    guard otherSony.profileCamera == nil else { throw Failure("α7R IV selected for α7 IV export") }
-    var sonyDNG = try workspacePhoto(root.appending(path: "sony.DNG"), bytes: Data([16]), camera: "ILCE-7M4",
-                                       width: 7008, height: 4672)
-    sonyDNG.exif = sony.exif
-    guard sonyDNG.profileCamera == nil else { throw Failure("DNG selected for Sony ARW export") }
-    let r6Model = "Canon EOS R6 Mark III"
-    var r6 = try workspacePhoto(root.appending(path: "r6.DNG"), bytes: Data([17]), camera: r6Model,
-                                width: 6960, height: 4640)
-    guard r6.profileCamera == nil else { throw Failure("Missing R6 Mark III ISO") }
-    r6.exif = r6.cameraSettings
-    r6.exif?.iso = 6401
-    guard r6.profileCamera == nil else { throw Failure("Unsupported R6 Mark III ISO") }
-    r6.exif?.iso = 200
-    var cr3 = try workspacePhoto(root.appending(path: "r6.CR3"), bytes: Data([18]), camera: r6Model,
-                                 width: 6960, height: 4640)
-    cr3.exif = r6.exif
-    cr3.exif?.iso = 99
-    guard cr3.profileCamera == nil else { throw Failure("Unsupported R6 Mark III CR3 ISO") }
-    cr3.exif?.iso = 6400
-    // Every camera with matched exports must also offer an Adobe profile and TIFF.
-    for (photo, camera) in [(cr3, ProfileCamera.r6), (r6, .r6), (canon, .canon5d4), (sony, .a7iv), (leica, .q3), (nikon, .zr), (ricoh, .gr3), (first, .iphone)] {
-        guard photo.profileCamera == camera, photo.offersEngine else { throw Failure("\(camera.title) \(photo.format) selection") }
-    }
-    for photo in [other, jpeg] {
-        guard photo.profileCamera == nil else { throw Failure("\(photo.name) selection") }
-    }
-}
-
 @MainActor private func checkDetailReset(_ root: URL) throws {
     let file = root.appending(path: "DisableDetail.xmp")
     let xml = """
@@ -644,33 +553,12 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
 }
 
-// The header of a compressed Sony α7 IV file, from the Zig reader's own tests,
-// and an empty picture of the right length. Develop can use it up to ISO 250.
-private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
-    let packed = """
-    8/TUYuBgYGBgY/jHwMLACGSBMD8jEwMrkI4AYgEgmxNIxwGxECMzXI0XI0T9AiCR2Q5hZzDAQLC/XyQDg6ePs6uuua8JSId6B0TvLwZkIAK3Fwyg5jdI
-    A5lQdoAQAwMzlP2/HuhSKFu5gYFBFMk9Mkjs3iZmBiYgzQSEfU2MQBtAEkCPFEDUgOQEgGyQeAVQQBDJL2JI9opDxRlmfGcUKIaobwAKCBdzgNkdQLb8
-    MRaweROAbAUoewaQLXsM6mZ7oH1QM/ng/l7Az6HwQG+GFdiJIAgykOUOKw9QDhQfCcAQcAC6QGxQhQ8DM+3Dx6QA4U7TAg4GRSC9gQkWAAoM1AUA
-    """
-    guard let data = Data(base64Encoded: packed, options: .ignoreUnknownCharacters) else { throw Failure("Fixture") }
-    var header = try (data as NSData).decompressed(using: .zlib) as Data
-    header.replaceSubrange(114..<116, with: [UInt8(iso & 255), UInt8(iso >> 8)])
-    try header.write(to: url)
-    let file = try FileHandle(forWritingTo: url)
-    try file.truncate(atOffset: UInt64(header.count + 7040 * 4688))
-    try file.close()
-    return try workspacePhoto(url, bytes: Data(contentsOf: url), camera: "ILCE-7M4", iso: Double(iso))
-}
-
-@MainActor private func checkAdobeProfiles(_ root: URL) throws {
+@MainActor private func checkProfiles(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Profiles"))
-    let first = try compressedARW(root.appending(path: "a.arw"), iso: 200)
-    let second = try compressedARW(root.appending(path: "b.arw"), iso: 250)
+    let first = try workspacePhoto(root.appending(path: "a.arw"), bytes: Data([1]), camera: "ILCE-7M4")
+    let second = try workspacePhoto(root.appending(path: "b.dng"), bytes: Data([2]), camera: "LEICA Q3")
     let jpeg = try workspacePhoto(root.appending(path: "c.jpg"), bytes: Data([3]))
-    // The camera and ISO fit, but not for a compressed file.
-    let high = try compressedARW(root.appending(path: "d.arw"), iso: 800)
-    let away = try workspacePhoto(root.appending(path: "away.arw"), bytes: Data([5]), camera: "ILCE-7M4", iso: 200)
-    try catalogue.save([first, second, jpeg, high, away])
+    try catalogue.save([first, second, jpeg])
     let lib = try Library(catalogue: catalogue)
     let undo = UndoManager()
     lib.undo = undo
@@ -683,121 +571,25 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
         action()
         undo.endUndoGrouping()
     }
-    // A change to an Adobe profile waits for the originals.
-    func asked(_ action: () -> Void, meanwhile: () -> Void = {}) throws {
-        undo.groupsByEvent = true
-        let known = lib.photos.map(\.edits)
-        action()
-        guard lib.photos.map(\.edits) == known else { throw Failure("Changed before the originals were asked") }
-        meanwhile()
-        let now = lib.photos.map(\.edits), end = Date(timeIntervalSinceNow: 10)
-        lib.status = ""
-        while lib.status.isEmpty, lib.photos.map(\.edits) == now, Date() < end {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
-        }
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-    }
-    guard !lib.profiles(for: jpeg).contains(where: \.usesEngine),
-          lib.profiles(for: first).contains(.adobeColor) == (Library.lightroomResources != nil) else {
-        throw Failure("Adobe profiles offered to the wrong photo")
-    }
     lib.select(first)
     lib.send(.develop)
-    guard lib.engineRequest == nil else { throw Failure("Standard asked for an Adobe profile") }
-    // Without Lightroom on this Mac no photo can change to an Adobe profile.
-    let available = Library.lightroomResources != nil
-    let action = { lib.change([first.id]) { $0.edits.profile = .adobeColor } }
-    guard available else {
-        grouped(action)
-        guard profiles() == [.standard, .standard, .standard], lib.status == "Adobe Color isn’t available for 1 photo" else {
-            throw Failure("Adobe Color without Lightroom")
-        }
-        print("SKIPPED Adobe profiles in the workspace. Lightroom Classic is not installed.")
-        return
-    }
-    try asked(action, meanwhile: { lib.change([first.id]) { $0.edits.exposure = 1 } })
-    guard profiles() == [.standard, .standard, .standard], lib.active?.edits.exposure == 1,
-          lib.status == "The photos changed. Try again." else { throw Failure("An edit was lost while the originals were asked") }
-    grouped { lib.change([first.id]) { $0.edits.exposure = 0 } }
-    // A slider held down since before the answer, let go after it.
-    try asked(action, meanwhile: {
-        lib.draft = lib.active
-        lib.draft?.edits.exposure = 0.5
-    })
-    guard profiles() == [.standard, .standard, .standard], lib.status == "The photos changed. Try again.",
-          let held = lib.draft else { throw Failure("A profile change during a drag") }
-    grouped { lib.commit(held, held.edits) }
-    guard lib.active?.edits.exposure == 0.5 else { throw Failure("A drag was lost while the originals were asked") }
-    grouped { lib.change([first.id]) { $0.edits.exposure = 0 } }
-    try asked(action)
-    guard lib.engineRequest != nil else { throw Failure("Adobe Color was not loaded") }
+    guard lib.engineRequest != nil else { throw Failure("Missing RAW request") }
     grouped { lib.monochrome() }
-    guard profiles() == [.adobeMonochrome, .standard, .standard] else { throw Failure("V changed the renderer") }
-    grouped { lib.monochrome() }
+    guard profiles() == [.mono, .colour, .colour] else { throw Failure("B&W shortcut") }
     lib.beginSettings(.copySettings)
     lib.confirmSettings([.profile])
     lib.selected = Set(lib.photos.map(\.id))
-    lib.beginSettings(.syncSettings)
-    try asked { lib.confirmSettings([.profile]) }
-    // The high ISO file and the JPEG cannot use it, and the offline one cannot say.
-    guard lib.status == "Adobe Color isn’t available for 2 photos · Adobe Color not applied to 1 offline photo",
-          lib.photos.first(where: { $0.id == high.id })?.edits == high.edits,
-          lib.photos.first(where: { $0.id == away.id })?.edits == away.edits else {
-        throw Failure("Sync to files that cannot use Adobe Color: \(lib.status)")
-    }
-    let synced: [Profile] = [.adobeColor, .adobeColor, .standard]
-    guard profiles() == synced, try catalogue.load().filter({ $0.edits.profile == .adobeColor }).count == 2 else {
-        throw Failure("Sync Adobe Color")
-    }
+    grouped { lib.syncImmediately() }
+    guard profiles() == [.mono, .mono, .mono], try catalogue.load().allSatisfy({ $0.edits.profile == .mono })
+        else { throw Failure("Sync Monochrome") }
     undo.undo()
-    guard profiles() == [.adobeColor, .standard, .standard] else { throw Failure("Undo Adobe Color") }
+    guard profiles() == [.mono, .colour, .colour] else { throw Failure("Undo Monochrome") }
     undo.redo()
-    guard profiles() == synced else { throw Failure("Redo Adobe Color") }
+    guard profiles() == [.mono, .mono, .mono] else { throw Failure("Redo Monochrome") }
     undo.undo()
     lib.select(second)
-    // An earlier answer does not count once the drive is gone.
-    let parked = second.url.appendingPathExtension("away")
-    try FileManager.default.moveItem(at: second.url, to: parked)
-    try asked { lib.paste() }
-    guard profiles() == [.adobeColor, .standard, .standard],
-          lib.status == "Adobe Color not applied to 1 offline photo" else { throw Failure("Paste to a photo that went offline: \(lib.status)") }
-    // A supported RAW at the same path cannot answer for the original.
-    try FileManager.default.copyItem(at: first.url, to: second.url)
-    try asked { lib.paste() }
-    guard profiles() == [.adobeColor, .standard, .standard],
-          lib.status == "Adobe Color isn’t available for 1 photo" else { throw Failure("Paste used a replacement RAW") }
-    try FileManager.default.removeItem(at: second.url)
-    try FileManager.default.moveItem(at: parked, to: second.url)
-    try asked { lib.paste() }
-    guard profiles() == synced else { throw Failure("Paste Adobe Color") }
-    // The photo that cannot use the profile keeps everything that goes with it.
-    grouped { lib.change([first.id]) { $0.edits.white = WhiteBalance(4000, 12) } }
-    grouped { lib.change([jpeg.id]) { $0.edits.warmth = 700 } }
-    lib.select(first)
-    lib.beginSettings(.copySettings)
-    lib.confirmSettings(Set(EditGroup.allCases))
-    lib.selected = [first.id, second.id, jpeg.id]
-    try asked { lib.syncImmediately() }
-    func edits(_ photo: Photo) -> Edits? { lib.photos.first { $0.id == photo.id }?.edits }
-    guard profiles() == synced, edits(second)?.white == WhiteBalance(4000, 12), edits(jpeg)?.warmth == 700,
-          edits(jpeg)?.white == nil, lib.status == "Adobe Color isn’t available for 1 photo" else {
-        throw Failure("Sync over a photo without Adobe profiles")
-    }
-    // Switching Adobe profiles still needs the recipient's own original.
-    let saved = edits(second)
-    try FileManager.default.moveItem(at: second.url, to: parked)
-    grouped {
-        lib.change([first.id]) {
-            $0.edits.profile = .adobeMonochrome
-            $0.edits.white = WhiteBalance(5000, 0)
-        }
-    }
-    lib.selected = [first.id, second.id]
-    try asked { lib.syncImmediately() }
-    guard edits(second) == saved, lib.status == "Adobe Monochrome not applied to 1 offline photo" else {
-        throw Failure("Sync replaced an offline profile or its white balance")
-    }
-    try FileManager.default.moveItem(at: parked, to: second.url)
+    grouped { lib.paste() }
+    guard profiles() == [.mono, .mono, .colour] else { throw Failure("Paste Monochrome") }
 }
 
 @MainActor private func checkSettings(_ root: URL) throws {

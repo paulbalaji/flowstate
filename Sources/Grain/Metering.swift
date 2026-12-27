@@ -4,7 +4,7 @@ import GrainZig
 
 package enum MeterReading: Equatable, Sendable {
     case exposure(Double)
-    // Absolute, for a photo with an Adobe profile.
+    // Absolute, for a RAW photo.
     case white(WhiteBalance)
     // A shift from As Shot, for every other photo.
     case shift(warmth: Double, tint: Double)
@@ -50,15 +50,15 @@ extension Imaging {
     // before accepting it.
     package func meter(_ photo: Photo, point: CGPoint? = nil, whiteBalance: Bool = true) throws -> MeterReading {
         let engineFrame = engine.frame(photo.digest)
-        let adobe = photo.edits.profile.usesEngine
-        guard !adobe || engineFrame != nil else {
+        let raw = photo.isRaw
+        guard !raw || engineFrame != nil else {
             throw Failure(engine.failure(photo.digest) ?? "Wait until \(photo.edits.profile.title) has loaded, then try again.")
         }
         var plain = photo
         plain.edits = Edits()
         plain.edits.apply(photo.edits, groups: [.lensProfile, .distortion, .transform, .crop])
         // Monochrome has no colour to measure, and the same lightness.
-        plain.edits.profile = adobe ? .adobeColor : .standard
+        plain.edits.profile = .colour
 
         // Auto can read a small picture. The eyedropper draws only its own area,
         // at the size Develop shows. That area has no crop or rotation of its own.
@@ -66,7 +66,7 @@ extension Imaging {
         func draw(_ change: (inout Edits) -> Void) throws -> Drawn {
             var next = plain
             change(&next.edits)
-            guard adobe, let frame else { return try Drawn(preview(next, edge: 480), wide: false) }
+            guard raw, let frame else { return try Drawn(preview(next, edge: 480), wide: false) }
             var drawn = next.edits
             if point != nil {
                 drawn = Edits()
@@ -95,21 +95,21 @@ extension Imaging {
             try search({ first, now in now.measure(first) { sg_meter_exposure(&state, $0, $1) } }) { $0.exposure = state.exposure }
             return .exposure(state.exposure)
         }
-        let start = adobe ? engineFrame?.asShotWhite : nil
+        let start = raw ? engineFrame?.asShotWhite : nil
         var state = sg_meter_white_search()
-        // Without an Adobe profile, 6500 K and no tint stand for the photo as shot.
-        (state.temperature, state.tint, state.highest) = (min(max(start?.temperature ?? 6500, 2000), adobe ? 50_000 : 10_000),
-                                                          min(max(start?.tint ?? 0, -150), 150), adobe ? 50_000 : 10_000)
+        // On a finished photo, 6500 K and no tint stand for the photo as shot.
+        (state.temperature, state.tint, state.highest) = (min(max(start?.temperature ?? 6500, 2000), raw ? 50_000 : 10_000),
+                                                          min(max(start?.tint ?? 0, -150), 150), raw ? 50_000 : 10_000)
         try search({ first, now in
-            let sides = point.map { adobe ? [0, 0, 1, 1] : Self.square($0, width: first.width, height: first.height) }
+            let sides = point.map { raw ? [0, 0, 1, 1] : Self.square($0, width: first.width, height: first.height) }
             return now.measure(first) { sg_meter_white(&state, $0, $1, sides) }
         }) { edits in
-            if adobe { edits.white = WhiteBalance(state.temperature, state.tint) } else {
+            if raw { edits.white = WhiteBalance(state.temperature, state.tint) } else {
                 edits.warmth = state.temperature - 6500
                 edits.tint = state.tint
             }
         }
-        return adobe ? .white(WhiteBalance(state.temperature.rounded(), state.tint.rounded()))
+        return raw ? .white(WhiteBalance(state.temperature.rounded(), state.tint.rounded()))
                      : .shift(warmth: (state.temperature - 6500).rounded(), tint: state.tint.rounded())
     }
 }

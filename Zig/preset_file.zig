@@ -10,6 +10,7 @@ const max_nodes = 32768;
 
 pub const Node = struct {
     key: Str = "",
+    resource: bool = false,
     text: Str = "",
     first: ?*Node = null,
     last: ?*Node = null,
@@ -98,6 +99,7 @@ fn xml(tree: *Tree, data: Str) !*Node {
                 }
                 while (xmlTextReaderMoveToNextAttribute(r) == 1) {
                     const key = try xmlKey(tree.arena, r);
+                    if (eql(u8, key, "rdf:parseType")) element.resource = eql(u8, try xmlValue(tree.arena, r), "Resource");
                     if (key.len == 0 or std.mem.startsWith(u8, key, "rdf:")) continue;
                     const attr = try tree.add(element, key);
                     attr.text = try xmlValue(tree.arena, r);

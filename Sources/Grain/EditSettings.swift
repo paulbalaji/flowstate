@@ -79,8 +79,7 @@ extension Edits {
             settings.vibrance = Float((vibrance ?? 0) * 100)
             settings.saturation = Self.percent((saturation - 1) * 100)
         } else {
-            // An Adobe profile has already removed the colour.
-            settings.black_and_white = !profile.usesEngine
+            settings.black_and_white = true
         }
         guard let colour else { return }
         func controls(_ names: [String], _ values: [String: ColourControl]) -> [sg_control] {
@@ -127,24 +126,16 @@ extension Edits {
 
     private static func percent(_ value: Double) -> Float { Float(max(-100, min(value, 100))) }
 
-    // Light and profile for a picture that arrives finished. Its own white is
-    // 6500 K and 0. The profile is a step before the sliders, never a part of them.
+    // Light for a picture that arrives finished. Its own white is
+    // 6500 K and 0.
     func withPictureSettings<T>(_ develop: UnsafePointer<sg_develop_settings>,
                                 _ body: (inout sg_rgb_settings) throws -> T) rethrows -> T {
         var settings = sg_rgb_settings()
         settings.exposure_ev = exposure
-        settings.temperature = profile.usesEngine ? 6500 : max(2000, min(6500 + warmth, 50_000))
-        settings.tint = profile.usesEngine ? 0 : max(-150, min(tint ?? 0, 150))
+        settings.temperature = max(2000, min(6500 + warmth, 50_000))
+        settings.tint = max(-150, min(tint ?? 0, 150))
         settings.develop = develop
-        guard profile == .vivid || profile == .soft else { return try body(&settings) }
-        var look = sg_develop_settings()
-        sg_develop_defaults(&look)
-        look.contrast = profile == .vivid ? 16 : -18
-        look.saturation = profile == .vivid ? 16 : 0
-        return try withUnsafePointer(to: look) {
-            settings.profile = $0
-            return try body(&settings)
-        }
+        return try body(&settings)
     }
 
     // C arrays arrive in Swift as tuples.

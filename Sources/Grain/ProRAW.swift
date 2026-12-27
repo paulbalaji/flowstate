@@ -1,55 +1,16 @@
 import CoreGraphics
 import CryptoKit
 import Foundation
-import GrainZig
-
-extension Photo {
-    // Only a menu hint. The original's layout, orientation and embedded
-    // profile are checked from the verified bytes at export.
-    package var proRAWCandidate: Bool {
-        format == "DNG" && camera.trimmingCharacters(in: .whitespacesAndNewlines) == "iPhone 18 Pro"
-    }
-}
 
 extension Imaging {
-    package func exportOriginalTIFF(_ photo: Photo, to destination: URL, render: (Data) throws -> CGImage) throws {
-        guard ["tif", "tiff"].contains(destination.pathExtension.lowercased()) else {
-            throw Failure("Choose a TIFF file.")
-        }
-        guard !FileManager.default.fileExists(atPath: destination.path) else {
-            throw Failure("Choose a new file. The destination already exists.")
-        }
-        let image = try autoreleasepool {
-            try render(Self.verifiedOriginal(photo))
-        }
-        try Task.checkCancellation()
-        try writeRenderedTIFF(image, to: destination)
-    }
-
     static let originalLimit = 256 << 20
 
     static func verifiedOriginal(_ photo: Photo, for purpose: String = "Export") throws -> Data {
         let raw = try readCameraFile(photo.url, limit: originalLimit)
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
         guard digest == photo.digest else { throw Failure("Original changed since import. \(purpose) skipped.") }
-        let damaged = raw.withUnsafeBytes { sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
-        guard !damaged else { throw Failure("This RAW file is damaged or incomplete.") }
         try Task.checkCancellation()
         return raw
-    }
-
-    package static func renderProRAW(_ raw: Data) throws -> CGImage {
-        try raw.withUnsafeBytes { bytes in
-            guard let source = bytes.bindMemory(to: UInt8.self).baseAddress else { throw Failure("Empty input.") }
-            try Task.checkCancellation()
-            // Reject other DNG layouts before reserving the output buffer.
-            switch sg_iphone_import_check(source, bytes.count) {
-            case 0: break
-            case 1: throw Failure("Expected a supported ProRAW DNG from an iPhone 18 Pro.")
-            default: throw Failure("Invalid embedded profile in iPhone 18 Pro DNG.")
-            }
-        }
-        return try renderProfileTIFF(raw, camera: .iphone, dcp: nil, profile: nil)
     }
 
     package static func readCameraFile(_ url: URL, limit: Int) throws -> Data {

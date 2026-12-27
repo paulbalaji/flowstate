@@ -121,6 +121,9 @@ const sg_raw_settings *sg_preset_settings(const sg_preset *preset);
 typedef struct { int32_t selection; bool replaced; } sg_profile_mapping;
 sg_profile_mapping sg_map_profile(const char *profile, const char *name, const char *group,
                                   const char *camera, bool grayscale, bool table_monochrome);
+// Final editable sliders when creative profile strength was translated.
+// Colour adjusts Saturation. Monochrome adjusts Contrast and the Aqua and Blue bands.
+const sg_develop_settings *sg_preset_adapted(const sg_preset *preset);
 int32_t sg_preset_profile(const sg_preset *preset);
 // Borrowed original name when replaced, otherwise NULL.
 const char *sg_preset_unavailable_profile(const sg_preset *preset);
@@ -193,13 +196,7 @@ int32_t sg_rgb_look(const uint16_t *source, size_t width, size_t height,
                     size_t full_long_edge, const sg_rgb_settings *settings,
                     uint16_t *rgba, size_t out_width, size_t out_height);
 
-// Develop's support checks. sg_raw_offered is a hint from catalogue fields.
-// sg_raw_profile_name reads the original and names the static Adobe Standard
-// camera profile to load, or returns NULL when the file is unsupported.
-bool sg_raw_offered(const char *model, int64_t iso);
-const char *sg_raw_profile_name(const uint8_t *bytes, size_t len);
-// A file from a supported camera whose picture is cut short. The checks above
-// decline it like another layout, so ask this first.
+// A file from a supported camera whose picture is cut short.
 bool sg_raw_damaged(const uint8_t *bytes, size_t len);
 
 bool sg_r6_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);

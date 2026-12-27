@@ -6,7 +6,7 @@
 
 ## Current RAW comparison path
 
-The shared path for Develop with an Adobe profile, profile TIFFs and RenderPairs is
+The offline reference path for Adobe profile comparisons in RenderPairs is
 `sg_raw_prepare`, optional `sg_raw_reference_reduce`, `sg_raw_render`, then
 `sg_raw_release`. The input selects lens correction, interpolation and
 import detail. The render selects the camera profile, colour or monochrome
@@ -23,12 +23,11 @@ Develop draws every photo from the reduced frame. On very noisy Q3 photos
 the [export differs slightly](raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges).
 For 60 MP Q3 files with a centred DefaultUserCrop, apply the lens correction
 in full sensor coordinates and sample the requested rectangle. Its edges
-must fall on pixel boundaries. The app still uses Core Image for Develop
-and standard JPEGs.
+must fall on pixel boundaries. The app uses the built-in profiles below.
 For the built-in Colour and Monochrome comparisons, use
 [`sg_raw_profile`](camera-profiles.md) after `sg_raw_prepare` and optional `sg_raw_reduce`. This reduction retains only camera averages and calibration. Release the original after reduction.
 These profiles use the photograph or the built-in camera measurements.
-They need no local Adobe files and do not change the app defaults.
+They need no local Adobe files. Colour is the app default.
 
 Use the existing camera-specific RenderPairs options with the original,
 camera profile, new TIFF path and optional Adobe Color or Adobe Monochrome

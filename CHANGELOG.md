@@ -8,12 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Adobe profiles for more RAW files, including full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
-- **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch. RAW files need an Adobe profile in Develop. JPEG, HEIC, PNG and TIFF originals work with any profile.
+- Support for full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
+- **Colour** and **Monochrome** for every photo, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
+- Temp in Kelvin and Tint for RAW photos.
+- **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch.
 
 ### Changed
 
-- Develop and export now process JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile in the same way. RAW files with other profiles still use Apple's decoder.
+- Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
+- Develop, previews and export use the same profiles. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
+- Lens corrections are automatic.
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
 - **Lens Corrections** says which corrections a file carries and which are applied, or why there are none.
@@ -26,16 +30,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Removed
 
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
+- Adobe profiles in Develop and the need for Lightroom Classic. Choose Colour or Monochrome instead.
 
 ### Fixed
 
-- Resized exports no longer gain an extra row or column along the short edge.
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
+- Ricoh GR III photos now open with more ISO settings, including those above 65535.
+- A damaged or incomplete RAW file now says so even when a Canon CR3 ends just before the picture data.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.
-- Paste and Sync keep your Adobe profile and white balance if the original is offline or another photo has replaced it.
-- A damaged or incomplete RAW file with an Adobe profile now says so even when a Canon CR3 ends just before the picture data.
-- Adobe profiles now work on Ricoh GR III photos that record an ISO above 65535 in the extended EXIF fields.
+- Resized exports no longer gain an extra row or column along the short edge.
 - Raising Exposure on a JPEG, HEIC, PNG or TIFF keeps more sky colour and highlight detail. Auto uses the same adjustment.
 
 ## [0.2.0] - 2026-12-27

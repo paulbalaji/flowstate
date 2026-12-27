@@ -98,9 +98,8 @@ package struct Edits: Codable, Hashable, Sendable {
     package var exposure = 0.0
     package var contrast = 1.0
     package var saturation = 1.0
-    // The Apple RAW profiles store a shift from As Shot in warmth and tint.
-    // Adobe profiles store absolute values, where nil means As Shot.
-    // Neither reads the other's.
+    // Finished photos store a shift from neutral. RAW photos store an
+    // absolute white balance, where nil means As Shot.
     package var warmth = 0.0
     package var tint: Double?
     package var white: WhiteBalance?

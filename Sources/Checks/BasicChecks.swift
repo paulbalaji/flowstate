@@ -72,7 +72,7 @@ extension Checks {
         edit.edits.saturation = 0
         let mixed = try await pixels(edit)
         try expect(mixed == contrast, "Monochrome ignores global vibrance and saturation before tone edits")
-        for profile in Profile.allCases where !profile.isMonochrome && !profile.usesEngine {
+        for profile in Profile.allCases where !profile.isMonochrome {
             var colour = edit
             colour.edits.basic?.profile = profile
             colour.edits.saturation = 1
@@ -90,7 +90,6 @@ extension Checks {
     private static func basicGroupChecks(_ settings: BasicEdits) throws {
         var edits = Edits()
         edits.basic = settings
-        edits.basic?.profile = .vivid
         edits.exposure = -0.1
         edits.contrast = 1.05
         edits.saturation = 0.95
@@ -126,9 +125,7 @@ extension Checks {
         result.reset(.presence)
         try expect(result == expected, "repeated Presence reset is a no-op")
         result.reset(.tone)
-        var profile = BasicEdits()
-        profile.profile = .vivid
-        try expect(result.basic == profile, "resetting both groups retains a nonstandard profile")
+        try expect(result.basic == nil, "resetting both groups clears the remaining sliders")
 
         var pristine = Edits()
         pristine.reset(.tone)
