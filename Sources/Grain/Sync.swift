@@ -38,7 +38,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .rotation: "Rotate (Transform)"
         case .vignette: "Post-Crop Vignette"
         case .grain: "Grain"
-        case .crop: "Crop & 90° Turns"
+        case .crop: "Crop & Rotation"
         }
     }
 
@@ -121,7 +121,7 @@ extension Edits {
     // RAW temperature and tint are absolute. A finished picture has only
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
-                          preservingBalance: Set<Photo.ID> = []) throws -> (edits: [Edits], skipped: Int) {
+                          preservingBalance: Set<Photo.ID> = [], cropOf origin: Photo? = nil) throws -> (edits: [Edits], skipped: Int) {
         var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
         var skipped = 0
@@ -135,6 +135,14 @@ extension Edits {
                 values[i].warmth = photos[i].isRaw ? 0 : target.warmth
                 values[i].tint = photos[i].isRaw ? nil : target.tint
                 skipped += 1
+            }
+        }
+        if let origin {
+            for i in photos.indices where values[i].framing != photos[i].edits.framing || values[i].turns != photos[i].edits.turns {
+                var item = photos[i]
+                item.edits = values[i]
+                item.adoptCrop(from: origin)
+                values[i] = item.edits
             }
         }
         return (values, skipped)

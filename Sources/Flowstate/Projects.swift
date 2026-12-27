@@ -30,6 +30,10 @@ final class Projects {
     init(library: Library? = nil) {
         if let library { self.library = library }
         else { open(nil) }
+        // Closing the window ends the app too.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.library?.keepCrop() }
+        }
     }
 
     // The background task owns the connection until the backup and upgrade
@@ -48,6 +52,8 @@ final class Projects {
             library?.error = "Finish the current operation before switching projects."
             return
         }
+        // Before reading, in case it is the same project again.
+        if let library, !library.keepCrop() { return }
         let file = create ? url : url?.standardizedFileURL.resolvingSymlinksInPath()
         opening = true
         Task {

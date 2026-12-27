@@ -62,9 +62,9 @@ extension Checks {
             ], shift.union([.numericPad, .function]), repeats: true)
         }
 
-        try routes("swap crop aspect and accept crop", [("x", .swapCropAspect), ("\r", .acceptCrop)],
+        try routes("swap crop aspect and accept crop", [("x", .swapCropAspect), ("\r", .finishTool)],
                    develop: true, single: true, cropping: true)
-        try routes("keypad Enter accepts crop", [("\u{3}", .acceptCrop)], .numericPad,
+        try routes("keypad Enter accepts crop", [("\u{3}", .finishTool)], .numericPad,
                    develop: true, single: true, cropping: true)
         try routes("Shift protects crop shortcuts", [("X", nil), ("\r", nil), ("\u{3}", nil)], .shift,
                    develop: true, single: true, cropping: true)

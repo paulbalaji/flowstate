@@ -61,6 +61,11 @@ final class Library {
                 endPreview()
                 keyboard.drag = nil
                 draft = nil
+                // A filter or rating can take the photo away. Its crop is saved once the list has settled.
+                if let oldValue, let pendingCrop, undo?.isUndoing != true, undo?.isRedoing != true {
+                    DispatchQueue.main.async { [weak self] in self?.save(pendingCrop, to: oldValue) }
+                }
+                crop.cancelDrag()
                 pendingCrop = nil
                 heldPanel = nil
                 opening = nil
@@ -119,18 +124,25 @@ final class Library {
         }
         if cropTool {
             switch action {
-            case .escape: cancelCrop(); return true
-            case .crop, .acceptCrop: acceptCrop(); return true
-            case .swapCropAspect: swapCropAspect(); return true
+            case .escape:
+                // Stop the drag first. Only then throw the crop away, with a number still being typed.
+                if !crop.escape() { endTools() }
+                return true
+            case .swapCropAspect: crop.swap(); return true
             case .rotate(let turns):
-                cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
+                rotateCrop(turns)
                 return true
             default: break
             }
         }
         var next = workspace
         guard sg_workspace_send(&next, action.command) else { return false }
-        if !next.crop { pendingCrop = nil }
+        if cropTool, !next.crop {
+            guard keepCrop() else { return true }
+            next = workspace
+            _ = sg_workspace_send(&next, action.command)
+        }
+        if !next.crop { crop.close() }
         if next.develop && !develop { recordDevelopPhoto() }
         opening = nil
         if let current, next.develop || next.loupe || next.full {
@@ -146,42 +158,75 @@ final class Library {
 
     func endTools() {
         pendingCrop = nil
+        crop.close()
         sg_end_tools(&workspace)
     }
 
     // A tonal slider can be dragged while Crop is open. Keep its transient
     // preview separate and merge just the framing into the latest edits.
-    private var pendingCrop: Edits?
+    private var pendingCrop: Edits? { didSet { if pendingCrop == nil, oldValue != nil { forgetCropSteps() } } }
+    @ObservationIgnored private(set) lazy var crop = CropSession(library: self)
     var cropEdits: Edits {
         get { pendingCrop ?? active?.edits ?? Edits() }
         set {
-            guard cropTool, current != nil else { return }
-            pendingCrop = newValue
-            before = false
+            guard cropTool, current != nil, newValue != cropEdits else { return }
+            stepCrop(to: newValue)
         }
     }
 
-    var canSwapCropAspect: Bool {
-        cropTool && cropEdits.framing == nil && cropEdits.crop.swapped != cropEdits.crop
-    }
+    // Until Return, Undo goes back one drag at a time. Afterwards the whole crop is one step.
+    @ObservationIgnored private var cropSteps = NSObject()
 
-    func swapCropAspect() {
-        if canSwapCropAspect { cropEdits.crop = cropEdits.crop.swapped }
-    }
-
-    func cancelCrop() {
-        if cropTool { endTools() }
-    }
-
-    func acceptCrop() {
-        guard cropTool, !presenting, WorkspaceKeys.finishEntry(), draft == nil else { return }
-        if let pendingCrop, let photo = active {
-            var updated = photo.edits
-            updated.apply(pendingCrop, groups: [.crop])
-            if updated != photo.edits { commit(photo, updated) }
-            if error != nil { return }
+    private func stepCrop(to edits: Edits) {
+        let prior = cropEdits, steps = cropSteps
+        pendingCrop = edits
+        before = false
+        undo?.registerUndo(withTarget: steps) { [weak self] steps in
+            MainActor.assumeIsolated {
+                guard let self, self.cropSteps === steps, self.cropTool else { return }
+                self.crop.cancelDrag()
+                self.stepCrop(to: prior)
+            }
         }
-        endTools()
+    }
+
+    private func forgetCropSteps() {
+        let old = cropSteps
+        cropSteps = NSObject()
+        guard let undo else { return }
+        // Undo of another edit can end the crop. Leave its list alone until it is done.
+        if undo.isUndoing || undo.isRedoing { DispatchQueue.main.async { undo.removeAllActions(withTarget: old) } }
+        else { undo.removeAllActions(withTarget: old) }
+    }
+
+    func rotateCrop(_ turns: Int) {
+        crop.cancelDrag()
+        cropEdits.turns = Int(sg_rotate(Int32(clamping: cropEdits.turns), Int32(turns)))
+    }
+
+    /// Saves the crop so far. Only Escape and Cancel throw one away. False if it could not be saved.
+    @discardableResult
+    func keepCrop() -> Bool {
+        guard cropTool else { return true }
+        guard WorkspaceKeys.finishEntry() else { return false }
+        crop.release()
+        crop.finish()
+        guard let pending = pendingCrop, let current else { return true }
+        // The steps go before the saved crop takes their place in Undo.
+        pendingCrop = nil
+        if save(pending, to: current) { return true }
+        pendingCrop = pending
+        return false
+    }
+
+    @discardableResult
+    private func save(_ pending: Edits, to id: Photo.ID) -> Bool {
+        guard let photo = photos.first(where: { $0.id == id }) else { return true }
+        var updated = photo.edits
+        updated.apply(pending, groups: [.crop])
+        guard updated != photo.edits else { return true }
+        commit(photo, updated)
+        return error == nil
     }
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
@@ -191,17 +236,13 @@ final class Library {
         }
         guard cropTool, photo.id == current else { return item }
         if let pendingCrop { item.edits.apply(pendingCrop, groups: [.crop]) }
-        if showFullFrame, item.edits.framing == nil {
-            item.edits.crop = .original
-            item.edits.centerX = 0.5
-            item.edits.centerY = 0.5
-        }
+        if showFullFrame { item.edits.showWholePhoto() }
         return item
     }
 
     var subsetAction: SettingsSubsets.Action?
     private(set) var copyGroups = EditGroup.standard
-    private(set) var copied: (edits: Edits, groups: Set<EditGroup>, raw: Bool)?
+    private(set) var copied: (source: Photo, groups: Set<EditGroup>)?
     func history(_ key: Photo.ID) -> [Edits]? {
         _ = photos
         return model.history(key)
@@ -808,6 +849,8 @@ final class Library {
     func select(_ photo: Photo, modifiers: NSEvent.ModifierFlags = [], extending: Bool = false) {
         guard !searchPending else { return }
         let id = photo.id
+        // With Auto Sync the crop belongs to the photos selected until now.
+        if id != current { guard keepCrop() else { return } }
         let shift = modifiers.contains(.shift)
         // Resolve positions only for Shift-click. Ordinary clicks and keyboard
         // extension can update the ID set directly.
@@ -853,7 +896,7 @@ final class Library {
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
-               from source: Photo? = nil, confirmation: String = "") {
+               from source: Photo? = nil, copying: Photo? = nil, confirmation: String = "") {
         if let source, !viewer.canEdit(source) { reportSkipped(1); return }
         let all = model.positions(targets)
         let slots = all.filter { viewer.canEdit(photos[$0]) }
@@ -864,7 +907,8 @@ final class Library {
             // white balances the dialogue promised to leave alone.
             let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
             let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
-                                                       groups: groups, previous: source?.edits, preservingBalance: pending)
+                                                       groups: groups, previous: source?.edits, preservingBalance: pending,
+                                                       cropOf: source ?? copying)
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             updateEdits(Set(replacements.keys)) { photo in
@@ -925,7 +969,9 @@ final class Library {
 
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
         guard viewer.canEdit(photo) else { reportSkipped(1); return }
+        guard keepCrop() else { return }
         endTools()
+        let photo = photos.first { $0.id == photo.id } ?? photo
         run { [self, autoSync, selected] in
             let reading = try await viewer.meter(photo, point: point, whiteBalance: whiteBalance)
             try Task.checkCancellation()
@@ -997,7 +1043,7 @@ final class Library {
 
     private func syncSettings(from source: Photo, groups: Set<EditGroup>) {
         let targets = selected.subtracting([source.id])
-        apply(source.edits, raw: source.isRaw, to: targets, groups: groups,
+        apply(source.edits, raw: source.isRaw, to: targets, groups: groups, copying: source,
               confirmation: "Synced settings to \(photoCountLabel(targets.count))")
     }
 
@@ -1016,7 +1062,7 @@ final class Library {
             return
         }
         if sheet == .copySettings {
-            copied = (active.edits, groups, active.isRaw)
+            copied = (active, groups)
             if job == nil { status = "Copied settings from \(active.name)" }
         } else {
             syncSettings(from: active, groups: groups)
@@ -1030,14 +1076,14 @@ final class Library {
         guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
         let targets = batch ? selected : [current]
-        apply(copied.edits, raw: copied.raw, to: targets, groups: copied.groups,
+        apply(copied.source.edits, raw: copied.source.isRaw, to: targets, groups: copied.groups, copying: copied.source,
               confirmation: "Pasted settings to \(photoCountLabel(targets.count))")
     }
 
     func applyPrevious() {
         guard develop, !presenting, WorkspaceKeys.finishEntry(), draft == nil, let current, selected == [current],
               let previousPhoto else { return }
-        apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases))
+        apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases), copying: previousPhoto)
     }
 
     func neighbor(_ amount: Int) -> Photo? {

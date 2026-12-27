@@ -123,12 +123,18 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             }
         },
         .escape => {
+            // First only the tool, so the zoom you work at stays.
+            if (s.crop) {
+                sg_end_tools(s);
+                return true;
+            }
             if (!s.full and s.zoom == 0 and !s.develop and !s.compare) s.loupe = false;
             s.full = false;
             s.compare = false;
             s.magnify(0);
             sg_end_tools(s);
         },
+        .finish_tool => sg_end_tools(s),
         .header => s.header = !s.header,
         .strip => s.strip = !s.strip,
         .sidebar => s.sidebar = !s.sidebar,

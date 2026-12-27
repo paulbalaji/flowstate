@@ -201,6 +201,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
     package let digest: String
     package let width, height: Int
+    var exifOrientation: Int?
     package let camera, lens, capture, settings: String
     package var exif: CameraSettings?
     package var cameraSettings: CameraSettings { exif ?? CameraSettings(legacy: settings) }

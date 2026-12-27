@@ -119,7 +119,7 @@ Use the arrow keys on a focused slider, with Shift for larger steps or Option fo
 
 F shows the photo full view and F5 to F8 toggle each panel. Option-Tab and Option-Shift-Tab hide panels from anywhere except a text field. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 
-Crops use fixed shapes such as 3:2, 4:5, 16:9 and square. Press X while cropping to swap orientation and **Return** to apply. Changing photo or tool first discards the crop. You cannot resize a crop freely yet, and the crop tool has no straighten control. **Transform → Rotate** can level a photo. Imported crops and angles are kept.
+In the unreleased build, crop freely. Drag a corner or an edge. Drag inside the frame to move the photo, or outside it to turn the photo. The lock keeps the shape, and holding Shift does the opposite of the lock for one drag. To straighten, use the **Angle** slider, or click the level and draw a line along the horizon. Holding ⌘ while you draw does the same. X swaps orientation, a double-click brings back the whole photo, **Return** applies and Escape cancels. Going to another photo or tool, or quitting, keeps the crop. Crops and angles imported from Lightroom open in the same tool.
 
 If two cameras disagree on the time, right-click selected photos and choose **Adjust capture time…**. The originals’ EXIF does not change.
 
