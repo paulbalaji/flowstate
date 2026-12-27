@@ -19,8 +19,13 @@ corrections originally measured in encoded units still use integer guides.
 At the endpoints of the measured SDR curves, carry signed scene values
 through the edits. Encode the result after the last stage. Reduced frames
 keep the original calibration and scale the radius of colour noise reduction.
-Develop draws every photo from the reduced frame. On very noisy Q3 photos
-the [export differs slightly](raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges).
+Develop draws every photo from the reduced frame. For noisy Leica Q3 photos
+it measures the spread of native camera colours inside each reduced pixel,
+caps the variance using the sensor noise model and pools it by camera colour.
+Four samples per occupied preview cube vertex reproduce the mean and
+covariance. Each goes through the profile, exposure, Contrast, Whites and
+Blacks before averaging in linear light. Spatial edits still run on the
+reduced frame, so [strong sharpening can differ](raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges).
 For 60 MP Q3 files with a centred DefaultUserCrop, apply the lens correction
 in full sensor coordinates and sample the requested rectangle. Its edges
 must fall on pixel boundaries. The app still uses Core Image for Develop

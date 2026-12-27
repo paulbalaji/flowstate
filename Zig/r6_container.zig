@@ -200,6 +200,8 @@ pub fn parse(file: Bytes) !Container {
     _ = try box(&rest, "uuid");
     _ = try box(&rest, "uuid");
     _ = try box(&rest, "free");
+    // A cut exactly at the box boundary leaves no partial length to check.
+    if (rest.len == 0) return error.DamagedFile;
     const data = try box(&rest, "mdat");
     if (rest.len != 0) return invalid;
     var lower = file.len - data.len;

@@ -262,8 +262,11 @@ extension Imaging {
     package nonisolated func askOriginals(_ photos: [Photo]) async -> [String: Bool] {
         var answers = [String: Bool]()
         for photo in photos {
-            guard let stamp = try? FileStamp(photo.url), !stamp.placeholder,
-                  let data = try? Data(contentsOf: photo.url, options: .alwaysMapped) else { continue }
+            guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { continue }
+            guard let data = try? Self.verifiedOriginal(photo) else {
+                answers[photo.id] = false
+                continue
+            }
             answers[photo.id] = data.withUnsafeBytes { sg_raw_profile_name($0.bindMemory(to: UInt8.self).baseAddress, $0.count) != nil }
         }
         return answers
