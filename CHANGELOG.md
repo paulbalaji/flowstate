@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Previews take up less space. An edit replaces the preview it drew before instead of leaving it on disk.
+
 ### Fixed
 
 - Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG. Previews of all RAW photos are drawn again once, as you scroll to or open them.

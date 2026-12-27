@@ -654,6 +654,14 @@ extension Imaging {
         }
     }
 
+    // Before and After asks for the unedited picture too, so that one replaces nothing.
+    nonisolated func show(_ file: URL, for photo: Photo, new: Bool = false) {
+        var before = photo
+        before.edits = photo.initialEdits
+        guard let key = try? Self.engineKey(photo), let unedited = try? Self.engineKey(before), key != unedited else { return }
+        saved.show(file, for: photo, new: new)
+    }
+
     // A batch edit may reach the grid before a photo has opened in Develop.
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
         guard let own = loupeProxy(photo), let ready = engineProxy(photo) else { return nil }
@@ -662,6 +670,7 @@ extension Imaging {
             source.flatMap { Self.thumbnail($0, edge: edits.needsDetail ? 2048 : edge) }
         }
         var proxy = saved(CGImageSourceCreateWithURL((loupe ? own : ready) as CFURL, nil))
+        if proxy != nil { show(loupe ? own : ready, for: photo) }
         if proxy == nil {
             let frame: EngineFrame, prepared = engine.frame(photo)
             if let prepared {
@@ -678,14 +687,12 @@ extension Imaging {
             let neutral = Self.baked(edits)
             let rendered = try develop(frame, edits: neutral, edge: 2048)
             let data = try jpeg(rendered, quality: 0.94)
-            // Another project, including one on an offline drive, can still
-            // reference a previous picture. Only replace this exact key.
-            if !frame.needsFit || (loupe && prepared == nil) {
-                try? data.write(to: own, options: .atomic)
-            } else if edits != photo.initialEdits, let quick = quickProxy(photo) {
-                // Reducing a noisy RAW first takes less than half the time and is
-                // good enough for the grid. Loupe never shows this file.
-                try? data.write(to: quick, options: .atomic)
+            // Reducing a noisy RAW first takes less than half the time and is good
+            // enough for the grid. Loupe only borrows that picture while offline.
+            let exact = !frame.needsFit || (loupe && prepared == nil)
+            if let file = exact ? own : edits != photo.initialEdits ? quickProxy(photo) : nil,
+               (try? self.saved.write(data, to: file)) != nil {
+                show(file, for: photo, new: true)
             }
             if edge == 640, !geometryOnly, edits == photo.initialEdits,
                let small = try? saveThumbnail(rendered, for: photo),

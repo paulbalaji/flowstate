@@ -146,6 +146,7 @@ extension Checks {
         try expect(try redrawn().isEmpty, "a picture from 0.5.0 never becomes a new thumbnail")
 
         try await noisyPreviewChecks(fields, folder: folder)
+        try await replacedPreviewChecks(fields, folder: folder)
         let env = ProcessInfo.processInfo.environment
         try await maskRAWChecks(env["MASK_RAWS"], folder: folder)
         for path in ["Q3_DNG", "GR3_DNG", "A7IV_COMPRESSED_ARW", "ZR_NEF", "IPHONE_DNG", "CANON_CR2",
@@ -193,6 +194,64 @@ extension Checks {
         }
         try expect(files[0] == files[1], "Loupe shows the same preview of a noisy RAW after Add and after the grid")
         try FileManager.default.removeItem(at: original)
+    }
+
+    // An edit replaces the picture it drew before, and a new name replaces the old one.
+    // Everything else in the folder may belong to another project.
+    private static func replacedPreviewChecks(_ record: [String: Any], folder: URL) async throws {
+        let files = FileManager.default, original = folder.appending(path: "replaced.dng"), data = try noisyDNG
+        try data.write(to: original)
+        defer { try? files.removeItem(at: original) }
+        var record = record
+        record["url"] = original.absoluteString
+        record["digest"] = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        var photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+        photo.edits = photo.initialEdits
+        let previews = folder.appending(path: UUID().uuidString)
+        try files.createDirectory(at: previews, withIntermediateDirectories: false)
+        func names() throws -> [String] { try files.contentsOfDirectory(atPath: previews.path).sorted() }
+        func grid(_ viewer: Imaging, _ exposure: Double, copy: String? = nil) async throws -> String {
+            var photo = photo
+            photo.edits.exposure = exposure
+            if let copy { photo.virtualCopy = copy }
+            _ = try await viewer.preview(photo, edge: 640)
+            return viewer.engineProxy(photo)?.lastPathComponent ?? ""
+        }
+        let earlier = try await grid(Imaging(previews: previews, alone: { true }), 0.25)
+        let viewer = Imaging(previews: previews, alone: { true })
+        _ = try await viewer.prepareEngine(photo)
+        _ = try await grid(viewer, 0.25)
+        let first = try await grid(viewer, 0.5)
+        try expect(try await grid(viewer, 0.5, copy: "copy") == first, "a virtual copy shares a picture")
+        let second = try await grid(viewer, 1)
+        try expect(try names() == [earlier, first, second].sorted(), "an edit keeps pictures from other sessions and other copies")
+        _ = try await viewer.preview(photo, edge: 640, original: true)
+        _ = try await grid(viewer, 1, copy: "copy")
+        let grids = try names().filter { $0.hasSuffix(".grid.jpg") }
+        try expect(try grids.count == 1 && names() == ([earlier, second] + grids).sorted(), "an edit removes the picture it replaces")
+
+        // Loupe's exact picture replaces the grid's quicker one and the one from 0.5.0.
+        let exact = second.replacingOccurrences(of: ".quick_", with: "."), old = exact.replacingOccurrences(of: ".raw2.", with: ".raw.")
+        let embedded = old.prefix { $0 != "." } + ".raw.none.embedded.jpg", stranger = "holiday.raw.none.grid.jpg"
+        for name in [old, String(embedded), stranger] { try Data("old".utf8).write(to: previews.appending(path: name)) }
+        photo.edits.exposure = 1
+        _ = try await Imaging(previews: previews, alone: { true }).preview(photo, edge: 2048)
+        try expect(try names() == ([earlier, exact, String(embedded), stranger] + grids).sorted(),
+                   "an exact preview replaces the grid's and the one from 0.5.0, and no other file")
+
+        // Neither a link nor a folder behind a link, and nothing while another flowstate runs.
+        let target = folder.appending(path: "target.jpg"), link = folder.appending(path: "linked")
+        try Data("own".utf8).write(to: target)
+        try files.createSymbolicLink(at: link, withDestinationURL: previews)
+        defer { try? files.removeItem(at: link); try? files.removeItem(at: target) }
+        for (reason, saved) in [("a link", SavedPreviews(folder: previews, alone: { true })), ("a linked folder", SavedPreviews(folder: link, alone: { true })),
+                                ("anything while another flowstate runs", SavedPreviews(folder: previews, alone: { false }))] {
+            let place = previews.appending(path: old)
+            if reason == "a link" { try files.createSymbolicLink(at: place, withDestinationURL: target) } else { try Data("old".utf8).write(to: place) }
+            try saved.write(Data("new".utf8), to: saved.folder.appending(path: exact))
+            try expect(try names().contains(old) && files.fileExists(atPath: target.path), "a new preview never removes \(reason)")
+            try files.removeItem(at: place)
+        }
     }
 
     // Neither a preview nor a JPEG may appear in another rendering.
@@ -554,7 +613,6 @@ extension Checks {
         let own = try await show(&master, 5100)
         try expect(files.fileExists(atPath: shared) && files.fileExists(atPath: own), "\(name) keeps a saved picture that a virtual copy uses")
         _ = try await show(&copy, 4200)
-        try expect(files.fileExists(atPath: shared), "\(name) keeps a saved picture for other projects")
         // A folder in the way makes the next write fail.
         master.edits.white = WhiteBalance(6100, 5)
         guard let blocked = engine.engineProxy(master) else { throw Failure("FAIL \(name) preview names") }
