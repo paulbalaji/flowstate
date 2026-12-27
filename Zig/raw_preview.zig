@@ -261,3 +261,69 @@ pub fn render(job: *const sdr.Render, cache: ?*Cube, spread: ?*const Spread, tab
     @import("develop.zig").strips(&preview, n, @min(96, 1 + n / 16384), Preview.run);
     if (preview.failed) return error.InvalidSample;
 }
+
+// Pool the variance within each preview footprint by sensor brightness.
+// A square-root axis keeps narrow bins near black.
+pub const Curve = struct {
+    const Bucket = struct { cov: Six = @splat(0), count: f64 = 0 };
+    buckets: [256]Bucket = @splat(.{}),
+
+    pub fn add(self: *Curve, pixel: Linear, covariance: [6]f32) void {
+        const level = (pixel[0] + pixel[1] + pixel[2]) / 3;
+        const b = &self.buckets[@min(255, @as(usize, @intFromFloat(@sqrt(level))))];
+        b.cov += @as(Six, @floatCast(@as(@Vector(6, f32), covariance)));
+        b.count += 1;
+    }
+
+    fn sample(response: *const @import("profile_render.zig").Response, x: f64) f64 {
+        const pos = std.math.clamp(x, 0, 1) * (response.len - 1);
+        const lo: usize = @intFromFloat(pos);
+        return std.math.lerp(response[lo], response[@min(lo + 1, response.len - 1)], pos - @as(f64, @floatFromInt(lo)));
+    }
+
+    // Residual SD on four flat fields (linear ProPhoto 0.01, 0.04, 0.10,
+    // 0.25) after each noise control at 0, 25, 50, 75 and 100. The spatial
+    // pass follows the camera curve, so predict only the visible spread.
+    fn remaining(amount: f32, levels: [5]f64) f64 {
+        const x = @as(f64, amount) / 25;
+        const i: usize = @min(3, @as(usize, @intFromFloat(x)));
+        return std.math.lerp(levels[i], levels[i + 1], x - @as(f64, @floatFromInt(i)));
+    }
+
+    pub fn apply(self: *const Curve, response: *const @import("profile_render.zig").Response, table: *tone.Table, matrix: [3]Linear, neutral: [3]f64, ramp: f64, edits: *const @import("develop.zig").Settings) void {
+        // Project native RGB covariance through the current white balance,
+        // exposure and colour matrix. Share the mean channel variance across
+        // the response to preserve neutral colours.
+        var projected: Six = @splat(0);
+        const luma = remaining(edits.luminance, .{ 1, 0.55638, 0.44918, 0.34068, 0.27836 });
+        const colour = remaining(edits.chroma, .{ 1, 0.09653, 0.08244, 0.08180, 0.08154 });
+        var y: [3]f64 = undefined;
+        for (&y, 0..) |*v, c| v.* = @import("import_scene.zig").luminance(.{ matrix[0][c], matrix[1][c], matrix[2][c] });
+        for (matrix) |row| {
+            var scaled: [3]f64 = undefined;
+            for (&scaled, y, row) |*v, grey, channel| v.* = grey * luma + (channel - grey) * colour;
+            projected += Moments.outer(scaled);
+        }
+        projected *= Six{ 1, 1, 1, 2, 2, 2 };
+        var sigma: [256]f64 = undefined;
+        for (&sigma, 0..) |*sd, i| {
+            var sum: Six = @splat(0);
+            var n: f64 = 0;
+            for (self.buckets[i -| 1..@min(i + 2, 256)]) |b| {
+                sum += b.cov;
+                n += b.count;
+            }
+            sd.* = @sqrt(@max(0, @reduce(.Add, sum * projected)) / (3 * @max(n, 1)));
+        }
+        // Convert neutral scene light back to sensor codes. Integrate the
+        // two sides of the response before any per-pixel work on the GPU.
+        const scale = 65535 * (neutral[0] + neutral[1] + neutral[2]) / (3 * ramp);
+        for (table, 0..) |*value, i| {
+            const x = @as(f64, @floatFromInt(i)) / (table.len - 1);
+            const pos = @min(255, @max(0, @sqrt(scale * x) - 0.5));
+            const lo: usize = @intFromFloat(pos);
+            const sd = std.math.lerp(sigma[lo], sigma[@min(255, lo + 1)], pos - @as(f64, @floatFromInt(lo)));
+            value.* = @floatCast((sample(response, x - sd) + sample(response, x + sd)) / 2);
+        }
+    }
+};

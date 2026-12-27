@@ -26,13 +26,15 @@ pub const Model = struct {
     }
 };
 
+pub const minimum_measured_iso = 1600;
+
 // Median fits to public mosaics, expressed at ISO 3200. Fit diagonal
 // differences on each colour plane against the block mean. Exclude clips
 // and use the lower 30th percentile within each signal band to limit
 // texture. Shot noise scales with gain, read variance with gain squared.
 // Do not extrapolate down into unmeasured conversion gain modes.
 pub fn measured(body: Body, iso: u32) ?Model {
-    if (iso < 1600) return null;
+    if (iso < minimum_measured_iso) return null;
     const reference: Model = switch (body) {
         // Fotopolis church series, ISO 1600 to 50000.
         .q3 => if (iso >= 25000) .{

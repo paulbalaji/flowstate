@@ -78,6 +78,7 @@ pub const Prepared = struct {
     full_long_edge: usize = 0,
     noise: ?raw_noise.Model = null,
     spread: ?*preview.Spread = null,
+    noise_curve: ?*preview.Curve = null,
     tables: ?*const preview.Tables = null,
     cube: ?*preview.Cube = null,
     cache: ?*PreviewCache = null,
@@ -348,6 +349,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     frame.raw = &.{};
     frame.cube = null;
     frame.spread = null;
+    frame.noise_curve = null;
     frame.cache = null;
     frame.mosaic = &.{};
     const input = if (options) |value| value.* else Input{};
@@ -431,6 +433,7 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
         if (f.model.canon5d4.shadows.storage) |storage| allocator.free(storage);
     }
     if (f.model == .iphone) f.model.iphone.deinit();
+    if (f.noise_curve) |curve| allocator.destroy(curve);
     if (f.spread) |spread| allocator.destroy(spread);
     if (f.cube) |cube| allocator.destroy(cube);
     if (f.cache) |cache| {
@@ -459,12 +462,21 @@ fn Reduction(comptime Sample: type) type {
 
         fn apply(src: *const Prepared, dst: *Prepared, input: []const Sample, output: []Linear) !void {
             const native = if (src.noise) |m| m.scaled(@splat(65535), 1) else null;
-            const noisy = Sample == Camera and native != null and measured.cameras.get(src.model).sample_noise and !src.input.imported;
-            const covariance: [][6]f32 = if (noisy) try allocator.alloc([6]f32, output.len) else &.{};
+            const calibration = measured.cameras.get(src.model);
+            const noisy = Sample == Camera and native != null and !src.input.imported;
+            const adjust = calibration.noise_curve and src.iso >= raw_noise.minimum_measured_iso;
+            const covariance: [][6]f32 = if (noisy and (adjust or calibration.sample_noise)) try allocator.alloc([6]f32, output.len) else &.{};
             defer allocator.free(covariance);
             const reduction = Self{ .covariance = covariance, .model = native, .src = src, .dst = dst, .input = input, .output = output };
             try sdr.parallel(&reduction, run);
-            if (noisy) dst.spread = try preview.Spread.create(output, covariance);
+            if (covariance.len == 0) return;
+            if (calibration.sample_noise) dst.spread = try preview.Spread.create(output, covariance);
+            if (adjust) {
+                const curve = try allocator.create(preview.Curve);
+                curve.* = .{};
+                for (output, covariance) |pixel, cov| curve.add(pixel, cov);
+                dst.noise_curve = curve;
+            }
         }
 
         fn run(self: *const Self, index: usize, ok: *bool) void {
@@ -531,6 +543,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     dst.reduced = true;
     if (src.rotation != .half) dst.rotation = .none;
     dst.spread = null;
+    dst.noise_curve = null;
     dst.full_long_edge = @max(src.full_long_edge, src.width, src.height);
     // The preview shares one area-averaged plane across treatments.
     dst.raw = &.{};
