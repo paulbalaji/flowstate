@@ -41,7 +41,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- You can eject a drive while an export to it is waiting for your answer. After you reconnect the drive, trying again carries on.
 - Import, export, post-processing and reconnecting originals now recognise unchanged files when a card or drive rounds the modification time.
 - Export stops if its folder is moved or replaced. If the previous file cannot go to the Trash, the result shows its new name.
 - You can stop opening a project on an unresponsive drive. Moving a preset to the Trash no longer holds up editing.
