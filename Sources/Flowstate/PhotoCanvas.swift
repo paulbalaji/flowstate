@@ -241,7 +241,7 @@ package final class PhotoSurface: NSView {
         if view.zoom == 0 {
             cancelRefinement()
             detail = nil
-            guard !view.previewing, !ready.settled, ready.frame.source == .rendered,
+            guard view.live == nil, !view.previewing, !ready.settled, ready.frame.source == .rendered,
                   view.engine.needsFit(view.picture), !view.picture.isRaw || view.engine.hasEngineFrame(view.picture) else { return }
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
