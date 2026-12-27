@@ -119,6 +119,7 @@ final class Library {
 
     @discardableResult
     func send(_ action: WorkspaceShortcut) -> Bool {
+        if burstOffer != nil { burstOffer = nil }
         if let comparison { return comparison.send(action, in: self) }
         if originalOffline {
             switch action {
@@ -439,6 +440,7 @@ final class Library {
     private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
         didSet {
+            if sheet != nil { burstOffer = nil }
             subsetAction = nil
             sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? try? catalogue.revision() : nil
             // An import or a menu command can change the selection behind a dialogue.
@@ -472,7 +474,8 @@ final class Library {
     var lastCardDestination: URL?
     /// The photos of the last export that have no file yet.
     private(set) var exporting = [Photo.ID: ExportMark]()
-    var status = "Ready" { didSet { exportedFolder = nil } }
+    private(set) var burstOffer: StackPlan?
+    var status = "Ready" { didSet { exportedFolder = nil; burstOffer = nil } }
     private(set) var upgrade: Catalogue.Upgrade?
     private var pendingBalances = [String: [Int]]()
 
@@ -910,6 +913,7 @@ final class Library {
     }
 
     func refresh() {
+        if burstOffer != nil { burstOffer = nil }
         // Never expose the previous grid to Select All while text is pending.
         visible = searchPending ? VisiblePhotos() : VisiblePhotos(photos, slots: query().slots)
         // Compare can keep judging a photo after a mark filters it out.
@@ -942,6 +946,7 @@ final class Library {
     }
 
     func selectAll() {
+        burstOffer = nil
         guard !visible.isEmpty else { return }
         keepingCandidate = false
         selected = Set(visible.map(\.id))
@@ -950,6 +955,7 @@ final class Library {
 
     func select(_ photo: Photo, modifiers: NSEvent.ModifierFlags = [], extending: Bool = false) {
         guard !searchPending else { return }
+        burstOffer = nil
         comparison = nil
         if keepingCandidate, model.find(current, visible: true) == nil { selected.removeAll() }
         let id = photo.id
@@ -1492,6 +1498,7 @@ final class Library {
 
     func run(wait: String? = nil, _ operation: @escaping @MainActor () async throws -> Void) {
         guard job == nil else { return }
+        burstOffer = nil
         jobWait = wait
         let generation = jobGeneration
         job = Task {
@@ -1771,6 +1778,7 @@ final class Library {
             defer { if generation == jobGeneration { incoming = nil } }
             guard folder != nil else {
                 try await addReferences(files, batch: batch, discovery: discovery, follow: follow)
+                if generation == jobGeneration, let incoming { offerBursts(incoming.added) }
                 return
             }
             let backup: ImportBatch?
@@ -1784,6 +1792,7 @@ final class Library {
             try Task.checkCancellation()
             var completed = 0
             var added = Set<URL>()
+            var originals = [URL: URL]()
             var failures = plan.failures
             var first: Photo?
             defer {
@@ -1796,6 +1805,7 @@ final class Library {
                             select(first)
                         }
                         startMonitoring()
+                        offerBursts(Array(added), sources: originals)
                     }
                 }
             }
@@ -1843,6 +1853,7 @@ final class Library {
                     if first == nil { first = photo }
                     incoming?.added.append(file)
                     added.insert(photo.url)
+                    originals[photo.url] = file
                     if added.count == 1 || added.count % 25 == 0 { index() }
                 } catch is CancellationError { break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
@@ -2272,6 +2283,26 @@ extension Library {
         select(top)
         refresh()
         status = "\(info.shots) shots · " + (info.expanded ? "1 selected" : photoCountLabel(info.files))
+    }
+
+    private func offerBursts(_ files: [URL], sources: [URL: URL] = [:]) {
+        guard !Task.isCancelled, !presenting, comparison == nil, files.count >= 3 else { return }
+        let slots = files.compactMap { model.find(PathKey($0.path), visible: true) }.map { visible.slots[$0] }
+        let plan = StackPlan(photos, slots: slots.filter(canGroup), sources: sources)
+        if plan.count > 0 { burstOffer = plan }
+    }
+
+    func stackBursts() {
+        guard canStack else { return }
+        let slots = selected.count > 1 ? model.positions(selected, visible: true).map { visible.slots[$0] } : visible.slots
+        let plan = StackPlan(photos, slots: slots.filter(canGroup))
+        guard plan.count > 0 else { status = "No bursts found in " + photoCountLabel(slots.count); return }
+        applyStacks(plan)
+    }
+
+    func acceptBursts() {
+        guard canStack, let plan = burstOffer else { return }
+        applyStacks(plan)
     }
 
     private func stackSelection() {

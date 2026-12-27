@@ -313,17 +313,18 @@ package struct StackPlan {
     package private(set) var shots = 0
     package private(set) var count = 0
 
-    package init(_ photos: [Photo], slots: [Int], manualTop: Int? = nil) {
+    package init(_ photos: [Photo], slots: [Int], manualTop: Int? = nil, sources: [URL: URL] = [:]) {
         guard slots.count >= 2 else { return }
         var fields = Fields()
         var frames = slots.map { i in
             let photo = photos[i]
             var row = sg_burst_frame()
             let camera = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
-            let source = [photo.url.deletingLastPathComponent().path, photo.exif?.make ?? "",
+            let original = sources[photo.url] ?? photo.url
+            let source = [original.deletingLastPathComponent().path, photo.exif?.make ?? "",
                           camera, photo.exif?.serial ?? ""]
             row.source = fields.raw(camera.isEmpty ? "" : source.joined(separator: "\0"))
-            row.stem = fields.raw(photo.url.deletingPathExtension().lastPathComponent)
+            row.stem = fields.raw(original.deletingPathExtension().lastPathComponent)
             row.date = fields.raw(photo.capture)
             row.fraction = fields.raw(photo.exif?.subsecond ?? "")
             row.kind = photo.isRaw ? 1 : (["JPEG", "JPG"].contains(photo.format) ? 2 : 0)

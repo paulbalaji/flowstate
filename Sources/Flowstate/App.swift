@@ -151,6 +151,9 @@ struct Flowstate: App {
                     .disabled(library?.photos.isEmpty != false || library?.presenting == true)
             }
             CommandMenu("Photo") {
+                Button("Stack Bursts…") { library?.stackBursts() }
+                    .disabled(projects.busy || library?.canStack != true)
+                Divider()
                 Button("Group into Stack") { library?.send(.stack) }.keyboardShortcut("g")
                     .disabled(projects.busy || library?.canStack != true || (library?.selected.count ?? 0) < 2)
                 Button("Unstack") { library?.send(.unstack) }.keyboardShortcut("g", modifiers: [.command, .shift])
@@ -632,6 +635,11 @@ struct Workspace: View {
                 Button { lib.monitor?.cancel() } label: {
                     Label("Checking originals…", systemImage: "stop.circle")
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
+            }
+            if let offer = lib.burstOffer, lib.canStack {
+                Button("Stack " + (offer.count == 1 ? "1 burst" : "\(offer.count) bursts") + " (\(offer.shots) shots)") {
+                    lib.acceptBursts()
+                }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
             if let warning = lib.active?.edits.masks?.subjectWarning { Text(warning) }
             else if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
