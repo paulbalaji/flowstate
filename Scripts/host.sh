@@ -26,7 +26,11 @@ case "$action" in
         tool Checks "$@"
         exit ;;
     checks) compile KernelBench; compile Checks; exit ;;
-    screenshots) tool Screenshots "$@"; exit ;;
+    screenshots)
+        compile Screenshots
+        cp Resources/wordmark.svg "$bin/"
+        "$bin/Screenshots" "$@"
+        exit ;;
     render) tool RenderPairs "$@"; exit ;;
     bench) tool KernelBench "$@"; exit ;;
     workflow) tool WorkflowBench "$@"; exit ;;
@@ -39,6 +43,7 @@ app=.build/flowstate.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 xcrun swift Scripts/icon.swift .build/flowstate.iconset
 iconutil --convert icns .build/flowstate.iconset --output .build/flowstate.icns
+cp Resources/wordmark.svg Resources/howe-ridge.jpg "$app/Contents/Resources/"
 cp .build/flowstate.icns "$app/Contents/Resources/flowstate.icns"
 xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libFlowstateMac.a" "$engine" "$preview" \
     -Xlinker -dead_strip -lsqlite3 -lxml2 -lz -framework Metal -framework AppKit \
@@ -56,7 +61,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>UTExportedTypeDeclarations</key>
   <array><dict>
     <key>UTTypeIdentifier</key><string>com.paulbalaji.flowstate.project</string>
-    <key>UTTypeDescription</key><string>flowstate Project</string>
+    <key>UTTypeDescription</key><string>flowstate project</string>
     <key>UTTypeConformsTo</key><array><string>public.data</string></array>
     <key>UTTypeTagSpecification</key><dict>
       <key>public.filename-extension</key><array><string>flowstate</string></array>
@@ -64,7 +69,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   </dict></array>
   <key>CFBundleDocumentTypes</key>
   <array><dict>
-    <key>CFBundleTypeName</key><string>flowstate Project</string>
+    <key>CFBundleTypeName</key><string>flowstate project</string>
     <key>CFBundleTypeRole</key><string>Editor</string>
     <key>LSHandlerRank</key><string>Owner</string>
     <key>LSItemContentTypes</key><array><string>com.paulbalaji.flowstate.project</string></array>

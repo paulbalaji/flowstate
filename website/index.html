@@ -7,12 +7,12 @@
   <meta name="theme-color" content="#f6f4ef">
   <title>flowstate · A local darkroom for Mac</title>
   <link rel="canonical" href="https://flowstate.rocks/">
-  <link rel="icon" href="aperture.svg" type="image/svg+xml">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <strong class="brand"><img src="aperture.svg" alt="" width="32" height="32">flowstate</strong>
+    <strong class="brand"><img src="mark.svg" alt="" width="32" height="32">flowstate</strong>
     <nav aria-label="Project">
       <a href="#roadmap">Roadmap</a>
       <a href="https://github.com/paulbalaji/flowstate">GitHub <span aria-hidden="true">↗</span></a>
@@ -27,7 +27,7 @@
           <h1 id="title">A darkroom<br> for <em>your</em> Mac.</h1>
         </div>
         <div class="intro">
-          <p>Cull a shoot, develop your selects and deliver JPEGs or original RAWs. flowstate keeps your catalogue and edits on your Mac.</p>
+          <p>Cull a shoot, develop your selects and deliver JPEGs or original RAWs. Your catalogue and edits stay on your Mac.</p>
           <a class="button" href="https://github.com/paulbalaji/flowstate/releases/latest">Download for Mac <span aria-hidden="true">↓</span></a>
         </div>
       </div>
@@ -78,10 +78,12 @@
         <a href="https://github.com/paulbalaji/flowstate/issues">All GitHub issues <span aria-hidden="true">↗</span></a>
       </div>
       <dl>
+        <dt class="eyebrow">Next preview</dt>
+        <dd><a href="https://github.com/paulbalaji/flowstate/issues/42">Workspace</a> · Tab between controls and adjust sliders with the arrow keys. Watch the filmstrip brighten as each export finishes.</dd>
         <dt class="eyebrow">In progress</dt>
         <dd><a href="https://github.com/paulbalaji/flowstate/issues/3">Seven cameras</a> · Support focuses on the Leica Q3, Canon EOS R6 Mark III and 5D Mark IV, Nikon ZR, Sony α7 IV, Ricoh GR III and iPhone 18 Pro. Each has exported a JPEG from at least one RAW. Nikon ZR High Efficiency★ and Canon 5D Mark IV multiple exposures do not open yet.</dd>
         <dd><a href="https://github.com/paulbalaji/flowstate/issues/26">Colour</a> · RAW files use Apple’s decoder by default, so colour differs from Lightroom. With Lightroom Classic installed, choose Adobe Color or Adobe Monochrome in Develop for some files from the seven cameras. JPEGs keep the profile and your edits.</dd>
-        <dd><a href="https://github.com/paulbalaji/flowstate/issues/74">One renderer</a> · flowstate’s own Zig renderer draws JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile, the same in Develop and export. Other RAW files and our own colour come next. Then you won’t need Adobe software or Apple’s RAW decoder.</dd>
+        <dd><a href="https://github.com/paulbalaji/flowstate/issues/74">One renderer</a> · Our own Zig renderer draws JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile, the same in Develop and export. Other RAW files and our own colour come next. Then you won’t need Adobe software or Apple’s RAW decoder.</dd>
         <dd><a href="https://github.com/paulbalaji/flowstate/issues/55">Export</a> · JPEGs show what Develop shows, also with Adobe Color or Adobe Monochrome. Export Unedited TIFF makes a 16-bit file, ignores all edits and needs Lightroom Classic installed. It works on some files from the seven cameras, with ISO limits on most. Leica Q3 profile TIFFs cover ISO 100 to 50000 and keep centred digital zoom crops from 60 MP originals. Sharpening and noise reduction are available up to ISO 500. Above ISO 1600, results match Lightroom Classic less closely. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">Check cameras and ISOs</a>. Saved presets and batch TIFFs are planned.</dd>
         <dd><a href="https://github.com/paulbalaji/flowstate/issues/28">Develop</a> · Sync chosen settings, match exposure across a sequence and mix B&amp;W tones. <a href="https://github.com/paulbalaji/flowstate/issues/51">Free crop and a straighten tool</a> come next. <a href="https://github.com/paulbalaji/flowstate/issues/52">Masks</a> are planned.</dd>
         <dd><a href="https://github.com/paulbalaji/flowstate/issues/53">Lightroom catalogues</a> · Try the experimental command-line importer for collections, ratings, virtual copies and supported edits.</dd>
@@ -111,7 +113,7 @@ open .build/flowstate.app</code></pre>
   </main>
 
   <footer>
-    <strong class="brand"><img src="aperture.svg" alt="" width="24" height="24">flowstate</strong>
+    <strong class="brand"><img src="mark.svg" alt="" width="24" height="24">flowstate</strong>
     <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a>
     <span>Open source · MIT licence</span>
   </footer>

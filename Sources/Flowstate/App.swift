@@ -9,9 +9,34 @@ func photoCountLabel(_ count: Int) -> String {
 func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoCountLabel(count) }
 
 @_cdecl("sg_macos_run")
-@MainActor public func runMacHost() { Flowstate.main() }
+@MainActor public func runMacHost() {
+    let variables = ProcessInfo.processInfo.environment
+    // A command written for the old name must not open the user's catalogue.
+    for name in ["HOME", "BACKGROUND"] where variables["FLOWSTATE_\(name)"] == nil && variables["SILVERGRAIN_\(name)"] != nil { // old name
+        print("Use FLOWSTATE_\(name) instead of SILVERGRAIN_\(name).") // old name
+        exit(1)
+    }
+    if let home = variables["FLOWSTATE_HOME"], !keepSettings(in: URL(fileURLWithPath: home)) {
+        print("Cannot keep the settings of a test run apart")
+        exit(1)
+    }
+    Flowstate.main()
+}
+
+// Test runs must not change the user's settings, nor may the window position
+// that AppKit saves. Both go to the file named after the bundle identifier, which
+// can be a path. Must come before anything reads a setting.
+@MainActor func keepSettings(in folder: URL) -> Bool {
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let bundle = CFBundleGetMainBundle(), path = folder.appending(path: "Settings").path
+    (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = path
+    // Too late if anything has read a setting. Prove it by reading, because a write could land in the user's file.
+    CFPreferencesSetAppValue("testRun" as CFString, true as CFBoolean, path as CFString)
+    return UserDefaults.standard.bool(forKey: "testRun")
+}
 
 struct Flowstate: App {
+    @Environment(\.openWindow) private var openWindow
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     private var library: Library? { projects.library }
@@ -55,6 +80,9 @@ struct Flowstate: App {
         }
         .defaultSize(width: size.width, height: size.height)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About flowstate") { openWindow(id: "about") }
+            }
             CommandGroup(replacing: .newItem) {
                 ProjectActions(projects: projects).disabled(projects.busy)
                 Divider()
@@ -119,6 +147,12 @@ struct Flowstate: App {
                     .disabled(projects.busy || library?.hasRecipients != true)
             }
         }
+
+        Window("About flowstate", id: "about") {
+            About().preferredColorScheme(.dark)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
     }
 }
 
@@ -141,6 +175,8 @@ struct Workspace: View {
     @Binding var canvasShade: Int
     @Environment(\.undoManager) private var undo
     @FocusState private var browsing: Bool
+    @FocusedValue(\.slider) private var sliderFocused
+    @ViewState private var tabbing = false
     private var state: sg_workspace { lib.workspace }
     @ViewState private var secondary = SecondaryPreview()
     @ViewState private var selectedAdjustment: AdjustmentTarget?
@@ -150,7 +186,7 @@ struct Workspace: View {
     func module(_ title: String, develop: Bool, height: CGFloat) -> some View {
         let active = lib.develop == develop
         return Button { lib.send(develop ? .develop : .grid); browsing = true } label: {
-            Text(title).font(.system(size: Style.heading))
+            Text(title).font(.system(size: Style.heading, weight: .medium))
         }.buttonStyle(ModuleButtonStyle(active: active, height: height)).disabled(develop && lib.current == nil)
     }
 
@@ -175,7 +211,7 @@ struct Workspace: View {
         GeometryReader { geometry in
             let layout = WorkspaceLayout(size: geometry.size, leftVisible: state.sidebar && !state.full,
                                          rightVisible: state.inspector && !state.full && lib.active != nil)
-            workspace(layout)
+            workspace(layout, size: geometry.size)
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .background(Color.well)
@@ -211,20 +247,32 @@ struct Workspace: View {
         .onChange(of: lib.presenting) { browsing = !lib.presenting }
     }
 
-    private func workspace(_ layout: WorkspaceLayout) -> some View {
+    private func workspace(_ layout: WorkspaceLayout, size: CGSize) -> some View {
         VStack(spacing: 0) {
-            if state.header && !state.full { moduleBar(height: layout.header) }
+            if state.header && !state.full { moduleBar(height: layout.header).focusSection() }
             HStack(spacing: layout.gap) {
-                if layout.left > 0 { leftPanel(layout) }
+                if layout.left > 0 { leftPanel(layout).focusSection() }
                 VStack(spacing: 0) {
-                    ZStack { stage }
+                    ZStack {
+                        if lib.photos.isEmpty {
+                            // Reserve the inspector and strip when sizing the empty slots.
+                            let filled = WorkspaceLayout(size: size, leftVisible: layout.left > 0,
+                                                         rightVisible: state.inspector && !state.full)
+                            EmptyContactSheet(lib: lib, width: filled.canvas, strip: state.strip && !state.full ? layout.strip : 0)
+                        } else { stage }
+                    }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle()).focusable().focusEffectDisabled().focused($browsing)
-                        .simultaneousGesture(TapGesture().onEnded { browsing = true })
+                        .overlay {
+                            if tabbing && browsing {
+                                Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
+                            }
+                        }
+                        .simultaneousGesture(TapGesture().onEnded { tabbing = false; browsing = true })
                         .onAppear { browsing = true }
                         .onChange(of: lib.develop) { browsing = true }
                         .onChange(of: lib.scope) { browsing = true }
-                    if !state.full && state.toolbar { toolbar(layout) }
+                    if !state.full && state.toolbar { toolbar(layout).focusSection() }
                 }.frame(width: layout.canvas).background(backdrop).clipped()
                 if state.inspector, !state.full, let photo = lib.active {
                     Inspector(lib: lib, photo: photo)
@@ -232,7 +280,7 @@ struct Workspace: View {
                         .environment(\.targetAdjustment, { name, value, range, digits in
                             selectedAdjustment = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
                         })
-                        .frame(width: layout.right).background(Color.panel).clipped()
+                        .frame(width: layout.right).background(Color.panel).clipped().focusSection()
                 }
             }
             if !state.full {
@@ -244,7 +292,7 @@ struct Workspace: View {
 
     func moduleBar(height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Text("flowstate").font(.system(size: Style.heading)).foregroundStyle(Color.quietInk).padding(.trailing, 14)
+            Wordmark().foregroundStyle(Color.quietInk).padding(.trailing, 16)
             let project = Menu {
                 ProjectActions(projects: projects)
             } label: {
@@ -344,9 +392,9 @@ struct Workspace: View {
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
             Text(photoCountLabel(lib.visible.count) + (lib.selected.count > 1 ? ", \(lib.selected.count) selected" : ""))
-                .monospacedDigit().layoutPriority(1).padding(.trailing, 9)
+                .font(.figures(Style.body)).layoutPriority(1).padding(.trailing, 9)
             if let photo = lib.active {
-                Text(photo.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
+                Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)
                 if photo.virtualCopy != nil {
                     Text("Virtual copy").font(.system(size: Style.small)).layoutPriority(1)
@@ -411,7 +459,8 @@ struct Workspace: View {
                         interactiveTile(photo) {
                             FilmstripCell(engine: lib.viewer, photo: photo, issue: lib.issue(for: photo), number: index + 1,
                                           current: lib.current == photo.id, selected: lib.selected.contains(photo.id),
-                                          side: layout.stripCell.width, originalRevision: lib.revision(for: photo), receding: lib.develop)
+                                          side: layout.stripCell.width, originalRevision: lib.revision(for: photo), receding: lib.develop,
+                                          waiting: lib.awaitingExport.contains(photo.id))
                         }
                     }
                 }
@@ -428,11 +477,7 @@ struct Workspace: View {
     }
 
     @ViewBuilder var stage: some View {
-        if lib.photos.isEmpty {
-            EmptyMessage(title: "No photos yet", detail: "Add a folder, or copy from a card.") {
-                Button("Import photos…") { lib.sheet = .ingest }.buttonStyle(StudioButtonStyle(primary: true)).disabled(lib.job != nil)
-            }
-        } else if let photo = lib.active {
+        if let photo = lib.active {
             if single || state.full {
                 GeometryReader { area in
                     let layout = WorkspaceLayout.Comparison(size: area.size, width: photo.width,
@@ -446,7 +491,7 @@ struct Workspace: View {
                         }
                         let frame = FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
-                                              clipping: lib.clipping,
+                                              clipping: lib.clipping, openingIn: lib,
                                               cropEditor: lib.cropTool ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil)
                         Group {
@@ -468,8 +513,8 @@ struct Workspace: View {
                     .overlay(alignment: .topLeading) {
                         if state.info != 0 && !lib.compare {
                             VStack(alignment: .leading) {
-                                Text(photo.name).fontWeight(.semibold)
-                                Text(state.info == 1 ? photo.displayCapture : photo.camera + "  " + photo.lens)
+                                Text(photo.name).font(.fileName(Style.heading, weight: .medium))
+                                Text(state.info == 1 ? photo.displayCapture : photo.camera + "  " + photo.lens).font(.fileName(Style.heading))
                                 Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : photo.settings)
                             }
                             .lineLimit(1).truncationMode(.middle)
@@ -554,7 +599,7 @@ struct Workspace: View {
                 }
             if state.grid_style != 0 {
                 HStack(spacing: 5) {
-                    Text(item.name).truncationMode(.middle).lineLimit(1).help(item.name)
+                    Text(item.name).font(.fileName(Style.small)).truncationMode(.middle).lineLimit(1).help(item.name)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if item.developed { Glyph(.adjust, size: 11, label: "Developed") }
                     Text(String(repeating: "★", count: item.rating)).font(.system(size: Style.caption))
@@ -564,7 +609,7 @@ struct Workspace: View {
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
                     Text(item.settings.isEmpty ? item.camera : item.settings)
-                        .lineLimit(1).font(.system(size: Style.caption)).foregroundStyle(current || selected ? text : .quietInk)
+                        .lineLimit(1).font(.figures(Style.caption)).foregroundStyle(current || selected ? text : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 19, alignment: .top)
                 }
@@ -594,10 +639,18 @@ struct Workspace: View {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
         }
+        if event.keyCode == 48, !event.modifierFlags.contains(.option) {
+            tabbing = true
+            return false
+        }
         guard !lib.presenting, let input = WorkspaceShortcut.input(event),
               let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags,
                                                   develop: lib.develop, single: single, cropping: lib.cropTool)
         else { return false }
+        // The local monitor sees key events before SwiftUI controls.
+        if case .navigate = key, sliderFocused == true { return false }
+        if key == .space && !browsing { return false }
+        tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }
         if key == .ingest {
             if lib.job == nil { lib.sheet = .ingest }

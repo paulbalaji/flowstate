@@ -119,6 +119,8 @@ pub fn resolve(scalar: u32, input: Input) Command {
         if (!input.single and !input.option) return .{ .action = .resize, .value = direction };
         return .{};
     }
+    // Leave Tab and Backtab to the native focus loop.
+    if (input.option and (key == '\t' or key == 0x19)) return .{ .action = .panels, .shift = shift };
     if (input.option) return .{};
     switch (key) {
         '0'...'5' => return .{ .action = .rate, .value = @intCast(key - '0'), .shift = shift },
@@ -129,7 +131,6 @@ pub fn resolve(scalar: u32, input: Input) Command {
         },
         'u' => return .{ .action = .flag, .shift = shift },
         'l' => return .{ .action = .lights, .value = if (shift) -1 else 1 },
-        '\t', 0x19 => return .{ .action = .panels, .shift = shift },
         0xf702, 0xf703 => return .{ .action = .navigate, .value = if (key == 0xf702) -1 else 1, .shift = shift },
         else => {},
     }
@@ -227,7 +228,10 @@ test "ratings, flags, selection, panels and lighting direction" {
         for ([_]u32{ 0xf702, 0xf703 }, [_]i8{ -1, 1 }) |key, value| {
             try expectKey(key, input, .{ .action = .navigate, .value = value, .shift = shift });
         }
-        for ([_]u8{ '\t', 0x19 }) |key| try expectKey(key, input, .{ .action = .panels, .shift = shift });
+        for ([_]u8{ '\t', 0x19 }) |key| {
+            try expectKey(key, input, .{});
+            try expectKey(key, .{ .option = true, .shift = shift }, .{ .action = .panels, .shift = shift });
+        }
     }
 }
 

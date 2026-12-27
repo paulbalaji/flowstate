@@ -57,6 +57,7 @@ struct FilmstripCell: View {
     /// In Develop the other photos step back a little until the pointer is on them, but never so far
     /// that one looks like a darker edit.
     var receding = false
+    var waiting = false
     @ViewState private var hovering = false
 
     var body: some View {
@@ -78,7 +79,7 @@ struct FilmstripCell: View {
         VStack(spacing: 0) {
             FrameView(engine: engine, photo: photo, edge: 640, originalRevision: originalRevision)
                 .labelStyle(.iconOnly)
-                .opacity(current || hovering ? 1 : photo.flag == .reject ? 0.4 : receding && !selected ? 0.85 : 1)
+                .opacity(waiting ? 0.32 : current || hovering ? 1 : photo.flag == .reject ? 0.4 : receding && !selected ? 0.85 : 1)
                 .overlay(alignment: .bottomLeading) {
                     if photo.virtualCopy != nil {
                         // A turned corner, as Lightroom users know it.
@@ -104,7 +105,7 @@ struct FilmstripCell: View {
             }
             .padding(.horizontal, inset).frame(width: side, height: margin)
         }
-        .foregroundStyle(current || selected ? Color.active : .restInk)
+        .foregroundStyle(waiting ? Color.disabledInk : current || selected ? .active : .restInk)
         .background(current ? Color.mount : selected ? .selected : .clear)
         .contentShape(Rectangle()).onHover { hovering = $0 }
         .accessibilityElement(children: .ignore)
@@ -117,14 +118,14 @@ struct FilmstripCell: View {
     private func caption(_ size: CGFloat, number shown: Bool, rating: Int, cropped: Bool, adjusted: Bool, gap: CGFloat = 4) -> some View {
         HStack(spacing: gap) {
             // The number only finds the frame. The rating is a judgement, so it reads first.
-            if shown { Text(verbatim: String(number)).monospacedDigit().foregroundStyle(current ? Color.active : selected ? .ink : .quietInk) }
+            if shown { Text(verbatim: String(number)).font(.figures(size)).foregroundStyle(waiting ? Color.disabledInk : current ? .active : selected ? .ink : .quietInk) }
             if photo.flag != .none { FlagMark(flag: photo.flag, size: size - 1) }
             Spacer(minLength: gap - 1)
             if cropped { Glyph(.crop, size: size) }
             if adjusted { Glyph(.adjust, size: size) }
             if rating > 0 {
                 HStack(spacing: 1) {
-                    Text(verbatim: String(rating)).monospacedDigit()
+                    Text(verbatim: String(rating)).font(.figures(size))
                     Text("★").font(.system(size: size - 2))
                 }
             }

@@ -12,6 +12,17 @@ import SwiftUI
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
+        func saved() -> NSDictionary {
+            CFPreferencesCopyMultiple(nil, "com.paulbalaji.flowstate" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        }
+        guard keepSettings(in: root) else { throw Failure("Cannot keep the settings of a test run apart") }
+        let before = saved()
+        UserDefaults.standard.set(5, forKey: "canvasShade")
+        UserDefaults.standard.synchronize()
+        guard NSDictionary(contentsOf: root.appending(path: "Settings.plist"))?["canvasShade"] as? Int == 5, saved() == before else {
+            throw Failure("A test run saves its settings in the user's")
+        }
+        print("PASS a test run keeps its settings in its own folder")
         let library = try Library(catalogue: Catalogue(at: root))
         func key(_ input: String) throws {
             guard let action = WorkspaceShortcut.resolve(input, develop: library.develop,
@@ -210,6 +221,11 @@ import SwiftUI
                   "Lens Corrections", "Transform", "Effects"]
     guard edits.lens, titles.allSatisfy({ withoutPanel($0, edits, correctable: false) == edits }) else { throw Failure("Panel eye on an untouched photo") }
     guard !withoutPanel("Lens Corrections", edits, correctable: true).lens else { throw Failure("Lens Corrections preview") }
+    var adobe = edits
+    adobe.profile = .adobeColor
+    adobe.white = WhiteBalance(4000, 12)
+    guard withoutPanel("Lens Corrections", adobe, correctable: true) == adobe,
+          withoutPanel("Basic", adobe, correctable: true) == Edits() else { throw Failure("Adobe profile panel preview") }
     edits.lens = false
     guard withoutPanel("Lens Corrections", edits, correctable: true) == edits else { throw Failure("Lens Corrections eye while switched off") }
     edits.finishing = FinishingEdits()
@@ -270,7 +286,7 @@ import SwiftUI
 
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        for (name, key) in [("E", WorkspaceShortcut.loupe), ("F", .full), ("Tab", .panels(all: false)), ("G", .grid)] {
+        for (name, key) in [("E", WorkspaceShortcut.loupe), ("F", .full), ("Option-Tab", .panels(all: false)), ("G", .grid)] {
             try ends(name) { guard lib.send(key) else { throw Failure("Key \(name)") } }
             lib.send(.develop)
         }
@@ -1037,7 +1053,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
 
 @MainActor private func checkSettings(_ root: URL) throws {
     let project = root.appending(path: "Settings.flowstate")
-    let suite = UUID().uuidString
+    let suite = root.appending(path: "Subsets").path
     guard let defaults = UserDefaults(suiteName: suite) else { throw Failure("Temporary subset preferences") }
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(["Legacy": ["whiteBalance", "unknownField"], "Malformed": 42], forKey: SettingsSubsets.key)

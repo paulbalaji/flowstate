@@ -16,6 +16,7 @@ package struct Delivery: Sendable {
     fileprivate var outputs = [Output]()
     fileprivate var pairedRaw: Photo?
     fileprivate var missingRaw: String?
+    package var photoIDs: [String] { outputs.map(\.source.id) }
     package var filenames: [String] { outputs.map(\.name) }
 }
 
@@ -41,6 +42,7 @@ package struct RenderedJPEG: Sendable {
 
 package struct DeliveryReport: Sendable {
     package fileprivate(set) var renderedJPEG: RenderedJPEG?
+    package fileprivate(set) var writtenIDs = [String]()
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
@@ -173,6 +175,7 @@ extension Imaging {
                     report.renderedJPEG = RenderedJPEG(destination)
                 }
                 report.written.append(destination)
+                report.writtenIDs.append(output.source.id)
             } catch is CancellationError { throw CancellationError() }
             catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
         }
