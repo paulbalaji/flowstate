@@ -14,8 +14,7 @@ pub fn build(b: *std.Build) void {
         module.linkFramework("ImageIO", .{});
         module.linkFramework("CoreGraphics", .{});
         module.linkFramework("CoreFoundation", .{});
-    }
-    if (std.mem.eql(u8, name, "preview")) {
+        // RAW kernels share the app's Metal stages.
         const metal = b.addSystemCommand(&.{"bash"});
         metal.addFileArg(b.path("metal.sh"));
         metal.addFileArg(b.path("preview.metal"));
