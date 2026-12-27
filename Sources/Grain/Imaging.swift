@@ -172,6 +172,17 @@ package actor Imaging {
         }
     }
 
+    // Workers have independent decoders. Share the thread-safe context
+    // and its pool of render buffers for the duration of a batch.
+    init(exportingWith worker: Imaging) {
+        context = worker.context
+        previews = worker.previews
+        lightroom = worker.lightroom
+        memory = worker.memory
+        rawDecoder = worker.rawDecoder
+        profile = worker.profile
+    }
+
     nonisolated func key(_ photo: Photo, _ picture: String) -> PreviewKey {
         let decoder = !photo.isRaw ? "image" : photo.edits.profile.usesEngine ? "zig" : rawDecoder
         return PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: decoder,

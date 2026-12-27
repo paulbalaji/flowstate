@@ -391,7 +391,7 @@ extension Imaging {
                 }
             }
             for i in 0..<min(workers, batch.count) {
-                submit(i == 0 ? self : Imaging(previews: previews, lightroom: lightroom))
+                submit(i == 0 ? self : Imaging(exportingWith: self))
             }
             while let (index, worker, report) = try await group.next() {
                 results[index] = report
