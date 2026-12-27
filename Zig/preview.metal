@@ -953,7 +953,10 @@ float3 surround(float3 rgb, float3 base, float a) {
     float guide = a > 0 ? y + delta / (1 + 1000 * delta * delta + 60 * spread * spread) : y;
     float square = guide * guide;
     float headroom = a > 0 ? min(1 - square * square * square, 12 * (1 - y)) : 1;
-    float ratio = 1 / (guide + (1 - guide) * exp(a * headroom * max(0.f, density)));
+    float clear = max(0.f, gap - spread);
+    float damping = a > 0 ? 48 * clear * clear * max(0.f, delta)
+                          : 24 * max(0.f, gap - spread + dark + bright) * (bright - dark);
+    float ratio = 1 / (guide + (1 - guide) * exp(a * headroom * max(0.f, density) / (1 + damping)));
     float g = light(rgb);
     float target = g <= 0 || g >= 1 ? g : clamp(g * ratio * ratio, min(g, 1e-7f), max(g, .99997f));
     float gain = ratio * exp(a * clamp(chroma, -1.f, 2.5f));

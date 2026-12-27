@@ -168,7 +168,7 @@ Each pair below is **Silvergrain / Lightroom Classic 16.1**. The three columns f
 
 A strength pass counts each photo and setting separately. At least two thirds must fall within 15% of Classic and none may differ by more than 50%. The measured property must follow Classic’s direction between settings. These are tuning results on previously inspected inputs. They do not establish a pixel match or performance on independent photos.
 
-The positive Dehaze figures below describe `08648c5`. On six other photos, eight of 16 positive settings differed from Classic by more than half. On the GR III façade and Q3 trees, the adjustment darkened the photo even where Classic found little haze. Positive Dehaze now uses the earlier response to the local dark channel and fades the correction near white. Negative settings are unchanged.
+The Dehaze figures below describe `08648c5`. On six other photos, eight of 16 positive settings differed from Classic by more than half. On the GR III façade and Q3 trees, the adjustment darkened the photo even where Classic found little haze. Positive Dehaze now uses the earlier response to the local dark channel and fades the correction near white. It also reduces the correction on the dark side of a bright surround when the gap to the dark channel exceeds the local spread. Negative settings discount the contribution of colour to that gap.
 
 The table gives the number of settings within 15% on each photo. A dash means the option was not measured on that photo. The last two columns give the lowest and highest ratio of Silvergrain to Classic. The 5D IV and α7 IV night frames also supply the noise Detail and Smoothness references. The second α7 IV frame and GR III supply the sharpening options and luminance Contrast.
 
@@ -235,3 +235,12 @@ Use a matched RGB16 ProPhoto reset, process 15.4, no output sharpening. Apply on
 * Clarity, Dehaze, sharpening Amount and both noise amounts use five public RAWs (5D IV snow, Q3 mist, ZR field, α7 IV night and R6 III leaf). For broad effects sample every `max(1, long_edge // 1152)` pixels on both axes and retain the native edge for filter scaling. Detail measurements use the central 96 × 96 pixels of each of 8 × 6 evenly spaced native 160 × 160 tiles. Noise Detail and Smoothness use snow and night. Texture, sharpening options, noise Contrast and post-crop Highlights use the GR III and α7 IV preset frames. Grain and the remaining vignette tests use synthetic GR III charts.
 
 The five-scene visual check covered +30, +60 and +100 on a face, a backlit tree line, mist, a night street and a blue sky. No conspicuous rim or colour speckling was visible at +30. At +100 Dehaze, very pale mist still shows extra fine contrast. High-frequency RMS in one mist patch reached 1.54 times reset, compared with 5.10 before the adjustment. The plain sky patch stayed below reset. These checks do not establish halo-free output on arbitrary edges.
+
+
+### Effect strength on twelve reserved photos
+
+The split used file names before measuring, with 24 development photos and 12 reserved photos across the seven cameras. Some came from the same shoots. This was a single comparison against Classic 16.1 at 25, 50 and 100 in each supported direction, with all 36 pairs of reset exports identical. The same RMS and detail tiles apply here. For broad effects, render at native size **before** sampling the output grid. Sampling first dropped the estimated dark channel on the Q3 trees from 0.140 to 0.116. It missed part of the excess darkening.
+
+The target for this comparison was at least 80% of settings within 25%, with none beyond 50%. Dehaze rose from 54/72 at `44a09d8` to 58/72, with three misses beyond half reduced to zero. Positive settings held at 30/36. Negative settings rose from 24/36 to 28/36. The ZR lost one setting, the Q3 gained two and the α7 IV gained three. On the development photo of Q3 trees, +100 dropped from 1.69 to 1.26 times Classic’s change.
+
+Clarity reached 56/72, including a ZR night frame at 0.44 times Classic at +100. Texture reached 72/72, Luminance 35/36 and Colour noise reduction 32/36. All measured series increased in strength. This measures one adjustment at a time. It does not establish a match for combined presets.

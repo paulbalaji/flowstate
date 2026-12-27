@@ -98,7 +98,15 @@ const Haze = struct {
         const guide = if (a > 0) y + delta / (1 + 1000 * delta * delta + 60 * spread * spread) else y;
         const square = guide * guide;
         const headroom = if (a > 0) @min(1 - square * square * square, 12 * (1 - y)) else 1;
-        const ratio = 1 / (guide + (1 - guide) * @exp(a * headroom * @max(0, density)));
+        // A dark channel well below the local range is evidence of
+        // clear detail. Protect the dark side of a bright surround.
+        // When adding haze, discount the separation due to colour.
+        const clear = @max(0, gap - spread);
+        const damping = if (a > 0)
+            48 * clear * clear * @max(0, delta)
+        else
+            24 * @max(0, gap - spread + dark + bright) * (bright - dark);
+        const ratio = 1 / (guide + (1 - guide) * @exp(a * headroom * @max(0, density) / (1 + damping)));
         return veil(rgb, ratio, @exp(a * std.math.clamp(chroma, -1, 2.5)));
     }
 };
