@@ -1,4 +1,5 @@
 import Foundation
+@testable import Flowstate
 import Grain
 
 @MainActor func checkFolders(root: URL) throws {

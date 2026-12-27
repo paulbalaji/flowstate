@@ -40,7 +40,8 @@ if [[ -e $app || -L $app ]]; then
     previous=$(stat -f '%d:%i' "$app")
 fi
 
-[[ $# == 1 ]] || Scripts/package.sh
+[[ $# == 1 ]] || Scripts/package.sh app-checks
+built=${1:-.build/flowstate.app}
 stage=$(mktemp -d "$dest/.flowstate-install.XXXXXXXX")
 candidate="$stage/flowstate.app"
 cleanup() {
@@ -54,11 +55,11 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-ditto "${1:-.build/flowstate.app}" "$candidate"
+ditto "$built" "$candidate"
 verify "$candidate" || fail "Staged app failed signature or bundle validation."
 # The app that is there passed when it was installed.
 if [[ $mode == create ]] || ! diff -r "$app" "$candidate" > /dev/null; then
-    "$candidate/Contents/MacOS/flowstate" --check-workspace
+    "$(dirname "$built")/AppChecks" workspace "$candidate"
 fi
 incoming=$(stat -f '%d:%i' "$candidate")
 pending=yes

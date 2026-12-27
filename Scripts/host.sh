@@ -23,7 +23,7 @@ preview=$3
 shift 3
 bin=$("${build[@]}" --show-bin-path)
 compile() {
-    "${build[@]}" --product "$1" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz >&2
+    "${build[@]}" --product "$@" -Xlinker "$engine" -Xlinker "$preview" -Xlinker -framework -Xlinker Metal -Xlinker -lxml2 -Xlinker -lz >&2
 }
 tool() {
     local name=$1
@@ -38,10 +38,18 @@ case "$action" in
         tool Checks "$@"
         exit ;;
     checks) compile KernelBench; compile Checks; exit ;;
+    app-checks)
+        # SwiftPM says it was built for macOS 14, and macOS treats an app by the SDK it names. Say the same as the app.
+        compile AppChecks -Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$(xcrun --sdk macosx --show-sdk-version)"
+        cp "$bin/AppChecks" Resources/wordmark.svg Resources/howe-ridge.jpg .build/
+        builtFor() { xcrun vtool -show-build "$1" | grep -E "platform|minos|sdk"; }
+        [[ $(builtFor .build/AppChecks) == "$(builtFor .build/flowstate.app/Contents/MacOS/flowstate)" ]] ||
+            { echo "AppChecks and the app name different versions of macOS" >&2; exit 1; }
+        exit ;;
     tools)
         compile RenderPairs
         compile Screenshots
-        cp "$bin/RenderPairs" "$bin/Screenshots" Resources/wordmark.svg .build/
+        cp "$bin/RenderPairs" "$bin/Screenshots" .build/
         exit ;;
     screenshots)
         compile Screenshots

@@ -1,4 +1,5 @@
 import Foundation
+@testable import Flowstate
 import Grain
 
 @MainActor func checkVersions(_ root: URL) throws {
