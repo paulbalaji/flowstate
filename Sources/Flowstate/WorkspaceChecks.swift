@@ -43,6 +43,8 @@ import SQLite3
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        try checkCopyFirst(root)
+        print("PASS unreadable card originals copied and reported")
         try checkImportConflicts(root)
         print("PASS all import conflicts reported and originals preserved")
         try checkBasicReset(root)
@@ -151,6 +153,24 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     ]
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+}
+
+@MainActor private func checkCopyFirst(_ root: URL) throws {
+    let folder = root.appending(path: "First")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    let lib = try Library(catalogue: Catalogue(at: root.appending(path: "FirstProject")))
+    let files = [root.appending(path: "damaged.CR3"), root.appending(path: "other.NEF")]
+    for (i, file) in files.enumerated() { try Data([UInt8(i)]).write(to: file) }
+    lib.ingest(files, destination: folder, photographer: "")
+    let end = Date(timeIntervalSinceNow: 10)
+    while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    for file in files {
+        guard lib.job == nil, lib.error?.contains(file.path) == true,
+              lib.error?.contains("Invalid or unsupported image.") == true,
+              try Data(contentsOf: folder.appending(path: file.lastPathComponent)) == Data(contentsOf: file) else {
+            throw Failure("An unreadable card original was left behind or its failure hidden")
+        }
+    }
 }
 
 @MainActor private func checkImportConflicts(_ root: URL) throws {

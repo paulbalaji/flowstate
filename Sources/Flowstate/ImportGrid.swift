@@ -105,7 +105,7 @@ private actor ImportPreviews {
         return autoreleasepool {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
+                    kCGImageSourceCreateThumbnailFromImageIfAbsent: CardImport.volume(containing: url) == nil,
                     kCGImageSourceCreateThumbnailWithTransform: true,
                     kCGImageSourceThumbnailMaxPixelSize: 320,
                     kCGImageSourceShouldCacheImmediately: true

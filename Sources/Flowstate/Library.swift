@@ -856,12 +856,25 @@ final class Library {
                     startMonitoring()
                 }
             }
+            // Finish the entire transfer before opening even the first photo.
+            // From this point on only the checked copies need to be available.
+            var ready = [ImportBatch.Original]()
             for (i, file) in files.enumerated() {
                 if Task.isCancelled { break }
-                status = "Importing \(i+1) of \(files.count)  ·  \(file.lastPathComponent)"
+                status = "\(destination == nil ? "Adding" : "Copying") \(i+1) of \(files.count)  ·  \(file.lastPathComponent)"
                 do {
                     try await discovery?.validateAddition(file)
-                    guard let photo = try await batch.add(file) else { skipped += 1; continue }
+                    if let item = try await batch.transfer(file) { ready.append(item) }
+                    else { skipped += 1 }
+                } catch is CancellationError { break }
+                catch { failures.append("\(file.path) · \(error.localizedDescription)") }
+            }
+            for (i, item) in ready.enumerated() {
+                if Task.isCancelled { break }
+                let file = item.source
+                status = "Opening \(i+1) of \(ready.count)  ·  \(file.lastPathComponent)"
+                do {
+                    let photo = try await batch.open(item)
                     try await discovery?.validateAddition(file)
                     try Task.checkCancellation()
                     try catalogue.save([photo])

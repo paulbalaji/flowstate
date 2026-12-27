@@ -133,18 +133,20 @@ extension Imaging {
 
     package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") throws -> Photo {
         let hash = try Self.digest(input)
-        return try read(input, digest: hash, copyTo: folder, photographer: photographer)
+        let url = folder?.appending(path: input.lastPathComponent) ?? input
+        if folder != nil { try Self.copyVerified(input, to: url, expected: hash) }
+        return try read(url, digest: hash, photographer: photographer)
     }
 
-    func read(_ input: URL, digest: String, copyTo folder: URL?, photographer: String) throws -> Photo {
+    func read(_ input: URL, digest: String, photographer: String) throws -> Photo {
         // A batch may reuse the same executor thread for many files. Drain ImageIO
         // and Vision's temporary objects before starting the next original.
         try autoreleasepool {
-            try readSource(input, digest: digest, copyTo: folder, photographer: photographer)
+            try readSource(input, digest: digest, photographer: photographer)
         }
     }
 
-    private func readSource(_ input: URL, digest: String, copyTo folder: URL?, photographer: String) throws -> Photo {
+    private func readSource(_ input: URL, digest: String, photographer: String) throws -> Photo {
         try Task.checkCancellation()
         guard let source = CGImageSourceCreateWithURL(input as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
@@ -198,12 +200,7 @@ extension Imaging {
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? image.width
         let height = properties[kCGImagePropertyPixelHeight] as? Int ?? image.height
 
-        let url: URL
-        if let folder {
-            url = folder.appending(path: input.lastPathComponent)
-            try Self.copyVerified(input, to: url, expected: digest)
-        } else { url = input }
-        var photo = Photo(url: url, digest: digest,
+        var photo = Photo(url: input, digest: digest,
                      width: width, height: height,
                      camera: camera,
                      lens: exif[kCGImagePropertyExifLensModel] as? String ?? aux[kCGImagePropertyExifAuxLensModel] as? String ?? "",
@@ -216,7 +213,7 @@ extension Imaging {
             try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
         }
         // Ingest has already verified the original and any destination copy.
-        photo.requiresLensWarp = Self.requiredLensWarp(url, expected: nil)
+        photo.requiresLensWarp = Self.requiredLensWarp(input, expected: nil)
         if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
         let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = (tiff[kCGImagePropertyTIFFArtist] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -277,7 +274,14 @@ package actor ImportBatch {
         }
     }
 
-    package func add(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
+    package struct Original: Sendable {
+        package let source: URL
+        let url: URL
+        let digest: String
+        let stamp: FileStamp
+    }
+
+    package func transfer(_ url: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
         guard let source = try FileStamp(url) else { throw Failure("The original is unavailable.") }
         let digest = try source.verifiedDigest(url)
         if let expected = known[url.path] {
@@ -325,16 +329,24 @@ package actor ImportBatch {
                 throw Failure("Another catalogue entry already uses this destination.")
             }
         }
-        let photo = try await engine.read(recovery?.url ?? url, digest: digest,
-                                          copyTo: recovery == nil ? destination : nil, photographer: photographer)
-        if let recovery {
-            guard try FileStamp(recovery.url) == recovery.stamp else { throw Failure("The destination changed during import.") }
-            guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
+        let target = destination?.appending(path: url.lastPathComponent) ?? url
+        if destination != nil, recovery == nil {
+            try Imaging.copyVerified(url, to: target, expected: digest, flush: flush)
         }
-        known[photo.id] = digest
-        if destination != nil, recovery == nil, let stamp = try FileStamp(photo.url) {
-            candidates[Int(stamp.size), default: []].append(photo.url)
+        guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
+        guard let stamp = try FileStamp(target), recovery == nil || stamp == recovery?.stamp else {
+            throw Failure("The destination changed during import.")
         }
+        known[target.path] = digest
+        if destination != nil, recovery == nil {
+            verified[digest, default: []].append((target, stamp))
+        }
+        return Original(source: url, url: target, digest: digest, stamp: stamp)
+    }
+
+    package func open(_ item: Original) async throws -> Photo {
+        let photo = try await engine.read(item.url, digest: item.digest, photographer: photographer)
+        guard try FileStamp(item.url) == item.stamp else { throw Failure("The file changed during import.") }
         return photo
     }
 }

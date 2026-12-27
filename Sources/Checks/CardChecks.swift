@@ -180,3 +180,10 @@ extension Checks {
                    "exclusive publication preserves the competing file and cleans up staging")
     }
 }
+
+extension ImportBatch {
+    func add(_ file: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
+        guard let original = try transfer(file, flush: flush) else { return nil }
+        return try await open(original)
+    }
+}
