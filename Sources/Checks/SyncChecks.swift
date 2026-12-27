@@ -131,7 +131,7 @@ extension Checks {
         shared.repairs = nil
         try expect(target == shared && reopened.effect(on: nil).adapted.isEmpty, "all saved settings except repairs reopen exactly across catalogues")
         let partial = try second.save(name: "Evening", folder: "Other", edits: Edits(), raw: false, groups: [.grain, .contrast])
-        var expected = source
+        var expected = shared
         expected.contrast = 1
         expected.finishing?.grainType = .standard
         expected.finishing?.grain = 0

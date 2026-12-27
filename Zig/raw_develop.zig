@@ -2613,3 +2613,71 @@ test "changing RAW colour noise never accumulates and a reduced frame owns its r
         try std.testing.expectEqualSlices(Camera, &original, &pixels);
     }
 }
+
+test "a repair fixes the same upright spot on every camera rotation, in the original and in its reduction" {
+    const w = 400;
+    const h = 240;
+    const record = @import("spot_record.zig");
+    const json =
+        \\{"version":1,"orientation":1,"original":[400,240],"spots":[
+        \\{"id":"dust","mode":"clone","target":[0.25,0.25],"source":[0.75,0.25],"size":0.06}]}
+    ;
+    var set: ?*record.Set = null;
+    try std.testing.expectEqual(0, record.sg_spots_read(json, json.len, null, 0, &set));
+    defer record.sg_spots_release(set);
+    const codes = try std.testing.allocator.alloc(Camera, w * h);
+    defer std.testing.allocator.free(codes);
+    const saved = try std.testing.allocator.alloc(Camera, w * h);
+    defer std.testing.allocator.free(saved);
+    inline for (.{ .none, .half, .left, .right }) |rotation| {
+        const src = Prepared{
+            .model = .gr3,
+            .camera_profile = measured.eos5d4,
+            .colour = .{ .storage = codes },
+            .width = w,
+            .height = h,
+            .rotation = rotation,
+            .neutral = .{ 0.5, 1, 0.625 },
+            .baseline = 0,
+        };
+        for (0..h) |y| for (0..w) |x| {
+            const dx = @max(x, w / 4) - @min(x, w / 4);
+            const dy = @max(y, h / 4) - @min(y, h / 4);
+            const level: u16 = if (dx * dx + dy * dy < 25) 900 else 9000;
+            codes[src.sensorIndex(x, y)] = .{ level / 2, level, level / 2 + 700 };
+        };
+        @memcpy(saved, codes);
+        var fixed: ?*Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_repair(&src, set.?, &fixed));
+        defer sg_raw_release(fixed);
+        // The frame it borrows from stays as decoded, for Before and other copies.
+        try std.testing.expectEqualSlices(Camera, saved, codes);
+        const dust = src.sensorIndex(w / 4, h / 4);
+        const clean = src.sensorIndex(3 * w / 4, h / 4);
+        for (fixed.?.colour.storage[dust], codes[clean]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+        var touched: usize = 0;
+        for (fixed.?.colour.storage, codes, 0..) |a, b, i| if (!std.mem.eql(u16, &a, &b)) {
+            const near = for (0..41) |j| {
+                const y = h / 4 + j - 20;
+                const row = for (0..41) |k| {
+                    if (src.sensorIndex(w / 4 + k - 20, y) == i) break true;
+                } else false;
+                if (row) break true;
+            } else false;
+            try std.testing.expect(near);
+            touched += 1;
+        };
+        try std.testing.expect(touched >= 60);
+        // Fit repairs its own reduced frame. It must match the repaired original.
+        var before: ?*Prepared = null;
+        var small: ?*Prepared = null;
+        var after: ?*Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_reduce(&src, w / 4, h / 4, &before));
+        defer sg_raw_release(before);
+        try std.testing.expectEqual(0, sg_raw_repair(before.?, set.?, &small));
+        defer sg_raw_release(small);
+        try std.testing.expectEqual(0, sg_raw_reduce(fixed.?, w / 4, h / 4, &after));
+        defer sg_raw_release(after);
+        for (small.?.colour.averages, after.?.colour.averages) |a, b| for (a, b) |u, v| try std.testing.expectApproxEqAbs(v, u, 90);
+    }
+}

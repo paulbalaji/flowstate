@@ -27,7 +27,7 @@ extension Checks {
         let engine = Imaging(previews: previews), controls = Self.controls()
 
         // Nobody can add a saved setting without a check here.
-        let elsewhere: Set = ["white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "basic.profile",
+        let elsewhere: Set = ["white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "repairs", "basic.profile",
                               "finishing.roughness", "finishing.grainType"]
         func fields(_ value: Any, _ prefix: String = "") -> [String] {
             Mirror(reflecting: value).children.compactMap { $0.label.map { prefix + $0 } }
