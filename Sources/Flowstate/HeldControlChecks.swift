@@ -60,7 +60,6 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     window.orderBack(nil)
     defer { spoken.close() }
     try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil }
-    guard let keys = lib.keyboard.view else { throw Failure("No workspace key monitor") }
     let first = lib.photos[0], second = lib.photos[1], away = first.url.appendingPathExtension("away")
     let undo = UndoManager()
 
@@ -73,7 +72,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: repeating, keyCode: code) else { throw Failure("No key event") }
-        if keys.handle?(event) != true { menu() }
+        if try !window.handles(event, in: lib) { menu() }
         try update()
     }
     func undoKey(repeating: Bool = false) throws { try key(6, "z", .command, repeating: repeating) { undo.undo() } }
@@ -276,8 +275,11 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         let held = shown(), turned = control.value(), found = try kind(of: control, before[0])
         guard lib.holdingDrag else { throw Failure("does not start") }
         guard !control.panel || held != before[0] || turned != start else { throw Failure("changes nothing") }
+        var dropped = false
         switch ending {
         case .release, .sync: break
+        // The limit in the README: macOS drops the key, and the release saves.
+        case .escape where window.dropsKeys, .undo where window.dropsKeys: dropped = true
         case .escape: try key(53, "\u{1b}")
         case .undo:
             try undoKey()
@@ -295,7 +297,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             lib.confirmSettings(Set(EditGroup.allCases))
         case .dialogue: lib.sheet = .export
         }
-        if ending != .release, ending != .sync {
+        if ending != .release, ending != .sync, !dropped {
             try update()
             try window.send(.leftMouseDragged, at: CGPoint(x: end.x + 6, y: end.y + 2))
         }
@@ -307,10 +309,13 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             guard lib.originalOffline, lib.photos.map(\.edits) == now else { throw Failure("a new edit starts without the original") }
         }
 
-        let dialogue = lib.sheetPhotos.first?.edits
+        let dialogue = lib.sheetSelection.first?.edits
         // A drag on the photo goes on while another app is in front, or ends as the dialogue opens.
         let canvas = !control.panel
-        let kept = ending == .dialogue ? canvas || lib.cropTool ? lib.photos[0].edits != before[0] : held != before[0] && shown() == held : ending.keeps || canvas && ending == .focus
+        let kept: Bool
+        if ending != .dialogue { kept = ending.keeps || dropped || canvas && ending == .focus }
+        else if canvas || lib.cropTool { kept = lib.photos[0].edits != before[0] }
+        else { kept = held != before[0] && shown() == held }
         if lib.presenting { lib.cancelPresentation() }
         if ending == .drive {
             try FileManager.default.moveItem(at: away, to: first.url)
@@ -398,6 +403,8 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             guard let found = try attempt(.sync) else { continue }
             let new = seen.insert(found).inserted
             if new || found == "tool" { _ = try attempt(.escape) }
+            // Where macOS keeps Escape from a slider, another app is what calls it off.
+            if !new, found == "tool" { _ = try attempt(.focus) }
             if new {
                 for ending in Ending.allCases where ![.sync, .escape].contains(ending) { _ = try attempt(ending) }
             }

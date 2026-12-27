@@ -330,7 +330,7 @@ struct Workspace: View {
                             }
                             Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
                             Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
-                            Text("Older versions can’t open this catalogue now. To go back, open the backup with your previous version of flowstate.")
+                            Text("Older versions can’t open this catalogue now. To go back, open a copy of the backup with your previous version of flowstate.")
                         }
                     }
                     HStack {
@@ -353,12 +353,12 @@ struct Workspace: View {
                     switch sheet {
                     case .savePreset, .renamePreset:
                         SettingsPicker(lib: lib, syncing: false,
-                                       groups: lib.editingPreset?.saved?.groups ?? lib.sheetSource?.presetGroups ?? [],
+                                       groups: lib.startingGroups,
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
-                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.sheetSource?.copyGroups ?? [])
+                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.startingGroups)
                     case .perspective:
-                        if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, photo: photo) }
+                        if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
@@ -905,8 +905,12 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        // Quitting saves what is still held or typed, so nothing here keeps ⌘Q from the menu.
-        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" { return false }
+        // Nothing here keeps ⌘Q from the menu. A held slider is saved first, since the menu bar lights up
+        // before the app quits, and that ends the drag as if it had been called off.
+        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" {
+            if lib.keyboard.drag != nil { _ = lib.keepTool() }
+            return false
+        }
         if lib.presenting, event.keyCode == 53 {
             if !event.isARepeat { lib.cancelPresentation() }
             return true

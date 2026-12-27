@@ -635,6 +635,23 @@ final class PointerWindow: NSWindow {
     override var isKeyWindow: Bool { key }
     override var mouseLocationOutsideOfEventStream: NSPoint { mouse }
 
+    /// While SwiftUI follows a drag, macOS 27 drops every key before a key monitor or the menu can see it.
+    /// AppKit knows from the press on. It forgets with the first movement sent from here, but not in the app.
+    private(set) var dropsKeys = false
+    private static func appKitDropsKeys() -> Bool {
+        let name = NSSelectorFromString("_isSuppressingKeyEquivalentsDueToActiveGestureRecognizers")
+        guard let method = class_getClassMethod(NSApplication.self, name) else { return false }
+        typealias Question = @convention(c) (AnyClass, Selector) -> Bool
+        return unsafeBitCast(method_getImplementation(method), to: Question.self)(NSApplication.self, name)
+    }
+
+    /// Gives a key to the key monitor. False leaves it to the menu or the window. Every check has to come through
+    /// here, so that none can rely on a key that never arrives in the app.
+    func handles(_ event: NSEvent, in lib: Library) throws -> Bool {
+        guard !dropsKeys else { throw Failure("macOS drops key \(event.keyCode) while this drag is held") }
+        return lib.keyboard.view?.handle?(event) == true
+    }
+
     /// `count` is what the system says about a click: two for the second one at the same place in quick succession.
     func send(_ type: NSEvent.EventType, at point: CGPoint, count: Int = 1) throws {
         mouse = point
@@ -648,6 +665,7 @@ final class PointerWindow: NSWindow {
             throw Failure("The mouse event got lost")
         }
         sendEvent(event)
+        if type == .leftMouseDown { dropsKeys = Self.appKitDropsKeys() } else if type == .leftMouseUp { dropsKeys = false }
     }
 
     func click(_ point: CGPoint, count: Int = 1) throws {
@@ -2801,7 +2819,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
         else { throw Failure("No key event") }
-        if window.firstResponder is NSTextView || lib.keyboard.view?.handle?(event) != true { window.sendEvent(event) }
+        if try window.firstResponder is NSTextView || !window.handles(event, in: lib) { window.sendEvent(event) }
     }
     try waitFor("No Exposure slider") { spoken.frame("Exposure").width > 0 && lib.keyboard.view?.handle != nil }
 
@@ -2889,7 +2907,6 @@ func checkMixedDeliveries(_ root: URL) throws {
     try waitFor("No workspace key monitor or photo focus") {
         lib.keyboard.view?.handle != nil && window.firstResponder is NSView
     }
-    guard let keys = lib.keyboard.view else { throw Failure("No workspace key monitor") }
     window.recalculateKeyViewLoop()
     func update() throws {
         try nextTurn("The workspace did not process the previous event")
@@ -2899,7 +2916,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
-        if window.firstResponder is NSTextView || keys.handle?(event) != true { window.sendEvent(event) }
+        if try window.firstResponder is NSTextView || !window.handles(event, in: lib) { window.sendEvent(event) }
     }
     func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
         try send(code, text, flags)
@@ -3053,8 +3070,12 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard let draft = lib.draft, draft.id == photos[0].id, draft.edits.exposure != edited[0].exposure else {
         throw Failure("Exposure drag did not start")
     }
-    try press(124, "\u{f703}", arrow)
-    try press(23, "5")
+    let version = ProcessInfo.processInfo.operatingSystemVersion
+    print("NOTE macOS \(version.majorVersion).\(version.minorVersion) \(window.dropsKeys ? "drops" : "delivers") keys while a slider is held")
+    if !window.dropsKeys {
+        try press(124, "\u{f703}", arrow)
+        try press(23, "5")
+    }
     if lib.current != photos[0].id || lib.draft?.edits != draft.edits || lib.photos.contains(where: { $0.rating != 0 }) {
         failures.append("Photo keys interrupted the drag")
     }
@@ -3104,6 +3125,15 @@ func checkMixedDeliveries(_ root: URL) throws {
         try mouse(.leftMouseDown, thumb)
         try mouse(.leftMouseDragged, moved)
         guard let preview = lib.draft, preview.edits != before[0] else { throw Failure("No draft before \(name)") }
+        if window.dropsKeys, ["Escape", "Undo"].contains(name) {
+            // The limit in the README: the key does nothing, and after the release ⌘Z takes back the whole drag.
+            try mouse(.leftMouseUp, end)
+            guard lib.photos[0].edits != before[0] else { throw Failure("A held slider was not saved") }
+            try press(6, "z", .command)
+            lib.undo?.undo()
+            guard lib.photos.map(\.edits) == before else { throw Failure("⌘Z after the release does not take back the drag") }
+            continue
+        }
         try interrupt()
         try waitFor("Drag did not cancel after \(name)") { lib.draft == nil }
         try mouse(.leftMouseDragged, end)
@@ -3118,19 +3148,23 @@ func checkMixedDeliveries(_ root: URL) throws {
         }
     }
 
-    // ⌘Q goes on to the menu, and quitting keeps what is held.
+    // ⌘Q goes on to the menu, and what is held is saved by then. The menu bar ends the drag before the app quits.
     func quits() throws -> Bool {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12)
         else { throw Failure("No key event") }
-        return keys.handle?(event) == false
+        return try !window.handles(event, in: lib)
     }
     lib.select(photos[0])
     try update()
     let unheld = lib.photos.map(\.edits)
     try mouse(.leftMouseDown, thumb)
     try mouse(.leftMouseDragged, moved)
-    guard try quits(), let held = lib.draft?.edits, held != unheld[0] else { throw Failure("⌘Q waits for the release of a slider") }
+    guard let held = lib.draft?.edits, held != unheld[0] else { throw Failure("No draft before quitting") }
+    if !window.dropsKeys {
+        guard try quits(), try catalogue.load()[0].edits == held else { throw Failure("⌘Q reaches the menu before the held slider is saved") }
+        lib.cancelSlider()
+    }
     NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
     try mouse(.leftMouseUp, end)
     guard lib.photos[0].edits == held, try catalogue.load()[0].edits == held else { throw Failure("Quitting lost the held slider") }

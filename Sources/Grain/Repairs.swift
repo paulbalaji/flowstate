@@ -42,7 +42,7 @@ package struct RepairRecord: Codable, Hashable, Sendable {
         guard let target else { return self }
         var result = target
         var ids = Set<String>(), seen = Set<NSDictionary>()
-        for (index, entry) in (result.entries + entries).enumerated() {
+        for (index, entry) in try (target.written() + written()).enumerated() {
             guard var pin = try JSONSerialization.jsonObject(with: Data(entry.json.utf8)) as? [String: Any],
                   let id = pin.removeValue(forKey: "id") as? String else { throw Failure("Could not read this repair.") }
             let unique = seen.insert(pin as NSDictionary).inserted
@@ -55,8 +55,14 @@ package struct RepairRecord: Codable, Hashable, Sendable {
             }
             result.entries.append(copy)
         }
-        try result.withSpots { _ in }
+        result.entries = try target.entries + result.written().dropFirst(target.count)
         return result
+    }
+
+    /// Zig writes each number one way only. JSONSerialization writes some of them with
+    /// more digits, and then reads those as another number.
+    private func written() throws -> [Entry] {
+        try withSpots { set in try entries.indices.map { try Entry(set, $0, sharing: entries[$0]) } }
     }
 
     func read(_ handle: inout OpaquePointer?) -> Int32 {
