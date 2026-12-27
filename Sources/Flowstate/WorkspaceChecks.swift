@@ -1533,6 +1533,18 @@ let menuCheck = "--check-menu"
     return true
 }
 
+/// Every status an import shows, however briefly.
+@MainActor private final class StatusLog {
+    private(set) var texts = Set<String>()
+
+    // Each change reports the text before it.
+    func listen(to lib: Library) {
+        _ = withObservationTracking { lib.status } onChange: {
+            MainActor.assumeIsolated { self.texts.insert(lib.status); self.listen(to: lib) }
+        }
+    }
+}
+
 /// Stop in the middle of a copy.
 @MainActor private func checkStoppedCopy(_ root: URL) throws {
     let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Stopped copy", directoryHint: .isDirectory)
@@ -1562,8 +1574,13 @@ let menuCheck = "--check-menu"
         throw Failure("Stop does not mention the copies it leaves: \(lib.status)")
     }
     lib.error = nil
+    let said = StatusLog()
+    said.listen(to: lib)
     lib.ingest(files, destination: shoot, subfolder: "Ann", photographer: "Ann")
     try waitFor("The second copy did not finish") { lib.job == nil }
+    guard (1...copied.count).allSatisfy({ said.texts.contains("Checking \($0) of \(copied.count) earlier copies") }) else {
+        throw Failure("The second copy does not say how far it is with the first one: \(said.texts.sorted())")
+    }
     guard lib.error == nil, lib.photos.count == 60, try manager.contentsOfDirectory(atPath: out.path).count == 60 else {
         throw Failure(lib.error ?? "The second copy does not use what the first one left")
     }

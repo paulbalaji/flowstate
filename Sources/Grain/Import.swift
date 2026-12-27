@@ -494,7 +494,7 @@ package actor ImportBatch {
         return hash
     }
 
-    private func names(_ groups: [[URL]], in folder: URL) throws -> [String] {
+    private func names(_ groups: [[URL]], in folder: URL, progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [String] {
         let sensitive = (try? folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) == true
         func key(_ name: String) -> String { sensitive ? name : name.folding(options: .caseInsensitive, locale: nil) }
         // A disconnected destination reports its own failure during transfer.
@@ -503,28 +503,38 @@ package actor ImportBatch {
         let existing = Dictionary(grouping: entries) { key(($0 as NSString).deletingPathExtension) }
         var stems = groups.map { $0[0].deletingPathExtension().lastPathComponent }
         let requested = Set(stems.map(key))
-        // Index each numbered copy once. A retry of a whole shoot must
-        // not walk all earlier numbers for every file on the card.
-        var copies = [String: [String: Set<String>]]()
+        var earlier = [String: [String]]()
         for (stem, names) in existing {
             var bases = [stem]
             if let dash = stem.lastIndex(of: "-"), let n = Int(stem[stem.index(after: dash)...]), n > 1,
                stem.hasSuffix("-\(n)") {
                 bases.append(String(stem[..<dash]))
             }
-            bases.removeAll { !requested.contains($0) }
-            guard !bases.isEmpty else { continue }
-            for name in names where Imaging.extensions.contains((name as NSString).pathExtension.lowercased()) {
-                try Task.checkCancellation()
-                let target = folder.appending(component: name)
-                guard let stamp = try? FileStamp(target), let hash = try? digest(target, stamp: stamp) else { continue }
-                for base in bases { copies[base, default: [:]][hash, default: []].insert(stem) }
+            guard names.contains(where: { Imaging.extensions.contains(($0 as NSString).pathExtension.lowercased()) }) else { continue }
+            for base in bases where requested.contains(base) { earlier[base, default: []].append(stem) }
+        }
+        // Index each numbered copy once. A retry of a whole shoot must
+        // not walk all earlier numbers for every file on the card.
+        var copies = [String: [String: Set<String>]]()
+        func index(_ base: String) throws -> [String: Set<String>]? {
+            guard let stems = earlier[base] else { return nil }
+            if let known = copies[base] { return known }
+            var result = [String: Set<String>]()
+            for stem in stems {
+                for name in existing[stem] ?? [] where Imaging.extensions.contains((name as NSString).pathExtension.lowercased()) {
+                    try Task.checkCancellation()
+                    let target = folder.appending(component: name)
+                    guard let stamp = try? FileStamp(target), let hash = try? digest(target, stamp: stamp) else { continue }
+                    result[hash, default: []].insert(stem)
+                }
             }
+            copies[base] = result
+            return result
         }
         // Reuse partial families only if an original matches and no
         // other selected member conflicts, including the sidecar.
         func reuse(_ files: [URL], stem: String) throws -> String? {
-            guard let indexed = copies[stem] else { return nil }
+            guard let indexed = try index(stem) else { return nil }
             var candidates = Set<String>()
             for file in files where file.pathExtension.lowercased() != "xmp" {
                 guard let stamp = try FileStamp(file),
@@ -553,8 +563,15 @@ package actor ImportBatch {
         var fields = Fields()
         let occupied = existing.keys.map { fields.put($0) }
         var fresh = [Int]()
+        // Each of these is read in full, here and on the card.
+        let total = stems.count { earlier[key($0)] != nil }
+        var checked = 0
         for i in groups.indices {
             try Task.checkCancellation()
+            if earlier[key(stems[i])] != nil {
+                checked += 1
+                await progress(checked, total)
+            }
             if let name = try? reuse(groups[i], stem: key(stems[i])) { stems[i] = name }
             else { fresh.append(i) }
         }
@@ -567,7 +584,8 @@ package actor ImportBatch {
         return stems
     }
 
-    package func plan(_ files: [URL], second: ImportBatch? = nil) throws -> (items: [File], failures: [String]) {
+    package func plan(_ files: [URL], second: ImportBatch? = nil,
+                      progress: @MainActor @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> (items: [File], failures: [String]) {
         var failures = [String]()
         // A reviewed Add opens just the selected originals in place. Only
         // Copy needs to plan names and include sidecars.
@@ -575,8 +593,9 @@ package actor ImportBatch {
             return (files.map { File(url: $0, name: $0.lastPathComponent, backupName: nil, exact: false, companions: []) }, [])
         }
         let groups = try Self.families(files, failures: &failures)
-        let primary = try destination.map { try names(groups, in: $0) }
-        let backup = try second?.destination.map { try names(groups, in: $0) }
+        var primary: [String]?, backup: [String]?
+        if let destination { primary = try await names(groups, in: destination, progress: progress) }
+        if let folder = second?.destination { backup = try await names(groups, in: folder, progress: progress) }
         var items = [URL: File](), companions = [File]()
         for (index, group) in groups.enumerated() {
             let originals = group.map(\.pathExtension).filter { $0.lowercased() != "xmp" }

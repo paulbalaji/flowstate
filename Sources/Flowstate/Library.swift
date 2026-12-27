@@ -2064,7 +2064,10 @@ final class Library {
             try Task.checkCancellation()
             let separate = try await batch.checkDrives(second: backup, cards: cards, sources: sources)
             try Task.checkCancellation()
-            let plan = try await batch.plan(files, second: backup)
+            let plan = try await batch.plan(files, second: backup) { [self] checked, total in
+                guard generation == jobGeneration else { return }
+                status = "Checking \(checked.formatted()) of \(total.formatted()) earlier \(total == 1 ? "copy" : "copies")"
+            }
             try Task.checkCancellation()
             var completed = 0
             var added = Set<URL>()
