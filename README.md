@@ -17,8 +17,6 @@ A photo workspace for the Mac, for people who know Lightroom. Import a shoot, cu
 
 Photos from Glacier National Park, National Park Service. [Credits](docs/screenshots.md)
 
-Sort the Library by import order, capture time or highest rating.
-
 ## Before you rely on it
 
 - **Colour and Monochrome** are built in. You can edit and export without Lightroom. Colours may differ from Lightroom, and older edits can look different.
@@ -33,7 +31,7 @@ The same RAW files work in Develop, JPEG export and [TIFF export](#export-tiffs)
 |---|---|---|---|
 | Leica Q3 | Tested from 100 to 100000 | 60 MP DNG, including centred digital zoom crops. Excludes the Q3 43 | Landscape or portrait |
 | Canon EOS R6 Mark III | Tested from 100 to 12800 in RAW, 100 in C-RAW | Full-size RAW or C-RAW CR3, or a supported lossless DNG conversion | Landscape or portrait |
-| Canon EOS 5D Mark IV | Tested from 100 to 8000 in CR2, 1600 to 102400 in converted DNG | Full-size CR2, including Dual Pixel, or a supported lossless DNG conversion. mRAW opens but hasn’t been compared with Lightroom. No sRAW or multiple exposures | Landscape or portrait |
+| Canon EOS 5D Mark IV | Tested from 100 to 8000 in CR2, 1600 to 102400 in converted DNG | Full-size CR2 at ISO 100 to 8000, including Dual Pixel, or a supported lossless DNG conversion. mRAW opens but hasn’t been compared with Lightroom. No sRAW or multiple exposures | Landscape or portrait |
 | Nikon ZR | Tested from 100 to 4000 | Lossless 14-bit NEF. Unknown lens corrections are skipped. No High Efficiency | Landscape |
 | Sony α7 IV | Tested from 100 to 6400, also 25600 uncompressed | Full-size lossless or uncompressed ARW | Landscape or portrait |
 | Sony α7 IV | Tested from 100 to 2500 | Full-size compressed ARW | Landscape or portrait |
@@ -54,7 +52,7 @@ On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 
-We have [few examples](docs/raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges) of standard 5D Mark IV RAW at ISO 200 to 5000, Nikon ZR with a NIKKOR lens above ISO 100 and lossless α7 IV at ISO 101 to 399.
+We have few examples of standard 5D Mark IV RAW at ISO 200 to 5000, Nikon ZR with a NIKKOR lens above ISO 100 and lossless α7 IV at ISO 101 to 399.
 
 ## Choose a profile in Develop
 
@@ -75,7 +73,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 
 Choose **TIFF** in **Export** to continue in another editor. You get a full-size 16-bit file with your edits and crop, and you can export a batch. Set the **Colour space** to ProPhoto RGB, Display P3 or sRGB, and a long edge if you want smaller files.
 
-A photo that can’t be exported is listed with the reason, and the rest of the batch continues. For a RAW and JPEG pair, flowstate exports the RAW.
+A photo that can’t be exported is listed with the reason, and the rest of the batch continues. Select both files in a RAW and JPEG pair to make the TIFF from the RAW.
 
 ## Install
 
@@ -105,7 +103,7 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 ## First shoot
 
 1. **Import** with ⇧⌘I. **Add** is the default. It leaves your files where they are and writes no second file. **Copy** puts them in one folder, checks each copy and skips exact duplicates already copied into that folder. A memory card or USB stick starts on Copy, since photos added from it only open while it is connected. Inserting a card also offers to import it.
-2. **Cull** in Grid (G) or Loupe (E). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to move to the next photo. Filter by rating, camera, lens, exposure or time, then drag photos into collections or save the search as a smart collection.
+2. **Cull** in Grid (G) or Loupe (E). Sort by import order, capture time or highest rating. Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to move to the next photo. Filter by rating, camera, lens, exposure or time, then drag photos into collections or save the search as a smart collection.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
 4. **Export** with ⇧⌘E. Choose JPEGs, TIFFs, original RAWs or JPEGs with RAWs. Only selected photos are exported.
 
@@ -141,7 +139,7 @@ The first time you open an older catalogue, flowstate saves a dated backup besid
 
 Work in the default catalogue or make a separate `.flowstate` project with ⌘N. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
 
-**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. When an older catalogue needs an update, flowstate first saves a backup beside it. Earlier versions can open that backup. Use the current version for the updated catalogue.
+**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers.
 
 ### Track a shoot folder
 
@@ -153,7 +151,7 @@ You can browse offline photos from saved previews, but exporting needs the origi
 
 ## Bring presets and catalogues from Lightroom
 
-The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Choose a preset to see its settings. Black and white profiles become Monochrome and other profiles become Colour. Presets that use Modern 01 adjust Saturation. Those that use B&W 03 adjust Contrast and the Aqua and Blue sliders in B&W Mix. You can change these settings after applying the preset. Masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
+The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Click the arrow beside a preset to see its settings. Clicking the preset applies it. Black and white profiles become Monochrome and other profiles become Colour. Presets that use Modern 01 adjust Saturation. Those that use B&W 03 adjust Contrast and the Aqua and Blue sliders in B&W Mix. You can change these settings after applying the preset. Masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
 
 ### Try a Classic catalogue locally
 
