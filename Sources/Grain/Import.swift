@@ -304,7 +304,9 @@ extension Imaging {
         photo.rendering = Rendering()
         let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = (tiff[kCGImagePropertyTIFFArtist] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        photo.photographer = credit.isEmpty ? artist ?? "" : credit
+        // Add can list a photo before its first edit and only discover the artist later.
+        if credit.isEmpty, let artist, !artist.isEmpty { photo.exif?.artist = artist }
+        photo.photographer = photo.exif?.artist ?? credit
         return photo
     }
 }

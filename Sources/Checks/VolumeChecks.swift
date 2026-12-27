@@ -39,6 +39,9 @@ extension Checks {
                 options.prefix = "Pending"
                 pending = try await engine.prepareExport([photo], catalogue: [], folder: volume, options: options)
                 try await deliveryOnVolume(photo, engine: engine, volume: volume, format: format)
+                if format == "Case-sensitive APFS" {
+                    try await retryOriginalChecks(photo, engine: engine, folder: volume, sensitive: true)
+                }
                 let library = try Catalogue(at: root.appending(path: "Publication"))
                 try library.save([photo])
                 try await publishFiles(photo, library: library, volume: volume, format: format)

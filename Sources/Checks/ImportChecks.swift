@@ -43,6 +43,28 @@ extension Checks {
 
         let a = try frame(cardA, stripes: true)
         let b = try frame(cardB, stripes: false)
+        // Compare the entire verified record, including the artist discovered during Add.
+        let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        let pending = try await add.list([a])[0]
+        let verified = try await engine.reference(pending)
+        var edited = pending
+        edited.photographer = "Assistant"
+        edited.copyright = "Studio"
+        edited.editKeywords("Proof", replacing: [])
+        edited.albums.insert("Session")
+        edited.flag = .pick
+        edited.rating = 4
+        edited.edits.exposure = 1
+        let model = PhotoModel()
+        model.update([pending], at: [0])
+        let undo = try model.inverse([pending], slots: [0], replacingWith: [edited])
+        let completed = verified.restoringChanges(from: edited)
+        let restored = try model.resolve(undo, in: [completed]).1[0]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        try expect(try verified.photographer == "Alex" && completed.photographer == "Assistant" &&
+                   encoder.encode(restored) == encoder.encode(verified), "Undo during Add restores the whole verified record")
+        await engine.finishAdding()
         let originalA = try Data(contentsOf: a)
         let originalB = try Data(contentsOf: b)
         let library = try Catalogue(at: shoot)

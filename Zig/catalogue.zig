@@ -756,17 +756,16 @@ fn addExports(self: *Catalogue) Error!void {
     );
 }
 
-// Called before publication, including for numbered recovery files.
-pub export fn sg_catalogue_original(self: *Catalogue, path: [*:0]const u8) i32 {
+// A second connection changes data_version, local writes change total_changes.
+pub export fn sg_catalogue_revision(self: *Catalogue) i64 {
     self.checkCurrent() catch return -1;
-    const row = self.prepare("SELECT 1 FROM photos WHERE path=?") catch return -1;
-    defer _ = c.sqlite3_finalize(row);
-    if (c.sqlite3_bind_text(row, 1, path, -1, null) != c.SQLITE_OK) return status(self.sqliteFail());
-    return switch (c.sqlite3_step(row)) {
-        c.SQLITE_ROW => 1,
-        c.SQLITE_DONE => 0,
-        else => status(self.sqliteFail()),
-    };
+    return sg_catalogue_changes(self);
+}
+
+pub export fn sg_catalogue_query_originals(self: *Catalogue) ?*Rows {
+    // A virtual copy's key prefixes its absolute path with a version ID.
+    // Even a copy without a master still depends on the source file.
+    return self.prepare("SELECT DISTINCT substr(path,instr(path,'/')) FROM photos") catch null;
 }
 
 pub export fn sg_catalogue_record_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {

@@ -32,7 +32,8 @@ extension Library {
         guard job == nil, !presenting, !cropTool, draft == nil, url.isFileURL, WorkspaceKeys.finishEntry() else { return false }
         run { [self] in
             status = "Finding exported edit…"
-            let search = try await Catalogue.Journal(catalogue).findOriginal(url, in: photos, engine: worker)
+            let result = try await Catalogue.Journal(catalogue).findOriginal(url, in: photos, engine: worker)
+            guard let search = currentSearch(result) else { throw Failure("The catalogue changed. Check the photos and try again.") }
             if let first = search.matches.first, search.matches.count == 1, first.exact {
                 openMatch(first)
                 if !first.changed { return }
