@@ -1279,6 +1279,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let quit = try catalogue.load()[2].edits.framing
     drag(.move, -50, 0)
     projects.open(root.appending(path: "Missing.flowstate"))
+    try waitFor("The missing project never reported back") { !projects.opening }
     let left = try catalogue.load().map(\.edits)
     guard lib.error != nil, quit != original[2].framing, left[2].framing != quit, Array(left[0...1]) == Array(original[0...1]) else {
         throw Failure("Leaving the project lost the crop")

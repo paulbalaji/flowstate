@@ -107,8 +107,8 @@ private struct DevelopPhoto: View {
     // placeholder leaves once and does not invalidate the view per frame.
     @Observable final class Display {
         var edits: Edits?
-        // For the Crop tool, which can open on the frame already on screen.
-        @ObservationIgnored var frame: (picture: CanvasFrame, edits: Edits)?
+        // Only the Crop tool reads this. It can open on the frame already on screen.
+        var frame: (picture: CanvasFrame, edits: Edits)?
     }
     /// The photo without a crop, and the quarter turns in it. The one from before the tool opened won't do.
     @ViewState private var whole: (image: CGImage, turns: Int)?
@@ -123,7 +123,7 @@ private struct DevelopPhoto: View {
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         ZStack {
             // The first drawable must be visible as soon as Metal presents it.
-            if broken == nil, failure == nil, !shown, zoom == 0 {
+            if broken == nil, failure == nil, !shown, zoom == 0, whole == nil {
                 if let thumbnail = engine.cachedPreview(photo, edge: 640) {
                     Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
                 } else {
@@ -188,7 +188,6 @@ private struct DevelopPhoto: View {
             if size != preview { size = preview }
             if native != full { native = full }
             display.frame = (frame, photo.edits)
-            takeWhole()
         }) { result in
             switch result {
             case .success(let result):
@@ -202,7 +201,7 @@ private struct DevelopPhoto: View {
             }
         }
         .opacity(failure == nil && !(crop != nil && whole != nil) ? 1 : 0)
-        .onChange(of: crop == nil) { takeWhole() }
+        .onChange(of: crop == nil ? nil : display.frame.map { ObjectIdentifier($0.picture) }, initial: true) { takeWhole() }
         .modifier(FirstOpening(library: openingIn, id: photo.id))
         .overlay {
             if size != nil, crop == nil, failure == nil {
@@ -239,7 +238,7 @@ private struct DevelopPhoto: View {
 
     private func takeWhole() {
         guard crop != nil else { whole = nil; return }
-        guard let frame = display.frame, frame.edits == photo.edits, !frame.edits.cropped else { return }
+        guard let frame = display.frame, !frame.edits.cropped else { return }
         do { whole = (try frame.picture.image(), frame.edits.turns) } catch { failure = error.localizedDescription }
     }
 
