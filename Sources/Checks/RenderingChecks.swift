@@ -37,14 +37,24 @@ extension Checks {
             try run(file, """
                 DROP TABLE exports;
                 DROP TABLE export_values;
+                VACUUM; -- remove sqlite_sequence, absent in the old catalogue
                 UPDATE photos SET rendering='{"version":\(version)}', record=json_remove(record,'$.picture','$.edits.finishing.grainType');
                 """)
+            // The process exits after publishing the backup, before loadUpdated.
+            _ = try Catalogue.project(file, cache: folder)
+            // An edit made in the older app before retrying needs a fresh backup.
+            if version == 3 { try run(file, "UPDATE photos SET record=json_set(record,'$.rating',5)") }
+            let original = try storedPhotos(file)
             let opened = try Catalogue.project(file, cache: folder)
             let updated = try opened.loadUpdated()
             let reopened = try Catalogue.project(file, cache: folder).loadUpdated()
             let backups = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { $0.lastPathComponent.hasPrefix(name + " before ") }
-            guard backups.count == 1, let backup = backups.first else { throw Failure("Expected a single backup for \(name)") }
+            guard backups.count == (version == 3 ? 2 : 1), let backup = opened.upgrade?.backup else {
+                throw Failure("Missing or redundant backup for \(name)")
+            }
+            try expect(try storedPhotos(backup) == original,
+                       "the backup used for v\(version) still matches the photos at the start of the update")
             let prior = try text(backup, "SELECT count(*) FROM photos WHERE json_extract(rendering,'$.version')=\(version)")
             try expect(prior == "2" && updated.map(\.id) == photos.map(\.id) && reopened.map(\.edits) == photos.map(\.edits) &&
                        reopened.allSatisfy { $0.renderingVersion == Rendering.current && $0.rendering?.earlier?.version == version },
@@ -72,7 +82,7 @@ extension Checks {
         }
         try Catalogue.project(file, cache: folder, create: true).save(copies)
         try run(file, #"UPDATE photos SET rendering='{"version":2}', record=json_set(record,'$.edits.basic.profile',json_extract(record,'$.virtualCopy'))"#)
-        let project = try Catalogue.project(file, cache: folder)
+        let project = try Catalogue.project(file, cache: folder, rendering: 3)
         let moved = try project.loadUpdated()
         try expect(project.upgrade?.slots == Set(moved.indices), "the update identifies the affected copies")
         let reopened = try project.loadUpdated()
@@ -92,7 +102,13 @@ extension Checks {
         try expect(tintOnly.edits.white == WhiteBalance(3200, 31), "tint alone keeps the capture temperature")
         let preview = project.previews.appending(path: "\(raw.digest)-v2.old.none.edge-1.jpg")
         try FileManager.default.copyItem(at: source, to: preview)
-        let offline = try await Imaging(previews: project.previews).load(reopened[0], edge: 640)
+        _ = try Catalogue.project(file, cache: folder).loadUpdated()
+        let current = try Catalogue.project(file, cache: folder).load()
+        try expect(zip(reopened, current).allSatisfy { before, after in
+            after.rendering?.history?.last == before.rendering?.earlier &&
+            after.rendering?.earlier?.edits == before.edits && after.rendering?.earlier?.profile == nil
+        }, "the second update keeps both treatments without reusing the first profile")
+        let offline = try await Imaging(previews: project.previews).load(current[0], edge: 640)
         try expect(offline.outdated && offline.image.width > 0, "an offline RAW can still show its earlier import")
         let key = PreviewKey(digest: raw.digest, version: 3, decoder: "raw", picture: "asshot")
         let colour = "\(raw.digest)-v2.zig.adobecolor_abc.asshot.jpg"
@@ -101,7 +117,7 @@ extension Checks {
                    key.version(ofOlder: mono, profile: names[5]) == 2 && key.version(ofOlder: colour, profile: names[5]) == nil,
                    "offline copies with the same white balance keep their own profile")
         let copiesOnDisk = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v\(Rendering.current) ") }) else {
+        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v3 ") }) else {
             throw Failure("Missing backup before the treatment update")
         }
         let saved = try Catalogue.project(backup, cache: folder, rendering: 2).load()
@@ -268,12 +284,19 @@ extension Checks {
 
         let stored = "SELECT group_concat(record || ifnull(rendering, ''), '|') FROM photos"
         let before = try text(file, stored)
-        try run(file, "CREATE TRIGGER fail BEFORE UPDATE ON photos WHEN NEW.path LIKE 'version:%' BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+        try run(file, """
+            DROP TABLE exports;
+            DROP TABLE export_values;
+            CREATE TRIGGER fail BEFORE UPDATE ON photos WHEN NEW.path LIKE 'version:%'
+            BEGIN SELECT RAISE(ABORT, 'injected failure'); END
+            """)
         do {
             _ = try Catalogue.project(file, cache: cache, rendering: nextVersion).loadUpdated()
             throw Failure("A failed update was ignored")
         } catch let error as Failure where error.localizedDescription.contains("injected failure") {}
-        try expect(try text(file, stored) == before, "a failed update reaches the caller and changes no photo")
+        let schema = "SELECT count(*) FROM sqlite_schema WHERE name IN ('exports','export_values')"
+        try expect(try text(file, stored) == before && text(file, schema) == "0",
+                   "a failed update rolls back the new tables and every photo together")
         try run(file, "DROP TRIGGER fail")
 
         let moved = try Catalogue.project(file, cache: cache, rendering: nextVersion).loadUpdated()

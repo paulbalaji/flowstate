@@ -333,9 +333,10 @@ package final class Catalogue {
         }
         db = handle
         if sg_catalogue_pending(db) {
-            try verifyBackupRecords()
+            let updatingPhotos = try verifyBackupRecords()
             schemaBackup = try backupBeforeUpdate(to: rendering)
-            try check(sg_catalogue_commit(db))
+            // Keep the schema in the same transaction as loadUpdated's photo writes.
+            if !updatingPhotos { try check(sg_catalogue_commit(db)) }
         }
     }
 
@@ -365,7 +366,10 @@ package final class Catalogue {
     // Keep the unmapped treatment in the snapshot. Two of the old profiles
     // now decode to Monochrome but used different white balance controls.
     package func loadUpdated() throws -> [Photo] {
-        defer { schemaBackup = nil }
+        defer {
+            schemaBackup = nil
+            if sg_catalogue_pending(db) { sg_catalogue_rollback(db) }
+        }
         upgrade = nil
         var photos = [Photo](), changes = [Photo]()
         var affected = Set<Int>(), formerPairs = Set<PathKey>(), rawReview = Set<Int>()
@@ -466,10 +470,16 @@ package final class Catalogue {
         return photos
     }
 
-    func verifyBackupRecords() throws {
-        try readPhotos { _, _ in try Task.checkCancellation() }
+    @discardableResult
+    func verifyBackupRecords() throws -> Bool {
+        var updatingPhotos = false
+        try readPhotos { photo, _ in
+            try Task.checkCancellation()
+            if photo.renderingVersion < rendering { updatingPhotos = true }
+        }
         _ = try savedFilters()
         _ = try trackedFolders()
+        return updatingPhotos
     }
 
     package struct Snapshot: Codable {
