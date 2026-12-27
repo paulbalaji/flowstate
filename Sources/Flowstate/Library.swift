@@ -54,10 +54,19 @@ final class Library {
     var selected = Set<String>()
     var current: String? {
         didSet {
-            if oldValue != current { pendingCrop = nil; heldPanel = nil }
+            if oldValue != current {
+                pendingCrop = nil
+                heldPanel = nil
+                opening = nil
+                if let current, develop || loupe || workspace.full { opened.insert(current) }
+            }
             if develop { recordDevelopPhoto() }
         }
     }
+    // Only a deliberate first opening from the grid may change brightness.
+    // Loupe, stepping, culling and switching tools count as having seen the photo.
+    @ObservationIgnored private var opened = Set<String>()
+    @ObservationIgnored var opening: String?
     private var lastDevelopID: String?
     private var previousDevelopID: String?
     var previousPhoto: Photo? {
@@ -108,6 +117,10 @@ final class Library {
         guard sg_workspace_send(&next, action.command) else { return false }
         if !next.crop { pendingCrop = nil }
         if next.develop && !develop { recordDevelopPhoto() }
+        opening = nil
+        if let current, next.develop || next.loupe || next.full {
+            if opened.insert(current).inserted, action == .develop { opening = current }
+        }
         workspace = next
         return true
     }
@@ -231,6 +244,7 @@ final class Library {
     var offeredCard: URL?
     var importCards = Set<URL>()
     var lastCardDestination: URL?
+    private(set) var awaitingExport = Set<String>()
     var status = "Ready"
     var error: String?
     @ObservationIgnored var monitor: OriginalMonitor?
@@ -949,12 +963,15 @@ final class Library {
         let items = selection
         run { [self] in
             let plans = try options.plan(items)
+            awaitingExport = Set(plans.flatMap(\.photoIDs))
+            defer { awaitingExport.removeAll() }
             var written = 0, skipped = [String](), failures = [String]()
             var rendered = [RenderedJPEG]()
             for (i, plan) in plans.enumerated() {
                 try Task.checkCancellation()
                 status = "Exporting \(i+1) of \(plans.count)"
                 let report = try await worker.deliver(plan, folder: folder, options: options)
+                awaitingExport.subtract(report.writtenIDs)
                 if openInJPEGmini, let jpeg = report.renderedJPEG { rendered.append(jpeg) }
                 written += report.written.count
                 skipped += report.skipped

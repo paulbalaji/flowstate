@@ -172,7 +172,7 @@ struct Workspace: View {
         GeometryReader { geometry in
             let layout = WorkspaceLayout(size: geometry.size, leftVisible: state.sidebar && !state.full,
                                          rightVisible: state.inspector && !state.full && lib.active != nil)
-            workspace(layout)
+            workspace(layout, size: geometry.size)
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .background(Color.well)
@@ -208,13 +208,20 @@ struct Workspace: View {
         .onChange(of: lib.presenting) { browsing = !lib.presenting }
     }
 
-    private func workspace(_ layout: WorkspaceLayout) -> some View {
+    private func workspace(_ layout: WorkspaceLayout, size: CGSize) -> some View {
         VStack(spacing: 0) {
             if state.header && !state.full { moduleBar(height: layout.header) }
             HStack(spacing: layout.gap) {
                 if layout.left > 0 { leftPanel(layout) }
                 VStack(spacing: 0) {
-                    ZStack { stage }
+                    ZStack {
+                        if lib.photos.isEmpty {
+                            // Reserve the inspector and strip when sizing the empty slots.
+                            let filled = WorkspaceLayout(size: size, leftVisible: layout.left > 0,
+                                                         rightVisible: state.inspector && !state.full)
+                            EmptyContactSheet(lib: lib, width: filled.canvas, strip: state.strip && !state.full ? layout.strip : 0)
+                        } else { stage }
+                    }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle()).focusable().focusEffectDisabled().focused($browsing)
                         .simultaneousGesture(TapGesture().onEnded { browsing = true })
@@ -404,7 +411,8 @@ struct Workspace: View {
                         interactiveTile(photo) {
                             FilmstripCell(engine: lib.viewer, photo: photo, issue: lib.issue(for: photo), number: index + 1,
                                           current: lib.current == photo.id, selected: lib.selected.contains(photo.id),
-                                          side: layout.stripCell.width, originalRevision: lib.revision(for: photo), receding: lib.develop)
+                                          side: layout.stripCell.width, originalRevision: lib.revision(for: photo), receding: lib.develop,
+                                          waiting: lib.awaitingExport.contains(photo.id))
                         }
                     }
                 }
@@ -421,11 +429,7 @@ struct Workspace: View {
     }
 
     @ViewBuilder var stage: some View {
-        if lib.photos.isEmpty {
-            EmptyMessage(title: "No photos yet", detail: "Add a folder, or copy from a card.") {
-                Button("Import photos…") { lib.sheet = .ingest }.buttonStyle(StudioButtonStyle(primary: true)).disabled(lib.job != nil)
-            }
-        } else if let photo = lib.active {
+        if let photo = lib.active {
             if single || state.full {
                 GeometryReader { area in
                     let layout = WorkspaceLayout.Comparison(size: area.size, width: photo.width,
@@ -439,7 +443,7 @@ struct Workspace: View {
                         }
                         let frame = FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
-                                              clipping: lib.clipping,
+                                              clipping: lib.clipping, openingIn: lib,
                                               cropEditor: lib.cropTool ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil)
                         Group {

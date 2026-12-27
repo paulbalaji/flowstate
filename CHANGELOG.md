@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- An empty library shows where the first photos will go. Photos waiting for export dim in the filmstrip until written.
+- The first time you open a photo directly from the grid in Develop, it brightens over a fifth of a second. Reduce Motion turns this off.
 - A new wordmark, clearer numbers and file names, and a photograph of Howe Ridge in About flowstate.
 - A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
 - The area around the photo starts in Darker Grey. A background you have already chosen stays.
