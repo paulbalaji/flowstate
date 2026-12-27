@@ -135,6 +135,7 @@ import os
         check("Export waits for a crop that could not be saved") { try walks.refusedCrop() }
         check("crops for photos of unknown orientation never hold up the window") { try walks.unknownOrientation() }
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
+        check("a crop outlives its original going away") { try walks.driveGone() }
         try checkExposureMatch(root)
         print("PASS Match Total Exposures in Library and Develop, mixed cameras, skips and one-step Undo")
         try checkRelink(library.catalogue, root: root)

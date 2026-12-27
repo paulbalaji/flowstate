@@ -215,4 +215,28 @@ import SQLite3
         guard lib.photos[1...].map(\.edits) == photos[1...].map(\.edits) else { throw Failure("Auto Sync changed a photo on a silent drive") }
         return true
     }
+
+    func driveGone() throws -> Bool {
+        for noticed in [true, false] {
+            let (lib, undo, photos) = try open(noticed ? "gone" : "unnoticed", files: true)
+            lib.startMonitoring()
+            defer { lib.stopMonitoring() }
+            try crop(lib, angle: 7)
+            let expected = lib.cropEdits, url = photos[0].url, away = url.appendingPathExtension("away")
+            try FileManager.default.moveItem(at: url, to: away)
+            if noticed { lib.showOriginalIssues([url: .offline]) } else { lib.send(.finishTool) }
+            turn()
+            guard !lib.cropTool, lib.photos[0].edits == expected, try lib.catalogue.load()[0].edits == expected else {
+                throw Failure("A crop is lost when its original goes away")
+            }
+            try FileManager.default.moveItem(at: away, to: url)
+            lib.showOriginalIssues([:])
+            turn()
+            lib.send(.finishTool)
+            guard lib.photos[0].edits == expected else { throw Failure("A crop is lost when its original comes back") }
+            undo.undo()
+            guard !undo.canUndo, lib.photos.map(\.edits) == photos.map(\.edits) else { throw Failure("Undo a crop kept without its original") }
+        }
+        return true
+    }
 }

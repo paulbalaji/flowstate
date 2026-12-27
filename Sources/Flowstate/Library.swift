@@ -241,7 +241,8 @@ final class Library {
         var updated = photo.edits
         updated.apply(pending, groups: [.crop])
         guard updated != photo.edits else { return true }
-        commit(photo, updated)
+        // Saving needs only the catalogue. Never lose a crop to a drive that went away meanwhile.
+        if isGone(photo) { change([id]) { $0.edits = updated } } else { commit(photo, updated) }
         return error == nil
     }
 
@@ -557,11 +558,11 @@ final class Library {
 
     var originalOffline: Bool { active.flatMap(issue(for:)) == .offline }
 
-    private func canEdit(_ photo: Photo) -> Bool {
-        let issue = issue(for: photo)
-        guard issue != .offline, viewer.canEdit(photo, issue: issue) else { return false }
+    private func canEdit(_ photo: Photo) -> Bool { viewer.canEdit(photo, issue: issue(for: photo)) && !isGone(photo) }
+
+    private func isGone(_ photo: Photo) -> Bool {
         // A drive can go away while an open dialogue or slider pauses the monitor.
-        return monitor == nil || FileManager.default.fileExists(atPath: photo.url.path)
+        issue(for: photo) == .offline || monitor != nil && !FileManager.default.fileExists(atPath: photo.url.path)
     }
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) throws -> Bool {
@@ -584,7 +585,7 @@ final class Library {
         originalRevision &+= 1
         guard issues != originalIssues else { return }
         originalIssues = issues
-        if originalOffline { endTools() }
+        if originalOffline, keepCrop() { endTools() }
         indexAvailability()
         if scope == .unavailable { refresh() }
     }
