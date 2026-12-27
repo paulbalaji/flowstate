@@ -9,6 +9,7 @@ const Patch = patch.Patch;
 const RGB = patch.RGB;
 const luminance = @import("neighbourhood.zig").luminance;
 const Allocator = std.mem.Allocator;
+const strips = @import("develop.zig").strips;
 const pages = std.heap.page_allocator;
 
 fn scalar(f: f32) RGB {
@@ -58,11 +59,11 @@ fn fill(a: Allocator, values: []RGB, alpha: []const f32, w: usize, h: usize) !vo
     }
 }
 
-fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index: usize) !patch.Box {
+fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index: usize) !void {
     const s = set.record.spots[index];
     const orientation = set.record.orientation;
     const mask = try Patch.init(a, image, set, index, true);
-    if (s.opacity == 0 or std.mem.allEqual(f32, mask.alpha, 0)) return mask.box;
+    if (s.opacity == 0 or std.mem.allEqual(f32, mask.alpha, 0)) return;
     const shift = Patch.donor(image, s, orientation);
     output.load(mask.box);
     output.load(mask.box.moved(shift, image));
@@ -116,7 +117,6 @@ fn repair(a: Allocator, image: Image, output: anytype, set: *const r.Set, index:
         const weight = alpha * s.opacity;
         output.put(pos, if (weight == 1) after else before + (after - before) * scalar(weight));
     }
-    return mask.box;
 }
 
 // Pixels that are already linear and in memory.
@@ -158,12 +158,41 @@ pub fn apply(store: anytype, w: usize, h: usize, full_edge: usize, set: *const r
     const pixels = @as([*][3]f32, @ptrCast(@alignCast(memory)))[0 .. w * h];
     const image = Image{ .pixels = pixels, .width = w, .height = h };
     const window = Window(@TypeOf(store)){ .store = store, .pixels = pixels, .width = w };
-    var arena = std.heap.ArenaAllocator.init(pages);
-    defer arena.deinit();
-    for (set.record.spots, 0..) |_, i| {
-        _ = try repair(arena.allocator(), image, window, set, i);
-        _ = arena.reset(.retain_capacity);
+    const reach = try pages.alloc([2]patch.Box, set.record.spots.len);
+    defer pages.free(reach);
+    for (reach, 0..) |*area, i| area.* = try Patch.reach(image, set, i);
+    // A repair can copy what an earlier one painted. Neighbours in the list
+    // that share no pixel run side by side with the same result.
+    const Run = struct {
+        image: Image,
+        window: @TypeOf(window),
+        set: *const r.Set,
+        first: usize,
+        failed: *std.atomic.Value(u16),
+
+        fn run(job: @This(), begin: usize, end: usize) void {
+            var arena = std.heap.ArenaAllocator.init(pages);
+            defer arena.deinit();
+            for (begin..end) |i| {
+                repair(arena.allocator(), job.image, job.window, job.set, job.first + i) catch |err| job.failed.store(@intFromError(err), .monotonic);
+                _ = arena.reset(.retain_capacity);
+            }
+        }
+    };
+    var first: usize = 0;
+    while (first < reach.len) {
+        var end = first + 1;
+        while (end < reach.len and apart(reach[first..end], reach[end])) end += 1;
+        var failed = std.atomic.Value(u16).init(0);
+        strips(Run{ .image = image, .window = window, .set = set, .first = first, .failed = &failed }, end - first, @min(end - first, 16), Run.run);
+        if (failed.raw != 0) return @errorFromInt(failed.raw);
+        first = end;
     }
+}
+
+fn apart(done: []const [2]patch.Box, next: [2]patch.Box) bool {
+    for (done) |other| for (other) |a| for (next) |b| if (a.meets(b)) return false;
+    return true;
 }
 
 pub fn process(pixels: [][3]f32, w: usize, h: usize, full_edge: usize, set: *const r.Set) !void {
@@ -277,6 +306,41 @@ test "ordered repairs retain manual sources and stroke holes across a saved edit
     try std.testing.expectEqual(@as(f32, 1), pixels[8100][0]);
     // Same brush, but on a narrow picture the stroke exceeds the limit.
     try std.testing.expectError(error.SpotTooLarge, process(pixels[0..20000], 200, 100, 200, set.?));
+}
+
+test "repairs side by side match the same list one after the other" {
+    const spot =
+        \\{{"id":"s{d}","mode":"{s}","target":[{d},{d}],"source":[{d},{d}],"size":0.05}}
+    ;
+    var random = std.Random.DefaultPrng.init(5);
+    const next = random.random();
+    const pixels = try std.testing.allocator.alloc([3]f32, 400 * 300);
+    defer std.testing.allocator.free(pixels);
+    for (pixels) |*p| p.* = .{ next.float(f32), next.float(f32), next.float(f32) };
+    const expected = try std.testing.allocator.dupe([3]f32, pixels);
+    defer std.testing.allocator.free(expected);
+    var list: std.ArrayList(u8) = .empty;
+    defer list.deinit(std.testing.allocator);
+    for (0..60) |i| {
+        var buf: [512]u8 = undefined;
+        const mode = if (i % 3 == 0) "clone" else "heal";
+        const x, const y = .{ 0.1 + 0.8 * next.float(f64), 0.1 + 0.8 * next.float(f64) };
+        const one = try std.fmt.bufPrint(&buf, spot, .{ i, mode, x, y, 0.1 + 0.8 * next.float(f64), 0.1 + 0.8 * next.float(f64) });
+        if (i > 0) try list.append(std.testing.allocator, ',');
+        try list.appendSlice(std.testing.allocator, one);
+        try processJSON(expected, one);
+    }
+    try processJSON(pixels, list.items);
+    try std.testing.expectEqualSlices([3]f32, expected, pixels);
+}
+
+fn processJSON(pixels: [][3]f32, spots: []const u8) !void {
+    const json = try std.fmt.allocPrint(std.testing.allocator, "{{\"version\":1,\"orientation\":1,\"spots\":[{s}]}}", .{spots});
+    defer std.testing.allocator.free(json);
+    var set: ?*r.Set = null;
+    try std.testing.expectEqual(0, r.sg_spots_read(json.ptr, json.len, null, 0, &set));
+    defer r.sg_spots_release(set);
+    try process(pixels, 400, 300, 400, set.?);
 }
 
 test "automatic sources reject impossible repairs atomically and protect newer records" {

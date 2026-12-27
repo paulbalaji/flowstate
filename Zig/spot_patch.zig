@@ -29,6 +29,10 @@ pub const Box = extern struct {
         return .{ .x = @intFromFloat(a[0]), .y = @intFromFloat(a[1]), .width = @intFromFloat(b[0] - a[0] + 1), .height = @intFromFloat(b[1] - a[1] + 1) };
     }
 
+    pub fn meets(a: Box, b: Box) bool {
+        return a.x < b.x + b.width and b.x < a.x + a.width and a.y < b.y + b.height and b.y < a.y + a.height;
+    }
+
     fn bounds(lo: V, hi: V, image: Image) Box {
         const left = @floor(@min(image.size(), @max(V{ 0, 0 }, lo)));
         const right = @ceil(@min(image.size(), @max(V{ 0, 0 }, hi)));
@@ -115,12 +119,24 @@ pub const Patch = struct {
         }
     }
 
-    pub fn init(a: Allocator, image: Image, set: *const r.Set, index_in_set: usize, check_source: bool) !Patch {
+    fn brush(image: Image, set: *const r.Set, index_in_set: usize) Brush {
         const spot = set.record.spots[index_in_set];
+        return .{ .spot = spot, .orientation = set.record.orientation, .image = image, .radius = 0.5 * spot.size * @reduce(.Max, image.size()) };
+    }
+
+    // Everything a repair reads or writes: its own box and the donor's.
+    pub fn reach(image: Image, set: *const r.Set, index_in_set: usize) ![2]Box {
+        const spot = set.record.spots[index_in_set];
+        try validate(image, set, index_in_set, true);
+        const lo, const hi = bounds(brush(image, set, index_in_set), set.paths[index_in_set]);
+        const box = Box.bounds(lo - splat(1), hi + splat(1), image);
+        return .{ box, if (spot.source == null) box else box.moved(donor(image, spot, set.record.orientation), image) };
+    }
+
+    pub fn init(a: Allocator, image: Image, set: *const r.Set, index_in_set: usize, check_source: bool) !Patch {
         const paths = set.paths[index_in_set];
-        const orientation = set.record.orientation;
         try validate(image, set, index_in_set, check_source);
-        const b = Brush{ .spot = spot, .orientation = orientation, .image = image, .radius = 0.5 * spot.size * @reduce(.Max, image.size()) };
+        const b = brush(image, set, index_in_set);
         const centre = b.position(.{ 0, 0 });
         const lo, const hi = bounds(b, paths);
         const box = Box.bounds(lo - splat(1), hi + splat(1), image);
