@@ -17,7 +17,9 @@ import SwiftUI
 @MainActor func checkLocalCopies(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Local settings"))
     let photos = try (0...1).map {
-        try workspacePhoto(root.appending(path: "local-\($0).jpg"), bytes: Data([UInt8($0)]), width: 480, height: 320)
+        var photo = try workspacePhoto(root.appending(path: "local-\($0).jpg"), bytes: Data([UInt8($0)]), width: 480, height: 320)
+        photo.edits.masks = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.0857387,0.2\#($0)],"end":[0.5,0.8]}}}]}]}"#)
+        return photo
     }
     try catalogue.save(photos)
     let lib = try Library(catalogue: catalogue)
@@ -41,9 +43,9 @@ import SwiftUI
     lib.autoSync = false
     guard lib.photos[1].edits.repairs == own else { throw Failure("Auto Sync changed a repair") }
     lib.beginSettings(.syncSettings)
-    lib.confirmSettings([.heal])
+    lib.confirmSettings([.heal, .masks])
     lib.beginSettings(.copySettings)
-    lib.confirmSettings([.heal])
+    lib.confirmSettings([.heal, .masks])
     lib.select(photos[1])
     lib.paste()
     guard try catalogue.load()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
@@ -52,11 +54,12 @@ import SwiftUI
     reopened.select(photos[0])
     reopened.send(.develop)
     reopened.beginSettings(.copySettings)
-    reopened.confirmSettings([.heal])
+    reopened.confirmSettings([.heal, .masks])
     reopened.select(photos[1])
     reopened.paste()
-    guard let once = try catalogue.load()[1].edits.repairs, once.count == 2, once == lib.photos[1].edits.repairs else {
-        throw Failure("Previous or Paste after reopening added a repair again")
+    let edits = try catalogue.load()[1].edits
+    guard edits.repairs?.count == 2, edits == lib.photos[1].edits, try edits.masks.map(MaskSet.init)?.items(width: 480, height: 320).count == 2 else {
+        throw Failure("Previous or Paste after reopening added a repair or mask again")
     }
 }
 
@@ -578,7 +581,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     }
     for sheet in Sheet.allCases {
         // A new dialogue has to choose a side here before this compiles.
-        let confirm: (Library) -> Edits?
+        let confirm: @MainActor (Library) -> Edits?
         switch sheet {
         case .ingest, .classicImport, .album, .credit, .time, .rename, .statistics, .findOriginals, .renamePreset, .smart, .removePhoto:
             continue // Uses no edits.

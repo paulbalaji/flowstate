@@ -543,8 +543,8 @@ final class Library {
     /// The photos a dialogue was opened with. Subject can finish behind it, so their edits can be old.
     private var whenOpened = (photos: [Photo](), source: Photo?.none)
     /// What a dialogue acts on: those photos as they are now.
-    var sheetSelection: [Photo] { whenOpened.photos.map(latest) }
-    var sheetSource: Photo? { whenOpened.source.map(latest) }
+    var sheetSelection: [Photo] { whenOpened.photos.map { latest($0) } }
+    var sheetSource: Photo? { whenOpened.source.map { latest($0) } }
     /// Sync leaves these white balances alone, as the dialogue said when it opened.
     var sheetPendingBalance: Set<Photo.ID> { Set(whenOpened.photos.filter(\.pendingBalance).map(\.id)) }
 
@@ -2239,7 +2239,7 @@ final class Library {
     private func startExport(_ batch: DeliveryBatch) {
         sheet = nil
         // Export can have asked about existing files in the meantime.
-        let batch = batch.updating(latest)
+        let batch = batch.updating { latest($0) }
         run(wait: Self.exportWait) { [self] in try await deliver(batch) }
     }
 
