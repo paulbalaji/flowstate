@@ -143,88 +143,76 @@
       </div>
     </section>
 
-    <!-- Each release takes --span of the 24 columns, starting at --from.
-         Small screens use individual photographs instead of the strip. -->
+    <!-- Newest release first, down to the oldest, then what comes next. -->
     <section id="roadmap" aria-labelledby="roadmap-title">
       <div class="head">
         <h2 id="roadmap-title">Roadmap</h2>
-        <p><span>One photograph at four exposures.</span> Darker means later.</p>
+        <p>Newest release first. <a href="#next">Skip to what’s next</a></p>
         <p class="more"><a href="https://github.com/paulbalaji/flowstate/blob/main/CHANGELOG.md">What changed</a> <a href="https://github.com/paulbalaji/flowstate/issues">All issues</a></p>
       </div>
-      <ol class="strip">
-        <li style="--from:0; --span:7">
-          <div class="band"><picture><source type="image/avif" srcset="photos/strip-0.avif"><img src="photos/strip-0.jpg" loading="lazy" width="2400" height="1011" alt="Mountains, a valley and a sunlit meadow near Fifty Mountain, normally exposed"></picture></div>
-          <p class="ev">Exposure 0.00</p>
-          <h3>0.2.0 <span class="when">Previous release</span></h3>
+      <ol class="releases">
+        <li class="released">
+          <h3><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1">0.3.1</a> <span class="when">Latest, 27 December 2026</span></h3>
+          <picture><source type="image/avif" srcset="photos/many-glacier.avif"><img src="photos/many-glacier.jpg" loading="lazy" width="1080" height="422" alt=""></picture>
           <ul>
-            <li class="wide">
-              <div class="frame"><picture><source type="image/avif" srcset="photos/sun-road.avif"><img src="photos/sun-road.jpg" loading="lazy" width="1080" height="422" alt=""></picture></div>
-              <strong>Adobe Color and Adobe Monochrome</strong>
-              <p>Previews and JPEGs kept the Adobe profile you chose in Develop.</p>
-            </li>
-            <li>
-              <div class="frame"><picture><source type="image/avif" srcset="photos/apgar.avif"><img src="photos/apgar.jpg" loading="lazy" width="540" height="360" alt="Sunrise over Lake McDonald"></picture></div>
-              <strong>White balance</strong>
-              <p>Both profiles used Lightroom’s Temp and Tint values.</p>
-            </li>
-            <li>
-              <div class="frame"><picture><source type="image/avif" srcset="photos/clements.avif"><img src="photos/clements.jpg" loading="lazy" width="540" height="360" alt=""></picture></div>
-              <strong>Offline photos</strong>
-              <p>A warning tells you when a saved preview is out of date.</p>
-            </li>
+            <li><strong>RAWs changed by other apps</strong> GR III, iPhone 18 Pro and 5D Mark IV files open even if another app saved ratings or keywords in them first.</li>
+            <li><strong>Nikon ZR portraits</strong> Photos marked as portrait open the right way up.</li>
           </ul>
         </li>
-        <li class="released" style="--from:7; --span:6">
-          <div class="band"><picture><source type="image/avif" srcset="photos/strip-1.avif"><img src="photos/strip-1.jpg" loading="lazy" width="2400" height="1011" alt="The same photograph, one and a half stops darker"></picture></div>
-          <p class="ev">Exposure − 1.50</p>
-          <h3>0.3.0 <span class="when">Released 27 December 2026</span></h3>
+        <li>
+          <h3><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.3.0">0.3.0</a> <span class="when">27 December 2026</span></h3>
+          <picture><source type="image/avif" srcset="photos/sun-road.avif"><img src="photos/sun-road.jpg" loading="lazy" width="1080" height="422" alt=""></picture>
           <ul>
-            <li class="wide">
-              <div class="frame"><picture><source type="image/avif" srcset="photos/many-glacier.avif"><img src="photos/many-glacier.jpg" loading="lazy" width="1080" height="422" alt=""></picture></div>
-              <strong><a href="https://github.com/paulbalaji/flowstate/issues/122">New interface</a></strong>
-              <p>Grain has its own panel. Click Sharpening or Noise Reduction to see the settings behind Amount.</p>
-            </li>
-            <li>
-              <div class="frame"><picture><source type="image/avif" srcset="photos/milky-way.avif"><img src="photos/milky-way.jpg" loading="lazy" width="540" height="360" alt=""></picture></div>
-              <strong>High ISO</strong>
-              <p>Shadows in Develop are closer in brightness to exports on both Canons, the Q3, GR III and α7 IV. Strong edits can still differ.</p>
-            </li>
-            <li>
-              <div class="frame"><picture><source type="image/avif" srcset="photos/howe-ridge.avif"><img src="photos/howe-ridge.jpg" loading="lazy" width="540" height="360" alt=""></picture></div>
-              <strong><a href="https://github.com/paulbalaji/flowstate/issues/74">Colour and Monochrome</a></strong>
-              <p>Edit and export JPEGs and 16-bit TIFFs without Lightroom Classic.</p>
-            </li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/74">Colour and Monochrome</a></strong> Edit and export without Lightroom Classic.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/122">New interface</a></strong> Neutral greys, longer sliders and a panel just for grain.</li>
+            <li><strong>16-bit TIFFs</strong> Export in ProPhoto RGB, Display P3 or sRGB.</li>
           </ul>
         </li>
-        <li class="next" style="--from:13; --span:6">
-          <div class="band"><picture><source type="image/avif" srcset="photos/strip-2.avif"><img src="photos/strip-2.jpg" loading="lazy" width="2400" height="1011" alt="The same photograph, three stops darker"></picture></div>
-          <p class="ev">Exposure − 3.00</p>
-          <h3>0.4.0 <span class="when">Planned</span></h3>
+        <li>
+          <h3><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.2.0">0.2.0</a> <span class="when">27 December 2026</span></h3>
+          <picture><source type="image/avif" srcset="photos/howe-ridge.avif"><img src="photos/howe-ridge.jpg" loading="lazy" width="540" height="360" alt=""></picture>
           <ul>
-            <li class="wide">
-              <div class="frame"><picture><source type="image/avif" srcset="photos/oldman-lake.avif"><img src="photos/oldman-lake.jpg" loading="lazy" width="1080" height="422" alt=""></picture></div>
-              <strong>New tools</strong>
-              <p><a href="https://github.com/paulbalaji/flowstate/issues/51">Free crop and straighten</a>, <a href="https://github.com/paulbalaji/flowstate/issues/22">healing</a>, <a href="https://github.com/paulbalaji/flowstate/issues/52">gradient masks</a> and <a href="https://github.com/paulbalaji/flowstate/issues/128">five grain types</a>. Check a second copy on import. <a href="https://github.com/paulbalaji/flowstate/issues/12">Reopen a project</a> at the photo you left in Library or Develop. <a href="https://github.com/paulbalaji/flowstate/issues/46">Compare up to six photos</a> at 100%. Save snapshots, virtual copies and <a href="https://github.com/paulbalaji/flowstate/issues/25">your own Develop and export presets</a>. Create a collection with ⌘N in Library, save a preset with ⇧⌘N in Develop or repeat an export with ⌥⇧⌘E. Preview presets, profiles and grain types before you click. <a href="https://github.com/paulbalaji/flowstate/issues/124">Find the edit behind an exported photo</a>.</p>
-            </li>
-            <li>
-              <div class="frame"><picture><source type="image/avif" srcset="photos/mount-wilbur.avif"><img src="photos/mount-wilbur.jpg" loading="lazy" width="540" height="360" alt=""></picture></div>
-              <strong><a href="https://github.com/paulbalaji/flowstate/issues/126">Every ISO</a></strong>
-              <p>Reduce coloured speckle on new RAW photos with Colour at 25. Check noise and colour in Develop and exports across the ISO range of all seven cameras.</p>
-            </li>
-            <li>
-              <div class="frame"><picture><source type="image/avif" srcset="photos/golden-valley.avif"><img src="photos/golden-valley.jpg" loading="lazy" width="540" height="360" alt=""></picture></div>
-              <strong>Faster edits</strong>
-              <p>Check focus at <a href="https://github.com/paulbalaji/flowstate/issues/46">100% or 200%</a>. See changes faster as you drag a slider. Match noisy shadows to the export when you let go.</p>
-            </li>
+            <li><strong>New name</strong> Silvergrain became flowstate.</li>
+            <li><strong>White balance</strong> Temp in Kelvin and Tint, with Lightroom’s numbers.</li>
+            <li><strong>Offline photos</strong> A warning tells you when a saved preview is out of date.</li>
           </ul>
         </li>
-        <li class="later" style="--from:19; --span:5">
-          <div class="band"><picture><source type="image/avif" srcset="photos/strip-3.avif"><img src="photos/strip-3.jpg" loading="lazy" width="2400" height="1011" alt="The same photograph, five stops darker and almost black"></picture></div>
-          <p class="ev">Exposure − 5.00</p>
+        <li>
+          <h3><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0">0.1.0</a> <span class="when">26 December 2026, first release</span></h3>
+          <picture><source type="image/avif" srcset="photos/apgar.avif"><img src="photos/apgar.jpg" loading="lazy" width="540" height="360" alt="Sunrise over Lake McDonald"></picture>
+          <ul>
+            <li><strong>Import, sort and edit</strong> Flags, ratings and collections, with tone, colour and curves in Develop.</li>
+            <li><strong>Lightroom presets</strong> See what a preset can’t change before you use it.</li>
+            <li><strong>Whole batches</strong> Copy, paste or sync edits and take them back with one Undo.</li>
+          </ul>
+        </li>
+        <li class="next" id="next">
+          <h3>0.4.0 <span class="when">In progress</span></h3>
+          <picture><source type="image/avif" srcset="photos/oldman-lake.avif"><img src="photos/oldman-lake.jpg" loading="lazy" width="1080" height="422" alt=""></picture>
+          <ul>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/51">Free crop and straighten</a></strong> Any shape, with the angle in the same tool.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/25">Your own presets</a></strong> Save the settings you choose and preview presets before you click.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/128">Types of film grain</a></strong> They stay the same size when you crop.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/46">Compare</a></strong> Two to six photos side by side.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/124">Find an exported edit</a></strong> Drop in an exported photo to get its settings back.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/126">Any ISO</a></strong> Supported RAWs from all seven cameras open, whatever the ISO.</li>
+            <li><strong>Faster edits</strong> The GPU updates the photo as you drag a slider.</li>
+          </ul>
+        </li>
+        <li class="next">
+          <h3>0.5.0 <span class="when">Planned</span></h3>
+          <picture><source type="image/avif" srcset="photos/mount-wilbur.avif"><img src="photos/mount-wilbur.jpg" loading="lazy" width="540" height="360" alt=""></picture>
+          <ul>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/52">Masks</a></strong> Gradients, a brush and one click for the subject.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/22">Healing</a></strong> Remove small spots and distractions.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/53">Lightroom Classic catalogues</a></strong> Bring over your library and edits without changing the original.</li>
+          </ul>
+        </li>
+        <li class="later">
           <h3>Later <span class="when">Planned</span></h3>
           <ul>
-            <li><a href="https://github.com/paulbalaji/flowstate/issues/127">Once every ISO works, try reading RAW files by format instead of by camera model</a></li>
-            <li><a href="https://github.com/paulbalaji/flowstate/issues/36">Lens Blur</a></li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/36">Lens Blur</a></strong> Blur the background after the shot.</li>
+            <li><strong><a href="https://github.com/paulbalaji/flowstate/issues/127">RAW by format</a></strong> Try reading RAW files by format instead of by camera model.</li>
           </ul>
         </li>
       </ol>
