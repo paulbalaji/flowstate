@@ -10,7 +10,7 @@ import os
 
 // Keep the main actor running while background work publishes its result.
 // Send each action once and fail if the expected state never arrives.
-@MainActor func waitFor(_ failure: String, _ ready: () throws -> Bool) throws {
+@MainActor func waitFor(_ failure: @autoclosure () -> String, _ ready: () throws -> Bool) throws {
     // A suspended process can miss an entire deadline between turns. Charge
     // at most one second per turn, as for the blocked replacement below.
     var remaining = Duration.seconds(30)
@@ -19,7 +19,7 @@ import os
         turns += 1
         let now = ContinuousClock.now
         remaining -= min(previous.duration(to: now), .seconds(1))
-        guard remaining > .zero else { throw Failure("Timed out after 30 s and \(turns) turns: \(failure)") }
+        guard remaining > .zero else { throw Failure("Timed out after 30 s and \(turns) turns: \(failure())") }
         previous = now
         // Return on the first input source, including a completed main queue task.
         RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
@@ -37,6 +37,7 @@ import os
 // the user's projects, restoring windows or starting the import observers.
 @_cdecl("sg_macos_check")
 @MainActor public func checkMacHost(controls: Bool) -> Int32 {
+    OriginalMonitor.settling = .milliseconds(50)
     setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time, also when a check gets stuck.
     do {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -103,10 +104,18 @@ import os
         }
         try checkImportCulling(root)
         print("PASS Add and Copy keep the next rating on the chosen photo")
-        try checkTrackedImport(root)
-        print("PASS Track Folder waits for review, rejects a changed file and undoes a batch without touching originals")
-        try checkImportDestinations(root)
-        print("PASS a new photographer uses the shoot folder and a returning one keeps their own destination")
+        check("Track Folder waits for review, rejects a changed file, undoes a batch without touching originals and offers nothing twice") {
+            try checkTrackedImport(root)
+            return true
+        }
+        check("Stop in the middle of a copy says what it leaves, and the next one uses it") {
+            try checkStoppedCopy(root)
+            return true
+        }
+        check("a new photographer starts in the last folder and a returning one keeps their own destination") {
+            try checkImportDestinations(root)
+            return true
+        }
         try checkCopyRetry(root)
         print("PASS interrupted Copy opens a shared destination once")
         try checkCopyFamilies(root)
@@ -231,6 +240,8 @@ import os
         check("Grain Type, Auto Sync, Undo, crop pixels and reset") { try checkGrain(root) }
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
+        check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
+        check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
@@ -1104,6 +1115,7 @@ private enum Interruption { case cancel, abandon, move }
     let undo = UndoManager()
     lib.undo = undo
     lib.ingest([files[0]], destination: nil, photographer: "", tracking: folder)
+    // The monitor that Add leaves knows what it has just read. A new one reads every original again.
     try waitFor("Initial folder Add") { lib.job == nil }
     guard try db.trackedFolders() == [folder], lib.trackingIncludes(day), lib.photos.count == 1 else {
         throw Failure(lib.error ?? "Add lost the tracked folder")
@@ -1123,7 +1135,7 @@ private enum Interruption { case cancel, abandon, move }
     try bytes[3].prefix(20).write(to: files[3], options: .atomic)
     lib.ingest(selected, destination: nil, photographer: "A", reviewing: true)
     try waitFor("Reviewed Add") { lib.job == nil }
-    guard let error = lib.error, error.hasSuffix("File changed or is incomplete. Scan the folder again."),
+    guard let error = lib.error, error.hasSuffix("File changed or is incomplete. Choose Library → Look for New Photos."),
           try db.load().map(\.url) == Array(files.prefix(3)), undo.canUndo else {
         throw Failure(lib.error ?? "An incomplete original was accepted")
     }
@@ -1170,9 +1182,151 @@ private enum Interruption { case cancel, abandon, move }
           try [files[3], twin, copy].allSatisfy({ try Data(contentsOf: $0) == bytes[3] }) else {
         throw Failure("Undo of reviewed Copy changed a file or an earlier import")
     }
+    func offered(_ lib: Library) throws -> Set<URL> {
+        lib.scanFolders()
+        try waitFor("The folder was not checked") { !lib.scanningFolders }
+        return Set(lib.newPhotos)
+    }
+    guard try offered(lib) == [files[3], twin] else { throw Failure("Undo of reviewed Copy does not return the photos to review") }
+    undo.redo()
+    guard try offered(lib).isEmpty else { throw Failure("Copied photos are offered again") }
+    // What the photographer removes stays away, also after reopening the project. The import list can still bring it back.
+    lib.select(lib.photos[1])
+    lib.askToRemove()
+    lib.confirmRemoval()
+    guard lib.error == nil, lib.photos.map(\.url) == [files[0], files[2], copy] else { throw Failure(lib.error ?? "The photo was not removed") }
+    guard try offered(lib).isEmpty else { throw Failure("A removed photo is offered again") }
+    let reopened = try Library(catalogue: Catalogue(at: root.appending(path: "Tracked project")))
+    defer { reopened.stopMonitoring() }
+    reopened.startMonitoring()
+    guard try offered(reopened).isEmpty else { throw Failure("A removed photo is offered again after reopening") }
+    reopened.ingest([files[1]], destination: nil, photographer: "")
+    try waitFor("Add of a removed photo") { reopened.job == nil }
+    guard reopened.error == nil, reopened.photos.last?.url == files[1] else { throw Failure(reopened.error ?? "A removed photo cannot be added again") }
+}
+
+/// Starts the app with this argument to check its menu bar, which does not exist outside the running app.
+let menuCheck = "--check-menu"
+
+@MainActor private func checkAppMenu(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let app = Process(), output = Pipe()
+    app.executableURL = Bundle.main.executableURL
+    app.arguments = [menuCheck]
+    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": root.appending(path: "Menu").path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
+    app.standardOutput = output
+    try app.run()
+    defer { if app.isRunning { app.terminate(); app.waitUntilExit() } }
+    try waitFor("The app did not check its menu") { !app.isRunning }
+    guard app.terminationStatus == 0 else {
+        throw Failure(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+    return true
+}
+
+/// Runs in the app that `checkAppMenu` starts. The menu bar only stays up to date while the app's own event loop goes on.
+@MainActor func checkMenu(_ projects: Projects) {
+    @MainActor func wait(_ failure: @autoclosure () -> String, _ ready: @MainActor () -> Bool) async throws {
+        for _ in 0..<200 {
+            if ready() { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw Failure("Timed out after 20 s: \(failure())")
+    }
+    Task {
+        do {
+            try await wait("No project") { projects.library != nil && !projects.busy }
+            guard let lib = projects.library else { throw Failure("No project") }
+            // Import starts here and not in the user's Pictures.
+            let card = Projects.home.appending(path: "Card")
+            try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
+            for key in [false, true] {
+                var menus: [NSMenu] { NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] }
+                @MainActor func item() -> NSMenuItem? {
+                    // SwiftUI fills a menu when it is about to open.
+                    menus.forEach { $0.delegate?.menuNeedsUpdate?($0) }
+                    return menus.flatMap(\.items).first { $0.title == "Import…" && $0.isEnabled }
+                }
+                try await wait("File → Import… is missing or grey. The menus have: "
+                    + menus.flatMap(\.items).map { $0.title + ($0.isEnabled ? "" : " (grey)") }.joined(separator: ", ")) { item() != nil }
+                guard let item = item(), let menu = item.menu, lib.sheet == nil else { throw Failure("Import is already open") }
+                lib.offeredCard = card
+                if key {
+                    guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil, characters: "i",
+                        charactersIgnoringModifiers: "i", isARepeat: false, keyCode: 34), NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+                    else { throw Failure("The menu does not know ⌘I") }
+                } else { menu.performActionForItem(at: menu.index(of: item)) }
+                try await wait("\(key ? "⌘I" : "File → Import…") does not open Import") { lib.sheet == .ingest }
+                lib.sheet = nil
+            }
+            exit(0)
+        } catch {
+            print(error.localizedDescription)
+            exit(1)
+        }
+    }
 }
 
 /// The import screen in the real workspace, with the mouse and the keyboard.
+@MainActor private final class ImportStage {
+    let lib: Library
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
+    let spoken: SpokenView
+
+    init(_ project: URL, photo: URL) throws {
+        let catalogue = try Catalogue(at: project)
+        try catalogue.save([workspacePhoto(photo, bytes: Data(contentsOf: photo), width: 24, height: 16)])
+        let lib = try Library(catalogue: catalogue)
+        self.lib = lib
+        spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade))
+            .modifier(CardMonitor(lib: lib)), in: window)
+        window.orderBack(nil)
+        try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil && lib.monitor != nil }
+    }
+
+    func close() { lib.stopMonitoring(); spoken.close() }
+
+    func click(_ name: String) throws {
+        let frame = window.convertFromScreen(spoken.frame(name))
+        guard frame.width > 0 else { throw Failure("Nothing on screen is called \(name)") }
+        try window.click(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
+    /// Before macOS 26 a text field follows the mouse in a loop of its own, which ends only with a release that is already waiting.
+    func clickField(_ name: String) throws {
+        let frame = window.convertFromScreen(spoken.frame(name))
+        guard frame.width > 0 else { throw Failure("Nothing on screen is called \(name)") }
+        window.mouse = CGPoint(x: frame.midX, y: frame.midY)
+        let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap {
+            NSEvent.mouseEvent(with: $0, location: window.mouse, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: $0 == .leftMouseUp ? 0 : 1)
+        }
+        guard events.count == 2 else { throw Failure("No mouse event") }
+        NSApp.postEvent(events[1], atStart: false)
+        window.sendEvent(events[0])
+        if NSApp.nextEvent(matching: .leftMouseUp, until: nil, inMode: .default, dequeue: true) != nil { window.sendEvent(events[1]) }
+        try waitFor("A click on \(name) does not let you type") { self.window.firstResponder is NSTextView }
+    }
+
+    func key(_ code: UInt16, _ text: String) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
+        else { throw Failure("No key event") }
+        // Like the key monitor: a field keeps its keys, except for Escape in a dialogue.
+        if try window.firstResponder is NSTextView && code != 53 || !window.handles(event, in: lib) { window.sendEvent(event) }
+        try nextTurn("The window did not process the key")
+    }
+
+    /// Lists `card` as the source.
+    func open(_ card: URL, _ button: String) throws {
+        // Import starts in the last card, or else in the user's Pictures.
+        lib.offeredCard = card
+        try click("Import…")
+        try waitFor("The folder was not listed") { self.spoken.contains(button) }
+    }
+}
+
 @MainActor private func checkImportScreen(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
     let manager = FileManager.default
@@ -1190,37 +1344,16 @@ private enum Interruption { case cancel, abandon, move }
     }
     try add(1...3)
     let before = try files()
-    let catalogue = try Catalogue(at: root.appending(path: "Import screen project"))
     let first = root.appending(path: "import-first.jpg")
     try jpeg.write(to: first)
-    try catalogue.save([workspacePhoto(first, bytes: jpeg, width: 24, height: 16)])
-    let lib = try Library(catalogue: catalogue)
-    defer { lib.stopMonitoring() }
-    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
-    let spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade))
-        .modifier(CardMonitor(lib: lib)), in: window)
-    window.orderBack(nil)
-    defer { spoken.close() }
-    try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil && lib.monitor != nil }
-
-    func click(_ name: String) throws {
-        let frame = window.convertFromScreen(spoken.frame(name))
-        guard frame.width > 0 else { throw Failure("Nothing on screen is called \(name)") }
-        try window.click(CGPoint(x: frame.midX, y: frame.midY))
-    }
-    func key(_ code: UInt16, _ text: String) throws {
-        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
-        else { throw Failure("No key event") }
-        // Like the key monitor: a field keeps its keys, except for Escape in a dialogue.
-        if try window.firstResponder is NSTextView && code != 53 || !window.handles(event, in: lib) { window.sendEvent(event) }
-        try nextTurn("The window did not process the key")
-    }
-    /// The way in from a card or from File → Import….
+    let stage = try ImportStage(root.appending(path: "Import screen project"), photo: first)
+    defer { stage.close() }
+    let lib = stage.lib, catalogue = lib.catalogue, window = stage.window, spoken = stage.spoken
+    func click(_ name: String) throws { try stage.click(name) }
+    func key(_ code: UInt16, _ text: String) throws { try stage.key(code, text) }
     func open() throws {
-        lib.offeredCard = shoot
-        lib.sheet = .ingest
-        try waitFor("The folder was not listed") { spoken.contains("Import 3 photos") && spoken.contains("Track this folder") }
+        try stage.open(shoot, "Import 3 photos")
+        try waitFor("Import does not offer to track the folder") { spoken.contains("Track this folder") }
     }
     func untouched(_ what: String) throws {
         guard lib.job == nil, lib.photos.map(\.url) == [first], lib.photos[0].rating == 0, lib.photos[0].flag == .none,
@@ -1231,8 +1364,7 @@ private enum Interruption { case cancel, abandon, move }
     try open()
     try untouched("Opening Import")
     try click("Track this folder")
-    try click("Photographer")
-    try waitFor("The photographer's name cannot be typed") { window.firstResponder is NSTextView }
+    try stage.clickField("Photographer")
     // Each of these is a shortcut in the grid.
     for (code, text) in [(UInt16(35), "p"), (7, "x"), (23, "5")] { try key(code, text) }
     guard (window.firstResponder as? NSTextView)?.string == "px5" else { throw Failure("The photographer's name lost a key") }
@@ -1269,7 +1401,12 @@ private enum Interruption { case cancel, abandon, move }
     let arrived = try files()
     lib.scanFolders()
     try waitFor("New photos did not reach review") { !lib.scanningFolders && lib.newPhotos.count == 6 }
-    lib.reviewNewPhotos()
+    try click("Review new photos")
+    // The list is out of date once the drive comes back. Importing it would fail for every file.
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didMountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: shoot])
+    try waitFor("A review stays open after its drive came back") { lib.sheet == nil }
+    try waitFor("New photos did not return to review") { !lib.scanningFolders && lib.newPhotos.count == 6 }
+    try click("Review new photos")
     try waitFor("The review did not list the new photos") { spoken.contains("Import 6 photos") }
     try click("Import 6 photos")
     guard lib.job != nil else { throw Failure("The review does not start") }
@@ -1281,6 +1418,101 @@ private enum Interruption { case cancel, abandon, move }
         throw Failure("Closing the window lost the review: \(lib.error ?? lib.status)")
     }
     return true
+}
+
+@MainActor private func checkImportCopy(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Import copy", directoryHint: .isDirectory)
+    let card = base.appending(path: "Card"), full = base.appending(path: "Full card")
+    let start = base.appending(path: "Start", directoryHint: .isDirectory), picked = start.appending(path: "Picked", directoryHint: .isDirectory)
+    for folder in [card.appending(path: "DCIM"), full.appending(path: "DCIM"), picked] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
+    try jpeg.write(to: first)
+    for i in 1...3 { try (jpeg + Data([UInt8(i)])).write(to: card.appending(path: "DCIM/\(i).jpg")) }
+    let stage = try ImportStage(base.appending(path: "Project"), photo: first), lib = stage.lib
+    defer { stage.close() }
+    lib.ingest([card.appending(path: "DCIM/1.jpg")], destination: start, photographer: "")
+    try waitFor("The first copy did not finish") { lib.job == nil }
+
+    // Correcting the name keeps the folder and the subfolder choice.
+    try stage.open(card, "Import 3 photos")
+    try stage.click("Copy")
+    try waitFor("Copy does not start in the last folder") { stage.spoken.contains("Picked") }
+    try stage.clickField("Photographer")
+    for (code, text) in [(UInt16(11), "B"), (31, "o"), (11, "b")] { try stage.key(code, text) }
+    try stage.click("Picked")
+    try waitFor("The folder was not chosen: \(stage.spoken.texts)") { stage.spoken.texts.contains { $0.hasPrefix("Picked / Bob,") } }
+    try stage.click("Create photographer subfolder")
+    try stage.clickField("Photographer")
+    for (code, text) in [(UInt16(49), " "), (1, "S")] { try stage.key(code, text) }
+    guard (stage.window.firstResponder as? NSTextView)?.string == "Bob S" else { throw Failure("The photographer's name lost a key") }
+    try stage.click("Import 3 photos")
+    try waitFor("The copy did not finish") { lib.job == nil }
+    guard try Set(manager.contentsOfDirectory(atPath: picked.path)) == ["1.jpg", "2.jpg", "3.jpg"] else {
+        throw Failure("Correcting the photographer's name changes where the photos go")
+    }
+
+    // A petabyte that takes no room.
+    let huge = full.appending(path: "DCIM/huge.jpg")
+    try jpeg.write(to: huge)
+    let handle = try FileHandle(forWritingTo: huge)
+    try handle.truncate(atOffset: 1 << 50)
+    try handle.close()
+    let before = lib.photos.count
+    try stage.open(full, "Import 1 photo")
+    try stage.click("Copy")
+    try waitFor("Import does not say that the photos don't fit") { stage.spoken.texts.contains { $0.hasPrefix("Not enough space") } }
+    try stage.click("Import 1 photo")
+    guard lib.job == nil, lib.sheet == .ingest, lib.photos.count == before else { throw Failure("Import starts a copy that doesn't fit") }
+
+    // Destinations that cannot be read are no reason to keep the photographer out.
+    let damaged = base.appending(path: "Damaged")
+    do { _ = try Catalogue(at: damaged) }
+    var db: OpaquePointer?
+    defer { sqlite3_close(db) }
+    guard sqlite3_open(damaged.appending(path: "Catalogue.sqlite").path, &db) == SQLITE_OK,
+          sqlite3_exec(db, "INSERT INTO catalogue_metadata VALUES('import/','{')", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot damage the destinations") }
+    let other = try ImportStage(damaged, photo: first)
+    defer { other.close() }
+    try other.open(card, "Import 3 photos")
+    guard other.lib.error == nil else { throw Failure("Import shows an error about its saved destinations") }
+    return true
+}
+
+/// Stop in the middle of a copy.
+@MainActor private func checkStoppedCopy(_ root: URL) throws {
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Stopped copy", directoryHint: .isDirectory)
+    let card = base.appending(path: "Card"), shoot = base.appending(path: "Shoot", directoryHint: .isDirectory), out = shoot.appending(path: "Ann")
+    for folder in [card, shoot] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let lib = try Library(catalogue: Catalogue(at: base.appending(path: "Project")))
+    defer { lib.stopMonitoring() }
+    // Nothing arrives, so the photographer's folder goes again.
+    lib.ingest([card.appending(path: "gone.jpg")], destination: shoot, subfolder: "Ann", photographer: "Ann")
+    try waitFor("Copy of a missing photo") { lib.job == nil }
+    guard lib.error != nil, !manager.fileExists(atPath: out.path) else { throw Failure("A copy without photos leaves an empty folder") }
+    lib.error = nil
+
+    let jpeg = try Data(contentsOf: root.appending(path: "References/frame-1.jpg"))
+    let files = try (1...60).map { i in
+        let url = card.appending(path: "\(i).jpg")
+        try (jpeg + Data([UInt8(i)])).write(to: url)
+        return url
+    }
+    lib.ingest(files, destination: shoot, subfolder: "Ann", photographer: "Ann")
+    try waitFor("Copy did not start") { (try? manager.contentsOfDirectory(atPath: out.path).filter { $0.hasSuffix(".jpg") }.count) ?? 0 >= 3 }
+    lib.job?.cancel()
+    try waitFor("Copy did not stop") { lib.job == nil }
+    let copied = try manager.contentsOfDirectory(atPath: out.path)
+    guard (3..<60).contains(copied.count), copied.allSatisfy({ $0.hasSuffix(".jpg") }), lib.photos.isEmpty else { throw Failure("Copy stopped with \(copied.count) files") }
+    guard lib.error?.contains("\(copied.count) photos copied but not added") == true else {
+        throw Failure("Stop does not mention the copies it leaves: \(lib.status)")
+    }
+    lib.error = nil
+    lib.ingest(files, destination: shoot, subfolder: "Ann", photographer: "Ann")
+    try waitFor("The second copy did not finish") { lib.job == nil }
+    guard lib.error == nil, lib.photos.count == 60, try manager.contentsOfDirectory(atPath: out.path).count == 60 else {
+        throw Failure(lib.error ?? "The second copy does not use what the first one left")
+    }
 }
 
 @MainActor private func checkImportDestinations(_ root: URL) throws {
@@ -1301,9 +1533,12 @@ private enum Interruption { case cancel, abandon, move }
               lib.photos.last?.url.deletingLastPathComponent().path == (i == 1 ? other : shoot.appending(path: credit)).path else {
             throw Failure(lib.error ?? "Copy used another photographer’s folder")
         }
+        guard try Catalogue(at: project).importDestinations()[""]?.folder.path == [shoot, other, shoot][i].path else {
+            throw Failure("A new photographer does not start in the last folder")
+        }
     }
     let saved = try Catalogue(at: project).importDestinations()
-    guard saved[""]?.folder.path == shoot.path, saved["B"]?.folder.path == other.path,
+    guard saved["B"]?.folder.path == other.path,
           saved["B"]?.subfolder == false, saved["A"]?.subfolder == true,
           try Catalogue(at: root.appending(path: "Separate")).importDestinations().isEmpty else {
         throw Failure("Copy destinations crossed projects or lost the shoot folder")

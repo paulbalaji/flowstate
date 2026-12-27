@@ -1722,7 +1722,8 @@ final class Library {
     /// Photos an export or a copy has yet to finish, for the question before quitting.
     @ObservationIgnored var unfinished: UnfinishedWork?
 
-    func run(wait: String? = nil, _ operation: @escaping @MainActor () async throws -> Void) {
+    /// `finally` runs however the operation ends, and still belongs to the job.
+    func run(wait: String? = nil, finally: @escaping @MainActor () async -> Void = {}, _ operation: @escaping @MainActor () async throws -> Void) {
         guard job == nil else { return }
         jobWait = wait
         unfinished = nil
@@ -1731,7 +1732,8 @@ final class Library {
             defer { if generation == jobGeneration { job = nil; jobWait = nil; workingFile = nil; journal = nil } }
             do {
                 try Task.checkCancellation()
-                try await operation()
+                do { try await operation() } catch { await finally(); throw error }
+                await finally()
             } catch {
                 guard generation == jobGeneration else { return }
                 if Task.isCancelled { status = "Cancelled" }
@@ -2003,24 +2005,28 @@ final class Library {
                 photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil,
                 tracking: URL? = nil) {
         let discovery = reviewing ? monitor?.discovery : nil
-        guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
+        guard !reviewing || discovery != nil else { error = "Choose Library → Look for New Photos before importing."; return }
         // A photographer can keep culling while the card copies or Add lists files.
         let anchor = current, selection = selected, place = scope, filters = filter
         let canFollow = comparison == nil && !keepingCandidate && filters.search.isEmpty
         func follow() -> Bool {
             canFollow && current == anchor && selected == selection && scope == place && filter == filters
         }
-        run(wait: "Finish importing first") { [self] in
+        final class Folders { var made = [URL]() }
+        let folders = Folders()
+        run(wait: "Finish importing first", finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"
             if destination != nil { unfinished = UnfinishedWork(importing: true, left: files.count, total: files.count) }
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
             let generation = jobGeneration
-            var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?
+            var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?, waiting = 0
             let cards = importCards
             if let destination {
-                (folder, other, sources, parent) = try await CardImport.prepareCopies(destination, second: second,
+                let copies = try await CardImport.prepareCopies(destination, second: second,
                     photographer: subfolder, saved: saved, cards: cards, files: files)
+                folders.made = copies.made
+                (folder, other, sources, parent) = (copies.folder, copies.second, copies.sources, copies.parent)
                 try Task.checkCancellation()
             }
             let batch = try await ImportBatch(engine: worker, destination: folder, photographer: photographer, library: photos)
@@ -2088,7 +2094,7 @@ final class Library {
             }
             let transferFailures = failures.count
             for (i, item) in ready.enumerated() {
-                if Task.isCancelled { break }
+                if Task.isCancelled { waiting = ready.count - i; break }
                 let file = item.source
                 // A review only counts once the whole batch is in the catalogue.
                 if !reviewing { unfinished?.left = ready.count - i }
@@ -2119,7 +2125,7 @@ final class Library {
                     if first == nil { first = photo }
                     incoming?.added.append(file)
                     if added.count == 1 || added.count % 25 == 0 { index() }
-                } catch is CancellationError { break }
+                } catch is CancellationError { waiting = ready.count - i; break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
             }
             guard generation == jobGeneration else { return }
@@ -2162,6 +2168,7 @@ final class Library {
             let checks = failed == 1 ? "1 failed check" : "\(failed) failed checks"
             if Task.isCancelled || unchecked > 0 {
                 status = "Cancelled with \(unchecked) unchecked and \(checks)."
+                if waiting > 0 { status += " \(photoCountLabel(waiting)) copied but not added. Import again to add \(waiting == 1 ? "it" : "them")." }
                 for file in plan.items.dropFirst(completed) {
                     failures.append("\(file.url.path) · Cancelled before verification.")
                 }
@@ -2449,7 +2456,7 @@ extension Library {
         let copyOnly = removed.count == 1 && first.virtualCopy != nil
         let parent = copyOnly && model.find(parentKey) != nil ? try model.identities([parentKey]).first : nil
         let histories = removed.map { model.history($0.id) ?? [] }
-        let saved = try catalogue.remove(removed)
+        let saved = try catalogue.remove(removed, forgetting: review)
         let survivors = photos.count - removed.count
         let updated = model.updated.intersection(IndexSet(slots))
         let rawReview = model.rawReview.intersection(IndexSet(slots))

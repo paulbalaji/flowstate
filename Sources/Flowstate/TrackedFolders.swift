@@ -46,7 +46,14 @@ extension Library {
         do {
             try catalogue.saveTrackedFolders(roots)
             trackedFolders = roots
-            startMonitoring()
+            newPhotos = []
+            possibleMoves = []
+            offlineFolders = []
+            // The monitor knows which originals it has read. A new one would read them all again.
+            guard let monitor else { startMonitoring(); return }
+            monitor.cancelDiscovery()
+            monitor.watchFolders()
+            monitor.requestDiscovery()
         } catch { self.error = error.localizedDescription }
     }
 

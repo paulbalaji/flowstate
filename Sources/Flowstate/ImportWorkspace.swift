@@ -28,13 +28,14 @@ struct ImportWorkspace: View {
     let lib: Library
     @ViewState private var selection = ImportSelection()
     @ViewState private var source = URL.picturesDirectory
-    @ViewState private var choices = [String: URL]()
-    @ViewState private var unavailable: CardImport.Destination?
+    /// The folder picked in this window, whoever took the photos.
+    @ViewState private var picked: URL?
     @ViewState private var destinations = [String: CardImport.Destination]()
-    @ViewState private var checked: CardImport.Destination?
+    @ViewState private var checked: (saved: CardImport.Destination, available: Bool)?
     @FocusState private var enteringCredit: Bool
     @ViewState private var second: URL?
     @ViewState private var free: Int64?
+    @ViewState private var shortage: String?
     @ViewState private var importing = ImportMode()
     @ViewState private var name = ""
     @ViewState private var subfolderChoice: Bool?
@@ -49,16 +50,15 @@ struct ImportWorkspace: View {
     private var copy: Bool { importing.copy }
 
     private var credit: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var chosen: URL? {
-        choices[credit] ?? (destinations[credit] == nil ? choices[""] : nil)
-    }
     private var saved: CardImport.Destination? {
-        guard copy, chosen == nil else { return nil }
+        guard copy, picked == nil else { return nil }
         return destinations[credit] ?? destinations[""]
     }
-    private var destination: URL? { chosen ?? (saved == checked ? checked?.folder : nil) }
+    /// Nothing until the saved folder has been found.
+    private var available: Bool? { checked?.saved == saved ? checked?.available : nil }
+    private var destination: URL? { picked ?? (available == true ? saved?.folder : nil) }
     private var byPhotographer: Bool {
-        subfolderChoice ?? (credit.isEmpty ? false : destinations[credit]?.subfolder ?? true)
+        !credit.isEmpty && (subfolderChoice ?? destinations[credit]?.subfolder ?? true)
     }
 
     private var photographer: some View {
@@ -82,7 +82,7 @@ struct ImportWorkspace: View {
 
     /// Without a name the photos go straight into the chosen folder.
     private var subfolder: String? {
-        byPhotographer && !credit.isEmpty ? credit : nil
+        byPhotographer ? credit : nil
     }
 
     private var target: URL? {
@@ -105,9 +105,15 @@ struct ImportWorkspace: View {
         return parts.joined(separator: ", ")
     }
 
-    @concurrent private static func availableSpace(_ folder: URL) async -> Int64? {
-        let disk = URL(fileURLWithPath: folder.path, isDirectory: true)
-        return (try? disk.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity).map(Int64.init)
+    @concurrent private static func freeSpace(_ folder: URL) async -> Int64? { CardImport.freeSpace(folder) }
+
+    /// What decides whether the copies fit.
+    private struct Room: Equatable {
+        let listing: ObjectIdentifier, count: Int, bytes: Int64?, folders: [URL], subfolder: String?
+    }
+    private var room: Room {
+        Room(listing: selection.listing, count: selection.selectedCount, bytes: selection.selectedBytes,
+             folders: [destination, second].compactMap { $0 }, subfolder: subfolder)
     }
 
     private var copyPanel: some View {
@@ -116,7 +122,7 @@ struct ImportWorkspace: View {
                 .padding(.horizontal, Style.edge).frame(height: 36).accessibilityAddTraits(.isHeader)
             photographer.padding(.horizontal, Style.edge).padding(.bottom, 10)
             Hairline()
-            ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { choices[credit] = $0 }),
+            ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { picked = $0 }),
                           title: "Destination", importing: true, selected: destination != nil)
             Hairline()
             Toggle("Create photographer subfolder", isOn: Binding(
@@ -142,15 +148,25 @@ struct ImportWorkspace: View {
         .task(id: destination) {
             free = nil
             guard let destination else { return }
-            let bytes = await Self.availableSpace(destination)
+            let bytes = await Self.freeSpace(destination)
             if !Task.isCancelled { free = bytes }
+        }
+        .task(id: room) {
+            shortage = nil
+            let files = selection.selectedFiles
+            for folder in room.folders where shortage == nil {
+                let found = await CardImport.shortage(files, in: folder, photographer: subfolder)
+                guard !Task.isCancelled else { return }
+                shortage = found
+            }
         }
     }
 
     /// What is still in the way of the import.
     private var obstacle: String? {
         if let message { return message }
-        if let saved, saved == unavailable { return "Saved folder unavailable. Choose a destination." }
+        if copy, let shortage { return shortage }
+        if available == false { return "Saved folder unavailable. Choose a destination." }
         return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
     }
 
@@ -203,12 +219,12 @@ struct ImportWorkspace: View {
                     Spacer(minLength: 0)
                     if let obstacle {
                         Text(obstacle).lineLimit(1).truncationMode(.middle).help(obstacle)
-                            .foregroundStyle(message == nil ? Color.quietInk : Color.warning)
+                            .foregroundStyle(message == nil && (shortage == nil || !copy) ? Color.quietInk : Color.warning)
                     }
                     Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
                     Button(selection.selectedCount == 0 ? "Import" : photoCountLabel(selection.selectedCount, verb: "Import"), action: submit)
                         .buttonStyle(StudioButtonStyle(primary: true))
-                        .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && target == nil))
+                        .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
                 }.padding(.horizontal, Style.margin).frame(height: 44).background(Color.panel)
             }
         }
@@ -217,8 +233,7 @@ struct ImportWorkspace: View {
         .buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).font(.system(size: 12))
         .onAppear {
-            do { destinations = try lib.catalogue.importDestinations() }
-            catch { lib.error = error.localizedDescription; lib.sheet = nil; return }
+            destinations = (try? lib.catalogue.importDestinations()) ?? [:]
             if !lib.reviewAdditions.isEmpty {
                 select(lib.reviewAdditions, review: true)
                 return
@@ -235,15 +250,10 @@ struct ImportWorkspace: View {
             message = "Drive disconnected. Choose another source."
         }
         .onDisappear { probing?.cancel(); selection.cancel() }
-        .onChange(of: credit) { subfolderChoice = nil }
         .task(id: saved) {
-            checked = nil
-            unavailable = nil
             guard let saved else { return }
             let available = await saved.available()
-            guard !Task.isCancelled else { return }
-            if available { checked = saved }
-            else { unavailable = saved }
+            if !Task.isCancelled { checked = (saved, available) }
         }
     }
 
@@ -283,7 +293,7 @@ struct ImportWorkspace: View {
     private func show(_ roots: [URL], cards: Set<URL>, folderCount: Int, review: Bool) {
         guard let first = roots.first else { return }
         let changed = cards != lib.importCards
-        if changed { name = ""; choices = [:]; subfolderChoice = nil }
+        if changed { name = ""; picked = nil; subfolderChoice = nil }
         lib.offeredCard = nil
         lib.importCards = cards
         message = nil
@@ -321,7 +331,7 @@ struct ImportWorkspace: View {
 
     private func submit() {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
-        guard !copy || destination != nil else { return }
+        guard !copy || destination != nil && shortage == nil else { return }
         lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? second : nil,
                    subfolder: subfolder,
                    omitted: selection.files.count - selection.selectedCount,

@@ -16,6 +16,10 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
         print("Use FLOWSTATE_\(name) instead of SILVERGRAIN_\(name).") // old name
         exit(1)
     }
+    if CommandLine.arguments.contains(menuCheck), variables["FLOWSTATE_HOME"] == nil {
+        print("\(menuCheck) needs a FLOWSTATE_HOME of its own.")
+        exit(1)
+    }
     if let home = variables["FLOWSTATE_HOME"], !keepSettings(in: URL(fileURLWithPath: home)) {
         print("Cannot keep the settings of a test run apart")
         exit(1)
@@ -43,6 +47,12 @@ struct Flowstate: App {
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     private var library: Library? { projects.opening ? nil : projects.library }
+
+    init() {
+        // In the background macOS can hold the window back, but never the menu bar.
+        if CommandLine.arguments.contains(menuCheck) { checkMenu(projects) }
+    }
+
     private var collection: String? {
         if case .album(let name) = library?.scope { return name }
         return nil

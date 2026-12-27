@@ -32,8 +32,48 @@ package enum CardImport {
         }
     }
 
+    /// What the volume could take, including what macOS can clear for it.
+    package static func freeSpace(_ folder: URL) -> Int64? {
+        let disk = URL(fileURLWithPath: folder.path, isDirectory: true)
+        guard let values = try? disk.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey]),
+              values.volumeTotalCapacity ?? 0 > 0, let free = values.volumeAvailableCapacity else { return nil }
+        return max(Int64(free), values.volumeAvailableCapacityForImportantUsage ?? 0)
+    }
+
+    /// Says so if the copies don't fit. A file with the same name and size counts as copied, so that a full card can be continued.
+    @concurrent package static func shortage(_ files: [URL], in shoot: URL, photographer: String?) async -> String? {
+        guard let free = freeSpace(shoot), let folder = try? destination(in: shoot, photographer: photographer) else { return nil }
+        func size(_ file: URL) -> Int64 {
+            var info = stat()
+            return stat(file.path, &info) == 0 ? info.st_size : -1
+        }
+        var needed: Int64 = 0
+        for file in files {
+            if Task.isCancelled { return nil }
+            let bytes = size(file)
+            if bytes > 0, size(folder.appending(component: file.lastPathComponent)) != bytes { needed += bytes }
+        }
+        guard needed > free else { return nil }
+        func text(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+        return "Not enough space in \(shoot.lastPathComponent): \(text(needed)) needed, \(text(free)) free"
+    }
+
+    package struct Copies: Sendable {
+        package let folder: URL
+        package let second: URL?
+        package let sources: Set<URL>
+        package let parent: Destination
+        /// Photographer folders that did not exist before.
+        package let made: [URL]
+    }
+
+    /// Takes away the folders in which nothing arrived.
+    @concurrent package static func removeEmpty(_ folders: [URL]) async {
+        for folder in folders { _ = rmdir(folder.path) }
+    }
+
     @concurrent package static func prepareCopies(_ first: URL, second: URL?, photographer: String?, saved: Destination?,
-                                                   cards: Set<URL>, files: [URL]) async throws -> (URL, URL?, Set<URL>, Destination) {
+                                                   cards: Set<URL>, files: [URL]) async throws -> Copies {
         if let saved {
             guard saved.folder == first, await saved.available() else {
                 throw Failure("The saved destination is unavailable. Choose the folder again.")
@@ -49,9 +89,23 @@ package enum CardImport {
             }
         }
         _ = try checkDrives(first, second, cards: cards, sources: sources)
-        let backup = try second.map { try prepare(in: $0, photographer: photographer, cards: cards) }
-        let destination = try prepare(in: first, photographer: photographer, cards: cards)
-        return (destination, backup, sources, parent)
+        for folder in [first, second].compactMap({ $0 }) {
+            if let shortage = await shortage(files, in: folder, photographer: photographer) { throw Failure(shortage + ".") }
+        }
+        var made = [URL]()
+        func folder(in shoot: URL) throws -> URL {
+            let new = try photographer != nil && !FileManager.default.fileExists(atPath: destination(in: shoot, photographer: photographer).path)
+            let folder = try prepare(in: shoot, photographer: photographer, cards: cards)
+            if new { made.append(folder) }
+            return folder
+        }
+        do {
+            let backup = try second.map(folder)
+            return try Copies(folder: folder(in: first), second: backup, sources: sources, parent: parent, made: made)
+        } catch {
+            await removeEmpty(made)
+            throw error
+        }
     }
 
     // Mounted camera media gets a prompt. Other volumes remain available via the manual picker.
