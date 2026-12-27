@@ -420,3 +420,53 @@ test "high contrast stripes saturate on both camera phase grids, strided and dir
     for ([_]f64{ -7573.218, std.math.nan(f64), -std.math.inf(f64), 0.5, 1.5, 65535.5, std.math.inf(f64) }, [_]u16{ 0, 0, 0, 0, 2, 65535, 65535 }) |v, expected|
         try testing.expectEqual(expected, quantize(v));
 }
+
+test "camera lens profiles preserve every float through odd crops, strips and rotations" {
+    // Radial fits from public Q3, ZR, R6 Mark III and a7 IV samples.
+    // From fotopolis_L1000161, Nikon_ZR_FX_L, ddddavid_95A1895 and the
+    // ILCE-7M4 ISO 100 14-bit compressed RAW.
+    // Keep the crop corners, the final unpaired column and a short last strip.
+    const profiles = [_]Radial{
+        .{ .{ 0.9997102874459332, -0.054183748633154775, -0.08020577284887227, 0.043826331181022526 }, .{ 0.999265877659388, -0.05308225189021238, -0.0811073473260897, 0.043940101288855615 }, .{ 0.9991384192820073, -0.05201410323640301, -0.08128633555895337, 0.04342493455312281 } },
+        .{ .{ 1.0001907566460528, 0.0002883075429148102, -0.0003094935861921369, 0.00007135074545858356 }, .{ 1, 0, 0, 0 }, .{ 1.0001121330925222, 0.0002819730798888554, -0.0004292975550400207, 0.00009897038886137787 } },
+        .{ .{ 1.0000130364358832, 0.000020547475259491373, -0.000027468972629096094, 0.00003172729786938368 }, .{ 1, 0, 0, 0 }, .{ 0.9999888209064743, 0.00010084730702431639, -0.0001341910693489989, 0.000028548177281360888 } },
+        .{ .{ 0.9998316084009906, -0.0005174903955676587, 0.00013985383954551872, 0.00017605145582161742 }, .{ 1, 0, 0, 0 }, .{ 1.0000975623044113, -0.0002005528140285445, 0.00033614792404019697, -0.00017175933496671003 } },
+    };
+    const w = 119;
+    const h = 79;
+    const Job = struct {
+        source: [*]const Camera,
+        stride: usize,
+        output: [*]RGB,
+        planes: *const Radial,
+        rotated: bool,
+        failed: std.atomic.Value(bool) = .init(false),
+
+        fn rows(self: *@This(), first: usize, end: usize) void {
+            const status = warp(Camera, self.source, w + 6, h + 6, self.stride, self.output + first * w, 3, first + 3, w, end - first, 62.5, 42.5, 76, self.planes, true, self.rotated);
+            if (status != 0) self.failed.store(true, .monotonic);
+        }
+    };
+    var input: [(w + 10) * (h + 6)]Camera = undefined;
+    for (&input, 0..) |*p, i| p.* = .{ @truncate(1777 * i), @truncate(71 * i), @truncate(i * i) };
+    var pixels: [w * h]RGB = undefined;
+    var upright: [w * h]RGB = undefined;
+    const expected = [_]u64{ 0xf3693eacc5b6c228, 0xadb5b56aba256084, 0x6fcb95d8be9e88b9, 0x8ebbc968f1bb8ebc };
+    for (&profiles, 0..) |*planes, index| {
+        for ([_]usize{ 1, 3, 5 }) |workers| {
+            var hash = std.hash.Wyhash.init(0);
+            for ([_]bool{ false, true }) |rotated| {
+                @memset(&pixels, @splat(-1));
+                var job = Job{ .source = &input, .stride = if (index == 2) w + 10 else w + 6, .output = &pixels, .planes = planes, .rotated = rotated };
+                @import("develop.zig").strips(&job, h, workers, Job.rows);
+                try testing.expect(!job.failed.load(.monotonic));
+                // The app turns the corrected sensor plane after filtering.
+                for (std.enums.values(@import("raw_rotation.zig").Rotation)) |rotation| {
+                    rotation.turn(RGB, &pixels, &upright, w);
+                    hash.update(std.mem.sliceAsBytes(&upright));
+                }
+            }
+            try testing.expectEqual(expected[index], hash.final());
+        }
+    }
+}
