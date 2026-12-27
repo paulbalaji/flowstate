@@ -322,9 +322,10 @@ extension Checks {
         // Pictures from 0.5.0 can show blue lamps black. Stand in the camera's
         // picture for them and expect a new one, not the old one.
         let drawn = try FileManager.default.contentsOfDirectory(atPath: previews.path).filter { $0.contains(".raw2.") }
-        for file in drawn {
+        // The grid leaves no Loupe preview of a noisy RAW, but 0.5.0 did.
+        for file in Set(drawn + [viewer.engineProxy(added)?.lastPathComponent].compactMap { $0 }) {
             let old = previews.appending(path: file.replacingOccurrences(of: ".raw2.", with: ".raw."))
-            try FileManager.default.removeItem(at: previews.appending(path: file))
+            try? FileManager.default.removeItem(at: previews.appending(path: file))
             try? FileManager.default.removeItem(at: old)
             try await viewer.writeRenderedJPEG(early.image, to: old, options: ExportOptions())
         }
@@ -379,7 +380,8 @@ extension Checks {
             try await reference.writeRenderedJPEG(developed, to: saved, options: options)
             let grid = try await engine.preview(brighter, edge: 640)
             let expected = try await reference.preview(photo, edge: 640)
-            try expect(try bytes(grid) == bytes(expected), "\(name) thumbnails use RAW Whites")
+            // The two images can hold the same pixels in a different channel order.
+            try expect(try difference(grid, expected).size < 0.01, "\(name) thumbnails use RAW Whites")
         }
         func time(_ change: (inout Edits) -> Void) async throws -> String {
             var times = [Duration]()
@@ -416,7 +418,7 @@ extension Checks {
         guard let first = engine.engineProxy(photo), let second = engine.engineProxy(mono) else { throw Failure("FAIL \(name) preview names") }
         try expect(try Data(contentsOf: first) != Data(contentsOf: second),
                    "\(name) saves each profile separately")
-        other.edits = Edits()
+        other.edits = other.initialEdits
         try expect(try await bytes(engine.preview(other, edge: 640)) == initial, "\(name) keeps its Colour preview")
 
         other.edits.exposure = 1
@@ -482,7 +484,7 @@ extension Checks {
             (.colour, 0.3, nil, 3), (.mono, 0, nil, 0), (.mono, 1, nil, 0)
         ]
         for (profile, exposure, white, stack) in cases {
-            photo.edits = Edits()
+            photo.edits = photo.initialEdits
             photo.edits.profile = profile
             if stack > 0 { edited(&photo.edits) }
             if stack == 1 { photo.edits.finishing?.sharpen = 0 }
@@ -490,6 +492,9 @@ extension Checks {
             photo.edits.exposure = exposure
             photo.edits.white = white
             photo.edits.contrast = 1.1
+            // Develop holds a frame with this colour noise reduction. Without it the
+            // grid's saved picture stands in, which gets Contrast after the RAW curve.
+            _ = try await engine.prepareEngine(photo)
             // A crop leaves the preview smaller than 2048.
             let preview = try await engine.preview(photo, edge: 2048)
             let exported = try await exportedJPEG(photo, engine: engine, folder: folder, edge: max(preview.width, preview.height))
@@ -519,6 +524,7 @@ extension Checks {
                   let tiff = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
                 throw Failure("FAIL \(name) TIFF: \(report.failed)")
             }
+            _ = try await engine.prepareEngine(photo)
             let shown = try await engine.preview(photo, edge: 2048), mean = try difference(shown, tiff)
             let profile = info[kCGImagePropertyProfileName] as? String
             print("TIFF against preview \(name), \(space.rawValue) (\(profile ?? "no profile")): mean \(mean.size), shift \(mean.shift) of 255, " +
