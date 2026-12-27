@@ -51,8 +51,7 @@ sg_comparison_metrics sg_comparison_layout(double width, double height,
 typedef struct { double x, y, width, height; } sg_viewport;
 sg_viewport sg_viewport_pixels(double width, double height, double screen_w, double screen_h,
                               double centre_x, double centre_y, int32_t zoom);
-sg_inspector_metrics sg_inspector_layout(double width, double height, uint32_t cropping,
-                                         double measured_panel_width);
+sg_inspector_metrics sg_inspector_layout(double width, double height, double measured_panel_width);
 
 #ifdef __cplusplus
 }

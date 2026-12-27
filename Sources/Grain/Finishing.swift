@@ -12,8 +12,8 @@ extension Photo {
     package var initialEdits: Edits { isRaw ? .rawDefaults : Edits() }
 }
 
-package enum GrainType: UInt32, Codable, CaseIterable, Sendable {
-    case standard, speckled, coarse, softColour, nightColour
+package enum GrainType: String, Codable, CaseIterable, Sendable {
+    case standard = "Standard", speckled = "Speckled", coarse = "Coarse", nightColour = "Night Colour"
 }
 
 // Catalogues saved before the grain picker have only the three sliders.
@@ -97,5 +97,15 @@ package struct FinishingEdits: Codable, Hashable, Sendable {
         // An imported Lightroom grain recipe always uses Standard.
         if key.hasPrefix("Grain") { grainType = .standard }
         return true
+    }
+}
+
+extension Edits {
+    /// Up to 0.3.1, Transform moved the photo inside the crop.
+    var cropsAfterTransform: Bool {
+        guard framing != nil || crop.ratio != nil, let finishing else { return false }
+        let neutral = FinishingEdits()
+        let moves: [KeyPath<FinishingEdits, Double>] = [\.vertical, \.horizontal, \.rotation, \.aspect, \.scale, \.offsetX, \.offsetY]
+        return moves.contains { finishing[keyPath: $0] != neutral[keyPath: $0] }
     }
 }

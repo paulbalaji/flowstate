@@ -12,10 +12,13 @@ struct PhotoCanvas: NSViewRepresentable {
     let developing: Bool
     let scrubbing: Bool
     let previewing: Bool
+    let covered: Bool
+    /// The crop tool draws the photo itself.
+    let hidden: Bool
     let viewport: CGRect
     let canvas: CGSize
     let zoom: Int
-    let prepared: (CGSize, CGSize?) -> Void
+    let prepared: (CanvasFrame, CGSize?) -> Void
     let changed: (Result<(CanvasFrame, CGRect?), Error>) -> Void
 
     // One strip beyond the tile still contains enlarged preview pixels.
@@ -106,7 +109,8 @@ package final class PhotoSurface: NSView {
         let settle = leaving || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
         if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
         let changed = clipping != request.clipping || view?.viewport != request.viewport ||
-            view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
+            view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing ||
+            view?.hidden != request.hidden
         #if TIMING
         if request.main, request.zoom > 0, view?.viewport != request.viewport, edits == request.picture.edits {
             answer = WindowTiming.Update(area: .canvas, photo: request.picture.id.value, input: WindowTiming.input,
@@ -152,7 +156,7 @@ package final class PhotoSurface: NSView {
                 let frame = saved.picture.frame
                 Task { [weak self] in
                     guard let self, ready?.frame === frame, view?.previewing == false else { return }
-                    request.prepared(CGSize(width: frame.width, height: frame.height), request.picture.needsDetails ? nil : frame.nativeSize)
+                    request.prepared(frame, request.picture.needsDetails ? nil : frame.nativeSize)
                 }
                 refine()
                 redraw()
@@ -206,7 +210,7 @@ package final class PhotoSurface: NSView {
                     }
                     #endif
                     ready = (frame, next, false)
-                    next.prepared(CGSize(width: frame.width, height: frame.height), next.picture.needsDetails ? nil : frame.nativeSize)
+                    next.prepared(frame, next.picture.needsDetails ? nil : frame.nativeSize)
                     refine(fade: fade)
                     if surface.device == nil { surface.device = frame.texture.device }
                     redraw()
@@ -219,6 +223,7 @@ package final class PhotoSurface: NSView {
 
     private func cancelRefinement() {
         refining?.cancel()
+        refining = nil
         fadingFit = nil
         detailOpacity = 1
         requested = nil
@@ -234,18 +239,24 @@ package final class PhotoSurface: NSView {
         if view.zoom == 0 {
             cancelRefinement()
             detail = nil
-            guard !view.previewing, !ready.settled,
-                  view.engine.hasEngineFrame(view.picture), view.engine.needsFit(view.picture) else { return }
+            guard !view.previewing, !ready.settled, ready.frame.source == .rendered,
+                  view.engine.needsFit(view.picture), !view.picture.isRaw || view.engine.hasEngineFrame(view.picture) else { return }
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
                     // Let navigation pass and give the main picture priority.
                     try await Task.sleep(for: .milliseconds(view.main ? (ready.request.scrubbing ? 40 : 120) : 600))
-                    guard let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main),
-                          let self, !Task.isCancelled else { return }
-                    fadingFit = frame
-                    try await blend()
-                    fadingFit = nil
-                    self.ready = (frame, view, true)
+                    let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main)
+                    guard let self, !Task.isCancelled else { return }
+                    // The opening image fades out on presentation. Only blend
+                    // here when the reduced frame was itself on screen.
+                    if let frame, self.view?.covered != true {
+                        fadingFit = frame
+                        try await blend()
+                        fadingFit = nil
+                    }
+                    refining = nil
+                    self.ready = (frame ?? ready.frame, view, true)
+                    if let frame { view.prepared(frame, view.picture.needsDetails ? nil : frame.nativeSize) }
                     redraw()
                 } catch {
                     if !Task.isCancelled { view.changed(.failure(error)) }
@@ -287,7 +298,7 @@ package final class PhotoSurface: NSView {
                 guard let frame else {
                     // A transparent pixel may only survive at full resolution.
                     detail = nil
-                    view.prepared(CGSize(width: ready.frame.width, height: ready.frame.height), nil)
+                    view.prepared(ready.frame, nil)
                     return
                 }
                 detail = (frame, rect, photo.edits, true)
@@ -333,7 +344,10 @@ package final class PhotoSurface: NSView {
             redraw()
         }
     }
-    @objc private func visibilityChanged(_ notification: Notification) { redraw() }
+    @objc private func visibilityChanged(_ notification: Notification) {
+        retries = 0
+        redraw()
+    }
 
     package override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); redraw() }
     package override func setFrameSize(_ newSize: NSSize) {
@@ -345,14 +359,19 @@ package final class PhotoSurface: NSView {
     // Offscreen capture reads the prepared texture directly. There is no
     // display to present a drawable on until the window becomes visible.
     private func redraw() {
-        guard let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        // macOS drops every frame of a transparent layer.
+        guard view?.hidden != true, let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        if view?.zoom == 0, view?.covered == true, refining != nil { return }
         submission += 1
         let draw = submission, batch = generation.withLock { $0 }
         let size = convertToBacking(bounds).size
         // A zoomed drawable covers the viewport, never the whole original.
         let fit = view?.zoom == 0
-        let pixels = CGSize(width: min(fit ? CGFloat(frame.width) : .infinity, max(1, size.width.rounded())),
-                            height: min(fit ? CGFloat(frame.height) : .infinity, max(1, size.height.rounded())))
+        // Blend at the incoming resolution. Otherwise the sharper crop
+        // stays small until the very last frame of the fade.
+        let target = fadingFit ?? frame
+        let pixels = CGSize(width: min(fit ? CGFloat(target.width) : .infinity, max(1, size.width.rounded())),
+                            height: min(fit ? CGFloat(target.height) : .infinity, max(1, size.height.rounded())))
         if surface.drawableSize != pixels { surface.drawableSize = pixels }
         guard let drawable = surface.nextDrawable(),
               let command = self.draw(frame, to: drawable.texture) else { retry(draw); return }
@@ -401,17 +420,19 @@ package final class PhotoSurface: NSView {
     private func retry(_ draw: Int, error: Error? = nil) {
         guard submission == draw, presented < draw, ready != nil else { return }
         let batch = generation.withLock { $0 }
-        // A drawable can be temporarily unavailable. A rejected command
-        // will not improve by resubmitting the same work.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+        // macOS drops frames while a display wakes or a window comes back. Keep
+        // the finished picture and try again, less often the longer it takes.
+        // A rejected command will not improve by resubmitting the same work.
+        let pause: Double = retries < 2 ? 0.02 : min(5, 0.05 * Double(1 << min(retries, 8)))
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in
             guard let self, submission == draw, presented < draw, generation.withLock({ $0 == batch }),
                   let ready, ready.request.picture.edits == edits else { return }
-            if error == nil, retries < 2 {
+            guard let error else {
                 retries += 1
                 redraw()
                 return
             }
-            if let error { Logger().error("Presentation failed: \(error.localizedDescription)") }
+            Logger().error("Presentation failed: \(error.localizedDescription)")
             generation.withLock { $0 += 1 }
             self.ready = nil
             cancelRefinement()

@@ -111,7 +111,7 @@ extension Checks {
         model.update(current, at: [0, 1])
         var edit = current[1]
         edit.edits.exposure = 1
-        let inverse = model.inverse(current, slots: [1], replacingWith: [edit], editsOnly: true)
+        let inverse = try model.inverse(current, slots: [1], replacingWith: [edit])
         current[1] = edit
         try db.save([edit])
         try padded.write(to: file, options: .atomic)

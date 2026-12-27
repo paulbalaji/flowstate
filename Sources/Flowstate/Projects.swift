@@ -31,11 +31,15 @@ final class Projects {
     init(library: Library? = nil) {
         if let library { self.library = library }
         else { open(nil) }
+        // Closing the window ends the app too.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.library?.keepCrop() }
+        }
     }
 
     // The background task owns the connection until the backup and upgrade
     // are complete. Only the main actor uses it after the handover.
-    @concurrent private static func prepare(_ file: URL?, root: URL, create: Bool) async throws -> sending (Catalogue, [Photo], [URL], [SavedFilter], Library.InitialIndex) {
+    @concurrent private static func prepare(_ file: URL?, root: URL, create: Bool) async throws -> sending (Catalogue, [Photo], [URL], [SavedFilter]) {
         let db: Catalogue
         if let file {
             let path = create ? file : file.standardizedFileURL.resolvingSymlinksInPath()
@@ -43,9 +47,7 @@ final class Projects {
             db = try Catalogue.project(path, cache: root, create: create)
         } else { db = try Catalogue(at: root) }
         try Task.checkCancellation()
-        let photos = try db.loadUpdated()
-        try Task.checkCancellation()
-        return try (db, photos, db.trackedFolders(), db.savedFilters(), Library.InitialIndex(db, photos))
+        return try (db, db.loadUpdated(), db.trackedFolders(), db.savedFilters())
     }
 
     func stopOpening() {
@@ -65,6 +67,8 @@ final class Projects {
             library?.error = "Finish the current operation before switching projects."
             return
         }
+        // Before reading, in case it is the same project again.
+        if let library, !library.keepCrop() { return }
         loadingFile = url
         loader = Task {
             defer {
@@ -79,9 +83,9 @@ final class Projects {
             do {
                 if let backup, let url { try await Catalogue.restore(from: backup, to: url) }
                 try Task.checkCancellation()
-                let (db, photos, folders, filters, index) = try await Self.prepare(url, root: root, create: create)
+                let (db, photos, folders, filters) = try await Self.prepare(url, root: root, create: create)
                 try Task.checkCancellation()
-                let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters, prepared: index)
+                let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters)
                 library?.clearUndo()
                 library?.savePosition()
                 library?.stopMonitoring()

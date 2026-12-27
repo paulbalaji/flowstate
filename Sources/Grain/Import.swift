@@ -195,6 +195,13 @@ extension Imaging {
         return [kCGImageSourceTypeIdentifierHint: type.identifier] as CFDictionary
     }
 
+    // A reduced decode can succeed after only the first progressive scans.
+    // Require an end marker after the last scan, allowing appended metadata.
+    static func hasJPEGEnd(_ data: Data) -> Bool {
+        guard let scan = data.range(of: Data([0xff, 0xda]), options: .backwards) else { return false }
+        return data.range(of: Data([0xff, 0xd9]), in: scan.upperBound..<data.endIndex) != nil
+    }
+
     private func readSource(_ input: URL, digest: String, photographer: String, bytes: Data? = nil) throws -> Photo {
         try Task.checkCancellation()
         let imageSource = if let bytes { CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input)) }
@@ -205,8 +212,13 @@ extension Imaging {
         }
         var dngDigest: String?
         let image: CGImage
-        try Self.checkJPEG(source)
-        if bytes != nil {
+        if let bytes {
+            if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
+                guard bytes.suffix(2).elementsEqual([0xff, 0xd9]) || Self.hasJPEGEnd(bytes) else {
+                    throw Failure("The JPEG is damaged or incomplete.")
+                }
+                _ = try Self.checkedJPEG(source, subsample: 8)
+            }
             guard let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
@@ -214,7 +226,7 @@ extension Imaging {
                 kCGImageSourceShouldCacheImmediately: true
             ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
             image = embedded
-            if let bytes { dngDigest = Self.dngDigest(input, bytes) }
+            dngDigest = Self.dngDigest(input, bytes)
         } else {
             if Self.raw.contains(input.pathExtension.lowercased()) {
                 let data = try Self.readCameraFile(input, limit: Self.originalLimit)
@@ -226,8 +238,7 @@ extension Imaging {
                 let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
                 image = try develop(frame, edits: .rawDefaults, edge: 2048)
             } else {
-                guard let frame = Self.thumbnail(source, edge: 2048) else { throw Failure("Cannot decode \(input.lastPathComponent) on this Mac.") }
-                image = try context.convert(frame, format: .RGBA8, space: Self.rgb)
+                image = try savedPicture(input)
             }
         }
         let corrections = bytes.flatMap { Self.raw.contains(input.pathExtension.lowercased()) ? LensCorrections.read($0) : nil }
@@ -236,7 +247,7 @@ extension Imaging {
                                  width: image.width, height: image.height)
         photo.dngDigest = dngDigest
         photo.picture = Picture(image)?.signature
-        let preview = bytes == nil ? (photo.isRaw ? Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
+        let preview = bytes == nil ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
             try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
         }
@@ -299,6 +310,7 @@ extension Imaging {
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
                      settings: settings.joined(separator: "  ·  "),
                      correctable: correctable)
+        photo.exifOrientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
         photo.edits = photo.initialEdits
         photo.exif = metadata
         photo.rendering = Rendering()

@@ -72,7 +72,7 @@ package struct FileStamp: Hashable, Codable {
         self.init(info)
     }
 
-    private init(_ info: stat) {
+    init(_ info: stat) {
         identity = Identity(device: info.st_dev, inode: info.st_ino)
         size = info.st_size
         seconds = info.st_mtimespec.tv_sec

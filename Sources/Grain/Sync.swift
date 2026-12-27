@@ -38,14 +38,33 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .rotation: "Rotate (Transform)"
         case .vignette: "Post-Crop Vignette"
         case .grain: "Grain"
-        case .crop: "Crop & 90° Turns"
+        case .crop: "Crop & Rotation"
         }
     }
+
+    package static let standard: Set<EditGroup> = {
+        let groups = sg_standard_edit_groups()
+        return Set(allCases.filter {
+            switch $0 {
+            case .profile: groups.profile
+            case .whiteBalance: groups.white_balance
+            case .exposure, .contrast, .highlights, .shadows, .whites, .blacks: groups.tone
+            case .texture, .clarity, .dehaze, .vibrance, .saturation: groups.presence
+            case .parametricCurve, .pointCurve: groups.curves
+            case .mixer, .grayMixer: groups.mixer
+            case .grading: groups.grading
+            case .calibration: groups.calibration
+            case .sharpening, .luminanceNoise, .colorNoise: groups.detail
+            case .distortion, .lensVignette: groups.lens
+            case .transform, .rotation: groups.transform
+            case .vignette, .grain: groups.effects
+            case .crop: groups.crop
+            }
+        })
+    }()
 }
 
 extension Photo {
-    package var copyGroups: Set<EditGroup> { modifiedGroups.subtracting([.crop]) }
-
     package var modifiedGroups: Set<EditGroup> {
         var groups = edits.modifiedGroups
         if isRaw {
@@ -102,7 +121,7 @@ extension Edits {
     // RAW temperature and tint are absolute. A finished picture has only
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
-                          preservingBalance: Set<Photo.ID> = []) throws -> (edits: [Edits], skipped: Int) {
+                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil) throws -> (edits: [Edits], skipped: Int) {
         var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
         var skipped = 0
@@ -118,18 +137,21 @@ extension Edits {
                 skipped += 1
             }
         }
+        // A turn alone leaves each photo its own crop.
+        if let origin, previous.map({ $0.framing != framing }) ?? groups.contains(.crop) {
+            for i in photos.indices {
+                var item = photos[i]
+                item.edits = values[i]
+                item.adoptCrop(from: origin)
+                values[i] = item.edits
+            }
+        }
         return (values, skipped)
     }
 
     private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil) throws -> [Edits] {
         // Bound the transient JSON arena even for Select All on a large shoot.
         let selected = groups.map(\.rawValue)
-        // Apply once to a selection with identical settings. White balance
-        // eligibility is still checked per original by the caller.
-        if targets.count > 1, let first = targets.first, targets.dropFirst().allSatisfy({ $0 == first }) {
-            let values: [Edits] = try Request(targets: [first], source: self, previous: previous, selected: selected, modified: false).run()
-            return Array(repeating: values[0], count: targets.count)
-        }
         var results = [Edits]()
         results.reserveCapacity(targets.count)
         for start in stride(from: 0, to: targets.count, by: 256) {

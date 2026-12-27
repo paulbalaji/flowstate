@@ -39,10 +39,6 @@ extension String {
     }
 }
 
-private extension Flag {
-    var code: UInt8 { self == .pick ? 1 : self == .reject ? 2 : 0 }
-}
-
 struct Fields {
     var bytes = [UInt8]()
     mutating func raw(_ value: String) -> sg_span {
@@ -80,7 +76,7 @@ struct Fields {
         r.iso = exif.iso ?? 0
         r.shutter = exif.shutter ?? 0
         r.rating = Int64(p.rating)
-        r.flag = p.flag.code
+        r.flag = p.flag == .pick ? 1 : p.flag == .reject ? 2 : 0
         r.master_length = p.virtualCopy == nil ? 0 : p.url.path.utf8.count
         return r
     }
@@ -120,10 +116,6 @@ package final class PhotoModel {
         precondition(restoring == nil || restoring?.count == rows.count)
         sg_model_update(model, fields.bytes, rows, slots, rows.count, restoring)
         count = restoring == nil ? max(count, slots.max()! + 1) : count + slots.count
-    }
-
-    package func mark(_ value: Photo.Mark, at slot: Int) -> UInt64 {
-        sg_model_mark(model, slot, Int64(value.rating), value.flag.code)
     }
 
     package func remove(_ slots: [Int]) {
@@ -206,47 +198,46 @@ package final class PhotoModel {
 
 extension PhotoModel {
     package final class Inverse {
-        fileprivate var ids: [UInt64]
-        fileprivate enum Values {
-            case edits([Edits])
-            case photos([(Photo, Bool)])
-        }
-        fileprivate let values: Values
+        fileprivate let action: OpaquePointer
+        fileprivate let restoresEdits: [Bool]
 
-        fileprivate init(_ ids: [UInt64], _ values: Values) {
-            self.ids = ids
-            self.values = values
+        fileprivate init(action: OpaquePointer, restoresEdits: [Bool]) {
+            self.action = action
+            self.restoresEdits = restoresEdits
         }
+
+        deinit { sg_inverse_destroy(action) }
     }
 
-    package func inverse(_ photos: [Photo], slots: [Int], replacingWith changes: [Photo], editsOnly: Bool) -> Inverse {
-        let ids = slots.map { sg_model_identity(model, $0) }
-        if editsOnly { return Inverse(ids, .edits(slots.map { photos[$0].edits })) }
-        return Inverse(ids, .photos(zip(slots, changes).map { (photos[$0], photos[$0].edits != $1.edits) }))
+    package func inverse(_ photos: [Photo], slots: [Int], replacingWith changes: [Photo]) throws -> Inverse {
+        let data = Array(try JSONEncoder().encode(slots.map { photos[$0] }))
+        guard let action = sg_inverse_create(model, slots, slots.count, data, data.count) else {
+            throw Failure("Cannot save the previous edits.")
+        }
+        let restoresEdits = zip(slots, changes).map { photos[$0].edits != $1.edits }
+        return Inverse(action: action, restoresEdits: restoresEdits)
     }
 
     package func discard(_ slots: [Int], from inverse: Inverse) -> Bool {
-        let count = inverse.ids.count
-        return sg_inverse_discard(model, &inverse.ids, count, slots, slots.count)
+        sg_inverse_discard(model, inverse.action, slots, slots.count)
     }
 
     package func resolve(_ inverse: Inverse, in photos: [Photo]) throws -> ([Int], [Photo]) {
-        var slots = [Int](), records = [Photo]()
-        for (i, id) in inverse.ids.enumerated() where id != 0 {
-            guard let slot = slot(id) else { throw Failure("A photo is no longer in this project.") }
-            var photo = photos[slot]
-            switch inverse.values {
-            case .edits(let edits): photo.edits = edits[i]
-            case .photos(let snapshots):
-                let (snapshot, restoresEdits) = snapshots[i]
-                var restored = photo.restoringChanges(from: snapshot)
-                // Reconnecting a drive can resolve As Shot between a rating and its undo.
-                if !restoresEdits { restored.edits = photo.edits }
-                photo = restored
-            }
-            slots.append(slot)
-            records.append(photo)
+        var slots = [Int](repeating: 0, count: inverse.restoresEdits.count)
+        var length = 0
+        guard let data = sg_inverse_resolve(model, inverse.action, &slots, inverse.restoresEdits.count, &length) else {
+            throw Failure("A photo is no longer in this project.")
         }
+        let values = try JSONDecoder().decode([Photo].self, from: Data(bytes: data, count: length))
+        var records = [Photo]()
+        for (index, slot) in slots.enumerated() where slot >= 0 {
+            let current = photos[slot]
+            var restored = current.restoringChanges(from: values[index])
+            // A drive can reconnect and resolve As Shot between a rating and its undo.
+            if !inverse.restoresEdits[index] { restored.edits = current.edits }
+            records.append(restored)
+        }
+        slots.removeAll { $0 < 0 }
         return (slots, records)
     }
 

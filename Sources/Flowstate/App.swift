@@ -183,10 +183,14 @@ struct Flowstate: App {
 
 // Capture only the workspace. Preset discovery, volume monitoring and project
 // restoration belong to the live window and never run for documentation.
-@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool) throws -> some View {
+@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool, native: Bool = false) throws -> some View {
     let library = try Library(catalogue: catalogue)
     library.thumbnail = 182
-    if develop { library.send(.develop) }
+    if native {
+        library.send(develop ? .develop : .loupe)
+        library.send(.zoom)
+        if !develop { library.send(.inspector) }
+    } else if develop { library.send(.develop) }
     else if let root = library.folderRows.first, root.hasChildren {
         library.toggleFolder(root.path)
         library.scope = .folder(root.path)
@@ -340,7 +344,7 @@ struct Workspace: View {
                                        groups: lib.editingPreset?.saved?.groups ?? lib.sheetSource?.presetGroups ?? [],
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
-                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.sheetSource?.copyGroups ?? [])
+                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.copyGroups)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: Array(lib.visible), scope: lib.scope.title, dismiss: lib.cancelPresentation)
@@ -385,11 +389,11 @@ struct Workspace: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             guard lib.keyboard.drag != nil else { return }
             lib.cancelSlider()
-            if sliderFocused == true, !lib.presenting { browsing = true }
+            if sliderFocused == true, !lib.presenting { photoTakesKeys() }
         }
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
-            browsing = !lib.presenting
+            if lib.presenting { browsing = false } else { photoTakesKeys() }
         }
         .onChange(of: lib.current) {
             if keyOwner == .slider { focusPhoto() }
@@ -403,6 +407,12 @@ struct Workspace: View {
     private func focusPhoto() {
         guard !lib.presenting, keyOwner != .external else { return }
         tabbing = false
+        photoTakesKeys()
+    }
+
+    /// From the next key on, although SwiftUI moves its focus later.
+    private func photoTakesKeys() {
+        if browsing { lib.keyboard.arrived() } else { lib.keyboard.ask(nil) }
         browsing = true
     }
 
@@ -431,7 +441,8 @@ struct Workspace: View {
                             }
                         }
                         .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
-                        .onAppear { browsing = true }
+                        .onAppear { photoTakesKeys() }
+                        .onChange(of: browsing) { if browsing { lib.keyboard.arrived() } }
                         .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { browsing = true }
                     if !state.full && state.toolbar { toolbar(layout).focusSection() }
@@ -525,10 +536,8 @@ struct Workspace: View {
                 .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe").disabled(lib.current == nil)
             if !lib.develop {
                 Button("Compare") { lib.send(.comparePhotos) }
-                    .buttonStyle(ToolButtonStyle(word: true, width: 62))
-                    .help(lib.incoming?.copied == false && !lib.canComparePhotos
-                          ? "Available when these photos have been added." : "Compare photos (C)")
-                    .disabled(!lib.canComparePhotos)
+                    .buttonStyle(ToolButtonStyle(word: true, width: 62)).help("Compare photos (C)")
+                    .disabled(lib.visible.count < 2 || lib.job != nil)
             }
             if single {
                 Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }
@@ -694,7 +703,7 @@ struct Workspace: View {
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
                                               clipping: lib.clipping, openingIn: lib, plate: lib.compare ? "After" : nil, scrubbing: lib.drafting,
                                               preview: lib.previewEdits(for: photo),
-                                              cropEditor: lib.cropTool ? lib : nil,
+                                              crop: lib.cropTool ? lib.crop : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
                                               toggleZoom: { lib.send(.zoom) })
@@ -722,20 +731,11 @@ struct Workspace: View {
                     let grid = WorkspaceLayout.Grid(width: viewport.size.width, preferred: lib.thumbnail,
                                                     height: viewport.size.height, style: state.grid_style)
                     let position = lib.gridPosition, height = viewport.size.height
-                    let items = lib.visible
-                    let rows = (items.count + grid.columns - 1) / grid.columns
                     ScrollViewReader { proxy in
                         ScrollView {
-                            // Looking up a distant row must not ask every preceding photo for its identity.
-                            LazyVStack(alignment: .leading, spacing: grid.gap) {
-                                ForEach(0..<rows, id: \.self) { row in
-                                    let start = row * grid.columns
-                                    HStack(spacing: grid.gap) {
-                                        ForEach(items[start..<min(start + grid.columns, items.count)]) { item in
-                                            interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }
-                                                .frame(width: grid.cell)
-                                        }
-                                    }
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: grid.gap), count: grid.columns), spacing: grid.gap) {
+                                ForEach(lib.visible) { item in
+                                    interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }.id(item.id)
                                 }
                             }.padding(grid.inset)
                             .id("grid")
@@ -747,12 +747,7 @@ struct Workspace: View {
                         .onChange(of: lib.current, initial: true) { old, id in
                             if old == id, let position {
                                 proxy.scrollTo("grid", anchor: UnitPoint(x: 0, y: position))
-                            } else if let index = lib.visibleIndex(id) {
-                                proxy.scrollTo(index / grid.columns)
-                            }
-                        }
-                        .onChange(of: grid.columns) {
-                            if let position { proxy.scrollTo("grid", anchor: UnitPoint(x: 0, y: position)) }
+                            } else if let id { proxy.scrollTo(id) }
                         }
                     }
                 }
@@ -790,9 +785,9 @@ struct Workspace: View {
                 .accessibilityLabel("\(item.name), \(issue.badgeTitle) original")
                 .help(issue.badgeTitle + " · " + issue.badgeHelp)
             }
-            if item.edits.framing != nil {
-                Glyph(.crop, size: 12, label: "Imported crop").foregroundStyle(Color.active).photoPlate()
-                    .help("Imported crop · Press R to replace or reset")
+            if item.edits.cropped {
+                Glyph(.crop, size: 12, label: "Cropped").foregroundStyle(Color.active).photoPlate()
+                    .help("Cropped · Press R to change")
             }
         }.padding(3)
     }
@@ -888,9 +883,28 @@ struct Workspace: View {
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
            owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
-            // On macOS 15 SwiftUI gives its focus views to other controls on every update, so Tab may not reach the sliders.
+            if owner == .slider, !lib.keyboard.reachesAll(), let (rows, focused) = lib.keyboard.panelRows() {
+                let next = focused + (event.modifierFlags.contains(.shift) ? -1 : 1)
+                if rows.indices.contains(next) {
+                    rows[next].scrollToVisible(rows[next].bounds.insetBy(dx: 0, dy: -Style.headerHeight))
+                    lib.keyboard.ask(rows[next])
+                    rows[next].focus()
+                } else {
+                    photoTakesKeys()
+                }
+                return true
+            }
+            // Before macOS 26 SwiftUI gives its focus views to other controls on every update, which sends AppKit's key loop
+            // round in circles. Its own Tab works there. On macOS 27 its own Tab stays on the photo.
+            guard #available(macOS 26, *) else { return false }
             if event.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) }
             else { window.selectNextKeyView(nil) }
+            return true
+        }
+        // The focus may arrive after the next key. An arrow still belongs to the slider that Tab chose.
+        if let row = lib.keyboard.pendingRow, owner == .slider, (123...126).contains(event.keyCode),
+           event.modifierFlags.isDisjoint(with: [.command, .control]) {
+            row.step(event.keyCode == 124 || event.keyCode == 126 ? 1 : -1, event.modifierFlags.contains(.shift), event.modifierFlags.contains(.option))
             return true
         }
         guard !lib.presenting, let input = WorkspaceShortcut.input(event) else { return false }
@@ -929,12 +943,12 @@ struct Workspace: View {
         case .auto(let balance): if lib.job == nil { lib.autoAdjust(photo, whiteBalance: balance) }
         case .reveal: Finder.reveal(photo.url)
         case .selectAll: lib.selectAll()
-        case .rotate(let turn): lib.change(lib.markTargets, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
+        case .rotate(let turn): lib.mark(editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
         case .rate, .flag, .star, .comparePhotos: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
-        case .swapCropAspect, .acceptCrop, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
+        case .swapCropAspect, .finishTool, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
              .compare, .zoom, .before, .space, .panels, .escape, .header, .strip, .sidebar, .inspector,
              .toolbar, .resize, .magnify, .ingest: return false
         }

@@ -230,12 +230,6 @@ export fn sg_model_destroy(m: *Model) void {
 export fn sg_model_update(m: *Model, bytes: [*]const u8, records: [*]const Record, slots: [*]const usize, count: usize, restoring: ?[*]const u64) void {
     m.update(bytes, records[0..count], slots[0..count], restoring) catch @panic("out of memory");
 }
-export fn sg_model_mark(m: *Model, slot: usize, rating: i64, flag: u8) u64 {
-    const photo = &m.photos.items[slot];
-    photo.row.rating = rating;
-    photo.row.flag = flag;
-    return photo.id;
-}
 // Compact in catalogue order. Surviving photos keep their session IDs, so
 // earlier undo actions and edits still resolve after another photo is removed.
 export fn sg_model_remove(m: *Model, slots: [*]const usize, count: usize) void {
@@ -391,15 +385,39 @@ export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]con
     return n;
 }
 
-export fn sg_model_identity(m: *const Model, slot: usize) u64 {
-    return m.photos.items[slot].id;
+// UndoManager owns the lifetime and grouping of actions. Each action holds a
+// batch of stable identities and the value snapshots from before the write.
+const Inverse = struct {
+    ids: []u64,
+    snapshots: Text,
+};
+
+export fn sg_inverse_create(m: *const Model, slots: [*]const usize, count: usize, data: [*]const u8, length: usize) ?*Inverse {
+    const action = alloc.create(Inverse) catch return null;
+    const ids = alloc.alloc(u64, count) catch {
+        alloc.destroy(action);
+        return null;
+    };
+    for (ids, slots[0..count]) |*id, slot| id.* = m.photos.items[slot].id;
+    action.* = .{ .ids = ids, .snapshots = alloc.dupe(u8, data[0..length]) catch {
+        alloc.free(ids);
+        alloc.destroy(action);
+        return null;
+    } };
+    return action;
+}
+
+export fn sg_inverse_destroy(action: *Inverse) void {
+    alloc.free(action.snapshots);
+    alloc.free(action.ids);
+    alloc.destroy(action);
 }
 
 // Only cancellation or failure of Add retires identities permanently.
 // Keep snapshot offsets stable for surviving members of a batch.
-export fn sg_inverse_discard(m: *const Model, ids: [*]u64, length: usize, slots: [*]const usize, count: usize) bool {
+export fn sg_inverse_discard(m: *const Model, action: *Inverse, slots: [*]const usize, count: usize) bool {
     var empty = true;
-    for (ids[0..length]) |*id| {
+    for (action.ids) |*id| {
         if (m.ids.get(id.*)) |slot| {
             if (std.sort.binarySearch(usize, slots[0..count], slot, orderSlot) != null) id.* = 0;
         }
@@ -410,6 +428,13 @@ export fn sg_inverse_discard(m: *const Model, ids: [*]u64, length: usize, slots:
 
 fn orderSlot(a: usize, b: usize) std.math.Order {
     return std.math.order(a, b);
+}
+
+export fn sg_inverse_resolve(m: *const Model, action: *const Inverse, slots: [*]usize, count: usize, length: *usize) ?[*]const u8 {
+    if (action.ids.len != count) return null;
+    for (action.ids, slots[0..count]) |id, *slot| slot.* = if (id == 0) absent else m.ids.get(id) orelse return null;
+    length.* = action.snapshots.len;
+    return action.snapshots.ptr;
 }
 
 const Recent = struct {

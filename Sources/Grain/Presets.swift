@@ -428,6 +428,7 @@ package struct Preset: Identifiable, Sendable {
 
     package func apply(to photo: inout Photo) {
         apply(to: &photo.edits, raw: photo.isRaw)
+        if let size = saved?.cropSize { photo.adoptCrop(from: size) }
         if saved == nil, photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
     }
 

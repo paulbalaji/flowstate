@@ -12,11 +12,13 @@ extension Library {
         guard !photos.isEmpty || !trackedFolders.isEmpty else { return }
         monitor = OriginalMonitor(self, receipts: receipts)
         monitor?.request()
+        readOrientations()
     }
 
     func stopMonitoring() {
         monitor?.stop()
         monitor = nil
+        orientations.stop()
     }
 }
 
@@ -52,7 +54,7 @@ extension Library {
 
     func watchFolders() {
         guard let library else { return }
-        let folders = library.originalFolders
+        let folders = Set(library.photos.lazy.map { $0.url.deletingLastPathComponent() })
         watch?.cancel()
         watch = Task { [weak self, events, trees = library.trackedFolders] in
             await events.watch(folders: folders, trees: trees) { [weak self] in self?.request() }

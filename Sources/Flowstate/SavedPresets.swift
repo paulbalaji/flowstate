@@ -51,9 +51,16 @@ extension Library {
             error = "The photo or its settings changed. Review the photo and try again."
             return nil
         }
+        // Which way up it is can arrive after the dialogue opened.
+        let photo = source == nil ? nil : active
+        if let photo, photo.needsOrientation, photo.edits.framing != nil, groups.contains(.crop) {
+            readOrientation(of: [photo])
+            error = "The original of \(photo.name) hasn’t been read yet. Connect its drive or try again in a moment."
+            return nil
+        }
         do {
             let saved = try personal.store.save(name: name, folder: folder, edits: source?.edits, raw: source?.isRaw ?? false,
-                                                groups: groups, original: editingPreset, replacing: replacing)
+                                                groups: groups, cropSize: photo?.cropSize, original: editingPreset, replacing: replacing)
             if let prior = editingPreset ?? replacing {
                 undoPreset(saved, previous: prior, restoring: editingPreset == nil ? nil : replacing, removing: nil)
             }

@@ -77,12 +77,6 @@ struct Dialog: View {
                     ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory },
                                                   set: { destination = $0 }), title: "Destination")
                         .frame(width: 225)
-                        .task {
-                            guard lib.exportNotice == nil, let previous = lib.previousExport,
-                                  let folder = await previous.availableFolder(),
-                                  !Task.isCancelled, destination == nil else { return }
-                            destination = folder
-                        }
                     ExportPanel(lib: lib, destination: destination)
                         .frame(width: min(580, max(1, space.width - 226)))
                 } else {
@@ -136,7 +130,7 @@ struct Dialog: View {
                                    seconds / 3600, seconds / 60 % 60, seconds % 60)
                 Text("\(shift)  ·  \(suggestion.support) supporting events  ·  \(suggestion.residual) s max. drift")
                     .font(.figures(Style.body)).foregroundStyle(Color.ink)
-                Text("Adjust \(photoCountLabel(plan?.targets.count ?? 0)) from \(suggestion.targetSerial) only.")
+                Text("Adjust \(plan?.targets.count ?? 0) selected frames from \(suggestion.targetSerial) only.")
                     .lineLimit(1).truncationMode(.middle)
             } else if mode == .events {
                 Text("Match at least two distinct events. Only the camera under Adjust will change.")
@@ -160,9 +154,7 @@ struct Dialog: View {
                 if lib.sheetSource?.virtualCopy != nil {
                     Text("This removes only this copy, its snapshots and its export history.")
                 } else {
-                    let copies = max(0, lib.sheetSelection.count - 1)
-                    let detail = copies == 0 ? "" : copies == 1 ? "its virtual copy, " : "its \(copies) virtual copies, "
-                    Text("This removes the photo, \(detail)snapshots and export history from the catalogue but keeps the original file on disk.")
+                    Text("This removes the photo, its virtual copies (\(max(0, lib.sheetSelection.count - 1))), snapshots and export history from the catalogue but keeps the original file on disk.")
                 }
             case .album, .rename:
                 StudioField("Collection name", text: $name)
@@ -313,8 +305,8 @@ private struct ExportPanel: View {
                             Text(destination?.path ?? "None selected")
                                 .font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(destination?.path ?? "Choose a folder")
                         }
-                        row("Existing files") {
-                            StudioPicker("Existing files", selection: $options.conflict, options: ExportConflict.allCases) { $0 == .number ? "Number" : $0.rawValue }
+                        row("If present") {
+                            StudioPicker("Existing files", selection: $options.conflict, options: ExportConflict.allCases) { $0.rawValue }
                         }
                     }
                     section("File naming") {
@@ -391,7 +383,7 @@ private struct ExportPanel: View {
         .onDisappear { checking?.cancel() }
         .onAppear {
             includeCredit = lib.sheetSelection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
-            if let previous = lib.previousExport { apply(previous.options) }
+            if lib.exportNotice != nil, let previous = lib.previousExport { apply(previous.options) }
             else { options = defaults }
         }
     }

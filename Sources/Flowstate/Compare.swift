@@ -10,9 +10,9 @@ import SwiftUI
     var state: sg_comparison
 
     init?(_ lib: Library) {
-        guard lib.canComparePhotos, let current = lib.current else { return nil }
+        guard !lib.develop, lib.job == nil, let current = lib.current else { return nil }
         let selected = lib.selected
-        let visible = lib.job == nil ? lib.visible.slots : lib.visible.slots.filter { !lib.photos[$0].needsDetails }
+        let visible = lib.visible.slots
         let order = selected.count <= 2 ? visible : visible.filter { selected.contains(lib.photos[$0].id) }
         guard order.count > 1, let first = order.firstIndex(where: { lib.photos[$0].id == current }) else { return nil }
         let second = order.firstIndex { lib.photos[$0].id != current && selected.contains(lib.photos[$0].id) }
@@ -113,20 +113,11 @@ import SwiftUI
 }
 
 extension Library {
-    var canComparePhotos: Bool {
-        guard !develop, visible.count > 1 else { return false }
-        if job == nil { return true }
-        guard incoming?.copied == false, let active, !active.needsDetails else { return false }
-        return visible.contains {
-            !$0.needsDetails && $0.id != active.id && (selected.count < 2 || selected.contains($0.id))
-        }
-    }
-
     // Keep Shift-to-advance on the candidate track. A mark on the chosen
     // photo moves to the first candidate without skipping it.
     func cull(_ key: WorkspaceShortcut) -> Bool {
         let advance: Bool
-        let update: (inout Photo.Mark) -> Void
+        let update: (inout Photo) -> Void
         switch key {
         case let .flag(value, next): advance = next; update = { $0.flag = value }
         case let .rate(value, next): advance = next; update = { $0.rating = value }
@@ -136,7 +127,7 @@ extension Library {
         default: return false
         }
         if let comparison {
-            mark(update, on: selected)
+            change(selected, update)
             if advance && error == nil {
                 if comparison.state.active == 0 { comparison.focus(1, in: self) }
                 else { comparison.step(1, in: self) }

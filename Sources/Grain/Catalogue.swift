@@ -146,6 +146,20 @@ package struct PathKey: Hashable, Codable, Sendable {
     }
 }
 
+/// Leaves a value out of the saved record.
+@propertyWrapper package struct Unsaved: Codable, Sendable {
+    package var wrappedValue: Int?
+    package init(wrappedValue: Int?) { self.wrappedValue = wrappedValue }
+}
+
+extension KeyedEncodingContainer {
+    mutating func encode(_: Unsaved, forKey _: Key) throws {}
+}
+
+extension KeyedDecodingContainer {
+    func decode(_: Unsaved.Type, forKey _: Key) throws -> Unsaved { Unsaved(wrappedValue: nil) }
+}
+
 package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
@@ -185,12 +199,6 @@ package struct Photo: Identifiable, Codable, Sendable {
         guard let virtualCopy else { return url.path }
         return "version:\(virtualCopy.utf8.count):\(virtualCopy):\(url.path)"
     }
-    fileprivate func checkedKey() throws -> String {
-        let key = catalogueKey
-        guard url.isFileURL, !key.utf8.contains(0) else { throw Failure("Invalid photo key.") }
-        return key
-    }
-
     package fileprivate(set) var url: URL
     // Only an edit made during Add can persist a provisional record.
     // A retry must see the same file before it can complete the record.
@@ -214,6 +222,9 @@ package struct Photo: Identifiable, Codable, Sendable {
     package internal(set) var digest: String
     package internal(set) var dngDigest: String?
     package fileprivate(set) var width, height: Int
+    var exifOrientation: Int?
+    /// Asked from the original after opening. The file could be another one by now, so this is never saved.
+    @Unsaved package internal(set) var orientationRead: Int?
     package fileprivate(set) var camera, lens, capture, settings: String
     package var exif: CameraSettings?
     package var cameraSettings: CameraSettings { exif ?? CameraSettings(legacy: settings) }
@@ -225,12 +236,6 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var edits = Edits()
     // Nil in catalogues from before versions existed. Read renderingVersion.
     package internal(set) var rendering: Rendering?
-    package typealias Mark = (rating: Int, flag: Flag)
-    package var mark: Mark {
-        get { (rating, flag) }
-        set { (rating, flag) = newValue }
-    }
-
     package var flag = Flag.none
     package var rating = 0
     package var photographer = ""
@@ -259,6 +264,7 @@ package struct Photo: Identifiable, Codable, Sendable {
             restored.pending = pending
             restored.width = width
             restored.height = height
+            restored.exifOrientation = exifOrientation
             restored.camera = camera
             restored.lens = lens
             restored.capture = capture
@@ -275,6 +281,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         } else {
             precondition(virtualCopy == snapshot.virtualCopy)
         }
+        restored.orientationRead = orientationRead
         restored.url = url
         restored.digest = digest
         restored.dngDigest = dngDigest
@@ -467,7 +474,7 @@ package final class Catalogue {
                 if photo.isRaw, photo.renderingVersion == 3 {
                     let tone = photo.edits.basic ?? BasicEdits()
                     if tone.highlights != 0 || tone.shadows != 0 || tone.whites != 0 || tone.blacks != 0 ||
-                        (photo.edits.finishing?.grain ?? 0) > 0 {
+                        (photo.edits.finishing?.grain ?? 0) > 0 || photo.edits.cropsAfterTransform {
                         affected.insert(photos.count)
                         changedRAW[photo.displayCamera, default: 0] += 1
                     }
@@ -503,27 +510,23 @@ package final class Catalogue {
     private func readPhotos(_ visit: (Photo, Data) throws -> Void) throws {
         guard let rows = sg_catalogue_query_photos(db) else { throw failure() }
         defer { sg_catalogue_rows_close(rows) }
-        typealias Page = Result<[(Photo, Data)], Error>
-        let queue = DispatchQueue.global(qos: .userInitiated)
-        var pending = [(DispatchWorkItem, OSAllocatedUnfairLock<Page?>)]()
         var done = false
-        // Only this thread steps SQLite. Overlap the next read with decoding,
-        // waiting only for the oldest page to preserve row and error order.
-        while !done || !pending.isEmpty {
-            if !done && pending.count < 4 {
+        while !done {
+            // Only this thread steps SQLite. Decode a bounded batch of independent
+            // pages in parallel, then visit in row order, including any failure.
+            var batch = [Data]()
+            while !done && batch.count < 4 {
                 var count = 0
                 guard let page = sg_catalogue_page(db, rows, &count, &done) else { throw failure() }
-                let bytes = Data(bytesNoCopy: page, count: count, deallocator: .custom { sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1) })
-                let result = OSAllocatedUnfairLock<Page?>(initialState: nil)
-                let decode = DispatchWorkItem {
-                    let value = Result { try Self.decodePage(bytes) }
-                    result.withLock { $0 = value }
-                }
-                pending.append((decode, result))
-                queue.async(execute: decode)
-            } else {
-                let (decode, result) = pending.removeFirst()
-                decode.wait()
+                batch.append(Data(bytesNoCopy: page, count: count, deallocator: .custom { sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1) }))
+            }
+            let pages = batch
+            let results = pages.map { _ in OSAllocatedUnfairLock<Result<[(Photo, Data)], Error>?>(initialState: nil) }
+            DispatchQueue.concurrentPerform(iterations: pages.count) { i in
+                let result = Result { try Self.decodePage(pages[i]) }
+                results[i].withLock { $0 = result }
+            }
+            for result in results {
                 for (photo, record) in try result.withLock({ $0! }).get() { try visit(photo, record) }
             }
         }
@@ -612,23 +615,12 @@ package final class Catalogue {
         try save([photo], admission: pending?.digest ?? "")
     }
 
-    package func saveMarks(_ marks: [Photo.Mark], in photos: [Photo], at slots: [Int]) throws {
-        precondition(marks.count == slots.count)
-        try check(sg_catalogue_begin_marks(db))
-        defer { sg_catalogue_rollback(db) }
-        for (slot, mark) in zip(slots, marks) {
-            let photo = photos[slot]
-            let key = try photo.checkedKey()
-            try check(sg_catalogue_put_mark(db, key, Int64(mark.rating), mark.flag.rawValue))
-        }
-        try check(sg_catalogue_commit(db))
-    }
-
     package func save(_ photos: [Photo], admission pending: String? = nil) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         for photo in photos {
-            let key = try photo.checkedKey()
+            let key = photo.catalogueKey
+            guard photo.url.isFileURL, !key.utf8.contains(0) else { throw Failure("Invalid photo key.") }
             data.append(contentsOf: key.utf8)
             data.append(0)
             // An unedited provisional row lives only in the grid. Undo
@@ -861,28 +853,48 @@ extension Catalogue {
         private var originals: OriginalFiles?
         private var revision: Int64 = -1
 
-        // Never probe a drive on the workspace actor. If the catalogue changed
-        // while the files were being checked, discard that result and start over.
-        @concurrent private static func inspect(_ paths: [String], folder: URL, replacing: Bool) async throws -> OriginalFiles {
-            try OriginalFiles(paths.map { URL(fileURLWithPath: $0, isDirectory: false) }, in: folder, replacing: replacing)
+        private var keys: Data?
+
+        func beginExport(_ planned: OriginalFiles?) {
+            originals = planned
+            keys = nil
+            revision = -1
         }
 
-        func isOriginal(_ url: URL, replacing identity: FileStamp.Identity? = nil, recovery: Bool = false) async throws -> Bool {
+        @concurrent private static func inspect(_ keys: Data, using originals: OriginalFiles, replacing: Bool) async throws -> OriginalFiles {
+            try await originals.checking(keys.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }, replacing: replacing)
+        }
+
+        func isOriginal(_ url: URL, replacing: Bool = false) async throws -> Bool {
             let folder = url.deletingLastPathComponent()
-            let replacing = recovery || identity != nil
             while true {
                 guard !closed else { throw CancellationError() }
                 let current = try catalogue.revision()
-                if let originals, revision == current, originals.folder == folder, !replacing || originals.replacing {
-                    return originals.contains(url.lastPathComponent, identity: identity)
+                let cached = originals?.folder == folder
+                if cached, revision == current, let originals {
+                    if replacing {
+                        let refreshed = try await originals.refreshed()
+                        guard !closed else { throw CancellationError() }
+                        guard try catalogue.revision() == current else { continue }
+                        self.originals = refreshed
+                        return refreshed.names.contains(OriginalFiles.fold(url.lastPathComponent))
+                    }
+                    return originals.names.contains(OriginalFiles.fold(url.lastPathComponent))
                 }
-                var paths = [String]()
                 guard let rows = sg_catalogue_query_originals(catalogue.db) else { throw catalogue.failure() }
+                let snapshot: Data
                 do {
                     defer { sg_catalogue_rows_close(rows) }
-                    while let path = try catalogue.next(rows) { paths.append(String(decoding: path, as: UTF8.self)) }
+                    guard let bytes = try catalogue.next(rows) else { throw catalogue.failure() }
+                    snapshot = bytes
                 }
-                originals = try await Self.inspect(paths, folder: folder, replacing: replacing)
+                // Ratings and edits leave the paths unchanged. Only regroup
+                // originals when catalogue keys change.
+                if !cached || snapshot != keys {
+                    let base = originals.flatMap { $0.folder == folder ? $0 : nil } ?? OriginalFiles(in: folder)
+                    originals = try await Self.inspect(snapshot, using: base, replacing: replacing)
+                    keys = snapshot
+                }
                 revision = current
             }
         }

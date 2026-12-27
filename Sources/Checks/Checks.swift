@@ -17,23 +17,24 @@ import UniformTypeIdentifiers
         throw Failure("FAIL \(label)")
     }
 
-    static func fixture(at url: URL, stripes: Bool) throws {
-        let context = CGContext(data: nil, width: 900, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
+    static func fixture(at url: URL, stripes: Bool, width: Int = 900, progressive: Bool = false) throws {
+        let context = CGContext(data: nil, width: width, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.setFillColor(red: 0.5, green: 0.3, blue: 0.1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: 600))
         if stripes {
             context.setFillColor(gray: 0.1, alpha: 1)
-            for x in stride(from: 0, to: 900, by: 20) {
+            for x in stride(from: 0, to: width, by: 20) {
                 context.fill(CGRect(x: x, y: 0, width: 10, height: 600))
             }
         }
         let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
-        let metadata: [CFString: Any] = [
+        var metadata: [CFString: Any] = [
             kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test Camera"],
             kCGImagePropertyExifDictionary: [kCGImagePropertyExifFNumber: 2.8, kCGImagePropertyExifExposureTime: 0.01,
                                             kCGImagePropertyExifDateTimeOriginal: "2026:04:20 05:12:09"]
         ]
+        if progressive { metadata[kCGImagePropertyJFIFDictionary] = [kCGImagePropertyJFIFIsProgressive: true] }
         CGImageDestinationAddImage(destination, context.makeImage()!, metadata as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure("Fixture creation failed") }
     }
@@ -86,6 +87,7 @@ import UniformTypeIdentifiers
         try await colourChecks(engine: engine)
         try await grayMixerPixelChecks(engine: engine)
         try await finishingChecks(engine: engine)
+        try await CropChecks.run(root, engine: engine)
         try syncChecks(photo)
         try sliderChecks()
         try layoutChecks()

@@ -200,11 +200,7 @@ package actor FolderDiscovery {
         let handle = try Self.openLocal(url)
         defer { try? handle.close() }
         if ["jpg", "jpeg"].contains(url.pathExtension.lowercased()) {
-            // ImageIO can report a truncated JPEG as complete. Require an
-            // end marker after the last scan, allowing appended metadata.
-            guard let data = try handle.readToEnd(),
-                  let scan = data.range(of: Data([0xff, 0xda]), options: .backwards),
-                  data.range(of: Data([0xff, 0xd9]), in: scan.upperBound..<data.endIndex) != nil,
+            guard let data = try handle.readToEnd(), Imaging.hasJPEGEnd(data),
                   let image = CGImageSourceCreateWithData(data as CFData, nil),
                   CGImageSourceGetStatus(image) == .statusComplete,
                   CGImageSourceGetStatusAtIndex(image, 0) == .statusComplete else { throw changed }

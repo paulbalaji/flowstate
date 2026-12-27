@@ -62,15 +62,16 @@ struct ImportBrowser: View {
                         }
                     }
                     let drives = volumes.filter { foundCard == nil || !$0.card }
+                    if !importing { group("Places", BrowserPlace.places) }
                     if !drives.isEmpty { group(importing ? "Drives" : "Volumes", drives) }
-                    if loading != nil { message("Reading folders…") }
-                    if importing {
-                        let places = selected ? [] : BrowserPlace.places
-                        if !places.isEmpty || !children.isEmpty { group("Folders", places + children) }
-                    } else {
-                        group("Places", BrowserPlace.places)
-                        if !children.isEmpty { group("Folders", children) }
+                    heading("Folders")
+                    if loading != nil {
+                        message("Reading folders…")
+                    } else if children.isEmpty && problem == nil && selected {
+                        message("No folders in here")
                     }
+                    if importing && !selected { ForEach(BrowserPlace.places) { row($0) } }
+                    ForEach(children) { row($0) }
                 }.padding(.horizontal, Style.edge).padding(.bottom, 6)
             }.id(displayed)
 

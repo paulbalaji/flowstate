@@ -17,8 +17,8 @@ const Comparison = extern struct {
 // Indices refer to a snapshot of the shoot order, even if a mark changes
 // the current filter or moves a photo in a grid sorted by rating.
 export fn sg_compare_start(total: usize, chosen: usize, candidate: usize, selected: usize) Comparison {
-    std.debug.assert(total >= 2 and chosen < total);
     var s = Comparison{ .total = total, .count = @min(total, 6, @max(2, selected)) };
+    if (s.count < 2 or chosen >= total) return .{ .total = 0, .count = 0, .active = 0 };
     s.panes[0].index = chosen;
     if (s.count == 2) {
         s.panes[1].index = if (candidate < total and candidate != chosen) candidate else if (chosen + 1 < total) chosen + 1 else chosen - 1;
@@ -33,6 +33,7 @@ export fn sg_compare_get(s: Comparison, slot: usize) Pane {
 }
 
 export fn sg_compare_step(s: *Comparison, direction: c_int) void {
+    if (s.count < 2) return;
     const slot = s.candidate();
     if (s.total == s.count) {
         // The whole selection is on screen. Move the highlight instead.
@@ -55,6 +56,7 @@ export fn sg_compare_step(s: *Comparison, direction: c_int) void {
 }
 
 export fn sg_compare_swap(s: *Comparison) void {
+    if (s.count < 2) return;
     std.mem.swap(Pane, &s.panes[0], &s.panes[s.candidate()]);
     s.active = 0;
 }

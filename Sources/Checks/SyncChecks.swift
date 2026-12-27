@@ -4,6 +4,8 @@ import Grain
 extension Checks {
     private static func groupChecks(_ photo: Photo) throws {
         let all = Set(EditGroup.allCases)
+        try expect(EditGroup.standard == all.subtracting([.distortion, .lensVignette, .transform, .rotation, .crop]),
+                   "default sync keeps each frame's lens corrections, perspective and framing")
 
         // Every control differs from neutral. Build expectations independently of the copy engine.
         func fixture(_ groups: Set<EditGroup>) -> Edits {
@@ -83,7 +85,7 @@ extension Checks {
         edited.edits = source
         try expect(edited.presetGroups == all.subtracting([.whiteBalance, .exposure, .crop, .rotation]), "preset defaults protect photo-specific settings")
         try savedPresetChecks(source)
-        for groups in EditGroup.allCases.map({ Set([$0]) }) + [edited.copyGroups, [], all] {
+        for groups in EditGroup.allCases.map({ Set([$0]) }) + [EditGroup.standard, [], all] {
             var target = Edits()
             target.apply(source, groups: groups)
             try expect(target == fixture(groups), "copy only checked groups \(groups)")
@@ -120,7 +122,14 @@ extension Checks {
         let first = PresetStore(root: root), second = PresetStore(root: root)
         let all = Set(EditGroup.allCases)
         let full = try first.save(name: "Evening", folder: "Light", edits: source, raw: false, groups: all)
-        guard let reopened = second.scan().presets.first else { throw Failure("Saved preset missing in second catalogue") }
+        let future = root.appending(path: "Future.fspreset")
+        let saved = try String(contentsOf: full.id, encoding: .utf8)
+        try saved.replacingOccurrences(of: "Night Colour", with: "Future Grain").write(to: future, atomically: true, encoding: .utf8)
+        let initial = second.scan()
+        try expect(initial.presets.map(\.id) == [full.id] && initial.failures == ["Future.fspreset · \(PresetStore.Error.damaged.localizedDescription)"],
+                   "unknown grain must not silently apply another texture")
+        try files.removeItem(at: future)
+        guard let reopened = initial.presets.first else { throw Failure("Saved preset missing in second catalogue") }
         var target = Edits()
         reopened.apply(to: &target)
         try expect(target == source && reopened.effect(on: nil).adapted.isEmpty, "all saved settings reopen exactly across catalogues")
@@ -170,6 +179,14 @@ extension Checks {
         try files.moveItem(at: replacement.id, to: root.appending(path: "Removed"))
         try second.restore(replacement)
         guard let restored = first.scan().presets.first(where: { $0.id == replacement.id }) else { throw Failure("Missing restored preset") }
+        // The photo a crop was made for stays with it, and only with it.
+        let made = CGSize(width: 6000, height: 4000)
+        let cropped = try first.save(name: "Square", folder: "Studio", edits: source, groups: [.crop], cropSize: made)
+        let retitled = try second.save(name: "Quadrat", folder: "Studio", original: cropped)
+        let toned = try first.save(name: "Tone", folder: "Studio", edits: source, groups: [.contrast], cropSize: made, original: retitled)
+        try expect(cropped.saved?.cropSize == made && retitled.saved?.cropSize == made && toned.saved?.cropSize == nil,
+                   "a preset with a crop remembers the size it was made for")
+        try files.removeItem(at: toned.id)
         try expect(restored.name == "First light" && restored.group == "Studio" && restored.saved?.groups == [.grain] &&
                    restored.unsupported == ["future"], "rename, confirmed replacement and restore retain future settings")
         try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root.path)
@@ -180,10 +197,12 @@ extension Checks {
         } catch PresetStore.Error.readOnly {}
         try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
         try Data("{".utf8).write(to: root.appending(path: "Broken.fspreset"))
+        for i in 2..<500 {
+            try data.write(to: root.appending(path: "\(i).fspreset"))
+        }
         let scan = second.scan()
-        try expect(Set(scan.presets.map(\.id)) == [changed.id, restored.id] &&
-                   scan.failures == ["Broken.fspreset · \(PresetStore.Error.damaged.localizedDescription)"],
-                   "a damaged preset does not hide either saved preset")
+        try expect(scan.presets.count == 500 && scan.failures == ["Broken.fspreset · \(PresetStore.Error.damaged.localizedDescription)"],
+                   "a damaged preset does not hide 500 readable files")
     }
 
     static func syncChecks(_ photo: Photo) throws {

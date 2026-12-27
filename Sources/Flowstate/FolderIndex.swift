@@ -29,13 +29,6 @@ struct FolderIndex {
 
     var indexedCount: Int { slotGroups.count }
 
-    func originalFolders(_ photos: [Photo]) -> Set<URL> {
-        var urls = Set(groups.keys.lazy.map { URL(fileURLWithPath: $0.value, isDirectory: true) })
-        // A card can mount between batches while Import is appending photos.
-        for photo in photos.dropFirst(indexedCount) { urls.insert(photo.url.deletingLastPathComponent()) }
-        return urls
-    }
-
     func folder(at slot: Int) -> String {
         let node = groupNodes[slotGroups[slot]]
         return node < 0 ? "" : paths[node]
