@@ -24,12 +24,10 @@ private enum CurveMode: String, CaseIterable {
 }
 
 struct CurvePanel: View {
-    @Environment(\.inspectorLayout) private var layout
     @Binding var value: CurveEdits
     let lib: Library
     let photo: Photo
     @Environment(\.finishEdit) private var finishEdit
-    @Environment(\.focusPhoto) private var focusPhoto
     @ViewState private var mode = CurveMode.region
     @ViewState private var selected: Int?
     @ViewState private var dragging: Int?
@@ -123,9 +121,7 @@ struct CurvePanel: View {
                 }
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true }.onChanged { event in
-                dragCurve(event, size: geo.size)
-            }.onEnded { _ in dragging = nil; finishEdit(); focusPhoto() })
+            .photoDrag($pressed) { dragCurve($0, size: geo.size) } reset: { dragging = nil }
             .pointer(.crosshair, dragging: !pressed ? nil : mode == .region ? .resizeUpDown : .closedHand)
             .help(mode == .region ? "Drag vertically in a tonal region" : "Click to add a point. Drag a point to move it.")
         }.aspectRatio(1, contentMode: .fit)
@@ -178,7 +174,7 @@ struct CurvePanel: View {
                 }
             }
             .frame(width: width, height: 17).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).updating($splitting) { _, state, _ in state = true }.onChanged { event in
+            .photoDrag($splitting) { event in
                 guard width > 0 else { return }
                 let x = event.location.x * 100 / width
                 let bounds = value.splits
@@ -186,7 +182,7 @@ struct CurvePanel: View {
                 splitter = index
                 let keys = [\CurveEdits.shadowSplit, \.midtoneSplit, \.highlightSplit]
                 value[keyPath: keys[index-1]] = min(bounds[index+1] - 1, max(bounds[index-1] + 1, x.rounded()))
-            }.onEnded { _ in splitter = nil; finishEdit(); focusPhoto() })
+            } reset: { splitter = nil }
             .pointer(.resizeLeftRight, dragging: splitting ? .resizeLeftRight : nil)
             .help("Drag the handles to change the tonal regions")
         }.frame(height: 17)

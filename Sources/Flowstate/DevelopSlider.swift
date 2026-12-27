@@ -302,3 +302,46 @@ private struct SliderEntry: NSViewRepresentable {
         }
     }
 }
+
+/// A drag on a curve or a wheel. It belongs to the photo it started on: photo keys wait for the
+/// release, and a change of photo ends it without touching the next one.
+private struct PhotoDrag: ViewModifier {
+    let pressed: GestureState<Bool>
+    let changed: (DragGesture.Value) -> Void
+    let reset: () -> Void
+    @Environment(WorkspaceKeys.Focus.self) private var keyboard
+    @Environment(\.finishEdit) private var finishEdit
+    @Environment(\.focusPhoto) private var focusPhoto
+    @ViewState private var token: UUID?
+
+    func body(content: Content) -> some View {
+        content.gesture(DragGesture(minimumDistance: 0).updating(pressed) { _, state, _ in state = true }.onChanged { event in
+            if token == nil {
+                token = UUID()
+                keyboard.drag = token
+            }
+            guard keyboard.drag == token else { return }
+            changed(event)
+        }.onEnded { _ in
+            defer { release() }
+            guard let token, keyboard.drag == token else { return }
+            finishEdit()
+            focusPhoto()
+        })
+        .onChange(of: pressed.wrappedValue) { if !pressed.wrappedValue { release() } }
+        .onDisappear { release() }
+    }
+
+    private func release() {
+        guard let token else { return }
+        if keyboard.drag == token { keyboard.drag = nil }
+        self.token = nil
+        reset()
+    }
+}
+
+extension View {
+    func photoDrag(_ pressed: GestureState<Bool>, changed: @escaping (DragGesture.Value) -> Void, reset: @escaping () -> Void = {}) -> some View {
+        modifier(PhotoDrag(pressed: pressed, changed: changed, reset: reset))
+    }
+}

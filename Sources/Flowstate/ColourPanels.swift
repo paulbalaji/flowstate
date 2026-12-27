@@ -156,13 +156,12 @@ struct GradingPanel: View {
     }
 }
 
-private struct GradeWheel: View {
+struct GradeWheel: View {
     let label: String
     let size: CGFloat
     let showRail: Bool
     @Binding var control: ColourControl
     @Environment(\.finishEdit) private var finishEdit
-    @Environment(\.focusPhoto) private var focusPhoto
     @GestureState private var pressed = false
 
     private var radius: Double { size * 0.5 }
@@ -191,14 +190,14 @@ private struct GradeWheel: View {
             }
             .frame(width: size, height: size)
             .contentShape(Circle())
-            .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true }.onChanged { drag in
+            .photoDrag($pressed) { drag in
                 let x = drag.location.x - radius
                 let y = radius - drag.location.y
                 var updated = control
                 updated.saturation = min(100, hypot(x, y) / radius * 100).rounded()
                 updated.hue = (atan2(y, x) * 180 / .pi + 360).rounded().truncatingRemainder(dividingBy: 360)
                 control = updated
-            }.onEnded { _ in finishEdit(); focusPhoto() })
+            }
             .simultaneousGesture(TapGesture(count: 2).onEnded { control = ColourControl(); finishEdit() })
             .pointer(.crosshair, dragging: pressed ? .closedHand : nil, round: true)
             .help("\(label) · Hue \(Int(control.hue))° · Saturation \(Int(control.saturation)) · Double-click to reset")

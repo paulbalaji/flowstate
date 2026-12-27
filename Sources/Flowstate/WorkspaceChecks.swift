@@ -81,6 +81,7 @@ import SQLite3
         try checkProfilePlates(root)
         print("PASS profile notice and badge use the photo plate")
         print(try checkSliderKeys(root) ? "PASS live search, slider focus, Space, culling and interrupted Auto Sync drags" : "SKIP slider keys · no macOS GUI session")
+        print(try checkPhotoDrags(root) ? "PASS curve and colour wheel drags stay with their photo and give the keyboard back" : "SKIP curve and wheel drags · no macOS GUI session")
         try checkPanelPreview()
         try checkImportMode()
         print("PASS panel eyes that always change the photo, and none where nothing would")
@@ -1469,6 +1470,74 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     guard next.scope == .all, next.includeSubfolders, next.folderRows.isEmpty, next.selected.isEmpty else {
         throw Failure("Folder browser state escaped the project")
     }
+}
+
+@MainActor private final class DragState {
+    var curves = CurveEdits(), wheel = ColourControl(), finished = 0, returned = 0
+}
+
+/// Real mouse events on the curve, its handles and a colour wheel.
+@MainActor private func checkPhotoDrags(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let catalogue = try Catalogue(at: root.appending(path: "PhotoDrags"))
+    let photo = try workspacePhoto(root.appending(path: "drag.jpg"), bytes: Data([1]))
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue)
+    let state = DragState()
+    let width = 284.0
+    let curve = CurvePanel(value: Binding(get: { state.curves }, set: { state.curves = $0 }), lib: lib, photo: photo)
+    let grade = GradeWheel(label: "Midtones", size: 120, showRail: false, control: Binding(get: { state.wheel }, set: { state.wheel = $0 }))
+
+    func check(_ name: String, _ view: some View, _ spot: (CGSize) -> CGPoint, _ value: () -> [Double]) throws {
+        state.finished = 0; state.returned = 0
+        let host = NSHostingView(rootView: AnyView(view.frame(width: width).environment(lib.keyboard)
+            .environment(\.finishEdit) { state.finished += 1 }.environment(\.focusPhoto) { state.returned += 1 }))
+        let size = host.fittingSize
+        let window = PointerWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless,
+                                   backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        func mouse(_ type: NSEvent.EventType, _ dx: Double, _ dy: Double) throws {
+            let start = spot(size)
+            window.mouse = host.convert(CGPoint(x: start.x + dx, y: start.y + dy), to: nil)
+            guard let event = NSEvent.mouseEvent(with: type, location: window.mouse, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else { throw Failure("No mouse event") }
+            window.sendEvent(event)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+        let untouched = value()
+        try mouse(.leftMouseDown, 0, 0)
+        try mouse(.leftMouseDragged, 14, -14)
+        guard lib.keyboard.drag != nil, value() != untouched else { throw Failure("\(name) drag does not hold the keyboard") }
+        try mouse(.leftMouseUp, 14, -14)
+        guard lib.keyboard.drag == nil, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag keeps the keyboard") }
+        // What a change of photo does while the button is still down.
+        try mouse(.leftMouseDown, 0, 0)
+        try mouse(.leftMouseDragged, 8, -8)
+        lib.keyboard.drag = nil
+        let left = value()
+        try mouse(.leftMouseDragged, 20, -20)
+        try mouse(.leftMouseUp, 20, -20)
+        guard value() == left, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag went on after the photo changed") }
+        // And the next press works again.
+        try mouse(.leftMouseDown, 0, 0)
+        try mouse(.leftMouseUp, 0, 0)
+        guard state.finished == 2, lib.keyboard.drag == nil else { throw Failure("\(name) is stuck after an interrupted drag") }
+    }
+
+    // Below the plot come the handles, a gap and four sliders.
+    let below = 4 * SliderScale.row.label_height + 5
+    try check("Curve", curve, { CGPoint(x: width / 2 + 10, y: $0.height - below - 17 - width / 2) },
+              { [state.curves.highlights, state.curves.lights, state.curves.darks, state.curves.shadows] })
+    try check("Curve handle", curve, { CGPoint(x: width / 2, y: $0.height - below - 7) },
+              { [state.curves.shadowSplit, state.curves.midtoneSplit, state.curves.highlightSplit] })
+    try check("Colour wheel", grade, { CGPoint(x: width / 2 + 5, y: $0.height - 8 - 60) }, { [state.wheel.hue, state.wheel.saturation] })
+    return true
 }
 
 /// Use the real workspace key monitor and key loop. This window never takes focus from another app.
