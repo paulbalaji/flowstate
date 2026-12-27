@@ -13,6 +13,8 @@ package struct ProjectRecord: Codable, Identifiable, Equatable, Sendable {
     package internal(set) var opened: Date?
     /// Nil until the project has been read once.
     package internal(set) var summary: ProjectSummary?
+    /// What the saved picture shows. Nil without one.
+    package internal(set) var picture: String?
 
     package init(_ file: URL) { (id, self.file) = (UUID(), file) }
 
@@ -79,6 +81,7 @@ package struct ProjectList {
                 // The home folder can have another name, as after moving to a new Mac.
                 for index in records.indices where records[index].isDefault { saved.projects[index].file = defaultFile }
                 sort()
+                sweep()
                 return
             }
             let aside = folder.appending(path: "list damaged.json")
@@ -129,6 +132,32 @@ package struct ProjectList {
         guard let index = records.firstIndex(where: { $0.id == id }), records[index].summary != summary else { return }
         saved.projects[index].summary = summary
         save()
+    }
+
+    /// Found after a move. Only its drive answered, so nothing else changes.
+    package mutating func update(_ id: ProjectRecord.ID, file: URL) {
+        guard let index = records.firstIndex(where: { $0.id == id }), !records[index].isDefault,
+              records[index].file.path != file.path else { return }
+        saved.projects[index].file = file
+        save()
+    }
+
+    package func picture(_ id: ProjectRecord.ID) -> URL { folder.appending(path: id.uuidString + ".jpg") }
+
+    /// The picture itself is already in its place.
+    package mutating func update(_ id: ProjectRecord.ID, picture: String) {
+        guard let index = records.firstIndex(where: { $0.id == id }) else { return }
+        saved.projects[index].picture = picture
+        save()
+    }
+
+    /// Deletes the pictures of projects that left the list.
+    package func sweep() {
+        let kept = Set(records.map { picture($0.id).lastPathComponent })
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "jpg" && !kept.contains(file.lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     /// Forgets the entry. The project file stays.

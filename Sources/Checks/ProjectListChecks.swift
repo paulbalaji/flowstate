@@ -1,5 +1,8 @@
+import CoreGraphics
 import Foundation
 import Grain
+import ImageIO
+import UniformTypeIdentifiers
 
 extension Checks {
     static func projectListChecks(root: URL) async throws {
@@ -77,5 +80,57 @@ extension Checks {
         projects = ProjectList(home: home, recents: [old])
         try expect(try projects.records.map(\.name) == ["Default catalogue", "Old"]
                    && Data(contentsOf: home.appending(path: "Projects/list damaged.json")) == damaged, "a damaged list is kept aside and started again")
+    }
+
+    /// No original exists here, so anything that asks for one fails.
+    static func projectPictureChecks(_ sample: Photo, root: URL) throws {
+        let previews = root.appending(path: "Project Previews")
+        try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
+        let engine = Imaging(previews: previews)
+        guard let record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sample)) as? [String: Any] else { throw Failure("No sample") }
+        func photo(_ name: String, day: Int, size: (Int, Int), _ colour: CGColor?) throws -> Photo {
+            var record = record
+            record["url"] = root.appending(path: "Away/\(name).jpg").absoluteString
+            record["digest"] = String(repeating: name, count: 64)
+            record["capture"] = String(format: "2026:04:%02d 05:12:09", day)
+            let photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+            guard let colour else { return photo }
+            let context = CGContext(data: nil, width: size.0, height: size.1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            context.setFillColor(colour)
+            context.fill(CGRect(x: 0, y: 0, width: size.0, height: size.1))
+            let file = previews.appending(path: previewFile(photo, "embedded"))
+            let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+            CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+            guard CGImageDestinationFinalize(destination) else { throw Failure("No thumbnail") }
+            return photo
+        }
+        func colour(_ red: Double, _ green: Double, _ blue: Double) -> CGColor {
+            CGColor(colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, components: [red, green, blue, 1])!
+        }
+        // Two uprights side by side, the earlier one left.
+        let blue = try photo("b", day: 2, size: (320, 640), colour(0, 0, 1)), red = try photo("a", day: 1, size: (320, 640), colour(1, 0, 0))
+        var rejected = try photo("c", day: 3, size: (640, 427), colour(0, 1, 0))
+        rejected.flag = .reject
+        // Its only thumbnail shows it without its edit.
+        var edited = try photo("d", day: 4, size: (640, 427), colour(0, 1, 0))
+        edited.edits.exposure = 1
+        let photos = try [blue, rejected, edited, red, photo("e", day: 5, size: (0, 0), nil)]
+        guard let picture = try engine.projectPicture(photos), let source = CGImageSourceCreateWithData(picture.jpeg as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("No picture") }
+        let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let bytes = UnsafeRawBufferPointer(start: context.data!, count: image.width * image.height * 4)
+        func strongest(_ x: Int, _ y: Int) -> Int? {
+            let pixel = (0..<3).map { Int(bytes[(y * image.width + x) * 4 + $0]) }
+            return pixel.firstIndex { $0 > 200 }
+        }
+        let middle = image.height / 2
+        try expect(image.width == 676 && image.height == 668 && strongest(20, middle) == 0 && strongest(320, middle) == 0
+                   && strongest(356, middle) == 2 && strongest(655, middle) == 2 && strongest(337, middle) == nil,
+                   "a project's picture shows its photos in order, without rejects, originals or a thumbnail from before an edit")
+        try expect(try engine.projectPicture(photos, unless: picture.key) == nil && engine.projectPicture([rejected, edited]) == nil,
+                   "the same picture is not drawn twice, and none is made without a thumbnail")
     }
 }
