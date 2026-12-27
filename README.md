@@ -123,7 +123,7 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 
 ### Name, size and post-process exports
 
-- Exports render from the original, so highlights and colour can differ from the preview.
+- Develop, previews and exports use the same profiles. Exports render from the original, so highlights and colour can differ from the preview.
 - Set a prefix and starting number, or keep the original names. Existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged.
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
@@ -133,7 +133,9 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 
 ## Projects and backups
 
-The first time you open an older catalogue, flowstate saves a backup beside it. If edited photos may look different, **Show photos** lists them in the grid. Offline RAW photos keep their previous previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
+The first time you open an older catalogue, flowstate saves a dated backup beside it. To go back, open the backup with flowstate 0.2.0.
+
+**Show photos** opens **After update** in the grid. **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the catalogue or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
 Work in the default catalogue or make a separate `.flowstate` project with ⌘N. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
 

@@ -48,7 +48,10 @@ package final class EngineFrame: @unchecked Sendable {
         if status == 12 { throw Failure("High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.") }
         if status == 5 { throw Failure("Could not develop this RAW. The file may be damaged.") }
         if status == 9 { throw Failure("This photo needs a valid ISO in its EXIF data.") }
-        guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
+        guard status == 0, let frame else {
+            Logger().error("RAW preparation failed with status \(status)")
+            throw Failure("Could not open this RAW file. Check the original and its compression setting.")
+        }
         var settings = sg_raw_settings()
         guard sg_raw_as_shot(frame, nil, 0, &settings) == 0 else {
             sg_raw_release(frame)
@@ -78,7 +81,10 @@ package final class EngineFrame: @unchecked Sendable {
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
         let status = sg_raw_reduce(handle, w, h, &frame)
-        guard status == 0, let frame else { throw Failure("Could not develop this RAW (\(status)).") }
+        guard status == 0, let frame else {
+            Logger().error("RAW preview failed with status \(status)")
+            throw Failure("Could not prepare a preview of this RAW photo.")
+        }
         return EngineFrame(self, handle: frame, width: w, height: h)
     }
 
