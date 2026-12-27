@@ -187,4 +187,4 @@ Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`.
 
 ## Link preview
 
-`website/preview.jpg` is what people see when they share flowstate.rocks. It is a 1200 × 630 capture of [link-preview.html](link-preview.html), which uses Golden Valley from the first screenshot run. Keep its headline the same as the one on the website, then capture the page again in a browser window of that size.
+Each page has its own `preview.jpg`, 1200 × 630, which chats show for a link. `Scripts/link_previews.py` draws it from the title, the state of a plan and the first picture on the page, using [link-preview.html](link-preview.html). Put `data-card="50% 20% 1.5"` on another picture to use that one instead, with its position and zoom, or `data-card="none"` for a card with just the title. A drawing named `preview.svg` beside the page comes first. The pictures and their credits are the ones listed above.
