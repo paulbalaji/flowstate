@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
 - Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N creates a collection from the selection. New Project moves to ⌥⌘N.
 - Preview presets, profiles and grain types on the photo and in Navigator before you click. In Presets, use ↑ and ↓ to preview, Return to apply or Escape to go back.
-- Save chosen Develop settings as presets, organise them in folders and reuse them in any catalogue. Use the + beside Presets to save or add one. Choose Rotate (Transform) separately from Crop & 90° Turns when saving, copying or syncing.
+- Save chosen Develop settings as presets, organise them in folders and reuse them in any catalogue. Press ⇧⌘N in Develop to save a preset or use the + beside Presets. Choose Rotate (Transform) separately from Crop & 90° Turns when saving, copying or syncing.
 - Save, reuse and manage export presets.
 - Skip, number or confirm replacement of existing exports. Check the results for the whole batch and open the folder in Finder.
 - Set and search credit, copyright and keywords for a selection. Suggestions keep finished keywords. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.

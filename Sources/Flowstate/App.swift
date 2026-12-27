@@ -130,6 +130,7 @@ struct Flowstate: App {
             }
             CommandMenu("Settings") {
                 Button("Save Preset…") { library?.beginPreset() }
+                    .keyboardShortcut(library?.develop == true ? KeyboardShortcut("n", modifiers: [.shift, .command]) : nil)
                     .disabled(projects.busy || library?.current == nil)
                 Button("Add Presets…") { library?.choosePresets() }.disabled(library?.scanning != false)
                 Button("Read Presets Again") { library?.loadPresets() }.disabled(library?.scanning != false)
