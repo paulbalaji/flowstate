@@ -52,6 +52,8 @@ We scored two versions against `d5812568` on clean photos with made noise of kno
 
 **We chose `ed91f9d4`.** It keeps more real colour and still lowers the noise. It pools 8 px cells by the noise of each channel, then returns what a cell or its neighbours leave over by more than two standard errors. With one standard error, single noisy cells stayed behind as coloured spots in dark skin. Two still leave faint olive and purple patches in the darkest skin.
 
+Two guards came later, in `a39c2509`. A single dead pixel below black no longer switches off the black correction, and a channel in which the fit finds no shot noise no longer pulls the others along under violet light. Neither changed the scores or any of 59 public RAW files from ISO 1600.
+
 **It fails one of our 18 rules, and that rule is at fault.** The rule compares the average colour of 64 px tiles in a photo before and after the filter. Of the smoothest tiles, 95% may move by up to 2 ab. One photo reached 2.08, `546c7973` 1.99 and `d5812568` 1.92. The reference is the unfiltered photo, and its average is not the true colour:
 
 - The cut at black lifts weak channels. In the photo’s dark tiles, blue was 0.279 of green in the raw samples, 0.281 in the unfiltered picture, 0.282 with `d5812568` and 0.280 with the new filter.
