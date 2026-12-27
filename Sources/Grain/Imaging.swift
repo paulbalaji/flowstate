@@ -317,7 +317,11 @@ package actor Imaging {
         // means we must never go back to the ImageIO reduction.
         let saved = max(photo.width, photo.height) > 2048 ? file(neutralKey(photo, lens: true)) : nil
         let missing = saved.map { !FileManager.default.fileExists(atPath: $0.path) } ?? false
-        let provisional = quick && missing
+        // The extra decode cost crosses 60 ms between 12 and 24 MP
+        // for JPEG and HEIC. Keep smaller photos and TIFF exact from the start.
+        let slow = (photo.isJPEG || photo.format == "HEIC" || photo.format == "HEIF") &&
+            Double(photo.width) * Double(photo.height) > 16_000_000
+        let provisional = quick && missing && slow
         let frame = try decodePicture(photo.url, edge: 2048, quick: provisional)
         // The file can be swapped after it was hashed.
         guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
