@@ -173,7 +173,7 @@ const Grain = struct {
                     const delta = (amount + dye * tint) * density * root * (1 + 1.6 * @sqrt(root)) * fade;
                     // Compress only the tails. A large negative sample on
                     // skin or sky must not punch a black hole in one channel.
-                    const room = @min(c.*, 1 - c.*);
+                    const room = if (delta < 0) c.* else 1 - c.*;
                     const excess = @max(0, @abs(delta) - 0.7 * room);
                     c.* += delta - std.math.copysign(excess * excess / (0.3 * room + excess), delta);
                 }
@@ -241,7 +241,8 @@ pub const Plan = struct {
         // resolution and let smaller thumbnails average the texture away.
         const field = sizeAt(reference, s.size);
         const t = sizeAt(@max(2048, edge), s.size);
-        const amount = s.grain / 50 * (1 - 0.000012 * s.grain * s.grain) * (1 + 0.1 * coarse_size * @max(0, t - 1));
+        // The roll-off already limits large samples at high Amount.
+        const amount = s.grain / 50 * (1 + 0.1 * coarse_size * @max(0, t - 1));
         const fine = amount * (1 - mix) * 0.044 / std.math.cbrt(0.04 + 0.96 * t * t * t);
         const coarse = amount * mix * 0.044 / std.math.pow(f32, 0.08 + 0.92 * t, 0.42);
         // Rotate the two independent fields a quarter turn for dye clouds.
@@ -252,7 +253,7 @@ pub const Plan = struct {
             Layer.init(@sqrt(0.83 + 4.2 * field * field * texture.fine * texture.fine), texture.sharpness, softness, fine, dye * coarse, edge, 0x73696c76),
             Layer.init(@sqrt(0.83 + 9.2 * field * field * texture.coarse * texture.coarse), 0.20 * @exp(-6 * field) - texture.clump, softness, coarse, -dye * fine, edge, 0x67726169),
         };
-        return .{ .layers = layers, .radius = radius, .slope = texture.slope, .taper = 0.42 / @sqrt(fine * fine + coarse * coarse) };
+        return .{ .layers = layers, .radius = radius, .slope = texture.slope, .taper = 0.54 / @sqrt(fine * fine + coarse * coarse) };
     }
 };
 
@@ -394,5 +395,14 @@ test "grain keeps dark skin and bright sky samples inside the channel range" {
         }
         try apply(&pic, .{ .grain_type = @intCast(kind), .grain = 100 }, std.testing.allocator);
         for (pixels) |v| try std.testing.expect(v > 0 and v < 1);
+        // Proximity to black must not cap the bright half of a grain
+        // sample, or proximity to white the dark half.
+        var brightest: f32 = 0;
+        var darkest: f32 = 1;
+        for (pic.rows(0, 3), pic.rows(3, 6)) |skin, sky| {
+            brightest = @max(brightest, skin[2]);
+            darkest = @min(darkest, sky[2]);
+        }
+        try std.testing.expect(brightest > 0.06 and darkest < 0.84);
     }
 }

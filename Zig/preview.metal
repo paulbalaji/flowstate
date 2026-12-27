@@ -1117,7 +1117,7 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
         float density = 1 + p.slope * (sqrt(max(0.f, light(v))) - .45f);
         float3 delta = amount.x + amount.y + dye * float3(.48f, -.194f, 1.f);
         delta *= density * root * (1 + 1.6f * sqrt(root)) * fade;
-        float3 room = max(0.f, min(v, 1 - v));
+        float3 room = max(0.f, select(1 - v, v, delta < 0));
         float3 excess = max(0.f, abs(delta) - .7f * room);
         v += delta - copysign(excess * excess / max(1e-20f, .3f * room + excess), delta);
     }
