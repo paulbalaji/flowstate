@@ -634,7 +634,8 @@ struct Inspector: View {
 
     // Whether Temp and Tint hold absolute values. As Shot in Kelvin is known
     // once the photo has loaded. Finished pictures show 6500 and 0 for As Shot.
-    private var rawPhoto: Bool { photo.isRaw }
+    // A keyboard target can retain this binding after switching between RAW and JPEG.
+    private var rawPhoto: Bool { lib.active?.isRaw ?? photo.isRaw }
     private var loaded: EngineFrame? { lib.active.flatMap { lib.engineFrame(lib.previewPhoto($0)) } }
     private var asShot: WhiteBalance? { rawPhoto ? loaded?.asShotWhite : WhiteBalance(6500, 0) }
 
@@ -642,7 +643,7 @@ struct Inspector: View {
         rawPhoto ? edits.white ?? loaded?.asShotWhite : WhiteBalance(edits.temperature, edits.tintAmount)
     }
 
-    private func balance(_ key: WritableKeyPath<WhiteBalance, Double>) -> Binding<Double> {
+    func balance(_ key: WritableKeyPath<WhiteBalance, Double>) -> Binding<Double> {
         let stored = stage(\.self)
         return Binding(get: { (shownWhite(stored.wrappedValue) ?? WhiteBalance(6000, 0))[keyPath: key] }, set: {
             guard var white = shownWhite(stored.wrappedValue) else { return }

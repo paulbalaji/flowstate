@@ -696,6 +696,26 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.select(second)
     grouped { lib.paste() }
     guard profiles() == [.mono, .mono, .colour] else { throw Failure("Paste Monochrome") }
+
+    // A selected slider remains the keyboard target when the photo changes.
+    func tint(_ photo: Photo) -> AdjustmentTarget {
+        AdjustmentTarget(name: "Basic/Tint", value: Inspector(lib: lib, photo: photo).balance(\.tint),
+                         scale: SliderScale(-150...150, digits: 0))
+    }
+    let fromRaw = tint(second)
+    lib.select(jpeg)
+    grouped { fromRaw.step(1, coarse: false, fine: true, in: lib) }
+    guard let finished = lib.active, finished.edits.tint == 1, finished.edits.white == nil else {
+        throw Failure("Tint shortcut from RAW to JPEG")
+    }
+    let fromJPEG = tint(finished)
+    lib.select(first)
+    guard let raw = lib.active else { throw Failure("Missing RAW selection") }
+    grouped { lib.setBalance(raw, white: WhiteBalance(4500, 10)) }
+    grouped { fromJPEG.step(1, coarse: false, fine: true, in: lib) }
+    guard lib.active?.edits.white == WhiteBalance(4500, 11), lib.active?.edits.tint == nil else {
+        throw Failure("Tint shortcut from JPEG to RAW")
+    }
 }
 
 @MainActor private func checkSettings(_ root: URL) throws {
