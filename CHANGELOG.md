@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-27
+
 ### Fixed
 
 - On macOS 27, Esc and ⌘Z now cancel a drag on a slider, the tone curve or a colour wheel, and ⌘Q saves it and quits. In 0.5.0, keys did nothing until you let go.
@@ -303,7 +305,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/paulbalaji/flowstate/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/paulbalaji/flowstate/compare/v0.3.0...v0.3.1
