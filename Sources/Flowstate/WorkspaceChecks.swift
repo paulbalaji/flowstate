@@ -143,7 +143,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     var record: [String: Any] = [
         "url": url.absoluteString, "digest": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
         "width": width, "height": height, "camera": camera, "lens": "", "capture": "2026:04:20 05:12:09", "settings": "",
-        "tags": [], "focus": 0, "correctable": false, "flag": "none", "rating": 0, "photographer": "",
+        "tags": [], "correctable": false, "flag": "none", "rating": 0, "photographer": "",
         "albums": ["Set"], "edits": try JSONSerialization.jsonObject(with: JSONEncoder().encode(Edits()))
     ]
     if let iso { record["exif"] = ["iso": iso] }

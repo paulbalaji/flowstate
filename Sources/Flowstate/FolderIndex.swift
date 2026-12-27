@@ -16,8 +16,7 @@ struct FolderRow: Identifiable {
     }
 }
 
-// Slots are the same stable catalogue positions used by undo. Intern parent
-// paths once, so filtering tests two integers even for offline originals.
+// Intern parent paths for the sidebar tree and folder moves.
 struct FolderIndex {
     private var slotGroups = [Int]()
     private var groups = [String: Int]()

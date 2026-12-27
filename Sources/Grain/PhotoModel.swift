@@ -1,0 +1,132 @@
+import Foundation
+import GrainZig
+
+// Swift owns the typed snapshots used by native views and image services.
+// Filtering never copies their edits, and indices expire on the next refresh.
+package struct VisiblePhotos: RandomAccessCollection {
+    package let photos: [Photo]
+    let slots: [Int]
+    package var startIndex: Int { 0 }
+    package var endIndex: Int { slots.count }
+    package subscript(index: Int) -> Photo { photos[slots[index]] }
+    package init(_ photos: [Photo] = [], slots: [Int] = []) {
+        self.photos = photos
+        self.slots = slots
+    }
+}
+
+private struct Fields {
+    var bytes = [UInt8]()
+    mutating func put(_ value: String) -> sg_span {
+        let start = bytes.count
+        if value.utf8.allSatisfy({ $0 < 128 }) { bytes.append(contentsOf: value.utf8) }
+        else { bytes.append(contentsOf: value.precomposedStringWithCanonicalMapping.utf8) }
+        return sg_span(start: start, length: bytes.count - start)
+    }
+
+    mutating func record(_ p: Photo) -> sg_record {
+        var r = sg_record()
+        r.key = put(p.id)
+        r.digest = put(p.digest)
+        r.folder = put((p.url.path as NSString).deletingLastPathComponent)
+        r.credit = put(p.photographer)
+        r.albums = put(p.albums.joined(separator: "\0"))
+        let exif = p.cameraSettings
+        let fields = [p.name, p.camera, p.lens, p.displayCapture, p.settings, p.photographer, exif.serial ?? ""] + p.tags + p.albums
+        r.search = put(fields.joined(separator: "\0").folding(options: .caseInsensitive, locale: .current))
+        r.camera = put(p.camera.trimmingCharacters(in: .whitespacesAndNewlines))
+        if case .text(let body) = MetadataField.body.value(of: p) { r.body = put(body) }
+        else { r.body = put("") }
+        r.lens = put(p.lens.trimmingCharacters(in: .whitespacesAndNewlines))
+        r.capture = put(p.displayCapture.trimmingCharacters(in: .whitespacesAndNewlines))
+        r.focal = exif.focalLength ?? 0
+        r.aperture = exif.aperture ?? 0
+        r.iso = exif.iso ?? 0
+        r.shutter = exif.shutter ?? 0
+        r.rating = Int64(p.rating)
+        r.flag = p.flag == .pick ? 1 : p.flag == .reject ? 2 : 0
+        r.copy = p.virtualCopy != nil
+        return r
+    }
+
+    mutating func value(_ v: MetadataValue, field: MetadataField) -> sg_value {
+        switch v {
+        case .missing: return sg_value()
+        case .number(let n): return sg_value(text: sg_span(), number: n, kind: 2)
+        case .text(let s) where field == .flag:
+            let n = ["Unflagged", "Picked", "Rejected"].firstIndex(of: s) ?? -1
+            return sg_value(text: sg_span(), number: Double(n), kind: 2)
+        case .text(let s): return sg_value(text: put(s), number: 0, kind: 1)
+        }
+    }
+}
+
+package final class PhotoModel {
+    private let model = sg_model_create()!
+    package private(set) var count = 0
+    package init() {}
+    deinit { sg_model_destroy(model) }
+
+    package func update(_ photos: [Photo], at slots: [Int]) {
+        guard !slots.isEmpty else { return }
+        var fields = Fields()
+        let rows = slots.map { fields.record(photos[$0]) }
+        sg_model_update(model, fields.bytes, rows, slots, rows.count)
+        count = max(count, (slots.max() ?? -1) + 1)
+    }
+
+    package func offline(_ slots: [Int]) {
+        sg_model_offline(model, slots, slots.count)
+    }
+
+    package func find(_ key: String?, visible: Bool = false) -> Int? {
+        guard let key else { return nil }
+        let result = sg_model_find(model, key.precomposedStringWithCanonicalMapping, visible)
+        return result < 0 ? nil : result
+    }
+
+    package func positions(_ ids: Set<String>, visible: Bool = false) -> [Int] {
+        guard !ids.isEmpty else { return [] }
+        var fields = Fields()
+        let keys = ids.map { fields.put($0) }
+        return [Int](unsafeUninitializedCapacity: ids.count) { buffer, n in
+            n = sg_model_positions(model, fields.bytes, keys, keys.count, visible, buffer.baseAddress)
+        }
+    }
+
+    package func duplicate(_ digest: String) -> Bool { sg_model_duplicate(model, digest) }
+    package func identity(at slot: Int) -> UInt64 { sg_model_identity(model, slot) }
+    package func resolve(_ id: UInt64) -> Int? {
+        let result = sg_model_resolve(model, id)
+        return result < 0 ? nil : result
+    }
+
+    package func query(_ filter: SavedFilter, scope: Int = SG_ALL, term: String = "",
+                       recursive: Bool = false, ordering: Int = SG_ADDED,
+                       facet: MetadataField? = nil) -> (slots: [Int], counts: [Int]) {
+        guard count > 0 else { return ([], []) }
+        var fields = Fields()
+        let words = filter.search.split(whereSeparator: \.isWhitespace).joined(separator: "\0")
+        let query = sg_query(term: fields.put(term), credit: fields.put(filter.credit),
+                             words: fields.put(words.folding(options: .caseInsensitive, locale: .current)),
+                             stars: Int64(filter.stars), scope: UInt8(scope), ordering: UInt8(ordering),
+                             exact: filter.exact, recursive: recursive)
+        func index(_ field: MetadataField) -> Int { MetadataField.allCases.firstIndex(of: field)! }
+        let ranges = filter.metadata.ranges.map { field, range in
+            sg_constraint(low: fields.value(range.lowerBound, field: field),
+                          high: fields.value(range.upperBound, field: field), field: UInt8(index(field)))
+        }
+        var counts = [Int](repeating: 0, count: facet == nil ? 0 : count)
+        let slots = [Int](unsafeUninitializedCapacity: count) { buffer, n in
+            n = sg_model_query(model, query, fields.bytes, ranges, ranges.count, buffer.baseAddress,
+                               Int32(facet.map(index) ?? -1), &counts)
+        }
+        return (slots, counts)
+    }
+
+    package static func matches(_ photo: Photo, filter: SavedFilter) -> Bool {
+        let model = PhotoModel()
+        model.update([photo], at: [0])
+        return !model.query(filter).slots.isEmpty
+    }
+}

@@ -1,0 +1,261 @@
+// One main-actor model per project. Only the projection uses positions.
+// Relinking replaces the key in-place without changing the session identity.
+const std = @import("std");
+const alloc = std.heap.c_allocator;
+const Text = []const u8;
+fn equal(a: Text, b: Text) bool {
+    return std.mem.eql(u8, a, b);
+}
+const absent = std.math.maxInt(usize);
+
+const Span = extern struct {
+    start: usize,
+    length: usize,
+
+    fn read(s: Span, bytes: [*]const u8) Text {
+        return bytes[s.start..][0..s.length];
+    }
+};
+
+const Record = extern struct {
+    key: Span,
+    digest: Span,
+    folder: Span,
+    credit: Span,
+    albums: Span,
+    search: Span,
+    camera: Span,
+    body: Span,
+    lens: Span,
+    capture: Span,
+    focal: f64,
+    aperture: f64,
+    iso: f64,
+    shutter: f64,
+    rating: i64,
+    flag: u8,
+    copy: bool,
+};
+
+const Value = extern struct {
+    text: Span = .{ .start = 0, .length = 0 },
+    number: f64 = 0,
+    kind: u8 = 0,
+
+    fn order(v: Value, bytes: [*]const u8, other: Value, query: [*]const u8) std.math.Order {
+        if (v.kind != other.kind) return std.math.order(v.kind, other.kind);
+        return if (v.kind == 1) std.mem.order(u8, v.text.read(bytes), other.text.read(query)) else std.math.order(v.number, other.number);
+    }
+};
+const Constraint = extern struct { low: Value, high: Value, field: u8 };
+const Query = extern struct {
+    term: Span,
+    credit: Span,
+    words: Span,
+    stars: i64,
+    scope: u8,
+    ordering: u8,
+    exact: bool,
+    recursive: bool,
+};
+const Photo = struct {
+    id: u64,
+    data: Text,
+    row: Record,
+    offline: bool = false,
+    visible: usize = absent,
+
+    fn text(self: Photo, field: Span) Text {
+        return field.read(self.data.ptr);
+    }
+
+    fn value(self: Photo, field: u8) Value {
+        const r = self.row;
+        if (field == 0) return .{ .number = @floatFromInt(r.flag), .kind = 2 };
+        if (field >= 4 and field <= 7) {
+            const n = switch (field) {
+                4 => r.focal,
+                5 => r.aperture,
+                6 => r.iso,
+                else => r.shutter,
+            };
+            return if (n > 0 and std.math.isFinite(n)) .{ .number = n, .kind = 2 } else .{};
+        }
+        const s = switch (field) {
+            1 => r.camera,
+            2 => r.body,
+            3 => r.lens,
+            else => r.capture,
+        };
+        return if (s.length == 0) .{} else .{ .text = s, .kind = 1 };
+    }
+
+    fn matches(p: Photo, m: *const Model, q: Query, bytes: [*]const u8, ranges: []const Constraint, facet: i32) bool {
+        const r = p.row;
+        if (r.rating < q.stars or (q.exact and r.rating != q.stars)) return false;
+        const term = q.term.read(bytes);
+        switch (q.scope) {
+            1 => if (r.flag != 1) return false,
+            2 => if (r.flag != 2) return false,
+            3 => if (r.copy or (m.digests.get(p.text(r.digest)) orelse 0) < 2) return false,
+            4 => if (!p.offline) return false,
+            5 => {
+                const path = p.text(r.folder);
+                if (!equal(path, term) and !(q.recursive and path.len > term.len and std.mem.startsWith(u8, path, term) and (term.len == 1 or path[term.len] == '/'))) return false;
+            },
+            6 => {
+                var albums = std.mem.splitScalar(u8, p.text(r.albums), 0);
+                while (albums.next()) |name| {
+                    if (equal(name, term)) break;
+                } else return false;
+            },
+            else => {},
+        }
+        if (q.credit.length != 0 and !equal(p.text(r.credit), q.credit.read(bytes))) return false;
+        for (ranges) |range| {
+            if (range.field == facet) continue;
+            const v = p.value(range.field);
+            if (v.order(p.data.ptr, range.low, bytes) == .lt or v.order(p.data.ptr, range.high, bytes) == .gt) return false;
+        }
+        var words = std.mem.tokenizeScalar(u8, q.words.read(bytes), 0);
+        while (words.next()) |word| if (std.mem.indexOf(u8, p.text(r.search), word) == null) return false;
+        return true;
+    }
+};
+
+const Model = struct {
+    photos: std.ArrayList(Photo) = .empty,
+    keys: std.StringHashMapUnmanaged(usize) = .empty,
+    ids: std.AutoHashMapUnmanaged(u64, usize) = .empty,
+    digests: std.StringHashMapUnmanaged(usize) = .empty,
+    next: u64 = 1,
+
+    fn update(m: *Model, bytes: [*]const u8, records: []const Record, slots: []const usize) !void {
+        for (records, slots) |input, slot| {
+            var r = input;
+            const start = r.key.start;
+            const data = try alloc.dupe(u8, bytes[start .. r.capture.start + r.capture.length]);
+            const info = @typeInfo(Record).@"struct";
+            inline for (info.field_names, info.field_types) |name, T| {
+                if (T == Span) @field(r, name).start -= start;
+            }
+            var p = Photo{ .row = r, .data = data, .id = m.next };
+            if (slot == m.photos.items.len) {
+                m.next += 1;
+                try m.ids.put(alloc, p.id, slot);
+                if (!r.copy) {
+                    const digest = p.text(r.digest);
+                    const entry = try m.digests.getOrPut(alloc, digest);
+                    if (!entry.found_existing) {
+                        entry.key_ptr.* = try alloc.dupe(u8, digest);
+                        entry.value_ptr.* = 0;
+                    }
+                    entry.value_ptr.* += 1;
+                }
+                try m.photos.append(alloc, p);
+            } else {
+                const old = m.photos.items[slot];
+                p.id = old.id;
+                p.offline = old.offline;
+                _ = m.keys.remove(old.text(old.row.key));
+                alloc.free(old.data);
+                m.photos.items[slot] = p;
+            }
+            try m.keys.put(alloc, p.text(r.key), slot);
+        }
+    }
+};
+
+export fn sg_model_create() ?*Model {
+    const m = alloc.create(Model) catch return null;
+    m.* = .{};
+    return m;
+}
+export fn sg_model_destroy(m: *Model) void {
+    for (m.photos.items) |p| alloc.free(p.data);
+    var keys = m.digests.keyIterator();
+    while (keys.next()) |key| alloc.free(key.*);
+    m.photos.deinit(alloc);
+    m.keys.deinit(alloc);
+    m.ids.deinit(alloc);
+    m.digests.deinit(alloc);
+    alloc.destroy(m);
+}
+export fn sg_model_update(m: *Model, bytes: [*]const u8, records: [*]const Record, slots: [*]const usize, count: usize) void {
+    m.update(bytes, records[0..count], slots[0..count]) catch @panic("out of memory");
+}
+export fn sg_model_offline(m: *Model, slots: [*]const usize, count: usize) void {
+    for (m.photos.items) |*p| p.offline = false;
+    for (slots[0..count]) |slot| m.photos.items[slot].offline = true;
+}
+export fn sg_model_find(m: *const Model, key: [*:0]const u8, visible: bool) usize {
+    const slot = m.keys.get(std.mem.span(key)) orelse return absent;
+    return if (visible) m.photos.items[slot].visible else slot;
+}
+export fn sg_model_positions(m: *const Model, bytes: [*]const u8, keys: [*]const Span, count: usize, visible: bool, out: [*]usize) usize {
+    var n: usize = 0;
+    for (keys[0..count]) |key| {
+        const slot = m.keys.get(key.read(bytes)) orelse continue;
+        const index = if (visible) m.photos.items[slot].visible else slot;
+        if (index == absent) continue;
+        out[n] = index;
+        n += 1;
+    }
+    std.mem.sortUnstable(usize, out[0..n], {}, std.sort.asc(usize));
+    return n;
+}
+export fn sg_model_duplicate(m: *const Model, digest: [*:0]const u8) bool {
+    return (m.digests.get(std.mem.span(digest)) orelse 0) > 1;
+}
+export fn sg_model_identity(m: *const Model, slot: usize) u64 {
+    return m.photos.items[slot].id;
+}
+export fn sg_model_resolve(m: *const Model, id: u64) usize {
+    return m.ids.get(id) orelse absent;
+}
+
+const Sort = struct {
+    photos: []const Photo,
+    order: u8,
+    fn less(s: Sort, a: usize, b: usize) bool {
+        const x = s.photos[a];
+        const y = s.photos[b];
+        return switch (s.order) {
+            1 => std.mem.lessThan(u8, x.text(x.row.capture), y.text(y.row.capture)),
+            else => x.row.rating > y.row.rating,
+        };
+    }
+};
+
+export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]const Constraint, count: usize, slots: [*]usize, facet: i32, frequencies: [*]usize) usize {
+    var texts: std.StringHashMapUnmanaged(usize) = .empty;
+    var numbers: std.AutoHashMapUnmanaged(u64, usize) = .empty;
+    defer texts.deinit(alloc);
+    defer numbers.deinit(alloc);
+    var n: usize = 0;
+    for (m.photos.items, 0..) |*p, i| {
+        if (facet < 0) p.visible = absent;
+        if (!p.matches(m, q, bytes, ranges[0..count], facet)) continue;
+        if (facet >= 0) {
+            const value = p.value(@intCast(facet));
+            const index = if (value.kind == 1) blk: {
+                const entry = texts.getOrPut(alloc, p.text(value.text)) catch @panic("out of memory");
+                if (!entry.found_existing) entry.value_ptr.* = n;
+                break :blk entry.value_ptr.*;
+            } else blk: {
+                const entry = numbers.getOrPut(alloc, @bitCast(value.number)) catch @panic("out of memory");
+                if (!entry.found_existing) entry.value_ptr.* = n;
+                break :blk entry.value_ptr.*;
+            };
+            frequencies[index] += 1;
+            if (index != n) continue;
+        }
+        slots[n] = i;
+        n += 1;
+    }
+    if (facet < 0) {
+        if (q.ordering != 0) std.mem.sort(usize, slots[0..n], Sort{ .photos = m.photos.items, .order = q.ordering }, Sort.less);
+        for (slots[0..n], 0..) |slot, i| m.photos.items[slot].visible = i;
+    }
+    return n;
+}

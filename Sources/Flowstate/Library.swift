@@ -33,7 +33,7 @@ enum Scope: Hashable {
 }
 
 enum Ordering: String, CaseIterable {
-    case added = "Import order", time = "Capture time", focus = "Sharpest first", rating = "Highest rated"
+    case added = "Import order", time = "Capture time", rating = "Highest rated"
 }
 
 enum Sheet: String, Identifiable {
@@ -47,10 +47,9 @@ final class Library {
     let catalogue: Catalogue
     let viewer: Imaging
     let worker: Imaging
-    // Undo keys are import slots within this Library. Append or replace in place.
-    // Only the visible projection may be sorted or filtered.
+    private let model = PhotoModel()
     private(set) var photos: [Photo]
-    private(set) var visible = [Photo]()
+    private(set) var visible = VisiblePhotos()
     var selected = Set<String>()
     var current: String? {
         didSet {
@@ -62,7 +61,7 @@ final class Library {
     private var previousDevelopID: String?
     var previousPhoto: Photo? {
         guard let previousDevelopID else { return nil }
-        return photos.first { $0.id == previousDevelopID }
+        return model.find(previousDevelopID).map { photos[$0] }
     }
 
     private func recordDevelopPhoto() {
@@ -222,7 +221,9 @@ final class Library {
         originalRevision &+= 1
         guard issues != originalIssues else { return }
         originalIssues = issues
-        unavailableCount = photos.lazy.filter { issues[$0.url] != nil }.count
+        let missing = photos.indices.filter { issues[photos[$0].url] != nil }
+        model.offline(missing.filter { $0 < model.count })
+        unavailableCount = missing.count
         if scope == .unavailable { refresh() }
     }
 
@@ -363,20 +364,22 @@ final class Library {
     var scanning = false
     weak var undo: UndoManager?
     var ordering = Ordering.added { didSet { refresh() } }
-    var duplicates = Set<String>()
     var albums = [String]()
     var credits = [String]()
-    var active: Photo? { visible.first { $0.id == current } }
-    var selection: [Photo] { visible.filter { selected.contains($0.id) } }
+    var active: Photo? { model.find(current, visible: true).map { visible[$0] } }
+    var selection: [Photo] {
+        let items = visible
+        return model.positions(selected, visible: true).map { items[$0] }
+    }
 
     init(catalogue: Catalogue) throws {
         self.catalogue = catalogue
         let lightroom = Self.lightroomResources
         viewer = Imaging(previews: catalogue.previews, lightroom: lightroom)
         worker = Imaging(previews: catalogue.previews, lightroom: lightroom)
-        photos = try catalogue.loadUpdated()
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
+        photos = try catalogue.loadUpdated()
         index()
     }
 
@@ -396,25 +399,22 @@ final class Library {
         }
     }
 
-    func index(moved: Bool = false) {
+    func index(moved: Bool = false, changed: [Int] = []) {
+        model.update(photos, at: changed)
+        model.update(photos, at: Array(model.count..<photos.count))
         if moved || folders.indexedCount != photos.count {
             folders.update(photos, moved: moved)
             if let path = selectedFolder { folders.reveal(path) }
             folderRows = folders.rows(recursive: includeSubfolders)
             if moved, let path = selectedFolder {
                 let range = folders.range(path, recursive: includeSubfolders)
-                if let slot = photos.firstIndex(where: { $0.id == current }),
+                if let slot = model.find(current),
                    !folders.contains(slot: slot, in: range) {
                     scope = .folder((photos[slot].url.path as NSString).deletingLastPathComponent)
                 } else if range.isEmpty {
                     scope = .all
                 }
             }
-        }
-        var seen = Set<String>()
-        duplicates = []
-        for photo in photos where photo.virtualCopy == nil && !seen.insert(photo.digest).inserted {
-            duplicates.insert(photo.digest)
         }
         albums = Set(photos.flatMap(\.albums)).sorted()
         credits = Set(photos.map(\.photographer)).subtracting([""]).sorted()
@@ -448,39 +448,38 @@ final class Library {
     }
 
     func isDuplicate(_ item: Photo) -> Bool {
-        item.virtualCopy == nil && duplicates.contains(item.digest)
+        _ = photos
+        return item.virtualCopy == nil && model.duplicate(item.digest)
     }
 
-    private func scopedPhotos(matching matches: (Photo) -> Bool) -> [Photo] {
-        let items = photos
-        switch scope {
-        case .all: return items.filter(matches)
-        case .picks: return items.filter { $0.flag == .pick && matches($0) }
-        case .rejects: return items.filter { $0.flag == .reject && matches($0) }
-        case .duplicates: return items.filter { isDuplicate($0) && matches($0) }
-        case .unavailable: return items.filter { issue(for: $0) != nil && matches($0) }
-        case .album(let title): return items.filter { $0.albums.contains(title) && matches($0) }
-        case .folder(let path):
-            let range = folders.range(path, recursive: includeSubfolders)
-            return items.indices.compactMap { i in
-                folders.contains(slot: i, in: range) && matches(items[i]) ? items[i] : nil
-            }
+    private func query(facet: MetadataField? = nil) -> (slots: [Int], counts: [Int]) {
+        let (kind, term): (Int, String) = switch scope {
+        case .all: (SG_ALL, "")
+        case .picks: (SG_PICKS, "")
+        case .rejects: (SG_REJECTS, "")
+        case .duplicates: (SG_DUPLICATES, "")
+        case .unavailable: (SG_UNAVAILABLE, "")
+        case .album(let name): (SG_ALBUM, name)
+        case .folder(let path): (SG_FOLDER, path)
         }
+        let order = switch ordering {
+        case .added: SG_ADDED
+        case .time: SG_TIME
+        case .rating: SG_RATING
+        }
+        return model.query(filter, scope: kind, term: term, recursive: includeSubfolders, ordering: order, facet: facet)
     }
 
     func counts(for field: MetadataField) -> [MetadataValue: Int] {
-        metadata.counts(for: field, in: scopedPhotos(matching: filter.matchesAttributes))
+        _ = visible
+        let result = query(facet: field)
+        return Dictionary(uniqueKeysWithValues: zip(result.slots, result.counts).map { (field.value(of: photos[$0]), $1) })
     }
 
     func refresh() {
-        visible = scopedPhotos(matching: filter.matches)
-        switch ordering {
-        case .added: break
-        case .focus: visible.sort { $0.focus > $1.focus }
-        case .rating: visible.sort { $0.rating > $1.rating }
-        case .time: visible.sort { $0.displayCapture < $1.displayCapture }
-        }
-        selected.formIntersection(visible.lazy.map(\.id))
+        visible = VisiblePhotos(photos, slots: query().slots)
+        let retained = model.positions(selected, visible: true)
+        if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
         reconcileAnchor()
     }
 
@@ -507,8 +506,8 @@ final class Library {
         // extension can update the ID set directly.
         let input = sg_selection_input(
             visible_count: visible.count, selected_count: selected.count,
-            anchor: shift ? visible.firstIndex { $0.id == current } ?? -1 : -1,
-            target: shift ? visible.firstIndex { $0.id == id } ?? -1 : -1,
+            anchor: shift ? model.find(current, visible: true) ?? -1 : -1,
+            target: shift ? model.find(id, visible: true) ?? -1 : -1,
             shift: shift, command: modifiers.contains(.command), extend: extending, selected: selected.contains(id)
         )
         let plan = sg_select(input)
@@ -546,7 +545,7 @@ final class Library {
     }
 
     private func updateEdits(_ targets: Set<String>, answers: [String: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
-        let found = photos.indices.filter { targets.contains(photos[$0].id) }
+        let found = model.positions(targets)
         var changed = updated(found, update), skipped = [Skipped]()
         if answers == nil, asksOriginals(found, changed, then: { [weak self] in self?.updateEdits(targets, answers: $0, update) }) { return }
         defer { report(skipped) }
@@ -697,7 +696,7 @@ final class Library {
     }
 
     func neighbor(_ amount: Int) -> Photo? {
-        guard let index = visible.firstIndex(where: { $0.id == current }) else { return nil }
+        guard let index = model.find(current, visible: true) else { return nil }
         let next = sg_neighbor(index, visible.count, amount)
         return next < 0 ? nil : visible[next]
     }
@@ -709,7 +708,7 @@ final class Library {
 
     func change(_ targets: Set<String>? = nil, answers: [String: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
         let ids = targets ?? selected
-        let indices = photos.indices.filter { ids.contains(photos[$0].id) }
+        let indices = model.positions(ids)
         var changed = updated(indices, update), skipped = [Skipped]()
         if answers == nil, asksOriginals(indices, changed, then: { [weak self] in self?.change(ids, answers: $0, update) }) { return }
         for (n, i) in indices.enumerated() {
@@ -746,7 +745,7 @@ final class Library {
                 photos[i] = p
             }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
-            index()
+            index(changed: indices)
         } catch { self.error = error.localizedDescription }
     }
 
@@ -794,6 +793,7 @@ final class Library {
         let replacements = families.mapValues { family in
             Dictionary(uniqueKeysWithValues: family.map { ($0.virtualCopy, $0) })
         }
+        var moved = [Int]()
         for i in photos.indices {
             let old = photos[i]
             guard let updated = replacements[old.url]?[old.virtualCopy] else { continue }
@@ -803,8 +803,10 @@ final class Library {
             if current == old.id { current = updated.id }
             if draft?.id == old.id { draft = nil }
             history[updated.id] = history.removeValue(forKey: old.id)
+            moved.append(i)
             photos[i] = updated
         }
+        model.update(photos, at: moved)
         let remaining = originalIssues.filter { families[$0.key] == nil }
         if remaining.isEmpty && scope == .unavailable { scope = .all }
         showOriginalIssues(remaining)

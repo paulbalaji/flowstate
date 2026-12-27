@@ -178,7 +178,6 @@ extension Imaging {
         let image = try render(decode(input, edge: 2048, lens: true), edits: Edits(), edge: 2048)
         let sample = try render(CIImage(cgImage: image), edits: Edits(), edge: 512)
         let tags = Self.classify(sample)
-        let sharpness = try Self.focus(sample)
         let camera = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? image.width
         let height = properties[kCGImagePropertyPixelHeight] as? Int ?? image.height
@@ -193,7 +192,7 @@ extension Imaging {
                      camera: camera,
                      lens: exif[kCGImagePropertyExifLensModel] as? String ?? aux[kCGImagePropertyExifAuxLensModel] as? String ?? "",
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
-                     settings: settings.joined(separator: "  ·  "), tags: tags, focus: sharpness,
+                     settings: settings.joined(separator: "  ·  "), tags: tags,
                      correctable: Self.supportsLensCorrection(input))
         photo.exif = metadata
         photo.rendering = Rendering()
@@ -219,21 +218,6 @@ extension Imaging {
         }
         return (request.results ?? []).filter { $0.confidence >= 0.35 }.prefix(6)
             .map { $0.identifier.replacingOccurrences(of: "_", with: " ") }
-    }
-
-    // Variance of the discrete Laplacian on a common preview size. Compare similar compositions.
-    private static func focus(_ image: CGImage) throws -> Double {
-        let w = image.width, h = image.height
-        guard w > 2, h > 2 else { return 0 }
-        var pixels = [UInt8](repeating: 0, count: w * h)
-        try pixels.withUnsafeMutableBytes { bytes in
-            guard let context = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8,
-                                    bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else {
-                throw Failure("Could not measure sharpness.")
-            }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        }
-        return try zigFocus(pixels, width: w, height: h, stride: w)
     }
 }
 
