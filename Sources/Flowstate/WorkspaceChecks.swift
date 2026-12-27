@@ -9,7 +9,7 @@ import SQLite3
 
 // Keep the main actor running while background work publishes its result.
 // Send each action once and fail if the expected state never arrives.
-@MainActor private func waitFor(_ failure: String, _ ready: () -> Bool) throws {
+@MainActor func waitFor(_ failure: String, _ ready: () -> Bool) throws {
     let deadline = ContinuousClock.now + .seconds(10)
     while !ready() {
         guard ContinuousClock.now < deadline else { throw Failure(failure) }
@@ -57,6 +57,9 @@ import SQLite3
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
         try checkUpdatedPhotos(root)
         print("PASS upgrade review lists only changed edits and protects unreadable originals")
+        // 449 starts with virtual copy, export and Undo. 6 also exercises Redo.
+        for seed: UInt64 in [449, 6] { try checkSequence(root, seed: seed, jpeg: workspaceJPEG()) }
+        print("PASS seeded catalogue edits, Undo, imports and export receipts")
         try checkVersions(root)
         try checkRestoration(root)
         try checkFindOriginal(root)
@@ -2595,12 +2598,26 @@ private func checkImportSafety() throws -> Bool {
           !lib.presenting else { throw Failure("Export Again lost the selection, folder, size or format") }
     let first = folder.appending(path: "one.tif")
     try Data([42]).write(to: first)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    undo.beginUndoGrouping()
+    lib.createCopy()
+    undo.endUndoGrouping()
     lib.exportAgain()
     try finish()
     guard lib.replacement?.replacements == ["one.tif"], try Data(contentsOf: first) == Data([42]) else {
         throw Failure("Export Again replaced a file without confirmation")
     }
+    undo.undo()
+    guard lib.error == "Finish exporting first", try catalogue.load().count == 3 else {
+        throw Failure("Undo removed the photo awaiting confirmation")
+    }
     lib.cancelPresentation()
+    lib.cancelPresentation()
+    undo.undo()
+    guard try catalogue.load().count == 2, lib.active?.id == photos[0].id else { throw Failure("Lost Undo after cancellation") }
+    lib.undo = nil
     repeatOptions.conflict = .skip
     try start(lib, repeatOptions, in: folder)
     try finish()
