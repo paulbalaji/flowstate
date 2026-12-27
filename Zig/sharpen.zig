@@ -50,6 +50,8 @@ pub const Parameters = extern struct {
 const Filter = struct {
     buffer: []Field,
     p: Parameters,
+    saved: ?[]Field = null,
+    prepare_only: bool = false,
     // Three taps measure the finer band, five measure its surround.
     // Sample the same binomial kernels on rows and columns.
     fn field(data: anytype, i: usize) Field {
@@ -93,7 +95,12 @@ const Filter = struct {
             for (pic.rows(y, y + 1), 0..) |*rgb, x| {
                 const root = local.light(rgb.*);
                 if (root <= 0.038 or root >= 1) continue;
-                const mean = self.blur(self.buffer[x..], y, pic.width);
+                const index = y * pic.width + x;
+                const mean = if (self.buffer.len == 0) self.saved.?[index] else self.blur(self.buffer[x..], y, pic.width);
+                if (self.saved) |saved| if (self.buffer.len != 0) {
+                    saved[index] = mean;
+                    if (self.prepare_only) continue;
+                };
                 const variance = @max(0, mean[2] - mean[1] * mean[1]);
                 const square = variance * variance;
                 const edge = if (self.p.mask > 0) square / (square + self.p.mask * self.p.mask) else 1;
@@ -117,10 +124,21 @@ const Filter = struct {
 };
 
 pub fn apply(pic: *Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.sharpen == 0) return;
-    const buffer = try scratch.alloc(Field, pic.width * pic.height);
-    defer scratch.free(buffer);
-    const filter = Filter{ .buffer = buffer, .p = try Parameters.init(s, pic.scale()) };
+    if (s.sharpen == 0 and !local.Guides.preparing(pic)) return;
+    var settings = s;
+    if (settings.sharpen == 0) settings.sharpen = 1;
+    var filter = Filter{ .buffer = &.{}, .p = try Parameters.init(settings, pic.scale()), .prepare_only = s.sharpen == 0 };
+    if (pic.guides) |g| {
+        if (g.phase == .section) {
+            g.sharpen = try g.storage.allocator().alloc(Field, pic.width * pic.height);
+            filter.saved = g.sharpen;
+        } else if (g.reuse.sharpen) {
+            filter.saved = g.sharpen;
+            return develop.parallel(pic, filter, Filter.vertical);
+        }
+    }
+    filter.buffer = try scratch.alloc(Field, pic.width * pic.height);
+    defer scratch.free(filter.buffer);
     try develop.parallel(pic, filter, Filter.horizontal);
     try develop.parallel(pic, filter, Filter.vertical);
 }

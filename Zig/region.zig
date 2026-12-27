@@ -75,6 +75,8 @@ const Original = union(enum) {
                 pic.cancelled = src.settings.cancelled;
                 var response: @import("profile_render.zig").Response = undefined;
                 var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height));
+                if (!grid and frame.rotation == .none and pic.width == size[0] and pic.height == size[1])
+                    return job.render();
                 const samples = try allocator.alloc([3]u16, n);
                 defer allocator.free(samples);
                 for (0..pic.height) |j| {
@@ -134,10 +136,7 @@ const Original = union(enum) {
             try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .dehaze);
             if (denoise) src.noise_floor = noise.noiseFloor(&whole);
             src.cancelled = whole.cancelled;
-            for (0..src.height) |j| {
-                const row = whole.rows(j + src.origin[1], j + src.origin[1] + 1);
-                @memcpy(src.rows(j, j + 1), row[src.origin[0]..][0..src.width]);
-            }
+            extract(whole, src);
         } else {
             try self.read(src, false);
             if (denoise) src.noise_floor = try self.floor(size, s);
@@ -164,6 +163,31 @@ const Original = union(enum) {
     }
 
     fn draw(self: Original, size: Size, s: d.Settings, r: Rect, output: [*]Pixel) !void {
+        const view = try Section.init(size, s, r, false);
+        var src = try view.source.picture(size);
+        defer allocator.free(src.pixels);
+        try self.develop(size, &src, s);
+        try view.finish(self, &src, s, output);
+    }
+};
+
+fn extract(whole: d.Picture, src: *d.Picture) void {
+    for (0..src.height) |j| {
+        const row = whole.rows(j + src.origin[1], j + src.origin[1] + 1);
+        @memcpy(src.rows(j, j + 1), row[src.origin[0]..][0..src.width]);
+    }
+}
+
+const Section = struct {
+    size: Size,
+    plan: geometry.Plan,
+    canvas: Size,
+    rect: Rect,
+    moved: bool,
+    target: Rect,
+    source: Rect,
+
+    fn init(size: Size, s: d.Settings, r: Rect, prepare: bool) !Section {
         const plan = try geometry.Plan.init(size[0], size[1], s);
         const canvas = Size{ plan.width, plan.height };
         if (s.edge != 0 or r.width == 0 or r.height == 0 or r.x +| r.width > plan.width or r.y +| r.height > plan.height) return error.InvalidPicture;
@@ -175,19 +199,143 @@ const Original = union(enum) {
         // Maximum native filter supports, in application order.
         const margin: usize = @as(usize, if (s.texture != 0) 21 else 0) + @as(usize, if (s.chroma != 0) 43 else 0) +
             @as(usize, if (s.luminance != 0) 6 else 0) + @as(usize, if (s.sharpen != 0) 6 else 0);
-        var src = try region.expanded(size, margin).picture(size);
-        defer allocator.free(src.pixels);
-        try self.develop(size, &src, s);
-        var dst = if (moved) try target.picture(canvas) else src;
-        defer if (moved) allocator.free(dst.pixels);
-        if (moved) try geometry.project(src, &dst, plan);
-        dst.full_long_edge = edge;
-        dst.grain_edge = plan.grain_edge;
+        return .{ .size = size, .plan = plan, .canvas = canvas, .rect = r, .moved = moved, .target = target, .source = region.expanded(size, if (prepare) 21 + 43 + 6 + 6 else margin) };
+    }
+
+    fn finish(view: Section, original: Original, src: *d.Picture, s: d.Settings, output: [*]Pixel) !void {
+        var dst = if (view.moved) try view.target.picture(view.canvas) else src.*;
+        defer if (view.moved) allocator.free(dst.pixels);
+        if (view.moved) try geometry.project(src.*, &dst, view.plan);
+        dst.full_long_edge = @max(view.size[0], view.size[1]);
+        dst.grain_edge = view.plan.grain_edge;
         dst.cancelled = src.cancelled;
         try d.applyFrom(&dst, s, allocator, null, .vignette, .calibration);
-        self.encode(&dst, r, output);
+        original.encode(&dst, view.rect, output);
     }
 };
+
+// The engine queue owns just the newest viewport. One fixed allocation
+// includes the post-contrast RGB, the full first pyramid level and all
+// local fields. No allocation depends on how many sliders were visited.
+const Native = struct {
+    view: Section,
+    original: Original,
+    saved: @import("develop_cache.zig").Cache = .{},
+    guides: @import("guides.zig").Guides = .{},
+    base: []f32 = &.{},
+    floor: f32 = 0,
+
+    fn prepare(n: *Native, s: d.Settings) !void {
+        const size = n.view.size;
+        const r = n.view.source;
+        var src = try r.picture(size);
+        n.saved.work = src.pixels;
+        src.guides = &n.guides;
+        src.cancelled = n.original.camera.settings.cancelled;
+        {
+            var whole = try (Rect{ .width = size[0], .height = size[1] }).picture(size);
+            defer allocator.free(whole.pixels);
+            try n.original.read(&whole, false);
+            try d.applyRange(&whole, s, allocator, null, .calibration, .calibration, .contrast);
+            extract(whole, &src);
+            n.base = try n.guides.storage.allocator().dupe(f32, src.pixels);
+            whole.guides = &n.guides;
+            try d.applyRange(&whole, s, allocator, null, .highlights, .calibration, .dehaze);
+            n.floor = noise.noiseFloor(&whole);
+        }
+        src.noise_floor = n.floor;
+        n.guides.phase = .section;
+        try d.applyRange(&src, s, allocator, null, .highlights, .calibration, .sharpen);
+        n.guides.phase = .drag;
+        try n.saved.remember(s);
+    }
+
+    fn matches(n: *Native, edits: raw.Settings, s: d.Settings) bool {
+        var camera = edits;
+        camera.develop = null;
+        camera.cancelled = null;
+        if (!std.meta.eql(n.original.camera.settings, camera)) return false;
+        const old = n.saved.settings;
+        var fixed = s;
+        inline for (.{ "highlights", "shadows", "texture", "clarity", "dehaze", "luminance", "luma_detail", "luma_contrast", "chroma", "chroma_detail", "smoothness", "sharpen", "radius", "detail", "masking" }) |name|
+            @field(fixed, name) = @field(old, name);
+        if (!n.saved.sameCurves(fixed)) return false;
+        fixed.curves = old.curves;
+        if (!std.meta.eql(old, fixed)) return false;
+
+        // Never apply a stale whole-photo measurement. A finite filter
+        // downstream of a changed slider can run again on the padded tile.
+        const tone = s.highlights != old.highlights or s.shadows != old.shadows;
+        const texture = tone or s.texture != old.texture;
+        const clarity = texture or s.clarity != old.clarity;
+        const haze = clarity or s.dehaze != old.dehaze;
+        if ((texture and s.clarity != 0) or (clarity and s.dehaze != 0) or
+            (haze and (s.chroma != 0 or s.luminance != 0))) return false;
+        const colour = s.chroma != old.chroma or (s.chroma != 0 and (s.smoothness != old.smoothness or s.chroma_detail != old.chroma_detail));
+        const light = s.luminance != old.luminance or (s.luminance != 0 and (s.luma_detail != old.luma_detail or s.luma_contrast != old.luma_contrast));
+        n.guides.reuse = .{
+            .texture = !tone,
+            .colour = s.smoothness == old.smoothness,
+            .light = !colour,
+            .sharpen = !haze and !colour and !light and @max(1, s.radius) == @max(1, old.radius),
+        };
+        return true;
+    }
+
+    fn render(n: *Native, edits: raw.Settings, output: [*]Pixel) !void {
+        const s = edits.develop.?.*;
+        if (!n.matches(edits, s)) return error.Invalidated;
+        const r = n.view.source;
+        var src = d.Picture{ .origin = .{ r.x, r.y }, .canvas = n.view.size, .width = r.width, .height = r.height, .full_long_edge = @max(n.view.size[0], n.view.size[1]), .pixels = n.saved.work };
+        src.guides = &n.guides;
+        src.noise_floor = n.floor;
+        src.cancelled = edits.cancelled;
+        @memcpy(src.pixels, n.base);
+        try d.applyRange(&src, s, allocator, null, .highlights, .calibration, .distortion);
+        src.guides = null;
+        try n.view.finish(n.original, &src, s, output);
+    }
+};
+
+pub export fn sg_guides_prepare(frame: *const raw.Prepared, edits: *const raw.Settings, rect: Rect) ?*Native {
+    const settings = edits.develop orelse return null;
+    if (!edits.valid() or frame.reduced or frame.width * frame.height > 65_000_000 or
+        frame.colour.storage.len < frame.width * frame.height) return null;
+    const view = Section.init(.{ frame.width, frame.height }, settings.*, rect, true) catch return null;
+    // Per padded pixel, 12 bytes RGB plus 32, 32, 8 and 16 for
+    // Texture, Colour, Luminance and Sharpening. Reserve 8 MiB for the
+    // three small surround maps and alignment, and count the work RGB.
+    const area = view.source.width * view.source.height;
+    const pyramid = ((frame.width + 1) / 2) * ((frame.height + 1) / 2);
+    const bytes = area * 100 + pyramid * 4 + 8 * 1024 * 1024;
+    if (bytes + area * 12 > 384 * 1024 * 1024) return null;
+    const n = allocator.create(Native) catch return null;
+    n.* = .{ .view = view, .original = .{ .camera = .{ .frame = frame, .settings = edits.* } } };
+    const memory = allocator.alloc(u8, bytes) catch {
+        allocator.destroy(n);
+        return null;
+    };
+    n.guides.storage = .init(memory);
+    n.prepare(settings.*) catch {
+        sg_guides_release(n);
+        return null;
+    };
+    n.original.camera.settings.develop = null;
+    n.original.camera.settings.cancelled = null;
+    return n;
+}
+
+pub export fn sg_guides_release(n: *Native) void {
+    n.saved.deinit();
+    allocator.free(n.guides.storage.buffer);
+    allocator.destroy(n);
+}
+
+pub export fn sg_guides_render(n: *Native, edits: *const raw.Settings, output: [*]Pixel) bool {
+    if (edits.develop == null) return false;
+    n.render(edits.*, output) catch return false;
+    return true;
+}
 
 pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const raw.Settings, picture: ?[*]const Pixel, edits: ?*const rgb.Settings, width: usize, height: usize, region: Rect, output: [*]Pixel) c_int {
     if (width == 0 or height == 0 or @max(width, height) > 65535 or (camera == null) == (picture == null)) return 2;
@@ -213,7 +361,8 @@ pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const r
 test "native sections match export across seams, the noise grid and the corners of a rotated camera" {
     const w = 351;
     const h = 223;
-    const codes = try std.testing.allocator.alloc([3]u16, w * h);
+    // An in-place sensor crop can leave a longer backing allocation.
+    const codes = try std.testing.allocator.alloc([3]u16, w * h + 1);
     defer std.testing.allocator.free(codes);
     for (codes, 0..) |*pixel, i| {
         const l = 2000 + (i * 37 % 30500);
@@ -250,4 +399,33 @@ test "native sections match export across seams, the noise grid and the corners 
             }
         }
     }
+    // Sweep a single idle snapshot, including a change of sign and
+    // changes to both finite window radii. Never reuse an invalid scene.
+    const rect = Rect{ .x = 113, .y = 84, .width = 47, .height = 53 };
+    var edits = d.Settings{};
+    var options = raw.Settings{ .develop = &edits };
+    const guides = sg_guides_prepare(&frame, &options, rect) orelse return error.NoGuides;
+    defer sg_guides_release(guides);
+    for ([_]d.Settings{
+        .{ .highlights = -85, .shadows = 63 },
+        .{ .clarity = 40 },
+        .{ .clarity = -75 },
+        .{ .dehaze = 33 },
+        .{ .texture = -55 },
+        .{ .luminance = 68 },
+        .{ .chroma = 73 },
+        .{ .chroma = 72, .smoothness = 95, .luminance = 38 },
+        .{ .sharpen = 66 },
+        .{ .sharpen = 100, .radius = 2.3 },
+    }) |change| {
+        edits = change;
+        try std.testing.expect(sg_guides_render(guides, &options, patch.ptr));
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
+        for (patch, 0..) |pixel, i| try std.testing.expectEqual(full[(rect.y + i / rect.width) * w + rect.x + i % rect.width], pixel);
+    }
+    edits = .{ .clarity = 21, .highlights = 12 };
+    try std.testing.expectError(error.Invalidated, guides.render(options, patch.ptr));
+    edits = .{ .clarity = 21 };
+    options.exposure_ev = 0.5;
+    try std.testing.expectError(error.Invalidated, guides.render(options, patch.ptr));
 }

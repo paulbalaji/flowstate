@@ -601,14 +601,7 @@ extension Imaging {
         try Task.checkCancellation()
         // Use the same final conversion as a 16-bit ProPhoto TIFF. Core Image
         // rounds the working values even when both colour spaces are identical.
-        return try convert(image, format: .RGBA16, space: space)
-    }
-
-    package func dragDetail(_ photo: Photo, rect: CGRect) async throws -> CanvasFrame? {
-        guard let renderer = canvasRenderer,
-              let image = try await engine.drag(photo, rect: rect, device: renderer.queue.device) else { return nil }
-        try Task.checkCancellation()
-        return try CanvasFrame(renderer: renderer, context: context, image: image, outdated: false)
+        return try context.convert(image, format: .RGBA16, space: space)
     }
 
     package func detail(_ photo: Photo, rect: CGRect) async throws -> CanvasFrame? {

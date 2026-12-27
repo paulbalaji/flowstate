@@ -21,6 +21,7 @@ fn veil(rgb: RGB, ratio: f32, saturation: f32) RGB {
 }
 
 const Haze = struct {
+    pub const guide_name = "haze";
     amount: f32,
     pub const sigma = 0.08;
 
@@ -112,7 +113,7 @@ const Haze = struct {
 };
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.dehaze == 0) return;
+    if (s.dehaze == 0 and !(pic.guides != null and pic.guides.?.phase == .scene)) return;
     try surround.apply(pic, scratch, Haze{ .amount = s.dehaze / 100 });
 }
 
