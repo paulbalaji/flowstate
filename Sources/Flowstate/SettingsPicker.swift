@@ -133,6 +133,7 @@ struct SettingsPicker: View {
                 field(.rotation)
                 field(.vignette)
                 field(.crop)
+                if !saving { field(.heal) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -176,13 +177,13 @@ struct SettingsPicker: View {
     }
 
     @ViewBuilder private var selectionButtons: some View {
-        Button("Check all") { groups = Set(EditGroup.allCases) }
+        Button("Check all") { groups = Set(EditGroup.allCases).subtracting(saving ? [.heal] : []) }
         Button("Check none") { groups.removeAll() }
         Button("Modified") { groups = lib.sheetSource?.modifiedGroups ?? [] }
             .help("Select only settings that differ from the original defaults")
         Button("Default") { groups = saving ? lib.sheetSource?.presetGroups ?? [] : EditGroup.standard }
             .help(saving ? "Modified settings except White Balance, Exposure, crop and rotation" :
-                  "Exclude lens corrections, transform, crop and rotation")
+                  "Exclude lens corrections, transform, crop, rotation and Heal")
     }
 
     private func save(replacing: Preset?) {

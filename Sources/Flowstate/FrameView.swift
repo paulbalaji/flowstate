@@ -46,6 +46,8 @@ struct FrameView: View {
     var preview: Edits?
     /// Set while the Crop tool is open. The photo then comes whole.
     var crop: CropSession?
+    /// Set while the Heal tool is open.
+    var heal: Library?
     var sampling: ((CGPoint) -> Void)?
     var zoom = 0
     var centre: Binding<CGPoint> = .constant(CGPoint(x: 0.5, y: 0.5))
@@ -76,7 +78,7 @@ struct FrameView: View {
                 return copy
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
-                         crop: before ? nil : crop, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
+                         crop: before ? nil : crop, heal: before ? nil : heal, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
                          zoom: zoom, centre: centre, toggleZoom: toggleZoom, openingIn: openingIn, plate: plate)
                 .id(source)
         }
@@ -89,6 +91,7 @@ private struct DevelopPhoto: View {
     let revision: Int
     let clipping: Bool
     let crop: CropSession?
+    let heal: Library?
     let sampling: ((CGPoint) -> Void)?
     let main: Bool
     let scrubbing: Bool
@@ -239,7 +242,12 @@ private struct DevelopPhoto: View {
         .modifier(FirstOpening(library: openingIn, id: photo.id))
         .overlay {
             if size != nil, crop == nil, failure == nil {
-                if let sampling, display.edits == photo.edits {
+                if let heal {
+                    HealCanvas(lib: heal, photo: photo, region: CGRect(
+                        x: pixels.minX / dimensions.width, y: pixels.minY / dimensions.height,
+                        width: pixels.width / dimensions.width, height: pixels.height / dimensions.height)) { centre.wrappedValue = $0 }
+                        .id(photo.id)
+                } else if let sampling, display.edits == photo.edits {
                     GeometryReader { geo in
                         Color.clear.contentShape(Rectangle()).onTapGesture { pt in
                             sampling(point(pt, geo.size, pixels, dimensions))

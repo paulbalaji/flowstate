@@ -175,6 +175,25 @@ pub const Source = struct {
     }
 };
 
+/// Repairs the finished picture itself, in place, before anything reads it.
+pub export fn sg_rgb_repair(pixels: [*]Pixel, w: usize, h: usize, full_edge: usize, set: *const @import("spot_record.zig").Set) c_int {
+    const Codes = struct {
+        pixels: [*]Pixel,
+        width: usize,
+        pub fn read(self: @This(), x: usize, y: usize) [3]f32 {
+            var rgb: [3]f32 = undefined;
+            for (&rgb, self.pixels[y * self.width + x][0..3]) |*v, code| v.* = @floatCast(sdr.tables().decode[code]);
+            return rgb;
+        }
+        pub fn write(self: @This(), x: usize, y: usize, value: [3]f32) void {
+            const pixel = &self.pixels[y * self.width + x];
+            for (pixel[0..3], value) |*code, v| code.* = @min(pixel[3], sdr.proPhoto(v));
+        }
+    };
+    @import("spots.zig").apply(Codes{ .pixels = pixels, .width = w }, w, h, full_edge, set) catch |err| return @import("spots.zig").repairStatus(err);
+    return 0;
+}
+
 test "RGB pictures keep every code without edits and brighten middle grey before cropping" {
     const grey = sdr.proPhoto(0.18);
     const source = [_]Pixel{ .{ 1, 20000, 65535, 65535 }, .{ grey, grey, grey, 65535 } };

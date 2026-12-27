@@ -10,6 +10,7 @@ pub const Workspace = extern struct {
     develop: bool = false,
     loupe: bool = false,
     crop: bool = false,
+    healing: bool = false,
     sampling: bool = false,
     clipping: bool = false,
     compare: bool = false,
@@ -62,6 +63,7 @@ export fn sg_set_zoom(s: *Workspace, value: u8) void {
 
 export fn sg_end_tools(s: *Workspace) void {
     s.crop = false;
+    s.healing = false;
     s.sampling = false;
 }
 
@@ -83,17 +85,18 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
         .full => s.full = !s.full,
         .lights => s.lights = @intCast(@mod(@as(i16, s.lights) + cmd.value, 3)),
         .clipping => s.clipping = !s.clipping,
-        .crop, .balance => {
+        .crop, .balance, .heal => {
             s.open(.develop);
             s.before = false;
-            if (cmd.action == .crop) {
-                s.inspector = true;
-                s.crop = !s.crop;
-                s.sampling = false;
-            } else {
-                s.sampling = !s.sampling;
-                s.crop = false;
+            const prior = s.*;
+            sg_end_tools(s);
+            // The tool's own key closes it again.
+            switch (cmd.action) {
+                .crop => s.crop = !prior.crop,
+                .heal => s.healing = !prior.healing,
+                else => s.sampling = !prior.sampling,
             }
+            if (s.crop or s.healing) s.inspector = true;
         },
         .compare => {
             s.open(.develop);
@@ -128,7 +131,7 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
         },
         .escape => {
             // First only the tool, so the zoom you work at stays.
-            if (s.crop) {
+            if (s.crop or s.healing) {
                 sg_end_tools(s);
                 return true;
             }
@@ -233,6 +236,22 @@ test "one reducer handles button and keyboard module changes" {
     try std.testing.expect(send(&state, .{ .action = .full }));
     try std.testing.expect(!sg_mark_selection(state));
     try std.testing.expect(!send(&state, .{ .action = .paste }));
+}
+
+test "one tool at a time, and Escape and Return close it without losing the zoom" {
+    const tools = [_]shortcut.Action{ .crop, .heal };
+    for (tools) |tool| for ([_]shortcut.Action{ .escape, .finish_tool, tool }) |end| {
+        var state = Workspace{ .develop = true, .zoom = 1, .inspector = false };
+        _ = send(&state, .{ .action = .balance });
+        for (tools) |other| {
+            if (other != tool) _ = send(&state, .{ .action = other });
+        }
+        _ = send(&state, .{ .action = tool });
+        try std.testing.expect(state.inspector and !state.sampling);
+        try std.testing.expect(state.crop == (tool == .crop) and state.healing == (tool == .heal));
+        _ = send(&state, .{ .action = end });
+        try std.testing.expect(!state.crop and !state.healing and state.zoom == 1 and state.develop);
+    };
 }
 
 test "white balance samples only the edited frame" {

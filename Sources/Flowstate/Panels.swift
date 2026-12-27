@@ -52,22 +52,23 @@ struct Inspector: View {
         return VStack(spacing: 0) {
             DraftContent { histogram(layout) }
             if lib.develop {
-                // A band of its own between what the camera did and what you do. Heal and Masks join here.
+                // A band of its own between what the camera did and what you do. Masks join here.
                 Hairline()
                 HStack(spacing: 14) {
-                    tool(.adjust, !lib.cropTool, "Edit", "Edit") { lib.send(.finishTool) }
+                    tool(.adjust, !lib.toolOpen, "Edit", "Edit") { lib.send(.finishTool) }
                     tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
+                    tool(.heal, lib.healing, "Heal", "Remove spots (Q)") { lib.send(.heal) }
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
-                if lib.cropTool { CropPanel(lib: lib) }
+                if lib.cropTool { CropPanel(lib: lib) } else if lib.healing { HealPanel(lib: lib) }
             }
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                // Crop is one task with its own Done. The other panels come back with it.
-                if lib.develop && !lib.cropTool { DraftContent { adjustments(layout) } }
-                if !lib.cropTool { facts(layout) }
+                // A tool is one task with its own Done. The other panels come back with it.
+                if lib.develop && !lib.toolOpen { DraftContent { adjustments(layout) } }
+                if !lib.toolOpen { facts(layout) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
             }

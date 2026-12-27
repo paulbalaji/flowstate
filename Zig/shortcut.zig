@@ -49,6 +49,10 @@ pub const Action = enum(u8) {
     match_total_exposures = 43,
     swap_crop_aspect = 44,
     finish_tool = 45,
+    heal = 46,
+    brush_size = 47,
+    hide_spots = 48,
+    delete_spot = 49,
     _,
 };
 
@@ -68,6 +72,7 @@ pub const Input = extern struct {
     single: bool = false,
     cropping: bool = false,
     typing: bool = false,
+    healing: bool = false,
 };
 
 pub fn resolve(scalar: u32, input: Input) Command {
@@ -136,9 +141,15 @@ pub fn resolve(scalar: u32, input: Input) Command {
         else => {},
     }
     if (shift) return .{};
+    if (input.healing) switch (key) {
+        '[', ']' => return .{ .action = .brush_size, .value = if (key == '[') -1 else 1 },
+        'h' => return .{ .action = .hide_spots },
+        0x7f, 0x08, 0xf728 => return .{ .action = .delete_spot },
+        else => {},
+    };
     if (key == '[' or key == ']') return .{ .action = .star, .value = if (key == '[') -1 else 1 };
     return .{ .action = switch (key) {
-        '\r', 0x03 => if (input.cropping) .finish_tool else .none,
+        '\r', 0x03 => if (input.cropping or input.healing) .finish_tool else .none,
         0x1b => .escape,
         0xf708 => .header,
         0xf709 => .strip,
@@ -154,6 +165,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
         'j' => if (input.develop) .clipping else if (!input.single) .grid_style else .none,
         'i' => if (input.single) .info else .none,
         'r' => .crop,
+        'q' => .heal,
         'w' => .balance,
         'v' => .mono,
         'y' => .compare,
@@ -165,7 +177,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
 
 pub fn allowsRepeat(action: Action) bool {
     return switch (action) {
-        .adjust, .navigate, .star, .resize => true,
+        .adjust, .navigate, .star, .resize, .brush_size => true,
         else => false,
     };
 }
@@ -190,10 +202,10 @@ fn expectKey(key: u32, context: Input, expected: Command) !void {
 
 test "command ABI and key repeat policy" {
     try std.testing.expectEqual(4, @sizeOf(Command));
-    try std.testing.expectEqual(8, @sizeOf(Input));
+    try std.testing.expectEqual(9, @sizeOf(Input));
     for (0..256) |i| {
         const action: Action = @fromBackingInt(@intCast(i));
-        const expected = action == .navigate or action == .star or action == .resize or action == .adjust;
+        const expected = action == .navigate or action == .star or action == .resize or action == .adjust or action == .brush_size;
         try std.testing.expectEqual(expected, sg_shortcut_repeats(action));
     }
 }

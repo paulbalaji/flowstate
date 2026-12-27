@@ -57,13 +57,13 @@ const Projection = struct {
         };
     }
 
-    fn undo(self: *const Projection, pos: Point) ?Point {
+    fn undo(self: *const Projection, pos: Point, comptime clip: bool) ?Point {
         if (self.identity) return pos - self.centre;
         const r = rotate(pos - self.centre - self.offset, self.cosine, self.sine) * self.scale / self.centre;
         var uvw: [3]f64 = undefined;
         for (self.inverse, &uvw) |row, *v| v.* = row[0] * r[0] + row[1] * r[1] + row[2];
         const u, const v, const w = uvw;
-        if (@abs(u) > w or @abs(v) > w or w <= 0) return null;
+        if ((clip and (@abs(u) > w or @abs(v) > w)) or w <= 0) return null;
         return pair(u / w, v / w) * self.centre;
     }
 };
@@ -228,15 +228,20 @@ pub const Plan = struct {
     // Where a point of the finished picture lies in the source. Null means an
     // empty corner.
     pub fn place(self: *const Plan, x: f64, y: f64) ?Point {
+        return self.sourcePoint(x, y, true);
+    }
+
+    // Handles can lie outside the crop. Only actual output pixels are clipped.
+    pub fn sourcePoint(self: *const Plan, x: f64, y: f64, comptime clip: bool) ?Point {
         const shown = self.origin + self.across * pair(x, x) + self.down * pair(y, y);
-        const projected = self.projection.undo(shown) orelse return null;
+        const projected = self.projection.undo(shown, clip) orelse return null;
         var src = self.centre + turned(projected, 4 - self.turns % 4);
         if (self.distortion != 0) {
             const delta = src - self.centre;
             const r = @min(1, @sqrt(@reduce(.Add, delta * delta)) * self.inv_radius);
             const k = self.distortion * (1 - r) * (1 - r) * (1 + 2 * r);
             src += delta * pair(k, k);
-            if (@reduce(.Or, @abs(src - self.centre) > self.centre)) return null;
+            if (clip and @reduce(.Or, @abs(src - self.centre) > self.centre)) return null;
         }
         return src;
     }

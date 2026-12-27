@@ -58,6 +58,8 @@ struct AdjustmentTarget {
     // Keep the target across profile and photo changes, but pause hidden controls.
     @MainActor func available(in lib: Library) -> AdjustmentTarget? {
         guard let photo = lib.active else { return nil }
+        // A tool hides the panels, and the panels its sliders.
+        for (group, open) in [("Crop/", lib.cropTool), ("Heal/", lib.healing)] where name.hasPrefix(group) != open { return nil }
         let profile = lib.previewPhoto(photo).edits.profile
         if name.hasPrefix(EditGroup.grayMixer.title + "/") { return profile.isMonochrome ? self : nil }
         if profile.isMonochrome {
