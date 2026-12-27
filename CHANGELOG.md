@@ -89,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Transparent PNG and TIFF photos show Preview only when full-size detail is unavailable.
 - Fit shows the same grain scale as a 2048 px export after a tight crop.
 - Linked Compare keeps your alignment when one photo reaches the edge.
 - Grain keeps the same spacing and softness when you export a crop and the whole photo at the same long edge.

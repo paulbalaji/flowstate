@@ -237,7 +237,12 @@ package final class PhotoSurface: NSView {
                 let frame = try await view.engine.detail(photo, rect: rect)
                 guard let self, !Task.isCancelled else { return }
                 requested = nil
-                guard let frame else { return }
+                guard let frame else {
+                    // A transparent pixel may only survive at full resolution.
+                    detail = nil
+                    view.prepared(CGSize(width: ready.frame.width, height: ready.frame.height), nil)
+                    return
+                }
                 detail = (frame, rect, photo.edits, true)
                 // Only blend a Fit drag into native detail. Pans and
                 // replacement of a live native frame stay immediate.

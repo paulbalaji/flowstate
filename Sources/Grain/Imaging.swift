@@ -100,7 +100,7 @@ package actor Imaging {
             // export stages. Never retry a failed live edit with different pixels.
             let picture = try load(photo, edge: 2048)
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
-                                   source: picture.source, nativeSize: nativeSize(photo))
+                                   source: picture.source)
         }
         lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
         return frame
