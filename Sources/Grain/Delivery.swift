@@ -323,12 +323,14 @@ package struct DeliveryReport: Sendable {
             Imaging.recordBaseline(output.source, data)
         }
         try Task.checkCancellation()
-        let temporary = url.deletingLastPathComponent().appending(path: ".\(UUID())")
+        let temporary = url.deletingLastPathComponent().appending(path: ".flowstate-\(UUID().uuidString).partial")
         let directory = parent.fileDescriptor
         try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
         let fd = openat(directory, temporary.lastPathComponent, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        // Says that the file is in use. Where a drive has no locks, clearPartials can’t take one and leaves it alone.
+        flock(fd, LOCK_EX | LOCK_NB)
         var info = stat()
         defer {
             var current = stat()
@@ -755,6 +757,7 @@ extension Imaging {
         let parent = batch.parent.reconnected(at: batch.location)
         let hold = parent.hold()
         defer { try? hold?.close() }
+        try? Self.clearPartials(in: batch.location.folder, directory: parent.fileDescriptor)
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
             var results = [DeliveryReport](repeating: DeliveryReport(), count: batch.count)
             var queue = JobQueue(count: batch.count, workers: workers)

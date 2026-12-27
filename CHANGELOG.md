@@ -37,6 +37,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Quitting while photos export or copy from a card asks first and says how many are left. If you quit anyway, finished photos stay and the half-written one is removed. After a crash, the next export to the same folder clears what was left behind. Closing the window no longer cancels an export or import.
+- **Help → flowstate Help** opens the guide on GitHub.
+- A number you typed into a slider is kept when you quit before pressing Return.
 - Undo after Paste, Sync, a preset, Auto or Reset keeps the edit you were making. Undo again to remove that edit.
 - If a drive disconnects while you are editing, the catalogue keeps the adjustment you started.
 - Healed and cloned spots stay repaired while you paint a mask.

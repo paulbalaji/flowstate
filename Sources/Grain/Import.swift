@@ -86,13 +86,17 @@ extension Imaging {
 
     // The exclusive lock covers creation through publication. A retry may
     // only unlink an abandoned regular file with our entire staging name.
+    // An empty one may be new and not locked yet. On a network drive a lock may not reach another Mac.
     static func clearPartials(in folder: URL, directory: Int32) throws {
+        var disk = statfs()
+        guard fstatfs(directory, &disk) == 0, disk.f_flags & UInt32(MNT_LOCAL) != 0 else { return }
         for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
             guard name.hasPrefix(".flowstate-"), name.hasSuffix(".partial"),
                   let id = UUID(uuidString: String(name.dropFirst(11).dropLast(8))),
                   name == ".flowstate-\(id.uuidString).partial" else { continue }
             var info = stat()
-            guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { continue }
+            guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                  info.st_size > 0 else { continue }
             let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_EXLOCK | O_CLOEXEC)
             guard fd >= 0 else { continue }
             defer { close(fd) }
