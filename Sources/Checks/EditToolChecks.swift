@@ -84,14 +84,20 @@ enum EditToolChecks {
             {"id":"speck","mode":"heal","target":[\(speck.x),\(speck.y)],"source":[0.3,0.7],"size":0.016}]}
             """).fitted(width: Int(card.size.width), height: Int(card.size.height))
             var worst = (repair: 0.0, marker: 0.0, export: 0.0, light: 0.0)
-            // The same repair under three framings.
-            for framing in 0..<3 {
+            // The same repair under four framings, the last with drawn guides.
+            for framing in 0..<4 {
                 photo.edits.turns = framing == 2 ? 1 : 0
                 var finishing = FinishingEdits()
                 if framing > 0 { (finishing.vertical, finishing.horizontal, finishing.rotation, finishing.scale, finishing.offsetX) = (25, -15, 3, 106, 4) }
+                if framing == 3 {
+                    let lines = [Perspective.Guide(x: 0.2, y: 0.1, endX: 0.23, endY: 0.9), .init(x: 0.8, y: 0.1, endX: 0.76, endY: 0.9)]
+                    finishing.distortion = 12
+                    finishing.perspective = Perspective.guided(lines, aspect: Double(card.size.width / card.size.height))
+                    guard finishing.perspective != nil else { throw Failure("FAIL no guides") }
+                }
                 photo.edits.finishing = framing > 0 ? finishing : nil
                 let shown = framing == 2 ? CGSize(width: card.size.height, height: card.size.width) : card.size
-                let frame = CropFrame(photo: shown).turned(to: [4.0, -7, 11][framing])
+                let frame = CropFrame(photo: shown).turned(to: [4.0, -7, 11, 5][framing])
                 photo.edits.setCrop(frame.resized([.right, .bottom], by: CGSize(width: -shown.width * 0.12, height: -shown.height * 0.08), locked: false, minimum: 20))
 
                 var plain = photo
