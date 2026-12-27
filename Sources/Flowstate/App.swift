@@ -283,7 +283,7 @@ struct Workspace: View {
                     Text("Navigator").font(.system(size: 14))
                     Spacer()
                     ForEach(0...2, id: \.self) { scale in
-                        Button(["Fit", "100%", "200%"][scale]) { lib.send(.magnify(scale + 2)) }
+                        Button(["Fit", "100%", "200%"][scale]) { lib.zoom(scale) }
                             .foregroundStyle(Int(state.zoom) == scale ? .primary : .secondary)
                     }
                 }.font(.caption).buttonStyle(.plain).padding(.horizontal, 10).frame(height: 29)
@@ -324,7 +324,7 @@ struct Workspace: View {
                 if lib.compare { lib.send(.compare) }
                 else if !lib.develop { lib.send(.loupe) }
                 else if lib.before { lib.send(.before) }
-                else if state.zoom != 0 { lib.send(.magnify(2)) }
+                else if state.zoom != 0 { lib.zoom(0) }
             } label: { ClassicToolIcon(symbol: "rectangle", active: single && !lib.compare) }.help("Loupe")
             if single {
                 Button { lib.send(.compare) } label: { ClassicToolIcon(symbol: "rectangle.split.2x1", active: lib.compare) }.help("Before and after (Y)")

@@ -176,7 +176,7 @@ private struct DevelopPhoto: View {
                     GeometryReader { geo in
                         Color.clear.contentShape(Rectangle())
                             .onTapGesture { pt in
-                                if zoom == 0 { centre.wrappedValue = point(pt, geo.size, pixels, dimensions) }
+                                centre.wrappedValue = point(pt, geo.size, pixels, dimensions)
                                 toggleZoom()
                             }
                             .simultaneousGesture(DragGesture(minimumDistance: 3)

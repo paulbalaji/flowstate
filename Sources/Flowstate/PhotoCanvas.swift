@@ -84,7 +84,7 @@ package final class PhotoSurface: NSView {
     // One request in flight. Keep only the newest edit while it renders.
     // SwiftUI replaces this view when the source or revision changes.
     func request(_ request: PhotoCanvas) {
-        let settle = view?.scrubbing == true && !request.scrubbing && request.zoom > 0
+        let settle = view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
         let changed = clipping != request.clipping || view?.viewport != request.viewport ||
             view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
         #if TIMING
@@ -146,9 +146,9 @@ package final class PhotoSurface: NSView {
                                                      requested: start, complete: true)
                     }
                     #endif
-                    ready = (frame, next)
                     let dimensions = await next.engine.nativeSize(next.picture)
                     guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
+                    ready = (frame, next)
                     next.prepared(CGSize(width: frame.width, height: frame.height), dimensions)
                     refine()
                     if surface.device == nil { surface.device = frame.texture.device }

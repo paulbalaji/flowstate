@@ -55,6 +55,11 @@ export fn sg_workspace_init() Workspace {
     return .{};
 }
 
+export fn sg_set_zoom(s: *Workspace, value: u8) void {
+    if (!s.single()) s.loupe = true;
+    s.magnify(@min(value, 2));
+}
+
 export fn sg_end_tools(s: *Workspace) void {
     s.crop = false;
     s.sampling = false;
@@ -106,11 +111,7 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
         },
         .magnify => {
             if (!s.single() and cmd.value > 0) s.loupe = true;
-            s.magnify(switch (cmd.value) {
-                -1 => s.zoom -| 1,
-                1 => @min(2, s.zoom + 1),
-                else => @intCast(std.math.clamp(cmd.value - 2, 0, 2)),
-            });
+            s.magnify(if (cmd.value > 0) @min(2, s.zoom + 1) else s.zoom -| 1);
         },
         .panels => {
             const show = !(s.sidebar or s.inspector or (cmd.shift and (s.strip or s.header)));

@@ -112,6 +112,10 @@ final class Library {
         return true
     }
 
+    func zoom(_ scale: Int) {
+        sg_set_zoom(&workspace, UInt8(clamping: scale))
+    }
+
     func endTools() {
         pendingCrop = nil
         sg_end_tools(&workspace)
