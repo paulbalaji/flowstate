@@ -30,7 +30,7 @@ pub const Stage = enum {
 pub const Cache = struct {
     work: []f32 = &.{},
     saved: []f32 = &.{},
-    size: [3]usize = undefined,
+    size: [4]usize = undefined,
     settings: d.Settings = .{},
     knots: std.ArrayList(Point) = .empty,
     stage: ?Stage = null,
@@ -65,7 +65,8 @@ pub const Cache = struct {
     pub fn changed(self: *const Cache, settings: d.Settings) Stage {
         if (self.stage == null) return .texture;
         // Pass order differs from the field order in the C struct.
-        var earliest: ?Stage = null;
+        // Enabling grain can enlarge a small crop to its display size.
+        var earliest: ?Stage = if ((settings.grain == 0) != (self.settings.grain == 0) and settings.edge != 0) .vertical else null;
         comptime var stage: Stage = .contrast;
         inline for (@typeInfo(d.Settings).@"struct".field_names) |name| {
             if (comptime @hasField(Stage, name)) stage = @field(Stage, name);
@@ -81,7 +82,7 @@ pub const Cache = struct {
     }
 
     pub fn restore(self: *const Cache, pic: *d.Picture) void {
-        pic.width, pic.height, pic.full_long_edge = self.size;
+        pic.width, pic.height, pic.full_long_edge, pic.grain_edge = self.size;
         pic.pixels = pic.pixels[0 .. 3 * pic.width * pic.height];
         @memcpy(pic.pixels, self.saved[0..pic.pixels.len]);
     }
@@ -89,7 +90,7 @@ pub const Cache = struct {
     pub fn save(self: *Cache, pic: *const d.Picture, stage: Stage) !void {
         if (self.saved.len == 0) self.saved = try allocator.alloc(f32, self.work.len);
         @memcpy(self.saved[0..pic.pixels.len], pic.pixels);
-        self.size = .{ pic.width, pic.height, pic.full_long_edge };
+        self.size = .{ pic.width, pic.height, pic.full_long_edge, pic.grain_edge };
         self.stage = stage;
     }
 

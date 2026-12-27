@@ -11,6 +11,7 @@ pub const Picture = struct {
     width: usize,
     height: usize,
     full_long_edge: usize,
+    grain_edge: usize = 0,
     // A monochrome camera profile has already discarded the source hues.
     colour_guide: ?[]const [3]f32 = null,
 

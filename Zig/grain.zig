@@ -50,18 +50,30 @@ pub const Span = extern struct {
     }
 };
 
+// One field per finished frame, calibrated on a 6000 × 4000 picture.
+const reference = 6000;
+
 const Layer = struct {
     cell: f64,
     reject: f32,
     amplitude: f32,
     seed: u32,
 
-    fn init(cell: f32, reject: f32, strength: f32, scale: f32, seed: u32) Layer {
-        // Mean squared coverage for a full-size pixel crossing a cell
-        // boundary, accounting for covariance with the neighbouring tap.
-        const variance = 1 + 2 * reject * reject;
-        const coverage = variance - (variance + 2 * reject) / (3 * cell);
-        return .{ .cell = @as(f64, cell) * scale, .reject = reject, .amplitude = strength / coverage, .seed = seed };
+    // Integrate the autocorrelation of the three taps over a pixel.
+    // At widths above one cell the two adjacent cells also contribute.
+    fn power(width: f32, reject: f32) f32 {
+        const v = 1 + 2 * reject * reject;
+        if (width <= 1) return v - (v + 2 * reject) * width / 3;
+        const a = @max(0, 2 - width);
+        const b = @min(1, width - 1);
+        const near = width - 1 + a * a * a / 6;
+        const far = @max(0, width - 2) + b * b * b / 6;
+        return (v * (width - 1.0 / 3.0) - 4 * reject * near + 2 * reject * reject * far) / (width * width);
+    }
+
+    fn init(cell: f32, reject: f32, strength: f32, edge: f32, seed: u32) Layer {
+        const coverage = power(reference / (@max(2048, edge) * cell), reject);
+        return .{ .cell = @as(f64, cell) * edge / reference, .reject = reject, .amplitude = strength / coverage, .seed = seed };
     }
 
     fn average(layer: Layer, xs: Span, ys: Span) f32 {
@@ -150,24 +162,29 @@ pub const Plan = struct {
     taper: f32,
     radius: f32,
 
-    pub fn init(full_edge: usize, scale: f32, s: Settings) !Plan {
-        if (!(s.size >= 0 and s.size <= 100 and s.roughness >= 0 and s.roughness <= 100 and s.grain > 0 and s.grain <= 100) or full_edge > std.math.maxInt(i32)) return error.InvalidPicture;
-        const edge: f32 = @floatFromInt(full_edge);
+    fn sizeAt(edge: f32, size: f32) f32 {
+        const value = std.math.pow(f32, edge * size / 168000, 0.85);
+        return value / (1 + 0.15 * @max(0, value - 1));
+    }
+
+    pub fn init(output_edge: usize, s: Settings) !Plan {
+        if (!(s.size >= 0 and s.size <= 100 and s.roughness >= 0 and s.roughness <= 100 and s.grain > 0 and s.grain <= 100) or output_edge == 0 or output_edge > std.math.maxInt(i32)) return error.InvalidPicture;
+        const edge: f32 = @floatFromInt(output_edge);
         const mix = s.roughness / 100;
         const coarse_size = @max(0, s.size - 25) / 75;
         const sigma = edge * 0.0006;
         const variance = sigma * sigma * coarse_size * @min(1, s.grain / 50);
         const radius = 3 * variance / (1 + @sqrt(1 + 6 * variance));
-        // Size is relative to the finished frame. The finest texture approaches
-        // one native pixel and grows weaker as the cells grow wider.
-        const size = std.math.pow(f32, edge * s.size / 168000, 0.85);
-        const t = size / (1 + 0.15 * @max(0, size - 1));
-        const amount = s.grain / 50 * (1 + 0.1 * coarse_size * @max(0, t - 1));
+        // Sample the same cells at every zoom. Match strength at delivery
+        // resolution and let smaller thumbnails average the texture away.
+        const field = sizeAt(reference, s.size);
+        const t = sizeAt(@max(2048, edge), s.size);
+        const amount = s.grain / 50 * (1 - 0.000012 * s.grain * s.grain) * (1 + 0.1 * coarse_size * @max(0, t - 1));
         const fine = amount * (1 - mix) * 0.044 / std.math.cbrt(0.04 + 0.96 * t * t * t);
         const coarse = amount * mix * 0.044 / std.math.pow(f32, 0.08 + 0.92 * t, 0.42);
         const layers = [2]Layer{
-            Layer.init(@sqrt(0.83 + 4.2 * t * t), 0.21, fine, scale, 0x73696c76),
-            Layer.init(@sqrt(0.83 + 9.2 * t * t), 0.20 * @exp(-6 * t), coarse, scale, 0x67726169),
+            Layer.init(@sqrt(0.83 + 4.2 * field * field), 0.21, fine, edge, 0x73696c76),
+            Layer.init(@sqrt(0.83 + 9.2 * field * field), 0.20 * @exp(-6 * field), coarse, edge, 0x67726169),
         };
         return .{ .layers = layers, .radius = radius, .taper = 0.42 / @sqrt(fine * fine + coarse * coarse) };
     }
@@ -175,10 +192,10 @@ pub const Plan = struct {
 
 pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
     if (s.grain == 0) return;
-    const plan = try Plan.init(pic.full_long_edge, pic.scale(), s);
+    const plan = try Plan.init(if (pic.grain_edge == 0) @max(pic.width, pic.height) else pic.grain_edge, s);
     if (plan.radius > 0) {
-        try local.window(pic, scratch, plan.radius, Soften{});
-        try local.window(pic, scratch, plan.radius, Soften{});
+        try local.window(pic, scratch, plan.radius / pic.scale(), Soften{});
+        try local.window(pic, scratch, plan.radius / pic.scale(), Soften{});
     }
     const layers = plan.layers;
     const cells = [2]f64{ layers[0].cell, layers[1].cell };
@@ -201,20 +218,20 @@ pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
 test "preview grain equals reduced export for fine and coarse mixes" {
     for ([_]f32{ 0, 25, 100 }, [_]f32{ 0, 50, 100 }) |size, roughness| {
         const s = Settings{ .grain = 55, .size = size, .roughness = roughness };
-        var full: [96 * 48 * 3]f32 = @splat(0.4);
-        var preview: [32 * 16 * 3]f32 = @splat(0.4);
-        var a = Picture{ .pixels = &full, .width = 96, .height = 48, .full_long_edge = 96 };
-        var b = Picture{ .pixels = &preview, .width = 32, .height = 16, .full_long_edge = 96 };
+        var full: [960 * 48 * 3]f32 = @splat(0.4);
+        var preview: [320 * 16 * 3]f32 = @splat(0.4);
+        var a = Picture{ .pixels = &full, .width = 960, .height = 48, .full_long_edge = 960 };
+        var b = Picture{ .pixels = &preview, .width = 320, .height = 16, .full_long_edge = 960 };
         try apply(&a, s, std.testing.allocator);
         try apply(&b, s, std.testing.allocator);
         var variance: f32 = 0;
         for (0..16) |y| {
-            for (0..32) |x| {
+            for (0..320) |x| {
                 var sum: f32 = 0;
                 for (0..3) |j| {
-                    for (0..3) |i| sum += full[((y * 3 + j) * 96 + x * 3 + i) * 3];
+                    for (0..3) |i| sum += full[((y * 3 + j) * 960 + x * 3 + i) * 3];
                 }
-                const v = preview[(y * 32 + x) * 3];
+                const v = preview[(y * 320 + x) * 3];
                 variance += (v - 0.4) * (v - 0.4);
                 try std.testing.expectApproxEqAbs(sum / 9, v, 1e-6);
             }
@@ -265,4 +282,36 @@ test "large grain softens an edge without moving the adjacent flat tones" {
     try std.testing.expectApproxEqAbs(@as(f32, 0.3), means[0], 0.025);
     try std.testing.expectApproxEqAbs(@as(f32, 0.7), means[3], 0.025);
     try std.testing.expect(means[1] > 0.38 and means[2] < 0.62 and means[1] < means[2]);
+}
+
+test "a crop and a whole frame deliver the same grain at the same size" {
+    const allocator = std.testing.allocator;
+    const width = 1200;
+    const height = 120;
+    const buffer = try allocator.alloc(f32, width * height * 3);
+    defer allocator.free(buffer);
+    const baseline = try allocator.alloc(f32, width * height * 3);
+    defer allocator.free(baseline);
+    for ([_]u32{ 0, 1 }) |turns| {
+        for ([_]f64{ 1, 0.7, 0.5, 0.25, 0.1 }) |fraction| {
+            const margin = (1 - fraction) / 2;
+            const s = Settings{
+                .crop = .{ margin, margin, 1 - margin, 1 - margin },
+                .turns = turns,
+                .straighten = if (fraction == 0.5) 3 else 0,
+                .grain = 40,
+                .edge = 900,
+            };
+            @memset(buffer, 0.25);
+            var pic = Picture{ .pixels = buffer, .width = width, .height = height, .full_long_edge = 6000 };
+            try develop.apply(&pic, s, allocator);
+            try std.testing.expectEqual(@as(usize, if (turns == 0) 900 else 90), pic.width);
+            try std.testing.expectEqual(@as(usize, 900 * 90 * 3), pic.pixels.len);
+            if (fraction == 1) {
+                @memcpy(baseline[0..pic.pixels.len], pic.pixels);
+            } else {
+                try std.testing.expectEqualSlices(f32, baseline[0..pic.pixels.len], pic.pixels);
+            }
+        }
+    }
 }

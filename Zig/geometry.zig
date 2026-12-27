@@ -143,6 +143,7 @@ pub const Plan = struct {
     distortion: f64,
     centre: Point,
     inv_radius: f64,
+    grain_edge: usize,
 
     pub fn init(w: usize, h: usize, s: Settings) !Plan {
         if (w == 0 or h == 0 or w > std.math.maxInt(u32) or h > std.math.maxInt(u32)) return error.InvalidPicture;
@@ -168,15 +169,27 @@ pub const Plan = struct {
                 crop.width < 1 or crop.height < 1) return error.InvalidPicture;
         }
         const edge = @max(crop.width, crop.height);
-        const limit: f64 = @floatFromInt(s.edge);
-        // The RAW preview rounds the short side to the nearest pixel.
-        // Cover the whole crop on both axes after that rounding.
-        const resize = limit > 0 and limit < edge;
-        const width = @max(1, if (resize) @round(crop.width * limit / edge) else @ceil(crop.width - 1e-9));
-        const height = @max(1, if (resize) @round(crop.height * limit / edge) else @ceil(crop.height - 1e-9));
+        // A ratio trim keeps one axis intact. Only enlarging both axes
+        // changes the scale of the grain. Use the unsnapped fractions so
+        // a rounded preview crop cannot shift the field against the export.
+        const fraction = @max(r - l, b - t);
+        const long = @max(source[0], source[1]);
+        const bounds = source * pair((r - l) / fraction, (b - t) / fraction);
+        const extent = if (framed(s)) @max(bounds[0], bounds[1]) else edge;
+        const requested: f64 = @floatFromInt(s.edge);
+        // Draw fine grain at the requested size, within the original
+        // canvas. A zero edge always means the native crop, also at 1:1.
+        const enlarge = s.grain > 0 and requested > edge and fraction < 1;
+        const limit = if (enlarge) @min(requested, extent) else requested;
+        const resize = enlarge or (limit > 0 and limit < edge);
+        const aspect = if (!enlarge) pair(crop.width, crop.height) else if (s.turns % 2 == 0) bounds else pair(bounds[1], bounds[0]);
+        const longest = @max(aspect[0], aspect[1]);
+        const width = @max(1, if (resize) @round(aspect[0] * limit / longest) else @ceil(crop.width - 1e-9));
+        const height = @max(1, if (resize) @round(aspect[1] * limit / longest) else @ceil(crop.height - 1e-9));
         const centre = source * pair(0.5, 0.5);
         return .{
             .frame = frame,
+            .grain_edge = @intFromFloat(@round(@max(width, height) * (long / extent))),
             .projection = Projection.init(size, s),
             .origin = pair(crop.x, size[1] - crop.y - crop.height),
             .size = pair(crop.width, crop.height),
@@ -268,6 +281,7 @@ pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
     var dst = Picture{
         .pixels = data,
         .width = plan.width,
+        .grain_edge = plan.grain_edge,
         .height = plan.height,
         .full_long_edge = @max(plan.width, plan.height, @as(usize, @intFromFloat(@round(full_edge)))),
     };

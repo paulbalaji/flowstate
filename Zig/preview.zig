@@ -496,10 +496,7 @@ const Preview = struct {
             data.darken = @intFromBool(mask.darken);
         }
         if (s.grain != 0) {
-            const edge: f64 = @floatFromInt(@max(g.width, g.height));
-            const native = @max(edge, @round(@max(g.size[0], g.size[1]) * @as(f64, @floatFromInt(self.edge)) / @as(f64, @floatFromInt(@max(w, h)))));
-            const scale = @as(f32, @floatCast(edge)) / @as(f32, @floatCast(native));
-            const grain = try @import("grain.zig").Plan.init(@intFromFloat(native), scale, s);
+            const grain = try @import("grain.zig").Plan.init(g.grain_edge, s);
             if (grain.radius > 0) {
                 if (grain.radius > 2048) return error.InvalidPicture;
                 if (s.vignette != 0) {
@@ -508,8 +505,8 @@ const Preview = struct {
                     input = 8;
                     flags = 0;
                 }
-                plan.window(input, g.width, g.height, 3, grain.radius * scale, 0, 0, 0);
-                plan.window(7, g.width, g.height, 3, grain.radius * scale, 0, 0, 0);
+                plan.window(input, g.width, g.height, 3, grain.radius, 0, 0, 0);
+                plan.window(7, g.width, g.height, 3, grain.radius, 0, 0, 0);
                 input = 8;
             }
             const fine, const coarse = grain.layers;

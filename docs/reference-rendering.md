@@ -1356,10 +1356,16 @@ This fills the rounded edge with adjacent pixels. The α7 IV shows the remaining
 
 ### Check grain in cropped previews
 
-flowstate anchors grain to the finished crop. A reduced decode uses the
-ratio of decoded to native long edges as the minimum grain scale. The full
-export keeps its original scale. The preview reduces the strength of grain
-finer than a pixel to approximate the averaging that happens during export.
+Grain follows the finished picture. After rotation and straightening,
+divide both crop fractions by the larger fraction. This keeps the scale
+of a full-height or full-width trim. Equally sized outputs of the same
+aspect use the same grain field across camera resolutions. The reference
+is a 6000 × 4000 frame. Strength follows the output resolution down to
+2048 px, then smaller previews average the same field. At 100% request
+the native crop dimensions. With a specific long edge, a small crop with
+grain can fill the original canvas before the grain is drawn.
+
+The table below predates this change.
 
 For each required camera, crop one public RAW to a centred square. Request a
 2048 px Develop preview and export the original at the resulting square’s
