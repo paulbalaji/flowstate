@@ -56,6 +56,9 @@ import SwiftUI
         defer { contrast.increased = increased }
         contrast.increased = false
         try checkSliderRail()
+        try checkSidebarGrid()
+        print(try checkSidebarButtons() ? "PASS heading buttons and chevrons in the left panel reachable by VoiceOver" : "SKIP sidebar accessibility · no macOS GUI session")
+        try checkTally(root)
         print("PASS slider drawing for untouched, slightly moved, coloured and disabled sliders")
         try checkContrast()
         print("PASS text contrast on every surface, also with Increase Contrast")
@@ -71,6 +74,79 @@ import SwiftUI
 }
 
 /// Read the pixels a photographer would. An edit shows in brightness and fill, never in another handle.
+/// Names start and numbers, chevrons and buttons end on the same two lines in the narrowest left panel,
+/// whatever kind of row they are in.
+@MainActor private func checkSidebarGrid() throws {
+    let width = 186.0
+    func edges(_ view: some View, height: CGFloat) throws -> ClosedRange<Double> {
+        let renderer = ImageRenderer(content: view.padding(.horizontal, Style.edge).frame(width: width, height: height).background(Color.panel))
+        renderer.scale = 2
+        guard let image = renderer.cgImage else { throw Failure("No sidebar image.") }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        guard bitmap.pixelsHigh == Int(height * 2) else { throw Failure("Sidebar row height") }
+        let lit = (0..<bitmap.pixelsWide).filter { x in
+            (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0) > 0.32 }
+        }
+        guard let first = lit.first, let last = lit.last else { throw Failure("Empty sidebar row") }
+        return Double(first) / 2...Double(last + 1) / 2
+    }
+    let long = "Going-to-the-Sun Road and Logan Pass, a name that never fits"
+    let name = Style.edge + Style.indent, end = width - Style.edge
+    // Letters and digits carry a little room of their own, so each edge has a point and a half of play.
+    let rows = [SidebarRow(title: long, count: 8) {}, SidebarRow(title: long, count: 12_348) {},
+                SidebarRow(title: long, count: 8, note: "Offline") {}, SidebarRow(title: long, count: 8, open: nil, inset: 0) {}]
+    for row in rows {
+        let found = try edges(row, height: Style.row)
+        guard abs(found.lowerBound - name) < 1.5, abs(found.upperBound - end) < 1.5 else { throw Failure("Sidebar row edges \(found)") }
+    }
+    let deep = try edges(SidebarRow(title: long, count: 8, inset: 60) {}, height: Style.row)
+    guard abs(deep.lowerBound - name - 60) < 1.5, abs(deep.upperBound - end) < 1.5 else { throw Failure("Deep folder edges \(deep)") }
+    for symbol in ["chevron.right", "chevron.down"] {
+        let found = try edges(SidebarRow(title: "", open: symbol == "chevron.down") {}, height: Style.row)
+        guard found.lowerBound >= Style.edge - 0.5, found.upperBound <= name else { throw Failure("Row chevron edges \(found)") }
+    }
+    let heading = try edges(DisclosureMark(open: false).frame(maxWidth: .infinity, alignment: .trailing), height: Style.headerHeight)
+    let plus = try edges(Button {} label: { Image(systemName: "plus") }.buttonStyle(HeadingButtonStyle(shown: true))
+        .frame(maxWidth: .infinity, alignment: .trailing), height: Style.headerHeight)
+    guard abs(heading.upperBound - end) < 1.5, abs(plus.upperBound - end) < 1.5 else { throw Failure("Heading edges \(heading) \(plus)") }
+}
+
+/// A heading button is drawn clear until the pointer or the keyboard is there. It must stay in the
+/// accessibility tree all the same.
+@MainActor private func checkSidebarButtons() throws -> Bool {
+    let labels = try spokenLabels(SidebarGroup("Test group") { SidebarRow(title: "Row", count: 3, open: false) {} } actions: { shown in
+        HeadingMenu(title: "Add something", shown: shown) { _ in EmptyView() }
+    }.frame(width: 186), size: CGSize(width: 186, height: 60))
+    guard let labels else { return false }
+    guard ["Test group", "Add something", "Row", "Open Row"].allSatisfy(labels.contains) else { throw Failure("Sidebar labels: \(labels)") }
+    return true
+}
+
+/// The numbers on the left follow flags, collections and undo.
+@MainActor private func checkTally(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Tally"))
+    var photos = try (0..<4).map { try workspacePhoto(root.appending(path: "tally-\($0).CR2"), bytes: Data([UInt8($0 == 3 ? 2 : $0)]), correctable: true) }
+    photos[0].flag = .pick
+    photos[1].albums = ["Best"]
+    try catalogue.save(photos)
+    let library = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    library.undo = undo
+    guard library.tally[.all] == 4, library.tally[.picks] == 1, library.tally[.rejects] == 0, library.tally[.duplicates] == 2,
+          library.tally[.album("Best")] == 1 else { throw Failure("Sidebar numbers \(library.tally)") }
+    library.change([photos[0].id, photos[1].id]) { $0.flag = .reject; $0.albums = ["Best"] }
+    guard library.tally[.picks] == 0, library.tally[.rejects] == 2, library.tally[.album("Best")] == 2 else { throw Failure("Sidebar numbers after a change") }
+    undo.undo()
+    guard library.tally[.picks] == 1, library.tally[.rejects] == 0, library.tally[.album("Best")] == 1 else { throw Failure("Sidebar numbers after undo") }
+    // Only the smart collection may look selected while it is on show, and a changed filter ends that.
+    library.filter.stars = 3
+    library.saveFilter(named: "Three")
+    library.recall(library.savedFilters[0])
+    guard library.smartCollection?.name == "Three" else { throw Failure("Smart collection on show") }
+    library.filter.stars = 4
+    guard library.smartCollection == nil else { throw Failure("Changed smart collection") }
+}
+
 @MainActor private func checkSliderRail() throws {
     func draw(_ position: Double, edited: Bool, colors: [Color] = [], look: ControlLook = ControlLook()) throws -> (Double, Double) -> [Double] {
         let rail = SliderRail(position: position, neutral: 56, edited: edited, colors: colors, look: look).frame(width: 112, height: 20)
@@ -232,16 +308,24 @@ import SwiftUI
 
 /// What VoiceOver finds in the marks around a photo.
 @MainActor private func checkMarkLabels() throws -> Bool {
-    guard hasSession else { return false }
-    _ = NSApplication.shared
-    let host = NSHostingView(rootView: HStack {
+    let labels = try spokenLabels(HStack {
         FlagMark(flag: .pick)
         FlagMark(flag: .reject)
         Glyph(.crop, label: "Imported crop")
         Glyph(.adjust, label: "Developed")
         Glyph(.grid)
-    })
-    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+    }, size: CGSize(width: 200, height: 40))
+    guard let labels else { return false }
+    guard labels == ["Picked", "Rejected", "Imported crop", "Developed"] else { throw Failure("Labels on photo marks: \(labels)") }
+    return true
+}
+
+/// What VoiceOver finds in a view, or nil without a GUI session.
+@MainActor private func spokenLabels(_ view: some View, size: CGSize) throws -> [String]? {
+    guard hasSession else { return nil }
+    _ = NSApplication.shared
+    let host = NSHostingView(rootView: view)
+    let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = host
     host.layoutSubtreeIfNeeded()
@@ -258,8 +342,7 @@ import SwiftUI
         children?.forEach(collect)
     }
     collect(host)
-    guard labels == ["Picked", "Rejected", "Imported crop", "Developed"] else { throw Failure("Labels on photo marks: \(labels)") }
-    return true
+    return labels
 }
 
 @MainActor private func checkContrast() throws {

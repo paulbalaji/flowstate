@@ -144,7 +144,7 @@ Work in the default catalogue or make a separate `.silvergrain` project with ⌘
 
 ### Track a shoot folder
 
-Expand **Folders** in the sidebar to browse by folder, even when a drive is offline. Choose **File → Track Folder…** to watch a folder and its subfolders. New photos wait for your review before import. Finish copying before you import them. Hidden files, links and photos stored only in the cloud are skipped.
+Browse by folder under **Folders** in the Library, even when a drive is offline. Choose **File → Track Folder…** to watch a folder and its subfolders. New photos wait for your review before import. Finish copying before you import them. Hidden files, links and photos stored only in the cloud are skipped.
 
 ### Locate a moved original
 
@@ -152,7 +152,7 @@ You can browse offline photos from saved previews, but exporting needs the origi
 
 ## Bring presets and catalogues from Lightroom
 
-Silvergrain finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. It lists settings it cannot apply before you use them. Masks, Adobe profiles and automatic B&W mixes are not supported. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
+Silvergrain finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. They appear by folder under **Presets** in Develop. Use + there to add others. Click a preset to apply it to the current photo, or to the whole selection with Auto Sync on. Control-click for **Apply to 12 photos** without Auto Sync. The arrow beside a preset shows what it changes, adapts and skips. Masks, Adobe profiles and automatic B&W mixes are not supported. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
 
 ### Try a Classic catalogue locally
 

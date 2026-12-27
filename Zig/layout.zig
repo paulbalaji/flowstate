@@ -88,7 +88,8 @@ pub export fn sg_workspace_layout(width: f64, height: f64, show_left: u32, show_
         .right = right,
         .canvas = canvas,
         .gap = gap,
-        .navigator = @min(left * 0.74, @max(80, @round(h * 0.25 - 45))),
+        // A landscape 3:2 photo fills the width of the panel between its margins.
+        .navigator = @min(@round(@max(0, left - 20) / 1.5), @max(64, @round(h * 0.25 - 61))),
         .header = std.math.clamp(@round(h * 0.056), 33, 46),
         .toolbar_height = 32,
         .toolbar_spacing = if (compact) 6 else 11,
@@ -182,7 +183,7 @@ test "workspace reserves exactly one gap for each visible side panel" {
             try std.testing.expectEqual(@as(f64, 1320), layout.left + layout.right + layout.canvas + gaps * layout.gap);
             try std.testing.expectEqual(@as(f64, if (left != 0) 224 else 0), layout.left);
             try std.testing.expectEqual(@as(f64, if (right != 0) 304 else 0), layout.right);
-            try std.testing.expectEqual(@as(f64, if (left != 0) 163 else 0), layout.navigator);
+            try std.testing.expectEqual(@as(f64, if (left != 0) 136 else 0), layout.navigator);
         }
     }
 }

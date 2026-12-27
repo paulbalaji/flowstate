@@ -134,7 +134,7 @@ struct StudioField: View {
         TextField("", text: $text).textFieldStyle(.plain).focused($focused)
             .font(.system(size: Style.body)).foregroundStyle(enabled ? Color.ink : .disabledInk)
             .padding(.horizontal, 7).frame(height: 24).chip(.well)
-            .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(Color.controlEdge).allowsHitTesting(false))
+            .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(Color.rule).allowsHitTesting(false))
             .focusRing(focused)
             .overlay(alignment: .leading) {
                 if text.isEmpty {

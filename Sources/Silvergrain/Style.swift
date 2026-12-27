@@ -21,7 +21,10 @@ enum Style {
     static let caption: CGFloat = 10, small: CGFloat = 11, body: CGFloat = 12, heading: CGFloat = 13, title: CGFloat = 16
     /// Things to press have soft corners. Photographs, plots and panels stay square, like prints.
     static let radius: CGFloat = 3
-    static let headerHeight: CGFloat = 28
+    // One grid for both side panels. Text, numbers and buttons keep `edge` from both sides, a row
+    // under a heading starts `indent` further in, and a highlight reaches `bleed` past the text.
+    static let edge: CGFloat = 10, indent: CGFloat = 14, bleed: CGFloat = 6
+    static let headerHeight: CGFloat = 28, row: CGFloat = 22, groupGap: CGFloat = 8
     /// One line runs down the right column. Names end at it. Headings, tracks and values start from it.
     static let axis = CGFloat(SliderScale.row.label_width + SliderScale.row.gap)
     /// View > Background Colour until the user picks one.
@@ -223,16 +226,5 @@ struct EmptyMessage<Actions: View>: View {
             if !detail.isEmpty { Text(detail).font(.system(size: Style.body)).foregroundStyle(Color.quietInk).multilineTextAlignment(.center) }
             HStack(spacing: 6) { actions }.buttonStyle(StudioButtonStyle()).padding(.top, 10)
         }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// A group in the left column. Space and a heading are enough to separate it.
-struct SidebarSection<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 1) { content }
-            .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

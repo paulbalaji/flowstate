@@ -2,80 +2,76 @@ import Grain
 import SwiftUI
 
 struct FolderPanel: View {
-    @Bindable var lib: Library
-    @ViewState private var open = true
+    let lib: Library
 
     var body: some View {
         let rows = lib.folderRows
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                if rows.isEmpty {
-                    SectionTitle("Folders")
-                } else {
-                    Button { open.toggle() } label: {
-                        HStack(spacing: 0) {
-                            SectionTitle("Folders")
-                            Spacer(minLength: 0)
-                        }.frame(height: 23).contentShape(Rectangle())
+        let shown = Set(rows.map(\.path))
+        // A tracked folder without photos in the list above still needs a row to be found by.
+        let extra = lib.trackedFolders.filter { !shown.contains($0.path) }
+        // Deep trees get narrower steps, so no level looks like the one above it and names keep their room.
+        let step = min(12, 60 / CGFloat(max(1, rows.map(\.depth).max() ?? 0)))
+        SidebarGroup("Folders", empty: rows.isEmpty && extra.isEmpty) {
+            if lib.scanningFolders {
+                HStack(spacing: 0) {
+                    Text("Looking for new photos…").lineLimit(1)
+                    Spacer(minLength: 6)
+                    Button("Stop", action: lib.stopFolderScan).buttonStyle(HeadingButtonStyle(shown: true, symbol: false))
+                        .accessibilityLabel("Stop looking for new photos")
+                }.font(.system(size: Style.body)).foregroundStyle(Color.quietInk).padding(.leading, Style.indent).frame(height: Style.row)
+            }
+            LazyVStack(spacing: 0) {
+                ForEach(rows, id: \.id) { row in
+                    folder(row.path, name: row.name, count: row.count, open: row.hasChildren ? row.expanded : nil, inset: CGFloat(row.depth) * step)
+                }
+                ForEach(extra, id: \.self) { url in
+                    folder(url.path, name: url.lastPathComponent, count: lib.photoCount(in: url.path), open: nil, inset: 0)
+                }
+            }
+        } actions: { shown in
+            HeadingMenu(title: "Track or show folders", shown: shown) { close in
+                Button("Track folder…") { close(); lib.chooseTrackedFolder() }.disabled(!lib.canUpdateOriginals || lib.scanningFolders)
+                if !lib.trackedFolders.isEmpty {
+                    Button("Look for new photos") { close(); lib.scanFolders() }.disabled(!lib.canUpdateOriginals || lib.scanningFolders)
+                }
+                Button { close(); lib.includeSubfolders.toggle() } label: {
+                    HStack {
+                        Text("Show photos in subfolders")
+                        Spacer()
+                        if lib.includeSubfolders { Image(systemName: "checkmark").font(.system(size: 10, weight: .medium)) }
                     }
-                    .accessibilityLabel(open ? "Collapse folders" : "Expand folders")
-                }
-                Spacer(minLength: 0)
-                Button(action: lib.chooseTrackedFolder) {
-                    HStack(spacing: 3) {
-                        if rows.isEmpty { Text("Track…") }
-                        Image(systemName: "plus")
-                    }
-                }.buttonStyle(ToolButtonStyle(width: rows.isEmpty ? nil : 22, height: 20))
-                .help("Track a folder for new photos and possible moves").accessibilityLabel("Track a folder")
-                .disabled(!lib.canUpdateOriginals || lib.scanningFolders)
-                if !rows.isEmpty {
-                    Button { open.toggle() } label: { DisclosureMark(open: open).frame(height: 23).contentShape(Rectangle()) }
-                        .accessibilityHidden(true)
-                }
+                }.accessibilityAddTraits(lib.includeSubfolders ? .isSelected : [])
             }
-            if open && !rows.isEmpty {
-                Toggle("Include subfolders", isOn: $lib.includeSubfolders)
-                    .toggleStyle(StudioToggleStyle()).frame(height: 22)
-                    .help("Include photos from nested folders in folder counts and selections")
-                LazyVStack(spacing: 0) {
-                    ForEach(rows, id: \.id) { folder($0) }
-                }
-            }
-        }.buttonStyle(BareButtonStyle()).font(.system(size: 12))
-    }
-
-    private func arrow(_ expanded: Bool) -> some View {
-        Image(systemName: expanded ? "chevron.down" : "chevron.right")
-            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk)
-            .frame(width: 14, height: 23).contentShape(Rectangle())
-    }
-
-    private func folder(_ row: FolderRow) -> some View {
-        let selected = lib.scope == .folder(row.path)
-        let disclosure = (row.expanded ? "Collapse " : "Expand ") + row.path
-        return HStack(spacing: 0) {
-            if row.hasChildren {
-                Button { lib.toggleFolder(row.path) } label: { arrow(row.expanded) }
-                    .help(disclosure).accessibilityLabel(disclosure)
-            } else {
-                Color.clear.frame(width: 14, height: 1)
-            }
-            Button { lib.scope = .folder(row.path) } label: {
-                HStack(spacing: 5) {
-                    Text(row.name).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 0)
-                    Text(String(row.count)).monospacedDigit().fixedSize()
-                        .foregroundStyle(selected ? Color.ink : .quietInk)
-                }.frame(height: 23).contentShape(Rectangle())
-            }
-            .help(row.path)
-            .accessibilityLabel(row.path).accessibilityValue(photoCountLabel(row.count))
-            .accessibilityAddTraits(selected ? .isSelected : [])
         }
-        // Preserve space for filenames and counts in the narrowest sidebar.
-        .padding(.leading, CGFloat(min(row.depth, 5)) * 10).padding(.horizontal, 6)
-        .foregroundStyle(selected ? Color.active : .restInk)
-        .chip(selected ? .selected : .clear).padding(.horizontal, -6)
+    }
+
+    private func folder(_ path: String, name: String, count: Int, open: Bool?, inset: CGFloat) -> some View {
+        let tracked = lib.trackedFolders.first { $0.path == path }
+        let offline = tracked.map(lib.offlineFolders.contains) == true
+        return SidebarRow(title: name, count: count, note: offline ? "Offline" : "", open: open, toggle: { lib.toggleFolder(path) },
+                          inset: inset, selected: lib.scope == .folder(path)) { lib.scope = .folder(path) }
+            .help(path + (tracked == nil ? "" : offline ? "\nTracked, but the folder can’t be reached" : "\nTracked for new photos"))
+            .contextMenu {
+                if let tracked {
+                    Button("Locate folder…") { lib.locateFolder(tracked) }.disabled(!lib.canUpdateOriginals || lib.scanningFolders)
+                    Button("Look for new photos", action: lib.scanFolders).disabled(!lib.canUpdateOriginals || lib.scanningFolders)
+                    Button("Stop tracking") { lib.stopTracking(tracked) }.disabled(!lib.canUpdateOriginals)
+                }
+            }
+    }
+}
+
+extension Library {
+    func chooseTrackedFolder() {
+        guard canUpdateOriginals, !scanningFolders else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Track Folder"
+        panel.prompt = "Track"
+        panel.message = "Choose a local folder. Review new photos and possible moves before updating the catalogue."
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        if panel.runModal() == .OK, let url = panel.url { trackFolder(url) }
     }
 }

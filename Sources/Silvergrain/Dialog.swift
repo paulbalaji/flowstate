@@ -51,6 +51,7 @@ struct Dialog: View {
     var title: String {
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: ""
+        case .smart: "New smart collection"
         case .album: "New collection"
         case .credit: "Photographer"
         case .time: "Adjust capture time"
@@ -62,7 +63,7 @@ struct Dialog: View {
         let plan = timePlan
         return GeometryReader { area in
             let space = CGSize(width: max(1, area.size.width - 24), height: max(1, area.size.height - 28))
-            let compact = sheet == .album || sheet == .rename || sheet == .credit
+            let compact = sheet == .smart || sheet == .album || sheet == .rename || sheet == .credit
             let normal = min(compact ? 420 : 580, max(390, space.width * 0.47))
             let width = min(space.width, sheet == .time && mode == .events ? 580 : normal)
             HStack(spacing: 1) {
@@ -93,7 +94,7 @@ struct Dialog: View {
 
     private func actions(_ plan: TimePlan?) -> some View {
         HStack {
-            Text(photoCountLabel(lib.selected.count)).foregroundStyle(Color.quietInk)
+            if sheet != .smart { Text(photoCountLabel(lib.selected.count)).foregroundStyle(Color.quietInk) }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button("Save") {
@@ -131,6 +132,10 @@ struct Dialog: View {
             case .album, .rename:
                 StudioField("Collection name", text: $name)
                     .onAppear { if sheet == .rename { name = lib.scope.title } }
+            case .smart:
+                StudioField("Collection name", text: $name)
+                Text(smartNameTaken ? "This name is already in use." : "Keeps the current search and filters, and always looks through all photos.")
+                    .foregroundStyle(smartNameTaken ? Color.ink : .quietInk)
             case .time:
                 HStack {
                     Text("Change")
@@ -154,10 +159,16 @@ struct Dialog: View {
         }
     }
 
+    private var smartNameTaken: Bool {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return lib.savedFilters.contains { $0.name.localizedCaseInsensitiveCompare(value) == .orderedSame }
+    }
+
     private func valid(_ plan: TimePlan?) -> Bool {
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: false
         case .time: plan != nil
+        case .smart: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !smartNameTaken
         case .rename: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !lib.albums.contains(name.trimmingCharacters(in: .whitespacesAndNewlines))
         case .album: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .credit: true
@@ -170,6 +181,7 @@ struct Dialog: View {
         switch sheet {
         case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .export: break
         case .album: lib.change { $0.albums.insert(value) }
+        case .smart: lib.saveFilter(named: value)
         case .time:
             if let plan { lib.change(plan.targets) { plan.correction.apply(to: &$0) } }
         case .rename: lib.replaceCollection(lib.scope.title, with: value)

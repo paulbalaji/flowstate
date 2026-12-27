@@ -82,6 +82,10 @@ struct FolderIndex {
         return index..<(recursive ? nodes[index].end : index + 1)
     }
 
+    func count(_ path: String, recursive: Bool) -> Int {
+        positions[path].map { recursive ? nodes[$0].total : nodes[$0].direct } ?? 0
+    }
+
     func contains(slot: Int, in range: Range<Int>) -> Bool {
         slot < slotGroups.count && range.contains(groupNodes[slotGroups[slot]])
     }

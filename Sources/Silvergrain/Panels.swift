@@ -3,231 +3,10 @@ import Grain
 
 struct SectionTitle: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    var quiet = false
+    init(_ text: String, quiet: Bool = false) { self.text = text; self.quiet = quiet }
     var body: some View {
-        Text(text).font(.system(size: Style.heading, weight: .medium)).foregroundStyle(Color.ink).lineLimit(1)
-    }
-}
-
-struct Sidebar: View {
-    @Bindable var lib: Library
-    @ViewState private var addingToCollection = false
-    @ViewState private var history = false
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                StudioField("Name, tag, lens or date", text: $lib.filter.search)
-                    .accessibilityLabel("Search photos").help("Search names, tags, collections, cameras, lenses, dates and photographers")
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                if lib.develop {
-                    SidebarSection { PresetPanel(lib: lib) }
-                    if let photo = lib.active, let steps = lib.history[photo.id], !steps.isEmpty {
-                        SidebarSection {
-                        Button { history.toggle() } label: {
-                            HStack {
-                                SectionTitle("History")
-                                Spacer()
-                                DisclosureMark(open: history)
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(BareButtonStyle()).help("Last 20 edits for this frame in this session")
-                        if history {
-                            ForEach(steps.indices, id: \.self) { i in
-                                Button {
-                                    lib.commit(photo, steps[i])
-                                } label: {
-                                    HStack {
-                                        Text("Step \(steps.count - i)")
-                                        Spacer()
-                                        Text(steps[i].exposure, format: .number.precision(.fractionLength(2)))
-                                        Text("EV")
-                                    }.font(.system(size: Style.small)).monospacedDigit()
-                                }.buttonStyle(SidebarRowStyle())
-                            }
-                        }
-                        }
-                    }
-                }
-                SidebarSection {
-                    SectionTitle("Library").frame(height: 22)
-                    review("Review new photos", count: lib.newPhotos.count, action: lib.reviewNewPhotos)
-                    review("Possible moves", count: lib.possibleMoves.count, action: lib.reviewMoves)
-                    row(.all)
-                    row(.picks)
-                    row(.rejects)
-                    row(.duplicates)
-                    if lib.unavailableCount > 0 || lib.scope == .unavailable {
-                        row(.unavailable)
-                    }
-                    // A report about the photos in view, not another set of photos.
-                    Button { lib.sheet = .statistics } label: {
-                        Text("Shooting statistics…")
-                    }.buttonStyle(SidebarRowStyle()).padding(.top, 9).help("Keeper rate by camera, lens or exposure for the photos in view")
-                }
-                SidebarSection { FolderPanel(lib: lib) }
-                SidebarSection {
-                HStack {
-                    SectionTitle("Collections")
-                    Spacer()
-                    Button { addingToCollection = true } label: { Image(systemName: "plus") }
-                        .buttonStyle(ToolButtonStyle(width: 22, height: 20)).disabled(lib.current == nil).help("Add selection to collection")
-                        .popover(isPresented: $addingToCollection) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Button("New from selection…") {
-                                    addingToCollection = false
-                                    lib.sheet = .album
-                                }
-                                if !lib.albums.isEmpty {
-                                    Divider()
-                                    ScrollView {
-                                        LazyVStack(spacing: 0) {
-                                            ForEach(lib.albums, id: \.self) { name in
-                                                Button("Add to \(name)") {
-                                                    addingToCollection = false
-                                                    lib.change { $0.albums.insert(name) }
-                                                }.lineLimit(1).truncationMode(.middle).help(name)
-                                            }
-                                        }
-                                    }.frame(height: CGFloat(min(10, lib.albums.count)) * 24)
-                                }
-                            }.buttonStyle(StudioMenuRowStyle()).frame(width: 230).padding(.vertical, 4)
-                        }
-                }
-                if lib.albums.isEmpty {
-                    Text("Select photos, then add them with +.").font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
-                }
-                ForEach(lib.albums, id: \.self) { name in
-                    row(.album(name))
-                        .dropDestination(for: CollectionItem.self) { items, _ in
-                            lib.addToCollection(name, dropped: items)
-                        }
-                        .contextMenu {
-                            Button("Rename…") { lib.scope = .album(name); lib.sheet = .rename }
-                            Button("Remove collection") { lib.replaceCollection(name, with: nil) }
-                        }
-                }
-                }
-                if !lib.trackedFolders.isEmpty { SidebarSection { TrackedFolders(lib: lib) } }
-                SidebarSection { SmartCollections(lib: lib) }
-                SidebarSection {
-                HStack {
-                    SectionTitle("Filters")
-                    Spacer()
-                    Button { lib.clearFilters() } label: { Text("Clear").padding(.horizontal, 6) }
-                        .buttonStyle(ToolButtonStyle(width: nil, height: 20))
-                }
-                StudioPicker("Rating", selection: $lib.filter.stars, options: Array(0...5)) { rating in
-                    if rating == 0 { return lib.filter.exact ? "Unrated" : "Any rating" }
-                    return lib.filter.exact ? "\(rating) ★" : "\(rating) ★ and up"
-                }
-                Toggle("Exact rating", isOn: $lib.filter.exact).toggleStyle(StudioToggleStyle()).padding(.vertical, 2)
-                StudioPicker("Credit", selection: $lib.filter.credit, options: [""] + lib.credits) {
-                    $0.isEmpty ? "All photographers" : $0
-                }
-                MetadataFilters(lib: lib).padding(.top, 4)
-                }
-            }.padding(.vertical, 4).controlSize(.small).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
-        }.clipped()
-    }
-
-    func row(_ scope: Scope) -> some View {
-        let hint = scope == .unavailable
-            ? "Offline, changed or unreadable originals, including virtual copies. Select photos and use File → Find Originals…"
-            : scope.title
-        return Button { lib.scope = scope } label: {
-            HStack {
-                if scope == .unavailable { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.warning) }
-                Text(scope.title).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-                if scope == .unavailable {
-                    Text(String(lib.unavailableCount) + (lib.checkingOriginals ? "…" : ""))
-                        .monospacedDigit().fixedSize()
-                        .accessibilityLabel(photoCountLabel(lib.unavailableCount) + (lib.checkingOriginals ? ", checking originals" : ""))
-                }
-            }
-        }.buttonStyle(SidebarRowStyle(selected: lib.scope == scope)).help(hint)
-    }
-    @ViewBuilder private func review(_ title: String, count: Int, action: @escaping () -> Void) -> some View {
-        if count > 0 {
-            Button(action: action) {
-                HStack(spacing: 4) {
-                    Text(title).lineLimit(1)
-                    Spacer(minLength: 0)
-                    Text(String(count)).monospacedDigit().fixedSize()
-                    Image(systemName: "chevron.right").font(.system(size: 9))
-                }
-            }
-            .buttonStyle(SidebarRowStyle(notice: true)).disabled(!lib.canUpdateOriginals || lib.scanningFolders).accessibilityLabel("\(title), \(count)")
-        }
-    }
-}
-
-private struct TrackedFolders: View {
-    let lib: Library
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                SectionTitle("Tracked folders")
-                Spacer(minLength: 0)
-                if lib.scanningFolders {
-                    Button("Stop", action: lib.stopFolderScan)
-                        .help("Stop scanning tracked folders").accessibilityLabel("Stop scanning tracked folders")
-                } else {
-                    Button(action: lib.scanFolders) {
-                        Image(systemName: "arrow.clockwise").frame(width: 20, height: 20).contentShape(Rectangle())
-                    }
-                    .help("Rescan tracked folders").accessibilityLabel("Rescan tracked folders")
-                    .disabled(!lib.canUpdateOriginals)
-                }
-            }
-            ForEach(lib.trackedFolders, id: \.self) { url in
-                let offline = lib.offlineFolders.contains(url)
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 6) {
-                        Image(systemName: offline ? "externaldrive.badge.xmark" : "folder").frame(width: 16)
-                        Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 0)
-                        if offline { Text("Offline").foregroundStyle(Color.warning).font(.system(size: Style.small)).fixedSize() }
-                    }
-                    .frame(height: 22).accessibilityElement(children: .ignore)
-                    .accessibilityLabel(offline ? "Offline folder, " + url.path : url.path)
-                    if offline {
-                        Button("Locate Folder…") { lib.locateFolder(url) }
-                            .font(.system(size: Style.small)).padding(.leading, 22).frame(height: 19)
-                            .accessibilityLabel("Locate folder, " + url.path)
-                            .disabled(!lib.canUpdateOriginals || lib.scanningFolders)
-                    }
-                }
-                .padding(.horizontal, 5).contentShape(Rectangle()).help(url.path)
-                .contextMenu {
-                    Button("Locate Folder…") { lib.locateFolder(url) }
-                        .disabled(!lib.canUpdateOriginals || lib.scanningFolders)
-                    Button("Rescan Tracked Folders", action: lib.scanFolders)
-                        .disabled(!lib.canUpdateOriginals || lib.scanningFolders)
-                    Button("Stop Tracking") { lib.stopTracking(url) }
-                        .disabled(!lib.canUpdateOriginals)
-                }
-            }
-            if lib.scanningFolders {
-                Text("Scanning folders…").font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
-            }
-        }.buttonStyle(BareButtonStyle()).font(.system(size: 12))
-    }
-}
-
-extension Library {
-    func chooseTrackedFolder() {
-        guard canUpdateOriginals, !scanningFolders else { return }
-        let panel = NSOpenPanel()
-        panel.title = "Track Folder"
-        panel.prompt = "Track"
-        panel.message = "Choose a local folder. Review new photos and possible moves before updating the catalogue."
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        if panel.runModal() == .OK, let url = panel.url { trackFolder(url) }
+        Text(text).font(.system(size: Style.heading, weight: .medium)).foregroundStyle(quiet ? Color.quietInk : .ink).lineLimit(1)
     }
 }
 
@@ -323,7 +102,6 @@ struct Inspector: View {
                 }
                 .padding(.leading, layout.leading).padding(.trailing, layout.trailing)
             }
-            .overlay(alignment: .bottom) { if lib.develop { ScrollFade() } }
             if lib.develop {
                 HStack(spacing: 5) {
                     if lib.selected.count > 1 {
@@ -716,7 +494,7 @@ struct DisclosureMark: View {
     let open: Bool
     var body: some View {
         Image(systemName: open ? "chevron.down" : "chevron.left")
-            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk).frame(width: 12)
+            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk).frame(width: 12, alignment: .trailing)
     }
 }
 
@@ -779,37 +557,6 @@ enum CaptureLabel {
     }
 
     static func text(_ capture: String) -> String { camera.date(from: capture).map(shown.string) ?? capture }
-}
-
-struct SidebarRowStyle: ButtonStyle {
-    var selected = false
-    var notice = false
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.isFocused) private var focused
-    @ViewState private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        SidebarRowBody(look: ControlLook(hovering: hovering, pressed: configuration.isPressed, focused: focused, enabled: enabled, active: selected),
-                       notice: notice) { configuration.label }
-            .onHover { hovering = $0 }
-            .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-struct SidebarRowBody<Label: View>: View {
-    let look: ControlLook
-    var notice = false
-    @ViewBuilder let label: Label
-
-    var body: some View {
-        label
-            .foregroundStyle(!look.enabled ? Color.disabledInk : look.active ? .active : look.hovering || notice ? .ink : .restInk)
-            .padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading).frame(height: 23)
-            .chip(look.active ? .selected : look.pressed ? .controlPressed : look.hovering && look.enabled || notice ? .control : .clear)
-            .focusRing(look.focused && look.enabled)
-            .contentShape(Rectangle())
-            .padding(.horizontal, -6)
-    }
 }
 
 private struct Fold<Content: View>: View {

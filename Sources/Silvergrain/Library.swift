@@ -22,7 +22,7 @@ enum Scope: Hashable {
     var title: String {
         switch self {
         case .all: "All photos"
-        case .picks: "Picks"
+        case .picks: "Picked"
         case .rejects: "Rejected"
         case .duplicates: "Duplicates"
         case .unavailable: "Unavailable"
@@ -33,12 +33,12 @@ enum Scope: Hashable {
 }
 
 enum Ordering: String, CaseIterable {
-    case added = "Import order", time = "Capture time", focus = "Sharpest first", rating = "Highest rated"
+    case added = "Import order", time = "Capture time", rating = "Highest rated"
 }
 
 enum Sheet: String, Identifiable {
     case ingest, export, album, credit, time, rename, statistics, findOriginals
-    case copySettings, syncSettings
+    case copySettings, syncSettings, smart
     var id: String { rawValue }
 }
 
@@ -284,6 +284,8 @@ final class Library {
         return folders.range(path, recursive: true).count > 1
     }
 
+    func photoCount(in folder: String) -> Int { folders.count(folder, recursive: includeSubfolders) }
+
     func toggleFolder(_ path: String) {
         folders.toggle(path)
         folderRows = folders.rows(recursive: includeSubfolders)
@@ -302,6 +304,8 @@ final class Library {
     var ordering = Ordering.added { didSet { refresh() } }
     var duplicates = Set<String>()
     var albums = [String]()
+    /// Photos in each place on the left, before any filter. Folders count themselves.
+    private(set) var tally = [Scope: Int]()
     var credits = [String]()
     var active: Photo? { visible.first { $0.id == current } }
     var selection: [Photo] { visible.filter { selected.contains($0.id) } }
@@ -347,18 +351,30 @@ final class Library {
                 }
             }
         }
-        var seen = Set<String>()
-        duplicates = []
-        for photo in photos where photo.virtualCopy == nil && !seen.insert(photo.digest).inserted {
-            duplicates.insert(photo.digest)
+        var digests = [String: Int](), named = [String: Int](), people = Set<String>()
+        var picks = 0, rejects = 0
+        for photo in photos {
+            if photo.virtualCopy == nil { digests[photo.digest, default: 0] += 1 }
+            if photo.flag == .pick { picks += 1 } else if photo.flag == .reject { rejects += 1 }
+            for album in photo.albums { named[album, default: 0] += 1 }
+            people.insert(photo.photographer)
         }
-        albums = Set(photos.flatMap(\.albums)).sorted()
-        credits = Set(photos.map(\.photographer)).subtracting([""]).sorted()
+        let repeated = digests.filter { $0.value > 1 }
+        duplicates = Set(repeated.keys)
+        albums = named.keys.sorted()
+        credits = people.subtracting([""]).sorted()
+        tally = [.all: photos.count, .picks: picks, .rejects: rejects, .duplicates: repeated.values.reduce(0, +)]
+        for (name, count) in named { tally[.album(name)] = count }
         refresh()
     }
 
     func clearFilters() {
         filter = SavedFilter(name: "")
+    }
+
+    /// The smart collection on show, while its filters are untouched.
+    var smartCollection: SavedFilter? {
+        scope == .all && !filter.name.isEmpty && savedFilters.contains(filter) ? filter : nil
     }
 
     func recall(_ saved: SavedFilter) {
@@ -412,7 +428,6 @@ final class Library {
         visible = scopedPhotos(matching: filter.matches)
         switch ordering {
         case .added: break
-        case .focus: visible.sort { $0.focus > $1.focus }
         case .rating: visible.sort { $0.rating > $1.rating }
         case .time: visible.sort { $0.displayCapture < $1.displayCapture }
         }

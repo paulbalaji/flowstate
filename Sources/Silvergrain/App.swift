@@ -15,6 +15,11 @@ struct Silvergrain: App {
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     private var library: Library? { projects.library }
+    private var collection: String? {
+        if case .album(let name) = library?.scope { return name }
+        return nil
+    }
+
     private var initialSize: CGSize {
         guard let screen = NSScreen.main else { return WorkspaceLayout.defaultSize }
         let content = NSWindow.contentRect(forFrameRect: screen.visibleFrame, styleMask: .titled)
@@ -66,7 +71,39 @@ struct Silvergrain: App {
                 }
                 .disabled(projects.busy || library?.profileSelection == nil)
             }
+            CommandMenu("Library") {
+                Button("New Collection from Selection…") { library?.sheet = .album }
+                    .disabled(projects.busy || library?.current == nil || library?.presenting == true)
+                Button("New Smart Collection from Filters…") { library?.sheet = .smart }
+                    .disabled(projects.busy || library?.presenting != false || library?.filter == SavedFilter(name: ""))
+                Divider()
+                Button("Rename Collection…") { library?.sheet = .rename }.disabled(library?.presenting != false || collection == nil)
+                Button("Remove Collection") {
+                    if let collection { library?.replaceCollection(collection, with: nil) }
+                    else if let saved = library?.smartCollection { library?.deleteFilter(saved); library?.clearFilters() }
+                }.disabled(library?.presenting != false || collection == nil && library?.smartCollection == nil)
+                Divider()
+                Toggle("Show Photos in Subfolders", isOn: Binding(get: { library?.includeSubfolders ?? true },
+                                                                  set: { library?.includeSubfolders = $0 }))
+                    .disabled(library == nil)
+                Button("Look for New Photos") { library?.scanFolders() }
+                    .disabled(library?.trackedFolders.isEmpty != false || library?.canUpdateOriginals != true || library?.scanningFolders == true)
+                Menu("Tracked Folders") {
+                    ForEach(library?.trackedFolders ?? [], id: \.self) { folder in
+                        Menu(folder.lastPathComponent) {
+                            Button("Locate Folder…") { library?.locateFolder(folder) }.disabled(library?.scanningFolders == true)
+                            Button("Stop Tracking") { library?.stopTracking(folder) }
+                        }.disabled(library?.canUpdateOriginals != true)
+                    }
+                }.disabled(library?.trackedFolders.isEmpty != false)
+                Divider()
+                Button("Shooting Statistics…") { library?.sheet = .statistics }
+                    .disabled(library?.photos.isEmpty != false || library?.presenting == true)
+            }
             CommandMenu("Settings") {
+                Button("Add Presets…") { library?.choosePresets() }.disabled(library?.scanning != false)
+                Button("Read Presets Again") { library?.loadPresets() }.disabled(library?.scanning != false)
+                Divider()
                 Button("Copy Settings…") { library?.beginSettings(.copySettings) }
                     .disabled(projects.busy || library?.current == nil)
                 Button("Paste Settings") { library?.paste() }
@@ -226,18 +263,15 @@ struct Workspace: View {
     func leftPanel(_ layout: WorkspaceLayout) -> some View {
         VStack(spacing: 0) {
             if let photo = lib.active {
-                HStack(spacing: 2) {
-                    SectionTitle("Navigator")
-                    Spacer()
-                }.font(.system(size: Style.small)).padding(.leading, 10).padding(.trailing, 6).frame(height: 30)
-                FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
-                          originalRevision: lib.revision(for: photo), before: lib.before)
-                    .frame(maxWidth: .infinity).frame(height: layout.navigator - 16)
-                    .padding(.horizontal, 10).padding(.bottom, 12)
-                    // The same photo again, so it steps back until the pointer is on it.
-                    .onTapGesture { lib.send(.space) }
+                SidebarGroup("Navigator") {
+                    FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
+                              originalRevision: lib.revision(for: photo), before: lib.before)
+                        .frame(maxWidth: .infinity).frame(height: layout.navigator)
+                        .onTapGesture { lib.send(.space) }
+                }.padding(.bottom, Style.groupGap)
             }
-            Sidebar(lib: lib).overlay(alignment: .bottom) { ScrollFade() }
+            Sidebar(lib: lib).padding(.top, lib.active == nil ? Style.edge : 0)
+            Hairline()
             HStack(spacing: 5) {
                 if lib.develop {
                     Button { lib.beginSettings(.copySettings) } label: { Text("Copy…").frame(maxWidth: .infinity) }
@@ -250,7 +284,7 @@ struct Workspace: View {
                     Button { lib.sheet = .export } label: { Text("Export…").frame(maxWidth: .infinity) }
                         .disabled(lib.current == nil || lib.job != nil).help("Export (⇧⌘E)")
                 }
-            }.buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: 41)
+            }.buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).frame(height: 41)
         }.frame(width: layout.left).background(Color.panel).clipped()
     }
 
@@ -281,6 +315,8 @@ struct Workspace: View {
                 if !layout.compactToolbar { Text("Sort").foregroundStyle(Color.quietInk).padding(.leading, 6) }
                 StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
                     .frame(width: 122)
+                Button { lib.sheet = .statistics } label: { Image(systemName: "chart.bar.xaxis").font(.system(size: 13)) }
+                    .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting statistics")
                 Spacer()
                 DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
                             neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true)
@@ -339,6 +375,11 @@ struct Workspace: View {
             if lib.develop, let adjustment {
                 Text("±  " + adjustment.name.replacingOccurrences(of: "/", with: " › "))
                     .lineLimit(1).truncationMode(.middle)
+            }
+            // Develop has no room for filters, so it says when some are on.
+            if lib.develop, lib.filter != SavedFilter(name: ""), lib.smartCollection == nil {
+                Button("Filtered") { lib.clearFilters() }
+                    .fixedSize().foregroundStyle(Color.ink).help("Clear the filters and show every photo here")
             }
             if lib.develop, lib.autoSync {
                 Button("Auto Sync") { lib.autoSync = false }

@@ -13,6 +13,8 @@ package struct Preset: Identifiable, Sendable {
     package static let extensions = ["xmp", "lrtemplate"]
     package let id: URL
     package let name: String
+    /// The heading Lightroom files this preset under, or else its folder.
+    package let group: String
     package let supported: [String]
     package let unsupported: [String]
     // Local UI only. Never include imported profile names or digests in diagnostics.
@@ -60,6 +62,65 @@ package struct Preset: Identifiable, Sendable {
             catch { result.failures.append("Cannot load \(path.lastPathComponent).") }
         }
         return result
+    }
+
+    /// What a preset does to one photo, in the words of the Develop panels. A part of which only some
+    /// settings can be used counts as adapted, and so does a monochrome look without its profile.
+    package struct Effect: Equatable, Sendable {
+        package let changes, adapted, skipped: [String]
+    }
+
+    package func effect(on photo: Photo?) -> Effect {
+        var mapped = supported, ignored = unsupported
+        let lens = "LensProfileEnable"
+        if let photo, let index = mapped.firstIndex(of: lens), !photo.correctable || conflictsWithWarp(on: photo) {
+            ignored.append(mapped.remove(at: index))
+        }
+        let used = Self.labels(mapped), unused = Self.labels(ignored)
+        let treatment = profileWarning != nil && controls[Self.grayscale] == 1 ? Self.labels([Self.grayscale]) : []
+        let adapted = used.filter { unused.contains($0) || treatment.contains($0) }
+        return Effect(changes: used.filter { !adapted.contains($0) }, adapted: adapted, skipped: unused.filter { !adapted.contains($0) })
+    }
+
+    /// What people call the settings behind Camera Raw's field names. Several fields can be one part.
+    /// Fields that only describe the file are left out.
+    package static func labels(_ keys: [String]) -> [String] {
+        let parts: [(String, [String])] = [
+            ("", ["ProcessVersion", "Version", "ToneCurveName", "HasCrop", "AlreadyApplied"]),
+            ("Profile", ["Look", "CameraProfile", "ProfileName", "RequiresRGBTables"]),
+            ("Black and white", ["ConvertToGrayscale", "GrayMixer", "AutoGrayscaleMix"]),
+            ("White balance", ["WhiteBalance", "Temperature", "Tint", "IncrementalT"]),
+            ("Tone curve", ["ToneCurve", "Parametric", "CurveRefineSaturation"]),
+            ("Colour grading", ["SplitToning", "ColorGrade"]),
+            ("Colour mixer", ["HueAdjustment", "SaturationAdjustment", "LuminanceAdjustment", "PointColor"]),
+            ("Sharpening", ["Sharp"]),
+            ("Noise reduction", ["LuminanceSmoothing", "LuminanceNoise", "ColorNoise"]),
+            ("Lens corrections", ["LensProfile", "EmbeddedLens", "LensManual", "Vignette", "AutoLateralCA", "Defringe", "ChromaticAberration"]),
+            ("Transform", ["Perspective", "Upright"]),
+            ("Vignette", ["PostCropVignette"]),
+            ("Grain", ["Grain"]),
+            ("Calibration", ["ShadowTint", "RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation"]),
+            ("Crop", ["Crop"]),
+            ("Healing", ["Retouch", "RedEye"]),
+            ("Masks", ["Mask", "PaintBased", "GradientBased", "CircularGradientBased"]),
+        ]
+        var result = [String]()
+        for key in keys {
+            let part = parts.first { $0.1.contains { key.hasPrefix($0) } }?.0
+            let label = part ?? plain(key)
+            if !label.isEmpty, !result.contains(label) { result.append(label) }
+        }
+        return result
+    }
+
+    // Exposure2012 reads as Exposure, and a name we do not know as its separate words.
+    private static func plain(_ key: String) -> String {
+        let name = key.hasSuffix("2012") ? String(key.dropLast(4)) : key
+        var words = ""
+        for letter in name {
+            if letter.isUppercase, words.last?.isLowercase == true { words += " " + letter.lowercased() } else { words.append(letter) }
+        }
+        return words.replacingOccurrences(of: "Color", with: "Colour").replacingOccurrences(of: " color", with: " colour")
     }
 
     private static let crs = "http://ns.adobe.com/camera-raw-settings/1.0/"
@@ -232,7 +293,7 @@ package struct Preset: Identifiable, Sendable {
         var curves = [Channel: PointCurve]()
         var ignored = Set<String>()
         var looks = [XMLElement]()
-        var title: String?
+        var title: String?, folder: String?
         for description in rdf.elements(forLocalName: "Description", uri: Self.rdf) {
             for node in (description.attributes ?? []) + (description.children ?? []) {
                 guard node.uri == Self.crs, let key = node.localName else { continue }
@@ -255,6 +316,10 @@ package struct Preset: Identifiable, Sendable {
                     let alt = (node as? XMLElement)?.elements(forLocalName: "Alt", uri: Self.rdf).first
                     title = alt?.elements(forLocalName: "li", uri: Self.rdf).first?.stringValue ?? text
                 }
+                if key == "Group" {
+                    let alt = (node as? XMLElement)?.elements(forLocalName: "Alt", uri: Self.rdf).first
+                    folder = alt?.elements(forLocalName: "li", uri: Self.rdf).first?.stringValue ?? text
+                }
                 if Self.metadata.contains(key) || key.hasPrefix("AsShot") ||
                     key.hasPrefix("ShowIn") || key.hasPrefix("Supports") { continue }
                 if key == "CameraModelRestriction" && text.isEmpty { continue }
@@ -270,7 +335,7 @@ package struct Preset: Identifiable, Sendable {
            looks.count == 1, let look = looks.first, Self.monochromeLook(look) {
             fields[Self.grayscale] = "1"
         }
-        try self.init(url: url, title: title, fields: fields, curves: curves, unmapped: ignored)
+        try self.init(url: url, title: title, group: folder, fields: fields, curves: curves, unmapped: ignored)
     }
 
     private init(url: URL, legacy: LegacyTemplate) throws {
@@ -291,10 +356,10 @@ package struct Preset: Identifiable, Sendable {
                 ignored.insert(key)
             }
         }
-        try self.init(url: url, title: legacy.title, fields: fields, curves: curves, unmapped: ignored)
+        try self.init(url: url, title: legacy.title, group: nil, fields: fields, curves: curves, unmapped: ignored)
     }
 
-    private init(url: URL, title: String?, fields: [String: String], curves: [Channel: PointCurve],
+    private init(url: URL, title: String?, group folder: String?, fields: [String: String], curves: [Channel: PointCurve],
                  unmapped: Set<String>) throws {
         var ignored = unmapped
         var settings = [String: Double]()
@@ -363,6 +428,9 @@ package struct Preset: Identifiable, Sendable {
         guard asShot || !settings.isEmpty || !curves.isEmpty || !ignored.isEmpty else { throw Failure("No preset settings.") }
         id = url
         name = title.flatMap { $0.isEmpty ? nil : $0 } ?? url.deletingPathExtension().lastPathComponent
+        let parent = url.deletingLastPathComponent()
+        group = folder.flatMap { $0.isEmpty ? nil : $0 } ??
+            (Self.defaultLocations.contains { $0.standardizedFileURL.path == parent.path } ? "User presets" : parent.lastPathComponent)
         self.asShot = asShot
         controls = settings
         pointCurves = curves

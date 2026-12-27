@@ -6,11 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Presets are a list in folders. Each one shows what it changes, adapts and skips on the current photo.
+- All photos, Picked, Rejected, Duplicates and collections show how many photos they hold.
+- A Library menu for collections, folders and shooting statistics.
+
 ### Changed
 
+- The left panel is tidier. The Library has photos, folders, collections and filters. Develop has only the navigator, presets, history and collections.
+- A click on a preset changes the current photo, or the whole selection with Auto Sync on. Control-click a preset to apply it to every selected photo.
+- Shooting statistics open from the symbol beside Sort.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 - A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
 - The area around the photo starts in Darker Grey. A background you have already chosen stays.
+
+### Removed
+
+- **Sharpest first** in the Sort menu.
 
 ## [0.1.0] - 2026-12-26
 
