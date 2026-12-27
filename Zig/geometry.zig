@@ -245,10 +245,16 @@ pub const Plan = struct {
         const whole = if (s.turns % 2 == 0) source else pair(source[1], source[0]);
         const back = 4 - s.turns % 4;
         const unturn = perspective.affine(turned(.{ 1, 0 }, back), turned(.{ 0, 1 }, back), centre);
-        const adjusted = product(unturn, manual(whole, s));
+        // A saved Scale below 100 can only zoom out inside an inset crop.
+        // Fit Transform first, then use the available border around the crop.
+        var base = s;
+        base.scale = @max(100, s.scale);
+        const adjusted = product(unturn, manual(whole, base));
         const corner = pair(crop.x, size[1] - crop.y - crop.height) - size * pair(0.5, 0.5);
-        const origin = whole * pair(0.5, 0.5) + turned(frame.centre - centre, s.turns) + frame.direction(corner, s.turns);
-        const framing = perspective.affine(frame.direction(.{ 1, 0 }, s.turns), frame.direction(.{ 0, 1 }, s.turns), origin);
+        const zoom: f64 = 100 / @as(f64, @min(100, s.scale));
+        const offset = turned(frame.centre - centre, s.turns) + frame.direction(corner, s.turns);
+        const origin = whole * pair(0.5, 0.5) + offset * pair(zoom, zoom);
+        const framing = perspective.affine(frame.direction(.{ zoom, 0 }, s.turns), frame.direction(.{ 0, zoom }, s.turns), origin);
         const lens = try constrain(perspective.identity, source, centre, safe);
         const upright = if (guided) try constrain(product(perspective.scale(source[0], source[1]), product(perspective.inverse(s.upright).?, perspective.scale(1 / source[0], 1 / source[1]))), source, centre, centre) else perspective.identity;
         const corrected = try constrain(product(upright, adjusted), whole, centre, centre);
