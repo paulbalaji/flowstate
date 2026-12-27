@@ -630,7 +630,30 @@ fn profileTone(exposure_ev: f64, samples: *profile.Response) void {
     }
 }
 
+// First measured high ISO where averaging before the profile shifts
+// either treatment by over one sRGB code on average. The phone reads ISO
+// from the catalogue. Recheck potential grid candidates after decoding.
+pub export fn sg_raw_needs_fit(frame: ?*const Prepared, iso: f64) bool {
+    const f = frame orelse return iso >= 800;
+    return switch (f.model) {
+        .iphone => iso >= 800,
+        .q3 => f.iso >= 3200,
+        .zr => f.iso >= 4000,
+        .canon5d4, .r6, .a7iv => f.iso >= 6400,
+        .gr3 => f.iso >= 12800,
+    };
+}
+
 pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]Pixel, w: usize, h: usize, settings: ?*const Settings) c_int {
+    return packedProfile(frame, selection, rgba, w, h, settings, false);
+}
+
+pub export fn sg_raw_fit(frame: *const Prepared, selection: c_int, rgba: [*]Pixel, w: usize, h: usize, settings: ?*const Settings) c_int {
+    if (frame.reduced or settings == null or settings.?.develop == null) return 8;
+    return packedProfile(frame, selection, rgba, w, h, settings, @import("preview.zig").sg_metal_available());
+}
+
+fn packedProfile(frame: *const Prepared, selection: c_int, rgba: [*]Pixel, w: usize, h: usize, settings: ?*const Settings, native_fit: bool) c_int {
     const edits = settings orelse return 1;
     var width = frame.width;
     var height = frame.height;
@@ -643,7 +666,7 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     const direct = selection == @backingInt(Selection.colour) and edits.develop == null;
     const output: []Linear = if (direct) &.{} else allocator.alloc(Linear, frame.width * frame.height) catch return 5;
     defer allocator.free(output);
-    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .cancelled = edits.cancelled };
+    const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .upright = native_fit, .cancelled = edits.cancelled };
     return renderProfile(frame, selection, output, target, edits.*);
 }
 
@@ -659,14 +682,18 @@ pub export fn sg_raw_profile_linear(frame: *const Prepared, selection: c_int, pi
 fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, target: Destination, edits: Settings) c_int {
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
-    var response: profile.Response = undefined;
-    var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
-    if (output.len == 0) {
-        job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
+    if (target.upright) {
+        @import("preview.zig").profileNative(frame, edits, output) catch |err| return Destination.failure(err);
+    } else {
+        var response: profile.Response = undefined;
+        var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
+        if (output.len == 0) {
+            job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
+        }
+        const status = render(frame, job, false, job.ramp);
+        if (status != 0) return status;
+        if (output.len == 0) return frame.rotation.finish(job.rgba, frame.sensorWidth());
     }
-    const status = render(frame, job, false, job.ramp);
-    if (status != 0) return status;
-    if (output.len == 0) return frame.rotation.finish(job.rgba, frame.sensorWidth());
     var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
     develop_settings.black_and_white = choice == .monochrome;
     return target.finish(frame, output, null, null, develop_settings, null, .texture);
@@ -1017,6 +1044,7 @@ fn orient(frame: *const Prepared, output: []Linear) !void {
 }
 
 const Destination = struct {
+    upright: bool = false,
     built_in: bool = false,
     data: ?[*]u16 = null,
     stride: usize = 0,
@@ -1031,7 +1059,7 @@ const Destination = struct {
     fn finish(self: Destination, frame: *const Prepared, output: []Linear, guide: ?[]Linear, selected: ?@import("enhanced_profile.zig").Look, remaining: stages.Settings, cache: ?*restart.Cache, save: restart.Stage) c_int {
         const w = frame.width;
         const h = frame.height;
-        if (cache == null or cache.?.stage == null) orient(frame, output) catch return 5;
+        if (!self.upright and (cache == null or cache.?.stage == null)) orient(frame, output) catch return 5;
         var picture = stages.Picture{
             .colour_guide = guide,
             .camera = .{ .pivot_ev = frame.pivot_ev, .curve = if (selected) |l| l.curve else null },
@@ -2403,6 +2431,27 @@ test "only Q3 previews average noisy colours in linear light after the point cur
             for (native) |pixel| mean += linear[pixel[c]] / 4;
             const expected = sdr.proPhoto(mean);
             try t.expect(@max(expected, pair[1][c]) - @min(expected, pair[1][c]) < 257);
+        }
+    }
+}
+
+test "native Fit applies orientation once and matches the edited export at the requested size" {
+    const pixels = try allocator.alloc(Camera, 12 * 269);
+    defer allocator.free(pixels);
+    for (pixels, 0..) |*p, i| p.* = if (i % 5 == 0) .{ 21500, 47000, 29000 } else .{ 180, 421, 320 };
+    var frame = testFrame(.{ .a7iv = .compressed }, pixels, 12);
+    frame.camera_profile = measured.a7iv;
+    frame.neutral = .{ 0.5, 1, 0.625 };
+    frame.rotation = .right;
+    const edits = stages.Settings{ .edge = 90, .contrast = 17 };
+    const settings = Settings{ .develop = &edits, .exposure_ev = 0.5 };
+    var expected: [90 * 4]Pixel = undefined;
+    var actual: [90 * 4]Pixel = undefined;
+    for ([_]c_int{ 1, 2 }) |selection| {
+        try std.testing.expectEqual(0, sg_raw_profile(&frame, selection, &expected, 4, 90, &settings));
+        try std.testing.expectEqual(0, sg_raw_fit(&frame, selection, &actual, 4, 90, &settings));
+        for (expected, actual) |a, b| {
+            for (a, b) |x, y| try std.testing.expect(@abs(@as(i32, x) - y) <= 2);
         }
     }
 }

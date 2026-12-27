@@ -151,6 +151,12 @@ enum { SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
                        uint16_t *rgba, size_t width, size_t height,
                        const sg_raw_settings *settings);
+// Check potential candidates again with the decoded frame.
+bool sg_raw_needs_fit(const sg_raw_frame *frame, double iso);
+// Native Fit uses the same edits and resize, with an upright Metal profile stage.
+int32_t sg_raw_fit(const sg_raw_frame *frame, int32_t selection,
+                   uint16_t *rgba, size_t width, size_t height,
+                   const sg_raw_settings *settings);
 // Same render before delivery with dimension-preserving settings.
 // Supply width * height * 3 floats for
 // upright linear ProPhoto RGB. Call sg_deliver once after the last edit.
