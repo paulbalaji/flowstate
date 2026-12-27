@@ -129,12 +129,6 @@ pub const Prepared = struct {
         const store = try Repairs.init(self);
         try @import("spots.zig").apply(&store, self.width, self.height, @max(self.full_long_edge, self.width, self.height), set);
     }
-
-    // A conversion need not retain the gain calibration of the original.
-    fn estimateConversionNoise(self: *Prepared) void {
-        if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso)
-            self.noise = raw_noise.estimateCamera(self.pixels(self.colour), self.sensorWidth());
-    }
 };
 
 // Keep one plane for Develop. A full-size export borrows its own
@@ -220,15 +214,18 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .baseline = if (input.reduced != null) 0.20 else 0.35,
             .rotation = if (input.orientation == 3 or input.orientation == 6) .half else .none,
             .iso = input.iso,
+            .noise = source.noise,
             .colour = .{ .storage = source.pixels },
         };
         // Lifted high-pedestal Monochrome also reads the masked sensor.
         if (!source.high_pedestal or options.detail or options.imported) return 0;
-    } else |_| if (@import("r6_mosaic.zig").Five.read(data)) |file| {
+    } else |_| if (@import("r6_mosaic.zig").Five.read(data)) |five| {
         if (options.imported or options.detail) return 8;
-        const w, const h = file.rotation.size(cr2.width, cr2.height);
+        const w, const h = five.rotation.size(cr2.width, cr2.height);
         // The converted white and exposure are already in the DNG.
         // The second masked decode for native CR2 is unavailable here.
+        var file = five;
+        const pixels = file.cameraFrame(allocator) catch return 5;
         frame.* = .{
             .model = .{ .canon5d4 = .{ .orientation = file.rotation.tag(), .high_pedestal = false, .shadows = .{} } },
             .width = w,
@@ -238,20 +235,20 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = file.iso,
             .noise = file.noise,
             .baseline = file.baseline,
-            .colour = .{ .storage = file.cameraFrame(allocator) catch return 5 },
+            .colour = .{ .storage = pixels },
         };
-        frame.estimateConversionNoise();
         return 0;
-    } else |_| if (r6.inspect(data)) |file| {
+    } else |_| if (r6.inspect(data)) |source| {
         if (options.imported or options.detail) return 8;
+        var file = source;
         const w, const h = file.dimensions();
         const cal = file.cal;
         frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .iso = cal.levels.iso, .noise = cal.noise, .rotation = cal.rotation, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
         frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
-        frame.colour.floor = r6.prepare(data, file, options.lens, frame.colour.storage) catch |err| {
+        frame.colour.floor = r6.prepare(data, &file, options.lens, frame.colour.storage) catch |err| {
             return if (err == error.UnsupportedLens) 1 else 5;
         };
-        if (file.planes == null) frame.estimateConversionNoise();
+        frame.noise = file.cal.noise;
         return 0;
     } else |_| if (gr3.parse(data)) |input| {
         const w, const h = input.dimensions();
@@ -497,7 +494,7 @@ pub export fn sg_raw_colour(src: *const Prepared, amount: f32, detail: f32, smoo
             var weights: [3]f32 = undefined;
             for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
             const settings = stages.Settings{ .chroma = amount, .chroma_detail = detail, .smoothness = smoothness };
-            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, &settings) catch {
+            const plane = @import("raw_chroma.zig").filter(allocator, pixels, w, model, weights, t.neutral, src.iso, &settings) catch {
                 allocator.destroy(dst);
                 return 5;
             };

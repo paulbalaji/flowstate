@@ -242,7 +242,8 @@ pub const Five = struct {
         return .{ .raw = raw, .noise = noiseProfile(root, raw), .iso = dng.sensitivity(root) catch 0, .rotation = try @import("raw_rotation.zig").Rotation.fromRoot(root), .black = black, .white = white, .neutral = neutral, .baseline = baseline };
     }
 
-    pub fn cameraFrame(self: Five, allocator: std.mem.Allocator) ![][3]u16 {
+    /// Fill in the noise model of a file that has none.
+    pub fn cameraFrame(self: *Five, allocator: std.mem.Allocator) ![][3]u16 {
         const raw = try decodeTiles(allocator, self.raw, cr2.sensor_width, cr2.sensor_height);
         defer allocator.free(raw);
         try checkBlack(raw, cr2.sensor_width, cr2.top, self.black);
@@ -253,6 +254,7 @@ pub const Five = struct {
                 dst.* = @min(v, self.white);
             }
         }
+        if (self.noise == null) self.noise = raw_noise.fallback(.canon5d4, self.iso, false, raw[0 .. cr2.active_width * cr2.active_height], cr2.active_width, self.black, self.white);
         const rgb = try allocator.alloc([3]u16, cr2.active_width * cr2.active_height);
         defer allocator.free(rgb);
         const bayer = @import("bayer.zig");

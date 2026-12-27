@@ -177,7 +177,111 @@ const Patch = struct {
         // picking the 30th percentile of chi-squared(64) / 64.
         return .{ .signal = middle, .variance = group[3 * group.len / 10].variance / 0.901 };
     }
+
+    // Shot and read coefficients. Neither can be negative.
+    fn line(patches: []Patch) ?[2]f64 {
+        const bands = 12;
+        if (patches.len < 8 * bands) return null;
+        std.mem.sortUnstable(Patch, patches, {}, bySignal);
+        var a: f64 = 0;
+        var b: f64 = 1;
+        var ratios: [512]f64 = undefined;
+        for (0..8) |_| {
+            var xx: f64 = 0;
+            var x1: f64 = 0;
+            var ww: f64 = 0;
+            var xy: f64 = 0;
+            var y1: f64 = 0;
+            for (0..bands) |i| {
+                const band = patches[i * patches.len / bands .. (i + 1) * patches.len / bands];
+                for (band, ratios[0..band.len]) |p, *ratio| ratio.* = p.variance / (a * p.signal + b);
+                std.mem.sortUnstable(f64, ratios[0..band.len], {}, std.sort.asc(f64));
+                const x = band[band.len / 2].signal;
+                // The 30th percentile of chi-squared(64) / 64.
+                const y = ratios[3 * band.len / 10] / 0.901 * (a * x + b);
+                if (y <= 0) continue;
+                // Bands carry equal relative errors.
+                const weight = 1 / (y * y);
+                xx += weight * x * x;
+                x1 += weight * x;
+                ww += weight;
+                xy += weight * x * y;
+                y1 += weight * y;
+            }
+            if (ww == 0) return null;
+            const area = xx * ww - x1 * x1;
+            a = if (area > 1e-9 * xx * ww) (xy * ww - x1 * y1) / area else 0;
+            b = (y1 - a * x1) / ww;
+            if (a < 0) {
+                a = 0;
+                b = y1 / ww;
+            } else if (b < 0) {
+                a = xy / xx;
+                b = 0;
+            }
+            // Keep a black patch from dividing by zero.
+            b = @max(b, 1e-12);
+        }
+        return .{ a, b };
+    }
 };
+
+/// The model for an RGGB mosaic without a NoiseProfile. Null when the
+/// table covers the file, which needs the pedestal it was measured at.
+/// Below ISO 1600 the camera frame is measured on demand.
+pub fn fallback(body: Body, iso: u32, calibrated: bool, raw: []const u16, w: usize, black: u16, white: u16) ?Model {
+    if (iso < minimum_measured_iso or (calibrated and measured(body, iso) != null)) return null;
+    return estimateMosaic(raw, w, black, white);
+}
+
+/// Measure an RGGB mosaic before anything interpolates it. Flat patches
+/// on native sites give the variance at their own brightness. Fit one line
+/// through twelve brightness bands. Rank each band against the previous
+/// line, so a band that spans several stops does not favour its darkest
+/// patches, and take the quieter ones to leave out texture.
+pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model {
+    const grid = 48;
+    if (w < 64 or raw.len / w < 64 or white <= black) return null;
+    const h = raw.len / w;
+    const scale = 1 / @as(f64, @floatFromInt(white - black));
+    var model: Model = undefined;
+    for (0..3) |c| {
+        var patches: [2 * grid * grid]Patch = undefined;
+        var n: usize = 0;
+        for (0..if (c == 1) 2 else 1) |site| {
+            const y0 = if (c == 1) site else c / 2;
+            const x0 = if (c == 1) 1 - site else c / 2;
+            for (0..grid) |row| {
+                const top = 2 * ((2 * row + 1) * (h - 34) / (4 * grid)) + y0;
+                next: for (0..grid) |column| {
+                    const left = 2 * ((2 * column + 1) * (w - 34) / (4 * grid)) + x0;
+                    var total: u64 = 0;
+                    var squares: u64 = 0;
+                    for (0..8) |j| {
+                        const upper = raw[(top + 4 * j) * w + left ..][0..31];
+                        const lower = raw[(top + 4 * j + 2) * w + left ..][0..31];
+                        for (0..8) |i| {
+                            const k = 4 * i;
+                            const values = [4]i64{ upper[k], upper[k + 2], lower[k], lower[k + 2] };
+                            if (std.mem.max(i64, &values) >= white) continue :next;
+                            total += @intCast(values[0] + values[1] + values[2] + values[3]);
+                            const detail = values[0] - values[1] - values[2] + values[3];
+                            squares += @intCast(detail * detail);
+                        }
+                    }
+                    const signal = (@as(f64, @floatFromInt(total)) / 256 - @as(f64, @floatFromInt(black))) * scale;
+                    if (signal >= 0.7) continue;
+                    patches[n] = .{ .signal = @max(0, signal), .variance = @as(f64, @floatFromInt(squares)) * scale * scale / 256 };
+                    n += 1;
+                }
+            }
+        }
+        const line = Patch.line(patches[0..n]) orelse return null;
+        model.a[c] = line[0];
+        model.b[c] = line[1];
+    }
+    return model;
+}
 
 /// For an uncalibrated RGGB sensor, estimate once before interpolation.
 /// Sample same-colour 2x2 squares in a grid of 32x32 patches. Diagonal
@@ -278,4 +382,30 @@ test "flat sensor patches recover three noise levels across a clipped border and
     }
     @memset(raw, 16383);
     try std.testing.expect(estimate(raw, w, 1008, 16383) == null);
+}
+
+test "a mosaic gives back its shot and read noise across eight stops, beside texture and clipped lamps" {
+    const w = 1536;
+    const raw = try std.testing.allocator.alloc(u16, w * w);
+    defer std.testing.allocator.free(raw);
+    var gen = std.Random.DefaultPrng.init(2712);
+    const random = gen.random();
+    const truth = Model{ .a = .{ 0.0003, 0.0002, 0.0004 }, .b = .{ 4e-7, 2e-7, 6e-7 } };
+    for (raw, 0..) |*v, i| {
+        const x = i % w;
+        const y = i / w;
+        const c = x % 2 + y % 2;
+        const texture: f64 = if (y % 512 < 128 and (x / 2 + y / 2) % 2 == 0) 1.5 else 1;
+        const signal = 0.5 * std.math.exp2(-8 * @as(f64, @floatFromInt(x)) / w) * texture;
+        const lamp = x < 256 and y < 256;
+        const noise = random.floatNorm(f64) * @sqrt(truth.a[c] * signal + truth.b[c]);
+        v.* = if (lamp) 15000 else @intFromFloat(@round(512 + 14488 * std.math.clamp(signal + noise, -0.03, 1)));
+    }
+    const model = estimateMosaic(raw, w, 512, 15000).?;
+    for ([_]f64{ 0.002, 0.02, 0.2 }) |signal| {
+        for (model.variance(@splat(signal)), truth.variance(@splat(signal))) |v, expected|
+            try std.testing.expectApproxEqRel(expected, v, 0.12);
+    }
+    @memset(raw, 15000);
+    try std.testing.expect(estimateMosaic(raw, w, 512, 15000) == null);
 }

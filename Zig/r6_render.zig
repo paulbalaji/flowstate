@@ -47,7 +47,7 @@ fn correctionLens(file: cr3.Frame) !@import("r6_lens.zig").Lens {
 
 // Keep the extra four columns and two rows outside ActiveArea used in
 // the original CR3 interpolation. Both offsets preserve the RGGB phase.
-fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: mosaic.Calibration) ![]Pixel {
+fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibration) ![]Pixel {
     defer allocator.free(raw);
     const w = mosaic.sensor_width - 158;
     const h = mosaic.sensor_height - 96;
@@ -58,6 +58,7 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: mosaic.Calibration
         const row = raw[(y + 96) * mosaic.sensor_width + 158 ..][0..w];
         for (row, active[y * w ..][0..w]) |sample, *dst| dst.* = @min(sample, levels.white);
     }
+    if (cal.noise == null) cal.noise = @import("raw_noise.zig").fallback(.r6, levels.iso, levels.black == 2048, active, w, levels.black, levels.white);
     const rgb = try allocator.alloc(Pixel, active.len);
     errdefer allocator.free(rgb);
     try @import("bayer.zig").r6(levels.black, levels.white, active, w, h, rgb, cal.neutral);
@@ -113,11 +114,12 @@ fn finish(pixels: []Pixel, g: geometry.Geometry, settings: sdr.Render) c_int {
     return 0;
 }
 
-pub fn prepare(data: []const u8, file: Source, lens: bool, pixels: []Pixel) !f64 {
+/// Fill in the noise model of a file that has none.
+pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel) !f64 {
     const allocator = std.heap.page_allocator;
     const correction = if (lens) try correctionLens(try cr3.read(data)) else null;
     const raw = if (file.planes) |planes| try crx.decode(allocator, planes) else try mosaic.decode(allocator, data);
-    const rgb = try reconstruct(allocator, raw, file.cal);
+    const rgb = try reconstruct(allocator, raw, &file.cal);
     defer allocator.free(rgb);
     const g = file.geometry;
     if (correction) |value| {

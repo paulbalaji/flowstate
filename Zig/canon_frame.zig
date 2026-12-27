@@ -3,6 +3,7 @@ const std = @import("std");
 const cr2 = @import("cr2_ifd.zig");
 const render = @import("cr2_render.zig");
 const frame = @import("cr2_frame.zig");
+const raw_noise = @import("raw_noise.zig");
 const chroma = @import("camera_chroma.zig");
 const detail = @import("canon_sensor_detail.zig");
 const shadow = @import("canon_shadow.zig");
@@ -19,6 +20,7 @@ pub fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, 
 pub const Frame = struct {
     pixels: []Camera,
     high_pedestal: bool,
+    noise: ?raw_noise.Model = null,
 };
 
 const Reconstruction = enum { directional, imported, mono_detail, color_detail };
@@ -46,6 +48,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
     const active = try allocator.alloc(Camera, cr2.active_width * cr2.active_height);
     var retain = false;
     var high_pedestal = false;
+    var noise: ?raw_noise.Model = null;
     defer if (!retain) allocator.free(active);
     {
         const sensor = try render.decode(allocator, input);
@@ -65,7 +68,9 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
             detail.capture(dst.raw, rows[start..], cr2.active_width, cr2.width, cr2.height);
         }
         // The directional decoder already checked the four optical black levels.
-        high_pedestal = std.mem.min(u16, &black) >= 2047;
+        const pedestal = std.mem.min(u16, &black);
+        high_pedestal = pedestal >= 2047;
+        noise = raw_noise.fallback(.canon5d4, input.iso, high_pedestal, rows[0..active.len], cr2.active_width, pedestal, cr2.white);
         if (mode == .color_detail and !high_pedestal) return error.ExpectedHighPedestal;
         if (shadows) |pair| {
             const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
@@ -89,12 +94,12 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
                 pair.storage = active;
                 retain = true;
             }
-            return .{ .pixels = upright, .high_pedestal = high_pedestal };
+            return .{ .pixels = upright, .high_pedestal = high_pedestal, .noise = noise };
         }
     }
     const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
     crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
-    return .{ .pixels = upright, .high_pedestal = high_pedestal };
+    return .{ .pixels = upright, .high_pedestal = high_pedestal, .noise = noise };
 }
 
 /// Match the high-pedestal --mono-detail probe before the profile and Look.
@@ -118,7 +123,7 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: cr2.Input, imported: boo
     const filtered = try allocator.alloc(Camera, upright.pixels.len);
     errdefer allocator.free(filtered);
     try chroma.cross(upright.pixels, filtered, input.dimensions()[0], 0, input.neutral, true);
-    return .{ .pixels = filtered, .high_pedestal = upright.high_pedestal };
+    return .{ .pixels = filtered, .high_pedestal = upright.high_pedestal, .noise = upright.noise };
 }
 
 fn checkCrop(orientation: u16, expected: [6]u16) !void {
