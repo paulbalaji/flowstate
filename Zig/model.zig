@@ -137,6 +137,17 @@ const Model = struct {
     copies: usize = 0,
     recent: std.AutoHashMapUnmanaged(u64, Recent) = .empty,
 
+    fn addDigest(m: *Model, p: Photo) !void {
+        const digest = p.text(p.row.digest);
+        if (p.row.master_length != 0 or digest.len == 0) return;
+        const entry = try m.digests.getOrPut(alloc, digest);
+        if (!entry.found_existing) {
+            entry.key_ptr.* = try alloc.dupe(u8, digest);
+            entry.value_ptr.* = 0;
+        }
+        entry.value_ptr.* += 1;
+    }
+
     fn update(m: *Model, bytes: [*]const u8, records: []const Record, slots: []const usize, restoring: ?[*]const u64) !void {
         for (records, slots, 0..) |input, slot, i| {
             var r = input;
@@ -150,18 +161,12 @@ const Model = struct {
             if (restoring != null or slot == m.photos.items.len) {
                 if (restoring) |ids| p.id = ids[i] else m.next += 1;
                 try m.ids.put(alloc, p.id, slot);
-                if (r.master_length == 0) {
-                    const digest = p.text(r.digest);
-                    const entry = try m.digests.getOrPut(alloc, digest);
-                    if (!entry.found_existing) {
-                        entry.key_ptr.* = try alloc.dupe(u8, digest);
-                        entry.value_ptr.* = 0;
-                    }
-                    entry.value_ptr.* += 1;
-                } else m.copies += 1;
+                if (r.master_length != 0) m.copies += 1;
+                try m.addDigest(p);
                 try m.photos.insert(alloc, slot, p);
             } else {
                 const old = m.photos.items[slot];
+                if (old.row.digest.length == 0) try m.addDigest(p);
                 p.id = old.id;
                 p.offline = old.offline;
                 _ = m.keys.remove(old.text(old.row.key));
@@ -209,12 +214,14 @@ export fn sg_model_remove(m: *Model, slots: [*]const usize, count: usize) void {
         if (removed < count and i == slots[removed]) {
             _ = m.keys.remove(key);
             _ = m.ids.remove(photo.id);
-            if (photo.row.master_length == 0) {
+            if (photo.row.master_length != 0) {
+                m.copies -= 1;
+            } else if (photo.row.digest.length != 0) {
                 const digest = photo.text(photo.row.digest);
                 const n = m.digests.getPtr(digest).?;
                 n.* -= 1;
                 if (n.* == 0) alloc.free(m.digests.fetchRemove(digest).?.key);
-            } else m.copies -= 1;
+            }
             if (m.recent.getPtr(photo.id)) |entry| {
                 entry.deinit();
                 _ = m.recent.remove(photo.id);

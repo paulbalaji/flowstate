@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- **Second copy** in Import checks a second drive independently and tells you which destination failed.
 - Drop an exported photo on the window or choose File → Find Original to find the original and save its exported edit as a snapshot or virtual copy. Use the arrow keys to compare possible matches with your file.
 - The catalogue keeps a private record of each finished export, including the photo, edits and export settings. Opening an older catalogue saves a backup before the update.
 - Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N still creates a project.
@@ -26,6 +27,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Import returns to Add when you switch from a card to a folder, unless you chose Copy for folders.
+- **Add** lists photos straight away. You can rate and edit while the details load, without copying originals.
+- When two card folders use the same name, Copy adds a number and keeps the RAW, JPEG and XMP sidecar together.
+- The import report distinguishes missing copies from photos that were copied but could not be opened.
+- Copy checks every selected original before opening the photos. Even a photo that cannot be opened is copied, with the reason shown in the report.
 - Small JPEGs export faster in batches.
 
 - Tab and Shift-Tab move between controls. Use the arrows to adjust a focused slider. Hold Option with Tab or Shift-Tab to hide the side panels or all panels.
@@ -63,6 +69,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- Automatic subject labels during import. Searches and smart collections still match filenames, collections and photo details.
 - Lens Profile in Copy and Sync. Automatic corrections stay on, and you can still copy manual adjustments.
 - **Sharpest first** and the sharpness score. Import no longer measures sharpness.
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
@@ -70,6 +77,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Import checks both destinations against the card, including when reviewing a tracked folder. It counts each verified copy once on retry.
+- Add resumes reading photos you edited before an interruption when you reopen the catalogue. If a photo moved first, you can confirm its new location.
+- Copy checks that the file you receive is the one it verified. It recognises separate volumes on the same drive, skips identical copies on retry and clears unfinished transfers.
+- Cancelling Add removes unfinished photos. Edits made while details load survive reopening a completed import.
 - If an export fails or you cancel it, review every missing file by reason, select the photos in Library or try just those files again.
 - When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
 - You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives. You can also replace existing exports on those drives and on Mac OS Extended drives.

@@ -107,11 +107,13 @@ package actor FolderDiscovery {
         try Task.checkCancellation()
         var known = Set<PathKey>(), formats = Set<String>()
         var masters = [Content: [Photo]]()
+        var unfinished = [String: [Photo]]()
         for photo in photos {
             try Task.checkCancellation()
             known.insert(PathKey(photo.url.standardizedFileURL.path))
             guard photo.virtualCopy == nil else { continue }
             formats.insert(photo.format)
+            if photo.needsDetails { unfinished[photo.name, default: []].append(photo) }
             masters[Content(format: photo.format, digest: photo.digest), default: []].append(photo)
         }
 
@@ -150,7 +152,8 @@ package actor FolderDiscovery {
             if compare {
                 do {
                     let key = Content(format: url.pathExtension.uppercased(), digest: try digest(url, stamp))
-                    for photo in masters[key] ?? [] {
+                    let pending = (unfinished[url.lastPathComponent] ?? []).filter { $0.pendingMatch(url, stamp) }
+                    for photo in (masters[key] ?? []) + pending {
                         try Task.checkCancellation()
                         let original = try FileStamp(photo.url)
                         var same = false

@@ -18,7 +18,11 @@ package actor OriginalAudit {
     private let file: URL
     private var known: [CacheKey: String]?
 
-    package init(cache: URL, project: URL? = nil) {
+    package typealias Receipts = [URL: (stamp: FileStamp, hash: String)]
+    private var receipts: Receipts
+
+    package init(cache: URL, project: URL? = nil, receipts: Receipts = [:]) {
+        self.receipts = receipts
         let digest = SHA256.hash(data: Data((project?.path ?? "").utf8))
         let key = digest.prefix(12).map { String(format: "%02x", $0) }.joined()
         file = cache.appending(path: "Originals-\(key).json")
@@ -46,7 +50,8 @@ package actor OriginalAudit {
                     volumes[device] = (try? fresh.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString) ?? ""
                 }
                 let key = CacheKey(stamp: stamp, volume: volumes[device] ?? "")
-                let previous = key.volume.isEmpty ? nil : known?[key]
+                let receipt = receipts[url]
+                let previous = receipt?.stamp == stamp ? receipt?.hash : (key.volume.isEmpty ? nil : known?[key])
                 switch sg_check_original(stamp.placeholder, verifyAll, previous != nil, previous == photo.digest) {
                 case SG_ORIGINAL_OFFLINE: results[url] = .offline
                 case SG_ORIGINAL_HASH: pending.append((url, key, photo.digest))
@@ -73,6 +78,7 @@ package actor OriginalAudit {
             }
         }
         try Task.checkCancellation()
+        receipts.removeAll()
         if known != verified {
             known = verified
             try? JSONEncoder().encode(verified).write(to: file, options: .atomic)

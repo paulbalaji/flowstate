@@ -65,6 +65,7 @@ package actor Imaging {
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
     private nonisolated let unreadable = OSAllocatedUnfairLock(initialState: Set<Photo.ID>())
+    var additions = [String: Result<Photo, Error>]()
     private var savedPictures = [String: Data]()
 
     // Before import stored signatures, a saved preview was all we had.
@@ -151,10 +152,7 @@ package actor Imaging {
         ] as CFDictionary)
     }
 
-    func decodePicture(_ url: URL, edge: Int) throws -> CIImage {
-        let failed = Failure("Cannot decode \(url.lastPathComponent) on this Mac.")
-        guard !Self.raw.contains(url.pathExtension.lowercased()),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw failed }
+    static func checkJPEG(_ source: CGImageSource) throws {
         if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
             // Thumbnail creation can report success even when the scan ends early.
             // A subsampled decode checks the whole stream without a full-size buffer.
@@ -164,6 +162,13 @@ package actor Imaging {
                 throw Failure("The JPEG is damaged or incomplete.")
             }
         }
+    }
+
+    func decodePicture(_ url: URL, edge: Int) throws -> CIImage {
+        let failed = Failure("Cannot decode \(url.lastPathComponent) on this Mac.")
+        guard !Self.raw.contains(url.pathExtension.lowercased()),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw failed }
+        try Self.checkJPEG(source)
         if edge > 0 {
             guard let image = Self.thumbnail(source, edge: edge) else { throw failed }
             return CIImage(cgImage: image)
@@ -341,6 +346,9 @@ package actor Imaging {
         try Task.checkCancellation()
         var photo = photo
         if original { photo.edits = Edits() }
+        if photo.needsDetails { photo = try reference(photo).restoringChanges(from: photo) }
+        if edge == 640, photo.edits == Edits(), let url = file(Self.key(photo, "embedded")),
+           let image = Self.read(url, edge: edge) { return (image, false) }
         // Reserve space for the filmstrip and two recent Navigator and Develop
         // frames each. Metering and arbitrary sizes never enter the display cache.
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)

@@ -10,7 +10,7 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             if !lib.develop, !lib.photos.isEmpty {
                 StudioField("Search photos", text: $lib.filter.search)
-                    .help("Search names, tags, collections, cameras, lenses, dates and photographers")
+                    .help("Search names, keywords, collections, cameras, lenses, dates and photographers")
                     .padding(.horizontal, Style.edge).padding(.bottom, Style.groupGap)
             }
             ScrollView {

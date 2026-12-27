@@ -94,7 +94,7 @@ Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 
 ## First shoot
 
-1. **Import** with ⇧⌘I. **Add** is the default. It leaves your files where they are and writes no second file. **Copy** puts them in one folder, checks each copy and skips exact duplicates already copied into that folder. A memory card or USB stick starts on Copy, since photos added from it only open while it is connected. Inserting a card also offers to import it.
+1. **Import** with ⇧⌘I. **Add** is the default for folders, even after a card, unless you choose **Copy** for folders. It leaves originals in place and lets you start editing while photo details load. **Copy** checks every selected original before opening photos, even if a RAW cannot be opened. Exact duplicates already copied to that folder are skipped. Cards and USB sticks default to **Copy**, including when reviewing a tracked folder. Choose a drive separate from the card. Choose **Second copy…** for another checked copy on a different drive. If flowstate cannot tell whether the drives are separate, it tells you. Names already in the folder get a number, keeping RAW, JPEG and XMP files together.
 2. **Cull** in Grid (G) or Loupe (E). Press 1 to 5 to rate, 0 to clear, P to pick, X to reject and U to unflag. Hold Shift to move to the next photo. Filter by rating, camera, lens, exposure or time, then drag photos into collections or save the search as a smart collection.
 3. **Develop** with D. Press R to crop, W for white balance, V for Monochrome, J for clipping, `\` for the original and Y for before and after. Click a slider’s name, then use `+` and `−` to change it. Double-click the name to reset it.
 4. **Export** with ⇧⌘E. Choose JPEGs, TIFFs, original RAWs or JPEGs with RAWs. Only selected photos are exported.
@@ -148,7 +148,7 @@ Browse by folder under **Folders** in the Library, even when a drive is offline.
 
 ### Locate a moved original
 
-You can browse offline photos from saved previews, but exporting needs the original. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. The search compares file contents, so names can change. Your edits stay attached.
+You can browse offline photos from saved previews, but exporting needs the original. When only an older preview is left, it is marked **Preview out of date**. The **Unavailable** filter shows files that are missing, changed or unreadable. Right-click one and choose **Locate Original…**, or select several and choose **File → Find Originals…**. The search compares file contents, so names can change. If you moved a photo before Add finished reading it, confirm the match by name, size and capture time. Without a capture time, the file’s modification time must match. Your edits stay attached.
 
 ## Bring presets and catalogues from Lightroom
 

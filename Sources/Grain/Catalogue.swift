@@ -184,6 +184,21 @@ package struct Photo: Identifiable, Codable, Sendable {
         return "version:\(virtualCopy.utf8.count):\(virtualCopy):\(url.path)"
     }
     package fileprivate(set) var url: URL
+    // Only an edit made during Add can persist a provisional record.
+    // A retry must see the same file before it can complete the record.
+    struct Pending: Codable, Sendable {
+        let stamp: FileStamp
+        let credit: String
+        var capture: String?
+    }
+    var pending: Pending?
+    package var pendingStamp: FileStamp? { pending?.stamp }
+    package var needsDetails: Bool { pending != nil }
+    package var hasPendingEdits: Bool {
+        guard let pending else { return false }
+        return edits != Edits() || flag != .none || rating != 0 || !albums.isEmpty
+            || correctedCapture != nil || photographer != pending.credit || copyright != nil || !keywords.isEmpty
+    }
     package let digest: String
     package let width, height: Int
     package let camera, lens, capture, settings: String
@@ -191,7 +206,6 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var cameraSettings: CameraSettings { exif ?? CameraSettings(legacy: settings) }
     var correctedCapture: String?
     package var displayCapture: String { correctedCapture ?? capture }
-    package let tags: [String]
     package let correctable: Bool
     package var requiresLensWarp: Bool?
     var nefWarpChecked: Bool?
@@ -209,6 +223,18 @@ package struct Photo: Identifiable, Codable, Sendable {
 
     // Relinking can change the source URL between an edit and its undo or redo.
     package func restoringChanges(from snapshot: Photo) -> Photo {
+        if let pending = snapshot.pending {
+            var photo = self
+            photo.edits = snapshot.edits
+            photo.flag = snapshot.flag
+            photo.rating = snapshot.rating
+            photo.albums = snapshot.albums
+            photo.correctedCapture = snapshot.correctedCapture
+            photo.copyright = snapshot.copyright
+            photo.creditKeywords = snapshot.creditKeywords
+            if needsDetails || snapshot.photographer != pending.credit { photo.photographer = snapshot.photographer }
+            return photo
+        }
         precondition(digest == snapshot.digest && virtualCopy == snapshot.virtualCopy)
         var restored = snapshot
         restored.url = url
@@ -438,7 +464,7 @@ package final class Catalogue {
         try check(sg_catalogue_restore(db, removal.rows, String(decoding: targets, as: UTF8.self)))
     }
 
-    package func save(_ photos: [Photo]) throws {
+    package func save(_ photos: [Photo], discardingPending: Bool = false) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         for photo in photos {
@@ -446,7 +472,17 @@ package final class Catalogue {
             guard photo.url.isFileURL, !key.utf8.contains(0) else { throw Failure("Invalid photo key.") }
             data.append(contentsOf: key.utf8)
             data.append(0)
-            data.append(contentsOf: try encoder.encode(photo))
+            // An unedited provisional row lives only in the grid. Undo
+            // withdraws its earlier edit without losing the in-flight read.
+            if !photo.needsDetails || (!discardingPending && photo.hasPendingEdits) {
+                var record = photo
+                // Read the capture time only for an edit saved before Add has
+                // finished. Listing a shoot must not open every original.
+                if let pending = photo.pending, pending.capture == nil, try FileStamp(photo.url) == pending.stamp {
+                    record.pending?.capture = Photo.captureTime(at: photo.url)
+                }
+                data.append(contentsOf: try encoder.encode(record))
+            }
             data.append(0)
         }
         let defaults = Array(try encoder.encode(Edits.neutralGroups))
@@ -531,7 +567,14 @@ package final class Catalogue {
                 try Task.checkCancellation()
                 let oldID = family[i].catalogueKey
                 family[i].url = move.destination
-                try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString))
+                var completed = ""
+                if let details = move.details {
+                    let version = family[i].virtualCopy
+                    family[i] = details.restoringChanges(from: family[i])
+                    family[i].virtualCopy = version
+                    completed = String(decoding: try JSONEncoder().encode(family[i]), as: UTF8.self)
+                }
+                try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString, completed))
             }
             families[original.url] = family
         }

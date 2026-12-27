@@ -29,6 +29,7 @@ struct ImportWorkspace: View {
     @ViewState private var selection = ImportSelection()
     @ViewState private var source = URL.picturesDirectory
     @ViewState private var destination: URL?
+    @ViewState private var second: URL?
     @ViewState private var importing = ImportMode()
     @ViewState private var name = ""
     @ViewState private var byPhotographer = false
@@ -92,9 +93,21 @@ struct ImportWorkspace: View {
                             return true
                         } isTargeted: { dropping = $0 }
                     if copy {
-                        ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory },
-                                                      set: { destination = $0 }), title: "Destination")
-                            .frame(width: max(210, layout.right))
+                        VStack(spacing: 0) {
+                            ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory },
+                                                          set: { destination = $0 }), title: "Destination")
+                            HStack {
+                                Button("Second copy…", action: { chooseDestination($second) })
+                                    .help("Make another checked copy on a different drive")
+                                if let second {
+                                    Text(second.path).font(.fileName(Style.small)).lineLimit(1)
+                                        .truncationMode(.head).help(second.path)
+                                    Button { self.second = nil; message = nil } label: {
+                                        Image(systemName: "xmark")
+                                    }.help("Remove second copy")
+                                }
+                            }.padding(.horizontal, Style.edge).frame(height: Style.headerHeight)
+                        }.frame(width: max(210, layout.right))
                     }
                 }
                 HStack(spacing: 10) {
@@ -115,7 +128,7 @@ struct ImportWorkspace: View {
                     Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
                     // Copying is the way on from a card, so the missing folder is asked for here.
                     if copy, destination == nil {
-                        Button("Choose destination…", action: chooseDestination)
+                        Button("Choose destination…", action: { chooseDestination($destination) })
                             .buttonStyle(StudioButtonStyle(primary: true)).disabled(lib.job != nil)
                     } else {
                         Button(selection.selectedCount == 0 ? "Import" : photoCountLabel(selection.selectedCount, verb: "Import"), action: submit)
@@ -192,21 +205,25 @@ struct ImportWorkspace: View {
         if panel.runModal() == .OK { select(panel.urls) }
     }
 
-    private func chooseDestination() {
+    private func chooseDestination(_ choice: Binding<URL?>) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
-        if panel.runModal() == .OK { destination = panel.url }
+        if panel.runModal() == .OK { choice.wrappedValue = panel.url; message = nil }
     }
 
     private func submit() {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
-        var folder: URL?
+        var folder: URL?, backup: URL?
         if copy {
             guard let destination else { return }
             do {
+                _ = try CardImport.checkDrives(destination, second, cards: lib.importCards)
+                if let second {
+                    backup = try CardImport.prepare(in: second, photographer: subfolder, cards: lib.importCards)
+                }
                 folder = try CardImport.prepare(in: destination, photographer: subfolder,
                                                 cards: lib.importCards)
                 if !lib.importCards.isEmpty { lib.lastCardDestination = destination }
@@ -215,7 +232,8 @@ struct ImportWorkspace: View {
                 return
             }
         }
-        lib.ingest(selection.selectedFiles, destination: folder,
+        lib.ingest(selection.selectedFiles, destination: folder, second: backup,
+                   omitted: selection.files.count - selection.selectedCount,
                    photographer: name.trimmingCharacters(in: .whitespacesAndNewlines), reviewing: reviewing)
         lib.sheet = nil
     }

@@ -116,7 +116,7 @@ final class Projects {
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = title + ".flowstate.json"
         panel.title = "Export Catalogue Metadata"
-        panel.message = "Includes all photos, file paths, EXIF details, tags and edits. Keep this file private. Choose a new filename."
+        panel.message = "Includes all photos, file paths, EXIF details and edits. Keep this file private. Choose a new filename."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let records = library.photos
         let filters = library.savedFilters

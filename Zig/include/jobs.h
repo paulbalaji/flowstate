@@ -23,4 +23,7 @@ typedef struct { sg_span prefix; int64_t first; bool padded, jpeg; } sg_delivery
 // means the requested numbering sequence would be invalid.
 uint8_t *sg_delivery_plan(const uint8_t *data, const sg_delivery_source *photos, size_t count,
                           sg_delivery_batch batch, size_t *size);
+
+bool sg_card_names(const uint8_t *bytes, const sg_span *stems, size_t count,
+                   const sg_span *occupied, size_t taken, size_t *counters);
 #endif

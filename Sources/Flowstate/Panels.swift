@@ -141,7 +141,6 @@ struct Inspector: View {
                             Text(folder).lineLimit(1).truncationMode(.head)
                         }.buttonStyle(ValueButtonStyle()).help(folder + "\nShow the original in Finder")
                     }
-                    detail("Subjects", photo.tags.joined(separator: ", "))
                     if lib.isDuplicate(photo) { detail("Duplicate", "Identical file in library") }
                 }.padding(.horizontal, layout.panelInset).padding(.bottom, 14)
             }

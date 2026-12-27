@@ -46,14 +46,14 @@ struct Fields {
 
     mutating func search(_ p: Photo) -> sg_span {
         let fields = [p.name, p.camera, p.lens, p.displayCapture, p.settings, p.photographer,
-                      p.copyright ?? "", p.exif?.serial ?? ""] + p.tags + p.albums + p.keywords
+                      p.copyright ?? "", p.exif?.serial ?? ""] + p.albums + p.keywords
         return put(fields.joined(separator: "\0").folding(options: .caseInsensitive, locale: .current))
     }
 
     mutating func record(_ p: Photo, folder: String, searchable: Bool) -> sg_record {
         var r = sg_record()
         r.key = raw(p.catalogueKey)
-        r.digest = raw(p.digest)
+        r.digest = raw(p.needsDetails ? "" : p.digest)
         r.folder = raw(folder)
         r.credit = put(p.photographer)
         r.albums = put(p.albums.joined(separator: "\0"))

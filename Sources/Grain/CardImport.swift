@@ -1,4 +1,6 @@
+import DiskArbitration
 import Foundation
+import IOKit
 
 package enum CardImport {
     // Mounted camera media gets a prompt. Other volumes remain available via the manual picker.
@@ -27,6 +29,82 @@ package enum CardImport {
         guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
               values.isDirectory == true, values.isSymbolicLink != true else { return nil }
         return folder
+    }
+
+    // A partition, an APFS volume and a mounted image can all describe the
+    // same hardware. Walk every provider, including both stores of a Fusion
+    // Drive. Treat a missing provider as unknown, never as a separate disk.
+    private struct Drive {
+        var devices = Set<UInt64>()
+        var complete = true
+        var visited = Set<UInt64>()
+
+        mutating func trace(_ folder: URL, session: DASession) {
+            guard let volume = try? folder.resolvingSymlinksInPath().resourceValues(forKeys: [.volumeURLKey]).volume,
+                  let disk = DADiskCreateFromVolumePath(nil, session, volume as CFURL) else {
+                complete = false
+                return
+            }
+            visit(DADiskCopyIOMedia(disk), session: session)
+        }
+
+        mutating func visit(_ entry: io_registry_entry_t, session: DASession) {
+            guard entry != 0 else { complete = false; return }
+            defer { IOObjectRelease(entry) }
+            var id: UInt64 = 0
+            guard IORegistryEntryGetRegistryEntryID(entry, &id) == KERN_SUCCESS else { complete = false; return }
+            guard visited.insert(id).inserted else { return }
+            if IOObjectConformsTo(entry, "IOBlockStorageDevice") != 0 {
+                let properties = IORegistryEntryCreateCFProperty(entry, "Protocol Characteristics" as CFString, nil, 0)?
+                    .takeRetainedValue() as? [String: Any]
+                if let bytes = properties?["Virtual Interface Location Path"] as? Data,
+                   let path = String(data: bytes, encoding: .utf8), path.hasPrefix("/") {
+                    trace(URL(fileURLWithPath: path), session: session)
+                } else if let bus = properties?["Physical Interconnect"] as? String, bus != "Virtual Interface" {
+                    devices.insert(id)
+                } else { complete = false }
+                return
+            }
+            var parents: io_iterator_t = 0
+            guard IORegistryEntryGetParentIterator(entry, kIOServicePlane, &parents) == KERN_SUCCESS else {
+                complete = false
+                return
+            }
+            defer { IOObjectRelease(parents) }
+            var parent = IOIteratorNext(parents)
+            if parent == 0 { complete = false }
+            while parent != 0 {
+                visit(parent, session: session)
+                parent = IOIteratorNext(parents)
+            }
+        }
+    }
+
+    package static func checkDrives(_ first: URL, _ second: URL?, cards: Set<URL>, sources: Set<URL> = []) throws -> Bool {
+        let session = DASessionCreate(nil)
+        func drive(_ url: URL) -> Drive {
+            var drive = Drive()
+            if let session { drive.trace(url, session: session) }
+            return drive
+        }
+        func distinct(_ folder: URL, from others: Set<URL>, copy: String) throws -> Bool {
+            guard !others.isEmpty else { return true }
+            let target = drive(folder)
+            var separate = target.complete && !target.devices.isEmpty
+            for other in others {
+                let source = drive(other)
+                var a = stat(), b = stat()
+                let sameVolume = stat(other.path, &a) == 0 && stat(folder.path, &b) == 0 && a.st_dev == b.st_dev
+                guard !sameVolume, source.devices.isDisjoint(with: target.devices) else {
+                    throw Failure("Choose another drive for the \(copy) copy.")
+                }
+                separate = separate && source.complete && !source.devices.isEmpty
+            }
+            return separate
+        }
+        let separate = try distinct(first, from: cards, copy: "first")
+        guard let second else { return separate }
+        return try distinct(second, from: cards.union(sources).union([first]), copy: "second") && separate
     }
 
     // Previewing an import never creates a folder.

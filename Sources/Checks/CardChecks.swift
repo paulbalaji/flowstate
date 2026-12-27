@@ -52,6 +52,77 @@ extension Checks {
                    Data(contentsOf: sam.appending(path: b.lastPathComponent)) == bytesB,
                    "two photographers keep distinct files with the same name")
 
+        let audit = try await ImportBatch(engine: engine, destination: alex, photographer: "Alex", library: [photo])
+        let plan = try await audit.plan([a])
+        let checked = try await audit.copy(plan.items[0], second: nil)
+        try bytesB.write(to: photo.url, options: .atomic)
+        let changedCopies = await audit.recheck()
+        try expect(checked.failures.isEmpty && changedCopies == [photo.url],
+                   "a replaced duplicate cannot count as a safe copy at the end of import")
+        try bytesA.write(to: photo.url, options: .atomic)
+
+        // Simulate a competing writer on either destination after the plan
+        // was made. The other copy must still finish.
+        for failPrimary in [false, true] {
+            let dirs = (0...1).map { _ in shoot.appending(path: UUID().uuidString) }
+            for dir in dirs { try manager.createDirectory(at: dir, withIntermediateDirectories: false) }
+            let primary = try await ImportBatch(engine: engine, destination: dirs[0], photographer: "", library: [])
+            let backup = try await ImportBatch(engine: engine, destination: dirs[1], photographer: "", library: [])
+            let planned = try await primary.plan([a], second: backup)
+            let conflict = dirs[failPrimary ? 0 : 1].appending(path: a.lastPathComponent)
+            let good = dirs[failPrimary ? 1 : 0].appending(path: a.lastPathComponent)
+            try bytesB.write(to: conflict)
+            let result = try await primary.copy(planned.items[0], second: backup)
+            let reason = POSIXError(.EEXIST).localizedDescription
+            let label = failPrimary ? "Destination" : "Second copy"
+            try expect(try result.failures == ["\(a.path) · \(label) \(conflict.deletingLastPathComponent().path) · \(reason)"]
+                       && Data(contentsOf: conflict) == bytesB && Data(contentsOf: good) == bytesA,
+                       "a failed drive reports the conflict without blocking the other copy")
+        }
+
+        let swapped = shoot.appending(path: "Swapped"), otherFolder = shoot.appending(path: "Other")
+        for folder in [swapped, otherFolder] { try manager.createDirectory(at: folder, withIntermediateDirectories: false) }
+        let checkedFolder = try await ImportBatch(engine: engine, destination: swapped, photographer: "", library: [])
+        try manager.removeItem(at: swapped)
+        try manager.createSymbolicLink(at: swapped, withDestinationURL: otherFolder)
+        do {
+            _ = try await checkedFolder.transfer(a)
+            throw Failure("Copy followed a replacement destination")
+        } catch let error as Failure where error.errorDescription == "The destination changed during import." {}
+        try expect(try manager.contentsOfDirectory(atPath: otherFolder.path).isEmpty, "no copy in a redirected folder")
+
+        let staging = shoot.appending(path: "Staging")
+        try manager.createDirectory(at: staging, withIntermediateDirectories: false)
+        func partial() -> URL { staging.appending(path: ".flowstate-\(UUID().uuidString).partial") }
+        let abandoned = partial(), directory = partial(), symlink = partial(), linkedPartial = partial()
+        let unrelated = [".\(UUID().uuidString)", ".flowstate-invalid.partial", abandoned.lastPathComponent + ".jpg"]
+        try Data([7]).write(to: abandoned)
+        for name in unrelated { try Data([1]).write(to: staging.appending(component: name)) }
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+        try manager.createSymbolicLink(at: symlink, withDestinationURL: a)
+        try manager.linkItem(at: a, to: linkedPartial)
+        let before = Set(try manager.contentsOfDirectory(atPath: staging.path))
+        _ = try await ImportBatch(engine: engine, destination: staging, photographer: "", library: [])
+        try expect(try Set(manager.contentsOfDirectory(atPath: staging.path)) == before.subtracting([abandoned.lastPathComponent])
+                   && Data(contentsOf: a) == bytesA, "retry removes only abandoned flowstate staging files")
+
+        var roots = [shoot]
+        if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CASE_SENSITIVE"] { roots.append(URL(fileURLWithPath: path)) }
+        for root in roots {
+            let folder = root.appending(path: UUID().uuidString)
+            try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? manager.removeItem(at: folder) }
+            let raw = folder.appending(path: "CAFÉ.CR3")
+            let jpg = folder.appending(path: "cafe\u{301}.jpg")
+            let xmp = folder.appending(path: "cafe\u{301}.xmp")
+            for file in [raw, jpg, xmp] { try Data([2]).write(to: file) }
+            let sensitive = try folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames == true
+            let alone = try await audit.plan([raw])
+            let pair = try await audit.plan([raw, jpg])
+            try expect(alone.items.count == (sensitive ? 1 : 2) && pair.items.count == 3,
+                       "the volume decides which spelling belongs to a RAW and JPEG pair")
+        }
+
         let offline = root.appending(path: "Offline")
         try manager.moveItem(at: cardA, to: offline)
         try await expectError("disconnected card cannot start import") {
@@ -132,8 +203,8 @@ extension Checks {
         let failed = shoot.appending(path: "Failed.jpg")
         let previous = Set(try manager.contentsOfDirectory(atPath: shoot.path))
         do {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { _, temp in
-                try bytesA.prefix(100).write(to: temp)
+            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { temp in
+                try temp.write(contentsOf: bytesA.prefix(100))
                 throw CocoaError(.fileWriteOutOfSpace)
             })
             throw Failure("Disk-full simulation should fail.")
@@ -155,9 +226,17 @@ extension Checks {
             try expect(manager.fileExists(atPath: failed.path) == failDirectory, "flush failure reported at publication boundary")
             if failDirectory { try manager.removeItem(at: failed) }
         }
+        do {
+            try Imaging.copyVerified(a, to: failed, expected: photo.digest, flush: { fd in
+                try Imaging.flush(fd)
+                if manager.fileExists(atPath: failed.path) { try bytesB.write(to: failed, options: .atomic) }
+            })
+            throw Failure("A replacement inherited the verified digest.")
+        } catch let error as Failure where error.errorDescription == "The destination changed during import." {}
+        try manager.removeItem(at: failed)
         let cancelled = Task {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { source, temp in
-                try FileManager.default.copyItem(at: source, to: temp)
+            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { temp in
+                try temp.write(contentsOf: bytesA)
                 withUnsafeCurrentTask { $0?.cancel() }
             })
         }
@@ -170,13 +249,20 @@ extension Checks {
                    "cancelled transfer cleans up staging and leaves cards intact")
 
         try await expectError("another writer can claim the destination while a copy is staged") {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { source, temporary in
-                try manager.copyItem(at: source, to: temporary)
+            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { temporary in
+                try temporary.write(contentsOf: bytesA)
                 try bytesB.write(to: failed, options: .withoutOverwriting)
             })
         }
         try expect(try Data(contentsOf: failed) == bytesB &&
                    Set(manager.contentsOfDirectory(atPath: shoot.path)) == previous.union([failed.lastPathComponent]),
                    "exclusive publication preserves the competing file and cleans up staging")
+    }
+}
+
+extension ImportBatch {
+    func add(_ file: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
+        guard let original = try transfer(file, flush: flush) else { return nil }
+        return try await open(original) { _ in }
     }
 }

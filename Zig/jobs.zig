@@ -182,3 +182,40 @@ export fn sg_delivery_plan(data: [*]const u8, photos: [*]const Input, count: usi
     size.* = output.len;
     return output.ptr;
 }
+
+// Swift supplies one stem per family in selection order, after matching
+// existing copies by content. Keep the next free number per base stem.
+fn cardNames(bytes: [*]const u8, stems: []const Span, occupied: []const Span, counters: []usize) !void {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var used: std.StringHashMapUnmanaged(void) = .empty;
+    var next: std.StringHashMapUnmanaged(usize) = .empty;
+    for (occupied) |name| try used.put(a, name.read(bytes), {});
+    for (stems) |name| try next.put(a, name.read(bytes), 1);
+    for (stems, counters) |name, *counter| {
+        const stem = name.read(bytes);
+        const suffix = next.getPtr(stem).?;
+        while (true) : (suffix.* += 1) {
+            const key = if (suffix.* == 1) stem else try std.fmt.allocPrint(a, "{s}-{d}", .{ stem, suffix.* });
+            if (suffix.* > 1 and next.contains(key)) continue;
+            if (!(try used.getOrPut(a, key)).found_existing) break;
+        }
+        counter.* = suffix.*;
+        suffix.* += 1;
+    }
+}
+
+export fn sg_card_names(bytes: [*]const u8, stems: [*]const Span, count: usize, occupied: [*]const Span, taken: usize, counters: [*]usize) bool {
+    cardNames(bytes, stems[0..count], occupied[0..taken], counters[0..count]) catch return false;
+    return true;
+}
+
+test "a repeated counter skips existing families and another family's actual name" {
+    const bytes = "img-2img-3";
+    const stem = Span{ .start = 0, .length = 3 };
+    const stems = [_]Span{ stem, stem, .{ .start = 0, .length = 5 }, stem };
+    var counts: [stems.len]usize = undefined;
+    try cardNames(bytes, &stems, &.{.{ .start = 5, .length = 5 }}, &counts);
+    try std.testing.expectEqualSlices(usize, &.{ 1, 4, 1, 5 }, &counts);
+}

@@ -9,7 +9,7 @@ Zig is the default for new application logic. Keep platform services behind a na
 - The [project model](../Zig/model.zig) owns photo identities, searchable fields, metadata ranges, facet counts, ordering, recent edits and Undo batches. The Mac supplies Unicode normalisation, ImageIO metadata and UndoManager grouping. SwiftUI observes the published records and visible order after each save. Relinking changes the path key while keeping the same identity for each original and virtual copy until the project closes.
 - [Edit batches](../Zig/edits.zig) apply settings groups for Paste and Sync, or individual changed controls for Auto Sync. [Jobs](../Zig/jobs.zig) queue slots in fixed lists of import URLs and export plans, plan RAW and JPEG pairs and allocate names. Native tasks perform file operations and acknowledge results. A cancelled batch leaves committed work intact.
 - [Develop sliders](../Sources/Flowstate/DevelopSlider.swift) use Zig geometry and a [Metal shader](../Zig/slider.metal). Objective-C returns the rendered pixels asynchronously. SwiftUI shows the same geometry while waiting and on machines without Metal. This path still copies a small texture for each changed control.
-- SwiftUI and AppKit own the event loop, views, text, accessibility and native dialogs. Swift still hosts project selection, file monitoring, presets and parts of the processing pipeline. Apple frameworks provide image containers, colour management, Vision, Core Image and GPU execution. See the [remaining migration](https://github.com/paulbalaji/flowstate/issues/64). Keep imaging research and experiments separate in Neuro.
+- SwiftUI and AppKit own the event loop, views, text, accessibility and native dialogs. Swift still hosts project selection, file monitoring, presets and parts of the processing pipeline. Apple frameworks provide image containers, colour management, Core Image and GPU execution. See the [remaining migration](https://github.com/paulbalaji/flowstate/issues/64). Keep imaging research and experiments separate in Neuro.
 
 ## Rendering versions
 
@@ -43,10 +43,9 @@ The test suite creates temporary fixtures, checks the catalogue, image processin
 
 ## Data and processing
 
-- Originals remain ordinary files. The app stores paths, metadata, tags, credits, ratings, collection membership and edit settings as JSON records in SQLite. Back up `~/Library/Application Support/flowstate/Catalogue.sqlite` with the app closed. The adjacent `Previews` folder is disposable when originals are available. It currently has no automatic size limit.
+- Originals remain ordinary files. The app stores paths, metadata, keywords, credits, ratings, collection membership and edit settings as JSON records in SQLite. Back up `~/Library/Application Support/flowstate/Catalogue.sqlite` with the app closed. The adjacent `Previews` folder is disposable when originals are available. It currently has no automatic size limit.
 - Set `FLOWSTATE_HOME` to use a separate catalogue directory. The app then keeps its settings there too, in `Settings.plist`. Paths are absolute. Moving a source can leave a cached image visible while export fails. Export checks the source hash before rendering.
 - Zig owns the executable entry point, workspace decisions, layout, SQLite transactions, image kernels and render planning. SwiftUI and AppKit host the workspace. Metal accelerates Core Image when available. Browsing uses cached JPEG previews up to 2048 px. A small in-memory cache keeps recent frames available and the previous edit stays visible while the next one renders. Export renders the original again, so RAW highlights and colour can differ from the preview.
-- Vision supplies local subject labels when available. Sharpness is estimated from edge contrast on a reduced image. Compare similar compositions. Texture and noise can score highly. The app never rejects a photo automatically.
 - RAW decoding depends on the installed macOS version. See the [camera limits](../README.md#required-raw-cameras) for model and compression limits. No video workflow is included.
 
 ## Matched workflow comparison

@@ -56,6 +56,7 @@ uint8_t *sg_catalogue_page(sg_catalogue *catalogue, sg_catalogue_rows *rows, siz
 void sg_bytes_free(uint8_t *bytes, size_t length);
 uint8_t *sg_catalogue_remove(sg_catalogue *catalogue, const char *keys, size_t count, size_t *length);
 int32_t sg_catalogue_restore(sg_catalogue *catalogue, const char *saved, const char *targets);
+// An empty record drops the provisional row at this key, never a completed photo.
 int32_t sg_catalogue_save(sg_catalogue *catalogue, const uint8_t *data, size_t length,
                           const uint8_t *defaults, size_t size);
 void sg_catalogue_rows_close(sg_catalogue_rows *rows);
@@ -73,7 +74,7 @@ bool sg_picture_matches(const uint8_t query[724], const uint8_t photo[400]);
 sg_catalogue_rows *sg_catalogue_exports(sg_catalogue *catalogue, const char *hex, const uint8_t query[724]);
 int32_t sg_catalogue_begin_relink(sg_catalogue *catalogue);
 int32_t sg_catalogue_relink_photo(sg_catalogue *catalogue, const char *old_path,
-                                  const char *new_path, const char *url);
+                                  const char *new_path, const char *url, const char *completed);
 // Optional final write after zero or more relink_photo calls. The caller
 // still commits or rolls back the complete relink, including this record.
 int32_t sg_catalogue_relink_folders(sg_catalogue *catalogue, const char *record);

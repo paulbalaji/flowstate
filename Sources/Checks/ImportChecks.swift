@@ -45,7 +45,8 @@ extension Checks {
         let retryDB = try Catalogue(at: copies)
         let initial = try await ImportBatch(engine: engine, destination: copies, photographer: "", library: [])
         do {
-            _ = try await initial.add(card, publish: { _ in throw Failure("Catalogue write refused") })
+            guard let item = try await initial.transfer(card) else { throw Failure("Missing transfer") }
+            _ = try await initial.open(item) { _ in throw Failure("Catalogue write refused") }
             throw Failure("Import ignored a failed catalogue save")
         } catch let error as Failure where error.errorDescription == "Catalogue write refused" {}
         let target = copies.appending(path: card.lastPathComponent)
@@ -66,11 +67,12 @@ extension Checks {
 
         let batchA = try await ImportBatch(engine: engine, destination: folderA, photographer: "  ", library: [])
         do {
-            _ = try await batchA.add(a, publish: { _ in throw Failure("Catalogue write refused") })
+            guard let item = try await batchA.transfer(a) else { throw Failure("Missing transfer") }
+            _ = try await batchA.open(item) { _ in throw Failure("Catalogue write refused") }
             throw Failure("Import ignored a failed catalogue save")
         } catch let error as Failure where error.errorDescription == "Catalogue write refused" {}
         guard let alex = try await batchA.add(a) else { throw Failure("Missing first frame") }
-        try expect(alex.photographer == "Alex" && !alex.tags.contains("Alex"), "embedded artist fallback independent of tags")
+        try expect(alex.photographer == "Alex", "embedded artist fallback")
 
         let batchB = try await ImportBatch(engine: engine, destination: folderB, photographer: "  Taylor  ", library: [alex])
         guard var sam = try await batchB.add(b) else { throw Failure("Missing second frame") }

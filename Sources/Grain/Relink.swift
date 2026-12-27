@@ -1,9 +1,10 @@
 import Darwin
 import Foundation
+import ImageIO
 
 // A large batch may take seconds to hash. Check both ends again after the
 // last hash, so replacing an early file invalidates the whole proposal.
-struct FileStamp: Hashable, Codable {
+package struct FileStamp: Hashable, Codable {
     struct Identity: Hashable, Codable {
         let device: dev_t
         let inode: ino_t
@@ -17,6 +18,7 @@ struct FileStamp: Hashable, Codable {
         guard !placeholder else { throw Failure("The file is not available locally.") }
         let handle = try FolderDiscovery.openLocal(url)
         defer { try? handle.close() }
+        guard try FileStamp(descriptor: handle.fileDescriptor) == self else { throw Failure("A file changed during verification. Search again.") }
         let digest = try Imaging.digest(handle)
         guard try FileStamp(url) == self else { throw Failure("A file changed during verification. Search again.") }
         return digest
@@ -29,6 +31,18 @@ struct FileStamp: Hashable, Codable {
             throw Failure("Cannot check \(url.lastPathComponent).")
         }
         guard info.st_mode & S_IFMT == S_IFREG else { throw Failure("Expected a regular file.") }
+        self.init(info)
+    }
+
+    init(descriptor: Int32) throws {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+            throw Failure("Cannot check the open file.")
+        }
+        self.init(info)
+    }
+
+    private init(_ info: stat) {
         identity = Identity(device: info.st_dev, inode: info.st_ino)
         size = info.st_size
         seconds = info.st_mtimespec.tv_sec
@@ -39,7 +53,29 @@ struct FileStamp: Hashable, Codable {
     }
 }
 
+extension Photo {
+    static func properties(at url: URL) -> [CFString: Any]? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+    }
+
+    static func captureTime(at url: URL) -> String? {
+        guard let properties = properties(at: url) else { return nil }
+        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        return exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? ""
+    }
+
+    // Only an interrupted Add lacks a fingerprint. Without an EXIF date,
+    // require the original modification time too. The user confirms the match.
+    func pendingMatch(_ file: URL, _ stamp: FileStamp) -> Bool {
+        guard let pending, name == file.lastPathComponent, stamp.size == pending.stamp.size,
+              !stamp.placeholder, let date = pending.capture, date == Self.captureTime(at: file) else { return false }
+        return !date.isEmpty || (stamp.seconds == pending.stamp.seconds && stamp.nanos == pending.stamp.nanos)
+    }
+}
+
 package struct VerifiedMove: Sendable {
+    let details: Photo?
     let photo: Photo
     let destination: URL
     private let before: FileStamp?
@@ -53,17 +89,27 @@ package struct VerifiedMove: Sendable {
             try Task.checkCancellation()
             let url = file.standardizedFileURL.resolvingSymlinksInPath()
             guard url.isFileURL, !requireDirect || file == url, url != photo.url, url.pathExtension.uppercased() == photo.format,
-                  let after = try FileStamp(url), try after.verifiedDigest(url) == photo.digest else {
+                  let after = try FileStamp(url),
+                  !photo.needsDetails || photo.pendingMatch(url, after) else {
                 throw Failure("The chosen file does not match the original.")
             }
+            let hash = try after.verifiedDigest(url)
+            var details: Photo?
+            if let pending = photo.pending, let properties = Photo.properties(at: url),
+               let width = properties[kCGImagePropertyPixelWidth] as? Int,
+               let height = properties[kCGImagePropertyPixelHeight] as? Int {
+                details = Imaging.details(url, properties: properties, digest: hash, photographer: pending.credit,
+                                          correctable: Imaging.supportsLensCorrection(url), width: width, height: height)
+                details?.resolveLensWarp()
+            } else if hash != photo.digest { throw Failure("The chosen file does not match the original.") }
             guard sources.insert(photo.url).inserted, destinations.insert(after.identity).inserted else {
                 throw Failure("Each original needs a different file.")
             }
             let before = try FileStamp(photo.url)
-            if let before, try before.verifiedDigest(photo.url) == photo.digest {
+            if let before, try before == photo.pendingStamp || before.verifiedDigest(photo.url) == photo.digest {
                 throw Failure("The original is already available.")
             }
-            moves.append(VerifiedMove(photo: photo, destination: url, before: before, after: after))
+            moves.append(VerifiedMove(details: details, photo: photo, destination: url, before: before, after: after))
         }
         for move in moves { try move.checkUnchanged() }
         return moves

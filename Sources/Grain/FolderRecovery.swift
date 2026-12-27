@@ -101,6 +101,7 @@ package enum FolderRecovery {
         var sources = [sg_recovery_source]()
         var indices = [Content: Int]()
         var wanted = Set<Content>()
+        var unfinished = [String: [Photo]]()
         var formats = Set<String>()
         for photo in selection {
             try Task.checkCancellation()
@@ -112,10 +113,11 @@ package enum FolderRecovery {
             source.group = index
             do {
                 if let stamp = try FileStamp(photo.url) {
-                    source.online = try digest(photo.url, stamp) == photo.digest
+                    source.online = try stamp == photo.pendingStamp || digest(photo.url, stamp) == photo.digest
                 }
                 if !source.online {
-                    wanted.insert(key)
+                    if photo.needsDetails { unfinished[photo.name, default: []].append(photo) }
+                    else { wanted.insert(key) }
                     formats.insert(photo.format)
                 }
             } catch {
@@ -128,7 +130,7 @@ package enum FolderRecovery {
 
         var groups = Array(repeating: sg_recovery_group(), count: indices.count)
         var candidates = Array(repeating: [URL](), count: indices.count)
-        if !wanted.isEmpty {
+        if !formats.isEmpty {
             var paths = [PathKey: Int]()
             var folded = Set<String>()
             var owners = [FileStamp.Identity: Int]()
@@ -139,8 +141,18 @@ package enum FolderRecovery {
                 // A partial search cannot establish uniqueness.
                 guard let stamp = try FileStamp(url) else { throw Failure("The folder changed during the scan.") }
                 if stamp.placeholder { continue }
-                let key = Content(digest: try digest(url, stamp), format: format)
-                guard wanted.contains(key), let index = indices[key] else { continue }
+                var matches = (unfinished[url.lastPathComponent] ?? []).filter { $0.pendingMatch(url, stamp) }
+                    .map { Content(digest: $0.digest, format: format) }
+                if !wanted.isEmpty {
+                    let key = Content(digest: try digest(url, stamp), format: format)
+                    if wanted.contains(key) { matches.append(key) }
+                }
+                guard matches.count == 1, let match = matches.first, let index = indices[match] else {
+                    for match in matches {
+                        if let index = indices[match] { groups[index].occupied = true }
+                    }
+                    continue
+                }
                 candidates[index].append(url)
                 groups[index].candidates += 1
                 paths[PathKey(url.path)] = index

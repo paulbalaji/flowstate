@@ -361,18 +361,19 @@ fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
 // Never upsert a move. A collision or a missing source invalidates the entire
 // group of versions. Updating in place also preserves the original import order.
 pub export fn sg_catalogue_begin_relink(self: *Catalogue) i32 {
-    // Replace only the file URL, including when a newer build has stored
-    // extra keys the current Swift model does not decode.
+    // Keep unknown keys and finish an interrupted Add in the same transaction.
     self.begin(
-        \\UPDATE OR ABORT photos SET path=?, record=json_replace(record,'$.url',?)
-        \\WHERE path=? AND json_type(record,'$.url')='text'
+        \\UPDATE OR ABORT photos SET path=?1, record=CASE WHEN ?4=''
+        \\THEN json_replace(record,'$.url',?2)
+        \\ELSE json_patch(json_remove(record,'$.pending'),?4) END
+        \\WHERE path=?3 AND json_type(record,'$.url')='text'
     ) catch return -1;
     self.writing = .relink;
     return 0;
 }
 
-pub export fn sg_catalogue_relink_photo(self: *Catalogue, old: [*:0]const u8, new: [*:0]const u8, url: [*:0]const u8) i32 {
-    self.put(&.{ new, url, old }) catch return -1;
+pub export fn sg_catalogue_relink_photo(self: *Catalogue, old: [*:0]const u8, new: [*:0]const u8, url: [*:0]const u8, completed: [*:0]const u8) i32 {
+    self.put(&.{ new, url, old, completed }) catch return -1;
     if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The original is no longer in this catalogue."));
     return 0;
 }
@@ -480,7 +481,7 @@ fn preserve(a: std.mem.Allocator, old: Json, new: *Json, parent: []const u8, def
                 changed = true;
             }
         } else if (!listed(parent, "mixer grading primaries grayMixer") and
-            !listed(key, "focus virtualCopy snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer"))
+            !listed(key, "pending focus virtualCopy snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer"))
         {
             try new.object.put(a, key, prior);
             changed = true;
@@ -595,6 +596,10 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
     defer _ = c.sqlite3_finalize(prior);
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
+    var discard: ?*c.sqlite3_stmt = null;
+    defer if (discard) |statement| {
+        _ = c.sqlite3_finalize(statement);
+    };
     var bytes = data[0..length];
     while (bytes.len > 0) {
         const k = std.mem.indexOfScalar(u8, bytes, 0) orelse return status(self.fail("Invalid photo key."));
@@ -603,6 +608,18 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
         const n = std.mem.indexOfScalar(u8, bytes, 0) orelse return status(self.fail("Invalid photo record."));
         var record = bytes[0..n :0];
         bytes = bytes[n + 1 ..];
+        // A blank record withdraws only a provisional edit. Keep this in
+        // the same transaction as Undo on the rest of a mixed selection.
+        if (n == 0) {
+            if (discard == null) discard = self.prepare(
+                \\DELETE FROM photos WHERE path=? AND json_type(record,'$.pending')='object'
+            ) catch return -1;
+            const statement = discard.?;
+            if (c.sqlite3_bind_text64(statement, 1, key.ptr, k, null, c.SQLITE_UTF8) != c.SQLITE_OK or
+                c.sqlite3_step(statement) != c.SQLITE_DONE) return status(self.sqliteFail());
+            _ = c.sqlite3_reset(statement);
+            continue;
+        }
         if (c.sqlite3_bind_text64(prior, 1, key.ptr, k, null, c.SQLITE_UTF8) != c.SQLITE_OK) return status(self.sqliteFail());
         switch (c.sqlite3_step(prior)) {
             c.SQLITE_ROW => {
@@ -767,16 +784,16 @@ test "relink rejects stale keys and conflicts without losing versions or changin
     try testing.expectEqual(0, sg_catalogue_put_photo(self, "v:/a", "{\"url\":\"copy\",\"extra\":1}"));
     try testing.expectEqual(0, sg_catalogue_commit(self));
     try testing.expectEqual(0, sg_catalogue_begin_relink(self));
-    try testing.expectEqual(-1, sg_catalogue_relink_photo(self, "/gone", "/new", "missing"));
+    try testing.expectEqual(-1, sg_catalogue_relink_photo(self, "/gone", "/new", "missing", ""));
     sg_catalogue_rollback(self);
     try testing.expectEqual(0, sg_catalogue_begin_relink(self));
-    try testing.expectEqual(0, sg_catalogue_relink_photo(self, "/a", "/new", "moved"));
-    try testing.expectEqual(-1, sg_catalogue_relink_photo(self, "v:/a", "/b", "conflict"));
+    try testing.expectEqual(0, sg_catalogue_relink_photo(self, "/a", "/new", "moved", ""));
+    try testing.expectEqual(-1, sg_catalogue_relink_photo(self, "v:/a", "/b", "conflict", ""));
     sg_catalogue_rollback(self);
     try expectRecords(sg_catalogue_query_photos(self), self, &.{ "{\"url\":\"master\",\"extra\":1}", "{\"url\":\"other\",\"extra\":1}", "{\"url\":\"copy\",\"extra\":1}" });
     try testing.expectEqual(0, sg_catalogue_begin_relink(self));
-    try testing.expectEqual(0, sg_catalogue_relink_photo(self, "/a", "/new", "moved"));
-    try testing.expectEqual(0, sg_catalogue_relink_photo(self, "v:/a", "v:/new", "edited"));
+    try testing.expectEqual(0, sg_catalogue_relink_photo(self, "/a", "/new", "moved", ""));
+    try testing.expectEqual(0, sg_catalogue_relink_photo(self, "v:/a", "v:/new", "edited", ""));
     const folders = "[\"file:///new/\",\"file:///b/\"]";
     try testing.expectEqual(0, sg_catalogue_relink_folders(self, folders));
     try testing.expectEqual(0, sg_catalogue_commit(self));
@@ -815,7 +832,7 @@ test "cancelled and failed folder writes roll back the photo moves too" {
             \\BEGIN SELECT RAISE(ABORT,'metadata rejected'); END
         );
         try testing.expectEqual(0, sg_catalogue_begin_relink(self));
-        try testing.expectEqual(0, sg_catalogue_relink_photo(self, "/old/a", "/new/a", "new"));
+        try testing.expectEqual(0, sg_catalogue_relink_photo(self, "/old/a", "/new/a", "new", ""));
         if (reject) {
             try testing.expectEqual(-1, sg_catalogue_relink_folders(self, after));
             try expectMessage("metadata rejected", self);
