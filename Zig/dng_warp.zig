@@ -428,9 +428,6 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
     };
 }
 
-// Keep the existing landscape and portrait sampling grids through Bayer
-// interpolation, warp phase rounding and detail. Tags 3 and 6 need one
-// final half turn relative to tags 1 and 8 respectively.
 pub const Q3Geometry = struct {
     grid: [17]f64,
     corrected: bool,
@@ -442,7 +439,19 @@ pub const Q3Geometry = struct {
     }
 };
 
+// External geometry and the standalone Q3 probe use the upright grid.
 pub fn q3Geometry(data: []const u8) !Q3Geometry {
+    var result = try q3SensorGeometry(data);
+    if (result.orientation == 6 or result.orientation == 8) {
+        const w, const h, const cx, const cy = result.grid[0..4].*;
+        result.grid[0..4].* = .{ h, w, cy, w - 1 - cx };
+    }
+    return result;
+}
+
+// Interpolation rounds at the warp grid. Keep that grid fixed when an
+// editor changes orientation and turn the picture after lens correction.
+pub fn q3SensorGeometry(data: []const u8) !Q3Geometry {
     const layout = try q3Layout(data);
     const raw = layout.raw;
     const orientation = layout.orientation;
@@ -456,7 +465,7 @@ pub fn q3Geometry(data: []const u8) !Q3Geometry {
     const h: f64 = @floatFromInt(height);
     const cx: f64 = @floatFromInt(4764 - left);
     const cy: f64 = @floatFromInt(3168 - top);
-    result[0..4].* = if (orientation == 1 or orientation == 3) .{ w, h, cx, cy } else .{ h, w, cy, w - 1 - cx };
+    result[0..4].* = .{ w, h, cx, cy };
     result[4] = std.math.hypot(@as(f64, 9536 / 2), @as(f64, 6344 / 2));
     return .{ .grid = result, .corrected = corrected, .orientation = orientation, .crop = layout.crop };
 }
@@ -997,6 +1006,7 @@ test "Q3 centres the optical axis inside an integral user crop before rotation" 
     try std.testing.expectEqualSlices(f64, &.{ 4760, 3168, 2384, 1584 }, landscape.grid[0..4]);
     file[42] = 8;
     const portrait = try q3Geometry(&file);
+    try std.testing.expectEqual(landscape.grid, (try q3SensorGeometry(&file)).grid);
     try std.testing.expectEqualSlices(f64, &.{ 3168, 4760, 1584, 2375 }, portrait.grid[0..4]);
     for ([_]u32{ 1392, 6336, 2092, 9520, 4943, 6336, 7428, 9520 }, 0..) |v, i| put(&file, 680 + i * 4, v, .little);
     const zoom = try q3Geometry(&file);
