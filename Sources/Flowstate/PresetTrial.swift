@@ -9,6 +9,8 @@ import SwiftUI
     let index: [Photo.ID: Int]
     private let viewer: Imaging
     private let issues: [URL: OriginalIssue]
+    /// The originals as they were when Try opened, for every preset.
+    private let stamps: Task<[FileStamp?], Never>
     private(set) var pinned: Preset?
     private(set) var temporary: Preset?
     /// Stays on screen until the next preset’s edits are ready, so the grid never flashes back.
@@ -16,11 +18,12 @@ import SwiftUI
     private(set) var summary = sg_preset_summary()
     private(set) var positions = [Int]()
     private(set) var excluded = Set<Photo.ID>()
+    /// These could not be drawn. They stay out of every preset until Try is opened again.
     private(set) var failures = [Photo.ID: String]()
     private var changed = Set<Photo.ID>()
     var message: String?
-    private var planned: Preset.ID?
-    @ObservationIgnored private var plans = [Preset.ID: [Change]]()
+    private var planned: UUID?
+    @ObservationIgnored private var plans = [UUID: [Change]]()
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var pictures = [(id: Photo.ID, edits: Edits, preview: Imaging.Preview)]()
     // 24 reduced RAWs take about 200 MB, enough for the rows in view.
@@ -56,6 +59,7 @@ import SwiftUI
         index = Dictionary(uniqueKeysWithValues: items.indices.map { (items[$0].id, $0) })
         self.viewer = viewer
         self.issues = issues
+        stamps = Task.detached { items.map(\.localStamp) }
         choose(preset)
     }
 
@@ -68,40 +72,39 @@ import SwiftUI
     }
 
     func choose(_ preset: Preset?, temporary preview: Bool = false) {
-        let previous = showing?.id
+        let previous = showing?.reading
         if !preview { pinned = preset }
         temporary = preview ? preset : nil
-        plans = plans.filter { $0.key == pinned?.id || $0.key == temporary?.id }
-        guard showing?.id != previous else { review(); return }
+        plans = plans.filter { $0.key == pinned?.reading || $0.key == temporary?.reading }
+        guard showing?.reading != previous else { review(); return }
         work?.cancel()
         message = nil
-        failures = [:]
         guard let showing else { show([], of: nil); return }
-        if let ready = plans[showing.id] { show(ready, of: showing.id); return }
+        if let ready = plans[showing.reading] { show(ready, of: showing.reading); return }
         review()
-        work = Task { [weak self, items, viewer, issues] in
+        work = Task { [weak self, items, viewer, issues, stamps] in
             do {
-                let result = try await Self.prepare(showing, items: items, viewer: viewer, issues: issues)
+                let result = try await Self.prepare(showing, items: items, stamps: stamps.value, viewer: viewer, issues: issues)
                 try Task.checkCancellation()
-                self?.plans[showing.id] = result
-                self?.show(result, of: showing.id)
+                self?.plans[showing.reading] = result
+                self?.show(result, of: showing.reading)
             } catch {
                 if !Task.isCancelled { self?.message = error.localizedDescription }
             }
         }
     }
 
-    private func show(_ next: [Change], of preset: Preset.ID?) {
+    private func show(_ next: [Change], of preset: UUID?) {
         plan = next
         planned = preset
         review()
     }
 
-    @concurrent nonisolated private static func prepare(_ preset: Preset, items: [Photo], viewer: Imaging,
+    @concurrent nonisolated private static func prepare(_ preset: Preset, items: [Photo], stamps: [FileStamp?], viewer: Imaging,
                                                         issues: [URL: OriginalIssue]) async throws -> [Change] {
-        try items.map { original in
+        try zip(items, stamps).map { original, stamp in
             try Task.checkCancellation()
-            let issue = issues[original.url], stamp = original.localStamp
+            let issue = issues[original.url]
             guard issue != .offline, let stamp else { return Change(edits: original.edits, skip: .offline) }
             guard issue == nil, !original.needsDetails, viewer.canEdit(original, issue: nil) else {
                 return Change(edits: original.edits, skip: .unreadable)
@@ -124,14 +127,15 @@ import SwiftUI
     /// Why this photo keeps its own edits, apart from being left out.
     func reason(_ i: Int) -> String? {
         if changed.contains(items[i].id) { return "Changed since" }
-        if failures[items[i].id] != nil { return "Can’t be shown" }
-        return plan.isEmpty ? nil : plan[i].skip?.title
+        if !plan.isEmpty, let skip = plan[i].skip { return skip.title }
+        return failures[items[i].id] == nil ? nil : "Can’t be shown"
     }
 
     /// Its original can't be opened, so nothing here can change how it looks.
-    func keepsEdits(_ photo: Photo) -> Bool {
+    func keepsEdits(_ photo: Photo) async -> Bool {
         guard let i = index[photo.id], items[i].edits == photo.edits else { return false }
-        return issues[photo.url] != nil || photo.localStamp == nil
+        if issues[photo.url] != nil { return true }
+        return await Task.detached { photo.localStamp == nil }.value
     }
 
     func failed(_ id: Photo.ID, _ reason: String) {
@@ -197,7 +201,7 @@ import SwiftUI
 
     // Reading a RAW keeps most cores busy, so two at a time. The row that came into
     // view last goes first, and a quick scroll never waits for photos it has passed.
-    private func opening<T: Sendable>(_ work: () async throws -> T) async throws -> T {
+    func opening<T: Sendable>(_ work: () async throws -> T) async throws -> T {
         if turns == 0 { await withCheckedContinuation { waiting.append((.now, $0)) } } else { turns -= 1 }
         defer {
             if let last = waiting.last?.since, let next = waiting.firstIndex(where: { $0.since >= last - .milliseconds(30) }) {
@@ -228,7 +232,7 @@ import SwiftUI
                                 changed: plan[i].skip == nil, partial: !plan[i].missing.isEmpty)
         }
         var indices = [Int](repeating: 0, count: candidates.count)
-        summary = sg_preset_review(candidates, candidates.count, temporary == nil && pinned != nil && planned == pinned?.id, &indices)
+        summary = sg_preset_review(candidates, candidates.count, temporary == nil && pinned != nil && planned == pinned?.reading, &indices)
         positions = Array(indices.prefix(summary.included))
         let first = positions.first.map { plan[$0].missing } ?? []
         missingEverywhere = positions.allSatisfy { plan[$0].missing == first } ? first : []

@@ -428,6 +428,8 @@ private struct Thumbnail: View {
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         let error = broken ?? failed?.reason
         let image = error != nil && photo.isRaw ? nil : current?.image
+        // Its old look is not what the preset does.
+        let waiting = trial != nil && ready == nil && error == nil && loading == request
         let task = Work(request: request, retry: outdated ? originalRevision : nil)
 
         #if TIMING
@@ -437,9 +439,10 @@ private struct Thumbnail: View {
         // Attach the render task to a stable parent, not the changing children.
         ZStack {
             if let image {
-                Image(decorative: image, scale: 1).resizable().scaledToFit().opacity(photoOpacity)
-                if trial != nil, ready == nil, error == nil { progress(request, shown: true) }
-            } else if error == nil || photo.isRaw {
+                Image(decorative: image, scale: 1).resizable().scaledToFit().opacity(waiting ? 0.4 * photoOpacity : photoOpacity)
+            }
+            // One timer for both, so that a picture from before the preset doesn’t start it again.
+            if image == nil ? error == nil || photo.isRaw : trial != nil && ready == nil && error == nil {
                 progress(request, shown: error == nil)
             }
             if error == nil, current?.source == .camera {
@@ -512,7 +515,7 @@ private struct Thumbnail: View {
     private func draw(_ trial: PresetTrial) async throws -> Imaging.Preview {
         var result = try await engine.trialPreview(photo)
         // Without its original a photo keeps its own edits, and looks as it does in Grid.
-        if result == nil, trial.keepsEdits(photo) { result = try await engine.thumbnail(photo) }
+        if result == nil, await trial.keepsEdits(photo) { result = try await engine.thumbnail(photo) }
         if result == nil {
             // Opening the original takes longer. Show the photo as it is until then.
             if rendered == nil, let i = trial.index[photo.id], let saved = try await engine.savedThumbnail(trial.items[i]) {

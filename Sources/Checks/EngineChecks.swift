@@ -251,6 +251,14 @@ extension Checks {
         _ = try await grid(viewer, 1, copy: "copy")
         try expect(try grids.count == 2 && names() == ([earlier, second] + grids).sorted(), "an edit removes the picture it replaces")
 
+        // Try can ask for the look that a copy already has. The photo still needs its own picture.
+        _ = try await grid(viewer, 2, copy: "copy")
+        let kept = try names()
+        var tried = photo
+        tried.edits.exposure = 2
+        try expect(try await viewer.trialPreview(tried) != nil && names() == kept, "Try leaves every saved picture where it is")
+        _ = try await grid(viewer, 1, copy: "copy")
+
         // Loupe's exact picture replaces the grid's quicker one and the one from 0.5.0.
         let exact = second.replacingOccurrences(of: ".quick_", with: "."), old = exact.replacingOccurrences(of: ".raw2.", with: ".raw.")
         let embedded = old.prefix { $0 != "." } + ".raw.none.embedded.jpg", stranger = "holiday.raw.none.grid.jpg"

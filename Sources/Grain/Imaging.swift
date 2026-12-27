@@ -214,9 +214,14 @@ package actor Imaging {
         return Preview(try develop(CIImage(cgImage: proxy), edits: photo.edits, edge: 640, nativeEdge: max(photo.width, photo.height)))
     }
 
+    // Only the grid may say which picture a photo shows. The one it replaces is deleted.
     @concurrent package nonisolated func savedThumbnail(_ photo: Photo) async throws -> Preview? {
         try Task.checkCancellation()
-        return try gridPreview(photo)
+        return try (cachedPreview(photo, edge: 640) ?? savedGrid(photo)).map { Preview($0) }
+    }
+
+    private nonisolated func savedGrid(_ photo: Photo) throws -> CGImage? {
+        try savedFile(gridKey(photo), of: photo).flatMap { Self.read($0, edge: 640) }
     }
 
     /// A RAW original reduced for grid tiles. It holds every photograph setting open, unlike a saved picture.
@@ -276,7 +281,7 @@ package actor Imaging {
             if saved.drew(photo.digest), let file = engineProxy(photo), Self.exists(file) { show(file, for: photo) }
             return Preview(image)
         }
-        guard let url = try savedFile(gridKey(photo), of: photo), let image = Self.read(url, edge: 640) else { return nil }
+        guard let image = try savedGrid(photo) else { return nil }
         try Task.checkCancellation()
         let frame = Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: image)
         remember(frame, at: .display(640), limit: 24)

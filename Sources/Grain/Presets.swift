@@ -13,6 +13,8 @@ package struct Preset: Identifiable, Sendable {
     package static let extensions = ["xmp", "lrtemplate"]
     package private(set) var saved: SavedSettings?
     package let id: URL
+    /// Every reading of the file. Another program can change it under the same name.
+    package let reading = UUID()
     package let name: String
     /// The heading Lightroom files this preset under, or else its folder.
     package let group: String

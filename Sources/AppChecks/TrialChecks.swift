@@ -10,7 +10,7 @@ import GrainZig
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try checkTrialExits(folder.appending(path: "Exits"), preset: preset, saved: saved)
     try checkTrialSave(folder.appending(path: "Save"), preset: preset, saved: saved)
-    try checkTrialConflicts(folder.appending(path: "Conflicts"), preset: preset)
+    try checkTrialConflicts(folder.appending(path: "Conflicts"), preset: preset, other: saved)
     try checkTrialMasks(folder.appending(path: "Masks"))
     try checkTrialCrop(folder.appending(path: "Crop"))
     try checkTrialMatches(folder.appending(path: "Same"))
@@ -110,6 +110,16 @@ import GrainZig
     guard session.showing?.id == saved.id, session.summary.can_apply else { throw Failure("The preset in view has to be prepared again") }
     lib.pinPreset(nil)
     guard !session.summary.can_apply, session.plan.isEmpty else { throw Failure("Current offers something to apply") }
+
+    // Another program can write the file again before it is read.
+    func read(_ exposure: String) throws -> Preset {
+        let xmp = #"<r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="\#(exposure)"/></r:RDF>"#
+        return try Preset(url: root.appending(path: "Shared.xmp"), data: Data(xmp.utf8), source: SG_XMP)
+    }
+    lib.pinPreset(try read("+0.25"))
+    try waitFor("The preset is not ready") { session.summary.can_apply }
+    lib.pinPreset(try read("+2.00"))
+    try waitFor("Try keeps the settings from before the preset was read again") { session.summary.can_apply && session.plan.first?.edits.exposure == 2 }
     lib.cancelPresentation()
     withExtendedLifetime(projects) {}
 }
@@ -151,7 +161,7 @@ import GrainZig
     }
 }
 
-@MainActor private func checkTrialConflicts(_ root: URL, preset: Preset) throws {
+@MainActor private func checkTrialConflicts(_ root: URL, preset: Preset, other: Preset) throws {
     let changes: [(String, (Library, Photo) throws -> Void)] = [
         ("edited", { lib, photo in lib.change([photo.id]) { $0.edits.exposure = 3 } }),
         ("removed", { lib, _ in lib.undo?.undo() }),
@@ -161,7 +171,12 @@ import GrainZig
             lib.applyRelinks([photo.url: try lib.catalogue.relink(photo, to: next)])
         }),
         ("disconnected", { _, photo in try FileManager.default.removeItem(at: photo.url) }),
-        ("replaced", { _, photo in try Data("something else".utf8).write(to: photo.url) })
+        ("replaced", { _, photo in try Data("something else".utf8).write(to: photo.url) }),
+        ("replaced before another preset", { lib, photo in
+            try Data("something else".utf8).write(to: photo.url)
+            lib.pinPreset(other)
+            try waitFor("The other preset is not ready") { lib.presetTrial?.summary.can_apply == true }
+        })
     ]
     for (name, change) in changes {
         let (lib, undo) = try trialLibrary(root.appending(path: name), count: 3)
@@ -177,7 +192,9 @@ import GrainZig
         if name == "removed" { try change(lib, target) } else { try grouped(undo) { try change(lib, target) } }
         let before = try edits(lib)
         undo.removeAllActions()
+        undo.disableUndoRegistration()
         lib.applyTrial()
+        undo.enableUndoRegistration()
         guard lib.presetTrial === session, session.message != nil, session.summary.included == count - 1, !undo.canUndo, try edits(lib) == before else {
             throw Failure("Apply went ahead although a photo was \(name)")
         }
@@ -341,13 +358,20 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try data.write(to: unedited)
     away.edits.exposure = 0.5
     away.edits.contrast = 1.2
-    try catalogue.save([away])
+    // A RAW that opens nowhere, with the picture from its camera.
+    let noise = Data("no picture".utf8), damaged = folder.appending(path: "damaged.dng")
+    try noise.write(to: damaged)
+    var broken = try workspacePhoto(damaged, bytes: noise, width: 1600, height: 1067)
+    broken.edits = broken.initialEdits
+    guard let camera = lib.viewer.engineProxy(broken) else { throw Failure("Missing preview name") }
+    try data.write(to: camera)
+    try catalogue.save([away, broken])
     let library = try Library(catalogue: catalogue), undo = UndoManager()
     library.personal = PersonalPresets(root: folder.appending(path: "Presets"))
-    var light = Edits(), dark = Edits()
-    (light.exposure, dark.exposure) = (0.5, -0.5)
-    _ = try library.personal.store.save(name: "Dark", folder: "Studio", edits: dark, raw: false, groups: [.exposure])
-    _ = try library.personal.store.save(name: "Light", folder: "Studio", edits: light, raw: false, groups: [.exposure])
+    var lighter = Edits(), darker = Edits()
+    (lighter.exposure, darker.exposure) = (0.5, -0.5)
+    _ = try library.personal.store.save(name: "Dark", folder: "Studio", edits: darker, raw: false, groups: [.exposure])
+    _ = try library.personal.store.save(name: "Light", folder: "Studio", edits: lighter, raw: false, groups: [.exposure])
     library.personal.reload()
     try waitFor("The presets were not read") { library.personal.presets.count == 2 }
     library.select(library.visible[0])
@@ -388,8 +412,35 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try stage.key(53, "\u{1b}")
     try closed("Escape")
 
-    // Return keeps a preset. Clicks leave photos out and take them back in.
+    // Until the preset is drawn, the photo is dimmed. Its old look is not the preset’s.
     session = try open()
+    func brightness(_ photo: Photo) throws -> Double {
+        guard let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds),
+              let tile = spoken.all().first(where: { spoken.label($0).hasPrefix(photo.name) }),
+              let frame = (spoken.read(tile, "accessibilityFrame") as? NSValue)?.rectValue else { throw Failure("\(photo.name) is not on screen") }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let place = window.convertFromScreen(frame), scale = Double(bitmap.pixelsWide) / view.bounds.width
+        let points = (0..<100).compactMap { i in
+            bitmap.colorAt(x: Int((place.minX + place.width * (0.1 + 0.02 * Double(i % 10))) * scale),
+                           y: Int((view.bounds.height - place.midY + place.height * 0.02 * Double(i / 10 - 5)) * scale))?.usingColorSpace(.sRGB)
+        }
+        return points.reduce(0) { $0 + $1.redComponent + $1.greenComponent + $1.blueComponent } / Double(max(1, points.count)) / 3
+    }
+    try waitFor("Try does not show the photos as they are") {
+        session.picture(broken) != nil || library.viewer.cachedPreview(broken, edge: 640) != nil
+    }
+    try nextTurn("The pictures are not on screen")
+    let bright = try brightness(broken)
+    var held = true
+    for _ in 0..<2 { Task { @MainActor in try await session.opening { while held { try await Task.sleep(for: .milliseconds(10)) } } } }
+    try stage.click("Light")
+    try waitFor("Nothing shows that the old look is not the preset yet") { (try? brightness(broken) < bright * 0.75) == true }
+    held = false
+    try waitFor("A photo stays dimmed after its turn") { (try? brightness(broken) > bright * 0.95) == true }
+    try stage.click("Current")
+    try waitFor("Current does not show the photos as they were") { session.pinned == nil && session.plan.isEmpty }
+
+    // Return keeps a preset. Clicks leave photos out and take them back in.
     try stage.key(down.0, down.1, arrow)
     try stage.key(36, "\r")
     try waitFor("Return does not keep the preset") { session.pinned?.name == "Dark" && session.summary.can_apply }
@@ -407,7 +458,19 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     guard session.reason(session.index[away.id] ?? 0) == "Offline" else { throw Failure("A photo without its drive is not called offline") }
     // It keeps the stand-in that Grid shows, and not an error.
     try waitFor("The disconnected photo has no picture") { session.picture(away)?.outdated == true || !session.failures.isEmpty }
-    guard session.failures.isEmpty else { throw Failure("Try calls a disconnected photo broken: \(session.failures)") }
+    guard session.failures[away.id] == nil else { throw Failure("Try calls a disconnected photo broken: \(session.failures)") }
+
+    // What can't be shown stays out, also after a look at another preset.
+    guard let damagedIndex = session.index[broken.id] else { throw Failure("No damaged photo in Try") }
+    func leftOut() -> Bool { session.reason(damagedIndex) == "Can’t be shown" && !session.positions.contains(damagedIndex) }
+    try waitFor("A damaged RAW is not marked") { leftOut() }
+    let included = session.summary.included
+    guard let dark = library.personal.presets.first(where: { $0.name == "Dark" }) else { throw Failure("No other preset") }
+    library.preview(.preset(dark))
+    try waitFor("The other preset is not shown") { session.showing?.name == "Dark" && session.plan.first?.edits.exposure == -0.5 }
+    guard leftOut() else { throw Failure("A damaged RAW joins the next preset") }
+    library.endPreview()
+    guard session.showing?.name == "Light", leftOut(), session.summary.included == included else { throw Failure("A damaged RAW joins again after a look at another preset") }
 
     // Another app in front, the menu keys and Quit save nothing.
     NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil)
@@ -426,7 +489,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     guard library.presetTrial == nil, library.selected == chosen else { throw Failure("⌘Return does not apply") }
     let after = try edits(library)
     guard after.filter({ $1 != before[$0] }).count == 3, after[library.visible[1].id] == before[library.visible[1].id], after[away.id] == before[away.id],
-          after[library.visible[0].id]?.exposure == 0.5 else { throw Failure("⌘Return applied something else than Try showed") }
+          after[broken.id] == before[broken.id], after[library.visible[0].id]?.exposure == 0.5 else { throw Failure("⌘Return applied something else than Try showed") }
     undo.undo()
     try untouched("One Undo after Apply")
     return true
@@ -455,4 +518,48 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         lib.cancelPresentation()
     }
     try waitFor("A closed trial stays in memory") { closed == nil }
+}
+
+/// Runs in the app that `checkAppMenu` starts, with its real menu. A window behind others gets no keys from macOS,
+/// so each goes to the workspace and then to the menu, as they do in front.
+@MainActor func checkTrialMenu(_ lib: Library, _ wait: @MainActor (String, @MainActor () -> Bool) async throws -> Void) async throws {
+    @MainActor func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width >= WorkspaceLayout.minimum.width }),
+              let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                  windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)
+        else { throw Failure("No key event") }
+        if lib.keyboard.view?.handle?(event) == true { return }
+        let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
+        menus.forEach { $0.delegate?.menuNeedsUpdate?($0) }
+        // macOS looks for whoever can undo from the window in front. Here that has to be this one.
+        if let item = menus.flatMap(\.items).first(where: { $0.keyEquivalent == text && $0.keyEquivalentModifierMask == flags }),
+           item.action == Selector(("undo:")) {
+            guard window.firstResponder?.tryToPerform(Selector(("undo:")), with: item) == true else { throw Failure("Nothing in the window can undo") }
+        } else { _ = NSApp.mainMenu?.performKeyEquivalent(with: event) }
+    }
+    let xmp = #"<r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="+0.50"/></r:RDF>"#
+    let preset = try Preset(url: Projects.home.appending(path: "Light.xmp"), data: Data(xmp.utf8), source: SG_XMP)
+    guard lib.visible.count == 3, let undo = lib.undo else { throw Failure("No photos to try a preset on") }
+    lib.select(lib.visible[0])
+    lib.change([lib.visible[0].id]) { $0.rating = 3 }
+    lib.selectAll()
+    try await wait("No Undo before Try") { undo.canUndo }
+    let before = try edits(lib)
+
+    // In Try, Undo would take back what came before it.
+    lib.tryPreset(preset)
+    try await wait("The preset is not ready") { lib.presetTrial?.summary.can_apply == true }
+    try press(6, "z", .command)
+    try press(53, "\u{1b}")
+    try await wait("Escape does not leave Try") { lib.presetTrial == nil }
+    guard lib.visible[0].rating == 3, undo.canUndo, try edits(lib) == before else { throw Failure("⌘Z in Try took back an earlier change") }
+
+    // As soon as a hand can press it after ⌘Return, it takes back Apply, whole and alone.
+    lib.tryPreset(preset)
+    try await wait("The preset is not ready again") { lib.presetTrial?.summary.can_apply == true }
+    try press(36, "\r", .command)
+    guard lib.presetTrial == nil, lib.visible.allSatisfy({ $0.edits.exposure == 0.5 }) else { throw Failure("⌘Return does not apply") }
+    try await Task.sleep(for: .milliseconds(150))
+    try press(6, "z", .command)
+    guard lib.visible[0].rating == 3, undo.canUndo, undo.canRedo, try edits(lib) == before else { throw Failure("⌘Z after Apply does not take back Apply alone") }
 }

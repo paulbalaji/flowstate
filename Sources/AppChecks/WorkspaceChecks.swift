@@ -260,7 +260,7 @@ import os
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
         check("Try with clicks and keys, a disconnected photo, Quit and one Undo") { try checkTrialScreen(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
-        check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
+        check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("the window opens at the next start, also after it was closed and with macOS set to keep windows") { try checkReopening(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
@@ -1244,10 +1244,18 @@ let menuCheck = "--check-menu"
 
 @MainActor private func checkAppMenu(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
-    let app = Process(), output = Pipe()
+    let app = Process(), output = Pipe(), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
+    guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
+    for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let photos = try (0..<3).map { i in
+        let url = shoot.appending(path: "\(i).jpg"), data = try Data(contentsOf: sample) + Data([UInt8(i)])
+        try data.write(to: url)
+        return try workspacePhoto(url, bytes: data, width: 1600, height: 1067)
+    }
+    try Catalogue(at: home).save(photos)
     app.executableURL = Bundle.main.executableURL
     app.arguments = [menuCheck]
-    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": root.appending(path: "Menu").path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
+    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
     app.standardOutput = output
     try app.run()
     defer { if app.isRunning { app.terminate(); app.waitUntilExit() } }
@@ -1295,6 +1303,7 @@ let menuCheck = "--check-menu"
                 try await wait("\(key ? "⌘I" : "File → Import…") does not open Import") { lib.sheet == .ingest }
                 lib.sheet = nil
             }
+            try await checkTrialMenu(lib) { failure, ready in try await wait(failure, ready) }
             exit(0)
         } catch {
             print(error.localizedDescription)
