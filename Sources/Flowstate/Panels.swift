@@ -447,7 +447,8 @@ struct Inspector: View {
                 DetailPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: displayed)
             }
             section("Lens Corrections") {
-                LensPanel(value: staged(\.finishing, FinishingEdits()), lens: setting(\.lens), photo: displayed)
+                LensPanel(value: staged(\.finishing, FinishingEdits()), lens: setting(\.lens), photo: displayed,
+                          originalRevision: lib.originalRevision)
             }
             section("Transform") { TransformPanel(value: staged(\.finishing, FinishingEdits())) }
             section("Effects") { EffectsPanel(value: staged(\.finishing, FinishingEdits())) }

@@ -91,6 +91,9 @@ extension Checks {
         let report = try await deliver(photo, engine: engine, folder: folder)
         try expect(report.failed.count == 1 && report.failed[0].hasSuffix(reason) && report.written.isEmpty,
                    "\(photo.name) exports its error and no JPEG")
+        let tiff = try await deliver(photo, engine: engine, folder: folder, format: .tiff)
+        try expect(tiff.failed.count == 1 && tiff.failed[0].hasSuffix(reason) && tiff.written.isEmpty,
+                   "\(photo.name) exports its error and no TIFF")
     }
 
     private static func profileChecks(_ ricoh: Photo, jpeg: Photo, folder: URL) throws {
@@ -221,16 +224,40 @@ extension Checks {
         }
         print("PASS \(name) draws at every end of Temp and Tint")
 
-        // The eyedropper must leave its own area grey.
-        let point = CGPoint(x: 0.5, y: 0.5), reading = try await engine.meter(photo, point: point)
-        own.edits.white = reading.white
-        let left = try await engine.meter(own, point: point)
-        try expect(reading.white != nil && left.white == reading.white, "\(name) eyedropper does not depend on the current white balance")
-        let cast = try patch(await engine.preview(own, edge: 512), at: point)
-        print("Eyedropper \(name): \(reading.white.map { "\($0.temperature) K, tint \($0.tint)" } ?? "none"), RGB \(cast)")
-        // A blue or orange object can need more than the slider has.
-        let end = [2000, 10_000].contains(reading.white?.temperature)
-        try expect(end || (cast.max() ?? 255) - (cast.min() ?? 0) <= 4, "\(name) eyedropper makes its area neutral or stops at the end")
+        // The eyedropper must leave its own area grey, or say why it cannot. The
+        // photo is turned and cropped, since it reads the area before both.
+        photo.edits.turns = 1
+        photo.edits.crop = .square
+        own.edits.turns = 1
+        own.edits.crop = .square
+        var picked = 0
+        for x in [0.2, 0.5, 0.8] {
+            for y in [0.2, 0.5, 0.8] {
+                let point = CGPoint(x: x, y: y)
+                do {
+                    started = clock.now
+                    let reading = try await engine.meter(photo, point: point), took = started.duration(to: clock.now)
+                    guard case .white(let white) = reading else { throw Failure("FAIL \(name) eyedropper") }
+                    own.edits.white = white
+                    let cast = try patch(await engine.preview(own, edge: 2048), at: point)
+                    print("Eyedropper \(name) at \(x), \(y): \(white.temperature) K, tint \(white.tint), RGB \(cast) in \(took)")
+                    guard (cast.max() ?? 255) - (cast.min() ?? 0) <= 4, try await engine.meter(own, point: point) == reading else {
+                        throw Failure("FAIL \(name) eyedropper leaves a cast")
+                    }
+                    picked += 1
+                } catch where error.localizedDescription.hasPrefix("That area") {
+                    print("Eyedropper \(name) at \(x), \(y): \(error.localizedDescription)")
+                }
+            }
+        }
+        try expect(picked > 0, "\(name) eyedropper makes \(picked) areas neutral")
+        photo.edits.turns = 0
+        photo.edits.crop = .original
+        for balance in [false, true] {
+            started = clock.now
+            let reading = try await engine.meter(photo, whiteBalance: balance)
+            print("Auto \(name): \(reading) in \(started.duration(to: clock.now))")
+        }
 
         // Export and preview take the same route at different sizes.
         let noisy = photo.camera == "LEICA Q3" && (photo.cameraSettings.iso ?? 0) > 5000
@@ -262,6 +289,28 @@ extension Checks {
             default: noisy ? .noisy : photo.digest == holedRoof && exposure == 1 ? .holes : .ordinary
             }
             try expect(matches(mean, limit), "\(label) export matches its Develop preview")
+        }
+        for (space, title) in [(ExportSpace.proPhoto, nil), (.displayP3, "Display P3"), (.sRGB, "sRGB IEC61966-2.1")] {
+            photo.edits.exposure = 0.5
+            photo.edits.turns = 1
+            let report = try await deliver(photo, engine: engine, folder: folder, edge: 2048, format: .tiff, space: space)
+            guard let file = report.written.first, let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                  let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let tiff = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw Failure("FAIL \(name) TIFF: \(report.failed)")
+            }
+            let shown = try await engine.preview(photo, edge: 2048), mean = try difference(shown, tiff)
+            let profile = info[kCGImagePropertyProfileName] as? String
+            print("TIFF against preview \(name), \(space.rawValue) (\(profile ?? "no profile")): mean \(mean.size), shift \(mean.shift) of 255, " +
+                  "\(tiff.width) x \(tiff.height) against \(shown.width) x \(shown.height)")
+            // Like JPEGs, the short edge can round one pixel up from the preview.
+            try expect(mean.size < 1, "\(name) \(space.rawValue) TIFF matches its Develop preview")
+            try expect(tiff.bitsPerComponent == 16 && profile != nil && (title == nil || profile == title),
+                       "\(name) TIFF is 16-bit with a \(space.rawValue) profile")
+            // Eight-bit values repeated in a 16-bit file would all pass this.
+            let data = try bytes(tiff)
+            try expect(stride(from: 0, to: data.count - 1, by: 2 * 997).contains { data[$0] != data[$0 + 1] },
+                       "\(name) \(space.rawValue) TIFF has 16 bits of detail")
         }
 
         try await sharedPictures(photo, engine: engine)
@@ -421,8 +470,11 @@ extension Checks {
         return try (data as NSData).decompressed(using: .zlib) as Data
     }
 
-    private static func deliver(_ photo: Photo, engine: Imaging, folder: URL, edge: Int = 0) async throws -> DeliveryReport {
+    private static func deliver(_ photo: Photo, engine: Imaging, folder: URL, edge: Int = 0,
+                                format: ExportFormat = .jpeg, space: ExportSpace = .proPhoto) async throws -> DeliveryReport {
         var options = ExportOptions()
+        options.format = format
+        options.space = space
         options.prefix = UUID().uuidString
         options.longEdge = edge
         options.quality = 1
@@ -438,18 +490,24 @@ extension Checks {
         return image
     }
 
-    // Mean sRGB codes of the 7 pixels square that the eyedropper reads.
-    private static func patch(_ image: CGImage, at point: CGPoint) throws -> [Double] {
-        let x = Int(point.x * Double(image.width)) - 3, y = Int(point.y * Double(image.height)) - 3
-        guard let crop = image.cropping(to: CGRect(x: x, y: y, width: 7, height: 7)) else { throw Failure("Patch") }
-        var pixels = [UInt8](repeating: 0, count: 7 * 7 * 4)
+    // sRGB codes for the average light of the square that the eyedropper reads.
+    static func patch(_ image: CGImage, at point: CGPoint) throws -> [Double] {
+        let width = Double(image.width), height = Double(image.height), reach = max(1.5, max(width, height) * 3.5 / 512)
+        let x = Int((point.x * width - reach).rounded()), y = Int((point.y * height - reach).rounded())
+        let w = Int((point.x * width + reach).rounded()) - x, h = Int((point.y * height + reach).rounded()) - y
+        guard let crop = image.cropping(to: CGRect(x: x, y: y, width: w, height: h)) else { throw Failure("Patch") }
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
         pixels.withUnsafeMutableBytes { bytes in
-            CGContext(data: bytes.baseAddress, width: 7, height: 7, bitsPerComponent: 8, bytesPerRow: 28,
+            CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4 * w,
                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
-                .draw(crop, in: CGRect(x: 0, y: 0, width: 7, height: 7))
+                .draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
         }
         return (0..<3).map { channel in
-            stride(from: channel, to: pixels.count, by: 4).reduce(0.0) { $0 + Double(pixels[$1]) } / 49
+            let light = stride(from: channel, to: pixels.count, by: 4).reduce(0.0) { sum, i in
+                let code = Double(pixels[i]) / 255
+                return sum + (code <= 0.04045 ? code / 12.92 : pow((code + 0.055) / 1.055, 2.4))
+            } / Double(w * h)
+            return 255 * (light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1 / 2.4) - 0.055)
         }
     }
 

@@ -3,18 +3,17 @@
 const std = @import("std");
 const cr3 = @import("r6_container.zig");
 
-// Canon records the same body, quality and RF lens identifiers in the
-// original CR3 and in MakerNotes preserved by the lossless DNG conversion.
 pub const model_id = 0x80000518;
 pub const raw_quality = 4;
-pub const Lens = struct { name: [:0]const u8, mm: u16, id: u16, knots: u16 };
-pub const lenses = [_]Lens{
-    .{ .name = "RF20mm F1.4 L VCM", .mm = 20, .id = 327, .knots = 12 },
-    .{ .name = "RF45mm F1.2 STM", .mm = 45, .id = 330, .knots = 23 },
-    .{ .name = "RF50mm F1.4 L VCM", .mm = 50, .id = 325, .knots = 17 },
-    .{ .name = "RF85mm F1.4 L VCM", .mm = 85, .id = 328, .knots = 13 },
-    .{ .name = "RF85mm F2 MACRO IS STM", .mm = 85, .id = 267, .knots = 16 },
-    .{ .name = "RF24-70mm F2.8 L IS USM", .mm = 70, .id = 263, .knots = 16 },
+
+// The RF20 has a measured detail adjustment. The optional distortion
+// and shading experiment has calibration for three primes only.
+const Prime = struct { name: [:0]const u8, mm: u16, id: u16 };
+pub const rf20 = Prime{ .name = "RF20mm F1.4 L VCM", .mm = 20, .id = 327 };
+const primes = [_]Prime{
+    rf20,
+    .{ .name = "RF45mm F1.2 STM", .mm = 45, .id = 330 },
+    .{ .name = "RF50mm F1.4 L VCM", .mm = 50, .id = 325 },
 };
 
 // Canon switches optical black independently of specular white. Use
@@ -51,18 +50,12 @@ pub const Levels = enum {
     }
 };
 
-pub fn rotated(orientation: u16) !bool {
-    return switch (orientation) {
-        1 => false,
-        8 => true,
-        else => error.UnsupportedCamera,
-    };
-}
+const Rotation = @import("raw_rotation.zig").Rotation;
 
 pub const Identity = struct {
     levels: Levels,
-    rotated: bool,
-    lens: Lens,
+    rotation: Rotation,
+    prime: ?u16,
     neutral: [3]f64,
 };
 
@@ -78,21 +71,24 @@ fn long(tiff: []const u8, tag: u16) !u32 {
     return std.mem.readInt(u32, (try cr3.field(tiff, tag, 4, 1))[0..4], .little);
 }
 
-fn lensModel(exif: []const u8, maker: []const u8, lens: []const u8) !Lens {
+fn calibratedPrime(exif: []const u8, maker: []const u8, lens: []const u8) !?u16 {
+    if (lens.len == 0) return null;
     if (lens.len != 1500) return error.UnsupportedLens;
-    const focal = try cr3.field(exif, 37386, 5, 1);
-    const numerator = std.mem.readInt(u32, focal[0..4], .little);
-    const denominator: u64 = std.mem.readInt(u32, focal[4..8], .little);
-    if (denominator == 0) return error.UnsupportedLens;
-    const file = try cr3.field(maker, 0x93, 3, 91);
-    inline for (lenses) |lens_spec| {
-        const name = lens_spec.name;
-        const mm = lens_spec.mm;
-        if (numerator == mm * denominator and short(file, 61) == lens_spec.id and
-            short(lens, 598) == mm and short(lens, 680) == mm and
-            std.mem.eql(u8, try cr3.field(exif, 42036, 2, name.len + 1), name ++ "\x00")) return lens_spec;
+    const file = try cr3.optionalField(maker, 0x93, 3, 91) orelse return null;
+    const id = short(file, 61);
+    inline for (primes) |prime| {
+        if (id == prime.id) {
+            const focal = try cr3.field(exif, 37386, 5, 1);
+            const numerator = std.mem.readInt(u32, focal[0..4], .little);
+            const denominator: u64 = std.mem.readInt(u32, focal[4..8], .little);
+            if (denominator == 0 or numerator != prime.mm * denominator) return error.UnsupportedLens;
+            const model = try cr3.field(exif, 42036, 2, prime.name.len + 1);
+            if (short(lens, 598) != prime.mm or !std.mem.eql(u8, model, prime.name ++ "\x00"))
+                return error.UnsupportedLens;
+            return id;
+        }
     }
-    return error.UnsupportedLens;
+    return null;
 }
 
 // ColorData version 66. The four optical black levels precede normal
@@ -119,23 +115,24 @@ pub fn read(boxes: cr3.Container) !Identity {
         try long(maker, 0x10) != model_id or
         try long(exif, 34866) != iso) return error.UnsupportedCamera;
 
-    // Canon CameraSettings quality 4 is RAW. Reject C-RAW even when
-    // the nominal sensor dimensions and the recording crop agree.
+    // CameraSettings quality must agree with the sensor track.
     const settings = try cr3.field(maker, 1, 3, 73);
-    if (short(settings, 3) != raw_quality) return error.UnsupportedQuality;
+    const quality: u16 = if (boxes.compressed) 7 else raw_quality;
+    if (short(settings, 3) != quality) return error.UnsupportedQuality;
     const sensor = try cr3.field(maker, 0xe0, 3, 17);
     // SensorInfo stores inclusive left, top, right and bottom borders.
-    if (short(sensor, 1) != 7144 or short(sensor, 2) != 4760 or
-        short(sensor, 5) != 172 or short(sensor, 6) != 108 or
-        short(sensor, 7) != 7131 or short(sensor, 8) != 4747 or
-        try scalar(exif, 40962) != 6960 or try scalar(exif, 40963) != 4640) return error.UnsupportedCrop;
-    const lens = try lensModel(exif, maker, boxes.lens);
+    const area = boxes.layout;
+    if (short(sensor, 1) != area.sensor_width or short(sensor, 2) != area.sensor_height or
+        short(sensor, 5) != area.left or short(sensor, 6) != area.top or
+        short(sensor, 7) != area.left + area.width - 1 or short(sensor, 8) != area.top + area.height - 1 or
+        try scalar(exif, 40962) != area.width or try scalar(exif, 40963) != area.height) return error.UnsupportedCrop;
+    const prime = try calibratedPrime(exif, maker, boxes.lens);
     const levels = try Levels.parse(iso, short(boxes.color, 656));
     return .{
-        .lens = lens,
+        .prime = prime,
         .neutral = try asShot(boxes.color, levels),
         .levels = levels,
-        .rotated = try rotated(try scalar(root, 274)),
+        .rotation = try Rotation.fromTag(try scalar(root, 274)),
     };
 }
 
@@ -175,7 +172,4 @@ test "R6 checks both range edges and selects recorded levels between them" {
         try std.testing.expectError(error.UnsupportedCamera, Levels.parse(iso, 512));
     try std.testing.expectError(error.UnsupportedLevels, Levels.parse(100, 2048));
     try std.testing.expectError(error.UnsupportedLevels, Levels.parse(640, 513));
-    try std.testing.expect(!try rotated(1));
-    try std.testing.expect(try rotated(8));
-    try std.testing.expectError(error.UnsupportedCamera, rotated(6));
 }

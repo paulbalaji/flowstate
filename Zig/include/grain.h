@@ -19,20 +19,19 @@
 #include "catalogue.h"
 #include "model.h"
 #include "jobs.h"
+#include "lens.h"
+#include "meter.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-// True when a DNG declares a mandatory full-resolution rectilinear warp.
-bool sg_dng_requires_warp(const uint8_t *bytes, size_t len);
 
 // Upright width, height, optical centre x/y, active radius and four radial
 // coefficients per RGB channel. Unsupported files leave the result untouched.
 bool sg_q3_geometry(const uint8_t *bytes, size_t len, double values[17]);
 bool sg_zr_rectilinear(const uint8_t *bytes, size_t len, double values[17]);
 
-// iPhone 18 Pro linear DNG, orientation 6. Preflight checks the layout and
+// iPhone 18 Pro linear DNG. Preflight checks the layout and
 // embedded Apple profile without decoding tiles. 1 means unsupported layout,
 // 3 means a recognised file has an invalid embedded profile.
 int32_t sg_iphone_import_check(const uint8_t *raw, size_t len);
@@ -62,9 +61,18 @@ typedef struct {
 int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
 // Area-average to smaller dimensions. Round the short edge to the nearest pixel.
-// The reduced frame can outlive the source. Use a distinct output slot.
+// For built-in profiles, release the source after reduction. The preview
+// owns its camera averages and never retains the full frame. Use a distinct output slot.
 int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,
                       sg_raw_frame **out);
+// For sg_raw_render only. Cache the reference colour transform and Develop results.
+int32_t sg_raw_reference_reduce(const sg_raw_frame *source, size_t width, size_t height,
+                                sg_raw_frame **out);
+// From a reduced preview, draw the area under the eyedropper using fractions
+// (left, top, right, bottom) of the shown picture. Only the crop, rotation,
+// Transform and distortion of settings count. 3 if the area is not in the photo.
+int32_t sg_raw_meter_area(const sg_raw_frame *source, const sg_develop_settings *settings,
+                          const double sides[4], sg_raw_frame **out, size_t size[2]);
 const char *sg_raw_camera(const sg_raw_frame *frame);
 void sg_raw_release(sg_raw_frame *frame);
 
@@ -104,33 +112,43 @@ const uint16_t *sg_preview_render(sg_preview *preview, const sg_raw_settings *se
 void sg_preview_release(sg_preview *preview);
 
 // Pass the complete UTF-8 XMP or .lrtemplate file (8 MiB maximum).
-// On success the handle owns the settings, curves, profile and key strings.
+// On success the handle owns the settings, curves and strings.
 // The file buffer can be released immediately. Errors leave *out null.
 // 1 invalid argument, 2 malformed file, 3 invalid table, 4 allocation failure.
 typedef struct sg_preset sg_preset;
 int32_t sg_preset_read(const uint8_t *bytes, size_t len, sg_preset **out);
 const sg_raw_settings *sg_preset_settings(const sg_preset *preset);
-// Borrowed name or NULL. When present, tell the user which profile replaced
-// it and apply develop->black_and_white (true Monochrome, false Colour)
-// even if the preset omitted ConvertToGrayscale.
+// Map catalogue metadata or the profile fields of a preset. Absent strings
+// may be NULL. The selection is SG_COLOUR or SG_MONOCHROME.
+typedef struct { int32_t selection; bool replaced; } sg_profile_mapping;
+sg_profile_mapping sg_map_profile(const char *profile, const char *name, const char *group,
+                                  const char *camera, bool grayscale, bool table_monochrome);
+int32_t sg_preset_profile(const sg_preset *preset);
+// Borrowed original name when replaced, otherwise NULL.
 const char *sg_preset_unavailable_profile(const sg_preset *preset);
 // Enumerate original Lightroom keys from index zero until NULL. An applied
 // zero is an explicit reset. Omitted settings retain their default values.
 const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);
 void sg_preset_release(sg_preset *preset);
 
-// Upright opaque ProPhoto RGBA16 at frame size. The selection sets
-// Monochrome. Exposure and white balance precede optional Develop
-// adjustments. These must preserve the output dimensions.
+// Upright opaque ProPhoto RGBA16. Supply output dimensions from
+// sg_develop_size and space for width * height * 4 codes. Exposure and
+// white balance precede the selected profile and Develop adjustments.
 // Missing camera calibration returns 4. No external profile or fallback.
-enum { SG_NEUTRAL = 0, SG_COLOUR = 1, SG_MONOCHROME = 2 };
+enum { SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
                        uint16_t *rgba, size_t width, size_t height,
                        const sg_raw_settings *settings);
-// Same render before delivery. Supply width * height * 3 floats for
+// Same render before delivery with dimension-preserving settings.
+// Supply width * height * 3 floats for
 // upright linear ProPhoto RGB. Call sg_deliver once after the last edit.
 int32_t sg_raw_profile_linear(const sg_raw_frame *frame, int32_t selection,
                               float *pixels, size_t count, const sg_raw_settings *settings);
+
+// Upright pixel before Develop geometry. Pick a 7 by 7 patch in camera
+// space, including for Monochrome. Update only the white balance on success.
+// 1 missing argument, 2 outside frame, 4 missing calibration, 8 unusable patch.
+int32_t sg_raw_pick_white(const sg_raw_frame *frame, size_t x, size_t y, sg_raw_settings *settings);
 
 // Initialise the sliders within their ranges at 0 EV. As Shot always
 // uses the capture white, including outside these ranges. Set

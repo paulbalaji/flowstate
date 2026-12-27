@@ -85,7 +85,7 @@ pub fn warpRows(
             if (!(gain >= minimum and gain <= 8)) return 3;
             for (&out[(y - start) * w + x]) |*channel| {
                 // Preserve the reader's uint16 quantisation before gain.
-                const sample = nearestEven(std.math.clamp(channel.*, 0, 65535));
+                const sample = nearestEven(channel.*);
                 channel.* = @floatCast(nearestEven(@min(65535, sample * gain)));
             }
         }

@@ -4,7 +4,6 @@ const std = @import("std");
 const dng = @import("iphone_dng.zig");
 const Pixel = sdr.Linear;
 const Profile = @import("iphone_profile.zig").Profile;
-const frame = @import("iphone_frame.zig");
 const apple = @import("iphone_import.zig");
 const sdr = @import("sdr_profile.zig");
 const wb = @import("dcp_neutral.zig");
@@ -12,7 +11,9 @@ const Camera = [3]u16;
 const allocator = std.heap.page_allocator;
 
 pub const Calibration = struct {
-    model: []const u8, // static module name from iphone_dng
+    model: []const u8,
+    bayer: bool = false,
+    noise: ?[2]f64 = null,
     first: [9]f64,
     second: [9]f64,
     analog: [3]f64,
@@ -20,10 +21,11 @@ pub const Calibration = struct {
     embedded: ?Profile,
 
     pub fn init(bytes: []const u8, input: *const dng.Input, camera: []const Camera) !Calibration {
-        const sites = try sdr.blackSites(allocator, camera, @import("iphone_frame.zig").width);
+        const sites = try sdr.blackSites(allocator, camera, input.tiles.height);
         errdefer allocator.free(sites);
         return .{
             .model = input.model,
+            .noise = input.noise_profile,
             .first = input.first,
             .second = input.second,
             .analog = input.analog,
@@ -61,7 +63,7 @@ pub const Calibration = struct {
             tone.m = s.calibration.fold(m, .prophoto) catch return 4;
             tone.shadow_tint = s.calibration.shadow_tint;
         }
-        if (width == frame.width and output.len == frame.width * frame.height) {
+        if (width == profile.width and output.len == profile.width * profile.height) {
             tone.finish(camera, output) catch return 7;
         } else {
             const preview = Preview{ .camera = camera, .output = output, .width = width, .tone = tone };
@@ -91,9 +93,9 @@ const Preview = struct {
         const height = self.camera.len / self.width;
         var y = index;
         while (y < height) : (y += sdr.workers) {
-            const sy = (2 * y + 1) * frame.height / (2 * height);
+            const sy = (2 * y + 1) * self.tone.profile.height / (2 * height);
             for (0..self.width) |x| {
-                const sx = (2 * x + 1) * frame.width / (2 * self.width);
+                const sx = (2 * x + 1) * self.tone.profile.width / (2 * self.width);
                 const i = y * self.width + x;
                 const rgb = self.tone.apply(self.camera[i], sx, sy);
                 self.output[i] = sdr.narrow(rgb);

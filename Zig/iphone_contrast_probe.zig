@@ -61,13 +61,13 @@ pub fn main(init: std.process.Init) !void {
     const profile = try dcp.parse(try dir.readFileAlloc(init.io, args[2], arena, .limited(16 << 20)));
     const weights = try cameraWeights(&input, profile);
     const pixels = try frame.cameraFrame(arena, &input);
-    const columns = @divExact(frame.width, side);
-    const rows = @divExact(frame.height, side);
+    const columns = input.tiles.height / side;
+    const rows = input.tiles.width / side;
     const tiles = try arena.alloc(f64, rows * columns);
     for (0..rows) |y| {
         for (0..columns) |x| {
-            const start = (y * frame.width + x) * side;
-            tiles[y * columns + x] = try tileEv(pixels[start..], frame.width, weights);
+            const start = (y * input.tiles.height + x) * side;
+            tiles[y * columns + x] = try tileEv(pixels[start..], input.tiles.height, weights);
         }
     }
     var buf: [64]u8 = undefined;

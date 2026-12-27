@@ -1,4 +1,4 @@
-// ILCE-7M4 full-size lossless ARW. Each JPEG sample group is a 2x2 RGGB cell.
+// ILCE-7M4 Bayer lossless ARW. Each JPEG sample group is a 2x2 RGGB cell.
 const std = @import("std");
 const lossless = @import("lossless_jpeg.zig");
 
@@ -14,7 +14,7 @@ const scan = "\xff\xda\x00\x0e\x04\x01\x00\x02\x00\x03\x00\x04\x00\x01\x00\x00";
 const scan_start = frame.len + 31;
 const entropy_start = scan_start + scan.len;
 
-fn decodeTile(data: []const u8, scratch: []u16, out: []u16) !void {
+fn decodeTile(pitch: usize, data: []const u8, scratch: []u16, out: []u16) !void {
     // Sony includes up to 15 fill bytes after EOI in each TIFF byte count.
     var end = data.len;
     while (end != 0 and data[end - 1] == 0xff) {
@@ -30,8 +30,8 @@ fn decodeTile(data: []const u8, scratch: []u16, out: []u16) !void {
 
     for (0..side / 2) |y| {
         const row = scratch[y * 2 * side ..][0 .. 2 * side];
-        const top = out[y * 2 * width ..][0..side];
-        const bottom = out[(y * 2 + 1) * width ..][0..side];
+        const top = out[y * 2 * pitch ..][0..side];
+        const bottom = out[(y * 2 + 1) * pitch ..][0..side];
         for (0..side / 2) |x| {
             top[2 * x] = row[4 * x];
             top[2 * x + 1] = row[4 * x + 1];
@@ -42,29 +42,43 @@ fn decodeTile(data: []const u8, scratch: []u16, out: []u16) !void {
 }
 
 // Offsets are in physical order, down each column before the next column.
-fn tileOrigin(index: usize) usize {
-    const rows = height / side;
-    return (index % rows) * side * width + (index / rows) * side;
+fn tileOrigin(index: usize, pitch: usize, rows: usize) usize {
+    return (index % rows) * side * pitch + (index / rows) * side;
 }
 
 pub fn decode(payload: []const u8, tiles: *const [140]u32, out: []u16) !void {
-    if (out.len != width * height) return error.InvalidDimensions;
+    const pitch: usize, const rows: usize = switch (out.len) {
+        width * height => .{ width, height / side },
+        5120 * 3584 => .{ 5120, 7 },
+        else => return error.InvalidDimensions,
+    };
+    const count = rows * (pitch / side);
     if (tiles[0] != 0) return error.InvalidTiles;
-    const allocator = std.heap.page_allocator;
-    const scratch = try allocator.alloc(u16, side * side);
-    defer allocator.free(scratch);
-    for (tiles, 0..) |start, i| {
-        const end: usize = if (i + 1 < tiles.len) tiles[i + 1] else payload.len;
-        if (start >= end or end > payload.len) return error.InvalidTiles;
-        try decodeTile(payload[start..end], scratch, out[tileOrigin(i)..]);
-    }
+    const Jobs = struct {
+        bytes: []const u8,
+        offsets: []const u32,
+        pitch: usize,
+        rows: usize,
+        pixels: []u16,
+
+        fn group(self: *const @This(), scratch: []u16, first: usize, stop: usize) !void {
+            for (first..stop) |i| {
+                const start = self.offsets[i];
+                const end: usize = if (i + 1 < self.offsets.len) self.offsets[i + 1] else self.bytes.len;
+                if (start >= end or end > self.bytes.len) return error.InvalidTiles;
+                try decodeTile(self.pitch, self.bytes[start..end], scratch, self.pixels[tileOrigin(i, self.pitch, self.rows)..]);
+            }
+        }
+    };
+    const jobs = Jobs{ .bytes = payload, .offsets = tiles[0..count], .pitch = pitch, .rows = rows, .pixels = out };
+    try @import("raw_blocks.zig").run(u16, std.heap.page_allocator, side * side, count, &jobs, Jobs.group);
 }
 
 test "Sony lossless physical tiles run down columns" {
-    try std.testing.expectEqual(0, tileOrigin(0));
-    try std.testing.expectEqual(512 * 7168, tileOrigin(1));
-    try std.testing.expectEqual(512, tileOrigin(10));
-    try std.testing.expectEqual(4608 * 7168 + 6656, tileOrigin(139));
+    try std.testing.expectEqual(0, tileOrigin(0, width, 10));
+    try std.testing.expectEqual(512 * 7168, tileOrigin(1, width, 10));
+    try std.testing.expectEqual(512, tileOrigin(10, width, 10));
+    try std.testing.expectEqual(4608 * 7168 + 6656, tileOrigin(139, width, 10));
 }
 
 test "Sony lossless expands four horizontal predictors into RGGB rows and checks EOI fill" {
@@ -80,14 +94,14 @@ test "Sony lossless expands four horizontal predictors into RGGB rows and checks
     defer allocator.free(scratch);
     const out = try allocator.alloc(u16, width * side);
     defer allocator.free(out);
-    try decodeTile(&buf, scratch, out);
+    try decodeTile(width, &buf, scratch, out);
     for ([_]usize{ 0, (side - 2) * width + side - 2 }) |i| {
         try std.testing.expectEqualSlices(u16, &.{ 8192, 8193 }, out[i..][0..2]);
         try std.testing.expectEqualSlices(u16, &.{ 8194, 8195 }, out[i + width ..][0..2]);
     }
     buf[buf.len - 1] = 0;
-    try std.testing.expectError(error.UnsupportedJpeg, decodeTile(&buf, scratch, out));
+    try std.testing.expectError(error.UnsupportedJpeg, decodeTile(width, &buf, scratch, out));
     buf[buf.len - 1] = 0xff;
     buf[entropy_start - 3] = 2;
-    try std.testing.expectError(error.UnsupportedJpeg, decodeTile(&buf, scratch, out));
+    try std.testing.expectError(error.UnsupportedJpeg, decodeTile(width, &buf, scratch, out));
 }

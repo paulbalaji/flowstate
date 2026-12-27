@@ -3,10 +3,6 @@ const std = @import("std");
 const dng = @import("iphone_dng.zig");
 const jpeg = @import("iphone_jpeg.zig");
 const Camera = [3]u16;
-const tile_side = 1008;
-pub const width = 6 * tile_side;
-pub const height = 8 * tile_side;
-
 fn place(comptime channels: usize, dst: [][channels]u16, stride: usize, tile: []const Camera, side: usize, lut: *const [1024]u16) void {
     // Contiguous writes in the upright image. Read each sensor column
     // backwards and expand the 10-bit samples only after prediction.
@@ -21,7 +17,7 @@ fn place(comptime channels: usize, dst: [][channels]u16, stride: usize, tile: []
 }
 
 pub fn cameraFrame(allocator: std.mem.Allocator, input: *const dng.Input) ![]Camera {
-    const dst = try allocator.alloc(Camera, width * height);
+    const dst = try allocator.alloc(Camera, input.tiles.width * input.tiles.height);
     errdefer allocator.free(dst);
     try decode(3, allocator, input, dst);
     return dst;
@@ -29,15 +25,27 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const dng.Input) ![]Cam
 
 pub fn decode(comptime channels: usize, allocator: std.mem.Allocator, input: *const dng.Input, dst: [][channels]u16) !void {
     comptime std.debug.assert(channels == 3 or channels == 4);
-    std.debug.assert(dst.len == width * height);
-    const tile = try allocator.alloc(Camera, tile_side * tile_side);
-    defer allocator.free(tile);
-    for (input.tiles, 0..) |payload, index| {
-        try jpeg.decode(payload, tile);
-        const col = width - tile_side * (1 + index / 8);
-        const row = tile_side * (index % 8);
-        place(channels, dst[row * width + col ..], width, tile, tile_side, &input.lut);
-    }
+    const tile_side = input.tiles.tw;
+    if (dst.len != input.tiles.height * input.tiles.width) return error.InvalidDimensions;
+    const Jobs = struct {
+        source: *const dng.Input,
+        pixels: [][channels]u16,
+
+        fn tiles(self: *const @This(), tile: []Camera, first: usize, end: usize) !void {
+            const width = self.source.tiles.height;
+            const side = self.source.tiles.tw;
+            const columns = self.source.tiles.width / side;
+            for (first..end) |index| {
+                const payload = self.source.tiles.get(index);
+                if (self.source.jxl) try @import("iphone_jxl.zig").decode(payload, side, tile) else try jpeg.unpack(payload, side, tile);
+                const col = width - side * (1 + index / columns);
+                const row = side * (index % columns);
+                place(channels, self.pixels[row * width + col ..], width, tile, side, &self.source.lut);
+            }
+        }
+    };
+    const jobs = Jobs{ .source = input, .pixels = dst };
+    try @import("raw_blocks.zig").run(Camera, allocator, tile_side * tile_side, input.tiles.count, &jobs, Jobs.tiles);
 }
 
 test "iPhone orientation 6 turns each tile clockwise without touching neighbours" {

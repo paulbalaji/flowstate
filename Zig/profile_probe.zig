@@ -220,7 +220,7 @@ export fn sg_zr_relative(raw: [*]const u16, dst: [*][4]u16, neutral: *const [3]f
 
 // The standalone LibRaw comparator admits only the original 64/16314 layout.
 fn gr3Probe(raw: []const u16, width: usize, height: usize, out: [][3]u16, neutral: RGB) !void {
-    return bayer.gr3(raw, width, height, out, neutral, 64, 16314);
+    return bayer.rggb(raw, width, height, out, neutral, 64, 16314);
 }
 
 // The Ricoh active area starts inside a padded row. Bound over-white codes

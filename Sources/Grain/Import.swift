@@ -25,28 +25,6 @@ extension Photo {
 extension Imaging {
     package static let extensions = raw + ["jpg", "jpeg", "heic", "png", "tif", "tiff"]
 
-    package static func supportsLensCorrection(_ url: URL) -> Bool {
-        raw.contains(url.pathExtension.lowercased()) && CIRAWFilter(imageURL: url)?.isLensCorrectionSupported == true
-    }
-
-    // Inspect only the required metadata in the mapped source. An unavailable
-    // source leaves the result unknown.
-    fileprivate static func requiredLensWarp(_ url: URL, expected: String?) -> Bool? {
-        let format = url.pathExtension.lowercased()
-        guard format == "dng" || format == "nef" else { return false }
-        guard let stamp = try? FileStamp(url), !stamp.placeholder,
-              let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return nil }
-        // Only cache metadata for a legacy record if these are still its original bytes.
-        if let expected {
-            let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            guard actual == expected else { return nil }
-        }
-        return data.withUnsafeBytes { bytes in
-            guard let base = bytes.bindMemory(to: UInt8.self).baseAddress else { return false }
-            return format == "nef" ? sg_nef_requires_warp(base, bytes.count) : sg_dng_requires_warp(base, bytes.count)
-        }
-    }
-
     package func files(in roots: [URL]) throws -> [URL] {
         var paths = Set<URL>()
         let manager = FileManager.default
