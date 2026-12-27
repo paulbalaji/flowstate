@@ -1611,16 +1611,30 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
         window.sendEvent(event)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     }
+    // A field appears in the next update, later on a busy Mac.
+    func editor(_ missing: String) throws -> NSTextView {
+        for _ in 0..<100 where !(window.firstResponder is NSTextView) { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        guard let editor = window.firstResponder as? NSTextView else { throw Failure(missing) }
+        return editor
+    }
     let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
     var failures = [String]()
-    // Keyboard navigation can include buttons. Find Exposure by its effect.
-    for _ in 0..<32 {
+    // Keyboard navigation can include buttons. Find Exposure by its effect, in at most one lap.
+    var stops = [NSResponder]()
+    while lib.active?.edits.exposure == 0 {
         try press(48, "\t")
+        // Text fields share one editor.
+        let editor = window.firstResponder as? NSTextView
+        guard let stop = editor?.delegate as? NSResponder ?? window.firstResponder, !stops.contains(where: { $0 === stop }) else { break }
+        stops.append(stop)
         try press(126, "\u{f700}", arrow)
-        if lib.active?.edits.exposure != 0 { break }
     }
     guard lib.current == photos[0].id, lib.active?.edits.exposure == 0.1,
-          let slider = window.firstResponder as? NSView else { throw Failure("Tab did not reach Exposure") }
+          let slider = window.firstResponder as? NSView else {
+        let places = stops.map { stop in (stop as? NSView).map { "\($0.convert($0.bounds, to: host).integral)" } ?? "\(type(of: stop))" }
+        throw Failure("Tab did not reach Exposure. Exposure \(lib.active?.edits.exposure ?? .nan), keyboard navigation "
+            + "\(NSApp.isFullKeyboardAccessEnabled), \(stops.count) stops: \(places.joined(separator: " "))")
+    }
     try press(125, "\u{f701}", arrow)
     let frame = slider.convert(slider.bounds, to: host)
     let row = SliderScale.row
@@ -1716,7 +1730,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     let number = CGPoint(x: frame.maxX - 18, y: frame.midY)
     try mouse(.leftMouseDown, number)
     try mouse(.leftMouseUp, number)
-    guard window.firstResponder is NSTextView else { throw Failure("No numeric entry") }
+    _ = try editor("No numeric entry")
     window.makeFirstResponder(nil)
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
     lib.select(photos[2])
@@ -1734,7 +1748,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
         let before = lib.photos.map(\.edits.exposure), typed = sync ? 2.5 : 1.5
         try mouse(.leftMouseDown, number)
         try mouse(.leftMouseUp, number)
-        guard let editor = window.firstResponder as? NSTextView else { throw Failure("No numeric entry") }
+        let editor = try editor("No numeric entry")
         editor.insertText(String(typed), replacementRange: editor.selectedRange())
         // An import that adds photos meanwhile leaves the typing alone.
         lib.refresh()
@@ -1755,7 +1769,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     let search = CGPoint(x: layout.left / 2, y: layout.header + Style.headerHeight + layout.navigator + Style.groupGap + 12)
     try mouse(.leftMouseDown, search)
     try mouse(.leftMouseUp, search)
-    guard window.firstResponder is NSTextView else { throw Failure("Search did not start") }
+    _ = try editor("Search did not start")
     try press(7, "x")
     guard lib.current == photos[1].id, lib.filter.search == "x" else { throw Failure("Search did not exclude the active photo") }
     let match = lib.active
