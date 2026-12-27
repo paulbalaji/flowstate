@@ -31,7 +31,8 @@ package struct ProjectSummary: Codable, Equatable, Sendable {
     /// External drives that hold originals.
     package let drives: [String]
 
-    package init(_ photos: [Photo], folders: Set<URL>) {
+    /// `folders` saves looking at every photo.
+    package init(_ photos: [Photo], folders: Set<URL>? = nil) {
         self.photos = photos.count
         picks = photos.reduce(0) { $0 + ($1.flag == .pick ? 1 : 0) }
         var first: String?, last: String?
@@ -43,7 +44,7 @@ package struct ProjectSummary: Codable, Equatable, Sendable {
         }
         self.first = first.map { String($0.prefix(10)) }
         self.last = last.map { String($0.prefix(10)) }
-        drives = Set(folders.compactMap(ProjectList.drive)).sorted()
+        drives = Set((folders ?? Set(photos.map(\.url))).compactMap(ProjectList.drive)).sorted()
     }
 }
 
@@ -89,7 +90,8 @@ package struct ProjectList {
             try? FileManager.default.moveItem(at: file, to: aside)
         }
         var files = recents
-        if FileManager.default.fileExists(atPath: defaultFile.path) { files.insert(defaultFile, at: 0) }
+        // Every flowstate before the list made one, used or not.
+        if FileManager.default.fileExists(atPath: defaultFile.path), Catalogue.hasPhotos(defaultFile, cache: home) { files.insert(defaultFile, at: 0) }
         saved.projects = files.map(ProjectRecord.init)
     }
 

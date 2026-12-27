@@ -1325,6 +1325,23 @@ let menuCheck = "--check-menu"
     projects.open(projects.list.records[1])
     try waitFor("Other project") { !projects.opening }
     guard projects.title == "Start A", projects.message == nil else { throw Failure("Cannot open another project after a missing one") }
+
+    projects.shown()
+
+    // On the list from before it kept pictures.
+    let older = root.appending(path: "Start Older.flowstate"), photo = try workspacePhoto(root.appending(path: "older.jpg"), bytes: Data([9]))
+    try Catalogue.project(older, cache: home, create: true).save([photo])
+    try workspaceJPEG().write(to: home.appending(path: "Previews").appending(path: Imaging.key(photo, "embedded").file!))
+    let bytes = try Data(contentsOf: older)
+    var list = ProjectList(home: home)
+    let entry = list.opened(older, identity: nil, bookmark: nil)
+    _ = list.opened(files[0], identity: nil, bookmark: nil)
+    projects = try start("A project after an older one")
+    projects.showWall()
+    projects.look()
+    try waitFor("An older project stays without a picture") { projects.list[entry]?.picture != nil }
+    guard projects.title == "Start A", projects.list[entry]?.summary?.photos == 1, try Data(contentsOf: older) == bytes,
+          FileManager.default.fileExists(atPath: projects.list.picture(entry).path) else { throw Failure("Cannot fill in an older project beside \(projects.title)") }
 }
 
 /// Every project on one screen, with the mouse and the keyboard.

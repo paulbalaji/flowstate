@@ -2,10 +2,11 @@ import CoreGraphics
 import Foundation
 import Grain
 import ImageIO
+import SQLite3
 import UniformTypeIdentifiers
 
 extension Checks {
-    static func projectListChecks(root: URL) async throws {
+    static func projectListChecks(_ sample: Photo, root: URL) async throws {
         let manager = FileManager.default, home = root.appending(path: "List Home")
         let list = home.appending(path: "Projects/list.json")
         func project(_ name: String) throws -> URL {
@@ -18,7 +19,9 @@ extension Checks {
         }
         let old = root.appending(path: "Old.flowstate"), older = root.appending(path: "Older.flowstate")
         try expect(ProjectList(home: home).records.isEmpty && !manager.fileExists(atPath: home.path), "reading an absent project list writes nothing")
-        _ = try Catalogue(at: home)
+        let standardCatalogue = try Catalogue(at: home)
+        try expect(ProjectList(home: home, recents: [old]).records.map(\.name) == ["Old"], "an empty Default catalogue is not a project")
+        try standardCatalogue.save([sample])
         var projects = ProjectList(home: home, recents: [old, older])
         try expect(projects.records.map(\.name) == ["Default catalogue", "Old", "Older"], "the first list has the Default catalogue and recent projects")
 
@@ -80,6 +83,52 @@ extension Checks {
         projects = ProjectList(home: home, recents: [old])
         try expect(try projects.records.map(\.name) == ["Default catalogue", "Old"]
                    && Data(contentsOf: home.appending(path: "Projects/list damaged.json")) == damaged, "a damaged list is kept aside and started again")
+    }
+
+    /// Reading another project leaves its folder exactly as it was, whatever state it is in.
+    static func projectReadChecks(_ sample: Photo, root: URL) throws {
+        let folder = root.appending(path: "Read Only"), cache = root.appending(path: "Read Only Cache")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "Other.flowstate")
+        var second = sample.copyVersion()
+        second.rating = 4
+        try Catalogue.project(file, cache: cache, create: true).save([sample, second])
+        func state() throws -> [String: [AnyHashable]] {
+            try Dictionary(uniqueKeysWithValues: FileManager.default.contentsOfDirectory(atPath: folder.path).map { name in
+                let path = folder.appending(path: name).path
+                var info = stat()
+                lstat(path, &info)
+                return try (name, [Data(contentsOf: URL(filePath: path)), info.st_ino, info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec, info.st_mode])
+            })
+        }
+        func query(_ sql: String, _ db: OpaquePointer?) throws { guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { throw Failure(sql) } }
+        let plain = try state()
+        let photos = try Catalogue.read(file, cache: cache)
+        try expect(try photos.map(\.id) == [sample.id, second.id] && photos[1].rating == 4 && state() == plain, "reading a project that isn't open changes nothing")
+
+        // A log that holds photos the file doesn't have yet, then one without its log.
+        var db: OpaquePointer?
+        guard sqlite3_open(file.path, &db) == SQLITE_OK else { throw Failure("No project") }
+        try query("PRAGMA journal_mode=WAL; UPDATE photos SET record=record", db)
+        let logged = try state()
+        try expect(logged.count == 3 && (try? Catalogue.read(file, cache: cache)) == nil, "a project with a write-ahead log is left alone")
+        try expect(try state() == logged, "the project and its log stay byte for byte the same")
+        try query("PRAGMA wal_checkpoint(TRUNCATE)", db)
+        sqlite3_close(db)
+        // macOS keeps both files after closing.
+        for suffix in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file.path + suffix) }
+        let closed = try state()
+        try expect(try closed.count == 1 && (try? Catalogue.read(file, cache: cache)) == nil && state() == closed, "no log is made beside a project")
+
+        // Recovery after a crash belongs to whoever opens it.
+        let journal = folder.appending(path: "Other.flowstate-journal")
+        guard sqlite3_open(file.path, &db) == SQLITE_OK else { throw Failure("No project") }
+        try query("PRAGMA journal_mode=DELETE", db)
+        sqlite3_close(db)
+        try Data("recovery".utf8).write(to: journal)
+        let crashed = try state()
+        try expect(try (try? Catalogue.read(file, cache: cache)) == nil && state() == crashed, "a project that needs recovery is left alone")
+        try FileManager.default.removeItem(at: folder)
     }
 
     /// No original exists here, so anything that asks for one fails.

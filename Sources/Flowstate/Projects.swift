@@ -108,6 +108,42 @@ final class Projects {
                 if case .ready(let file) = place { list.update(record.id, file: file) }
             }
         }
+        fill()
+    }
+
+    /// Projects from before this screen have no picture yet. Each is read once in the background, one after the other.
+    private var filling: (file: URL, reader: Task<Void, Never>)?
+    private var unreadable = Set<ProjectRecord.ID>()
+
+    private func fill() {
+        guard filling == nil, !opening,
+              let record = list.records.first(where: { $0.summary == nil && $0.id != current && !unreadable.contains($0.id) }) else { return }
+        let root = root, picture = list.picture(record.id)
+        // A record that fails is tried again after the next start.
+        unreadable.insert(record.id)
+        filling = (record.file, Task {
+            var read: (ProjectSummary, String?)?
+            if case .ready(let file) = await ProjectList.find(record), !Task.isCancelled {
+                let reader = Task.detached(priority: .utility) { try Self.read(file, root: root, picture: picture) }
+                read = try? await withTaskCancellationHandler { try await reader.value } onCancel: { reader.cancel() }
+            }
+            // Opened in the meantime: that knows better.
+            if let read, list[record.id]?.summary == nil {
+                list.update(record.id, read.0)
+                if let key = read.1 { list.update(record.id, picture: key) }
+            }
+            if Task.isCancelled { unreadable.remove(record.id) }
+            filling = nil
+            if showsWall { fill() }
+        })
+    }
+
+    nonisolated private static func read(_ file: URL, root: URL, picture: URL) throws -> (ProjectSummary, String?) {
+        let photos = try Catalogue.read(file, cache: root)
+        let drawn = try Imaging(previews: root.appending(path: "Previews")).projectPicture(photos)
+        try Task.checkCancellation()
+        try drawn?.jpeg.write(to: picture, options: .atomic)
+        return (ProjectSummary(photos), drawn?.key)
     }
 
     func choose(_ record: ProjectRecord) {
@@ -247,6 +283,9 @@ final class Projects {
                 }
             }
             do {
+                // Its first save must not meet a reader.
+                filling?.reader.cancel()
+                if let filling, filling.file.path == url.path { await filling.reader.value }
                 if let backup { try await Catalogue.restore(from: backup, to: url) }
                 try Task.checkCancellation()
                 var file = url
