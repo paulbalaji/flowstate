@@ -118,7 +118,7 @@ const Haze = struct {
 };
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.dehaze == 0 and !pic.local.has("dehaze") and !local.Guides.preparing(pic)) return;
+    if (s.dehaze == 0 and !pic.local.has("dehaze") and !(pic.guides != null and pic.guides.?.phase == .scene)) return;
     try surround.apply(pic, scratch, Haze{ .amount = s.dehaze });
 }
 

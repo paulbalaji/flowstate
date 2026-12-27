@@ -229,7 +229,10 @@ sg_preview *sg_preview_region(const sg_raw_frame *frame, sg_region rect);
 // of the exact edited size. The command has completed when the call returns.
 bool sg_preview_decode(float *input, const uint16_t *source, size_t width, size_t height);
 bool sg_preview_texture(sg_preview *preview, const sg_raw_settings *settings, void *target);
-bool sg_rgb_texture(sg_preview *preview, const sg_rgb_settings *settings, void *target);
+// Only a live brush may reuse its last texture with unchanged settings.
+// Returns the output bounds written, or empty bounds for a full redraw.
+typedef struct { uint32_t x, y, right, bottom; } sg_brush_region;
+bool sg_rgb_texture(sg_preview *preview, const sg_rgb_settings *settings, void *target, sg_brush_region *reuse);
 
 // Same Develop stages for a finished RGB picture. Source and output are
 // tightly packed ProPhoto RGBA16 with premultiplied alpha and must not

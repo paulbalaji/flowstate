@@ -621,7 +621,8 @@ struct Workspace: View {
                     Label("Checking originals…", systemImage: "stop.circle")
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
             }
-            if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
+            if let warning = lib.active?.edits.masks?.subjectWarning { Text(warning) }
+            else if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
             if let folder = lib.exportedFolder {
                 Button("Show in Finder") { Finder.show(folder) }
             }
@@ -904,7 +905,8 @@ struct Workspace: View {
         if let session = lib.comparison, session.handle(input, modifiers: event.modifierFlags,
                                                         repeating: event.isARepeat, in: lib) { return true }
         guard let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags, develop: lib.develop,
-                                                  single: single || lib.comparison != nil, cropping: lib.cropTool, masking: lib.masking)
+                                                  single: single || lib.comparison != nil, cropping: lib.cropTool, masking: lib.masking,
+                                                  brushing: lib.masking && lib.masks.brush.armed)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
         if case .navigate = key, owner == .slider { return false }
@@ -941,7 +943,7 @@ struct Workspace: View {
         case .rate, .flag, .star, .comparePhotos: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
-        case .swapCropAspect, .acceptCrop, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
+        case .swapCropAspect, .acceptCrop, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
              .compare, .zoom, .before, .space, .panels, .escape, .header, .strip, .sidebar, .inspector,
              .toolbar, .resize, .magnify, .ingest: return false
         }

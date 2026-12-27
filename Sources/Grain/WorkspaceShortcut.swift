@@ -6,7 +6,7 @@ package enum WorkspaceShortcut: Equatable {
     case comparePhotos
     case swapCropAspect, acceptCrop
     case mask, gradient(radial: Bool), maskOverlay(nextColour: Bool), invertMask, deleteMask
-    case stepMask(Int, reorder: Bool), renameMask
+    case stepMask(Int, reorder: Bool), renameMask, brushSize(Int, feather: Bool)
     case navigate(Int, extend: Bool), space, panels(all: Bool), escape, header, strip, sidebar, inspector, toolbar
     case rate(Int, advance: Bool), flag(Flag, advance: Bool), star(Int), rotate(Int)
     case selectAll, copy, paste, reset, ingest, export, auto(whiteBalance: Bool), reveal
@@ -25,11 +25,11 @@ package enum WorkspaceShortcut: Equatable {
 
     package static func resolve(_ input: String, modifiers: NSEvent.ModifierFlags = [],
                                 develop: Bool = false, single: Bool = false, cropping: Bool = false,
-                                typing: Bool = false, masking: Bool = false) -> Self? {
+                                typing: Bool = false, masking: Bool = false, brushing: Bool = false) -> Self? {
         guard let key = input.unicodeScalars.first, input.unicodeScalars.count == 1 else { return nil }
         let context = sg_shortcut_input(command: modifiers.contains(.command), shift: modifiers.contains(.shift),
                                         option: modifiers.contains(.option), control: modifiers.contains(.control),
-                                        develop: develop, single: single, cropping: cropping, typing: typing, masking: masking)
+                                        develop: develop, single: single, cropping: cropping, typing: typing, masking: masking, brushing: brushing)
         return Self(sg_shortcut(key.value, context))
     }
 
@@ -57,6 +57,7 @@ package enum WorkspaceShortcut: Equatable {
         case SG_ACTION_DELETE_MASK: self = .deleteMask
         case SG_ACTION_STEP_MASK: self = .stepMask(value, reorder: command.option)
         case SG_ACTION_RENAME_MASK: self = .renameMask
+        case SG_ACTION_BRUSH_SIZE: self = .brushSize(value, feather: command.shift)
         case SG_ACTION_BALANCE: self = .balance
         case SG_ACTION_MONO: self = .mono
         case SG_ACTION_COMPARE: self = .compare
@@ -127,6 +128,7 @@ package enum WorkspaceShortcut: Equatable {
         case .deleteMask: return make(SG_ACTION_DELETE_MASK)
         case let .stepMask(delta, reorder): return make(SG_ACTION_STEP_MASK, delta, option: reorder)
         case .renameMask: return make(SG_ACTION_RENAME_MASK)
+        case let .brushSize(delta, feather): return make(SG_ACTION_BRUSH_SIZE, delta, shift: feather)
         case .balance: return make(SG_ACTION_BALANCE)
         case .mono: return make(SG_ACTION_MONO)
         case .compare: return make(SG_ACTION_COMPARE)

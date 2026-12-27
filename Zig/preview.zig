@@ -65,12 +65,13 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 const Metal = opaque {};
 pub extern fn sg_metal_available() bool;
 extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
-extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, [*]const u8, usize, *f64, ?*anyopaque) bool;
+extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, [*]const u8, usize, [*]const *anyopaque, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_release(*Metal) void;
 comptime {
     if (@import("builtin").os.tag != .macos) _ = @import("metal_absent.zig");
 }
 
+const Region = @import("brush.zig").Region;
 const Pass = extern struct {
     name: [*:0]const u8,
     features: u32,
@@ -79,6 +80,14 @@ const Pass = extern struct {
     slots: [4]u32,
     guide_offset: u32 = 0,
     parameters: [64]u32 = @splat(0),
+    origin: [2]u32 = .{ 0, 0 },
+    extent: [2]u32,
+
+    fn limit(self: *Pass, r: Region, dx: u32, dy: u32) void {
+        self.origin = .{ r.x / dx, r.y / dy };
+        self.extent[0] = @min(self.width, (r.right + dx - 1) / dx) - self.origin[0];
+        self.extent[1] = @min(self.height, (r.bottom + dy - 1) / dy) - self.origin[1];
+    }
 };
 
 const region = @import("region.zig");
@@ -100,11 +109,44 @@ const Plan = struct {
     passes: [96]Pass = undefined,
     count: usize = 0,
 
+    dirty: ?Region = null,
+    reuse: ?*Region = null,
+
     // Slot 0 wraps the fixed page allocation. All guide fields are
     // immutable for the duration of the command buffer.
     fn bind(self: *Plan, field: anytype) void {
         const pass = &self.passes[self.count - 1];
         pass.guide_offset = @intCast(@intFromPtr(field.ptr) - @intFromPtr(self.section.?.guides.storage.buffer.ptr));
+    }
+
+    fn limit(self: *Plan) void {
+        if (self.dirty) |r| self.passes[self.count - 1].limit(r, 1, 1);
+    }
+
+    // The brush session holds the source, sliders, mask stack and edge
+    // fixed. Only coverage can change. Do not clip passes whose input
+    // changes a global reduction or a running sum on a shared guide.
+    fn brush(self: *Plan, s: d.Settings, first: restart.Stage, r: Region) void {
+        const a = self.masks.active;
+        if (r.right == 0 or s.grain != 0) return;
+        // Lens falloff can overwrite the input needed by a later stroke.
+        if (s.lens_amount != 0 and (a.sharpness != 0 or s.sharpen != 0)) return;
+        const pyramid = s.highlights != 0 or s.shadows != 0 or a.highlights != 0 or a.shadows != 0;
+        const clarity = s.clarity != 0 or a.clarity != 0;
+        const haze = s.dehaze != 0 or a.dehaze != 0;
+        const noise = s.luminance != 0 or a.noise != 0 or s.chroma != 0;
+        // These all reuse slots 7 and 8. Two signs of Clarity do too.
+        if (@as(u32, @intFromBool(pyramid)) + @intFromBool(clarity) + @intFromBool(haze) + @intFromBool(noise) > 1) return;
+        const stage = @backingInt(first);
+        if (pyramid and @import("masks.zig").changes(s.masks)[@backingInt(restart.Stage.contrast)] != 0) return;
+        if (clarity) {
+            const signs = if (a.clarity != 0) self.masks.list.items[0].clarity_signs else 0;
+            if (stage < @backingInt(restart.Stage.clarity) or
+                ((s.clarity < 0 or signs & 1 != 0) and (s.clarity > 0 or signs & 2 != 0))) return;
+        }
+        if (haze and stage < @backingInt(restart.Stage.dehaze)) return;
+        if (noise and (s.chroma != 0 or s.texture != 0 or stage < @backingInt(restart.Stage.luminance))) return;
+        self.dirty = r;
     }
 
     fn sceneStep(w: usize, h: usize) usize {
@@ -130,7 +172,7 @@ const Plan = struct {
         const gain = try local_tone.strengths(s, meter);
         const Level = extern struct { width: u32, height: u32, offset: u32 };
         const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32, x: u32 = 0, y: u32 = 0, mean: f32 = 0, shadow: f32 = 0, floor: f32 = 0, factors: local_tone.Factors = .{} };
-        var levels: [10]Level = undefined;
+        var levels: [11]Level = undefined;
         levels[0] = .{ .width = @intCast(w), .height = @intCast(h), .offset = 0 };
         if (self.section) |tile| {
             const g = tile.guides;
@@ -157,12 +199,15 @@ const Plan = struct {
             offset += c.width * c.height;
             count += 1;
             levels[count] = c;
-            self.add("reduceGuide", @intFromBool(count == 1), c.width, c.height, .{ 3, 7, 0, 0 }, [2]Level{ l, c });
+            if (self.dirty == null) self.add("reduceGuide", @intFromBool(count == 1), c.width, c.height, .{ 3, 7, 0, 0 }, [2]Level{ l, c });
             if (@max(c.width, c.height) <= 24) break;
         }
         self.sizes[7] = offset * 4;
         while (count > 0) {
             count -= 1;
+            // A warm stroke reuses the pyramid. Only the final level
+            // reads the local amounts and writes to the picture.
+            if (self.dirty != null and count != 0) continue;
             const f = levels[count];
             self.add("expandGuide", @intFromBool(count == 0), f.width, f.height, .{ 3, 7, 8, 0 }, Pair{
                 .fine = f,
@@ -243,6 +288,15 @@ const Plan = struct {
         }
         self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, noise }, data);
         self.add("down", kind, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
+        if (self.dirty) |rgn| {
+            // Running sums restart every eight pixels. Include the rest
+            // of the block and regenerate the vertical taps in slot 6.
+            // noiseFloor bounds the luma radius by 1.75 + 65 * .04 + 1.
+            const reach = (if (kind == 4) @as(u32, 6) else data.radius) + 7;
+            self.dirty = rgn.grow(reach);
+            self.passes[self.count - 2].limit(self.dirty.?.grow(reach), 8, 1);
+            self.passes[self.count - 1].limit(self.dirty.?, 1, 8);
+        }
     }
 
     const Surround = enum(u32) { soften, dehaze, enhance };
@@ -281,22 +335,27 @@ const Plan = struct {
         }
         self.sizes[7] = @max(self.sizes[7], rows * cols * 16);
         self.sizes[8] = @max(self.sizes[8], rows * cols * 16);
-        self.add("measureMap", flag, cols, rows, .{ src, 7, 0, 0 }, map);
-        if (effect == .dehaze) {
-            self.add("erode", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
-            self.add("erode", 1, cols, rows, .{ 8, 7, 0, 0 }, map);
-        }
-        if (effect == .enhance) {
-            self.add("clarityDetail", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
-        }
         const guide: u32 = if (effect == .enhance) 8 else 7;
-        const temp: u32 = if (effect == .enhance) 7 else 8;
-        map.radius = @intFromFloat(sigma * @as(f32, @floatFromInt(@max(rows, cols))));
-        for (0..3) |_| {
-            self.add("blurMap", 0, rows, 1, .{ guide, temp, 0, 0 }, map);
-            self.add("blurMap", 1, cols, 1, .{ temp, guide, 0, 0 }, map);
+        // Only the amount varies on a warm stroke. The small map is
+        // still resident, including the rounding of its running sums.
+        if (self.dirty == null) {
+            self.add("measureMap", flag, cols, rows, .{ src, 7, 0, 0 }, map);
+            if (effect == .dehaze) {
+                self.add("erode", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
+                self.add("erode", 1, cols, rows, .{ 8, 7, 0, 0 }, map);
+            }
+            if (effect == .enhance) {
+                self.add("clarityDetail", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
+            }
+            const temp: u32 = if (effect == .enhance) 7 else 8;
+            map.radius = @intFromFloat(sigma * @as(f32, @floatFromInt(@max(rows, cols))));
+            for (0..3) |_| {
+                self.add("blurMap", 0, rows, 1, .{ guide, temp, 0, 0 }, map);
+                self.add("blurMap", 1, cols, 1, .{ temp, guide, 0, 0 }, map);
+            }
         }
         self.add("adjustMap", flag, w, h, .{ src, guide, next(src), 0 }, map);
+        self.limit();
     }
 
     fn spatial(self: *Plan, w: usize, h: usize, edge: usize, s: d.Settings) !u32 {
@@ -364,8 +423,12 @@ const Plan = struct {
                 return next(src);
             };
             self.sizes[6] = @max(self.sizes[6], w * h * 12);
+            const radius: u32 = @intFromFloat(@ceil(2 * data.parameters.spacing));
+            if (self.dirty) |r| self.dirty = r.grow(radius);
             self.add("sharpenRows", 0, w, h, .{ src, 6, 0, 0 }, data);
+            if (self.dirty) |r| self.passes[self.count - 1].limit(r.grow(radius), 1, 1);
             self.add("sharpenColumns", 0, w, h, .{ src, 6, next(src), 0 }, data);
+            self.limit();
             src = next(src);
         }
         return src;
@@ -374,7 +437,7 @@ const Plan = struct {
     fn add(self: *Plan, name: [*:0]const u8, features: u32, w: usize, h: usize, slots: [4]u32, parameters: anytype) void {
         const pass = &self.passes[self.count];
         self.count += 1;
-        pass.* = .{ .name = name, .features = features, .width = @intCast(w), .height = @intCast(h), .slots = slots };
+        pass.* = .{ .name = name, .features = features, .width = @intCast(w), .height = @intCast(h), .slots = slots, .extent = .{ @intCast(w), @intCast(h) } };
         const bytes = std.mem.asBytes(&parameters);
         @memcpy(std.mem.asBytes(&pass.parameters)[0..bytes.len], bytes);
     }
@@ -408,7 +471,7 @@ const Tables = extern struct {
     grey: mixer.Wheel,
     grade: grading.Table,
     density: [2049]f32,
-    spans: [4096][2]Span,
+    spans: [16384][2]Span,
 };
 
 const Colour = extern struct {
@@ -559,21 +622,24 @@ pub const Preview = struct {
             plan.sizes[3] = self.width * self.height * 12;
             // Highlights and Shadows measure the scene as it is without masks.
             const masked: u32 = flags & (1 << 17);
-            if (masked != 0 and !cached) {
+            if (masked != 0 and !cached and plan.dirty == null) {
                 const step = Plan.sceneStep(self.width, self.height);
                 data.spacing = @intCast(step);
                 plan.add("colour", (flags & early & ~masked) | (1 << 19), Plan.sceneCount(self.width, step), Plan.sceneCount(self.height, step), .{ 0, 3, 0, 0 }, data);
                 plan.scene(self.width, self.height, self.frame != null);
             }
             plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
-            if (masked == 0 and !cached) plan.scene(self.width, self.height, self.frame != null);
+            plan.limit();
+            if (masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null);
             try plan.local(self.width, self.height, s, if (self.frame) |frame| frame.meter else null);
+            plan.limit();
             flags &= ~@as(u32, early);
             data.exposure = 1;
             data.contrast = 0;
             src = 3;
         }
         plan.add("colour", flags, self.width, self.height, .{ src, dst, 0, 0 }, data);
+        plan.limit();
     }
 
     fn lens(plan: *Plan, s: d.Settings, input: u32, source: region.Rect, canvas: [2]usize, reuse: bool) u32 {
@@ -630,6 +696,21 @@ pub const Preview = struct {
                 }
                 const flags: u32 = @as(u32, @intFromBool(!p.identity)) | (@as(u32, @intFromBool(g.distortion != 0)) << 1);
                 plan.add("geometry", flags, g.width, g.height, .{ input, 9, 0, 0 }, transform);
+                if (plan.dirty) |r| {
+                    // Scale the affected footprint plus the bilinear neighbours.
+                    var native = s;
+                    native.edge = 0;
+                    if (geometry.unchanged(w, h, native)) {
+                        const pad = r.grow(2);
+                        plan.dirty = .{
+                            .x = @intCast(pad.x * g.width / w),
+                            .y = @intCast(pad.y * g.height / h),
+                            .right = @intCast((pad.right * g.width + w - 1) / w),
+                            .bottom = @intCast((pad.bottom * g.height + h - 1) / h),
+                        };
+                        plan.limit();
+                    } else plan.dirty = null;
+                }
             }
             input = 9;
         }
@@ -694,6 +775,7 @@ pub const Preview = struct {
         }
         if (self.linear) flags |= 1 << 27;
         plan.add("deliver", flags, r.width, r.height, .{ input, 1, if (s.grain != 0) 10 else 0, 0 }, data);
+        plan.limit();
     }
 
     fn submit(self: *Preview, plan: *Plan, seconds: *f64, target: ?*anyopaque) !void {
@@ -704,11 +786,20 @@ pub const Preview = struct {
             // camera pipeline and explicit destinations compress gamut.
             if (self.frame == null and !self.linear) final.features |= 1 << 31;
         }
+        if (plan.reuse) |reuse| {
+            const last = plan.passes[plan.count - 1];
+            reuse.* = if (last.width == last.extent[0] and last.height == last.extent[1]) .{} else .{
+                .x = last.origin[0],
+                .y = last.origin[1],
+                .right = last.origin[0] + last.extent[0],
+                .bottom = last.origin[1] + last.extent[1],
+            };
+        }
         const bytes = plan.masks.bytes();
-        if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, seconds, target)) return error.Metal;
+        if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, seconds, target)) return error.Metal;
     }
 
-    fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque) !void {
+    fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque, reuse: ?*Region) !void {
         if (!(@abs(options.exposure_ev) <= 5)) return error.InvalidAmount;
         var s = if (options.develop) |settings| settings.* else d.Settings{};
         if (options.monochrome) s.black_and_white = true;
@@ -729,6 +820,14 @@ pub const Preview = struct {
             self.previous = null;
             self.grain_key = null;
         }
+        if (reuse) |out| out.* = .{};
+        if (s.masks) |set| if (set.brushes.get(@import("brush_stroke.zig").pending)) |canvas| {
+            if (canvas.dirty) |r| {
+                if (reuse != null) plan.brush(s, first, r.*);
+                plan.reuse = reuse;
+                r.* = .{};
+            }
+        };
         // With no later controls, specialise away the intermediate.
         if (active.texture == 0 and active.clarity == 0 and active.dehaze == 0 and active.noise == 0 and active.sharpness == 0 and colourOnly(w, h, s)) {
             self.previous = null;
@@ -806,7 +905,7 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
             if (grid) @intCast(frame.width - 1) else 0,      if (grid) @intCast(frame.height - 1) else 0,
         });
         var seconds: f64 = 0;
-        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &seconds, null)) return error.Metal;
+        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) return error.Metal;
     }
 }
 
@@ -834,7 +933,7 @@ pub fn deliverNative(pic: *d.Picture, rect: region.Rect, output: [*]Pixel) !void
             .stride = @intCast(pic.width),
         });
         var seconds: f64 = 0;
-        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &seconds, null)) return error.Metal;
+        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) return error.Metal;
         @memcpy(output[row * rect.width ..][0 .. rows * rect.width], pixels[0 .. rows * rect.width]);
     }
 }
@@ -889,7 +988,7 @@ pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*cons
 }
 
 fn prepare(w: usize, h: usize, edge: usize, src: Source, input: *[*]f32, memory: ?[]u8) ?*Preview {
-    if (w == 0 or h == 0 or edge > std.math.maxInt(u32) or @max(w, h) > @min(edge, 4096)) return null;
+    if (w == 0 or h == 0 or edge > std.math.maxInt(u32) or @max(w, h) > @min(edge, 16384)) return null;
     if (src.frame) |frame| {
         if (!frame.reduced or frame.width != w or frame.height != h or frame.colour.averages.len != w * h) return null;
     }
@@ -916,14 +1015,14 @@ fn prepare(w: usize, h: usize, edge: usize, src: Source, input: *[*]f32, memory:
 }
 
 pub export fn sg_preview_render(p: *Preview, options: *const raw.Settings, seconds: *f64) ?[*]const Pixel {
-    p.render(options.*, seconds, null) catch return null;
+    p.render(options.*, seconds, null, null) catch return null;
     return p.output;
 }
 
 // Decode once into the shared input with the same table as export. Alpha
 // needs a separate geometry plane and stays with the RGBA export stages.
 pub export fn sg_preview_decode(input: [*]f32, source: [*]const Pixel, w: usize, h: usize) bool {
-    if (w == 0 or h == 0 or @max(w, h) > 4096) return false;
+    if (w == 0 or h == 0 or @max(w, h) > 16384) return false;
     const pixels = source[0 .. w * h];
     for (pixels) |pixel| if (pixel[3] != 65535) return false;
     var picture = d.Picture{ .pixels = input[0 .. w * h * 3], .width = w, .height = h, .full_long_edge = @max(w, h) };
@@ -934,22 +1033,24 @@ pub export fn sg_preview_decode(input: [*]f32, source: [*]const Pixel, w: usize,
 
 pub export fn sg_preview_texture(p: *Preview, settings: *const raw.Settings, target: *anyopaque) bool {
     var seconds: f64 = undefined;
-    p.render(settings.*, &seconds, target) catch return false;
+    p.render(settings.*, &seconds, target, null) catch return false;
     return true;
 }
 
-pub export fn sg_rgb_texture(p: *Preview, settings: *const rgb_source.Settings, target: *anyopaque) bool {
+pub export fn sg_rgb_texture(p: *Preview, settings: *const rgb_source.Settings, target: *anyopaque, reuse: ?*Region) bool {
     if (p.frame != null) return false;
     const profile: ?[2]f32 = if (settings.profile) |s| .{ s.contrast, s.saturation } else null;
     if (!std.meta.eql(profile, p.rgb_profile)) p.previous = null;
     p.rgb_profile = profile;
-    return sg_preview_texture(p, &.{
+    var seconds: f64 = undefined;
+    p.render(.{
         .exposure_ev = settings.exposure_ev,
         .temperature = settings.temperature,
         .tint = settings.tint,
         .custom_white = settings.temperature != 6500 or settings.tint != 0,
         .develop = settings.develop,
-    }, target);
+    }, &seconds, target, reuse) catch return false;
+    return true;
 }
 
 pub export fn sg_preview_release(p: ?*Preview) void {
@@ -1540,4 +1641,142 @@ test "native profile keeps sensor order through the final short tile and stops b
     try std.testing.expectError(error.Cancelled, profileNative(&frame, .{ .cancelled = Stop.ask }, output));
     try std.testing.expect(output[0][0] != -100);
     try std.testing.expectEqual(-100, output[output.len - 1][0]);
+}
+
+test "live pressure and erase cross partial tiles and replay through the same Fit and native selection" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const b = @import("brush.zig");
+    const m = @import("masks.zig");
+    const w = 289;
+    const h = 141;
+    const guide = try allocator.alloc([4]u8, w * h);
+    defer allocator.free(guide);
+    for (guide, 0..) |*v, i| v.* = if (i % w < 128) .{ 220, 60, 50, 255 } else .{ 50, 60, 220, 255 };
+    const live = try b.Canvas.init(w, h, guide.ptr);
+    defer live.deinit();
+    const replay = try b.Canvas.init(w, h, guide.ptr);
+    defer replay.deinit();
+    var points: [35]b.Point = undefined;
+    for (&points, 0..) |*p, i| p.* = .{ .x = @as(f32, @floatFromInt(8 + i * 8)) / w, .y = 0.5, .pressure = if (i % 3 == 0) 1 else 0.6 };
+    const erase = [_]b.Point{ .{ .x = 120.5 / 289.0, .y = 0.5, .pressure = 0.5 }, .{ .x = 132.5 / 289.0, .y = 0.5, .pressure = 0.3 } };
+    const paint = b.Settings{ .radius = 48.0 / 289.0, .feather = 0.5, .flow = 0.8 };
+    const rubber = b.Settings{ .radius = 22.0 / 289.0, .feather = 0.3, .flow = -0.4, .follow = 1 };
+    try live.paint(1, paint, points[0..1], true);
+    for (1..points.len) |i| {
+        try live.paint(1, paint, points[i - 1 .. i + 1], false);
+        try live.submit();
+    }
+    try live.paint(2, rubber, erase[0..1], true);
+    try live.submit();
+    try live.paint(2, rubber, &erase, false);
+    try live.submit();
+    try replay.paint(1, paint, &points, true);
+    try replay.paint(2, rubber, &erase, true);
+    try replay.submit();
+    try std.testing.expectEqualSlices(u16, live.pixels, replay.pixels);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6), @as(f32, @floatFromInt(live.pixels[70 * w + 120])) / 65535, 0.0001);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.8), @as(f32, @floatFromInt(live.pixels[70 * w + 136])) / 65535, 0.0001);
+
+    var input: [*]f32 = undefined;
+    const preview = sg_preview_prepare(w, h, w, null, &input) orelse return error.Metal;
+    defer sg_preview_release(preview);
+    const source = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(source);
+    @memset(source, .{ 36000, 36000, 36000, 65535 });
+    try std.testing.expect(sg_preview_decode(input, source.ptr, w, h));
+    const out = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(out);
+    const key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const part = m.Component{ .shape = .{ .brush = key } };
+    const cut = m.Component{ .shape = .{ .brush = key }, .combine = .subtract, .invert = true };
+    const gradient = m.Component{ .shape = .{ .linear = .{ .start = .{ 1, 0 }, .end = .{ 2, 0 } } } };
+    for ([_][]const m.Component{ &.{part}, &.{ gradient, cut } }) |parts| {
+        var set = try m.Set.init(&.{.{ .components = parts, .edits = .{ .exposure = -1.5 } }});
+        defer set.deinit();
+        set.orientation = 6;
+        try set.brushes.put(set.owner.allocator(), try b.head(key), &live);
+        for ([_]d.Settings{ .{}, .{ .edge = 103, .turns = 1, .crop = .{ 0.08, 0.1, 0.94, 0.91 }, .vertical = 5 } }) |initial| {
+            var s = initial;
+            s.masks = &set;
+            const plan = try geometry.Plan.init(w, h, s);
+            var seconds: f64 = undefined;
+            const actual = sg_preview_render(preview, &.{ .develop = &s }, &seconds) orelse return error.Metal;
+            try std.testing.expectEqual(0, rgb_source.sg_rgb_look(source.ptr, w, h, w, &.{ .develop = &s }, out.ptr, plan.width, plan.height));
+            for (out[0 .. plan.width * plan.height], actual[0 .. plan.width * plan.height]) |a, c| {
+                for (a[0..3], c[0..3]) |x, y| try std.testing.expect(@abs(greyCode(x) - greyCode(y)) <= 1);
+            }
+            try std.testing.expectApproxEqAbs(@as(f32, 0.6), set.frame.layers[0].coverage(70 * w + 120), 0.0001);
+        }
+    }
+}
+
+fn greyCode(code: u16) i32 {
+    const x = sdr.tables().decode[code];
+    return @intFromFloat(@round(255 * (if (x < 0.0031308) 12.92 * x else 1.055 * std.math.pow(f64, x, 1.0 / 2.4) - 0.055)));
+}
+
+test "live brush matches a full redraw after every random stroke across tile seams and mask sliders" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const b = @import("brush.zig");
+    const m = @import("masks.zig");
+    const w = 391;
+    const h = 259;
+    var random = std.Random.DefaultPrng.init(93478);
+    const rng = random.random();
+    var input: [*]f32 = undefined;
+    const live = sg_preview_prepare(w, h, w, null, &input) orelse return error.Metal;
+    defer sg_preview_release(live);
+    var reference: [*]f32 = undefined;
+    const full = sg_preview_prepare(w, h, w, null, &reference) orelse return error.Metal;
+    defer sg_preview_release(full);
+    for (input[0 .. w * h * 3]) |*v| v.* = rng.float(f32);
+    @memcpy(reference[0 .. w * h * 3], input[0 .. w * h * 3]);
+    const fields = @typeInfo(m.Edits).@"struct".field_names;
+    var amounts: [fields.len]m.Edits = @splat(.{});
+    inline for (fields, &amounts) |field, *edits| @field(edits, field) = if (comptime std.mem.eql(u8, field, "exposure")) -2 else 78;
+    const mixed = [_]m.Edits{
+        .{ .clarity = -72 },
+        .{ .exposure = -1, .texture = 56, .sharpness = 87 },
+        .{ .exposure = 1, .highlights = -50 },
+        .{ .temperature = -42, .dehaze = 40, .clarity = -60 },
+        .{ .exposure = 2, .noise = 80 },
+    };
+    const cases = amounts ++ mixed;
+    const part = m.Component{ .shape = .{ .brush = "0000000000000000000000000000000000000000000000000000000000000000" } };
+    for (cases, 0..) |edits, case| {
+        var brush = try b.Canvas.init(w, h, null);
+        defer brush.deinit();
+        var dirty: Region = .{};
+        brush.dirty = &dirty;
+        var set = try m.Set.init(&.{.{ .components = &.{part}, .edits = edits }});
+        defer set.deinit();
+        try set.brushes.put(set.owner.allocator(), @import("brush_stroke.zig").pending, &brush);
+        for ([_]usize{ 0, 173 }, 0..) |edge, zoom| {
+            const settings = d.Settings{ .masks = &set, .edge = edge, .radius = 3 };
+            const size = try geometry.dimensions(w, h, settings);
+            const options = raw.Settings{ .develop = &settings };
+            var seconds: f64 = undefined;
+            for (0..5) |stroke| {
+                const x = if (stroke == 0) 128.0 / 391.0 else rng.float(f32);
+                const y = if (stroke == 0) 128.0 / 259.0 else rng.float(f32);
+                const points = [_]b.Point{
+                    .{ .x = x, .y = y, .pressure = 1 },
+                    .{ .x = @min(1, x + rng.float(f32) / 8), .y = @min(1, y + 0.03), .pressure = rng.float(f32) },
+                };
+                try brush.paint(@intCast(1 + stroke + zoom * 5), .{ .radius = 0.065, .flow = if (stroke == 3) -0.7 else 0.8, .feather = 0.55 }, &points, true);
+                try brush.submit();
+                set.invalidate();
+                var patch: Region = .{};
+                try live.render(options, &seconds, null, if (stroke == 0) null else &patch);
+                full.previous = null;
+                try full.render(options, &seconds, null, null);
+                const n = size[0] * size[1];
+                if (!std.mem.eql(Pixel, full.output[0..n], live.output[0..n])) {
+                    std.debug.print("brush case {d} edge {d} stroke {d} patch {any}\n", .{ case, edge, stroke, patch });
+                    return error.PixelMismatch;
+                }
+                if (case < fields.len and stroke != 0) try std.testing.expect(patch.right > patch.x and patch.right - patch.x < size[0]);
+            }
+        }
+    }
 }

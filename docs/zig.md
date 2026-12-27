@@ -9,9 +9,9 @@
 - [Develop sliders](../Sources/Flowstate/DevelopSlider.swift) use [Zig geometry and gestures](../Zig/slider.zig). SwiftUI draws the controls.
 - SwiftUI and AppKit own the event loop, views, text, accessibility and native dialogs. Swift still hosts project selection, file monitoring, presets and parts of the processing pipeline. Apple frameworks provide image containers, colour management, Core Image and GPU execution. See the [remaining migration](https://github.com/paulbalaji/flowstate/issues/64). Keep imaging research and experiments separate in Neuro.
 
-## Gradient masks
+## Masks
 
-The [Develop C interface](../Zig/include/develop.h) exposes linear and radial masks to preview and export. The catalogue stores the JSON snapshot. Panel work is separate. Pass a mask handle in `sg_develop_settings.masks` and keep it alive through rendering. Each render size and concurrent render needs its own handle. An absent handle means no local adjustments.
+The [Develop C interface](../Zig/include/develop.h) exposes linear, radial and brush masks to preview and export. The catalogue stores the JSON snapshot. Panel work is separate. Pass a mask handle in `sg_develop_settings.masks` and keep it alive through rendering. Each render size and concurrent render needs its own handle. An absent handle means no local adjustments.
 
 ### Saved edits
 
@@ -37,6 +37,10 @@ Keep one UTF-8 JSON value for copy, paste, sync and undo. A minimal example dark
 Store centres and line ends as fractions of the original unrotated axes. The record carries the EXIF orientation. The input picture is upright. Both radii use the original long edge, angles are clockwise degrees and radial feather runs from 0 to 1. Imported XMP can instead supply `diagonal: true` with the half diagonal in original axis fractions. Its components can be negative after `sg_masks_add` moves a mask to a photo stored another way up. Resolve those corners with `Selection.init` at the destination size before editing handles.
 
 `sg_mask_handles`, `sg_mask_hit` and `sg_mask_drag` project through framing, lens corrections, manual rotation and resize. `sg_masks_overlay` writes one float per output pixel. Rendering samples coverage before the frame is resampled, so neighbourhood filters see the whole picture.
+
+A [brush](brush.md) component stores a 64-digit hexadecimal head in `shape.brush`. Catalogue rendering version 5 keeps the actual strokes in `brush_nodes`. Each SHA-256 digest covers the parent marker, optional parent digest and little-endian stroke bytes. One lift saves the node and photo together. Each stroke has a 1 MiB limit, with 64 MiB across distinct reachable strokes per edit. The catalogue keeps detached nodes for Undo. The 8 MiB mask JSON limit still applies.
+
+Brush points use the upright original axes and long-edge radius. Bind the verified heads with `sg_brush_bind` before rendering. Follow edges reads the same unedited native sRGB guide throughout a stroke and on replay. CPU Develop and Metal sample the same native 16-bit coverage before transforming or reducing the result. Saved brush previews use the original through the export path. Live opaque pictures without repairs use the Metal preview at native input resolution. RAW, transparency and repairs use the CPU colour stages.
 
 The CPU caches up to 256 MiB of 16-bit weights per handle, then evaluates additional layers on demand. `sg_masks_prepare` accepts the preceding snapshot to reuse unchanged planes and stage revisions. Metal evaluates the same shapes from compact commands in the affected passes. No masks or cached planes are stored in the global slider values.
 

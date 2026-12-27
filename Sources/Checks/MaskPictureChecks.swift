@@ -240,7 +240,7 @@ extension Checks {
         }
     }
 
-    private static func codes(_ image: CGImage) throws -> [UInt8] {
+    static func codes(_ image: CGImage) throws -> [UInt8] {
         guard image.bitsPerPixel == 32, let data = image.dataProvider?.data as Data? else { throw Failure("Unexpected picture format") }
         return (0..<image.height).flatMap { data[$0 * image.bytesPerRow..<$0 * image.bytesPerRow + image.width * 4] }
     }
@@ -277,7 +277,7 @@ extension Checks {
     }
 
     // Linear light at evenly spaced points. A small blur settles noise.
-    private static func light(_ image: CGImage, _ width: Int, _ height: Int) throws -> [Double] {
+    static func light(_ image: CGImage, _ width: Int, _ height: Int) throws -> [Double] {
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         try pixels.withUnsafeMutableBytes { bytes in
             guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,

@@ -65,7 +65,7 @@ final class Library {
                 keepingCandidate = false
                 endPreview()
                 keyboard.drag = nil
-                if masking { masks.cancelDrag() }
+                if masking { masks.close() }
                 draft = nil
                 pendingCrop = nil
                 if (cropTool || sampling) && originalOffline { endTools() }
@@ -982,6 +982,13 @@ final class Library {
         } else if !message.isEmpty { status = message }
     }
 
+    func restoreStep(_ edits: Edits, on photo: Photo) {
+        var snapshot = photo
+        snapshot.edits = edits
+        catalogue.restoreMasks(in: &snapshot)
+        commit(photo, snapshot.edits)
+    }
+
     func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
         endPreview()
         draft = nil
@@ -1023,6 +1030,12 @@ final class Library {
                 message = raw && edits.relativeBalance
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
                     : "White Balance skipped for \(photoCountLabel(skipped))."
+            }
+            let skipMasks = if let source {
+                source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)
+            } else { groups.contains(.masks) && edits.masks?.hasSubject == true }
+            if skipMasks && !recipients.isEmpty {
+                message = "Masks skipped because the selection includes Subject." + (message.isEmpty ? "" : " " + message)
             }
             reportSkipped(all.count - slots.count, after: message)
         } catch { self.error = error.localizedDescription }

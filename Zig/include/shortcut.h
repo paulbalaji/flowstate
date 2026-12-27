@@ -63,7 +63,8 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_INVERT_MASK = 49,
     SG_ACTION_DELETE_MASK = 50,
     SG_ACTION_STEP_MASK = 51,    // -1 up, 1 down. Option moves the mask
-    SG_ACTION_RENAME_MASK = 52
+    SG_ACTION_RENAME_MASK = 52,
+    SG_ACTION_BRUSH_SIZE = 53
 } sg_action;
 
 typedef struct {
@@ -75,7 +76,7 @@ typedef struct {
 
 typedef struct {
     bool command, shift, option, control;
-    bool develop, single, cropping, typing, masking;
+    bool develop, single, cropping, typing, masking, brushing;
 } sg_shortcut_input;
 
 // Key is a single layout-normalised Unicode scalar, including AppKit special keys.

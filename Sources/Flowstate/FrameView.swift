@@ -218,7 +218,7 @@ private struct DevelopPhoto: View {
         PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
                     developing: developing, scrubbing: scrubbing, previewing: previewing, viewport: pixels, canvas: dimensions,
                     zoom: native == nil && opening == nil ? 0 : zoom,
-                    prepared: { preview, full in
+                    live: masks?.brush.frame, prepared: { preview, full in
             if size != preview { size = preview }
             if native != full { native = full }
         }) { result in

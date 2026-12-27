@@ -6,7 +6,7 @@
 typedef struct {
     const char *name;
     uint32_t features, width, height, slots[4], guideOffset;
-    uint32_t parameters[64];
+    uint32_t parameters[64], origin[2], extent[2];
 } Pass;
 
 @interface SGPreview : NSObject {
@@ -144,7 +144,9 @@ void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t shared
     }
 }
 
-bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, const void *masks, size_t maskBytes, double *seconds, void *target) {
+static id<MTLBuffer> coverage(void *handle);
+
+bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, const void *masks, size_t maskBytes, void *const *brushes, size_t brushCount, double *seconds, void *target) {
     @autoreleasepool {
         SGPreview *picture = (__bridge SGPreview *)handle;
         id<MTLTexture> texture = (__bridge id<MTLTexture>)target;
@@ -165,6 +167,8 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
         id<MTLCommandBuffer> command = [picture->queue commandBuffer];
         id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
         if (!encoder) return false;
+        for (size_t i = 0; i < brushCount; ++i)
+            [encoder useResource:coverage(brushes[i]) usage:MTLResourceUsageRead];
         if (selection) [encoder setBuffer:selection offset:0 atIndex:6];
         else {
             const uint32_t empty[20] = {0};
@@ -183,7 +187,8 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             for (unsigned j = 0; j < 4; ++j)
                 [encoder setBuffer:picture->buffers[pass->slots[j]] offset:(j == 1 ? pass->guideOffset : 0) atIndex:j];
             [encoder setBytes:pass->parameters length:sizeof(pass->parameters) atIndex:5];
-            [encoder dispatchThreads:MTLSizeMake(pass->width, pass->height, 1)
+            [encoder setBytes:pass->origin length:sizeof(pass->origin) atIndex:7];
+            [encoder dispatchThreads:MTLSizeMake(pass->extent[0], pass->extent[1], 1)
                 threadsPerThreadgroup:MTLSizeMake(32, 4, 1)];
         }
         [encoder endEncoding];
@@ -198,3 +203,100 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
 void sg_metal_release(void *handle) {
     CFBridgingRelease(handle);
 }
+
+// One upright coverage buffer shared by CPU Develop and the Metal kernels.
+// The immutable guide can be absent for ordinary painting.
+@interface SGBrush : NSObject {
+@public
+    id<MTLBuffer> source, mask;
+    id<MTLCommandQueue> queue;
+    id<MTLComputePipelineState> paint;
+    id<MTLCommandBuffer> command;
+    id<MTLComputeCommandEncoder> encoder;
+    NSMutableArray<id<MTLBuffer>> *scratch;
+    NSMutableData *slots;
+    uint32_t active, used, width, height;
+}
+@end
+@implementation SGBrush
+@end
+
+enum { side = 128 };
+void *sg_brush_buffer(uint32_t w, uint32_t h, const void *guide, uint16_t **pixels, uint64_t *address, const void **source) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return NULL;
+        SGBrush *b = [SGBrush new];
+        b->width = w;
+        b->height = h;
+        b->queue = [library.device newCommandQueue];
+        b->paint = pipeline(&(Pass){.name = "paint"});
+        b->scratch = [NSMutableArray array];
+        b->slots = [NSMutableData dataWithLength:sizeof(uint32_t) * ((w + side - 1) / side) * ((h + side - 1) / side)];
+        size_t count = (size_t)w * h;
+        if (guide) b->source = [library.device newBufferWithBytes:guide length:4 * count options:MTLResourceStorageModeShared];
+        b->mask = [library.device newBufferWithLength:2 * count options:MTLResourceStorageModeShared];
+        if (!b->queue || !b->paint || !b->slots || !b->mask || (guide && !b->source)) return NULL;
+        *pixels = b->mask.contents;
+        *address = b->mask.gpuAddress;
+        *source = b->source.contents;
+        return (__bridge_retained void *)b;
+    }
+}
+
+void sg_brush_free(void *handle) { CFBridgingRelease(handle); }
+
+bool sg_brush_encode(void *handle, const uint32_t *pass, size_t size, uint32_t stroke, bool dab) {
+    @autoreleasepool {
+        SGBrush *b = (__bridge SGBrush *)handle;
+        if (!b->encoder) {
+            b->command = [b->queue commandBuffer];
+            b->encoder = [b->command computeCommandEncoder];
+            if (!b->encoder) return false;
+            [b->encoder setComputePipelineState:b->paint];
+            if (b->source) [b->encoder setBuffer:b->source offset:0 atIndex:0];
+            else [b->encoder setBytes:&stroke length:4 atIndex:0];
+            [b->encoder setBuffer:b->mask offset:0 atIndex:1];
+        }
+        id<MTLComputeCommandEncoder> e = b->encoder;
+        [e setBytes:pass length:size atIndex:2];
+        if (stroke != b->active) {
+            b->active = stroke;
+            b->used = 0;
+            memset(b->slots.mutableBytes, 0, b->slots.length);
+        }
+        uint32_t *indices = b->slots.mutableBytes;
+        for (uint32_t y = pass[3] / side; y * side < pass[3] + pass[5]; y++) {
+            for (uint32_t x = pass[2] / side; x * side < pass[2] + pass[4]; x++) {
+                uint32_t *slot = indices + y * ((b->width + side - 1) / side) + x;
+                uint32_t tile[] = {x * side, y * side, *slot == 0, dab};
+                if (!*slot) *slot = ++b->used;
+                if (*slot > b->scratch.count) {
+                    id<MTLBuffer> base = [library.device newBufferWithLength:2 * side * side options:MTLResourceStorageModePrivate];
+                    if (!base) return false;
+                    [b->scratch addObject:base];
+                }
+                [e setBuffer:b->scratch[*slot - 1] offset:0 atIndex:3];
+                [e setBytes:tile length:sizeof(tile) atIndex:4];
+                MTLSize extent = MTLSizeMake(MIN(side, b->width - x * side), MIN(side, b->height - y * side), 1);
+                [e dispatchThreads:extent threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+            }
+        }
+        return true;
+    }
+}
+
+bool sg_brush_submit(void *handle) {
+    @autoreleasepool {
+        SGBrush *b = (__bridge SGBrush *)handle;
+        if (!b->encoder) return true;
+        [b->encoder endEncoding];
+        [b->command commit];
+        [b->command waitUntilCompleted];
+        bool ok = b->command.status == MTLCommandBufferStatusCompleted;
+        b->command = nil;
+        b->encoder = nil;
+        return ok;
+    }
+}
+
+static id<MTLBuffer> coverage(void *handle) { return ((__bridge SGBrush *)handle)->mask; }

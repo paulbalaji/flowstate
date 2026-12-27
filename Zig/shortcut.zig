@@ -56,6 +56,7 @@ pub const Action = enum(u8) {
     delete_mask = 50,
     step_mask = 51,
     rename_mask = 52,
+    brush_size = 53,
     _,
 };
 
@@ -76,6 +77,7 @@ pub const Input = extern struct {
     cropping: bool = false,
     typing: bool = false,
     masking: bool = false,
+    brushing: bool = false,
 };
 
 pub fn resolve(scalar: u32, input: Input) Command {
@@ -147,6 +149,8 @@ pub fn resolve(scalar: u32, input: Input) Command {
         0xf702, 0xf703 => return .{ .action = .navigate, .value = if (key == 0xf702) -1 else 1, .shift = shift },
         else => {},
     }
+    if (input.masking and input.brushing and (key == '[' or key == ']'))
+        return .{ .action = .brush_size, .value = if (key == '[') -1 else 1, .shift = shift };
     if (input.masking) switch (key) {
         'o' => return .{ .action = .mask_overlay, .value = @intFromBool(shift) },
         '\'' => return .{ .action = if (shift) .none else .invert_mask },
@@ -184,7 +188,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
 
 pub fn allowsRepeat(action: Action) bool {
     return switch (action) {
-        .adjust, .navigate, .star, .resize, .step_mask => true,
+        .adjust, .navigate, .star, .resize, .step_mask, .brush_size => true,
         else => false,
     };
 }
@@ -209,10 +213,10 @@ fn expectKey(key: u32, context: Input, expected: Command) !void {
 
 test "command ABI and key repeat policy" {
     try std.testing.expectEqual(4, @sizeOf(Command));
-    try std.testing.expectEqual(9, @sizeOf(Input));
+    try std.testing.expectEqual(10, @sizeOf(Input));
     for (0..256) |i| {
         const action: Action = @fromBackingInt(@intCast(i));
-        const expected = action == .navigate or action == .star or action == .resize or action == .adjust or action == .step_mask;
+        const expected = action == .navigate or action == .star or action == .resize or action == .adjust or action == .step_mask or action == .brush_size;
         try std.testing.expectEqual(expected, sg_shortcut_repeats(action));
     }
 }
@@ -346,6 +350,13 @@ test "mask keys act only while Masking is open and Delete never reaches the libr
         try expectKey(key, .{ .masking = true, .option = option }, .{ .action = .step_mask, .value = value, .option = option });
         try expectKey(key, .{ .develop = true, .option = option }, .{});
     };
+    // Brackets normally change the photo's star rating.
+    for ([_]u32{ '[', ']' }, [_]i8{ -1, 1 }) |key, step| {
+        try expectKey(key, .{ .masking = true }, .{ .action = .star, .value = step });
+        for ([_]bool{ false, true }) |shift| {
+            try expectKey(key, .{ .masking = true, .brushing = true, .shift = shift }, .{ .action = .brush_size, .value = step, .shift = shift });
+        }
+    }
     try expectKey('\r', .{ .masking = true }, .{ .action = .rename_mask });
     for ([_]u32{ 'O', '\'', 0x08, 0x7f, 0xf728 }, [_]Action{ .mask_overlay, .invert_mask, .delete_mask, .delete_mask, .delete_mask }) |key, action| {
         try expectKey(key, .{ .develop = true, .single = true, .masking = true }, .{ .action = action });

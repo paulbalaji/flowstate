@@ -212,6 +212,7 @@ pub export fn sg_masks_overlay(ptr: ?*m.Set, index: usize, view: ?*const View, p
     var single = m.Set.init(&.{mask}) catch return 2;
     defer single.deinit();
     single.orientation = set.orientation;
+    single.brushes = set.brushes;
     const layer = if (set.frame.width == v.width and set.frame.height == v.height and set.masks[index].active())
         &set.frame.layers[index]
     else blk: {

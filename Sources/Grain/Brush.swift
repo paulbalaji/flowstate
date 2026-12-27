@@ -1,0 +1,276 @@
+import CoreImage
+import Foundation
+import GrainZig
+
+// The book is immutable. Copies, snapshots and the render queue can share
+// its nodes. The mask JSON contains only the heads and decides equality.
+final class BrushBook: @unchecked Sendable {
+    let handle: OpaquePointer
+    init(_ handle: OpaquePointer) { self.handle = handle }
+    deinit { sg_brush_release(handle) }
+    var guided: Bool { sg_brush_guided(handle) }
+}
+
+extension MaskRecord {
+    mutating func readBrushes(_ db: OpaquePointer) {
+        guard let set = try? MaskSet(self), !set.newer else { return }
+        var restored: OpaquePointer?
+        defer { withExtendedLifetime(set) {} }
+        guard sg_catalogue_brushes(db, set.handle, &restored) == 0 else {
+            brushFailure = String(cString: sg_catalogue_error(db))
+            return
+        }
+        book = restored.map(BrushBook.init)
+    }
+}
+
+extension MaskSet {
+    func saved(_ first: MaskRecord?, _ other: MaskRecord? = nil, lift: OpaquePointer? = nil) throws -> MaskRecord? {
+        guard var result = record else {
+            if sg_masks_count(handle) > 0 { throw Failure("Could not save the masks.") }
+            return nil
+        }
+        defer { withExtendedLifetime((first, other)) {} }
+        var book: OpaquePointer?
+        let status = sg_brush_select(handle, first?.book?.handle, other?.book?.handle, lift, &book)
+        if status == 5 { throw Failure("This photo’s saved masks exceed 64 MiB.") }
+        guard status == 0 else { throw Failure("Part of a mask is missing.") }
+        result.book = book.map(BrushBook.init)
+        return result
+    }
+}
+
+// Top-left, upright sRGB from the unedited original. Use the same guide
+// to paint and to replay, independently of the crop or display scale.
+package struct BrushGuide: Sendable {
+    let width, height: Int
+    let rgba: [UInt8]?
+
+    func bind(_ set: OpaquePointer, book: BrushBook?, live: OpaquePointer? = nil) throws {
+        defer { withExtendedLifetime(book) {} }
+        guard sg_brush_bind(set, book?.handle, UInt32(width), UInt32(height), rgba, live) else {
+            throw Failure("Could not draw the saved masks.")
+        }
+    }
+}
+
+package struct BrushTip: Equatable, Sendable {
+    package var radius, feather, flow: Float
+    package var followEdges: Bool
+    package init(radius: Float, feather: Float, flow: Float, followEdges: Bool = false) {
+        (self.radius, self.feather, self.flow, self.followEdges) = (radius, feather, flow, followEdges)
+    }
+}
+
+package enum BrushTarget: Sendable {
+    case new
+    case append(Int, MaskCombine)
+    case paint(Int, Int)
+}
+
+// One serial owner, one selected brush. Discard on Escape, Undo, failed
+// save or a change of photo. A successful lift keeps the warm tile pool.
+package final class BrushSession {
+    private let drag: OpaquePointer
+    package let guide: BrushGuide
+    private var target: BrushTarget
+    private var parent: OpaquePointer?
+    private var prepared: MaskSet?
+    private var active: MaskSet?
+    private let frame: MaskFrame
+    package private(set) var photo: Photo
+    package private(set) var mask = 0
+    package private(set) var part = 0
+
+    fileprivate init(_ photo: Photo, guide: BrushGuide, target: BrushTarget) throws {
+        self.photo = photo
+        self.guide = guide
+        self.target = target
+        frame = MaskFrame(photo, width: guide.width, height: guide.height)
+        if case let .paint(mask, part) = target {
+            guard let record = photo.edits.masks, let book = record.book else { throw Failure("Select a brush to paint with.") }
+            let set = try MaskSet(record)
+            defer { withExtendedLifetime(set) {} }
+            guard let head = sg_brush_parent(set.handle, book.handle, mask, part) else {
+                throw Failure("Select a brush to paint with.")
+            }
+            parent = head
+        }
+        guard let opened = sg_brush_open(UInt32(guide.width), UInt32(guide.height), guide.rgba, parent) else {
+            throw Failure("Could not prepare this brush.")
+        }
+        drag = opened
+    }
+
+    deinit { sg_brush_close(drag) }
+
+    private func changed(_ node: OpaquePointer?) throws -> MaskSet {
+        let action: sg_mask_action
+        var combine: UInt32 = 0
+        switch target {
+        case .new: action = SG_MASK_NEW
+        case let .append(index, operation):
+            (action, mask, combine) = (SG_MASK_APPEND, index, operation.rawValue)
+        case let .paint(index, position):
+            (action, mask, part) = (SG_MASK_RESHAPE, index, position)
+        }
+        let set = try photo.edits.masks.map(MaskSet.init)
+        defer { withExtendedLifetime(set) {} }
+        var next: OpaquePointer?, selected = 0, index = 0
+        guard sg_masks_node(set?.handle, action, mask, part, combine, node, &next, &selected, &index) == 0, let next else {
+            throw Failure("This brush cannot change that mask.")
+        }
+        (mask, part) = (selected, index)
+        return MaskSet(next, newer: false)
+    }
+
+    package func down(_ tip: BrushTip, erase: Bool = false) throws {
+        guard active == nil, tip.flow > 0, !erase || parent != nil,
+              sg_brush_down(drag, sg_brush_settings(radius: tip.radius, feather: tip.feather,
+                            flow: erase ? -tip.flow : tip.flow, follow: tip.followEdges ? 1 : 0)) else {
+            throw Failure("Could not start this stroke.")
+        }
+        // The live component keeps the same plane across lifts. Bind
+        // the other brushes just once for this selection.
+        if let prepared { active = prepared; return }
+        let set = try changed(nil)
+        try guide.bind(set.handle, book: photo.edits.masks?.book, live: drag)
+        prepared = set
+        active = set
+    }
+
+    package func input(_ point: CGPoint, in size: CGSize, pressure: Float = 1) throws {
+        guard let active else { throw Failure("Start a stroke first.") }
+        let status = frame.withPoints(size) { view, x, y in
+            sg_brush_input(drag, view, sg_mask_point(x: point.x * x, y: point.y * y), pressure)
+        }
+        if status == 5 { throw Failure("This stroke exceeds 1 MiB.") }
+        guard status == 0 else { throw Failure("Could not paint this stroke.") }
+        sg_brush_changed(active.handle)
+    }
+
+    fileprivate var draw: ((Edits, MaskSet, Int) throws -> CanvasFrame)?
+
+    package func overlay(edge: Int, colour: [Float]?) -> CGImage? {
+        guard let active else { return nil }
+        return frame.paint(active, mask: mask, edge: edge, colour: colour, native: true)
+    }
+
+    package func preview(edge: Int) throws -> CanvasFrame {
+        guard let active, let draw else { throw Failure("Start a stroke first.") }
+        return try draw(photo.edits, active, edge)
+    }
+
+    // The host saves this record and its nodes together, including Auto Sync.
+    package func lift() throws -> Photo {
+        guard active != nil else { throw Failure("Start a stroke first.") }
+        active = nil
+        var node: OpaquePointer?
+        let status = sg_brush_lift(drag, parent, &node)
+        if status == 5 { throw Failure("This photo’s saved masks exceed 64 MiB.") }
+        guard status == 0 else { throw Failure("Could not finish this stroke.") }
+        guard let node else { return photo }
+        defer { sg_brush_node_release(node) }
+        let set = try changed(node)
+        var next = photo
+        next.edits.masks = try set.saved(photo.edits.masks, lift: node)
+        target = .paint(mask, part)
+        photo = next
+        parent = node
+        return next
+    }
+}
+
+extension Imaging {
+    private func brushGuide(_ width: Int, _ height: Int, guided: Bool, source: () throws -> CIImage) throws -> BrushGuide {
+        var bytes: [UInt8]?
+        if guided {
+            let image = try source()
+            var rgba = [UInt8](repeating: 0, count: width * height * 4)
+            context.render(image, toBitmap: &rgba, rowBytes: width * 4, bounds: image.extent, format: .RGBA8, colorSpace: Self.rgb)
+            bytes = rgba
+        }
+        return BrushGuide(width: width, height: height, rgba: bytes)
+    }
+
+    func brushMasks(_ edits: Edits, _ width: Int, _ height: Int, source: () throws -> CIImage) throws -> MaskSet? {
+        guard let record = edits.masks, let book = record.book else { return nil }
+        let set = try MaskSet(record)
+        try brushGuide(width, height, guided: book.guided, source: source).bind(set.handle, book: book)
+        return set
+    }
+
+    package func savedGuide(_ photo: Photo) throws -> BrushGuide? {
+        guard photo.edits.masks?.book?.guided == true else { return nil }
+        if photo.isRaw {
+            let camera = try EngineFrame(Self.verifiedOriginal(photo))
+            try checkMemory(camera.width, camera.height)
+            return try brushGuide(camera.width, camera.height, guided: true) {
+                CIImage(cgImage: try camera.image(Edits(), edge: 0, geometryOnly: false))
+            }
+        }
+        guard try Self.digest(photo.url) == photo.digest else { throw Failure("The original has changed since import.") }
+        let source = try decodePicture(photo.url, edge: 0)
+        let w = Int(source.extent.width), h = Int(source.extent.height)
+        try checkMemory(w, h)
+        return try brushGuide(w, h, guided: true) { source }
+    }
+
+    package func brush(_ photo: Photo, target: BrushTarget) throws -> sending BrushSession {
+        if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
+        let renderer = try CanvasFrame.Renderer()
+        let session: BrushSession
+        let display = CIContext(mtlDevice: renderer.queue.device, options: [.cacheIntermediates: false])
+        if photo.isRaw {
+            let camera = try EngineFrame(Self.verifiedOriginal(photo))
+            try checkMemory(camera.width, camera.height)
+            let guide = try brushGuide(camera.width, camera.height, guided: true) {
+                CIImage(cgImage: try camera.image(Edits(), edge: 0, geometryOnly: false))
+            }
+            session = try BrushSession(photo, guide: guide, target: target)
+            session.draw = { edits, set, edge in
+                let image = try camera.image(edits, edge: edge, geometryOnly: false, prepared: set)
+                return try CanvasFrame(renderer: renderer, context: display, image: CIImage(cgImage: image))
+            }
+        } else {
+            let stamp = try FileStamp(photo.url)
+            guard try Self.digest(photo.url) == photo.digest else { throw Failure("The original has changed since import.") }
+            let source = try decodePicture(photo.url, edge: 0)
+            let w = Int(source.extent.width), h = Int(source.extent.height)
+            try checkMemory(w, h)
+            let guide = try brushGuide(w, h, guided: true) { source }
+            let pixels = try proPhoto(source, w, h)
+            guard try FileStamp(photo.url) == stamp else { throw Failure("The original has changed since import.") }
+            session = try BrushSession(photo, guide: guide, target: target)
+            let picture = try PicturePreview(source, samples: pixels, nativeEdge: max(w, h))
+            if picture.opaque {
+                var last: (edge: Int, frame: CanvasFrame)?
+                session.draw = { edits, set, edge in
+                    let previous = last?.edge == edge ? last?.frame : nil
+                    last = nil
+                    var region = sg_brush_region()
+                    let image = try withUnsafeMutablePointer(to: &region) { bounds in
+                        try picture.render(edits, edge: edge, device: renderer.queue.device, prepared: set,
+                                           reuse: previous == nil ? nil : bounds)
+                    }
+                    let frame = try CanvasFrame(renderer: renderer, context: display, image: image,
+                                                previous: previous, region: region)
+                    last = (edge, frame)
+                    return frame
+                }
+            } else {
+                session.draw = { edits, set, edge in
+                    let image = try edits.withEngineSettings(edge: edge, prepared: set) { develop in
+                        try edits.withPictureSettings(develop) { settings in
+                            try Self.engineImage(w, h, develop, alpha: true) { output, cols, rows in
+                                sg_rgb_look(pixels, w, h, max(w, h), &settings, output.baseAddress, cols, rows)
+                            }
+                        }
+                    }
+                    return try CanvasFrame(renderer: renderer, context: display, image: CIImage(cgImage: image))
+                }
+            }
+        }
+        return session
+    }
+}

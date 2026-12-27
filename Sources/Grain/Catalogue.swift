@@ -525,9 +525,20 @@ package final class Catalogue {
             } else {
                 let (decode, result) = pending.removeFirst()
                 decode.wait()
-                for (photo, record) in try result.withLock({ $0! }).get() { try visit(photo, record) }
+                for (original, record) in try result.withLock({ $0! }).get() {
+                    var photo = original
+                    restoreMasks(in: &photo)
+                    try visit(photo, record)
+                }
             }
         }
+    }
+
+    // Undo and History store the same references as the photo JSON.
+    // Resolve their nodes from this project before displaying or saving.
+    package func restoreMasks(in photo: inout Photo) {
+        photo.edits.masks?.readBrushes(db)
+        photo.rendering?.earlier?.edits.masks?.readBrushes(db)
     }
 
     private static func decodePage(_ page: Data) throws -> [(Photo, Data)] {
@@ -556,6 +567,10 @@ package final class Catalogue {
         try readPhotos { photo, _ in
             try Task.checkCancellation()
             if photo.renderingVersion < rendering { updatingPhotos = true }
+            if let reason = photo.edits.masks?.brushFailure ?? photo.rendering?.earlier?.edits.masks?.brushFailure
+                ?? photo.edits.masks?.subjectWarning ?? photo.rendering?.earlier?.edits.masks?.subjectWarning {
+                throw Failure(reason)
+            }
         }
         _ = try savedFilters()
         _ = try trackedFolders()
@@ -628,7 +643,17 @@ package final class Catalogue {
     package func save(_ photos: [Photo], admission pending: String? = nil) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
+        var books = [OpaquePointer?]()
         for photo in photos {
+            for case let masks? in [photo.edits.masks, photo.rendering?.earlier?.edits.masks] {
+                if let reason = masks.brushFailure { throw Failure(reason) }
+                if let book = masks.book {
+                    guard photo.renderingVersion >= sg_brush_version() else { throw Failure("Update this catalogue before painting.") }
+                    books.append(book.handle)
+                } else if let set = try? MaskSet(masks) {
+                    _ = try set.saved(nil)
+                }
+            }
             let key = try photo.checkedKey()
             data.append(contentsOf: key.utf8)
             data.append(0)
@@ -642,7 +667,10 @@ package final class Catalogue {
         let defaults = Array(try encoder.encode(Edits.neutralGroups))
         let order = importOrder.isEmpty ? [] : photos.map { importOrder[$0.id] ?? 0 }
         try order.withUnsafeBufferPointer { rows in
-            try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending, rows.isEmpty ? nil : rows.baseAddress))
+            try withExtendedLifetime(photos) {
+                try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending,
+                                            rows.isEmpty ? nil : rows.baseAddress, books, books.count))
+            }
         }
     }
 

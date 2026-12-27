@@ -7,18 +7,24 @@ struct MaskCanvas: View {
 
     var body: some View {
         content.task(id: session.photo?.id) { await session.learnFrame() }
+            .task(id: session.photo?.edits.masks) { await session.restoreGuide() }
+            .onChange(of: session.photo?.edits) { _, _ in session.brush.photoChanged(in: session) }
     }
 
     @ViewBuilder private var content: some View {
         if let frame = session.frame {
             ZStack {
-                if session.overlayShown, let record = session.photo?.edits.masks, let mask = session.selectedIndex {
-                    MaskOverlay(request: .init(frame: frame, record: record, mask: mask, colour: session.colour, quick: session.dragging))
+                if session.overlayShown, let image = session.brush.overlay {
+                    Image(decorative: image, scale: 1).resizable().interpolation(.medium)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                } else if session.overlayShown, !session.newBrush, let record = session.photo?.edits.masks, let mask = session.selectedIndex {
+                    MaskOverlay(request: .init(frame: frame, record: record, mask: mask, colour: session.colour, quick: session.dragging, guided: session.guide != nil), guide: session.guide)
                 }
                 // Keep this one view from the press to the release. The first step of a
                 // drag creates the mask, and a replaced view would lose the pointer.
                 MaskMarks(session: session, scene: .init(frame: frame, items: session.items, mask: session.selectedIndex,
-                                                         part: session.selectedPartIndex, quiet: session.quiet, drawing: session.pending != nil))
+                                                         part: session.selectedPartIndex, quiet: session.quiet, drawing: session.pending != nil,
+                                                         tip: session.brush.armed ? session.brush.tip : nil))
             }
         } else { Color.clear.allowsHitTesting(false) }
     }
@@ -31,9 +37,10 @@ private struct MaskOverlay: View {
         let mask: Int
         let colour: MaskSession.OverlayColour
         /// Fewer pixels keep up with the pointer. The full size follows on release.
-        let quick: Bool
+        let quick, guided: Bool
     }
     let request: Request
+    let guide: BrushGuide?
     @ViewState private var image: CGImage?
 
     var body: some View {
@@ -42,16 +49,16 @@ private struct MaskOverlay: View {
             .allowsHitTesting(false).accessibilityHidden(true)
             .task(id: request) {
                 // Show a finished picture even if the shape has moved on since.
-                if let next = await MaskPainter.shared.overlay(request) { image = next }
+                if let next = await MaskPainter.shared.overlay(request, guide), !Task.isCancelled { image = next }
             }
     }
 
     private actor MaskPainter {
         static let shared = MaskPainter()
 
-        func overlay(_ request: Request) -> CGImage? {
+        func overlay(_ request: Request, _ guide: BrushGuide?) -> CGImage? {
             guard !Task.isCancelled else { return nil }
-            return request.frame.paint(request.record, mask: request.mask, edge: request.quick ? 768 : 2048, colour: request.colour.rgb + [0.5])
+            return request.frame.paint(request.record, mask: request.mask, edge: request.quick ? 768 : 2048, colour: request.colour.rgb + [0.5], guide: guide)
         }
     }
 }
@@ -61,21 +68,23 @@ struct MaskThumbnail: View {
     let frame: MaskFrame
     let record: MaskRecord
     let mask: Int
+    let guide: BrushGuide?
     @ViewState private var image: CGImage?
 
     private struct Request: Equatable {
         let frame: MaskFrame
         let record: MaskRecord
         let mask: Int
+        let guided: Bool
     }
 
     var body: some View {
         Color.well
             .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() } }
             .frame(width: 42, height: 28).accessibilityHidden(true)
-            .task(id: Request(frame: frame, record: record, mask: mask)) {
-                let (frame, record, mask) = (frame, record, mask)
-                let next = await Task.detached { frame.paint(record, mask: mask, edge: 96, colour: nil) }.value
+            .task(id: Request(frame: frame, record: record, mask: mask, guided: guide != nil)) {
+                let (frame, record, mask, guide) = (frame, record, mask, guide)
+                let next = await Task.detached { frame.paint(record, mask: mask, edge: 96, colour: nil, guide: guide) }.value
                 if !Task.isCancelled { image = next }
             }
     }
@@ -98,6 +107,7 @@ final class MaskMarksView: NSView {
         var quiet = false
         /// Waiting for the drag that draws a new gradient.
         var drawing = false
+        var tip: BrushTip?
     }
 
     private let session: MaskSession
@@ -105,10 +115,12 @@ final class MaskMarksView: NSView {
         didSet {
             guard scene != oldValue else { return }
             needsDisplay = true
-            if scene.drawing != oldValue.drawing { window?.invalidateCursorRects(for: self); updateCursor() }
+            if scene.drawing != oldValue.drawing || scene.tip != oldValue.tip { window?.invalidateCursorRects(for: self); updateCursor() }
         }
     }
     private var pressed: CGPoint? { didSet { if (pressed == nil) != (oldValue == nil) { listen(pressed != nil) } } }
+    private var pointer: CGPoint? { didSet { if scene.tip != nil { needsDisplay = true } } }
+    private var painting = false
     private var monitor: Any?
     private var shows: NSCursor?
 
@@ -129,12 +141,16 @@ final class MaskMarksView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = superview.map { convert(point, from: $0) } ?? point
         guard bounds.contains(local) else { return nil }
-        return pressed != nil || scene.drawing || session.target(at: local, in: bounds.size) != nil ? self : nil
+        return pressed != nil || scene.drawing || scene.tip != nil || session.target(at: local, in: bounds.size) != nil ? self : nil
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        guard session.press(at: point, in: bounds.size) else { return super.mouseDown(with: event) }
+        if scene.tip != nil {
+            painting = session.brush.begin(point, in: bounds.size, erase: event.modifierFlags.contains(.option), session: session)
+            guard painting else { return }
+            pointer = point
+        } else if !session.press(at: point, in: bounds.size) { return super.mouseDown(with: event) }
         pressed = point
         updateCursor()
     }
@@ -142,7 +158,10 @@ final class MaskMarksView: NSView {
     override func mouseDragged(with event: NSEvent) {
         guard pressed != nil else { return super.mouseDragged(with: event) }
         pressed = convert(event.locationInWindow, from: nil)
-        pull(event)
+        if painting {
+            pointer = pressed
+            session.brush.move(pressed, session: session)
+        } else { pull(event) }
     }
 
     // Shift can go down or up while the pointer rests. This view never has the keyboard, so ask for it.
@@ -156,21 +175,27 @@ final class MaskMarksView: NSView {
 
     private func pull(_ event: NSEvent) {
         guard let pressed else { return }
-        guard session.dragging else { return }
+        guard !painting, session.dragging else { return }
         session.pull(to: pressed, in: bounds.size, shift: event.modifierFlags.contains(.shift))
     }
 
     override func mouseUp(with event: NSEvent) {
         guard pressed != nil else { return super.mouseUp(with: event) }
+        if painting {
+            let point = convert(event.locationInWindow, from: nil)
+            if point != pressed { session.brush.move(point, session: session) }
+            session.brush.move(nil, session: session)
+            painting = false
+            pointer = bounds.contains(point) ? point : nil
+        } else { session.release() }
         pressed = nil
-        session.release()
         updateCursor()
     }
 
-    override func mouseEntered(with event: NSEvent) { session.pointerEntered() }
-    override func mouseMoved(with event: NSEvent) { updateCursor() }
+    override func mouseEntered(with event: NSEvent) { session.pointerEntered(); mouseMoved(with: event) }
+    override func mouseMoved(with event: NSEvent) { pointer = convert(event.locationInWindow, from: nil); updateCursor() }
     override func cursorUpdate(with event: NSEvent) { updateCursor() }
-    override func mouseExited(with event: NSEvent) { if pressed == nil { show(nil) } }
+    override func mouseExited(with event: NSEvent) { if pressed == nil { pointer = nil; show(nil) } }
 
     private func updateCursor() {
         guard let window, window.isKeyWindow else { return }
@@ -178,6 +203,10 @@ final class MaskMarksView: NSView {
         // The Masks panel can cover the photo, and has its own pointer.
         let content = window.contentView, hit = content?.hitTest(content?.superview?.convert(window.mouseLocationOutsideOfEventStream, from: nil) ?? .zero)
         guard pressed != nil || hit === self else { return show(nil) }
+        if scene.tip != nil {
+            if pointer == nil { pointer = point }
+            return show(Self.clearPointer)
+        }
         if scene.drawing { return show(.crosshair) }
         guard let target = session.target(at: point, in: bounds.size) else { return show(nil) }
         if target.grip == 1 { return show(pressed == nil ? .openHand : .closedHand) }
@@ -194,6 +223,8 @@ final class MaskMarksView: NSView {
         if let cursor { cursor.set() } else if shows != nil { NSCursor.arrow.set() }
         shows = cursor
     }
+
+    private static let clearPointer = NSCursor(image: NSImage(size: NSSize(width: 1, height: 1)), hotSpot: .zero)
 
     /// macOS has no public pointer for turning.
     private static let turn: NSCursor = {
@@ -213,7 +244,12 @@ final class MaskMarksView: NSView {
     }()
 
     override func viewWillMove(toWindow window: NSWindow?) {
-        if window == nil { show(nil); pressed = nil }
+        if window == nil {
+            if painting, pressed != nil { session.cancelDrag() }
+            painting = false
+            show(nil)
+            pressed = nil
+        }
         super.viewWillMove(toWindow: window)
     }
 
@@ -223,6 +259,12 @@ final class MaskMarksView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let frame = scene.frame else { return }
+        if let tip = scene.tip {
+            guard let point = pointer, frame.size.width > 0 else { return }
+            let radius = CGFloat(tip.radius) * CGFloat(max(frame.width, frame.height)) * bounds.width / frame.size.width
+            Self.drawBrush(point, radius: radius, feather: CGFloat(tip.feather))
+            return
+        }
         func marks(_ mask: Int, _ part: Int) -> MaskFrame.Marks? {
             scene.items[safe: mask]?.parts[safe: part]?.gradient.flatMap { frame.marks($0, in: bounds.size) }
         }
@@ -274,6 +316,18 @@ final class MaskMarksView: NSView {
         if dashed { line.setLineDash([5, 4], count: 2, phase: 0) }
         Self.light.withAlphaComponent(strength).setStroke()
         line.stroke()
+    }
+
+    static func drawBrush(_ point: CGPoint, radius: CGFloat, feather: CGFloat) {
+        let rings = NSBezierPath()
+        for r in [max(1, radius), radius * (1 - feather)] where r > 0 {
+            rings.appendOval(in: CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r))
+        }
+        for (ink, width) in [(NSColor.black.withAlphaComponent(0.8), 2.0), (.white, 0.9)] {
+            ink.setStroke()
+            rings.lineWidth = width
+            rings.stroke()
+        }
     }
 
     private func dot(_ point: CGPoint, _ radius: CGFloat, filled: Bool) {

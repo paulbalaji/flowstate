@@ -6,6 +6,16 @@ import GrainZig
 /// text, so a record from a newer version of flowstate keeps every byte.
 package struct MaskRecord: Codable, Hashable, Sendable {
     package let json: String
+    var book: BrushBook?
+    var brushFailure: String?
+    package var hasSubject: Bool { book.map { sg_has_subject($0.handle) } ?? false }
+    package var subjectWarning: String? {
+        guard let book, sg_subject_missing(book.handle) else { return nil }
+        return "A Subject mask is missing or damaged. Its adjustments are off."
+    }
+
+    package static func == (lhs: Self, rhs: Self) -> Bool { lhs.json == rhs.json && lhs.brushFailure == rhs.brushFailure && lhs.subjectWarning == rhs.subjectWarning }
+    package func hash(into hasher: inout Hasher) { hasher.combine(json) }
 
     package init(json: String) { self.json = json }
 
@@ -50,7 +60,8 @@ package struct MaskPart: Identifiable, Equatable, Sendable {
     package let id, name: String
     package let combine: MaskCombine
     package let invert: Bool
-    /// Nil for a group, which has no shape of its own.
+    package let brush, subject: Bool
+    /// Nil for a group, brush or Subject.
     package let gradient: MaskGradient?
 }
 
@@ -114,7 +125,7 @@ package final class MaskSet {
     /// Written by a newer version. It can be kept or removed, never changed.
     package let newer: Bool
 
-    private init(_ handle: OpaquePointer, newer: Bool) { (self.handle, self.newer) = (handle, newer) }
+    init(_ handle: OpaquePointer, newer: Bool) { (self.handle, self.newer) = (handle, newer) }
 
     package init(_ record: MaskRecord) throws {
         let bytes = Array(record.json.utf8)
@@ -157,7 +168,8 @@ package final class MaskSet {
                 var part = sg_mask_part()
                 guard sg_masks_part(handle, index, slot, width, height, &part) else { return nil }
                 return MaskPart(id: part.id.text, name: part.name.text, combine: MaskCombine(rawValue: part.combine) ?? .add,
-                                invert: part.invert, gradient: part.editable ? MaskGradient(part.gradient) : nil)
+                                invert: part.invert, brush: part.gradient.kind == 2, subject: part.gradient.kind == 3,
+                                gradient: part.editable ? MaskGradient(part.gradient) : nil)
             }
             return MaskItem(id: item.id.text, name: item.name.text, lockedKind: item.locked ? item.kind.text : nil,
                             enabled: item.enabled, invert: item.invert, amount: item.amount, parts: parts,
@@ -198,24 +210,25 @@ package final class MaskSet {
             }
         }
         guard status == 0, let next else { throw Failure("This change to the mask isn’t possible.") }
-        return (MaskSet(next, newer: false).record, mask, part)
+        return (try MaskSet(next, newer: false).saved(record), mask, part)
     }
 
     /// What Auto Sync leaves on another photo. When the two can't be combined, its own masks stay.
     static func sync(_ target: MaskRecord?, from before: MaskRecord?, to after: MaskRecord?) -> MaskRecord? {
+        guard after?.hasSubject != true, before?.hasSubject != true else { return target }
         do {
             let mine = try target.map(MaskSet.init), old = try before.map(MaskSet.init), new = try after.map(MaskSet.init)
             var next: OpaquePointer?
             guard sg_masks_sync(mine?.handle, old?.handle, new?.handle, &next) == 0, let next else {
                 return target
             }
-            return MaskSet(next, newer: false).record
+            return try MaskSet(next, newer: false).saved(target, after)
         } catch { return target }
     }
 
     /// The photo's own masks followed by a preset's. Nil when the two can't be combined.
     static func add(_ added: MaskRecord, to target: MaskRecord?) -> MaskRecord? {
-        guard let new = try? MaskSet(added) else { return nil }
+        guard !added.hasSubject, let new = try? MaskSet(added) else { return nil }
         var mine: MaskSet?
         if let target {
             guard let set = try? MaskSet(target) else { return nil }
@@ -223,7 +236,7 @@ package final class MaskSet {
         }
         var next: OpaquePointer?
         guard sg_masks_add(mine?.handle, new.handle, &next) == 0, let next else { return nil }
-        return MaskSet(next, newer: false).record
+        return try? MaskSet(next, newer: false).saved(target, added)
     }
 
     /// The masks of one Lightroom photo. They follow the sides of the file, which `orientation` turns.
@@ -232,11 +245,12 @@ package final class MaskSet {
         var next: OpaquePointer?
         guard let set = try? MaskSet(record), let turn = UInt32(exactly: orientation),
               sg_masks_stored(set.handle, turn, &next) == 0, let next else { return nil }
-        return MaskSet(next, newer: false).record
+        return try? MaskSet(next, newer: false).saved(record)
     }
 
     /// Paste, Sync and Previous replace a photo's masks, unless a newer version made them.
     static func replace(_ target: MaskRecord?, with source: MaskRecord?) -> MaskRecord? {
+        guard source?.hasSubject != true else { return target }
         guard let target else { return source }
         // One that can't be read is as worth keeping as one from a newer version.
         guard let mine = try? MaskSet(target), !mine.newer else { return target }
@@ -259,7 +273,11 @@ package struct MaskFrame: Equatable, Sendable {
 
     /// Photos keep the size the sensor recorded. `sideways` says that the camera was turned.
     package init(_ photo: Photo, sideways: Bool = false) {
-        (width, height) = sideways ? (photo.height, photo.width) : (photo.width, photo.height)
+        self.init(photo, width: sideways ? photo.height : photo.width, height: sideways ? photo.width : photo.height)
+    }
+
+    init(_ photo: Photo, width: Int, height: Int) {
+        (self.width, self.height) = (width, height)
         var edits = Edits()
         (edits.crop, edits.framing, edits.turns) = (photo.edits.crop, photo.edits.framing, photo.edits.turns)
         (edits.centerX, edits.centerY) = (photo.edits.centerX, photo.edits.centerY)
@@ -275,10 +293,10 @@ package struct MaskFrame: Equatable, Sendable {
     }
 
     /// Edge 0 keeps the original size.
-    private func withView<T>(edge: Int = 0, _ body: (UnsafePointer<sg_mask_view>, Int, Int) -> T) -> T? {
-        let long = max(width, height, 1), scale = edge > 0 ? min(1, Double(edge) / Double(long)) : 1
+    private func withView<T>(edge: Int = 0, native: Bool = false, _ body: (UnsafePointer<sg_mask_view>, Int, Int) -> T) -> T? {
+        let long = max(width, height, 1), scale = !native && edge > 0 ? min(1, Double(edge) / Double(long)) : 1
         let w = max(1, Int((Double(width) * scale).rounded())), h = max(1, Int((Double(height) * scale).rounded()))
-        return try? edits.withEngineSettings(edge: 0, geometryOnly: true) { settings in
+        return try? edits.withEngineSettings(edge: native ? edge : 0, geometryOnly: true) { settings in
             var outWidth = 0, outHeight = 0
             guard sg_develop_size(w, h, settings, &outWidth, &outHeight) == 0 else { return nil }
             var view = sg_mask_view(width: w, height: h, settings: settings, orientation: orientation)
@@ -286,7 +304,7 @@ package struct MaskFrame: Equatable, Sendable {
         }
     }
 
-    private func withPoints<T>(_ size: CGSize, _ body: (UnsafePointer<sg_mask_view>, CGFloat, CGFloat) -> T?) -> T? {
+    func withPoints<T>(_ size: CGSize, _ body: (UnsafePointer<sg_mask_view>, CGFloat, CGFloat) -> T?) -> T? {
         guard size.width > 0, size.height > 0 else { return nil }
         return withView { body($0, CGFloat($1) / size.width, CGFloat($2) / size.height) } ?? nil
     }
@@ -341,9 +359,18 @@ package struct MaskFrame: Equatable, Sendable {
     }
 
     /// One mask's coverage, in a colour for the photo or in grey for the list.
-    package func paint(_ record: MaskRecord, mask: Int, edge: Int, colour: [Float]?) -> CGImage? {
+    package func paint(_ record: MaskRecord, mask: Int, edge: Int, colour: [Float]?, guide: BrushGuide? = nil) -> CGImage? {
         guard let set = try? MaskSet(record), !set.newer else { return nil }
-        return withView(edge: edge) { view, w, h in
+        if let book = record.book {
+            let source = guide ?? BrushGuide(width: width, height: height, rgba: nil)
+            do { try source.bind(set.handle, book: book) } catch { return nil }
+        }
+        return paint(set, mask: mask, edge: edge, colour: colour, native: record.book != nil)
+    }
+
+    func paint(_ set: MaskSet, mask: Int, edge: Int, colour: [Float]?, native: Bool) -> CGImage? {
+        guard colour == nil || colour?.count == 4 else { return nil }
+        return withView(edge: edge, native: native) { view, w, h in
             var pixels = Data(count: w * h * 4)
             let status = pixels.withUnsafeMutableBytes { bytes in
                 sg_masks_paint(set.handle, mask, view, colour, bytes.bindMemory(to: UInt8.self).baseAddress, w * h * 4)

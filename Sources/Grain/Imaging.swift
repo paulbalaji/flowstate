@@ -73,6 +73,9 @@ package actor Imaging {
     package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
+        if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
+        let masks = photo.edits.masks
+        let native = masks?.book != nil && (masks?.hasSubject != true || masks?.book?.guided == true)
         // Coalesce cold requests with preparation for the inspector. The
         // actor stays available for thumbnails while the original loads.
         if photo.isRaw, !hasEngineFrame(photo) {
@@ -86,7 +89,9 @@ package actor Imaging {
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
         let frame = try autoreleasepool {
-            if photo.isRaw {
+            if native {
+                livePicture = nil
+            } else if photo.isRaw {
                 if let camera = engine.frame(photo) {
                     if livePicture?.camera !== camera {
                         livePicture = nil
@@ -105,7 +110,13 @@ package actor Imaging {
                 livePicture = nil
             }
             if let livePicture, livePicture.opaque {
-                let image = try livePicture.render(photo.edits, edge: 2048, device: renderer.queue.device)
+                let prepared = try masks.flatMap { record -> MaskSet? in
+                    guard let book = record.book else { return nil }
+                    let set = try MaskSet(record)
+                    try BrushGuide(width: livePicture.width, height: livePicture.height, rgba: nil).bind(set.handle, book: book)
+                    return set
+                }
+                let image = try livePicture.render(photo.edits, edge: 2048, device: renderer.queue.device, prepared: prepared)
                 unreadable.withLock { _ = $0.remove(photo.id) }
                 return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo))
             }
@@ -113,7 +124,7 @@ package actor Imaging {
             // export stages. Never retry a failed live edit with different pixels.
             let picture = try load(photo, edge: 2048)
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
-                                   source: picture.source)
+                                   source: picture.source, nativeSize: native ? Self.outputSize(photo, preview: CGSize(width: picture.image.width, height: picture.image.height)) : nil)
         }
         lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
         return frame
@@ -263,7 +274,7 @@ package actor Imaging {
     }
 
     // Nil if the original is offline.
-    private func picturePreview(_ photo: Photo) throws -> CIImage? {
+    func picturePreview(_ photo: Photo) throws -> CIImage? {
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
         if let activePicture, activePicture.digest == photo.digest, activePicture.stamp == stamp, activePicture.url == photo.url {
             return activePicture.frame
@@ -334,7 +345,7 @@ package actor Imaging {
     // launch a second decode or cache this as the final Develop picture.
     package func openingPreview(_ photo: Photo) throws -> (image: CGImage, size: CGSize)? {
         try Task.checkCancellation()
-        guard photo.isRaw, !photo.needsDetails, !photo.pendingBalance, !hasEngineFrame(photo),
+        guard photo.isRaw, photo.edits.masks?.book == nil, !photo.needsDetails, !photo.pendingBalance, !hasEngineFrame(photo),
               engineFailure(photo) == nil, let file = engineProxy(photo) else { return nil }
         // Keep the saved resolution when the picture already includes every
         // edit. A first drag can still apply the remaining edits at Grid size.
@@ -482,6 +493,11 @@ package actor Imaging {
             // Navigator and the histogram share the original's RAW settings.
             // Switching to the JPEG at exactly zero EV causes a visible jump.
             let edits = photo.edits
+            // A brush is rasterised on the original, including its guide.
+            // Reduce after applying edits, never paint on a JPEG proxy.
+            if edits.masks?.book != nil, !geometryOnly {
+                return try exportFrame(photo, edge: edge, format: .RGBA8)
+            }
             if photo.isRaw {
                 if photo.needsRawPreview(edge: edge), let frame = engine.frame(photo) {
                     return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
@@ -599,6 +615,7 @@ package actor Imaging {
 
     func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
+        if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
             let frame = try EngineFrame(Self.verifiedOriginal(photo)).applying(photo.edits)
             return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
@@ -700,6 +717,9 @@ extension Imaging {
 
     package func nativeImage(_ photo: Photo, rect: CGRect) async throws -> CGImage? {
         try checkDetailMemory(photo, rect: rect)
+        if photo.edits.masks?.book != nil {
+            return try exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: Self.proPhotoSpace() ?? Self.rgb).cropping(to: rect)
+        }
         let image = try await engine.region(photo, rect: rect, imaging: self)
         try Task.checkCancellation()
         return image

@@ -16,7 +16,7 @@ struct Tables {
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
-    Span spans[4096][2];
+    Span spans[16384][2];
 };
 struct Colour {
     uint width;
@@ -376,6 +376,7 @@ kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device
 // See mask_preview.zig. The first packet carries orientation, input
 // scale and global amounts. Only the last packet in a mask contributes
 // edits, so overlapping components cannot apply the same slider twice.
+struct BrushSample { uint kind, width, op, flags, reserved[2]; device const ushort *weights; };
 struct Selection {
     uint kind, count, op, flags, claritySigns;
     float values[15];
@@ -429,7 +430,10 @@ Changes localChanges(device const Selection *s, uint2 pixel, uint sliders) {
             continue;
         }
         float v;
-        if (c.kind == 4) {
+        if (c.kind == 7) {
+            device const BrushSample &brush = *reinterpret_cast<device const BrushSample *>(&c);
+            v = float(brush.weights[pixel.y * brush.width + pixel.x]) * (1.f / 65535.f);
+        } else if (c.kind == 4) {
             v = weight;
             weight = parent;
         } else {
@@ -505,7 +509,8 @@ float localContrast(float x, float ev, float s) {
 kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
-                   device const Selection *masks [[buffer(6)]], uint2 pos [[thread_position_in_grid]]) {
+                   device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += origin;
     // Only the pixels that sceneRows reads.
     if (features & (1u << 19)) pos = min(uint2(p.width, p.count / p.width) - 1, p.spacing / 2) + pos * p.spacing;
     uint i = pos.y * p.width + pos.x;
@@ -680,7 +685,8 @@ float moveTone(float v, float amount) {
 }
 kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[buffer(1)]],
                         device const float4 *scene [[buffer(2)]], constant Pair &p [[buffer(5)]],
-                        device const Selection *masks [[buffer(6)]], uint2 pos [[thread_position_in_grid]]) {
+                        device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += origin;
     uint i = pos.y * p.fine.width + pos.x, w = p.coarse.width;
     pos += uint2(p.x, p.y);
     uint2 a = pos / 2;
@@ -1008,7 +1014,8 @@ kernel void applyWindow(device const RGB *src [[buffer(0)]], device const float 
 
 kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[buffer(1)]],
                    device const Window *noise [[buffer(3)]], constant Window &fixed [[buffer(5)]],
-                   uint2 pos [[thread_position_in_grid]]) {
+                   constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += origin;
     Window p = fixed;
     if (features == 1) p = noise[0];
     else if (features == 4) p = noise[1];
@@ -1021,7 +1028,8 @@ kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[
 }
 kernel void down(device RGB *dst [[buffer(2)]], device packed_float3 *rgb [[buffer(0)]],
                  device void *rows [[buffer(1)]], device const Window *noise [[buffer(3)]],
-                 constant Window &fixed [[buffer(5)]], device const Selection *masks [[buffer(6)]], uint2 pos [[thread_position_in_grid]]) {
+                 constant Window &fixed [[buffer(5)]], device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += origin;
     Window p = fixed;
     if (features == 1) p = noise[0];
     else if (features == 4) p = noise[1];
@@ -1062,12 +1070,14 @@ template <bool vertical> float3 sharpBlur(device const RGB *src, uint2 pos, cons
     return float3((inner.x + 2 * c.x) / 4, (outer.yz + inner.yz * 4 + c.yz * 6) / 16);
 }
 kernel void sharpenRows(device const RGB *src [[buffer(0)]], device RGB *rows [[buffer(1)]],
-                        constant Sharp &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+                        constant Sharp &p [[buffer(5)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += origin;
     rows[pos.y * p.width + pos.x] = sharpBlur<false>(src, pos, p);
 }
 kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const RGB *rows [[buffer(1)]],
                            device RGB *dst [[buffer(2)]], constant Sharp &p [[buffer(5)]],
-                           device const Selection *masks [[buffer(6)]], uint2 pos [[thread_position_in_grid]]) {
+                           device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += origin;
     uint i = pos.y * p.width + pos.x;
     float3 rgb = src[i];
     float root = sqrt(max(0.f, light(rgb)));
@@ -1214,7 +1224,8 @@ float3 mapPoint(device const float3 *base, uint i) {
 }
 kernel void adjustMap(device const RGB *src [[buffer(0)]], device const float3 *base [[buffer(1)]],
                       device RGB *dst [[buffer(2)]], constant Map &p [[buffer(5)]],
-                      device const Selection *masks [[buffer(6)]], uint2 pos [[thread_position_in_grid]]) {
+                      device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += origin;
     float2 point = max(0.f, (float2(pos + uint2(p.x, p.y)) + .5f) / float(p.step) - .5f);
     uint2 a = uint2(point), b = min(a + 1, uint2(p.cols, p.rows) - 1);
     float2 f = point - float2(a);
@@ -1359,7 +1370,8 @@ float3 sampleFrame(device const RGB *src, float2 point, constant Geometry &p) {
     return bilinear(src, uint2(p.width, p.height), a, q - float2(a));
 }
 kernel void geometry(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
-                     constant Geometry &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+                     constant Geometry &p [[buffer(5)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += origin;
     float2 size = p.size;
     float2 footprint = p.step;
     uint2 n = uint2(ceil(min(footprint, size) * .5f));
@@ -1414,7 +1426,8 @@ kernel void grainField(device float2 *field [[buffer(0)]], device const Tables &
 kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[buffer(1)]],
                     texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                     device const float2 *field [[buffer(2)]], device const Tables &t [[buffer(4)]],
-                    constant Effects &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+                    constant Effects &p [[buffer(5)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += origin;
     uint i = pos.y * p.width + pos.x;
     float3 v = src[p.start + pos.y * p.stride + pos.x];
     if (features & 1) v = vignette(v, pos + uint2(p.left, p.top), p, t);

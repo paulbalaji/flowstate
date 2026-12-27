@@ -15,6 +15,7 @@ struct PhotoCanvas: NSViewRepresentable {
     let viewport: CGRect
     let canvas: CGSize
     let zoom: Int
+    var live: CanvasFrame?
     let prepared: (CGSize, CGSize?) -> Void
     let changed: (Result<(CanvasFrame, CGRect?), Error>) -> Void
 
@@ -64,6 +65,7 @@ package final class PhotoSurface: NSView {
     private var presented = 0
     private var retries = 0
     private var clipping = false
+    private var live: CanvasFrame?
     private var edits: Edits?
     private var pending: (request: PhotoCanvas, fade: Bool)?
     private var fadingFit: CanvasFrame?
@@ -105,7 +107,7 @@ package final class PhotoSurface: NSView {
         let leaving = view?.previewing == true && !request.previewing
         let settle = leaving || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
         if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
-        let changed = clipping != request.clipping || view?.viewport != request.viewport ||
+        let changed = clipping != request.clipping || view?.live !== request.live || view?.viewport != request.viewport ||
             view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
         #if TIMING
         if request.main, request.zoom > 0, view?.viewport != request.viewport, edits == request.picture.edits {
@@ -319,7 +321,7 @@ package final class PhotoSurface: NSView {
         guard let view, view.zoom > 0 else {
             return frame.draw(to: target, clipping: clipping, detail: fadingFit, detailOpacity: detailOpacity)
         }
-        let tile = detail?.edits == ready?.request.picture.edits ? detail : nil
+        let tile = view.live == nil && detail?.edits == ready?.request.picture.edits ? detail : nil
         return frame.draw(to: target, clipping: clipping, viewport: view.viewport, canvas: view.canvas,
                           detail: tile?.frame, region: tile?.rect ?? .zero, detailOpacity: detailOpacity)
     }
@@ -355,7 +357,7 @@ package final class PhotoSurface: NSView {
                             height: min(fit ? CGFloat(frame.height) : .infinity, max(1, size.height.rounded())))
         if surface.drawableSize != pixels { surface.drawableSize = pixels }
         guard let drawable = surface.nextDrawable(),
-              let command = self.draw(frame, to: drawable.texture) else { retry(draw); return }
+              let command = self.draw(view?.live ?? frame, to: drawable.texture) else { retry(draw); return }
         #if TIMING
         if let answer {
             WindowTiming.submitted(answer, drawable)

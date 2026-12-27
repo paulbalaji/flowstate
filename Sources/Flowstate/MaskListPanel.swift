@@ -103,7 +103,7 @@ struct MaskListPanel: View {
     private func thumbnail(_ item: MaskItem, _ index: Int) -> some View {
         Group {
             if let frame = session.frame, let record = session.photo?.edits.masks, !item.locked {
-                MaskThumbnail(frame: frame, record: record, mask: index)
+                MaskThumbnail(frame: frame, record: record, mask: index, guide: session.guide)
             } else {
                 Color.well.frame(width: 42, height: 28)
                     .overlay { Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(Color.restInk) }
@@ -122,19 +122,11 @@ struct MaskListPanel: View {
 
     /// One key for every kind of mask, now and later.
     private var create: some View {
-        Menu {
-            Button("Linear Gradient") { session.arm(radial: false) }
-            Button("Radial Gradient") { session.arm(radial: true) }
-        } label: { Image(systemName: "plus").font(.system(size: 13, weight: .medium)) }
+        Menu { shapes(nil) } label: { Image(systemName: "plus").font(.system(size: 13, weight: .medium)) }
             .menuStyle(.button).menuIndicator(.hidden)
-            .buttonStyle(MaskKeyStyle(on: session.pending.map { $0.part == nil } ?? false)).fixedSize()
-            .help("New mask (M for a linear gradient, ⇧M for a radial one). Hold Shift while you drag for a level line or a circle")
-            .accessibilityRepresentation {
-                Menu("New mask") {
-                    Button("Linear Gradient") { session.arm(radial: false) }
-                    Button("Radial Gradient") { session.arm(radial: true) }
-                }
-            }
+            .buttonStyle(MaskKeyStyle(on: session.newBrush || session.pending.map { $0.part == nil } == true)).fixedSize()
+            .help("New mask")
+            .accessibilityRepresentation { Menu("New mask") { shapes(nil) } }
     }
 
     // MARK: List
@@ -252,17 +244,19 @@ struct MaskListPanel: View {
                         HStack(spacing: 4) { MaskIcon(.combine(combine)); Text(combine.name) }.padding(.horizontal, 5)
                     }
                     .menuStyle(.button).menuIndicator(.hidden)
-                    .buttonStyle(MaskKeyStyle(on: session.pending?.part == combine, wide: true)).fixedSize()
+                    .buttonStyle(MaskKeyStyle(on: session.pending?.part == combine || session.brush.adding == combine, wide: true)).fixedSize()
                     .help(combine.help)
-                    .accessibilityRepresentation { Menu("\(combine.name) a gradient") { shapes(combine) } }
+                    .accessibilityRepresentation { Menu("\(combine.name) a selection") { shapes(combine) } }
                 }
             }.font(.system(size: Style.small)).padding(.horizontal, 2).padding(.vertical, 3)
         }.padding(.bottom, 2)
     }
 
-    @ViewBuilder private func shapes(_ combine: MaskCombine) -> some View {
+    @ViewBuilder private func shapes(_ combine: MaskCombine?) -> some View {
         Button("Linear Gradient") { session.arm(radial: false, part: combine) }
         Button("Radial Gradient") { session.arm(radial: true, part: combine) }
+        Button("Brush") { session.armBrush(part: combine) }
+        Button("Subject") { session.selectSubject(part: combine) }
     }
 
     private func modes(_ part: MaskPart, _ mask: Int, _ index: Int) -> some View {
@@ -275,7 +269,7 @@ struct MaskListPanel: View {
 
     private func partRow(_ item: MaskItem, _ part: MaskPart, _ mask: Int, _ index: Int) -> some View {
         let on = session.selectedPartIndex == index
-        let title = part.name.isEmpty ? part.gradient.map { $0.radial ? "Radial Gradient" : "Linear Gradient" } ?? "Group" : part.name
+        let title = part.name.isEmpty ? part.gradient.map { $0.radial ? "Radial Gradient" : "Linear Gradient" } ?? (part.brush ? "Brush" : part.subject ? "Subject" : "Group") : part.name
         return HStack(spacing: 6) {
             Group {
                 if index == 0 { Color.clear.frame(width: 20, height: 20) } else {
@@ -285,15 +279,16 @@ struct MaskListPanel: View {
                         .accessibilityRepresentation { Menu("\(part.combine.name), change how \(title) combines") { modes(part, mask, index) } }
                 }
             }
-            MaskIcon(part.gradient?.radial == true ? .radial : part.gradient == nil ? .group : .linear)
+            if part.brush || part.subject { Image(systemName: part.brush ? "paintbrush" : "person.crop.rectangle").frame(width: 16) }
+            else { MaskIcon(part.gradient?.radial == true ? .radial : part.gradient == nil ? .group : .linear) }
             Text(title).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
             Button { session.select(mask: item.id, part: part.id); session.send(.invertPart(mask: mask, part: index)) } label: {
                 MaskIcon(.invert(part.invert))
-            }.buttonStyle(MaskKeyStyle(on: part.invert, size: 22)).help("Invert this gradient (’)")
+            }.buttonStyle(MaskKeyStyle(on: part.invert, size: 22)).help("Invert this selection (’)")
                 .accessibilityLabel("Invert \(title)").accessibilityAddTraits(part.invert ? .isSelected : [])
             Button { session.send(.deletePart(mask: mask, part: index)) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .medium)) }
-                .buttonStyle(MaskKeyStyle(size: 22)).help("Delete this gradient (Delete)").accessibilityLabel("Delete \(title)")
+                .buttonStyle(MaskKeyStyle(size: 22)).help("Delete this selection (Delete)").accessibilityLabel("Delete \(title)")
         }
         .foregroundStyle(on ? Color.active : .quietInk)
         .padding(.leading, 22).frame(height: Style.row)

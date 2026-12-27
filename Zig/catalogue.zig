@@ -4,6 +4,8 @@
 // touches the rendering column, so that copy is the one to trust.
 const std = @import("std");
 const c = @import("sqlite");
+const brushes = @import("brush_store.zig");
+const Book = @import("brush_stroke.zig").Book;
 
 const application_id = 0x5347524E; // SGRN
 const photos_schema = "CREATE TABLE IF NOT EXISTS photos(path TEXT PRIMARY KEY, record TEXT NOT NULL, rendering TEXT)";
@@ -721,9 +723,24 @@ fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) E
     try self.commit();
 }
 
-pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64) i32 {
+pub export fn sg_catalogue_brushes(self: *Catalogue, set: *const @import("masks.zig").Set, out: *?*Book) i32 {
+    var reader = brushes.Reader{ .db = self.db };
+    defer reader.deinit();
+    out.* = Book.collect(set, &reader) catch |err| return status(self.fail(switch (err) {
+        error.MissingBrush => "A saved brush stroke is missing.",
+        error.DamagedBrush => "A saved brush stroke is damaged.",
+        error.BrushLimit => "The saved brush strokes exceed the size limit.",
+        else => "Could not read the saved brush strokes.",
+    }));
+    return 0;
+}
+
+pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64, books: [*]const *const Book, count: usize) i32 {
     if (sg_catalogue_begin_photos(self) != 0) return -1;
     defer self.rollback();
+    if (self.newest >= brushes.version) {
+        brushes.save(self.db, books[0..count]) catch return status(self.fail("Could not save the brush strokes."));
+    } else if (count != 0) return status(self.fail(newer_failure));
     const prior = self.prepare(
         \\SELECT CASE WHEN rendering IS NULL THEN record
         \\  ELSE json_set(record,'$.rendering',json(rendering)) END,

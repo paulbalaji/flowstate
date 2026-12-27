@@ -23,7 +23,7 @@ typedef struct {
     sg_text id, name;
     uint32_t combine;
     bool invert;
-    bool editable; // false for a group, which has no gradient of its own
+    bool editable; // false for a group, brush (kind 2) or Subject (kind 3)
     sg_gradient gradient;
 } sg_mask_part;
 size_t sg_masks_count(const struct sg_masks *set);
@@ -67,7 +67,35 @@ typedef struct {
     double value;
     sg_text text;
     const sg_gradient *gradient;
+    bool subject;
 } sg_mask_change;
+
+// A book retains only immutable heads and their shared parents. The drag
+// and its live mask set have one owner. Render synchronously between inputs.
+typedef struct sg_brush_book sg_brush_book;
+typedef struct sg_brush_drag sg_brush_drag;
+typedef struct sg_brush_node sg_brush_node;
+typedef struct { float radius, feather, flow; uint32_t follow; } sg_brush_settings;
+int32_t sg_brush_select(const struct sg_masks *, const sg_brush_book *, const sg_brush_book *,
+                        sg_brush_node *lift, sg_brush_book **out);
+sg_brush_node *sg_subject_create(size_t w, size_t h, const float *pixels, size_t stride);
+bool sg_has_subject(const sg_brush_book *);
+bool sg_subject_missing(const sg_brush_book *);
+void sg_brush_release(sg_brush_book *);
+bool sg_brush_guided(const sg_brush_book *);
+// Borrowed from the book until it is released.
+sg_brush_node *sg_brush_parent(const struct sg_masks *, const sg_brush_book *, size_t mask, size_t part);
+sg_brush_drag *sg_brush_open(uint32_t w, uint32_t h, const uint8_t *rgba, sg_brush_node *parent);
+void sg_brush_close(sg_brush_drag *);
+bool sg_brush_down(sg_brush_drag *, sg_brush_settings);
+int32_t sg_brush_input(sg_brush_drag *, const sg_mask_view *, sg_mask_point, float pressure);
+int32_t sg_brush_lift(sg_brush_drag *, sg_brush_node *parent, sg_brush_node **out);
+void sg_brush_node_release(sg_brush_node *);
+int32_t sg_masks_node(const struct sg_masks *, sg_mask_action, size_t mask, size_t part,
+                       uint32_t combine, const sg_brush_node *, struct sg_masks **out, size_t *selected, size_t *index);
+bool sg_brush_bind(struct sg_masks *, const sg_brush_book *, uint32_t w, uint32_t h,
+                   const uint8_t *rgba, sg_brush_drag *live);
+void sg_brush_changed(struct sg_masks *);
 
 // Make a changed copy of a set, or of no masks when set is NULL. On success the
 // caller releases *out. selected and part say what to select afterwards.

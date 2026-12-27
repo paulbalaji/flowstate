@@ -2,6 +2,7 @@
 //! changing the record, outlines, grips and painted coverage.
 //! Keep in sync with include/mask_edit.h.
 const std = @import("std");
+const stroke = @import("brush_stroke.zig");
 const m = @import("masks.zig");
 const record = @import("mask_record.zig");
 const handles = @import("mask_handles.zig");
@@ -43,7 +44,7 @@ const View = handles.View;
 const Item = extern struct { id: Text, name: Text, kind: Text, locked: bool, enabled: bool, invert: bool, amount: f64, parts: usize };
 const Part = extern struct { id: Text, name: Text, combine: u32, invert: bool, editable: bool, gradient: Gradient };
 const Action = enum(u32) { new, append, reshape, combine, invert_part, delete_part, duplicate, delete, reorder, rename, enable, invert, amount, slide, reset, _ };
-const Change = extern struct { action: Action, combine: u32 = 0, mask: usize = 0, part: usize = 0, to: usize = 0, slider: usize = 0, value: f64 = 0, text: Text = .{}, gradient: ?*const Gradient = null };
+const Change = extern struct { action: Action, combine: u32 = 0, mask: usize = 0, part: usize = 0, to: usize = 0, slider: usize = 0, value: f64 = 0, text: Text = .{}, gradient: ?*const Gradient = null, subject: bool = false };
 
 fn maskAt(ptr: ?*const m.Set, index: usize) ?*const m.Mask {
     const set = ptr orelse return null;
@@ -81,6 +82,10 @@ pub export fn sg_masks_part(set: ?*const m.Set, index: usize, part: usize, width
                 radii = ordinary.component.shape.radial.radii;
             }
             out.gradient = .{ .kind = 1, .a = wide(r.centre), .b = wide(radii), .angle = r.angle, .feather = r.feather };
+        },
+        .brush, .subject => {
+            out.editable = false;
+            out.gradient.kind = if (c.shape == .brush) 2 else 3;
         },
         .group => out.editable = false,
     }
@@ -153,12 +158,16 @@ fn newName(a: Allocator, masks: []const m.Mask) ![]const u8 {
     return std.fmt.allocPrint(a, "Mask {d}", .{last + 1});
 }
 
-fn component(a: Allocator, gradient: ?*const Gradient, combine: u32) Failure!m.Component {
-    return .{ .id = try newID(a), .combine = try operation(combine), .shape = try shape(gradient) };
+fn component(a: Allocator, change: Change, combine: u32) Failure!m.Component {
+    return .{ .id = try newID(a), .combine = try operation(combine), .shape = try shape(change) };
 }
 
-fn shape(gradient: ?*const Gradient) Failure!@FieldType(m.Component, "shape") {
-    const g = gradient orelse return error.Impossible;
+fn shape(change: Change) Failure!@FieldType(m.Component, "shape") {
+    if (change.gradient == null and change.text.count == 64) {
+        const key = change.text.bytes orelse return error.Impossible;
+        return if (change.subject) .{ .subject = key[0..64] } else .{ .brush = key[0..64] };
+    }
+    const g = change.gradient orelse return error.Impossible;
     return switch (g.kind) {
         0 => .{ .linear = .{ .start = narrow(g.a), .end = narrow(g.b) } },
         1 => .{ .radial = .{ .centre = narrow(g.a), .radii = narrow(g.b), .angle = @floatCast(g.angle), .feather = @floatCast(g.feather) } },
@@ -203,7 +212,7 @@ pub export fn sg_masks_change(ptr: ?*const m.Set, change: ?*const Change, out: ?
 fn apply(a: Allocator, list: *std.ArrayList(m.Mask), c: Change) Failure![2]usize {
     if (c.action == .new) {
         const parts = try a.alloc(m.Component, 1);
-        parts[0] = try component(a, c.gradient, 0);
+        parts[0] = try component(a, c, 0);
         try list.append(a, .{ .id = try newID(a), .name = try newName(a, list.items), .components = parts });
         return .{ list.items.len - 1, 0 };
     }
@@ -228,7 +237,7 @@ fn apply(a: Allocator, list: *std.ArrayList(m.Mask), c: Change) Failure![2]usize
         .append => {
             const grown = try a.alloc(m.Component, parts.len + 1);
             @memcpy(grown[0..parts.len], parts);
-            grown[parts.len] = try component(a, c.gradient, c.combine);
+            grown[parts.len] = try component(a, c, c.combine);
             settle(grown);
             mask.components = grown;
             return .{ c.mask, parts.len };
@@ -269,8 +278,8 @@ fn apply(a: Allocator, list: *std.ArrayList(m.Mask), c: Change) Failure![2]usize
             const target = &parts[c.part];
             switch (c.action) {
                 .reshape => {
-                    if (target.shape == .group) return error.Impossible;
-                    target.shape = try shape(c.gradient);
+                    if (target.shape == .subject or target.shape == .group or (target.shape == .brush) != (c.gradient == null)) return error.Impossible;
+                    target.shape = try shape(c);
                 },
                 .combine => {
                     if (c.part == 0) return error.Impossible;
@@ -292,6 +301,19 @@ fn apply(a: Allocator, list: *std.ArrayList(m.Mask), c: Change) Failure![2]usize
         else => return error.Impossible,
     }
     return .{ c.mask, c.part };
+}
+
+// Use the same IDs, ordering and validation as the other components.
+// While dragging, only the ephemeral copy names the live plane.
+pub export fn sg_masks_node(ptr: ?*const m.Set, action: Action, mask: usize, index: usize, combine: u32, node: ?*const stroke.Node, out: *?*m.Set, selected: *usize, part: *usize) c_int {
+    switch (action) {
+        .new, .append, .reshape => {},
+        else => return 2,
+    }
+    const subject = node != null and node.?.is_subject;
+    if (subject and action == .reshape) return 2;
+    const key = std.fmt.bytesToHex(if (node) |n| n.key else stroke.pending, .lower);
+    return sg_masks_change(ptr, &.{ .action = action, .mask = mask, .part = index, .combine = combine, .subject = subject, .text = .of(&key) }, out, selected, part);
 }
 
 // MARK: Auto Sync
@@ -382,6 +404,7 @@ fn placed(a: Allocator, set: *const m.Set, orientation: u8) ![]const m.Mask {
 fn turned(a: Allocator, parts: []const m.Component, from: u8, to: u8) Allocator.Error![]const m.Component {
     const out = try a.dupe(m.Component, parts);
     for (out) |*part| switch (part.shape) {
+        .brush, .subject => {}, // Points already follow the upright image.
         .group => |items| part.shape = .{ .group = try turned(a, items, from, to) },
         .linear => |l| part.shape = .{ .linear = .{ .start = turn(l.start, from, to), .end = turn(l.end, from, to) } },
         .radial => |*r| {

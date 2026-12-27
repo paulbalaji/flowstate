@@ -10,13 +10,14 @@ extension Edits {
     ]
 
     // The curve points live only for the call. Edge 0 keeps the original size.
-    package func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false,
+    package func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false, prepared: MaskSet? = nil,
                                _ body: (UnsafePointer<sg_develop_settings>) throws -> T) throws -> T {
         var settings = sg_develop_settings()
         sg_develop_defaults(&settings)
         settings.edge = edge
         frame(&settings)
         guard !geometryOnly else { return try body(&settings) }
+        if let reason = masks?.brushFailure { throw Failure(reason) }
         tone(&settings)
         colour(&settings)
         finish(&settings)
@@ -24,7 +25,10 @@ extension Edits {
         if raw { settings.chroma = 0 }
         var local: OpaquePointer?
         defer { sg_masks_release(local) }
-        if let masks {
+        defer { withExtendedLifetime(prepared) {} }
+        if let prepared {
+            if sg_masks_active(prepared.handle) { settings.masks = prepared.handle }
+        } else if let masks {
             let status = Array(masks.json.utf8).withUnsafeBufferPointer {
                 sg_masks_read($0.baseAddress, $0.count, &local)
             }

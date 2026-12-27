@@ -1,6 +1,7 @@
 //! Source-space selections. Geometry resamples the already adjusted RGB.
 //! Positions are fractions of each axis. Distances use the long edge.
 const std = @import("std");
+const brush = @import("brush.zig");
 const d = @import("develop.zig");
 const Point = [2]f32;
 const Vec = @Vector(2, f32);
@@ -91,11 +92,12 @@ pub const Component = struct {
     feather: f32 = 0,
     combine: enum { add, subtract, intersect } = .add,
     invert: bool = false,
-    shape: union(enum) { linear: Linear, radial: Radial, group: []const Component },
+    shape: union(enum) { linear: Linear, radial: Radial, brush: []const u8, subject: []const u8, group: []const Component },
 
     pub fn validate(self: Component) error{InvalidMask}!void {
         if (self.edge != 0 or self.feather != 0) return invalid;
         switch (self.shape) {
+            .brush, .subject => |key| _ = try brush.head(key),
             .group => |items| {
                 if (items.len == 0) return invalid;
                 for (items) |item| {
@@ -117,11 +119,21 @@ pub const Selection = struct {
     origin: Vec = @splat(0),
     axis: Vec = @splat(0),
     feather: Feather = .{},
+    coverage: []const u16 = &.{},
     children: []const Selection = &.{},
     pub fn init(grid: Grid, component: Component, a: Allocator) error{ InvalidMask, OutOfMemory }!Selection {
+        return resolve(grid, component, a, &.empty);
+    }
+
+    pub fn resolve(grid: Grid, component: Component, a: Allocator, planes: *const brush.Planes) error{ InvalidMask, OutOfMemory }!Selection {
         try component.validate();
         var result = Selection{ .component = component };
         switch (component.shape) {
+            .brush, .subject => |key| {
+                const canvas = planes.get(try brush.head(key)) orelse return invalid;
+                if (canvas.width != grid.width or canvas.height != grid.height) return invalid;
+                result.coverage = canvas.pixels;
+            },
             .linear => |shape| {
                 // The falloff is steeper at one end. Lightroom inverts it by swapping the ends.
                 const l = if (component.invert) @TypeOf(shape){ .start = shape.end, .end = shape.start } else shape;
@@ -149,7 +161,7 @@ pub const Selection = struct {
             .group => |parts| {
                 const children = try a.alloc(Selection, parts.len);
                 for (children, parts, 0..) |*child, part, i| {
-                    child.* = try Selection.init(grid, part, a);
+                    child.* = try Selection.resolve(grid, part, a, planes);
                     if (i == 0) child.component.combine = .add;
                 }
                 result.children = children;
@@ -158,11 +170,12 @@ pub const Selection = struct {
         return result;
     }
 
-    fn value(self: *const Selection, pos: Vec) f32 {
+    fn value(self: *const Selection, pos: Vec, index: usize) f32 {
         switch (self.component.shape) {
+            .brush, .subject => return @as(f32, @floatFromInt(self.coverage[index])) * (1.0 / 65535.0),
             .group => {
                 var sum: f32 = 0;
-                for (self.children) |*child| sum = child.combine(sum, pos);
+                for (self.children) |*child| sum = child.combine(sum, pos, index);
                 return sum;
             },
             .linear => {
@@ -177,8 +190,8 @@ pub const Selection = struct {
         }
     }
 
-    fn combine(self: *const Selection, weight: f32, pos: Vec) f32 {
-        const v = self.value(pos);
+    fn combine(self: *const Selection, weight: f32, pos: Vec, index: usize) f32 {
+        const v = self.value(pos, index);
         const w = if (self.component.invert) 1 - v else v;
         return switch (self.component.combine) {
             .add => weight + (1 - weight) * w,
@@ -195,12 +208,9 @@ pub const Plane = struct {
     uniform: bool = false,
 
     fn evaluate(self: *const Plane, i: usize) f32 {
-        return self.sample(self.grid.centre(i));
-    }
-
-    pub fn sample(self: *const Plane, pos: Vec) f32 {
+        const pos = self.grid.centre(i);
         var w: f32 = 0;
-        for (self.selections) |*s| w = s.combine(w, pos);
+        for (self.selections) |*s| w = s.combine(w, pos, i);
         return w;
     }
 
@@ -422,11 +432,15 @@ pub const Set = struct {
     changes: Changes = @splat(0),
     orientation: u8 = 1,
     locked: bool = false,
+    // Only the map belongs to the set. Its planes live through the render.
+    brushes: brush.Planes = .empty,
+    owned_brushes: std.ArrayList(*brush.Canvas) = .empty,
     snapshot: Snapshot = .{},
     owner: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
     storage: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
 
     pub fn deinit(self: *Set) void {
+        for (self.owned_brushes.items) |plane| plane.deinit();
         self.snapshot.deinit();
         self.owner.deinit();
         self.storage.deinit();
@@ -444,6 +458,15 @@ pub const Set = struct {
             }
         }
         return self;
+    }
+
+    pub fn invalidate(self: *Set) void {
+        const id = Snapshot.revision();
+        for (&self.changes) |*key| if (key.* != 0) {
+            key.* = id;
+        };
+        self.frame = .{};
+        _ = self.storage.reset(.retain_capacity);
     }
 
     pub fn prepare(self: *Set, w: usize, h: usize, previous: ?*const Set) !void {
@@ -482,10 +505,10 @@ pub const Set = struct {
                 continue;
             }
             const selections = try a.alloc(Selection, mask.components.len);
-            for (mask.components, selections) |part, *s| s.* = try Selection.init(grid, part, a);
+            for (mask.components, selections) |part, *s| s.* = try Selection.resolve(grid, part, a, &self.brushes);
             if (selections.len > 0) selections[0].component.combine = .add;
             layer.* = .{ .mask = mask, .scale = mask.amount / 100, .plane = .{ .grid = grid, .selections = selections } };
-            if (area <= available) {
+            if (area <= available and !(selections.len == 1 and selections[0].coverage.len > 0)) {
                 layer.plane.weights = try a.alloc(u16, area);
                 available -= area;
                 if (same and old.?.plane.grid.width == w and old.?.plane.weights.len == area)
@@ -520,6 +543,8 @@ fn sameComponents(a: []const Component, b: []const Component) bool {
     for (a, b) |left, right| {
         if (left.combine != right.combine or left.invert != right.invert or std.meta.activeTag(left.shape) != std.meta.activeTag(right.shape)) return false;
         switch (left.shape) {
+            .brush => |key| if (!std.mem.eql(u8, key, right.shape.brush)) return false,
+            .subject => |key| if (!std.mem.eql(u8, key, right.shape.subject)) return false,
             .group => |before| if (!sameComponents(before, right.shape.group)) return false,
             else => if (!std.meta.eql(left.shape, right.shape)) return false,
         }
@@ -618,7 +643,7 @@ test "an inverted linear gradient falls off like the one in Lightroom" {
     const measured = [_][2]f32{ .{ 0.15, 0.042 }, .{ 0.25, 0.117 }, .{ 0.35, 0.222 }, .{ 0.45, 0.347 }, .{ 0.55, 0.515 }, .{ 0.65, 0.672 }, .{ 0.75, 0.818 }, .{ 0.85, 0.935 } };
     const shape = Component{ .invert = true, .shape = .{ .linear = .{ .start = .{ 0, 0 }, .end = .{ 1, 0 } } } };
     const selection = try Selection.init(Grid.init(100, 100, 1), shape, std.testing.allocator);
-    for (measured) |point| try std.testing.expectApproxEqAbs(point[1], selection.combine(0, .{ point[0], 0 }), 0.02);
+    for (measured) |point| try std.testing.expectApproxEqAbs(point[1], selection.combine(0, .{ point[0], 0 }, 0), 0.02);
 }
 
 test "mask add, subtract and intersect stay distinct from overlapping exposures and zero edits" {

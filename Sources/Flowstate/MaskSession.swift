@@ -5,6 +5,9 @@ import SwiftUI
 @MainActor protocol MaskHost: AnyObject {
     /// The photo being edited, including a change that is still going on.
     var maskPhoto: Photo? { get }
+    var viewer: Imaging { get }
+    var status: String { get set }
+    var brushEdge: Int { get }
     /// Show masks without saving them.
     func stage(masks: MaskRecord?)
     /// Save what is shown, as one Undo step.
@@ -78,6 +81,8 @@ final class MaskSession {
     private var shaped = false
     /// Whether each photo was taken with the camera turned, once known.
     private var sideways = [String: Bool]()
+    let brush = BrushTool()
+    var guide: BrushGuide?
     var colour: OverlayColour = .red
     var renaming: String?
 
@@ -112,7 +117,11 @@ final class MaskSession {
     var items: [MaskItem] { read().items }
     /// The photo's masks were made in a newer version. They stay as they are.
     var newer: Bool { read().newer }
-    var dragging: Bool { drag != nil }
+    var dragging: Bool { drag != nil || brush.drawing }
+    var newBrush: Bool {
+        if case .new = brush.target { return true }
+        return false
+    }
 
     var selectedIndex: Int? {
         let items = items
@@ -125,6 +134,7 @@ final class MaskSession {
     }
 
     var overlayShown: Bool {
+        if newBrush { return pinned || shaped }
         guard let selected, !selected.locked, !sliding else { return false }
         return pinned || shaped
     }
@@ -132,8 +142,11 @@ final class MaskSession {
     // MARK: Changing
 
     func select(mask: String, part: String? = nil) {
+        cancelSubject()
         if maskID != mask || part != nil { partID = part }
         maskID = mask
+        pending = nil
+        resumeBrush()
         renaming = nil
         quiet = false
     }
@@ -161,10 +174,48 @@ final class MaskSession {
         partID = items[mask].parts.indices.contains(part) ? items[mask].parts[part].id : nil
     }
 
+    func resumeBrush() {
+        guard let mask = selectedIndex, let part = selectedPartIndex, items[mask].parts[part].brush else {
+            brush.close()
+            return
+        }
+        brush.arm(.paint(mask, part), in: self)
+    }
+
+    func armBrush(part: MaskCombine? = nil) {
+        cancelSubject()
+        guard !newer, !sliding, part == nil || selected?.locked == false else { return }
+        cancelDrag()
+        pending = nil
+        shaped = true
+        quiet = false
+        if let part, let index = selectedIndex { brush.arm(.append(index, part), in: self) }
+        else { brush.arm(.new, in: self) }
+    }
+
+    func saveStroke(_ photo: Photo, mask: Int, part: Int) {
+        host?.stage(masks: photo.edits.masks)
+        host?.saveStagedMasks()
+        choose(mask, part)
+    }
+
+    func restoreGuide() async {
+        guard let photo, let host, guide == nil else { return }
+        do {
+            let next = try await host.viewer.savedGuide(photo)
+            if !Task.isCancelled, self.photo?.digest == photo.digest { guide = next }
+        } catch {
+            if !Task.isCancelled { host.status = error.localizedDescription }
+        }
+    }
+
     /// One change and one Undo step.
     func send(_ change: MaskChange) {
-        guard drag == nil else { return }
-        if stage(change) { host?.saveStagedMasks() }
+        guard !dragging else { return }
+        if stage(change) {
+            host?.saveStagedMasks()
+            if brush.armed { resumeBrush() }
+        }
     }
 
     /// Inverts what the row of a mask stands for. See `MaskItem.inverted`.
@@ -177,14 +228,14 @@ final class MaskSession {
     func setAmount(_ value: Double) { slide { .amount(mask: $0, value) } }
 
     private func slide(_ change: (Int) -> MaskChange) {
-        guard drag == nil, let mask = selectedIndex else { return }
+        guard !dragging, let mask = selectedIndex else { return }
         (sliding, shaped, quiet) = (true, false, true)
         stage(change(mask))
     }
 
     /// The Feather slider changes the shape, so it shows the overlay instead.
     func soften(_ feather: Double) {
-        guard drag == nil, let mask = selectedIndex, let part = selectedPartIndex,
+        guard !dragging, let mask = selectedIndex, let part = selectedPartIndex,
               var shape = items[mask].parts[part].gradient, shape.radial else { return }
         shape.feather = feather
         (shaped, quiet) = (true, false)
@@ -198,9 +249,41 @@ final class MaskSession {
 
     // MARK: Tool
 
+    @ObservationIgnored private var detection: Task<Void, Never>?
+
+    func cancelSubject() {
+        detection?.cancel()
+        detection = nil
+    }
+
+    func selectSubject(part: MaskCombine? = nil) {
+        cancelSubject()
+        guard !newer, !dragging, !sliding, let source = photo, let imaging = host?.viewer,
+              part == nil || selected?.locked == false else { return }
+        pending = nil
+        brush.close()
+        host?.status = "Ready"
+        let target = part == nil ? nil : selectedIndex
+        detection = Task { [weak self] in
+            do {
+                let result = try await imaging.subject(source, addingTo: target, combine: part ?? .add)
+                guard !Task.isCancelled, let self, source.id == photo?.id, source.digest == photo?.digest,
+                      source.edits == photo?.edits, drag == nil, !sliding else { return }
+                host?.stage(masks: result.record)
+                choose(result.mask, result.part)
+                (shaped, quiet) = (true, false)
+                host?.saveStagedMasks()
+            } catch {
+                if !Task.isCancelled, self?.photo?.id == source.id { self?.host?.status = error.localizedDescription }
+            }
+        }
+    }
+
     func arm(radial: Bool, part: MaskCombine? = nil) {
+        cancelSubject()
         cancelDrag()
         guard !newer, part == nil || selected?.locked == false else { return }
+        brush.close()
         pending = Pending(radial: radial, part: part)
     }
 
@@ -209,7 +292,10 @@ final class MaskSession {
     }
 
     func close() {
+        cancelSubject()
         cancelDrag()
+        brush.close()
+        guide = nil
         pending = nil
         renaming = nil
         (shaped, quiet) = (false, false)
@@ -221,8 +307,12 @@ final class MaskSession {
         case .escape:
             // First the drag, then the gradient about to be drawn. After that Escape closes Masking.
             if cancelDrag() { return true }
+            if brush.armed { brush.close(); shaped = false; return true }
             guard pending != nil else { return false }
             pending = nil
+        case .brushSize(let delta, let feather):
+            if feather { brush.feather = min(100, max(0, brush.feather + Double(delta) * 5)) }
+            else { brush.size = min(100, max(1, brush.size + Double(delta))) }
         case .maskOverlay(let next):
             if next { colour = OverlayColour(rawValue: (colour.rawValue + 1) % OverlayColour.allCases.count) ?? .red }
             else { toggleOverlay() }
@@ -238,7 +328,7 @@ final class MaskSession {
 
     /// Up and Down go through the masks and the gradients of the selected one.
     private func step(_ delta: Int, reorder: Bool) {
-        guard drag == nil, let mask = selectedIndex else { return }
+        guard !dragging, let mask = selectedIndex else { return }
         let items = items, next = mask + delta
         if reorder {
             if items.indices.contains(next) { send(.reorder(mask: mask, to: next)) }
@@ -253,7 +343,7 @@ final class MaskSession {
     }
 
     private func deleteSelected() {
-        guard drag == nil, pending == nil, let mask = selectedIndex else { return }
+        guard !dragging, pending == nil, let mask = selectedIndex else { return }
         if let part = selectedPartIndex { send(.deletePart(mask: mask, part: part)) } else { send(.delete(mask: mask)) }
     }
 
@@ -334,6 +424,7 @@ final class MaskSession {
     /// True when there was something to call off.
     @discardableResult
     func cancelDrag() -> Bool {
+        if brush.drawing { brush.discard(); return true }
         guard let drag else { return false }
         self.drag = nil
         (maskID, partID) = drag.selection
@@ -347,6 +438,7 @@ final class MaskSession {
 
 extension Library: MaskHost {
     var maskPhoto: Photo? { originalOffline ? nil : active.map(previewPhoto) }
+    var brushEdge: Int { workspace.zoom != 0 ? 0 : 2048 }
 
     func stage(masks: MaskRecord?) {
         guard let active else { return }

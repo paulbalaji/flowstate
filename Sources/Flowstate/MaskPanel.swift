@@ -11,13 +11,14 @@ struct MaskPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(session.selected?.name ?? "Masks").font(.system(size: Style.heading, weight: .medium)).foregroundStyle(Color.ink)
+            Text(session.newBrush ? "Brush" : session.selected?.name ?? "Masks").font(.system(size: Style.heading, weight: .medium)).foregroundStyle(Color.ink)
                 .lineLimit(1).truncationMode(.middle).frame(height: Style.headerHeight).accessibilityAddTraits(.isHeader)
             if session.newer { notice("Made in a newer version. These masks can’t be shown or changed here. Reset removes them.") }
             else if session.items.isEmpty { empty }
+            if session.brush.armed { brushControls }
             if let hint { notice(hint) }
-            else if !session.newer, session.items.isEmpty { notice("Choose one, then drag on the photo.") }
-            if let selected = session.selected {
+            else if !session.newer, session.items.isEmpty { notice("Drag to draw a gradient, paint with Brush or select the subject.") }
+            if let selected = session.selected, !session.newBrush {
                 if selected.locked {
                     notice("\(selected.lockedTitle)\(selected.lockedKind?.hasPrefix("Local") == true ? " in a mask has" : " masks have") no effect yet. This one stays until you delete it.")
                 } else { settings(selected) }
@@ -31,6 +32,7 @@ struct MaskPanel: View {
     }
 
     private var hint: String? {
+        if session.brush.armed { return "Paint on the photo. Hold Option to erase." }
         guard let pending = session.pending else { return nil }
         return pending.radial ? "Drag on the photo from the centre." : "Drag on the photo."
     }
@@ -52,7 +54,31 @@ struct MaskPanel: View {
                 }.buttonStyle(MaskKeyStyle(on: session.pending == .init(radial: radial, part: nil), wide: true))
                     .help("Hold Shift while you drag to keep it \(radial ? "round" : "level or upright")")
             }
+            selection("Brush", icon: "paintbrush", on: session.newBrush) { session.armBrush() }
+            selection("Subject", icon: "person.crop.rectangle") { session.selectSubject() }
         }.padding(.horizontal, -Style.bleed)
+    }
+
+    private func selection(_ title: String, icon: String, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).frame(width: 24)
+                Text(title).foregroundStyle(Color.ink)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, Style.bleed).frame(height: Style.row)
+        }.buttonStyle(MaskKeyStyle(on: on, wide: true)).accessibilityLabel(title)
+    }
+
+    private var brushControls: some View {
+        @Bindable var brush = session.brush
+        return VStack(alignment: .leading, spacing: 0) {
+            DevelopSlider("Size", value: $brush.size, range: 1...100, neutral: 12).help("Change size with [ and ]")
+            DevelopSlider("Feather", value: $brush.feather, range: 0...100, neutral: 50).help("Change feather with Shift and [ or ]")
+            DevelopSlider("Flow", value: $brush.flow, range: 1...100, neutral: 100)
+            Toggle("Follow edges", isOn: $brush.follow).toggleStyle(StudioToggleStyle())
+                .frame(height: Style.row)
+                .help("Paint within an area of similar colour. Best for clear edges such as a skyline. Leave off for hair, fine leaves or soft shading.")
+        }.environment(\.finishEdit, {})
     }
 
     private func settings(_ item: MaskItem) -> some View {

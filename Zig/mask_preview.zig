@@ -3,7 +3,7 @@
 const std = @import("std");
 const m = @import("masks.zig");
 const d = @import("develop.zig");
-const Kind = enum(u32) { header, linear, radial, begin, end, adjust, mask };
+const Kind = enum(u32) { header, linear, radial, begin, end, adjust, mask, brush };
 const Packet = extern struct {
     kind: Kind,
     count: u32 = 0,
@@ -15,23 +15,34 @@ const Packet = extern struct {
 const pages = std.heap.page_allocator;
 pub const Commands = struct {
     list: std.ArrayList(Packet) = .empty,
+    brushes: std.ArrayList(*anyopaque) = .empty,
     active: m.Edits = .{},
 
     pub fn deinit(self: *Commands) void {
         self.list.deinit(pages);
+        self.brushes.deinit(pages);
     }
 
     pub fn bytes(self: Commands) []const u8 {
         return std.mem.sliceAsBytes(self.list.items);
     }
 
-    fn components(self: *Commands, parts: []const m.Component, grid: m.Grid, arena: std.mem.Allocator) error{ InvalidMask, OutOfMemory }!void {
+    fn components(self: *Commands, set: *const m.Set, parts: []const m.Component, grid: m.Grid, arena: std.mem.Allocator) error{ InvalidMask, OutOfMemory }!void {
         for (parts, 0..) |part, i| {
             var packet = Packet{ .kind = undefined, .op = if (i == 0) 0 else @backingInt(part.combine), .flags = @intFromBool(part.invert) };
             if (part.shape == .group) {
                 try self.list.append(pages, .{ .kind = .begin });
-                try self.components(part.shape.group, grid, arena);
+                try self.components(set, part.shape.group, grid, arena);
                 packet.kind = .end;
+            } else if (part.shape == .brush or part.shape == .subject) {
+                const key = if (part.shape == .brush) part.shape.brush else part.shape.subject;
+                const plane = set.brushes.get(try @import("brush.zig").head(key)) orelse return error.InvalidMask;
+                if (plane.width != grid.width or plane.height != grid.height) return error.InvalidMask;
+                try self.brushes.append(pages, plane.handle);
+                packet.kind = .brush;
+                packet.count = plane.width;
+                // Byte 24 is the aligned device pointer in BrushSample.
+                packet.values[1..3].* = @bitCast(plane.address);
             } else {
                 const shape = try m.Selection.init(grid, part, arena);
                 packet.kind = if (part.shape == .linear) .linear else .radial;
@@ -58,7 +69,7 @@ pub const Commands = struct {
             if (!mask.active()) continue;
             const start = self.list.items.len;
             try self.list.append(pages, .{ .kind = .mask });
-            try self.components(mask.components, grid, pages);
+            try self.components(set, mask.components, grid, pages);
             var packet = Packet{ .kind = .adjust, .flags = @intFromBool(mask.invert) };
             inline for (@typeInfo(m.Edits).@"struct".field_names, 0..) |name, i| {
                 const amount = mask.edits.strength(name) * mask.amount / 100;

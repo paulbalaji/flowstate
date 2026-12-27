@@ -173,7 +173,7 @@ extension Checks {
                    key.version(ofOlder: mono, profile: names[5]) == 2 && key.version(ofOlder: colour, profile: names[5]) == nil,
                    "offline copies with the same white balance keep their own profile")
         let copiesOnDisk = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v3 ") }) else {
+        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v\(Rendering.current) ") }) else {
             throw Failure("Missing backup before the treatment update")
         }
         let saved = try Catalogue.project(backup, cache: folder, rendering: 2).load()
@@ -477,7 +477,7 @@ extension Checks {
         return bytes
     }
 
-    private static func run(_ file: URL, _ sql: String) throws {
+    static func run(_ file: URL, _ sql: String) throws {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         guard sqlite3_open(file.path, &db) == SQLITE_OK, sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
@@ -493,7 +493,7 @@ extension Checks {
         return try records.map { try String(decoding: JSONSerialization.data(withJSONObject: $0, options: .sortedKeys), as: UTF8.self) }
     }
 
-    private static func text(_ file: URL, _ sql: String) throws -> String {
+    static func text(_ file: URL, _ sql: String) throws -> String {
         var db: OpaquePointer?, row: OpaquePointer?
         defer { sqlite3_finalize(row); sqlite3_close(db) }
         guard sqlite3_open(file.path, &db) == SQLITE_OK, sqlite3_prepare_v2(db, sql, -1, &row, nil) == SQLITE_OK,

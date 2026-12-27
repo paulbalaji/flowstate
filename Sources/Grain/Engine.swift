@@ -154,10 +154,10 @@ package final class EngineFrame: @unchecked Sendable {
     var needsFit: Bool { sg_raw_needs_fit(handle, 0) }
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
-    func image(_ edits: Edits, edge: Int, geometryOnly: Bool) throws -> CGImage {
+    func image(_ edits: Edits, edge: Int, geometryOnly: Bool, prepared: MaskSet? = nil) throws -> CGImage {
         let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
         var settings = settings(edits)
-        return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, raw: true) { develop in
+        return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, raw: true, prepared: prepared) { develop in
             settings.develop = develop
             return try Imaging.engineImage(width, height, develop) { output, w, h in
                 let status = sg_raw_profile(handle, Int32(profile), output.baseAddress, w, h, &settings)
@@ -333,7 +333,7 @@ package actor EngineQueue {
         }
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
         let frame = try native(photo, keep: keep)
-        guard frame.needsFit else { return nil }
+        guard frame.needsFit, photo.edits.masks?.book == nil else { return nil }
         try Imaging.checkMemory(frame.width, frame.height, memory: memory)
         let image = try frame.image(photo.edits, edge: 2048, geometryOnly: false)
         try Task.checkCancellation()
@@ -475,6 +475,8 @@ extension Imaging {
 
     // The engine works on whole pictures. Say so before it asks for more memory
     // than the Mac has, since a failed allocation would close the app.
+    func checkMemory(_ width: Int, _ height: Int) throws { try Self.checkMemory(width, height, memory: memory) }
+
     static func checkMemory(_ width: Int, _ height: Int, memory: UInt64) throws {
         let needed = Double(width) * Double(height) * Self.bytesPerPixel
         guard needed <= Double(memory) * 0.75 else {
@@ -483,7 +485,7 @@ extension Imaging {
     }
 
     package nonisolated func needsFit(_ photo: Photo) -> Bool {
-        guard photo.isRaw, !photo.needsDetails, !photo.pendingBalance else { return false }
+        guard photo.isRaw, photo.edits.masks?.book == nil, !photo.needsDetails, !photo.pendingBalance else { return false }
         return engine.frame(photo)?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
     }
 
@@ -505,7 +507,10 @@ extension Imaging {
                  format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         try Self.checkMemory(frame.width, frame.height, memory: memory)
-        let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly)
+        let prepared = try geometryOnly ? nil : brushMasks(edits, frame.width, frame.height) {
+            CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
+        }
+        let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly, prepared: prepared)
         try Task.checkCancellation()
         return try context.convert(image, format: format, space: outputSpace)
     }
@@ -518,7 +523,8 @@ extension Imaging {
         let width = Int(picture.extent.width), height = Int(picture.extent.height)
         try Self.checkMemory(width, height, memory: memory)
         let source = try proPhoto(picture, width, height)
-        let image = try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
+        let prepared = try geometryOnly ? nil : brushMasks(edits, width, height) { picture }
+        let image = try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, prepared: prepared) { develop in
             try (geometryOnly ? Edits() : edits).withPictureSettings(develop) { settings in
                 settings.cancelled = Self.cancelled(width, height)
                 return try Self.engineImage(width, height, develop, alpha: true) { output, w, h in

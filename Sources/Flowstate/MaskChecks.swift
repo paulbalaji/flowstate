@@ -251,4 +251,29 @@ import SwiftUI
     try key("\u{1b}")
     if lib.masking { try key("\u{1b}") }
     guard lib.develop, !lib.masking else { throw fail("Escape") }
+
+    // Undo and History decode JSON records. The selection itself is stored
+    // separately in the project and must still be usable after restoring.
+    lib.select(photos[0])
+    let subject = try [Float(1), 0, 1, 0].withUnsafeBufferPointer {
+        try MaskSet.subject(nil, mask: nil, combine: .add, width: 2, height: 2, pixels: $0, stride: 2).record
+    }
+    group { lib.change { $0.edits.masks = subject } }
+    undo.undo()
+    undo.redo()
+    guard lib.error == nil, lib.active?.edits.masks?.hasSubject == true else { throw fail("Redo lost the Subject selection") }
+    group { lib.change { $0.edits.masks = nil } }
+    guard let step = lib.history(photos[0].id)?.first, let active = lib.active else { throw fail("missing History") }
+    group { lib.restoreStep(step, on: active) }
+    guard lib.active?.edits.masks?.hasSubject == true, try masks(0) == subject else { throw fail("History lost Subject") }
+    let unchanged = try masks(1)
+    lib.selected = [photos[0].id, photos[1].id]
+    lib.beginSettings(.syncSettings)
+    group { lib.confirmSettings([.masks]) }
+    guard try masks(1) == unchanged else { throw fail("Sync replaced another photo’s selection with Subject") }
+    lib.beginSettings(.copySettings)
+    lib.confirmSettings([.masks])
+    lib.select(photos[1])
+    group { lib.paste() }
+    guard try masks(1) == unchanged else { throw fail("Paste replaced another photo’s selection with Subject") }
 }

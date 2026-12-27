@@ -139,7 +139,7 @@ extension Checks {
         return bytes
     }
 
-    private static func compareCanvas(_ frames: [(CanvasFrame, CGImage)], clipping: Bool) async throws {
+    static func compareCanvas(_ frames: [(CanvasFrame, CGImage)], clipping: Bool) async throws {
         let colour = CGColorSpace(name: CGColorSpace.sRGB)!
         let layout = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
         for (frame, reference) in frames {
