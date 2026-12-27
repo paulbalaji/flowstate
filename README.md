@@ -184,7 +184,7 @@ In the unreleased build, edit a photo and choose **Settings → Save Preset…**
 
 Your folders appear above Lightroom’s. Click the arrow to see what will change. Click the name to apply it to this photo, or to the selection with Auto Sync on. ⌘Z undoes the whole change. Control-click a preset you made to rename it, move it, update it from the current photo or move it to the Trash.
 
-All catalogues share your presets. To take them to another Mac, copy the contents of `~/Library/Application Support/flowstate/Presets` to the same folder there and choose **Settings → Read Presets Again**.
+If you replace a preset, press ⌘Z to restore the previous settings. All catalogues share your presets. To take them to another Mac, copy the contents of `~/Library/Application Support/flowstate/Presets` to the same folder there and choose **Settings → Read Presets Again**.
 
 ## Bring presets and catalogues from Lightroom
 

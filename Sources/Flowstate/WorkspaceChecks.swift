@@ -2263,6 +2263,18 @@ func checkMixedDeliveries(_ root: URL) throws {
     editor.beginPreset()
     _ = editor.savePreset(name: "Light", folder: "Studio", groups: [.exposure], replacing: nil)
     guard let saved = personal.presets.first else { throw Failure("The second catalogue cannot see the saved preset") }
+    let original = try Data(contentsOf: saved.id)
+    editor.change { $0.edits.exposure = 2 }
+    let history = UndoManager()
+    editor.undo = history
+    editor.beginPreset()
+    _ = editor.savePreset(name: "Light", folder: "Studio", groups: [.exposure], replacing: saved)
+    let replacement = try Data(contentsOf: saved.id)
+    history.undo()
+    guard replacement != original, try Data(contentsOf: saved.id) == original else { throw Failure("Undo lost the previous preset") }
+    history.redo()
+    guard try Data(contentsOf: saved.id) == replacement else { throw Failure("Redo lost the replacement preset") }
+    history.undo()
     for preset in [preset, saved] {
         for sync in [false, true] {
             let lib = try Library(catalogue: catalogue)

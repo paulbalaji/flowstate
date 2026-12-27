@@ -49,6 +49,9 @@ extension Library {
         do {
             let saved = try personal.store.save(name: name, folder: folder, edits: source?.edits, raw: source?.isRaw ?? false,
                                                 groups: groups, original: editingPreset, replacing: replacing)
+            if let prior = editingPreset ?? replacing {
+                undoPreset(saved, previous: prior, restoring: editingPreset == nil ? nil : replacing, removing: nil)
+            }
             personal.changed(saved)
             if appliedPreset?.preset == saved.id { appliedPreset = nil }
             savedFolder = saved.group
@@ -56,6 +59,18 @@ extension Library {
         } catch let conflict as PresetConflict { return conflict.existing }
         catch { self.error = error.localizedDescription }
         return nil
+    }
+
+    private func undoPreset(_ current: Preset, previous: Preset, restoring: Preset?, removing: Preset?) {
+        registerUndo { library in
+            try library.personal.store.restore(previous, over: current, restoring: restoring, removing: removing)
+            library.personal.changed(previous)
+            if let restoring { library.personal.changed(restoring) }
+            if let removing { library.personal.changed(removing, deleted: true) }
+            library.appliedPreset = nil
+            library.undoPreset(previous, previous: current, restoring: removing, removing: restoring)
+        }
+        undo?.setActionName("Replace Preset")
     }
 
     func deletePreset(_ preset: Preset, restoring: Bool = false) {

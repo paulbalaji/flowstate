@@ -89,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Undo restores the previous settings when you replace a Develop preset.
 - Editing keywords while a photo loads keeps the photographer’s credit from the original.
 - If the catalogue cannot save an export record, the finished file and previous file’s location still appear in the results. Try Again skips the finished file.
 - Rating or editing photos while they load keeps their import order and export numbering after reopening.
