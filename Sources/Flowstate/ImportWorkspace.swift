@@ -188,6 +188,7 @@ struct ImportWorkspace: View {
             }
         }
         lib.ingest(selection.selectedFiles, destination: folder, second: backup,
+                   omitted: selection.files.count - selection.selectedCount,
                    photographer: name.trimmingCharacters(in: .whitespacesAndNewlines), reviewing: reviewing)
         lib.sheet = nil
     }

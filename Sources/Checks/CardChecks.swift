@@ -52,6 +52,15 @@ extension Checks {
                    Data(contentsOf: sam.appending(path: b.lastPathComponent)) == bytesB,
                    "two photographers keep distinct files with the same name")
 
+        let audit = try await ImportBatch(engine: engine, destination: alex, photographer: "Alex", library: [photo])
+        let plan = try await audit.plan([a])
+        let checked = try await audit.copy(plan.items[0], second: nil)
+        try bytesB.write(to: photo.url, options: .atomic)
+        let changedCopies = await audit.recheck()
+        try expect(checked.failures.isEmpty && changedCopies == ["\(photo.url.path) · The checked copy changed or disappeared."],
+                   "a replaced duplicate cannot count as a safe copy at the end of import")
+        try bytesA.write(to: photo.url, options: .atomic)
+
         let offline = root.appending(path: "Offline")
         try manager.moveItem(at: cardA, to: offline)
         try await expectError("disconnected card cannot start import") {

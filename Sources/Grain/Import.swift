@@ -265,6 +265,13 @@ package actor ImportBatch {
     let destination: URL?
     let photographer: String
     private var unavailable: String?
+    private var receipts = [URL: FileStamp]()
+
+    package func recheck() -> [String] {
+        receipts.compactMap { url, stamp in
+            (try? FileStamp(url)) == stamp ? nil : "\(url.path) · The checked copy changed or disappeared."
+        }.sorted()
+    }
     var known = [String: String]()
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
@@ -426,6 +433,7 @@ package actor ImportBatch {
                 try flush(folder.fileDescriptor)
                 guard try FileStamp(match.url) == match.stamp else { throw Failure("The destination changed during import.") }
                 guard try FileStamp(url) == source else { throw Failure("The original changed during import.") }
+                receipts[match.url] = match.stamp
                 // Recover only an uncatalogued copy at the exact destination.
                 if known[match.url.path] == digest || match.url.path != target.path { return nil }
                 recovery = match
@@ -442,6 +450,7 @@ package actor ImportBatch {
             throw Failure("The destination changed during import.")
         }
         if destination != nil, recovery == nil {
+            receipts[target] = stamp
             verified[digest, default: []].append((target, stamp))
         }
         return Original(source: url, url: target, digest: digest, stamp: stamp)

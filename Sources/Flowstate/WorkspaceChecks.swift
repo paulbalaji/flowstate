@@ -359,7 +359,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     disconnectAfterFirst(lib, name: files[0].lastPathComponent)
     runImport()
     guard lib.job == nil, lib.status.contains("1 failed"), lib.status.contains("Cancelled"),
-          lib.error?.components(separatedBy: "\n") == ["Card disconnected.", lib.status, failures[0]] else {
+          lib.error?.components(separatedBy: "\n").prefix(3) == ["Card disconnected.", lib.status, failures[0]] else {
         throw Failure("Card removal lost the first import conflict")
     }
 }

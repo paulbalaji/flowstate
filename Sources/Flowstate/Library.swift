@@ -910,7 +910,8 @@ final class Library {
         }
     }
 
-    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, photographer: String, reviewing: Bool = false) {
+    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, omitted: Int = 0,
+                photographer: String, reviewing: Bool = false) {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Rescan tracked folders before importing."; return }
         run { [self] in
@@ -964,6 +965,7 @@ final class Library {
                 } catch is CancellationError { break }
                 catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
             }
+            let transferFailures = failures.count
             for (i, item) in ready.enumerated() {
                 if Task.isCancelled { break }
                 let file = item.source
@@ -981,8 +983,31 @@ final class Library {
                 } catch is CancellationError { break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
             }
-            let counts = "\(added) imported  ·  \(queue.progress.skipped) skipped  ·  \(failures.count) failed"
-            status = Task.isCancelled ? "Cancelled  ·  " + counts : counts
+            let notAdded = failures.count - transferFailures
+            var changed = await batch.recheck()
+            if let backup { changed += await backup.recheck() }
+            failures.append(contentsOf: changed)
+            let failed = transferFailures + changed.count
+            let unchecked = queue.progress.total - queue.progress.completed
+            let total = files.count
+            let scope = omitted == 0 ? "" : "selected "
+            let drives = backup == nil ? "" : " on both drives"
+            if Task.isCancelled || unchecked > 0 {
+                status = "Cancelled with \(unchecked) files unchecked and \(failed) failed checks."
+                for file in plan.items.dropFirst(queue.progress.completed) {
+                    failures.append("\(file.url.path) · Cancelled before verification.")
+                }
+            } else if failed > 0 {
+                let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
+                status = "Copy incomplete (\(failed) failed checks, \(added) imported) · \(reason)"
+            } else {
+                let subject = total == 1 ? "1 \(scope)photo is" : "All \(total) \(scope)photos are"
+                var details = [String]()
+                if omitted > 0 { details.append("\(omitted) left unselected") }
+                if notAdded > 0 { details.append("\(notAdded) could not be added") }
+                let note = details.isEmpty ? "" : ", \(details.joined(separator: ", "))"
+                status = "\(subject) copied and checked\(drives)\(note)."
+            }
             if !failures.isEmpty || error != nil {
                 error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
             }
