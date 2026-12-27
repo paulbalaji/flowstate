@@ -63,11 +63,11 @@ extension Edits {
 /// A copy of one original with its edits. Lightroom reads them inside a DNG and
 /// beside any other RAW.
 package struct LightroomCopy {
-    let raw: Data
+    package let raw: Data
     let sidecar: Data?
     private(set) var notes: LightroomNotes
 
-    init(_ source: Photo, data: Data) throws {
+    package init(_ source: Photo, data: Data) throws {
         guard let image = CGImageSourceCreateWithData(data as CFData, Imaging.referenceOptions(source.url)), let orientation = Photo.orientation(image) else {
             throw Failure("Could not read which way up the original is.")
         }
@@ -185,7 +185,8 @@ package struct LightroomCopy {
         }
         guard let xmp, xmp.range(of: Data("x:xmptk=\"\(writer)\"".utf8)) != nil,
               let document = try? XMLDocument(data: xmp, options: [.nodeLoadExternalEntitiesNever]),
-              let text = try? document.nodes(forXPath: "//*[local-name()='DateTimeOriginal']").first(where: { $0.uri == "http://ns.adobe.com/exif/1.0/" })?.stringValue,
+              // Our metadata is the second description. What another app left in a DNG comes after it.
+              let text = try? document.nodes(forXPath: "/*/*/*[2]/*[local-name()='DateTimeOriginal']").first(where: { $0.uri == "http://ns.adobe.com/exif/1.0/" })?.stringValue,
               text.utf8.count >= 19 else { return nil }
         var time = text.prefix(10).replacingOccurrences(of: "-", with: ":") + " " + text.dropFirst(11).prefix(8)
         return time.withUTF8 { sg_capture_valid($0.baseAddress, $0.count) } ? time : nil
@@ -200,8 +201,10 @@ package struct LightroomCopy {
               let root = existing.rootElement() else { throw unreadable }
         let graph = root.localName == "RDF" ? root : root.elements(forLocalName: "RDF", uri: rdf.uri).first
         guard let descriptions = graph?.elements(forLocalName: "Description", uri: rdf.uri), !descriptions.isEmpty else { throw unreadable }
-        var replaced = false
-        for node in descriptions {
+        // The first two in our own copy are the settings and metadata that this one writes afresh.
+        let ours = root.attribute(forName: "x:xmptk")?.stringValue == writer
+        var replaced = ours
+        for node in descriptions.dropFirst(ours ? 2 : 0) {
             for field in (node.attributes ?? []) + (node.children ?? []) {
                 let settings = field.uri == "http://ns.adobe.com/camera-raw-settings/1.0/"
                 if settings { replaced = true }
@@ -242,13 +245,13 @@ package struct LightroomCopy {
         }
     }
 
-    struct Settings {
+    package struct Settings {
         fileprivate let name: String
         fileprivate let data: Data
         fileprivate let directory: Int32
 
         /// Takes back the settings when their RAW could not be saved. Leaves a file that someone else has put there.
-        func withdraw() {
+        package func withdraw() {
             let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
             guard fd >= 0 else { return }
             let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
@@ -257,7 +260,7 @@ package struct LightroomCopy {
     }
 
     /// Never replaces a file. Nil for a DNG, which carries its settings inside.
-    func publishSettings(for raw: String, in directory: Int32) throws -> Settings? {
+    package func publishSettings(for raw: String, in directory: Int32) throws -> Settings? {
         guard !Self.occupied(raw, in: directory) else { throw Failure(Self.taken) }
         guard let sidecar else { return nil }
         let settings = Settings(name: (raw as NSString).deletingPathExtension + ".xmp", data: sidecar, directory: directory)

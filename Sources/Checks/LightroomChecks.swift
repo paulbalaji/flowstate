@@ -378,5 +378,56 @@ extension Checks {
                    xml.nodes(forXPath: "//@*[local-name()='Exposure2012']").first?.stringValue == "1.25" &&
                    ["DateTimeOriginal", "DateCreated", "CreateDate"].allSatisfy { try xml.nodes(forXPath: "//*[local-name()='\($0)']").isEmpty },
                    "DNG has embedded settings, unchanged strips, no added capture time and no external sidecar")
+
+        // Another app's metadata stays in the copy, but its time never turns into a correction. Our own is written afresh.
+        let foreign = Data("""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Other"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="Other" \
+            xmlns:xap="http://ns.adobe.com/xap/1.0/" xmlns:exif="http://ns.adobe.com/exif/1.0/" xap:Rating="2" xap:Label="Red">\
+            <exif:DateTimeOriginal>2001-02-03T04:05:06+09:00</exif:DateTimeOriginal></rdf:Description></rdf:RDF></x:xmpmeta>
+            """.utf8)
+        func embed(_ xml: Data) throws -> Data {
+            try original.withUnsafeBytes { bytes in
+                try xml.withUnsafeBytes { xml in
+                    var size = 0
+                    guard let copy = sg_dng_embed(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, xml.bindMemory(to: UInt8.self).baseAddress, xml.count, 1, &size)
+                    else { throw Failure("Could not embed metadata") }
+                    defer { sg_bytes_free(copy, size) }
+                    return Data(bytes: copy, count: size)
+                }
+            }
+        }
+        func copied(_ bytes: Data, corrected: Bool) throws -> (raw: Data, time: String?, times: [String], ratings: Int, abouts: Set<String>, label: Int) {
+            var photo = sample
+            if corrected { TimeCorrection.shift(seconds: 90).apply(to: &photo) }
+            let raw = try LightroomCopy(photo, data: bytes).raw
+            let xml = try raw.withUnsafeBytes { bytes in
+                var size = 0
+                guard let ptr = sg_dng_packet(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &size) else { throw Failure("Missing DNG metadata") }
+                return try XMLDocument(data: Data(bytes: ptr, count: size))
+            }
+            func all(_ name: String) throws -> [String] {
+                try xml.nodes(forXPath: "//*[local-name()='\(name)']|//@*[local-name()='\(name)']").compactMap(\.stringValue)
+            }
+            return try (raw, LightroomCopy.correctedTime(dng, raw), all("DateTimeOriginal"), all("Rating").count, Set(all("about")), all("Label").count)
+        }
+        let theirsKept = try copied(embed(foreign), corrected: false), ours = try copied(embed(foreign), corrected: true)
+        let reset = try copied(ours.raw, corrected: false)
+        try expect(theirsKept.time == nil && theirsKept.times == ["2001-02-03T04:05:06+09:00"] && ours.time == "2026:04:20 05:13:39" && ours.times.count == 1 &&
+                   reset.time == nil && reset.times.isEmpty && [theirsKept, ours, reset].allSatisfy { $0.ratings == 1 && $0.abouts == [""] && $0.label == 1 },
+                   "a DNG keeps another app’s metadata, whose time is no correction, and a time that was reset goes")
+
+        // A RAW with the same name can arrive once the XMP file is there.
+        let parent = open(out.path, O_RDONLY | O_DIRECTORY)
+        defer { close(parent) }
+        let pair = try LightroomCopy(photo, data: bytes), arrived = out.appending(path: "race.CR3"), note = out.appending(path: "race.xmp")
+        let mine = try pair.publishSettings(for: "race.CR3", in: parent)
+        try Data([7]).write(to: arrived)
+        mine?.withdraw()
+        let gone = !files.fileExists(atPath: note.path)
+        try files.removeItem(at: arrived)
+        let edited = try pair.publishSettings(for: "race.CR3", in: parent)
+        try existing.write(to: note)
+        edited?.withdraw()
+        try expect(try mine != nil && gone && edited != nil && Data(contentsOf: note) == existing, "a failed RAW takes back our XMP file and no other")
     }
 }
