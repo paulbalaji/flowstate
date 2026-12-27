@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 230" font-family="system-ui, 'Helvetica Neue', sans-serif" stroke-linejoin="round" stroke-linecap="round">
+<path d="M3 3H93L133 43V163H3Z" fill="#262626" stroke="#b0b0b0" stroke-width="4"/>
+<path d="M93 3V43H133" fill="none" stroke="#b0b0b0" stroke-width="4"/>
+<path d="M26 76H110M26 104H110M26 132H110" stroke="#6a6a6a" stroke-width="5"/>
+<circle cx="78" cy="76" r="8" fill="#cfcfcf"/><circle cx="48" cy="104" r="8" fill="#cfcfcf"/><circle cx="92" cy="132" r="8" fill="#cfcfcf"/>
+<path d="M160 84H212M196 68L212 84L196 100" fill="none" stroke="#8c8c8c" stroke-width="4"/>
+<rect x="242" y="36" width="128" height="96" rx="8" fill="#262626" stroke="#8c8c8c" stroke-width="4"/>
+<path d="M262 110H322" stroke="#6a6a6a" stroke-width="5"/><circle cx="350" cy="110" r="5" fill="#cfcfcf"/>
+<g stroke="#b0b0b0" stroke-width="4"><rect x="474" y="22" width="126" height="86" fill="#2c2c2c"/><rect x="456" y="40" width="126" height="86" fill="#2c2c2c"/><rect x="438" y="58" width="126" height="86" fill="#333"/></g>
+<path d="M448 134L480 92L500 114L520 98L554 134Z" fill="#7a7a7a"/><circle cx="542" cy="78" r="7" fill="#cfcfcf"/>
+<path d="M626 84H678M662 68L678 84L662 100" fill="none" stroke="#8c8c8c" stroke-width="4"/>
+<rect x="693" y="36" width="128" height="96" rx="8" fill="#262626" stroke="#8c8c8c" stroke-width="4"/>
+<path d="M713 110H773" stroke="#6a6a6a" stroke-width="5"/><circle cx="801" cy="110" r="5" fill="#cfcfcf"/>
+<text x="0" y="198" fill="#cfcfcf" font-size="18" font-weight="600">Your edits</text><text x="0" y="221" fill="#8c8c8c" font-size="15">Back up the catalogue</text>
+<text x="436" y="198" fill="#cfcfcf" font-size="18" font-weight="600">Your photos</text><text x="436" y="221" fill="#8c8c8c" font-size="15">Copy the originals yourself</text>
+</svg>
