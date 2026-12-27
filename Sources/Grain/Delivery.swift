@@ -94,35 +94,115 @@ extension Imaging {
 // Use the same comparison for planning and for the live catalogue at publication.
 struct OriginalFiles: Sendable {
     let folder: URL
-    let replacing: Bool
-    var names = Set<String>()
-    var identities = Set<FileStamp.Identity>()
+    private var folders = [PathKey: Folder]()
+    private var grouped = [PathKey: [String]]()
+    private(set) var names = Set<String>()
 
     static func fold(_ name: String) -> String {
         name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
-    func contains(_ name: String, identity: FileStamp.Identity?) -> Bool {
-        names.contains(Self.fold(name)) || identity.map(identities.contains) == true
+    private struct Folder: Sendable {
+        let destination: Bool
+        private var stamp: FileStamp?
+        var links = Set<String>()
+
+        func unchanged(_ path: String) -> Bool {
+            var current = stat()
+            return stat(path, &current) == 0 && FileStamp(current) == stamp
+        }
+
+        init(_ path: String, destination folder: URL, identity: FileStamp.Identity, replacing: Bool) throws {
+            var info = stat()
+            let found = stat(path, &info) == 0
+            let current = FileStamp(info)
+            destination = (found && current.identity == identity) || fold(path) == fold(folder.path)
+            func unavailable() throws {
+                if replacing {
+                    throw Failure("Cannot replace files because the photos in “\((path as NSString).lastPathComponent)” could not be checked.")
+                }
+            }
+            guard found, let directory = opendir(path) else { try unavailable(); return }
+            defer { closedir(directory) }
+            while true {
+                errno = 0
+                guard let entry = readdir(directory) else {
+                    if errno != 0 { try unavailable(); return }
+                    break
+                }
+                let type = entry.pointee.d_type
+                guard type == DT_LNK || type == DT_UNKNOWN else { continue }
+                let name = withUnsafeBytes(of: entry.pointee.d_name) {
+                    String(decoding: $0.prefix(Int(entry.pointee.d_namlen)), as: UTF8.self)
+                }
+                if type == DT_UNKNOWN {
+                    guard fstatat(dirfd(directory), name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { try unavailable(); return }
+                    guard info.st_mode & S_IFMT == S_IFLNK else { continue }
+                }
+                links.insert(fold(name))
+            }
+            stamp = current
+        }
     }
 
-    init(_ urls: [URL], in folder: URL, replacing: Bool) throws {
-        self.folder = folder
-        self.replacing = replacing
-        let directory = Self.fold(folder.path)
-        for url in urls {
+    init(in folder: URL) { self.folder = folder }
+
+    @concurrent func checking(_ paths: [String], replacing: Bool) async throws -> OriginalFiles {
+        var result = OriginalFiles(in: folder)
+        for path in paths {
             try Task.checkCancellation()
-            let path = url.standardizedFileURL.resolvingSymlinksInPath()
-            if Self.fold(path.deletingLastPathComponent().path) == directory {
-                names.insert(Self.fold(path.lastPathComponent))
-            }
-            if replacing, let stamp = try? FileStamp(url) { identities.insert(stamp.identity) }
+            let bytes = path.utf8
+            // A virtual copy's key starts with a version ID before the absolute path.
+            guard let start = bytes.firstIndex(of: 47), let end = bytes.lastIndex(of: 47) else { continue }
+            let parent = PathKey(start == end ? "/" : String(decoding: bytes[start..<end], as: UTF8.self))
+            result.grouped[parent, default: []].append(String(decoding: bytes[bytes.index(after: end)...], as: UTF8.self))
         }
+        result.folders = folders.filter { result.grouped[$0.key] != nil }
+        return try await result.inspected(result.grouped.keys.filter { result.folders[$0] == nil }, replacing: replacing)
+    }
+
+    // The catalogue can stay unchanged while a directory or a file in it
+    // becomes a link. Check directories off the workspace actor before Replace.
+    @concurrent func refreshed() async throws -> OriginalFiles {
+        let changed = folders.compactMap { $0.value.unchanged($0.key.value) ? nil : $0.key }
+        if changed.isEmpty { return self }
+        return try await inspected(changed, replacing: true)
+    }
+
+    private func inspected(_ paths: [PathKey], replacing: Bool) async throws -> OriginalFiles {
+        var result = self
+        if !paths.isEmpty {
+            var info = stat()
+            guard stat(folder.path, &info) == 0 else { throw Failure("Cannot check the export folder.") }
+            let identity = FileStamp.Identity(device: info.st_dev, inode: info.st_ino)
+            try await withThrowingTaskGroup(of: (PathKey, Folder).self) { group in
+                for (index, key) in paths.enumerated() {
+                    try Task.checkCancellation()
+                    if index >= 4, let (path, checked) = try await group.next() { result.folders[path] = checked }
+                    group.addTask { (key, try Folder(key.value, destination: folder, identity: identity, replacing: replacing)) }
+                }
+                for try await (path, checked) in group { result.folders[path] = checked }
+            }
+        }
+        result.names = []
+        for (parent, names) in grouped {
+            guard let checked = result.folders[parent] else { throw CancellationError() }
+            if checked.destination { result.names.formUnion(names.map(Self.fold)) }
+            if !checked.links.isEmpty {
+                for name in names where checked.links.contains(Self.fold(name)) {
+                    let target = URL(fileURLWithPath: parent.value + "/" + name, isDirectory: false).resolvingSymlinksInPath()
+                    if Self.fold(target.deletingLastPathComponent().path) == Self.fold(folder.path) {
+                        result.names.insert(Self.fold(target.lastPathComponent))
+                    }
+                }
+            }
+        }
+        return result
     }
 }
 
 private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stamp: FileStamp, fd: Int32,
-                     parent: DestinationDirectory, reserved: Set<String>, journal: Catalogue.Journal?, trash: (URL) throws -> Void) async throws -> Delivery.PreviousFile {
+                     parent: DestinationDirectory, reserved: Set<String>, originals: OriginalFiles, journal: Catalogue.Journal?, trash: (URL) throws -> Void) async throws -> Delivery.PreviousFile {
     let directory = parent.fileDescriptor
     let stem = url.deletingPathExtension().lastPathComponent
     var number = 2
@@ -130,11 +210,15 @@ private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stam
     defer { try? previous.close() }
     let oldFD = previous.fileDescriptor
     func checkConfirmed() async throws {
-        if try await journal?.isOriginal(url, replacing: confirmed.identity) == true { throw Failure("Original photo protected.") }
+        let protected: Bool
+        if let journal { protected = try await journal.isOriginal(url, replacing: true) }
+        else { protected = try await originals.refreshed().names.contains(OriginalFiles.fold(url.lastPathComponent)) }
+        if protected { throw Failure("Original photo protected.") }
         var info = stat()
         try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
-        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-              try FileStamp(url) == confirmed else { throw Failure("File changed since confirmation.") }
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw Failure("File changed since confirmation.") }
+        guard info.st_nlink == 1 else { throw Failure("Original photo protected.") }
+        guard try FileStamp(url) == confirmed else { throw Failure("File changed since confirmation.") }
     }
     func moveAside(_ source: URL) async throws -> URL {
         while true {
@@ -142,7 +226,7 @@ private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stam
             number += 1
             if reserved.contains(OriginalFiles.fold(name)) { continue }
             let destination = url.deletingLastPathComponent().appending(path: name)
-            if try await journal?.isOriginal(destination, recovery: true) == true { continue }
+            if try await journal?.isOriginal(destination) == true { continue }
             if source == url { try await checkConfirmed() }
             else {
                 try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
@@ -439,6 +523,7 @@ package struct DeliveryBatch: Sendable {
     fileprivate var plans: [Delivery]
     fileprivate let location: WriteLocation
     fileprivate let parent: DestinationDirectory
+    fileprivate var originals: OriginalFiles?
     package var folder: URL { location.folder }
     package let options: ExportOptions
 
@@ -506,7 +591,7 @@ extension Imaging {
         let parent = try DestinationDirectory(folder)
         let location = WriteLocation(folder)
         var plans = try options.plan(selection)
-        let originals = try OriginalFiles((catalogue + selection).map(\.url), in: folder, replacing: options.conflict == .replace)
+        let originals = try await OriginalFiles(in: folder).checking(catalogue.map(\.url.path) + selection.map(\.url.path), replacing: options.conflict == .replace)
         var reserved = originals.names.union(plans.flatMap(\.filenames).map(OriginalFiles.fold))
         for i in plans.indices {
             try Task.checkCancellation()
@@ -525,7 +610,8 @@ extension Imaging {
                     let exists = lstat(url.path, &info) == 0
                     let code = errno
                     output.name = name
-                    let original = originals.contains(name, identity: exists ? .init(device: info.st_dev, inode: info.st_ino) : nil)
+                    let original = originals.names.contains(OriginalFiles.fold(name)) ||
+                        (options.conflict == .replace && exists && info.st_mode & S_IFMT == S_IFREG && info.st_nlink > 1)
                     if !exists && code != ENOENT && !original {
                         output.problem = location.exportFailure(POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO))
                         resolved.append(output)
@@ -558,7 +644,7 @@ extension Imaging {
                             output.previous = (stamp, digest)
                         }
                         output.replacing = { [reserved] temporary, finished, fd, journal in
-                            try await replace(url, confirmed: stamp, with: temporary, stamp: finished, fd: fd, parent: parent, reserved: reserved, journal: journal, trash: trash)
+                            try await replace(url, confirmed: stamp, with: temporary, stamp: finished, fd: fd, parent: parent, reserved: reserved, originals: originals, journal: journal, trash: trash)
                         }
                     default: break
                     }
@@ -569,7 +655,7 @@ extension Imaging {
                 break
             }
         }
-        return DeliveryBatch(plans: plans, location: location, parent: parent, options: options)
+        return DeliveryBatch(plans: plans, location: location, parent: parent, originals: originals, options: options)
     }
 
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions,
@@ -639,6 +725,7 @@ extension Imaging {
     // only when that actor has released the previous render.
     package nonisolated func export(_ batch: DeliveryBatch, journal: Catalogue.Journal? = nil,
                                     progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
+        await journal?.beginExport(batch.originals)
         let options = batch.options
         let workers = batch.workers(memory: memory)
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
