@@ -8,7 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- An edited RAW photo whose drive is disconnected shows its edits on the saved unedited picture again, marked **Preview out of date**, instead of **Preview unavailable**.
+- An edited RAW photo whose drive is disconnected shows a preview with most of its edits again, marked **Preview out of date**, instead of **Preview unavailable**. Exposure, white balance, noise reduction and repairs come back with the drive.
+- In rare cases, flowstate quit when a drive with RAW photos went away at the wrong moment: while opening a photo with **Profile** showing in the Lens panel, while copying to that drive, or during **Locate Original…**
 
 ## [0.5.1] - 2026-12-27
 

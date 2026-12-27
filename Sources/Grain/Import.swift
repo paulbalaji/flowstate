@@ -224,6 +224,7 @@ extension Imaging {
             throw Failure("Invalid or unsupported image.")
         }
         var dngDigest: String?
+        var corrections: sg_lens_corrections?
         let image: CGImage
         if let bytes {
             if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
@@ -240,6 +241,7 @@ extension Imaging {
             ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
             image = embedded
             dngDigest = Self.dngDigest(input, bytes)
+            if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
         } else {
             if Self.raw.contains(input.pathExtension.lowercased()) {
                 let data = try Self.readCameraFile(input, limit: Self.originalLimit)
@@ -247,14 +249,13 @@ extension Imaging {
                     throw Failure("Original changed during import.")
                 }
                 dngDigest = Self.dngDigest(input, data)
+                corrections = LensCorrections.read(data)
                 image = try cameraPreview(data, edits: .rawDefaults)
             } else {
                 image = try savedPicture(input)
             }
         }
-        let corrections = bytes.flatMap { Self.raw.contains(input.pathExtension.lowercased()) ? LensCorrections.read($0) : nil }
-        let correctable = bytes == nil ? Self.supportsLensCorrection(input) : corrections?.adjustable == true
-        var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: correctable,
+        var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
         photo.dngDigest = dngDigest
         photo.picture = Picture(image)?.signature
@@ -264,7 +265,7 @@ extension Imaging {
             else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
         }
         // Ingest has already verified the original and any destination copy.
-        photo.requiresLensWarp = bytes == nil ? Self.requiredLensWarp(input, expected: nil) : corrections?.required ?? false
+        photo.requiresLensWarp = corrections?.required ?? false
         if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
         return photo
     }
