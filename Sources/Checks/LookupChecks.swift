@@ -44,10 +44,10 @@ extension Checks {
         }
         let small = try await export(a, name: "Website", record: false)
         let content = try await journal.findOriginal(small, in: catalogue.load(), engine: engine)
-        try expect(content.map(\.photo.id) == [a.id, b.id] && content.allSatisfy { !$0.exact && $0.record == nil },
+        try expect(content.matches.map(\.photo.id) == [a.id, b.id] && content.matches.allSatisfy { !$0.exact && $0.record == nil },
                    "a small unrecorded export offers both burst frames without assigning an edit")
         let none = try await journal.findOriginal(other.url, in: [a, b], engine: engine)
-        try expect(none.isEmpty, "a different picture gives no match")
+        try expect(none.matches.isEmpty, "a different picture gives no match")
         settings.longEdge = 320
         let full = try await export(copy, name: "Print", record: true)
         settings.longEdge = 110
@@ -59,9 +59,10 @@ extension Checks {
         let photos = try next.load()
         for (url, exact) in [(full, true), (web, false)] {
             let results = try await Catalogue.Journal(next).findOriginal(url, in: photos, engine: engine)
-            guard results.count == 1, let hit = results.first, let receipt = hit.record else {
+            guard results.matches.count == 1, let hit = results.matches.first, let receipt = hit.record else {
                 throw Failure("Expected one recorded version")
             }
+            try expect(results.image?.width == (exact ? 320 : 110), "show the dropped crop at its own size, exact = \(exact)")
             try expect(try hit.photo.id == copy.id && hit.photo.edits == copy.edits && receipt.edits == saved &&
                        hit.exact == exact && receipt.photo.filename == full.lastPathComponent &&
                        receipt.photo.bytes == Data(contentsOf: full).count, "recover the exported crop, exact = \(exact)")

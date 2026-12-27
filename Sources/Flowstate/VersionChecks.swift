@@ -225,7 +225,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     library.scope = .picks
     library.findOriginal(renamed)
     try waitForJob(library)
-    guard let hit = library.originalMatches.first, hit.exact, library.develop, library.active?.id == copy.id,
+    guard let hit = library.originalSearch?.matches.first, hit.exact, library.develop, library.active?.id == copy.id,
           library.active?.edits.exposure == -1 else { throw Failure("Lookup changed or lost the current edit") }
     let undo = UndoManager()
     undo.groupsByEvent = false

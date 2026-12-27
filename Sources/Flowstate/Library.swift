@@ -179,8 +179,8 @@ final class Library {
         if let draft, draft.id == item.id { return draft }
         return item
     }
-    var originalMatches = [OriginalMatch]()
-    var presenting: Bool { !originalMatches.isEmpty || sheet != nil || error != nil || exportSummary != nil }
+    var originalSearch: OriginalSearch?
+    var presenting: Bool { originalSearch != nil || sheet != nil || error != nil || exportSummary != nil }
 
     func cancelPresentation() {
         if error != nil {
@@ -189,7 +189,7 @@ final class Library {
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
             while undo?.undoActionName == "Retry Redo" { undo?.undo() }
         } else if exportSummary != nil { exportSummary = nil }
-        else if !originalMatches.isEmpty { originalMatches = [] }
+        else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
         else { sheet = nil }
     }

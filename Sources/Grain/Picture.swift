@@ -28,16 +28,26 @@ package struct OriginalMatch: Sendable {
     package let photo: Photo
     package let record: ExportRecord?
     package let exact: Bool
+    package var changed: Bool { record.map { $0.edits != photo.edits } ?? false }
+}
+
+package struct OriginalSearch {
+    package let filename: String
+    package let image: CGImage?
+    package let matches: [OriginalMatch]
 }
 
 extension Catalogue.Journal {
-    package func findOriginal(_ url: URL, in photos: [Photo], engine: Imaging) async throws -> [OriginalMatch] {
+    package func findOriginal(_ url: URL, in photos: [Photo], engine: Imaging) async throws -> OriginalSearch {
         let (stamp, digest) = try await engine.identify(url)
         var records = try catalogue.records(digest: digest)
         let exact = !records.isEmpty
         var candidates = [Photo]()
+        var image: CGImage?
         if !exact {
-            let picture = try await engine.queryPicture(url, stamp: stamp)
+            let thumbnail = try await engine.queryImage(url, stamp: stamp, edge: 512)
+            guard let picture = Picture(thumbnail) else { throw Failure("Could not compare this picture.") }
+            image = thumbnail
             candidates = try await engine.similarPhotos(picture, in: photos)
             records = try catalogue.records(picture: picture)
         }
@@ -57,7 +67,11 @@ extension Catalogue.Journal {
         for photo in candidates where !owners.contains(photo.id) {
             found.append(OriginalMatch(photo: photo, record: nil, exact: false))
         }
-        return found
+        // A single unchanged export opens directly, without decoding it again.
+        if exact, found.count > 1 || found.first?.changed == true {
+            image = try await engine.queryImage(url, stamp: stamp, edge: 1024)
+        }
+        return OriginalSearch(filename: url.lastPathComponent, image: image, matches: found)
     }
 }
 
@@ -67,11 +81,11 @@ extension Imaging {
         return (stamp, try stamp.verifiedDigest(url))
     }
 
-    fileprivate func queryPicture(_ url: URL, stamp: FileStamp) throws -> Picture {
+    fileprivate func queryImage(_ url: URL, stamp: FileStamp, edge: Int) throws -> CGImage {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = Self.thumbnail(source, edge: 512), let picture = Picture(image),
+              let image = Self.thumbnail(source, edge: edge),
               try FileStamp(url) == stamp else { throw Failure("Could not read the selected picture.") }
-        return picture
+        return image
     }
 
     fileprivate func similarPhotos(_ query: Picture, in photos: [Photo]) throws -> [Photo] {

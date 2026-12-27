@@ -169,8 +169,8 @@ struct Workspace: View {
             guard !projects.busy, urls.count == 1, let url = urls.first else { return false }
             return lib.findOriginal(url)
         }
-        .studioOverlay(presented: !lib.originalMatches.isEmpty, cancel: lib.cancelPresentation) {
-            FindOriginal(lib: lib, results: lib.originalMatches)
+        .studioOverlay(presented: lib.originalSearch != nil, cancel: lib.cancelPresentation) {
+            if let search = lib.originalSearch { FindOriginal(lib: lib, search: search) }
         }
         .background(WorkspaceKeys(presenting: lib.presenting, handle: handle))
         .onAppear { lib.undo = undo }
