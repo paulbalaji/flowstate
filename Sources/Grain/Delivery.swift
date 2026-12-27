@@ -136,8 +136,11 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
         // A same-size rewrite can share both timestamps on a coarse clock.
         try checkConfirmed(requireDigest: confirmed.nanos % 1_000_000 == 0 && confirmed.changeNanos % 1_000_000 == 0)
         try Task.checkCancellation()
-        if renameatx_np(directory, staged.lastPathComponent, directory, url.lastPathComponent, UInt32(RENAME_SWAP)) != 0 {
-            guard errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        // FAT32 reports a successful swap but overwrites the old file, so ask the volume first.
+        let folder = URL(filePath: url.deletingLastPathComponent().path, directoryHint: .isDirectory)
+        let swaps = try folder.resourceValues(forKeys: [.volumeSupportsSwapRenamingKey]).volumeSupportsSwapRenaming == true
+        if !swaps || renameatx_np(directory, staged.lastPathComponent, directory, url.lastPathComponent, UInt32(RENAME_SWAP)) != 0 {
+            guard !swaps || errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             backup = try moveAside(url)
             try Imaging.publishOrRestore(staged, to: url, backup: backup, in: directory) {
                 guard let old = try prior.refreshed(backup, digest: previousDigest, file: previous, afterRename: true),
