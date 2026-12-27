@@ -73,7 +73,7 @@ struct DevelopSlider: View {
     @Environment(\.finishEdit) private var finishEdit
     @Environment(\.targetAdjustment) private var targetAdjustment
     @Environment(\.activeAdjustment) private var activeAdjustment
-    @Environment(WorkspaceKeys.Focus.self) private var keyboard
+    @Environment(Library.self) private var lib
     @ViewState private var token: UUID?
     @ViewState private var drag = SliderScale.Drag()
     @GestureState private var pressed = false
@@ -176,6 +176,10 @@ struct DevelopSlider: View {
                         SliderEntry(label: label, scale: scale) { amount in
                             editing = false
                             if let amount { commit(amount) }
+                            // Let AppKit finish moving to the next responder first.
+                            DispatchQueue.main.async {
+                                if let window = lib.keyboard.view?.window, window.firstResponder === window { focusPhoto() }
+                            }
                         }
                         .pointer(.iBeam)
                     } else {
@@ -219,7 +223,7 @@ struct DevelopSlider: View {
 
     private func release() {
         guard let token else { return }
-        if keyboard.drag == token { keyboard.drag = nil }
+        if lib.keyboard.drag?.id == token { lib.cancelSlider() }
         self.token = nil
         drag = SliderScale.Drag()
     }
@@ -227,18 +231,18 @@ struct DevelopSlider: View {
     private func slide(width: Double?) -> some Gesture {
         DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true }.onChanged { event in
             if token == nil {
-                token = UUID()
-                keyboard.drag = token
+                token = lib.beginSlider()
                 focused = true
             }
-            guard keyboard.drag == token else { return }
+            guard lib.ownsDrag(token) else { return }
             if let next = scale.update(&drag, value: value, startX: event.startLocation.x,
                                        x: event.location.x, width: width, fine: NSEvent.modifierFlags.contains(.shift)) {
                 value = next
             }
         }.onEnded { _ in
             defer { release() }
-            guard let token, keyboard.drag == token else { return }
+            guard lib.ownsDrag(token) else { return }
+            lib.keyboard.drag = nil
             switch drag.end(scrub: width == nil) {
             case .commit:
                 finishEdit()
@@ -304,27 +308,25 @@ private struct SliderEntry: NSViewRepresentable {
 }
 
 /// A drag on a curve or a wheel. It belongs to the photo it started on: photo keys wait for the
-/// release, and a change of photo ends it without touching the next one.
+/// release, and Esc or a change of photo ends it without saving.
 private struct PhotoDrag: ViewModifier {
     let pressed: GestureState<Bool>
     let changed: (DragGesture.Value) -> Void
     let reset: () -> Void
-    @Environment(WorkspaceKeys.Focus.self) private var keyboard
+    @Environment(Library.self) private var lib
     @Environment(\.finishEdit) private var finishEdit
     @Environment(\.focusPhoto) private var focusPhoto
     @ViewState private var token: UUID?
 
     func body(content: Content) -> some View {
         content.gesture(DragGesture(minimumDistance: 0).updating(pressed) { _, state, _ in state = true }.onChanged { event in
-            if token == nil {
-                token = UUID()
-                keyboard.drag = token
-            }
-            guard keyboard.drag == token else { return }
+            if token == nil { token = lib.beginSlider() }
+            guard lib.ownsDrag(token) else { return }
             changed(event)
         }.onEnded { _ in
             defer { release() }
-            guard let token, keyboard.drag == token else { return }
+            guard lib.ownsDrag(token) else { return }
+            lib.keyboard.drag = nil
             finishEdit()
             focusPhoto()
         })
@@ -334,7 +336,7 @@ private struct PhotoDrag: ViewModifier {
 
     private func release() {
         guard let token else { return }
-        if keyboard.drag == token { keyboard.drag = nil }
+        if lib.keyboard.drag?.id == token { lib.cancelSlider() }
         self.token = nil
         reset()
     }

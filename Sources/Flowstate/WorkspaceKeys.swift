@@ -17,9 +17,9 @@ struct WorkspaceKeys: NSViewRepresentable {
 
     // A drag owns the keyboard from mouse down. A photo change revokes
     // its token synchronously, before another event can reach a new binding.
-    @MainActor @Observable final class Focus {
+    @MainActor final class Focus {
         weak var view: KeyView?
-        var drag: UUID?
+        var drag: Library.SliderDrag?
 
         enum Owner { case drag, slider, photo, control, external }
 

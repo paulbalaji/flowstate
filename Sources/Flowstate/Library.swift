@@ -189,6 +189,35 @@ final class Library {
     var history = [String: [Edits]]()
     let keyboard = WorkspaceKeys.Focus()
     var draft: Photo?
+
+    struct SliderDrag {
+        let id = UUID()
+        let before: Bool
+        let crop: Edits?
+        var cancelled = false
+    }
+
+    func beginSlider() -> UUID {
+        let drag = SliderDrag(before: before, crop: pendingCrop)
+        keyboard.drag = drag
+        return drag.id
+    }
+
+    func ownsDrag(_ token: UUID?) -> Bool {
+        guard let drag = keyboard.drag else { return false }
+        return drag.id == token && !drag.cancelled
+    }
+
+    func cancelSlider(holdingKeys: Bool = false) {
+        guard let drag = keyboard.drag else { return }
+        // Escape discards the preview now, but the mouse is still down.
+        if holdingKeys { keyboard.drag?.cancelled = true } else { keyboard.drag = nil }
+        guard !drag.cancelled else { return }
+        draft = nil
+        if cropTool { pendingCrop = drag.crop }
+        before = drag.before
+    }
+
     /// The Develop panel whose eye is held down. Only the pictures leave it out. Sliders and saving
     /// never see it. The panel that started it can disappear before the button comes up, so it ends
     /// here: with the button, the photo, the workspace or the window, whichever goes first.

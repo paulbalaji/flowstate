@@ -246,8 +246,16 @@ struct Workspace: View {
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
             }
         }
-        .environment(lib.keyboard)
-        .onChange(of: lib.presenting) { browsing = !lib.presenting }
+        .environment(lib)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            guard lib.keyboard.drag != nil else { return }
+            lib.cancelSlider()
+            if sliderFocused == true, !lib.presenting { browsing = true }
+        }
+        .onChange(of: lib.presenting) {
+            lib.cancelSlider()
+            browsing = !lib.presenting
+        }
         .onChange(of: lib.current) {
             if keyOwner == .slider { focusPhoto() }
         }
@@ -287,7 +295,7 @@ struct Workspace: View {
                         }
                         .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
                         .onAppear { browsing = true }
-                        .onChange(of: lib.develop) { browsing = true }
+                        .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { browsing = true }
                     if !state.full && state.toolbar { toolbar(layout).focusSection() }
                 }.frame(width: layout.canvas).background(backdrop).clipped()
@@ -667,7 +675,13 @@ struct Workspace: View {
             return true
         }
         let owner = keyOwner
-        if owner == .drag { return true }
+        if owner == .drag {
+            if event.keyCode == 53 {
+                lib.cancelSlider(holdingKeys: true)
+                focusPhoto()
+            }
+            return true
+        }
         // SwiftUI can keep Tab on the canvas. Use AppKit's key loop, which
         // skips hidden and disabled controls and honours Keyboard navigation.
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),

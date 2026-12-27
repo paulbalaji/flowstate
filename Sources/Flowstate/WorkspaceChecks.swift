@@ -1490,7 +1490,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
 
     func check(_ name: String, _ view: some View, _ spot: (CGSize) -> CGPoint, _ value: () -> [Double]) throws {
         state.finished = 0; state.returned = 0
-        let host = NSHostingView(rootView: AnyView(view.frame(width: width).environment(lib.keyboard)
+        let host = NSHostingView(rootView: AnyView(view.frame(width: width).environment(lib)
             .environment(\.finishEdit) { state.finished += 1 }.environment(\.focusPhoto) { state.returned += 1 }))
         let size = host.fittingSize
         let window = PointerWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless,
@@ -1524,6 +1524,15 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
         try mouse(.leftMouseDragged, 20, -20)
         try mouse(.leftMouseUp, 20, -20)
         guard value() == left, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag went on after the photo changed") }
+        // Esc while the button is down.
+        try mouse(.leftMouseDown, 0, 0)
+        try mouse(.leftMouseDragged, 8, -8)
+        lib.cancelSlider(holdingKeys: true)
+        let cancelled = value()
+        try mouse(.leftMouseDragged, 20, -20)
+        guard lib.keyboard.drag != nil else { throw Failure("\(name) gives the keys back before the button comes up") }
+        try mouse(.leftMouseUp, 20, -20)
+        guard value() == cancelled, state.finished == 1, state.returned == 1 else { throw Failure("\(name) drag went on after Esc") }
         // And the next press works again.
         try mouse(.leftMouseDown, 0, 0)
         try mouse(.leftMouseUp, 0, 0)
@@ -1531,12 +1540,25 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     }
 
     // Below the plot come the handles, a gap and four sliders.
-    let below = 4 * SliderScale.row.label_height + 5
-    try check("Curve", curve, { CGPoint(x: width / 2 + 10, y: $0.height - below - 17 - width / 2) },
-              { [state.curves.highlights, state.curves.lights, state.curves.darks, state.curves.shadows] })
-    try check("Curve handle", curve, { CGPoint(x: width / 2, y: $0.height - below - 7) },
-              { [state.curves.shadowSplit, state.curves.midtoneSplit, state.curves.highlightSplit] })
-    try check("Colour wheel", grade, { CGPoint(x: width / 2 + 5, y: $0.height - 8 - 60) }, { [state.wheel.hue, state.wheel.saturation] })
+    let below: Double = 4 * Double(SliderScale.row.label_height) + 5
+    // Whole statements, since older compilers give up on the arithmetic inside a closure in a call.
+    func plot(_ size: CGSize) -> CGPoint {
+        let height = Double(size.height)
+        let y = height - below - 17 - width / 2
+        return CGPoint(x: width / 2 + 10, y: y)
+    }
+    func handles(_ size: CGSize) -> CGPoint {
+        let height = Double(size.height)
+        let y = height - below - 7
+        return CGPoint(x: width / 2, y: y)
+    }
+    func wheel(_ size: CGSize) -> CGPoint {
+        let y = Double(size.height) - 68
+        return CGPoint(x: width / 2 + 5, y: y)
+    }
+    try check("Curve", curve, plot) { [state.curves.highlights, state.curves.lights, state.curves.darks, state.curves.shadows] }
+    try check("Curve handle", curve, handles) { [state.curves.shadowSplit, state.curves.midtoneSplit, state.curves.highlightSplit] }
+    try check("Colour wheel", grade, wheel) { [state.wheel.hue, state.wheel.saturation] }
     return true
 }
 
@@ -1640,13 +1662,63 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     // A fresh drag still commits to the pair and releases the arrows.
     try mouse(.leftMouseDown, thumb)
     try mouse(.leftMouseDragged, moved)
-    try mouse(.leftMouseUp, moved)
+    try mouse(.leftMouseUp, CGPoint(x: host.bounds.maxX + 8, y: moved.y))
     let synced = lib.photos.map(\.edits)
     try press(124, "\u{f703}", arrow)
     if synced[0].exposure == edited[0].exposure || synced[1].exposure == edited[1].exposure ||
         synced[2] != edited[2] || lib.current != photos[2].id || lib.photos.map(\.edits) != synced {
         failures.append("Auto Sync or Right after release")
     }
+
+    let interruptions: [(String, () throws -> Void)] = [
+        ("Escape", {
+            try press(53, "\u{1b}")
+            try press(23, "5")
+        }),
+        ("sheet", { lib.sheet = .statistics }),
+        ("deactivation", {
+            window.key = false
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        }),
+        ("slider removal", { lib.send(.grid) })
+    ]
+    for (name, interrupt) in interruptions {
+        lib.select(photos[0])
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        let before = lib.photos.map(\.edits)
+        let rating = lib.photos[0].rating
+        try mouse(.leftMouseDown, thumb)
+        try mouse(.leftMouseDragged, moved)
+        guard let preview = lib.draft, preview.edits != before[0] else { throw Failure("No draft before \(name)") }
+        try press(6, "z", .command)
+        guard lib.draft?.edits == preview.edits, lib.photos.map(\.edits) == before else { throw Failure("Undo interrupted drag") }
+        try interrupt()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        let cancelled = lib.draft == nil
+        try mouse(.leftMouseDragged, end)
+        try mouse(.leftMouseUp, end)
+        window.key = true
+        if lib.presenting { lib.cancelPresentation() }
+        if !lib.develop { lib.send(.develop) }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        try press(124, "\u{f703}", arrow)
+        if !cancelled || lib.draft != nil || lib.photos.map(\.edits) != before || lib.current != photos[1].id || lib.photos[0].rating != rating {
+            failures.append("Unfinished drag or lost navigation after \(name)")
+        }
+    }
+
+    // An entry that resigns to the window should leave the photo ready for Space.
+    let number = CGPoint(x: frame.maxX - 18, y: frame.midY)
+    try mouse(.leftMouseDown, number)
+    try mouse(.leftMouseUp, number)
+    guard window.firstResponder is NSTextView else { throw Failure("No numeric entry") }
+    window.makeFirstResponder(nil)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    lib.select(photos[2])
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    let zoom = lib.workspace.zoom
+    try press(49, " ")
+    if lib.workspace.zoom == zoom { failures.append("Lost Space after numeric entry") }
 
     let layout = WorkspaceLayout(size: host.bounds.size, leftVisible: true, rightVisible: true)
     // Search lives in the Library, below the navigator and its heading.
@@ -1663,6 +1735,11 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     try press(23, "5")
     if lib.filter.search != "xp5" || lib.active?.flag != match?.flag || lib.active?.rating != match?.rating {
         failures.append("Search typed a flag or rating")
+    }
+    try press(7, "x")
+    try press(35, "p")
+    if lib.current != nil || lib.develop || lib.filter.search != "xp5xp" || !(window.firstResponder is NSTextView) {
+        failures.append("Search lost focus on the last match")
     }
     if !failures.isEmpty { throw Failure(failures.joined(separator: ", ")) }
     return true
