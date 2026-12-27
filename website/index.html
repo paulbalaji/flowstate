@@ -42,7 +42,7 @@
     <section class="intro" aria-labelledby="title">
       <h1 id="title">Sort and edit RAW photos on your Mac</h1>
       <div>
-        <p>Import a shoot, flag your picks and export JPEGs, 16-bit TIFFs or the original RAWs. Edits stay in your catalogue on your Mac. <a href="#limits">Check RAW support before you update.</a></p>
+        <p>Import a shoot, flag your picks and export JPEGs, 16-bit TIFFs or the original RAWs. Edits stay in your catalogue on your Mac. The originals never change.</p>
         <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.3.0/flowstate-0.3.0.zip">Download 0.3.0</a> <span>Early preview, free and open source. <br>Apple Silicon, macOS 14 or later.</span></p>
       </div>
     </section>
@@ -236,24 +236,12 @@
       <ul>
         <li><strong>Back up before you update.</strong> Keep a separate copy of your originals. Older edits can look different. To go back, open the <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#projects-and-backups">dated catalogue backup</a> in 0.2.0.</li>
         <li><strong>RAWs from other cameras no longer open.</strong> flowstate supports <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">specific file types from seven cameras</a>. Nikon ZR High Efficiency and 5D Mark IV multiple exposures still won’t open.</li>
+        <li><strong>High ISO photos can look different from Lightroom.</strong> Of 13 photos we set aside to check, none matched it closely in both profiles, in Develop and in the export. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras">See what we found on each camera</a>.</li>
         <li><strong>Previews can differ from exports.</strong> Both use the same profile. Exports start from the original, so colour and highlights can change.</li>
         <li><strong>Presets are approximate.</strong> Each preset shows what it adapts or skips. <a href="https://github.com/paulbalaji/flowstate/blob/main/README.md#try-a-classic-catalogue-locally">Importing a Lightroom catalogue</a> is experimental.</li>
       </ul>
     </section>
 
-    <section class="limits" aria-labelledby="iso-title">
-      <h2 id="iso-title">High ISO compared with Lightroom</h2>
-      <ul>
-        <li><strong>How close is the match?</strong> Of 13 photos we set aside, none matched Lightroom closely in both profiles in Develop and export. Monochrome exports came closest.</li>
-        <li><strong>Leica Q3</strong> We compared 47 photos up to ISO 100000. From ISO 25000, shadows tended to look greener and yellower in Colour exports and pinker in Develop.</li>
-        <li><strong>Canon EOS R6 Mark III</strong> We compared 31 full-size RAWs up to ISO 12800. Develop and exports tended to look a little darker.</li>
-        <li><strong>Canon EOS 5D Mark IV</strong> We compared four original RAWs up to ISO 8000. The ISO 8000 export looked slightly lighter.</li>
-        <li><strong>Nikon ZR</strong> We compared eight photos from one flight at ISO 1600 to 4000. The two at ISO 1600 and 2200 had lighter shadows in Develop and exports.</li>
-        <li><strong>Sony α7 IV</strong> Of 13 photos up to ISO 25600, some were brighter in Monochrome exports. Two compressed RAWs at ISO 1600 and 2500 were brighter in Colour in Develop and exports.</li>
-        <li><strong>Ricoh GR III</strong> Across 46 photos up to ISO 51200, lighter midtones often looked brighter in Develop and exports. All six from ISO 1600 upwards showed the same test chart.</li>
-        <li><strong>iPhone 18 Pro</strong> We checked files up to ISO 12500 but haven’t compared high ISO photos with Lightroom. We don’t know how closely colour or grain matches.</li>
-      </ul>
-    </section>
 
     <section id="install" aria-labelledby="install-title">
       <h2 id="install-title">Install</h2>
