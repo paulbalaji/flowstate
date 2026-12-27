@@ -347,6 +347,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     frame.colour = .{};
     frame.raw = &.{};
     frame.cube = null;
+    frame.spread = null;
     frame.cache = null;
     frame.mosaic = &.{};
     const input = if (options) |value| value.* else Input{};
