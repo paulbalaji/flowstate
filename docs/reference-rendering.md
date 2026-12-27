@@ -1368,11 +1368,23 @@ each side of a 5616 px photo gets the same grain as the whole photo
 exported at 1404 px. A small crop with grain can fill the original canvas
 when you request a specific long edge.
 
-Standard is the default for Lightroom presets. On larger originals,
-opposing weights on neighbouring cells reduce broad fluctuations before
-resizing. This changes native grain too, while keeping its strength and
-correlation length within 15% of Classic on the 12, 24 and 60 MP grey
-charts at Amount 25, 50 and 100, Size 25 and Roughness 50.
+Standard is the default for Lightroom presets. It subtracts a weak
+three-by-three average of the same noise, including diagonal neighbours.
+This limits broad fluctuations in small exports without leaving a weave
+along the rows and columns. Each pixel integrates both weights before
+subtraction. Check the native grain on flat grey by measuring luma
+correlation at offsets of one to eight pixels along both axes and both
+diagonals. On photographs subtract the matching export with grain off
+before measuring. For Size above 25, use flat patches to exclude the
+softening of edges.
+
+At Amount 50 and Roughness 50, native Standard stayed within 0.05 of
+Classic at offsets two to eight across 12, 24 and 60 MP charts, grey
+levels 48, 118 and 203, and Size 15, 25, 50 and 100. Native strength
+and half-width stayed within 15%. At Size 25 and Amount 25, 50 and
+100, strength also stayed within 15% at 1200, 1404, 2048 and 3000 px
+on the middle grey chart.
+
 The other textures are available to the renderer only. Speckled
 uses small, softly joined clusters. Coarse spreads the two sizes further
 apart. Soft Colour and Night Colour add progressively more variation in

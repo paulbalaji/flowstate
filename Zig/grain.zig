@@ -17,13 +17,15 @@ fn noise(x: u32, y: u32, seed: u32) f32 {
     return (@as(f32, @floatFromInt(sum)) - 510) * 0.006766;
 }
 
+const Weight = @Vector(2, f32);
+
 // Only the three taps at either end can differ from the interior.
 // Calculate them once per axis for both the CPU and Metal.
 pub const Span = extern struct {
     first: u32,
     last: u32,
-    left: [3]f32,
-    right: [3]f32,
+    left: [3][2]f32,
+    right: [3][2]f32,
 
     pub fn init(pos: usize, layer: Layer) Span {
         const a = @as(f64, @floatFromInt(pos)) / layer.cell + 1.21;
@@ -36,7 +38,7 @@ pub const Span = extern struct {
         return span;
     }
 
-    fn weight(self: Span, i: u32, whole: f32) f32 {
+    fn weight(self: Span, i: u32, whole: Weight) Weight {
         if (i - self.first < 3) return self.left[i - self.first];
         if (self.last - i < 3) return self.right[self.last - i];
         return whole;
@@ -49,6 +51,7 @@ const reference = 6000;
 const Layer = struct {
     cell: f64,
     reject: f32,
+    surround: f32,
     softness: f32,
     amplitude: f32,
     dye: f32,
@@ -63,31 +66,42 @@ const Layer = struct {
             layer.reject * (std.math.clamp(x + 1, 0, 1) + std.math.clamp(x - 1, 0, 1));
     }
 
-    fn tap(layer: Layer, a: f64, b: f64, i: f64) f32 {
-        return @floatCast((layer.integral(b - i) - layer.integral(a - i)) / (b - a));
+    // Subtract a weak, broad field from the same samples. Its square
+    // footprint includes the diagonals, so a single fluctuation does
+    // not leave a cross of opposite signs on the cell axes.
+    fn tap(layer: Layer, a: f64, b: f64, i: f64) Weight {
+        const overlap = @max(0, @min(b, i + 2) - @max(a, i - 1));
+        return .{
+            @floatCast((layer.integral(b - i) - layer.integral(a - i)) / (b - a)),
+            @floatCast(layer.surround * overlap / (b - a)),
+        };
     }
 
-    pub fn whole(layer: Layer) f32 {
-        return @floatCast(layer.cell * (1 - 2 * layer.reject));
+    // An interior tap covers one cell and its three-cell surround.
+    pub fn whole(layer: Layer) Weight {
+        return .{ @floatCast(layer.cell * (1 - 2 * layer.reject)), @floatCast(3 * layer.cell * layer.surround) };
     }
 
-    // Mean squared weight over the subpixel phases. Separable filtering
-    // means this one-axis power is the two-axis standard deviation.
+    // Average over subpixel phases. For a two-axis product the variance
+    // is the square of the one-axis power. The fields share their noise,
+    // so include the squared cross term when taking the difference.
     fn power(layer: Layer, width: f64) f32 {
-        var sum: f32 = 0;
+        var sum: Weight = @splat(0);
+        var cross: f32 = 0;
         for (0..64) |phase| {
             const a = (@as(f64, @floatFromInt(phase)) + 0.5) / 64;
             var i: f64 = -1;
             while (i <= @ceil(a + width)) : (i += 1) {
                 const v = layer.tap(a, a + width, i);
                 sum += v * v;
+                cross += v[0] * v[1];
             }
         }
-        return sum / 64;
+        return @sqrt(@reduce(.Add, sum * sum) - 2 * cross * cross) / 64;
     }
 
-    fn init(cell: f32, reject: f32, softness: f32, strength: f32, dye: f32, edge: f32, native: f32, seed: u32) Layer {
-        var layer = Layer{ .cell = @as(f64, cell) * edge / reference, .reject = reject, .softness = softness, .amplitude = strength, .dye = dye, .seed = seed };
+    fn init(cell: f32, reject: f32, surround: f32, softness: f32, strength: f32, dye: f32, edge: f32, native: f32, seed: u32) Layer {
+        var layer = Layer{ .cell = @as(f64, cell) * edge / reference, .reject = reject, .surround = @sqrt(surround), .softness = softness, .amplitude = strength, .dye = dye, .seed = seed };
         const coverage = layer.power(reference / (native * cell));
         layer.amplitude /= coverage;
         layer.dye /= coverage;
@@ -95,15 +109,15 @@ const Layer = struct {
     }
 
     fn average(layer: Layer, xs: Span, ys: Span) f32 {
-        var value: f32 = 0;
+        var value: Weight = @splat(0);
         var y = ys.first;
         while (y <= ys.last) : (y += 1) {
-            var row: f32 = 0;
+            var row: Weight = @splat(0);
             var x = xs.first;
-            while (x <= xs.last) : (x += 1) row += xs.weight(x, layer.whole()) * noise(x, y, layer.seed);
+            while (x <= xs.last) : (x += 1) row += xs.weight(x, layer.whole()) * @as(Weight, @splat(noise(x, y, layer.seed)));
             value += row * ys.weight(y, layer.whole());
         }
-        return value;
+        return value[0] - value[1];
     }
 };
 
@@ -208,11 +222,10 @@ const Texture = struct {
     softness: f32,
     slope: f32,
     colour: f32,
-    strength: f32 = 1,
-    separation: f32 = 0,
+    linear_growth: f32 = 0,
 };
 const textures = [_]Texture{
-    .{ .fine = 1, .coarse = 1, .sharpness = 0.21, .clump = 0, .softness = 0, .slope = 0, .colour = 0, .strength = 0.9, .separation = 0.19 }, // Standard
+    .{ .fine = 0, .coarse = 0.43, .sharpness = -0.04, .clump = -0.04, .softness = 0.8, .slope = -0.08, .colour = 0, .linear_growth = 1 }, // Standard
     .{ .fine = 0.65, .coarse = 0.56, .sharpness = -0.04, .clump = 0.13, .softness = 0.86, .slope = 0.4, .colour = 0 }, // Speckled
     .{ .fine = 1.48, .coarse = 1.95, .sharpness = 0.12, .clump = 0.12, .softness = 0.58, .slope = 0.25, .colour = 0 }, // Coarse
     .{ .fine = 0.95, .coarse = 0.92, .sharpness = -0.08, .clump = 0.17, .softness = 1, .slope = -0.55, .colour = 0.16 }, // Soft Colour
@@ -245,11 +258,16 @@ pub const Plan = struct {
         const native: f32 = @floatFromInt(@max(2048, native_edge));
         const field = sizeAt(reference, s.size);
         const t = sizeAt(native, s.size);
-        // Closely spaced grains cancel more on large originals. Reject a
-        // little of each neighbour before integration, most of all in the
-        // coarse layer. This also reduces the low frequencies at full size.
-        const separation = texture.separation * std.math.clamp((native - 4000) / 2400, 0, 1);
-        const strength = std.math.lerp(@as(f32, 1), texture.strength, @min(1, native / 2048 - 1));
+        // Scale the broad subtraction on the original, never on the
+        // preview. Larger grains need progressively less cancellation.
+        const growth = texture.linear_growth * coarse_size;
+        const spread = @max(0, texture.linear_growth - 2.4 * growth);
+        const surround = spread * std.math.lerp(@as(f32, 0.0104), 0.026, std.math.clamp((native - 4500) / 1500, 0, 1));
+        // The native strength correction peaks near the reference
+        // resolution, where a pixel spans most of a fine grain.
+        const attenuation = 0.18 * @min(1, (native - 2048) / 3500) -
+            0.035 * std.math.clamp((native - reference) / 700, 0, 1);
+        const strength = 1 - spread * attenuation;
         const amount = strength * s.grain / 50 * (1 + 0.1 * coarse_size * @max(0, t - 1));
         const fine = amount * (1 - mix) * 0.044 / std.math.cbrt(0.04 + 0.96 * t * t * t);
         const coarse = amount * mix * 0.044 / std.math.pow(f32, 0.08 + 0.92 * t, 0.42);
@@ -257,9 +275,17 @@ pub const Plan = struct {
         // This gives colour a different pattern without a third noise pass.
         const dye = if (s.black_and_white or !std.mem.allEqual(f32, &s.grey_mix, 0)) 0 else texture.colour;
         const softness = @max(texture.softness, @min(0.85, 2 * coarse_size));
+        // A common pitch keeps the two grain diameters close at large
+        // sizes. The remaining spread sets their response to Roughness.
+        const pitch = 0.046 * texture.linear_growth * s.size;
+        const base = @max(0.83, 0.25 + pitch * pitch);
+        const scale = field * field / (1 + 3 * growth);
+        const fine_cell = @sqrt(base + 4.2 * scale * texture.fine * texture.fine);
+        const coarse_cell = @sqrt(base + 9.2 * scale * texture.coarse * texture.coarse);
+        const clump = texture.clump * @max(0, 1 - 2 * growth);
         const layers = [2]Layer{
-            Layer.init(@sqrt(0.83 + 4.2 * field * field * texture.fine * texture.fine), texture.sharpness + 0.5 * separation, softness, fine, dye * coarse, edge, native, 0x73696c76),
-            Layer.init(@sqrt(0.83 + 9.2 * field * field * texture.coarse * texture.coarse), 0.20 * @exp(-6 * field) - texture.clump + separation, softness, coarse, -dye * fine, edge, native, 0x67726169),
+            Layer.init(fine_cell, texture.sharpness, surround, softness, fine, dye * coarse, edge, native, 0x73696c76),
+            Layer.init(coarse_cell, 0.20 * @exp(-6 * field) - clump, surround, softness, coarse, -dye * fine, edge, native, 0x67726169),
         };
         return .{ .layers = layers, .radius = radius, .slope = texture.slope, .taper = 0.54 / @sqrt(fine * fine + coarse * coarse) };
     }
@@ -337,6 +363,36 @@ test "native grain has the measured amplitude and short correlation on mid-grey"
     }
     try std.testing.expectApproxEqAbs(@as(f64, 0.031), @sqrt(power / ((width - 1) * height)), 0.005);
     try std.testing.expectApproxEqAbs(@as(f64, 0.62), pairs / power, 0.08);
+}
+
+test "Standard grain has no alternating bands in dark areas" {
+    // Classic at 5616 px, Amount 60, Size 25 and Roughness 50.
+    const width = 5616;
+    const height = 64;
+    const pixels = try std.testing.allocator.alloc(f32, width * height * 3);
+    defer std.testing.allocator.free(pixels);
+    @memset(pixels, 0.04);
+    var pic = Picture{ .pixels = pixels, .width = width, .height = height, .full_long_edge = width };
+    try apply(&pic, .{ .grain = 60 }, std.testing.allocator);
+    const samples = pic.rows(0, height);
+    var mean: f64 = 0;
+    for (samples) |rgb| mean += @sqrt(rgb[1]);
+    mean /= width * height;
+    for ([_]usize{ 1, width }) |stride| {
+        var power: f64 = 0;
+        var pairs: [7]f64 = @splat(0);
+        for (0..height - 8) |y| {
+            for (0..width - 8) |x| {
+                const i = y * width + x;
+                const delta = @sqrt(samples[i][1]) - mean;
+                power += delta * delta;
+                for (&pairs, 2..) |*pair, lag| pair.* += delta * (@sqrt(samples[i + lag * stride][1]) - mean);
+            }
+        }
+        for (pairs, [_]f64{ 0.031, -0.029, 0, 0, 0, 0, 0 }) |pair, expected| {
+            try std.testing.expectApproxEqAbs(expected, pair / power, 0.05);
+        }
+    }
 }
 
 test "large grain softens an edge without moving the adjacent flat tones" {

@@ -6,7 +6,7 @@ constant uint features [[function_constant(0)]];
 typedef packed_float3 RGB;
 struct Span {
     uint first, last;
-    float left[3], right[3];
+    packed_float2 left[3], right[3];
 };
 struct Tables {
     float delivery[4097];
@@ -1076,24 +1076,24 @@ float noise(uint x, uint y, uint seed) {
     uint pairs = (z & 0xff00ffu) + ((z >> 8) & 0xff00ffu);
     return (float((pairs & 0xffffu) + (pairs >> 16)) - 510) * .006766f;
 }
-float weight(Span s, uint i, float whole) {
+float2 weight(Span s, uint i, float2 whole) {
     if (i - s.first < 3) return s.left[i - s.first];
     if (s.last - i < 3) return s.right[s.last - i];
     return whole;
 }
-float grain(Span xs, Span ys, float whole, uint seed) {
-    float total = 0;
+float grain(Span xs, Span ys, float2 whole, uint seed) {
+    float2 total = 0;
     for (uint y = ys.first; y <= ys.last; ++y) {
-        float row = 0;
+        float2 row = 0;
         for (uint x = xs.first; x <= xs.last; ++x)
             row += weight(xs, x, whole) * noise(x, y, seed);
         total += row * weight(ys, y, whole);
     }
-    return total;
+    return total.x - total.y;
 }
 struct Grain {
     uint width;
-    float whole[2];
+    packed_float2 whole[2];
     uint seeds[2];
 };
 kernel void grainField(device float2 *field [[buffer(0)]], device const Tables &t [[buffer(4)]],
