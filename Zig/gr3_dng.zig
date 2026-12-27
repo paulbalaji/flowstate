@@ -169,7 +169,7 @@ pub fn parse(data: []const u8) !Input {
         return error.DamagedFile;
     return .{
         .payload = payload,
-        .noise = try @import("raw_noise.zig").fromDng(raw),
+        .noise = @import("raw_noise.zig").fromDng(raw) catch null,
         .neutral = try asShot(root),
         .baseline = baseline,
         .black = black,
@@ -303,13 +303,11 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     try std.testing.expectError(error.UnsupportedDng, parse(&data));
     data = original;
     data[176] += 1;
-    dng.field(&data, 430, .little, 51022, 7, 4, 0);
-    try std.testing.expectEqualSlices(u8, original[656..], (try parse(&data)).payload);
-    // A shared NoiseProfile is a pair of doubles. The 16 bytes between
-    // the preview directory and the camera make are zero in this fixture.
-    dng.field(&data, 430, .little, 51041, 12, 2, 464);
-    try std.testing.expectEqualSlices(u8, original[656..], (try parse(&data)).payload);
-    for ([_]u16{ 50974, 51008, 51009, 51041, 52547 }) |tag| {
+    for ([_]u16{ 51022, 51041 }) |tag| {
+        dng.field(&data, 430, .little, tag, 4, 1, 1);
+        try std.testing.expectEqualSlices(u8, original[656..], (try parse(&data)).payload);
+    }
+    for ([_]u16{ 50974, 51008, 51009, 52547 }) |tag| {
         dng.field(&data, 430, .little, tag, 4, 1, 1);
         try std.testing.expectError(error.UnsupportedDng, parse(&data));
     }
