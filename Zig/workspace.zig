@@ -34,6 +34,7 @@ pub const Workspace = extern struct {
             self.develop = true;
         } else {
             self.develop = false;
+            self.auto_sync = false;
             self.loupe = module == .loupe;
             self.compare = false;
             self.before = false;
@@ -166,7 +167,7 @@ export fn sg_standard_edit_groups() EditGroups {
 }
 
 export fn sg_sync_selection(s: Workspace, active_selected: bool) bool {
-    return s.auto_sync and active_selected;
+    return s.develop and s.auto_sync and active_selected;
 }
 
 const canvas_whites = [_]f64{ 1.0, 0.75, 0.54, 0.35, 0.18, 0.0 };
@@ -228,6 +229,7 @@ test "panel visibility and photo navigation remain bounded" {
     try std.testing.expect(sg_neighbor(0, 2, -1) == -1 and sg_neighbor(0, 2, 1) == 1);
     try std.testing.expect(sg_neighbor(1, 2, std.math.maxInt(isize)) == -1);
     try std.testing.expect(sg_next_rating(5, 1) == 5 and sg_rotate(0, -1) == 3);
+    state.open(.develop);
     state.auto_sync = true;
     try std.testing.expect(!sg_sync_selection(state, false) and sg_sync_selection(state, true));
 }
