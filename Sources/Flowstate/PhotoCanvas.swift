@@ -1,5 +1,4 @@
 import Grain
-import GrainZig
 import Metal
 import SwiftUI
 
@@ -89,12 +88,21 @@ final class PhotoSurface: NSView {
 
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); redraw() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); redraw() }
-    override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); redraw() }
+    override func setFrameSize(_ newSize: NSSize) {
+        if frame.size == newSize { return }
+        super.setFrameSize(newSize)
+        redraw()
+    }
 
     private func redraw() {
         guard let frame = frameToDraw, window != nil, !bounds.isEmpty else { return }
         let size = convertToBacking(bounds).size
-        surface.drawableSize = CGSize(width: max(1, size.width.rounded()), height: max(1, size.height.rounded()))
+        // Pan moves this layer in the scroll view. Cap its backing at the
+        // source resolution even at 2× on a Retina display. No edit or new
+        // drawable is needed for a scroll offset change.
+        let pixels = CGSize(width: min(CGFloat(frame.width), max(1, size.width.rounded())),
+                            height: min(CGFloat(frame.height), max(1, size.height.rounded())))
+        if surface.drawableSize != pixels { surface.drawableSize = pixels }
         guard let drawable = surface.nextDrawable(),
               let command = frame.draw(to: drawable.texture, clipping: clipping) else { return }
         #if TIMING

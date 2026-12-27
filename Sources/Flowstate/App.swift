@@ -448,6 +448,7 @@ struct Workspace: View {
                                 frame.frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
                         }
+                        .contentShape(Rectangle())
                         .onTapGesture(count: 2) { lib.send(.zoom) }
                     }
                     .frame(width: area.size.width, height: area.size.height)
