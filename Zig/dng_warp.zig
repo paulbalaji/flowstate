@@ -1,6 +1,7 @@
 // Detect mandatory DNG or NEF geometry without decoding pixels. Only visit IFD0
 // and its direct SubIFDs, never follow arbitrary directory chains.
 const std = @import("std");
+const Rotation = @import("raw_rotation.zig").Rotation;
 const zr_lens = @import("zr_lens.zig");
 const dcp = @import("dcp.zig");
 const Endian = std.lang.Endian;
@@ -60,7 +61,7 @@ fn required(list: []const u8, planes: usize) !bool {
     return found and rest.len == 0;
 }
 
-fn byteOrder(bytes: []const u8) !Endian {
+pub fn byteOrder(bytes: []const u8) !Endian {
     if (bytes.len >= 8) {
         if (std.mem.eql(u8, bytes[0..4], "II*\x00")) return .little;
         if (std.mem.eql(u8, bytes[0..4], "MM\x00*")) return .big;
@@ -167,14 +168,14 @@ fn directory(data: []const u8, order: Endian, offset: usize, comptime root: bool
     return false;
 }
 
-pub export fn sg_dng_requires_warp(bytes: [*]const u8, len: usize) bool {
-    const order = byteOrder(bytes[0..len]) catch return false;
-    return directory(bytes[0..len], order, word(bytes[4..8], order), true, .dng) catch false;
+pub fn dngRequiresWarp(data: []const u8) bool {
+    const order = byteOrder(data) catch return false;
+    return directory(data, order, word(data[4..8], order), true, .dng) catch false;
 }
 
-pub export fn sg_nef_requires_warp(bytes: [*]const u8, len: usize) bool {
-    const order = byteOrder(bytes[0..len]) catch return false;
-    return directory(bytes[0..len], order, word(bytes[4..8], order), true, .nef) catch false;
+pub fn nefRequiresWarp(data: []const u8) bool {
+    const order = byteOrder(data) catch return false;
+    return directory(data, order, word(data[4..8], order), true, .nef) catch false;
 }
 
 // The renderer accepts a narrower range of layouts than the preset conflict check.
@@ -194,14 +195,14 @@ pub const Ifd = struct {
         return .{ .data = data, .order = order, .rows = rows };
     }
 
-    fn find(self: Ifd, tag: u16) ?*const [12]u8 {
+    pub fn find(self: Ifd, tag: u16) ?*const [12]u8 {
         for (self.rows) |*row| {
             if (short(row, self.order) == tag) return row;
         }
         return null;
     }
 
-    pub fn read(self: Ifd, tag: u16, comptime kind: u16, comptime count: u32) ![]const u8 {
+    pub fn read(self: Ifd, tag: u16, comptime kind: u16, count: u32) ![]const u8 {
         const row = self.find(tag) orelse return error.MissingTag;
         if (short(row[2..], self.order) != kind or word(row[4..], self.order) != count)
             return error.InvalidDirectory;
@@ -209,7 +210,7 @@ pub const Ifd = struct {
             1, 2, 7 => 1,
             3, 8 => 2,
             4, 11 => 4,
-            5, 10 => 8,
+            5, 10, 12 => 8,
             else => unreachable,
         });
         return if (size <= 4) row[8..][0..size] else region(self.data, word(row[8..], self.order), size);
@@ -466,12 +467,14 @@ pub fn zrRatio(bytes: []const u8, offset: usize) !f64 {
     return @as(f64, @floatFromInt(num)) / @as(f64, @floatFromInt(den));
 }
 
-pub const ZrLayout = struct { root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens };
+const ZrArea = @import("zr_frame.zig").Area;
+pub const ZrLayout = struct { area: ZrArea = ZrArea.fx, rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens };
 
 pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayout {
     if (try byteOrder(data) != .little) return error.UnsupportedNef;
     const main = try Ifd.init(data, .little, word(data[4..], .little));
-    if (main.find(50706) != null or !try main.matches(274, &.{1}) or
+    const rotation = Rotation.fromRoot(main) catch return error.UnsupportedNef;
+    if (main.find(50706) != null or
         !std.mem.eql(u8, try main.read(272, 2, 9), "NIKON ZR\x00") or
         word(try main.read(254, 4, 1), .little) != 1) return error.UnsupportedNef;
     const children = try main.read(330, 4, 6);
@@ -481,8 +484,12 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
         const preview = try Ifd.init(data, .little, word(children[4 * i ..], .little));
         if (word(try preview.read(254, 4, 1), .little) != 1) return error.UnsupportedNef;
     }
+    const w = word(try raw.read(256, 4, 1), .little);
+    const h = word(try raw.read(257, 4, 1), .little);
+    const area = for (ZrArea.layouts) |grid| {
+        if (grid.w == w and grid.h == h) break grid;
+    } else return error.UnsupportedNef;
     if (word(try raw.read(254, 4, 1), .little) != 0 or
-        word(try raw.read(256, 4, 1), .little) != 6064 or word(try raw.read(257, 4, 1), .little) != 4040 or
         !try raw.matches(258, &.{14}) or !try raw.matches(259, &.{34713}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or raw.find(274) != null or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02"))
@@ -496,13 +503,15 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
     const shift = try records.read(8, 7, 24);
     const crop = try records.read(11, 7, 14);
     const compression = try records.read(13, 7, 8);
+    if (!std.mem.startsWith(u8, crop, "0100")) return error.UnsupportedNef;
+    for (area.active(), 0..) |expected, i| {
+        if (short(crop[4 + 2 * i ..], .little) != expected) return error.UnsupportedNef;
+    }
     // In the optional mode Lightroom keeps the lateral CA map and
     // leaves the green plane unwarped with profile corrections off.
     const optional = purpose == .profile and std.mem.startsWith(u8, d, "0100\x02\x01");
     if ((!optional and !std.mem.startsWith(u8, d, "0100\x03\x01")) or !std.mem.startsWith(u8, ca, "0100\x01\x02") or
         !std.mem.startsWith(u8, shift, "0100") or !std.mem.startsWith(u8, compression, "0100\x03\x00") or
-        !std.mem.startsWith(u8, crop, "0100") or short(crop[4..], .little) != 8 or short(crop[6..], .little) != 4 or
-        short(crop[8..], .little) != 6048 or short(crop[10..], .little) != 4032 or
         d[16] != 4 or ca[16] != 3 or ca[52] != 3 or
         try zrRatio(d, 8) != 88474.0 / 4096.0 or try zrRatio(ca, 8) != 88474.0 / 4096.0 or
         try zrRatio(d, 44) != 0 or try zrRatio(d, 52) != 0 or try zrRatio(ca, 36) != 0 or try zrRatio(ca, 72) != 0)
@@ -516,7 +525,7 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
         .red = .{ try zrRatio(ca, 44), try zrRatio(ca, 28), try zrRatio(ca, 20) },
         .blue = .{ try zrRatio(ca, 80), try zrRatio(ca, 64), try zrRatio(ca, 56) },
     };
-    return .{ .root = main, .raw = raw, .records = records, .lens = lens };
+    return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
 }
 
 fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
@@ -553,6 +562,7 @@ fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
 
 pub export fn sg_zr_rectilinear(bytes: [*]const u8, len: usize, values: *[17]f64) bool {
     const layout = zrLayout(bytes[0..len], .mandatory) catch return false;
+    if (layout.rotation != .none or layout.area.w != ZrArea.fx.w or layout.area.h != ZrArea.fx.h) return false;
     values.* = zrRectilinear(layout.lens) catch return false;
     return true;
 }
@@ -620,6 +630,28 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     const info = data[258..];
     var result: [17]f64 = undefined;
     try std.testing.expect(sg_zr_rectilinear(&data, data.len, &result));
+    for ([_]u8{ 3, 6, 8 }) |tag| {
+        data[42] = tag;
+        try std.testing.expectEqual(tag, (try zrLayout(&data, .profile)).rotation.tag());
+        try std.testing.expect(!sg_zr_rectilinear(&data, data.len, &result));
+    }
+    data[42] = 1;
+    // A full-size active crop on a DX strip would overrun its last row.
+    put(&data, 142, 4000, .little);
+    put(&data, 154, 2672, .little);
+    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .profile));
+    put(info, 296, 0x00080008, .little);
+    put(info, 300, 2656 * 65536 + 3984, .little);
+    info[84] = 2;
+    const dx = try zrLayout(&data, .profile);
+    try std.testing.expectEqual([4]usize{ 8, 8, 3984, 2656 }, dx.area.active());
+    try std.testing.expectEqual([4]f64{ 1, 0, 0, 0 }, dx.lens.radial);
+    try std.testing.expect(!sg_zr_rectilinear(&data, data.len, &result));
+    info[84] = 3;
+    put(&data, 142, 6064, .little);
+    put(&data, 154, 4040, .little);
+    put(info, 296, 0x00040008, .little);
+    put(info, 300, 4032 * 65536 + 6048, .little);
     try std.testing.expectEqual([2]f64{ 6048, 4032 }, result[0..2].*);
     try std.testing.expectApproxEqAbs(3023.499917532575, result[2], 1e-10);
     try std.testing.expectApproxEqAbs(2016.250061896509, result[3], 1e-10);
@@ -720,15 +752,15 @@ test "DNG mandatory warp in either byte order, root or direct SubIFD" {
     for ([_]Endian{ .little, .big }) |order| {
         for ([_]bool{ false, true }) |child| {
             var bytes = fixture(order, child);
-            try std.testing.expect(sg_dng_requires_warp(&bytes, bytes.len));
-            for (0..bytes.len) |n| try std.testing.expect(!sg_dng_requires_warp(&bytes, n));
+            try std.testing.expect(dngRequiresWarp(&bytes));
+            for (0..bytes.len) |n| try std.testing.expect(!dngRequiresWarp(bytes[0..n]));
             put(&bytes, 100, 2, .big); // Skippable only at preview quality.
-            try std.testing.expect(sg_dng_requires_warp(&bytes, bytes.len));
+            try std.testing.expect(dngRequiresWarp(&bytes));
             put(&bytes, 100, 1, .big);
-            try std.testing.expect(!sg_dng_requires_warp(&bytes, bytes.len));
+            try std.testing.expect(!dngRequiresWarp(&bytes));
             put(&bytes, 100, 0, .big);
             put(&bytes, if (child) 50 else 18, 1, order);
-            try std.testing.expect(!sg_dng_requires_warp(&bytes, bytes.len));
+            try std.testing.expect(!dngRequiresWarp(&bytes));
         }
     }
 }
@@ -744,16 +776,16 @@ test "DNG rejects invalid directories, bogus sizes, truncated lists, identity an
     for (cases) |pair| {
         var bytes = fixture(.big, false);
         put(&bytes, pair[0], pair[1], .big);
-        try std.testing.expect(!sg_dng_requires_warp(&bytes, bytes.len));
+        try std.testing.expect(!dngRequiresWarp(&bytes));
     }
     var identity = fixture(.big, false);
     @memset(identity[120..128], 0);
-    try std.testing.expect(!sg_dng_requires_warp(&identity, identity.len));
+    try std.testing.expect(!dngRequiresWarp(&identity));
     var cycle = fixture(.little, true);
     put(&cycle, 18, 8, .little);
-    try std.testing.expect(!sg_dng_requires_warp(&cycle, cycle.len));
+    try std.testing.expect(!dngRequiresWarp(&cycle));
     put(&cycle, 14, 0xffffffff, .little);
-    try std.testing.expect(!sg_dng_requires_warp(&cycle, cycle.len));
+    try std.testing.expect(!dngRequiresWarp(&cycle));
 }
 
 test "DNG follows a SubIFD array and skips preceding opcodes for linear raw" {
@@ -770,7 +802,7 @@ test "DNG follows a SubIFD array and skips preceding opcodes for linear raw" {
     put(&bytes, 96, 0x01030000, .big);
     put(&bytes, 100, 1, .big);
     @memcpy(bytes[108..192], original[92..]);
-    try std.testing.expect(sg_dng_requires_warp(&bytes, bytes.len));
+    try std.testing.expect(dngRequiresWarp(&bytes));
 }
 
 fn nefFixture(order: Endian, nested: Endian) [244]u8 {
@@ -804,12 +836,12 @@ test "Nikon ZR only requires a warp for mandatory NEF distortion correction" {
     for ([_]Endian{ .little, .big }) |order| {
         for ([_]Endian{ .little, .big }) |nested| {
             var bytes = nefFixture(order, nested);
-            try std.testing.expect(sg_nef_requires_warp(&bytes, bytes.len));
-            try std.testing.expect(!sg_dng_requires_warp(&bytes, bytes.len));
-            for (0..bytes.len) |n| try std.testing.expect(!sg_nef_requires_warp(&bytes, n));
+            try std.testing.expect(nefRequiresWarp(&bytes));
+            try std.testing.expect(!dngRequiresWarp(&bytes));
+            for (0..bytes.len) |n| try std.testing.expect(!nefRequiresWarp(bytes[0..n]));
             for ([_]u8{ 0, 1, 2, 4, 255 }) |flag| {
                 bytes[164] = flag;
-                try std.testing.expect(!sg_nef_requires_warp(&bytes, bytes.len));
+                try std.testing.expect(!nefRequiresWarp(&bytes));
             }
         }
     }
@@ -820,11 +852,11 @@ test "NEF rejects other models, previews, unsupported versions and invalid neste
     for ([_]usize{ 45, 60, 92, 104, 110, 112, 116, 124, 131, 134, 138, 142, 144, 146, 148, 152, 160 }) |i| {
         var bytes = original;
         bytes[i] ^= 0xff;
-        try std.testing.expect(!sg_nef_requires_warp(&bytes, bytes.len));
+        try std.testing.expect(!nefRequiresWarp(&bytes));
     }
     var truncated = original;
     put(&truncated, 112, 119, .little); // Last byte lies outside NEFInfo but inside the file.
-    try std.testing.expect(!sg_nef_requires_warp(&truncated, truncated.len));
+    try std.testing.expect(!nefRequiresWarp(&truncated));
 }
 
 fn q3Fixture() [520]u8 {
@@ -912,6 +944,13 @@ test "Q3 centres the optical axis inside an integral user crop before rotation" 
         put(&file, 684, den, .little);
         try std.testing.expectError(error.UnsupportedDng, q3Geometry(&file));
     }
+}
+
+test "Q3 rejects an odd horizontal crop before assigning detail phase" {
+    var b = q3Fixture();
+    put(&b, 238, (4 << 16) | 5, .little);
+    put(&b, 250, (6336 << 16) | 9518, .little);
+    try std.testing.expectError(error.UnsupportedDng, q3Geometry(&b));
 }
 
 test "Q3 declines unsupported crops, orientations, opcodes and unbounded maps without output" {

@@ -13,8 +13,7 @@ def scaled(shape, edge):
 
 class RawSettings(ct.Structure):
     _fields_ = [("exposure_ev", ct.c_double), ("temperature", ct.c_double), ("tint", ct.c_double),
-                ("monochrome", ct.c_bool), ("custom_white", ct.c_bool), ("develop", Ptr),
-                ("cancelled", Ptr)]
+                ("monochrome", ct.c_bool), ("custom_white", ct.c_bool), ("develop", Ptr), ("cancelled", Ptr)]
 
 
 def check(code, operation):
@@ -27,7 +26,7 @@ class Prepared:
     def __init__(self, stack, path, lib):
         self.lib = lib
         lib.sg_raw_prepare.argtypes = [Bytes, Size, Ptr, Ptr, Ptr, Ptr]
-        lib.sg_raw_reduce.argtypes = [Ptr, Size, Size, Ptr]
+        lib.sg_raw_reference_reduce.argtypes = [Ptr, Size, Size, Ptr]
         lib.sg_raw_as_shot.argtypes = [Ptr, Bytes, Size, Ptr]
         buf = Path(path).read_bytes()
         self.full = Ptr()
@@ -41,7 +40,7 @@ class Prepared:
             return self.full, self.shape
         small = Ptr()
         h, w = scaled(self.shape, edge)
-        check(self.lib.sg_raw_reduce(self.full, w, h, ct.byref(small)), "reduce")
+        check(self.lib.sg_raw_reference_reduce(self.full, w, h, ct.byref(small)), "reduce")
         stack.callback(release, self.lib, small)
         return small, (h, w)
 

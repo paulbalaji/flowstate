@@ -7,7 +7,7 @@
 ## Current RAW comparison path
 
 The shared path for Develop with an Adobe profile, profile TIFFs and RenderPairs is
-`sg_raw_prepare`, optional `sg_raw_reduce`, `sg_raw_render`, then
+`sg_raw_prepare`, optional `sg_raw_reference_reduce`, `sg_raw_render`, then
 `sg_raw_release`. The input selects lens correction, interpolation and
 import detail. The render selects the camera profile, colour or monochrome
 profile, white balance, exposure and Develop settings. A null camera profile
@@ -26,7 +26,7 @@ in full sensor coordinates and sample the requested rectangle. Its edges
 must fall on pixel boundaries. The app still uses Core Image for Develop
 and standard JPEGs.
 For the built-in Colour and Monochrome comparisons, use
-[`sg_raw_profile`](camera-profiles.md) on the same prepared frame.
+[`sg_raw_profile`](camera-profiles.md) after `sg_raw_prepare` and optional `sg_raw_reduce`. This reduction retains only camera averages and calibration. Release the original after reduction.
 These profiles use the photograph or the built-in camera measurements.
 They need no local Adobe files and do not change the app defaults.
 
@@ -110,7 +110,7 @@ See [the 198 profile TIFF comparisons](raw-profiles.md#profile-tiffs-across-the-
 | Canon EOS 5D Mark IV | CR2 | Standard RAW, Dual Pixel RAW, mRAW and sRAW passed. A multiple-exposure CR2 failed. [Profile TIFF export](../README.md#required-raw-cameras) supports standard and Dual Pixel RAW at ISO 100–6400, upright or rotated left. The [offline Dual Pixel primary image](raw-profiles.md#check-the-5d-mark-iv-dual-pixel-primary-image) passed all four comparisons using the standard RAW exposure estimate from the same shoot. The [Zig CR2 probe](raw-profiles.md#decode-a-5d-mark-iv-cr2-in-zig) passed all eight comparisons on two full-size controls from one shoot. On [six more files](raw-profiles.md#compare-the-5d-mark-iv-recipes-on-six-new-files), the native `RenderPairs` comparison passed 2/6 neutral, [3/6 Adobe Color](raw-profiles.md#recover-5d-mark-iv-adobe-color-highlights-at-iso-100), [6/6 Adobe Monochrome](raw-profiles.md#preserve-5d-mark-iv-monochrome-endpoints-at-high-iso) and 1/6 untouched import comparisons. [Seven additional ISO 100 files](raw-profiles.md#check-seven-more-5d-mark-iv-files-at-iso-100) passed both controlled Adobe profiles. |
 | Sony α7 IV (ILCE-7M4) | ARW | Passed. [Profile TIFF export](../README.md#required-raw-cameras) supports upright compressed ISO 100–250 and lossless ISO 100–6400 originals. The [offline Zig ARW2 probe](raw-profiles.md#decode-the-compressed-sony-mosaic-in-zig) passed neutral, Adobe Color, Adobe Monochrome and [untouched import](raw-profiles.md#combine-scene-colour-and-dng-sharpening) on one upright compressed frame. On [six lossless frames](raw-profiles.md#decode-lossless-sony-tiles-and-check-both-adobe-profiles), the directional probe passed neutral, both Adobe profiles and [untouched zoom import](raw-profiles.md#correct-sony-zoom-geometry-on-import) at ISO 100 (5/5 each) and missed at ISO 12,800 (0/1 each). [Experimental Monochrome](raw-profiles.md#test-lossless-sony-monochrome-at-iso-12800) passed the single ISO 12,800 frame. [Filtered neutral and Adobe Color](raw-profiles.md#compare-sony-neutral-and-adobe-color-at-iso-12800) improved on that frame but still missed both colour targets. |
 | Ricoh GR III | DNG | Passed. Native RenderPairs passed [34/34 untouched imports](raw-profiles.md#check-clockwise-gr-iii-portraits). Neutral, Adobe Color and Adobe Monochrome each passed 34/34 at both 0 and +1 EV. Both [desktop TIFF profiles](../README.md#required-raw-cameras) matched the corresponding 0 EV RenderPairs pixels on all 34 files. Only two scenes were at ISO 500. |
-| iPhone 18 Pro | DNG | Mosaic and linear RGB DNG passed. The default Apple RAW path missed the [Lightroom targets](#compare-iphone-18-pro-linear-dngs) on three linear DNGs, one per rear camera. The [offline linear DNG comparison](raw-profiles.md#render-an-iphone-18-pro-sdr-comparison) passed neutral, Adobe Color, Adobe Monochrome and [neutral at +1 EV](raw-profiles.md#check-iphone-neutral-at-1-ev) on all three. [Unedited ProRAW TIFF export](../README.md#export-an-unedited-tiff) passed the untouched import targets on the same three files. [Profile TIFF export](../README.md#required-raw-cameras) supports Adobe Color and Adobe Monochrome on these three rear cameras. |
+| iPhone 18 Pro | DNG | Mosaic and linear RGB DNG passed. The default Apple RAW path missed the [Lightroom targets](#compare-iphone-18-pro-linear-dngs) on three linear DNGs, one per rear camera. The [offline linear DNG comparison](raw-profiles.md#render-an-iphone-18-pro-sdr-comparison) passed neutral, Adobe Color, Adobe Monochrome and [neutral at +1 EV](raw-profiles.md#check-iphone-neutral-at-1-ev) on all three. The embedded-profile renderer passed the untouched import targets on the same three files. [Develop](../README.md#use-an-adobe-profile-in-develop) supports Adobe Color and Adobe Monochrome on these three rear cameras. |
 
 The [offline DNG rescue tool](raw-profiles.md#recover-an-unsupported-mosaic) can make editable copies of two tested variants that macOS failed to open directly. Keep the originals. The [camera test procedure](#verify-the-required-raw-cameras) tracks decoding and delivery separately from colour, lens correction and detail.
 
@@ -169,8 +169,7 @@ The separate [offline iPhone comparison](raw-profiles.md#render-an-iphone-18-pro
 passed all nine controlled tests from the original DNGs. It uses a
 local Adobe Standard profile for each rear camera. A separate
 [embedded profile comparison](raw-profiles.md#compare-an-untouched-iphone-18-pro-import) passed
-all three untouched Apple ProRaw imports. The desktop [unedited TIFF
-export](../README.md#export-an-unedited-tiff) matched those RGB16
+all three untouched Apple ProRaw imports. The app’s former unedited TIFF export matched those RGB16
 pixels on each original, including after a crop, +2 EV and Monochrome.
 The ordinary Develop and JPEG paths still use Apple RAW.
 
@@ -1538,7 +1537,7 @@ list with the same keys. Keep the manifest outside the repository.
 The default `--path apple` is what Develop and normal JPEG export use today.
 That path has no Adobe Color, so `color` scores the neutral edit. `mono`
 uses the app's own Monochrome. `--path matched` uses the profile TIFF export
-from the File menu. It never falls back to Apple RAW. Originals it cannot
+in RenderPairs. It never falls back to Apple RAW. Originals it cannot
 render are excluded, and so are neutral rows.
 
 The report groups frames by camera and treatment. Each group's mean and p95
@@ -1569,6 +1568,58 @@ Use one uncompressed upright RGB16 ProPhoto TIFF per render with its original di
 - `metrics.high.candidate_only_full_pct` reports lost highlights as a percentage of all pixels. Count pixels where all three candidate channels reach 65535 and fewer than three reference channels do. Use `metrics.low.candidate_only_full_pct` for the same comparison at zero. Inspect any frame above 0.05% at either endpoint, even when the frame passes.
 - In `metrics.low` and `metrics.high`, `candidate_only_rgb` and `reference_only_rgb` count unmatched channels in red, green, blue order. If only red clips to white in the candidate and only blue clips in Lightroom, `high[1][1]` records a pixel with matching counts. The new arrays record one extra red clip and one missing blue clip. Neither affects the pass thresholds.
 - Exit 0 means all measured rows meet the numerical targets, 1 indicates a miss, 2 indicates an invalid capture, failed render or ineligible comparison. Keep every exclusion in the denominator. A changed repeat invalidates that row. Reject whole runs with incorrect input hashes, settings or incomplete capture. Repeat across restarts and report instability before using results for optimisation.
+
+### First scores on 23 public originals
+
+At `9ee08f3`, native RenderPairs passed **40 of 115 requested comparisons**.
+Twenty missed the targets and 55 were excluded. Lightroom Classic 16.1
+build 202612111216, process 15.4, repeated 112 pairs exactly. All 60
+available candidates aligned on all nine required tiles. All 1,078
+supplementary tiles also aligned across the 14 Adobe Standard exports.
+These are full-size diagnostic exports on macOS 27.3. The desktop profile menu
+supports a narrower set of originals.
+
+Each cell gives passes per requested comparison, including exclusions
+in the denominator. The three controlled profiles use As Shot white
+balance at 0 EV. The final column uses Adobe Color at +1 EV on the
+[same catalogue photo](#compare-the-change-from-0-to-1-ev).
+
+| Camera | Untouched | Adobe Standard | Adobe Color | Adobe Monochrome | Color +1 EV |
+|---|---:|---:|---:|---:|---:|
+| [GR III](https://discuss.pixls.us/t/51870) | 1/1 | 1/1 | 1/1 | 1/1 | 1/1 |
+| [5D Mark IV](https://froknowsphoto.com/canon-5d-mark-iv-real-world-review/) | 0/1 | 0/1 | 0/1 | 0/1 | 0/1 |
+| [R6 Mark III](https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples) | 0/3 | 2/3 | 2/3 | 3/3 | 2/3 |
+| α7 IV | 0/10 | 4/10 | 4/10 | 4/10 | 4/10 |
+| [ZR](https://rawdb.dnglab.org/sets/Nikon/ZR) | 2/8 | 2/8 | 2/8 | 2/8 | 2/8 |
+
+All 23 files were available for tuning. We made no adjustments in this
+comparison. The nine files without prior recorded inspection passed
+9/45 requests, with 17 misses and 19 exclusions. Fourteen files
+previously checked during decoder work passed 31/70, with three misses
+and 36 exclusions. Several mode variants share a scene. No eligible
+Q3 or iPhone 18 Pro original was available in this set.
+
+- The rotated ISO 2000 Dual Pixel CR2 missed all five comparisons. At +1 EV
+  flowstate rendered 514,054 of 30,105,600 pixels pure white where
+  Lightroom retained at least one channel below the limit. The median
+  Lightroom L* of those pixels was 99.62.
+- Both R6 Mark III C-RAW files passed all controlled comparisons. The
+  lossless forest frame passed only Monochrome. All three untouched
+  imports changed pixels on repeat. There was also no native import
+  treatment for this camera.
+- The three [RawDB Sony modes](https://rawdb.dnglab.org/sets/Sony/ILCE-7M4)
+  tested at ISO 100 and a [24 mm frame](https://discuss.pixls.us/t/49668)
+  passed every controlled comparison. Two [ISO 3200 and 6400
+  frames](https://discuss.pixls.us/t/45242) and a [second ISO 6400
+  scene](https://discuss.pixls.us/t/44945) missed all four each.
+  The [ISO 160 series](https://discuss.pixls.us/t/47443) exceeded the
+  highlight gain limit, excluding 12 renders. None of the ten originals
+  matched an available lens calibration for import.
+- The ZR square and 16:9 crops passed all five comparisons each. All
+  30 FX and DX L/M/S exports aborted in ReleaseSafe. With shading
+  disabled, cubic interpolation returned negative values to the
+  unsigned white scaling step. Decoded sensor agreement alone missed
+  this failure.
 
 ## Reuse the Silvergrain catalogue
 
@@ -2883,7 +2934,7 @@ On the 12 original controls at 0 EV, mean ΔE00 against Lightroom fell
 from 0.33059 with the earlier DNG replay to 0.31994 with the native
 inputs. Mean frame p95 fell from 0.90559 to 0.87680. Pixels at ΔE00 ≥ 3
 fell from 261,603 to 216,409 across 387,532,800 pixels. Three frames
-had more such pixels. The separate File menu export skips this replay.
+had more such pixels. The separate profile export in RenderPairs skips this replay.
 
 #### Earlier R6 Mark III DNG experiment
 

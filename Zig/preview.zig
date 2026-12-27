@@ -297,14 +297,8 @@ const Tables = extern struct {
     bands: mixer.Wheel,
     grey: mixer.Wheel,
     grade: grading.Table,
-    profile_point: [4]curves.Table,
-    encode_rgb: tone.Table,
-    decode_rgb: tone.Table,
-    matrices: [2][3][3]f32,
-    grid: [32 * 32 * 32][3]f32,
     density: [2049]f32,
     spans: [4096][2]Span,
-    hsv: [4 << 20]u8,
 };
 
 const Colour = extern struct {
@@ -315,10 +309,6 @@ const Colour = extern struct {
     tint: f32,
     hues: [3]f32,
     sat: [3]f32,
-    hues_count: u32 = 0,
-    sats_count: u32 = 0,
-    vals_count: u32 = 0,
-    grid: u32 = 0,
     count: u32,
     profile_saturation: f32 = 1,
 };
@@ -348,7 +338,7 @@ const Preview = struct {
     fn camera(self: *Preview, frame: *const raw.Prepared, options: raw.Settings) !void {
         if (!options.valid()) return error.InvalidSettings;
         var response: @import("profile_render.zig").Response = undefined;
-        const job = try raw.profileJob(frame, if (options.monochrome) .monochrome else .colour, options, &response, &.{});
+        const job = try raw.profileJob(frame, options, &response, &.{});
         const t = self.tables;
         for (&t.camera_tone, response) |*v, x| v.* = @floatCast(x);
         t.warm_cast = switch (job.sensor.matrix_only) {
@@ -373,8 +363,7 @@ const Preview = struct {
         if (self.frame) |frame| {
             flags |= 2;
             ev = frame.pivot_ev;
-            if (options.monochrome) flags |= 1 << 25;
-            if (frame.reverse) flags |= 1 << 26;
+            if (frame.rotation == .half) flags |= 1 << 26;
             try self.camera(frame, options);
         } else if (options.custom_white) {
             const light = try rgb_source.lighting(.{ .exposure_ev = options.exposure_ev, .temperature = options.temperature, .tint = options.tint });
@@ -411,11 +400,16 @@ const Preview = struct {
         inline for (point.tables, 0..) |table, i| {
             if (table != null) flags |= 64 << i;
         }
-        if (s.black_and_white or grey) {
+        if (grey) {
             var controls: [8]d.Control = undefined;
             for (&controls, s.grey_mix) |*control, amount| control.* = .{ .hue = 0, .saturation = 0, .luminance = amount };
             t.grey = try mixer.wheel(controls);
             flags |= 1024;
+        } else if (options.monochrome or s.black_and_white) {
+            // Hue and gamut adjustments in the camera step preserve Y.
+            // Keep RGB only when another control still needs the channels.
+            const needs_colour = flags & (4 | 8 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
+            flags |= if (self.frame != null and !needs_colour) @as(u32, 1 << 15) else 2048;
         }
         if (s.vibrance != 0) flags |= 4096;
         if (s.saturation != 0) flags |= 8192;
@@ -443,38 +437,10 @@ const Preview = struct {
             data.profile_saturation = 1 + profile[1] / 100;
             flags |= 1 << 30;
         }
-        if (s.profile) |profile| {
-            if (profile.colour) |map| {
-                if (map.bytes.len > t.hsv.len) return error.InvalidProfile;
-                @memcpy(t.hsv[0..map.bytes.len], map.bytes);
-                data.hues_count = @intCast(map.hues);
-                data.sats_count = @intCast(map.sats);
-                data.vals_count = @intCast(map.vals);
-                flags |= 1 << 15;
-                if (map.vals > 1 and map.srgb) flags |= 1 << 16;
-            }
-            const points = try curves.build(&t.profile_point, .{ .curves = profile.curves }, allocator);
-            inline for (points.tables, 0..) |table, i| {
-                if (table != null) flags |= 1 << (17 + i);
-            }
-            if (profile.rgb) |rgb| {
-                flags |= 1 << 21;
-                data.grid = @intCast(rgb.n);
-                if (rgb.grid.len == rgb.n) flags |= 1 << 22;
-                if (rgb.space != 2) {
-                    flags |= 1 << 23;
-                    t.matrices = @import("creative_profile.zig").spaces[rgb.space];
-                }
-                if (rgb.extend or rgb.space == 2) flags |= 1 << 24;
-                t.encode_rgb = rgb.encode;
-                t.decode_rgb = rgb.decode;
-                @memcpy(t.grid[0..rgb.grid.len], rgb.grid);
-            }
-        }
         var src: u32 = 0;
         if (s.highlights != 0 or s.shadows != 0) {
-            // Camera, Calibration, Contrast, endpoints and creative profile.
-            const early = 2 | 4 | 8 | 16 | (0xfff << 15) | (3 << 29);
+            // Camera, RGB lighting and profiles, Calibration, Contrast and endpoints.
+            const early = 2 | 4 | 8 | 16 | (1 << 26) | (3 << 29);
             plan.sizes[3] = self.width * self.height * 12;
             plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
             try plan.local(self.width, self.height, s);
@@ -781,15 +747,16 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
         .neutral = .{ 0.5, 1, 0.625 },
         .baseline = 0,
         .reduced = true,
-        .reverse = true,
+        .rotation = .half,
     };
     var input: [*]f32 = undefined;
     const source = Source{ .frame = &frame };
     const preview = sg_preview_prepare(w, 1, w, &source, &input) orelse return unavailable();
     defer sg_preview_release(preview);
     try std.testing.expectEqual(@intFromPtr(samples.ptr), @intFromPtr(input));
-    for ([_]f64{ 0, -1.25, -1.25, 1.5, 0 }, 0..) |ev, i| {
-        const options = raw.Settings{ .monochrome = i == 2, .exposure_ev = ev };
+    for ([_]f64{ 0, -1.25, -1.25, 1.5, 0, 0 }, 0..) |ev, i| {
+        const edits = d.Settings{ .grey_mix = @splat(if (i == 2) 25 else 0) };
+        const options = raw.Settings{ .monochrome = i == 2 or i == 4, .exposure_ev = ev, .develop = &edits };
         var expected: [w]Pixel = undefined;
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, if (options.monochrome) 2 else 1, &expected, w, 1, &options));
         var seconds: f64 = undefined;

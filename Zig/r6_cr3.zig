@@ -1,7 +1,8 @@
 //! Per-frame CR3 calibration from Canon ColorData and lens samples.
 const std = @import("std");
 const mosaic = @import("r6_mosaic.zig");
-const Geometry = @import("r6_geometry.zig").Geometry;
+const geometry = @import("r6_geometry.zig");
+const Geometry = geometry.Geometry;
 const container = @import("r6_container.zig");
 const identity = @import("r6_identity.zig");
 const crx = @import("r6_crx.zig");
@@ -10,19 +11,24 @@ pub const Frame = struct {
     cal: mosaic.Calibration,
     geometry: Geometry,
     planes: crx.Planes,
-    lens: []align(1) const u16,
+    calibrated_lens: []align(1) const u16,
 };
 
 pub fn read(data: []const u8) !Frame {
-    const boxes = try container.parse(data);
+    return fromContainer(try container.parse(data));
+}
+
+pub fn fromContainer(boxes: container.Container) !Frame {
+    if (boxes.layout.width != container.Layout.full.width) return error.UnsupportedCrop;
     const camera = try identity.read(boxes);
     var cal = try calibration(camera.levels, camera.neutral, std.mem.bytesAsSlice(u16, boxes.color));
-    cal.rotated = camera.rotated;
+    cal.rotation = camera.rotation;
+    const lens = std.mem.bytesAsSlice(u16, boxes.lens);
     return .{
         .cal = cal,
-        .geometry = try optics(camera.lens, std.mem.bytesAsSlice(u16, boxes.lens)),
-        .planes = try crx.parse(boxes.raw),
-        .lens = std.mem.bytesAsSlice(u16, boxes.lens),
+        .geometry = try optics(camera.prime, lens, std.mem.bytesAsSlice(u16, boxes.corrections)),
+        .planes = try crx.parse(boxes.raw, boxes.compressed),
+        .calibrated_lens = if (camera.prime != null) lens else &.{},
     };
 }
 
@@ -46,29 +52,56 @@ fn float(n: u16) f64 {
     return @floatFromInt(n);
 }
 
-fn optics(spec: identity.Lens, lens: []align(1) const u16) !Geometry {
-    const mm = spec.mm;
-    const n = spec.knots;
-    if (n < 4 or n > 23) return error.InvalidTable;
-    if (lens[0] != 20484 or lens[1] != 1500 or lens[2] != 352 or lens[598] != mm or
-        lens[195] != 6960 or lens[196] != 4640 or lens[243] != n or lens[522] != 0)
-        return error.InvalidTable;
+const Lateral = struct {
+    count: u16,
+    samples: *align(1) const [69]u16,
+
+    fn read(count: u16, samples: *align(1) const [69]u16) !?Lateral {
+        if (count == 0 and std.mem.allEqual(u8, std.mem.asBytes(samples), 0)) return null;
+        // The zero-radius sample contributes nothing to the four fitted terms.
+        if (count < 5 or count > 23 or samples[46] != 0) return error.InvalidTable;
+        return .{ .count = count, .samples = samples };
+    }
+};
+
+fn optics(prime: ?u16, lens: []align(1) const u16, corrections: []align(1) const u16) !Geometry {
+    // CTMD items 9 and 14 both carry red, blue and radius arrays.
+    // Require agreement when both are present. Never discard a partial table.
+    var table: ?Lateral = null;
+    if (lens.len != 0) {
+        if (lens.len != 750 or lens[0] != 20484 or lens[1] != 1500 or lens[2] != 352 or
+            lens[195] != 6960 or lens[196] != 4640 or lens[598] != lens[680]) return error.InvalidTable;
+        table = try Lateral.read(lens[243], lens[476..545]);
+    }
+    if (corrections.len != 0) {
+        if (corrections.len != 164) return error.InvalidTable;
+        if (try Lateral.read(corrections[0], corrections[49..118])) |other| {
+            if (table) |first| {
+                if (first.count != other.count or !std.mem.eql(u8, std.mem.asBytes(first.samples), std.mem.asBytes(other.samples)))
+                    return error.InvalidTable;
+            }
+            table = other;
+        }
+    }
+    const data = table orelse return geometry.uncorrected;
+    const n = data.count;
+    const radii = data.samples[46..];
 
     // Fit radial *displacement* in both channels with the same four
     // odd powers of radius. The table scale, one-sided limit and radius
     // normalisation are empirical, independent of focus and aperture.
     var rows: [4][6]f64 = @splat(@splat(0));
     for (0..n) |i| {
-        const radius = lens[522 + i];
-        if (radius > 4600 or (i > 0 and radius <= lens[521 + i])) return error.InvalidTable;
+        const radius = radii[i];
+        if (radius > 4600 or (i > 0 and radius <= radii[i - 1])) return error.InvalidTable;
         const x = float(radius) / 4103.070466567;
         var basis: [6]f64 = undefined;
         basis[0] = x;
         for (1..4) |j| basis[j] = basis[j - 1] * x * x;
-        for ([_]usize{ 476, 499 }, 4..) |offset, j| {
-            const delta = float(lens[offset + i]) - 16384;
+        for ([_]usize{ 0, 23 }, 4..) |offset, j| {
+            const delta = float(data.samples[offset + i]) - 16384;
             // The RF85mm F1.4 reaches -2697 in the outer blue knots.
-            const lower: f64 = if (spec.id == 328 and offset == 499) -3072 else -2048;
+            const lower: f64 = if (offset == 23) -3072 else -2048;
             if (delta < lower or delta > 2048 or (i == 0 and delta != 0)) return error.InvalidTable;
             basis[j] = x * @min(delta, 450) / (16383 * 500);
         }
@@ -76,7 +109,7 @@ fn optics(spec: identity.Lens, lens: []align(1) const u16) !Geometry {
             for (row, basis) |*v, b| v.* += b * weight;
         }
     }
-    if (lens[522 + n - 1] < 4000) return error.InvalidTable;
+    if (radii[n - 1] < 4000) return error.InvalidTable;
     // Solve the two normal equations together. Reject degenerate tables.
     for (0..4) |i| {
         const pivot = rows[i][i];
@@ -94,7 +127,7 @@ fn optics(spec: identity.Lens, lens: []align(1) const u16) !Geometry {
         planes[0][i] += row[4];
         planes[2][i] += row[5];
     }
-    return .{ .planes = planes, .wide = mm == 20, .radius = std.math.hypot(@as(f64, 3492), 2332) };
+    return .{ .planes = planes, .wide = prime == identity.rf20.id, .radius = std.math.hypot(@as(f64, 3492), 2332) };
 }
 
 test "R6 calibrates from the daylight gains independently of As Shot" {
@@ -118,12 +151,13 @@ test "R6 CR3 fits signed lateral displacement and rejects inconsistent tables" {
     lens[196] = 4640;
     lens[243] = 12;
     lens[598] = 20;
+    lens[680] = 20;
     for (0..12) |i| {
         lens[522 + i] = @intCast(370 * i);
         lens[476 + i] = @intCast(16384 + 55 * i);
         lens[499 + i] = @intCast(16384 - 65 * i);
     }
-    const g = try optics(identity.lenses[0], &lens);
+    const g = try optics(identity.rf20.id, &lens, &.{});
     try std.testing.expect(g.wide);
     // Independent least squares on the synthetic ramps above.
     const expected = [3][4]f64{
@@ -134,26 +168,57 @@ test "R6 CR3 fits signed lateral displacement and rejects inconsistent tables" {
     for (g.planes, expected) |a, b| {
         for (a, b) |actual, want| try std.testing.expectApproxEqAbs(want, actual, 1e-13);
     }
-    try std.testing.expectError(error.InvalidTable, optics(identity.lenses[1], &lens));
+    lens[598] = 37;
+    try std.testing.expectError(error.InvalidTable, optics(null, &lens, &.{}));
+    lens[680] = 37;
+    const zoom = try optics(null, &lens, &.{});
+    try std.testing.expect(zoom.corrected and !zoom.wide);
+    try std.testing.expectEqual(g.planes, zoom.planes);
+    var copy: [164]u16 = @splat(0);
+    copy[0] = lens[243];
+    copy[49..118].* = lens[476..545].*;
+    try std.testing.expectEqual(zoom, try optics(null, &.{}, &copy));
+    try std.testing.expectEqual(zoom, try optics(null, &lens, &copy));
+    copy[50] += 1;
+    try std.testing.expectError(error.InvalidTable, optics(null, &lens, &copy));
+    copy[0] = 0;
+    try std.testing.expectError(error.InvalidTable, optics(null, &lens, &copy));
+    lens[243] = 0;
+    try std.testing.expectError(error.InvalidTable, optics(null, &lens, &.{}));
+    lens[243] = 12;
     lens[523] = 0;
-    try std.testing.expectError(error.InvalidTable, optics(identity.lenses[0], &lens));
+    try std.testing.expectError(error.InvalidTable, optics(identity.rf20.id, &lens, &.{}));
     lens[523] = 370;
     lens[243] = 24;
-    try std.testing.expectError(error.InvalidTable, optics(identity.lenses[0], &lens));
+    try std.testing.expectError(error.InvalidTable, optics(identity.rf20.id, &lens, &.{}));
 
     // Only the RF85mm F1.4 blue channel needs the larger displacement.
-    const portrait = identity.lenses[3];
-    lens[598] = portrait.mm;
-    lens[243] = portrait.knots;
-    for (0..portrait.knots) |i| {
+    lens[598] = 85;
+    lens[680] = 85;
+    lens[243] = 13;
+    for (0..13) |i| {
         lens[522 + i] = @intCast(340 * i);
         lens[476 + i] = 16384;
         lens[499 + i] = @intCast(16384 - 225 * i);
     }
-    _ = try optics(portrait, &lens);
+    _ = try optics(null, &lens, &.{});
     lens[476 + 12] = 16384 - 2700;
-    try std.testing.expectError(error.InvalidTable, optics(portrait, &lens));
+    try std.testing.expectError(error.InvalidTable, optics(null, &lens, &.{}));
     lens[476 + 12] = 16384;
     lens[499 + 12] = 16384 - 3073;
-    try std.testing.expectError(error.InvalidTable, optics(portrait, &lens));
+    try std.testing.expectError(error.InvalidTable, optics(null, &lens, &.{}));
+}
+
+test "R6 missing lateral data uses an identity map but a partial table is invalid" {
+    try std.testing.expectEqual(geometry.uncorrected, try optics(null, &.{}, &.{}));
+    var lens: [750]u16 = @splat(0);
+    lens[0] = 20484;
+    lens[1] = 1500;
+    lens[2] = 352;
+    lens[195] = 6960;
+    lens[196] = 4640;
+    try std.testing.expectEqual(geometry.uncorrected, try optics(null, &lens, &.{}));
+    lens[243] = 2;
+    try std.testing.expectError(error.InvalidTable, optics(null, &lens, &.{}));
+    try std.testing.expectError(error.InvalidTable, optics(null, lens[0..700], &.{}));
 }

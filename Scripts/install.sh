@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 
 fail() { echo "flowstate: $*" >&2; exit 1; }
 [[ $# == 0 ]] || fail "Usage: Scripts/install.sh"
+[[ -z ${SILVERGRAIN_INSTALL_DIR+set} ]] || fail "Use FLOWSTATE_INSTALL_DIR instead of SILVERGRAIN_INSTALL_DIR." # old name
 dest=${FLOWSTATE_INSTALL_DIR-/Applications}
 [[ $dest == /* && -d $dest && ! -L $dest && -w $dest ]] || fail "Choose a writable, non-symlink directory: $dest"
 app="$dest/flowstate.app"

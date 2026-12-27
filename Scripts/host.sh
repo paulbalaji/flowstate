@@ -63,7 +63,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>UTExportedTypeDeclarations</key>
   <array><dict>
     <key>UTTypeIdentifier</key><string>com.paulbalaji.flowstate.project</string>
-    <key>UTTypeDescription</key><string>flowstate Project</string>
+    <key>UTTypeDescription</key><string>flowstate project</string>
     <key>UTTypeConformsTo</key><array><string>public.data</string></array>
     <key>UTTypeTagSpecification</key><dict>
       <key>public.filename-extension</key><array><string>flowstate</string></array>
@@ -71,7 +71,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   </dict></array>
   <key>CFBundleDocumentTypes</key>
   <array><dict>
-    <key>CFBundleTypeName</key><string>flowstate Project</string>
+    <key>CFBundleTypeName</key><string>flowstate project</string>
     <key>CFBundleTypeRole</key><string>Editor</string>
     <key>LSHandlerRank</key><string>Owner</string>
     <key>LSItemContentTypes</key><array><string>com.paulbalaji.flowstate.project</string></array>

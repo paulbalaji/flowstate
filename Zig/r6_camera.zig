@@ -40,17 +40,20 @@ fn warpCrop(allocator: std.mem.Allocator, camera: []const Camera, pixels: []Came
 
     // Limit the cubic footprint to ActiveArea while retaining the original stride.
     const active = camera[2 * stride + 4 ..];
-    const row = try allocator.alloc([3]f32, cols);
-    defer allocator.free(row);
-    const cx: f64 = @floatFromInt(origin + w / 2);
-    const cy: f64 = @floatFromInt(origin + h / 2);
-    for (0..rows) |y| {
-        if (warp.warpCameraStrided(active.ptr, aw, ah, stride, row.ptr, origin - margin, origin - margin + y, cols, 1, cx, cy, radius, &planes) != 0)
-            return error.InvalidWarp;
-        for (pixels[y * cols ..][0..cols], row) |*pixel, codes| {
-            inline for (0..3) |c| pixel[c] = warp.quantize(std.math.clamp(codes[c], 0, 65535));
+    const Projection = struct {
+        source: [*]const Camera,
+        lens: [3][4]f64,
+        r: f64,
+
+        fn project(self: *const @This(), dest: [*][3]f32, y: usize, n: usize) !void {
+            const cx: f64 = @floatFromInt(origin + w / 2);
+            const cy: f64 = @floatFromInt(origin + h / 2);
+            if (warp.warpCameraStrided(self.source, aw, ah, stride, dest, origin - margin, origin - margin + y, cols, n, cx, cy, self.r, &self.lens) != 0)
+                return error.InvalidWarp;
         }
-    }
+    };
+    const projection = Projection{ .source = active.ptr, .lens = planes, .r = radius };
+    try warp.correct(allocator, pixels, cols, &projection, Projection.project, warp.clipped);
 }
 
 const identity: [3][4]f64 = @splat(.{ 1, 0, 0, 0 });
