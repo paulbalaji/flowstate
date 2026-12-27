@@ -440,7 +440,7 @@ extension Imaging {
     @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions,
                                trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) async throws -> DeliveryBatch {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
-        let parent = try DestinationDirectory(folder)
+        let parent = try DestinationDirectory(folder, ejectable: true)
         let location = WriteLocation(folder)
         var plans = try options.plan(selection)
         var protected = Set<String>(), originals = Set<FileStamp.Identity>()
@@ -586,6 +586,8 @@ extension Imaging {
                                     progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
         let options = batch.options
         let workers = batch.workers(memory: memory)
+        let hold = batch.parent.hold()
+        defer { try? hold?.close() }
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
             var results = [DeliveryReport](repeating: DeliveryReport(), count: batch.count)
             var queue = JobQueue(count: batch.count, workers: workers)

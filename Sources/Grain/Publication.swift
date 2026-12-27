@@ -7,7 +7,16 @@ final class DestinationDirectory: Sendable {
     let handle: FileHandle
     var fileDescriptor: Int32 { handle.fileDescriptor }
 
-    init(_ folder: URL) throws { handle = try FolderDiscovery.openLocal(folder, directory: true) }
+    // An export that waits for an answer must not stop the drive from ejecting.
+    init(_ folder: URL, ejectable: Bool = false) throws {
+        handle = try FolderDiscovery.openLocal(folder, directory: true, ejectable: ejectable)
+    }
+
+    // Keep the drive in use while files are being written.
+    func hold() -> FileHandle? {
+        let fd = openat(fileDescriptor, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        return fd < 0 ? nil : FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
 
     deinit {
         if Thread.isMainThread {
