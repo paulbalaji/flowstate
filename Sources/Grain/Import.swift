@@ -195,6 +195,12 @@ extension Imaging {
         return [kCGImageSourceTypeIdentifierHint: type.identifier] as CFDictionary
     }
 
+    func cameraPreview(_ data: Data, edits: Edits) throws -> CGImage {
+        let camera = try EngineFrame(data).applying(edits)
+        let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
+        return try develop(frame, edits: edits, edge: 2048)
+    }
+
     private func readSource(_ input: URL, digest: String, photographer: String, bytes: Data? = nil) throws -> Photo {
         try Task.checkCancellation()
         let imageSource = if let bytes { CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input)) }
@@ -224,9 +230,7 @@ extension Imaging {
                     throw Failure("Original changed during import.")
                 }
                 dngDigest = Self.dngDigest(input, data)
-                let camera = try EngineFrame(data).applying(.rawDefaults)
-                let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
-                image = try develop(frame, edits: .rawDefaults, edge: 2048)
+                image = try cameraPreview(data, edits: .rawDefaults)
             } else {
                 image = try savedPicture(input)
             }
@@ -239,7 +243,8 @@ extension Imaging {
         photo.picture = Picture(image)?.signature
         let preview = bytes == nil ? (photo.isRaw ? Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
-            try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
+            if bytes == nil { try savePreview(image, for: photo, to: file) }
+            else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
         }
         // Ingest has already verified the original and any destination copy.
         photo.requiresLensWarp = bytes == nil ? Self.requiredLensWarp(input, expected: nil) : corrections?.required ?? false

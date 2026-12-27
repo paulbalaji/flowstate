@@ -353,6 +353,21 @@ fn q3Layout(data: []const u8) !Q3 {
     return .{ .root = main, .raw = raw, .orientation = orientation, .crop = try q3Crop(raw) };
 }
 
+// A full Q3 JPEG can go straight to ImageIO without a thumbnail buffer.
+// Leave orientation to its container. A digital crop needs the RAW picture.
+pub fn q3Preview(data: []const u8) ![]const u8 {
+    const layout = try q3Layout(data);
+    if (layout.crop[2] != 9520 or layout.crop[3] != 6336) return error.CroppedPreview;
+    if (layout.orientation != 1) return error.UnsupportedDng;
+    const order = layout.root.order;
+    const dirs = try layout.root.read(330, 4, 3);
+    const jpeg = try Ifd.init(data, order, word(dirs[8..], order));
+    if (word(try jpeg.read(254, 4, 1), order) != 1 or !try jpeg.matches(259, &.{7}) or
+        word(try jpeg.read(256, 4, 1), order) != 9520 or word(try jpeg.read(257, 4, 1), order) != 6336)
+        return error.UnsupportedDng;
+    return region(data, word(try jpeg.read(273, 4, 1), order), word(try jpeg.read(279, 4, 1), order));
+}
+
 // Original sensor order, before defect correction, black subtraction or crop.
 pub fn q3Strip(data: []const u8) ![]const u8 {
     const raw = (try q3Layout(data)).raw;

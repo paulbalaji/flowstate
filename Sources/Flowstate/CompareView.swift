@@ -60,6 +60,7 @@ struct CompareView: View {
             })
         return FrameView(engine: lib.viewer, photo: photo, edge: 2048,
                          originalRevision: lib.revision(for: photo),
+                         stepping: lib.stepping && lib.current == photo.id, openingIn: lib,
                          zoom: session.state.zoom ? 1 : 0, centre: centre,
                          toggleZoom: {
                              guard let slot, session.pane(slot).index == pane.index else { return }

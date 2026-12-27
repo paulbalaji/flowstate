@@ -41,7 +41,8 @@ final class SecondaryPreview: NSObject, NSWindowDelegate {
                 Color.black
                 if let photo = lib.active {
                     FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 2048,
-                              originalRevision: lib.revision(for: photo), before: lib.before, scrubbing: lib.drafting,
+                              originalRevision: lib.revision(for: photo), before: lib.before,
+                              stepping: lib.stepping && !lib.develop, openingIn: lib.develop ? nil : lib, scrubbing: lib.drafting,
                               preview: lib.previewEdits(for: photo))
                         .overlay(alignment: .bottom) { EngineNote(lib: lib) }
                 }
