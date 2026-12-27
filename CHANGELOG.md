@@ -12,11 +12,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Drop an exported photo on the window or choose File → Find Original to find the original and save its exported edit as a snapshot or virtual copy. Use the arrow keys to compare possible matches with your file.
 - The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
 - Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N still creates a project.
+- Preview presets, profiles and grain types on the photo and in Navigator before you click. In Presets, use ↑ and ↓ to preview, Return to apply or Escape to go back.
+- Save chosen Develop settings as presets, organise them in folders and reuse them in any catalogue. Use the + beside Presets to save or add one. Choose Rotate (Transform) separately from Crop & 90° Turns when saving, copying or syncing.
 - Save, reuse and manage export presets.
 - Skip, number or confirm replacement of existing exports. Check the results for the whole batch and open the folder in Finder.
 - Set and search credit, copyright and keywords for a selection. Suggestions keep finished keywords. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
 
-- Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain.
+- Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain. The two colour types stay neutral in Monochrome.
 - Check focus at 100% or 200% in Loupe and Develop. Click to zoom, drag to pan and keep the same area in view as you step through photos.
 - Support for full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
 - **Colour** and **Monochrome** for supported RAW files and JPEG, HEIC, PNG and TIFF photos, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
@@ -116,6 +118,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Keyboard adjustments to Temp and Tint keep working when you switch between RAW and JPEG, HEIC, PNG or TIFF photos.
 - Canon EOS R6 Mark III photos open a little brighter while keeping detail in highlights. Lossless DNG conversions now match the brightness of the original CR3.
 - Develop keeps the thumbnail visible while a photo opens, shows the last edit after a drag or Undo, and waits for the right photo before you can crop or sample white balance.
+- Presets with clipped red, green or blue curves no longer add a colour cast in the midtones when imported.
 - Leica Q3 photos with odd-sized digital zoom crops and more high ISO photos from the Leica Q3 and Canon EOS R6 Mark III now open. This includes ISO 100000 on the Q3.
 - Full-size Canon EOS 5D Mark IV photos converted to lossless DNG can now open.
 - More Nikon ZR, Sony α7 IV and Ricoh GR III photos open, including those with missing lens corrections. Lens Corrections shows which corrections were applied.

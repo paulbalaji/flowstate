@@ -364,14 +364,15 @@ extension Checks {
                    edits.curves?.lights == 12 && edits.curves?.green.points.count == 3 &&
                    edits.curves?.red == curves.red && edits.curves?.blue == curves.blue && edits.curves?.composite == curves.composite,
                    "XMP merges only supplied curves and skips nested masks")
-        let clipped = try read(red.replacingOccurrences(of: "0, 8", with: "4, 8")
-            .replacingOccurrences(of: "255, 247", with: "250, 247"))
-        var extended = Edits()
-        clipped.apply(to: &extended)
-        let points = extended.curves?.red.points ?? []
-        try expect(points.count == 6 && points[0].x == 0 && points[0].y == points[1].y &&
-                   points[1].x == 4.0/255 && points[4].x == 250.0/255 && points[4].y == points[5].y && points[5].x == 1,
-                   "clipped point curves preserve input endpoints and extend their output")
+        let inset = curve("Red", "").replacingOccurrences(of: "0, 8", with: "51, 0")
+            .replacingOccurrences(of: "255, 247", with: "204, 255")
+        let clipped = try read(inset + inset.replacingOccurrences(of: "2012Red", with: "2012"))
+        var imported = Edits()
+        clipped.apply(to: &imported)
+        let restored = try JSONDecoder().decode(CurveEdits.self, from: JSONEncoder().encode(imported.curves))
+        try expect(restored.red.sample(0.1) == 0 && restored.red.sample(0.9) == 1 &&
+                   abs(restored.red.sample(0.35) - 0.25) < 1e-10 && restored.composite.sample(0.35) < 0.2,
+                   "clipped channel stays straight while the composite keeps its toe after reopening")
         let invalid = [red + red, red.replacingOccurrences(of: "r:Seq", with: "r:Bag"),
                        red.replacingOccurrences(of: "0, 8", with: "127, 8"),
                        red.replacingOccurrences(of: "255, 247", with: "128, 247"),

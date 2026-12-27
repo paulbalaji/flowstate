@@ -10,6 +10,7 @@ struct PhotoCanvas: NSViewRepresentable {
     let clipping: Bool
     let main: Bool
     let scrubbing: Bool
+    let previewing: Bool
     let viewport: CGRect
     let canvas: CGSize
     let zoom: Int
@@ -31,7 +32,10 @@ struct PhotoCanvas: NSViewRepresentable {
 
 package final class PhotoSurface: NSView {
     private let surface = CAMetalLayer()
-    private var ready: (frame: CanvasFrame, request: PhotoCanvas)?
+    private typealias Picture = (frame: CanvasFrame, request: PhotoCanvas)
+    private typealias Tile = (frame: CanvasFrame, rect: CGRect, edits: Edits, exact: Bool)
+    private var ready: Picture?
+    private var saved: (picture: Picture, tile: Tile?)?
     // Offscreen checks exercise the same viewport and sampler as a drawable.
     package func captureTexture() throws -> MTLTexture? {
         guard let ready else { return nil }
@@ -49,7 +53,7 @@ package final class PhotoSurface: NSView {
         return texture
     }
     private var view: PhotoCanvas?
-    private var detail: (frame: CanvasFrame, rect: CGRect, edits: Edits, exact: Bool)?
+    private var detail: Tile?
     private var requested: (rect: CGRect, edits: Edits)?
     private var warming: Task<Void, Never>?
     private var refining: Task<Void, Never>?
@@ -81,6 +85,7 @@ package final class PhotoSurface: NSView {
     func stop() {
         generation.withLock { $0 += 1 }
         ready = nil
+        saved = nil
         warming?.cancel()
         rendering?.cancel()
         cancelRefinement()
@@ -92,7 +97,9 @@ package final class PhotoSurface: NSView {
     // One request in flight. Keep only the newest edit while it renders.
     // SwiftUI replaces this view when the source or revision changes.
     func request(_ request: PhotoCanvas) {
-        let settle = view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
+        let leaving = view?.previewing == true && !request.previewing
+        let settle = leaving || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
+        if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
         let changed = clipping != request.clipping || view?.viewport != request.viewport ||
             view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
         #if TIMING
@@ -103,7 +110,7 @@ package final class PhotoSurface: NSView {
         #endif
         if changed || edits != request.picture.edits {
             warming?.cancel()
-            if request.main, request.picture.isRaw, request.zoom == 1, !request.scrubbing, !request.viewport.isEmpty {
+            if request.main, request.picture.isRaw, request.zoom == 1, !request.scrubbing, !request.previewing, !request.viewport.isEmpty {
                 warming = Task(priority: .utility) { [weak self] in
                     do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                     await self?.refining?.value
@@ -121,13 +128,32 @@ package final class PhotoSurface: NSView {
         // An Undo, paste or reset supersedes even work already on the GPU.
         // During a drag keep feeding the display between pointer samples.
         cancelRefinement()
-        if !request.scrubbing {
+        edits = request.picture.edits
+        if !request.scrubbing || leaving { generation.withLock { $0 += 1 } }
+        if leaving {
+            // Moving away must not wait behind a slow preset, even at 100%.
+            defer { saved = nil }
+            if let saved, saved.picture.request.picture.edits == edits {
+                pending = nil
+                ready = saved.picture
+                detail = saved.tile
+                // A preset may have changed the crop. Restore the layout
+                // outside SwiftUI's update, as for a newly rendered picture.
+                let frame = saved.picture.frame
+                Task { [weak self] in
+                    guard let self, ready?.frame === frame, view?.previewing == false else { return }
+                    request.prepared(CGSize(width: frame.width, height: frame.height), request.picture.needsDetails ? nil : frame.nativeSize)
+                }
+                refine()
+                redraw()
+                return
+            }
+        }
+        if !request.scrubbing && !request.previewing {
             // Keep the last matching tile until the padded section arrives.
             if detail?.edits != request.picture.edits { detail = nil }
-            generation.withLock { $0 += 1 }
             ready = nil
         }
-        edits = request.picture.edits
         pending = (request, settle && detail == nil)
         guard rendering == nil else { return }
         rendering = Task(priority: .userInitiated) {
@@ -140,12 +166,13 @@ package final class PhotoSurface: NSView {
                 defer { if next.main { WindowTiming.waited(.canvas, start, CACurrentMediaTime()) } }
                 #endif
                 do {
-                    // During a drag only the visible pixels need to answer
-                    // the input. Keep Fit underneath for any newly exposed area.
-                    if next.scrubbing, next.zoom > 0, let base = ready?.frame,
-                       let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base) {
+                    // Reuse the slider path while the preview fits the same
+                    // viewport. A new crop needs its own dimensions first.
+                    let native = next.previewing && next.zoom > 0 ? await next.engine.nativeSize(next.picture) : nil
+                    if next.scrubbing || native == next.canvas, next.zoom > 0, let base = ready,
+                       let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base.frame) {
                         guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
-                        ready = (base, next)
+                        ready = (base.frame, next)
                         detail = (live, next.viewport, next.picture.edits, false)
                         #if TIMING
                         if next.main {
@@ -171,7 +198,7 @@ package final class PhotoSurface: NSView {
                     if surface.device == nil { surface.device = frame.texture.device }
                     redraw()
                 } catch {
-                    if !Task.isCancelled && pending == nil { next.changed(.failure(error)) }
+                    if !Task.isCancelled && pending == nil && generation.withLock({ $0 == batch }) { next.changed(.failure(error)) }
                 }
             }
         }
@@ -190,6 +217,8 @@ package final class PhotoSurface: NSView {
             detail = nil
             return
         }
+        // The new crop can be smaller than the old viewport.
+        if let native = ready.frame.nativeSize, native != view.canvas { return }
         let photo = view.picture
         let bounds = CGRect(origin: .zero, size: view.canvas)
         let pixels = view.viewport
@@ -198,6 +227,7 @@ package final class PhotoSurface: NSView {
         cancelRefinement()
         // Start the next section while the current margin still covers
         // the viewport. Keep drawing it over Fit until the replacement lands.
+        if view.previewing, let detail, detail.edits == photo.edits, detail.rect.contains(pixels) { return }
         let ahead = pixels.insetBy(dx: -64, dy: -64).intersection(bounds)
         if let detail, detail.exact, detail.edits == photo.edits, detail.rect.contains(ahead) { return }
         let rect = pixels.insetBy(dx: -160, dy: -160).intersection(bounds)

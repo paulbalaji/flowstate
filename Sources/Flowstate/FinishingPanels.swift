@@ -135,20 +135,47 @@ struct TransformPanel: View {
     }
 }
 
+extension Edits {
+    // Commit Type and the first visible amount as a single change.
+    var grainType: GrainType {
+        get { finishing?.grainType ?? .standard }
+        set {
+            var finish = finishing ?? FinishingEdits()
+            finish.grainType = newValue
+            if newValue != .standard && finish.grain == 0 { finish.grain = 25 }
+            finishing = finish == FinishingEdits() ? nil : finish
+        }
+    }
+}
+
+private extension GrainType {
+    var title: String {
+        switch self {
+        case .standard: "Standard"
+        case .speckled: "Speckled"
+        case .coarse: "Coarse"
+        case .softColour: "Soft Colour"
+        case .nightColour: "Night Colour"
+        }
+    }
+}
+
 struct GrainPanel: View {
+    let lib: Library
+    @Binding var type: GrainType
     @Binding var value: FinishingEdits
 
     var body: some View {
         VStack(spacing: 0) {
-            StudioPicker("Grain type", selection: $value.grainType, options: GrainType.allCases) { type in
-                switch type {
-                case .standard: "Standard"
-                case .speckled: "Speckled"
-                case .coarse: "Coarse"
-                case .softColour: "Soft Colour"
-                case .nightColour: "Night Colour"
-                }
-            }
+            let edited = type != .standard
+            HStack(spacing: 7) {
+                Text("Type").foregroundStyle(edited ? Color.active : .restInk)
+                    .frame(width: Style.axis - 7, alignment: .trailing).contentShape(Rectangle())
+                    .onTapGesture(count: 2) { type = .standard }
+                    .help("Double-click to return to Standard.\nSoft Colour and Night Colour stay neutral in Monochrome.")
+                StudioPicker("Grain type", selection: $type, options: GrainType.allCases,
+                             inline: .leading, edited: edited, hover: { lib.hover(.grain($0), inside: $1) }) { $0.title }
+            }.frame(height: 24)
             DevelopSlider("Amount", value: $value.grain, range: 0...100)
             DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)
                 .available(when: value.grain > 0)

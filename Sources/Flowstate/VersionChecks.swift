@@ -7,6 +7,7 @@ import Grain
     let url = cache.appending(path: "Wedding.jpg"), bytes = Data([3, 2, 1])
     var photo = try workspacePhoto(url, bytes: bytes)
     photo.edits.exposure = 1
+    photo.edits.grainType = .nightColour
     photo.editKeywords("Dress", replacing: [])
     let raw = try workspacePhoto(cache.appending(path: "Wedding.DNG"), bytes: Data([4]))
     try catalogue.save([photo, raw])
@@ -62,6 +63,7 @@ import Grain
     try step { library.monochrome() }
     guard let mono = library.active?.edits, mono.profile.isMonochrome, !library.photos[0].edits.profile.isMonochrome,
           let saved = try Catalogue(at: cache).load().last, saved.snapshots?.first?.name == "Delivered",
+          saved.snapshots?.first?.edits == photo.edits,
           saved.keywords == ["Bride"], saved.rating == 5, saved.flag == .pick else { throw Failure("Reopening versions") }
     library.selected = [copy.id, raw.id]
     library.autoSync = true

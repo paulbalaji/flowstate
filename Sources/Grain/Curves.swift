@@ -10,14 +10,19 @@ package struct PointCurve: Codable, Hashable, Sendable {
     package private(set) var points = [CurvePoint(0, 0), CurvePoint(1, 1)]
     package init() {}
 
+    init?(points: [CurvePoint]) {
+        guard points.count >= 2, points.allSatisfy({ (0...1).contains($0.x) && (0...1).contains($0.y) }),
+              zip(points, points.dropFirst()).allSatisfy({ $1.x > $0.x }) else { return nil }
+        self.points = points
+    }
+
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let knots = try container.decode([CurvePoint].self, forKey: .points)
-        guard knots.first?.x == 0, knots.last?.x == 1, knots.allSatisfy({ (0...1).contains($0.y) }),
-              zip(knots, knots.dropFirst()).allSatisfy({ $1.x > $0.x }) else {
+        guard let curve = PointCurve(points: knots) else {
             throw DecodingError.dataCorruptedError(forKey: .points, in: container, debugDescription: "Invalid curve knots")
         }
-        points = knots
+        self = curve
     }
 
     // Endpoints move vertically. Each intermediate knot has at least one code
@@ -32,12 +37,12 @@ package struct PointCurve: Codable, Hashable, Sendable {
         } else if let near = points.firstIndex(where: { abs($0.x - point.x) < gap - 1e-12 }) {
             index = near
         } else {
-            index = points.firstIndex(where: { $0.x > point.x }) ?? points.count - 1
+            index = points.firstIndex(where: { $0.x > point.x }) ?? points.count
             points.insert(point, at: index)
         }
         let lo = index == 0 ? 0 : points[index - 1].x + gap
         let hi = index == points.count - 1 ? 1 : points[index + 1].x - gap
-        let x = index == 0 ? 0 : index == points.count - 1 ? 1 : max(lo, min(hi, point.x))
+        let x = index == 0 || index == points.count - 1 ? points[index].x : max(lo, min(hi, point.x))
         points[index] = CurvePoint(x, point.y)
         return index
     }
