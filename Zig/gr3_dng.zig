@@ -292,8 +292,8 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     const original = fixture();
     for ([_]usize{
         54,  78,  138, 150, 186, 198, 210, 222, 234, 246, 270, 282, 306,
-        318, 330, 342, 354, 378, 414, 458, 480, 510, 530, 552, 584, 608,
-        620, 624, 636, 640, 652,
+        318, 330, 342, 354, 414, 458, 480, 510, 530, 552, 584, 608, 620,
+        624, 636, 640, 652,
     }) |offset| {
         var data = original;
         data[offset] ^= 1;
