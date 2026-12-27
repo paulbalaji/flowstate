@@ -93,7 +93,6 @@ const Batch = extern struct {
     first: i64,
     padded: bool,
     jpeg: bool,
-    tiff: bool,
 };
 
 const Delivery = struct {
@@ -143,7 +142,7 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch) ![]u8 {
                 try seen.put(a, jpeg.id, {});
             }
         }
-        if (batch.jpeg or batch.tiff or item.raw != null) {
+        if (batch.jpeg or item.raw != null) {
             if (prefix.len != 0) {
                 var digits: [19]u8 = undefined;
                 const n = @import("delivery.zig").sequence(batch.first, index, batch.padded, &digits, digits.len);

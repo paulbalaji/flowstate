@@ -234,8 +234,10 @@ extension ExportOptions {
                                       stem: fields.raw(stem), folded: fields.put(stem.lowercased()),
                                       raw: photo.isRaw, jpeg: photo.isJPEG)
         }
+        // Only Original RAW skips numbering for JPEG-only photos. TIFF also
+        // needs a name for these, but prefers the RAW in a selected pair.
         let batch = sg_delivery_batch(prefix: fields.put(prefix), first: Int64(startNumber),
-                                      padded: padSequence, jpeg: format.includesJPEG, tiff: format == .tiff)
+                                      padded: padSequence, jpeg: format != .raw)
         var size = 0
         guard let result = sg_delivery_plan(fields.bytes, inputs, inputs.count, batch, &size) else {
             if size == 1 { throw Failure("Choose a positive start number that fits the whole sequence.") }
@@ -247,7 +249,7 @@ extension ExportOptions {
             let source = selection[plan.source]
             var item = Delivery()
             let raw = plan.raw.map { selection[$0] }
-            if let slot = plan.jpeg {
+            if format.includesJPEG, let slot = plan.jpeg {
                 let jpeg = selection[slot]
                 if slot != plan.raw { item.pairedRaw = raw }
                 item.outputs.append(.init(source: jpeg, name: plan.name + ".jpg", kind: .jpeg))

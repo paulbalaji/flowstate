@@ -17,7 +17,7 @@ typedef struct {
     sg_span id, family, camera, capture, stem, folded;
     bool raw, jpeg;
 } sg_delivery_source;
-typedef struct { sg_span prefix; int64_t first; bool padded, jpeg, tiff; } sg_delivery_batch;
+typedef struct { sg_span prefix; int64_t first; bool padded, jpeg; } sg_delivery_batch;
 
 // Returns an owned plan, released with sg_bytes_free. NULL and size=1
 // means the requested numbering sequence would be invalid.
