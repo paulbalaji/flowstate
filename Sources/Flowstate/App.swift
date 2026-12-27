@@ -161,6 +161,12 @@ struct Flowstate: App {
     return Workspace(lib: library, projects: Projects(library: library), canvasShade: .constant(Style.canvasShade)).tint(.quietInk).focusEffectDisabled()
 }
 
+@MainActor private func cameraCounts(_ counts: [String: Int]) -> some View {
+    ForEach(counts.keys.sorted(), id: \.self) { camera in
+        Text("\(camera) · \(counts[camera, default: 0])").foregroundStyle(Color.quietInk)
+    }
+}
+
 struct Workspace: View {
     @Bindable var lib: Library
     let projects: Projects
@@ -217,11 +223,25 @@ struct Workspace: View {
         .studioOverlay(presented: lib.upgrade != nil, cancel: lib.showUpdated) {
             if let change = lib.upgrade {
                 VStack(alignment: .leading, spacing: 14) {
+                    Text("Catalogue updated").font(.system(size: Style.title, weight: .medium))
                     StudioForm {
-                        Text("\(photoCountLabel(change.count)) may look different after this update, and your previous edits are saved in \(change.backup.path).")
-                            .textSelection(.enabled)
+                        VStack(alignment: .leading, spacing: 10) {
+                            if !change.changedRAW.isEmpty || !change.uncertainRAW.isEmpty {
+                                let changed = change.changedRAW.values.reduce(0, +)
+                                Text("\(changed) RAW photo\(changed == 1 ? "" : "s") may look different.")
+                                cameraCounts(change.changedRAW)
+                                let uncertain = change.rawReview.count
+                                Text("\(uncertain) RAW photo\(uncertain == 1 ? "" : "s") may no longer open.")
+                                cameraCounts(change.uncertainRAW)
+                            }
+                            if change.count > 0 {
+                                Text("Review affected photos in **After update** until you close this catalogue or quit flowstate.")
+                            }
+                            Text("Backup saved at \(change.backup.path)").textSelection(.enabled)
+                            Text("To go back, open the backup with flowstate 0.2.0.")
+                        }
                     }
-                    Button("Show photos", action: lib.showUpdated).keyboardShortcut(.defaultAction)
+                    Button(change.count == 0 ? "Done" : "Show photos", action: lib.showUpdated).keyboardShortcut(.defaultAction)
                         .buttonStyle(StudioButtonStyle(primary: true)).frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .padding(Style.margin).frame(width: 420).dialogueSurface()

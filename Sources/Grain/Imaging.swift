@@ -311,6 +311,11 @@ package actor Imaging {
         } catch {
             if !(error is CancellationError) && !Task.isCancelled {
                 unreadable.withLock { _ = $0.insert(photo.id) }
+                // The new decoder can refuse an online original the old app could read.
+                // Keep its last picture for browsing only, never for editing or export.
+                if photo.isRaw, !geometryOnly, let saved = previousRAW(photo, edge: edge) {
+                    return (saved, true)
+                }
             }
             throw error
         }

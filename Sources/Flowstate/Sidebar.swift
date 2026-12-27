@@ -40,6 +40,7 @@ struct Sidebar: View {
             place(.rejects)
             place(.duplicates)
             if lib.tally[.updated, default: 0] > 0 { place(.updated) }
+            if lib.tally[.rawReview, default: 0] > 0 { place(.rawReview) }
             if lib.unavailableCount > 0 || lib.scope == .unavailable {
                 SidebarRow(title: Scope.unavailable.title, count: lib.unavailableCount, checking: lib.checkingOriginals,
                            symbol: "exclamationmark.triangle", tint: .warning, selected: lib.scope == .unavailable) { lib.scope = .unavailable }

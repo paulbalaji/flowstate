@@ -21,7 +21,9 @@ struct EngineNote: View {
                     Label(saved ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
                         .help("Reconnect the original to edit with \(name).")
                 case .failed(let reason):
-                    Label(reason, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
+                    if photo.rendering?.earlier == nil {
+                        Label(reason, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
+                    }
                 case .ready: EmptyView()
                 }
             }
@@ -96,9 +98,9 @@ struct FrameView: View {
         let current = ready ?? retained ?? (edge == 640 ? nil : engine.cachedPreview(photo, edge: 640, original: before))
         let failed = failure?.request == request ? failure : nil
         let retry = photo.retryFailedThumbnail(edge: edge, failedAt: failed?.revision, revision: originalRevision)
-        // A RAW photo that failed has no picture. Never go back to the
-        // temporary one, whichever edit or retry comes next.
-        let broken = engine.engineFailure(photo)
+        // Let upgraded photos ask for their earlier preview even if the new
+        // decoder has already refused the original. Keep the refusal visible.
+        let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         let error = broken ?? (retry ? nil : failed?.reason)
         let image = error != nil && photo.isRaw ? nil : current
         let task = retry || outdated ? Work.retry(request, originalRevision) : work(request, ready: ready != nil)
@@ -140,15 +142,16 @@ struct FrameView: View {
                         } catch { /* The frame arrived or the request changed. */ }
                     }
             }
-            if edge == 640, error == nil, rendered?.request == request, rendered?.profiled == false {
+            if edge == 640, error == nil, rendered?.request == request, rendered?.profiled == false, rendered?.outdated == false {
                 Self.profileBadge
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .help("Open this photo in Develop to see \(photo.edits.profile.title).")
             }
             if error == nil, rendered?.request.sameSource(as: request) == true, rendered?.outdated == true {
-                Label("Preview out of date", systemImage: "clock.arrow.circlepath")
+                let reason = engine.engineFailure(photo)
+                Label(reason.map { "Preview out of date. " + $0 } ?? "Preview out of date", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
-                    .help("flowstate can’t read the original, so this preview may differ from your export. Reconnect the original to update it.")
+                    .help(reason ?? "Reconnect the original to try updating this preview.")
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(4)
             }
             if let error {
