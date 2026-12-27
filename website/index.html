@@ -115,9 +115,9 @@
       <input id="edited" name="version" type="radio" checked>
       <input id="mono" name="version" type="radio">
       <div class="view">
-        <picture class="one"><source type="image/avif" srcset="photos/grinnell-original.avif"><img src="photos/grinnell-original.jpg" loading="lazy" width="2000" height="1333" alt="Ice at Grinnell Glacier, before any edits"></picture>
-        <picture class="two"><source type="image/avif" srcset="photos/grinnell-edited.avif"><img src="photos/grinnell-edited.jpg" loading="lazy" width="2000" height="1333" alt="The same photograph with bluer ice, warmer light and more depth"></picture>
-        <picture class="three"><source type="image/avif" srcset="photos/grinnell-mono.avif"><img src="photos/grinnell-mono.jpg" loading="lazy" width="2000" height="1333" alt="The same photograph in black and white with the blue ice darkened"></picture>
+        <picture class="one"><source type="image/avif" srcset="photos/grinnell-original.avif"><img src="photos/grinnell-original.jpg" loading="lazy" width="1800" height="1200" alt="Ice at Grinnell Glacier, before any edits"></picture>
+        <picture class="two"><source type="image/avif" srcset="photos/grinnell-edited.avif"><img src="photos/grinnell-edited.jpg" loading="lazy" width="1800" height="1200" alt="The same photograph with bluer ice, warmer light and more depth"></picture>
+        <picture class="three"><source type="image/avif" srcset="photos/grinnell-mono.avif"><img src="photos/grinnell-mono.jpg" loading="lazy" width="1800" height="1200" alt="The same photograph in black and white with the blue ice darkened"></picture>
       </div>
       <div class="panel">
         <h2 id="photo-title">One photograph, three versions</h2>
@@ -126,10 +126,10 @@
           <label for="edited">Edited</label>
           <label for="mono">Monochrome</label>
         </p>
-        <!-- --a, --b and --c place the handle for each version, from 0 to 1. --zero marks where it starts. -->
+        <!-- --a, --b and --c place the handle for each version, from 0 to 1. The original value also marks the default. -->
         <dl>
-          <div class="profile"><dt>Profile</dt><dd><span class="one">Standard</span><span class="two">Standard</span><span class="three set">Monochrome</span></dd></div>
-          <div style="--a:0.5625;--b:0.6125;--c:0.5625;--zero:56.25%"><dt>Temp</dt><dd><i></i><span class="one">6,500</span><span class="two set">6,900</span><span class="three">6,500</span></dd></div>
+          <div class="profile"><dt>Profile</dt><dd><span class="one">Colour</span><span class="two">Colour</span><span class="three set">Monochrome</span></dd></div>
+          <div style="--a:0.5625;--b:0.6125;--c:0.5625"><dt>Temp</dt><dd><i></i><span class="one">6,500</span><span class="two set">6,900</span><span class="three">6,500</span></dd></div>
           <div style="--a:0.5;--b:0.51;--c:0.5"><dt>Exposure</dt><dd><i></i><span class="one">0.00</span><span class="two set">+ 0.10</span><span class="three">0.00</span></dd></div>
           <div style="--a:0.5;--b:0.35;--c:0.375"><dt>Highlights</dt><dd><i></i><span class="one">0</span><span class="two set">− 30</span><span class="three set">− 25</span></dd></div>
           <div style="--a:0.5;--b:0.6;--c:0.575"><dt>Shadows</dt><dd><i></i><span class="one">0</span><span class="two set">+ 20</span><span class="three set">+ 15</span></dd></div>
@@ -139,7 +139,7 @@
           <div class="mix" style="--a:0.5;--b:0.5;--c:0.325"><dt>Aqua mix</dt><dd><i></i><span class="three set">− 35</span></dd></div>
           <div class="mix" style="--a:0.5;--b:0.5;--c:0.275"><dt>Blue mix</dt><dd><i></i><span class="three set">− 45</span></dd></div>
         </dl>
-        <p class="note"><span class="one">As imported. </span>Grinnell Glacier, exported in 0.1.0</p>
+        <p class="note"><span class="one">As imported. </span>Grinnell Glacier, exported in 0.3.0</p>
       </div>
     </section>
 
