@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- An edited RAW photo whose drive is disconnected shows its edits on the saved unedited picture again, marked **Preview out of date**, instead of **Preview unavailable**.
+
 ## [0.5.1] - 2026-12-27
 
 ### Fixed

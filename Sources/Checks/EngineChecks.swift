@@ -131,6 +131,16 @@ extension Checks {
                    "an unsupported file is remembered without reading it again")
         try expect(try await Imaging(previews: previews).prepareEngine(raw) == .offline,
                    "an offline original is reported")
+        // Only the unedited picture is saved. An edit has to use it while the drive is away.
+        var away = raw
+        away.edits = raw.initialEdits
+        guard let unedited = viewer.engineProxy(away) else { throw Failure("Missing preview name") }
+        try await engine.writeRenderedJPEG(picture, to: unedited, options: ExportOptions())
+        away.edits.exposure = 0.5
+        for edge in [640, 2048] {
+            let shown = try await Imaging(previews: previews).load(away, edge: edge)
+            try expect(shown.outdated, "an edited offline RAW shows its unedited picture, marked, at \(edge)")
+        }
 
         let env = ProcessInfo.processInfo.environment
         try await maskRAWChecks(env["MASK_RAWS"], folder: folder)
