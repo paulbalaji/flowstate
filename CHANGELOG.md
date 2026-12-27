@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Develop more closely matches the brightness of exported high ISO photos from both Canons, the Leica Q3, Ricoh GR III and Sony α7 IV. Differences can remain with strong edits.
 - Paste and Sync preserve the profile and white balance when the original is replaced or offline.
 - Better identification of truncated Canon CR3 files and Ricoh GR III photos above ISO 65535.
-- Lossless Nikon ZR files can open up to ISO 4000.
+- Lossless Nikon ZR photos up to ISO 4000 are no longer excluded by ISO alone. Some lens corrections still prevent them from opening.
 - More high ISO photos open from the Ricoh GR III and Canon EOS R6 Mark III, including GR III DNGs at ISO 51200 and R6 Mark III RAW files at ISO 12800.
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.

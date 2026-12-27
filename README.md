@@ -37,7 +37,7 @@ These are the limits for Adobe profiles in **Develop** and for [TIFFs](#export-t
 | Leica Q3 | 100 to 50000 | 60 MP DNG, including centred digital zoom crops. Excludes the Q3 43 | Landscape or portrait |
 | Canon EOS R6 Mark III | 100 to 12800 | Full-size RAW or C-RAW CR3, or a supported lossless DNG conversion | Landscape or portrait |
 | Canon EOS 5D Mark IV | 100 to 6400 | Full-size CR2, including Dual Pixel. No mRAW, sRAW or multiple exposures | Landscape or portrait |
-| Nikon ZR | 100 to 4000 | Lossless 14-bit NEF with Nikon’s lens data. Cropped files need distortion correction off. No High Efficiency | Landscape |
+| Nikon ZR | 100 to 400 verified. Up to 4000 allowed, but none of eight photos at 1600 to 4000 opened | Lossless 14-bit NEF with supported Nikon lens data. Cropped files need distortion correction off. No High Efficiency | Landscape |
 | Sony α7 IV | 100 to 6400 | Full-size lossless or uncompressed ARW | Landscape or portrait |
 | Sony α7 IV | 100 to 250 | Full-size compressed ARW | Landscape or portrait |
 | Ricoh GR III | Any that the file records, up to 65534. Tested at 100 to 500 and at full stops from 1600 to 51200 | Original DNG. Not the GR IIIx | Landscape or portrait |
