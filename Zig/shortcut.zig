@@ -300,7 +300,9 @@ test "command chords take precedence and never trigger bare actions" {
         try expectKey(key, option, .{ .action = action });
         try expectKey(key, .{ .command = true, .option = true, .shift = true }, .{});
     }
-    for ("pxg13vzc") |key| try expectKey(key, cmd, .{});
+    try expectKey('g', cmd, .{ .action = .stack });
+    try expectKey('g', shifted, .{ .action = .unstack });
+    for ("pxbs13vzc") |key| try expectKey(key, cmd, .{});
     for ("3pxu+Rc") |key| try expectKey(key, option, .{});
 }
 
