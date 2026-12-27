@@ -305,8 +305,6 @@ private struct Thumbnail: View {
                 #endif
                 failure = nil
                 rendered = (request, result.image, result.outdated, originalRevision, engine.showsProfile(photo))
-                // A picture from the cache never went through `load`.
-                if ready != nil { await engine.shareProxy(photo) }
             } catch {
                 if !Task.isCancelled { failure = (request, originalRevision, error.localizedDescription) }
             }

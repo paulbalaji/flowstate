@@ -181,6 +181,9 @@ struct Workspace: View {
         .background(.black)
         .background(WorkspaceKeys(presenting: lib.presenting, handle: handle))
         .onAppear { lib.undo = undo }
+        .task(id: single || state.full ? lib.active?.digest : nil) {
+            await lib.viewer.engine.retainOnly(single || state.full ? lib.active?.digest : nil)
+        }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
         .onDisappear { secondary.panel?.close() }
         .onChange(of: undo) { lib.undo = undo }
@@ -218,6 +221,14 @@ struct Workspace: View {
             HStack(spacing: layout.gap) {
                 if layout.left > 0 { leftPanel(layout) }
                 VStack(spacing: 0) {
+                    if let change = lib.upgrade {
+                        HStack {
+                            Text("\(photoCountLabel(change.count)) may look different after this update, and your previous edits are saved in \(change.backup.path).")
+                                .textSelection(.enabled)
+                            Spacer()
+                            Button("Show photos", action: lib.showUpdated)
+                        }.padding(10).background(Color.panel)
+                    }
                     ZStack { stage }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle()).focusable().focusEffectDisabled().focused($browsing)
@@ -643,7 +654,7 @@ struct Workspace: View {
         case .auto(let balance): if lib.job == nil { lib.autoAdjust(photo, whiteBalance: balance) }
         case .reveal: NSWorkspace.shared.activateFileViewerSelecting([photo.url])
         case .selectAll: lib.selected = Set(lib.visible.map(\.id))
-        case .rotate(let turn): lib.mark { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
+        case .rotate(let turn): lib.mark(editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
         case .rate(let stars, let advance): mark(advance) { $0.rating = stars }
         case .flag(let flag, let advance): mark(advance) { $0.flag = flag }

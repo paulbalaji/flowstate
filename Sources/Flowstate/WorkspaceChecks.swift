@@ -43,6 +43,8 @@ import SQLite3
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        try checkUpdatedPhotos(root)
+        print("PASS upgrade review lists only changed edits and protects unreadable originals")
         try checkPendingSearch(root)
         print("PASS Select All and rating during first search and refresh")
         try checkMixedDeliveries(root)
@@ -146,15 +148,40 @@ private final class PointerWindow: NSWindow {
     return true
 }
 
-func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1, height: Int = 1, iso: Double? = nil) throws -> Photo {
+func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1, height: Int = 1,
+                    iso: Double? = nil, version: Int = Rendering.current) throws -> Photo {
     var record: [String: Any] = [
         "url": url.absoluteString, "digest": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
         "width": width, "height": height, "camera": camera, "lens": "", "capture": "2026:04:20 05:12:09", "settings": "",
         "tags": [], "correctable": false, "flag": "none", "rating": 0, "photographer": "",
-        "albums": ["Set"], "edits": try JSONSerialization.jsonObject(with: JSONEncoder().encode(Edits()))
+        "albums": ["Set"], "rendering": ["version": version], "edits": try JSONSerialization.jsonObject(with: JSONEncoder().encode(Edits()))
     ]
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+}
+
+@MainActor private func checkUpdatedPhotos(_ root: URL) throws {
+    let db = try Catalogue(at: root.appending(path: "Upgrade"))
+    var negative = try workspacePhoto(root.appending(path: "offline.dng"), bytes: Data([1]), version: 2)
+    negative.edits.exposure = 1
+    let original = try workspacePhoto(root.appending(path: "untouched.jpg"), bytes: Data([2]), version: 2)
+    var copy = original
+    copy.virtualCopy = "Proof"
+    copy.edits.exposure = 0.5
+    try db.save([negative, original, copy])
+    let lib = try Library(catalogue: db)
+    guard let upgrade = lib.upgrade, upgrade.count == 2, FileManager.default.fileExists(atPath: upgrade.backup.path)
+    else { throw Failure("Missing backup or affected photos") }
+    lib.showUpdated()
+    guard Set(lib.visible.map(\.id)) == [negative.id, copy.id] else { throw Failure("Incorrect update selection") }
+    lib.select(negative)
+    lib.commit(negative, Edits(), reset: true)
+    lib.selected = [negative.id, copy.id]
+    lib.change(editsOnly: true) { $0.edits.exposure = -1 }
+    lib.change { $0.rating = 4 }
+    let next = try Library(catalogue: db)
+    guard next.upgrade == nil, next.photos.map(\.edits.exposure) == [1, 0, -1],
+          next.photos.map(\.rating) == [4, 0, 4] else { throw Failure("An unreadable original lost its edits") }
 }
 
 @MainActor func checkPendingSearch(_ root: URL) throws {

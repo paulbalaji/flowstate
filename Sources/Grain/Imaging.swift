@@ -105,12 +105,11 @@ package actor Imaging {
     nonisolated let memory: UInt64
     // Measured at the peak of a full-size export with every control set.
     package static let bytesPerPixel = 64.0
-    // Virtual copies can share a preview with custom RAW adjustments.
-    var customProxies = [Photo.ID: URL]()
     // The JPEG, HEIC, PNG or TIFF in Develop, in its own colour space.
     private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage)?
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
+    private nonisolated let unreadable = OSAllocatedUnfairLock(initialState: Set<Photo.ID>())
     // Share finished pixels across SwiftUI views, including when zoom or a
     // workspace switch recreates the view. Never hold the lock during rendering.
     private struct Frame: Sendable {
@@ -122,15 +121,9 @@ package actor Imaging {
     static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    package init(previews: URL, photos: [Photo] = [], memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
+    package init(previews: URL, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
         self.previews = previews
         self.memory = memory
-        // An offline copy still needs its saved picture even if never opened.
-        for photo in photos where photo.isRaw && Self.hasCustomProxy(photo.edits) {
-            if let file = Self.engineKey(photo).file {
-                customProxies[photo.id] = previews.appending(path: file)
-            }
-        }
         if let device = MTLCreateSystemDefaultDevice() {
             context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
         } else {
@@ -324,15 +317,60 @@ package actor Imaging {
         return older(key, edge: edge).map { ($0, true) }
     }
 
+    // Earlier RAW imports were saved by lens correction, or by their
+    // white balance and B&W mix. Never borrow another copy’s finished edits.
+    private func previousRAW(_ photo: Photo, edge: Int) -> CGImage? {
+        guard let previous = photo.rendering?.earlier, previous.version < 3 else { return nil }
+        var pictures = ["1", "edge-1", "optics", "zr-2"]
+        if !previous.relativeBalance {
+            pictures.insert(Self.balanceKey(previous.edits), at: 0)
+        }
+        for picture in pictures {
+            if let image = older(Self.key(photo, picture), edge: edge) { return image }
+        }
+        return nil
+    }
+
+    package nonisolated func canEdit(_ photo: Photo) -> Bool {
+        guard engineFailure(photo) == nil, !photo.pendingBalance,
+              !unreadable.withLock({ $0.contains(photo.id) }) else { return false }
+        // A preview from the previous decoder alone cannot prove the file opens.
+        guard photo.isRaw, photo.rendering?.earlier != nil, !showsProfile(photo) else { return true }
+        var original = photo
+        original.edits = Edits()
+        return showsProfile(original)
+    }
+
     package func load(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false) throws -> Preview {
+        do {
+            let result = try renderPreview(photo, edge: edge, original: original, geometryOnly: geometryOnly)
+            unreadable.withLock { _ = $0.remove(photo.id) }
+            return result
+        } catch {
+            if !(error is CancellationError) && !Task.isCancelled {
+                unreadable.withLock { _ = $0.insert(photo.id) }
+            }
+            throw error
+        }
+    }
+
+    private func renderPreview(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool) throws -> Preview {
         try Task.checkCancellation()
         var photo = photo
         if original { photo.edits = Edits() }
-        shareProxy(photo)
         // Reserve space for the filmstrip and two recent Navigator and Develop
         // frames each. Metering and arbitrary sizes never enter the display cache.
         let display = !geometryOnly && (edge == 640 || edge == 512 || edge == 2048)
         if let reason = engineFailure(photo) { throw Failure(reason) }
+        if photo.pendingBalance {
+            if let frame = engine.frame(photo.digest) {
+                photo.resolveBalance(frame.asShotWhite)
+            } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
+                let frame = try EngineFrame(Self.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
+                photo.resolveBalance(frame.asShotWhite)
+                return (try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly), false)
+            }
+        }
         if display, let image = cachedPreview(photo, edge: edge) { return (image, false) }
         // Keep the returned image and active frame, release temporary filter graphs per edit.
         let source = neutralKey(photo, lens: photo.edits.lens)
@@ -348,12 +386,16 @@ package actor Imaging {
                     return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
                 }
                 if photo.needsRawPreview(edge: edge) { cacheable = false }
-                if let image = try engineProxyPreview(photo, edge: edge, geometryOnly: geometryOnly) { return image }
+                if !photo.pendingBalance, let image = try engineProxyPreview(photo, edge: edge, geometryOnly: geometryOnly) { return image }
                 // A proxy with a different white or mix can only stand in until preparation finishes.
                 cacheable = false
                 if !geometryOnly, let saved = try finishedPreview(photo, edits: edits, edge: edge) {
                     outdated = saved.outdated
                     return saved.image
+                }
+                if ((try? FileStamp(photo.url))?.placeholder ?? true), let image = previousRAW(photo, edge: edge) {
+                    outdated = true
+                    return image
                 }
                 var base = photo
                 base.edits = Edits()
@@ -362,6 +404,9 @@ package actor Imaging {
                     // An offline stand-in cannot recover the original's highlights.
                     var remaining = edits
                     remaining.exposure = 0
+                    remaining.basic?.whites = 0
+                    remaining.warmth = 0
+                    remaining.tint = nil
                     return try develop(CIImage(cgImage: proxy), edits: remaining, edge: edge,
                                        nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
                 }
@@ -407,11 +452,6 @@ package actor Imaging {
         // The file can be swapped after it was hashed.
         guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import. Preview skipped.") }
         guard let file = file(key), (try? data.write(to: file, options: .atomic)) != nil else { return thumbnail }
-        // Delete the same picture from other macOS builds. Otherwise each update
-        // would leave another full set.
-        for name in savedFiles(key.digest) where name != key.file && key.replaces(name) {
-            try? FileManager.default.removeItem(at: previews.appending(path: name))
-        }
         return thumbnail
     }
 

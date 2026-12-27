@@ -12,6 +12,11 @@ package struct Rendering: Codable, Hashable, Sendable {
         package let version: Int
         package let edits: Edits
         package let profile: String?
+
+        var relativeBalance: Bool {
+            guard let profile else { return false }
+            return ["Standard", "Vivid", "Soft", "Monochrome"].contains(profile)
+        }
     }
 
     package var version = current
@@ -20,25 +25,47 @@ package struct Rendering: Codable, Hashable, Sendable {
 }
 
 extension Photo {
+    package var pendingBalance: Bool {
+        isRaw && edits.white == nil && (edits.warmth != 0 || (edits.tint ?? 0) != 0)
+    }
+
+    package mutating func resolveBalance(_ asShot: WhiteBalance) {
+        guard pendingBalance else { return }
+        edits.white = edits.rawWhite(asShot)
+        edits.warmth = 0
+        edits.tint = nil
+    }
+
     package var renderingVersion: Int { rendering?.version ?? 1 }
 
     package mutating func updateRendering(to version: Int, previousProfile: String? = nil) {
         guard version > renderingVersion else { return }
         let earlier = Rendering.Earlier(version: renderingVersion, edits: edits, profile: previousProfile)
         rendering = Rendering(version: version, earlier: earlier)
-        guard let previousProfile else { return }
+        guard previousProfile != nil else { return }
         if isRaw {
-            // Those treatments used a shift from 6500 K. The absolute pair
-            // could still contain a dormant value from another profile.
-            if ["Standard", "Vivid", "Soft", "Monochrome"].contains(previousProfile) {
-                let tint = edits.tint ?? 0
-                edits.white = edits.warmth == 0 && tint == 0 ? nil : WhiteBalance(6500 + edits.warmth, tint)
+            // A relative adjustment stays pending until this original is available.
+            // A dormant absolute pair must never replace it.
+            if earlier.relativeBalance {
+                edits.white = nil
+                if edits.tint == 0 { edits.tint = nil }
+            } else {
+                edits.warmth = 0
+                edits.tint = nil
             }
-            edits.warmth = 0
-            edits.tint = nil
         } else {
             edits.white = nil
         }
+    }
+}
+
+extension Edits {
+    // Used for export too, even if the photo has never been opened in Develop.
+    func rawWhite(_ asShot: WhiteBalance) -> WhiteBalance? {
+        if let white { return white }
+        guard warmth != 0 || (tint ?? 0) != 0 else { return nil }
+        return WhiteBalance(min(50_000, max(2000, asShot.temperature + warmth)),
+                            min(150, max(-150, asShot.tint + (tint ?? 0))))
     }
 }
 
@@ -74,21 +101,9 @@ package struct PreviewKey: Hashable, Sendable {
         guard let last = parts.last, last == picture else { return nil }
         if parts.count == 1 { return 1 }
         guard parts.count == 4, parts[0].first == "v", let found = Int(parts[0].dropFirst()), found <= version,
-              parts[2] == "none"
+              found < 3 || parts[2] == "none"
         else { return nil }
         return found
-    }
-
-    // Whether a new file for this key replaces the named one. Only the macOS build may differ.
-    func replaces(_ name: String) -> Bool {
-        // The build that wrote a name without one is unknown.
-        if name == "\(digest)-\(picture).jpg" { return version == 1 }
-        func withoutDecoder(_ name: String) -> [Substring] {
-            var parts = name.split(separator: ".")
-            if parts.count == 5 { parts.remove(at: 1) }
-            return parts
-        }
-        return file.map { withoutDecoder($0) == withoutDecoder(name) } ?? false
     }
 
     // Names a finished picture by its edits. Settings at their defaults don't count,

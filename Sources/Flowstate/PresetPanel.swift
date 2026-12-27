@@ -41,7 +41,7 @@ struct PresetPanel: View {
                     Button("Apply to \(lib.selected.count) selected") {
                         lib.draft = nil
                         lib.before = false
-                        lib.change { preset.apply(to: &$0) }
+                        lib.change(editsOnly: true) { preset.apply(to: &$0) }
                     }.disabled(preset.supported.isEmpty || lib.current == nil)
                     let applied = preset.supported.filter {
                         preset.adaptedControls[$0] == nil && ($0 != "ConvertToGrayscale" || preset.adaptedProfile == nil)
