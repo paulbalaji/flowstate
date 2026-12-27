@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1096 308" stroke-linejoin="round">
+<title>A memory card pulled out of its slot, with a dashed outline where it was</title>
+<path d="M0 0H452Q476 0 476 24V284Q476 308 452 308H0Z" fill="#262626"/>
+<path d="M476 44H466V264H476Z" fill="#0c0c0c"/>
+<path d="M214 54H466V254H170V98Z" fill="none" stroke="#8c8c8c" stroke-width="4" stroke-dasharray="12 10"/>
+<path d="M634 54H926Q938 54 938 66V242Q938 254 926 254H602Q590 254 590 242V98Z" fill="#cfcfcf"/>
+<path d="M606 112H654M606 136H654M606 160H654M606 184H654M606 208H654M606 232H654" stroke="#0c0c0c" stroke-width="12"/>
+<rect x="694" y="82" width="216" height="144" rx="6" fill="#0c0c0c"/>
+<path d="M712 206L764 140L798 178L838 120L892 206Z" fill="#8c8c8c"/>
+</svg>
