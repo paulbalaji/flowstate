@@ -38,6 +38,7 @@ struct FrameView: View {
     var originalRevision = 0
     var before = false
     var clipping = false
+    var openingIn: Library?
     /// Set while the Crop tool is open. The photo then comes whole.
     var crop: CropSession?
     var sampling: ((CGPoint) -> Void)?
@@ -110,6 +111,7 @@ struct FrameView: View {
                 CropCanvas(session: crop, photo: photo, image: picture, drawn: drawn, turns: request.edits.turns)
             } else if let image {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    .modifier(FirstOpening(library: openingIn, id: photo.id))
                     .overlay { if clipping { ClippingOverlay(image: image) } }
                     .overlay {
                         if let sampling, ready != nil, error == nil {
@@ -170,5 +172,26 @@ struct FrameView: View {
                 if !Task.isCancelled { failure = (request, originalRevision, error.localizedDescription) }
             }
         }
+    }
+}
+
+// Apply the rise to the picture alone, from the first available pixels.
+// A different identity drops even an in-flight animation immediately.
+private struct FirstOpening: ViewModifier {
+    let library: Library?
+    let id: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var shown = false
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let library {
+            content.colorMultiply(Color(white: shown || reduceMotion || library.opening != id ? 1 : 0.06))
+                .id(id)
+                .onAppear {
+                    guard library.opening == id else { return }
+                    library.opening = nil
+                    withAnimation(reduceMotion ? nil : .linear(duration: 0.2)) { shown = true }
+                }
+        } else { content }
     }
 }

@@ -80,7 +80,7 @@ final class Projects {
         let source = NSOpenPanel()
         source.title = "Restore Catalogue"
         source.allowedContentTypes = [.flowstate]
-        source.message = "Choose a backup. flowstate will restore it as a separate project."
+        source.message = "Choose a backup to restore as a separate project."
         guard source.runModal() == .OK, let backup = source.url else { return }
         let output = NSSavePanel()
         output.title = "Save Restored Project"

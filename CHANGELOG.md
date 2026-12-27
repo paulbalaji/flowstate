@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Tab and Shift-Tab move between controls. Use the arrows to adjust a focused slider. Hold Option with Tab or Shift-Tab to hide the side panels or all panels.
+- An empty library shows where the first photos will go. Photos waiting for export dim in the filmstrip until written.
+- The first time you open a photo directly from the grid in Develop, it brightens over a fifth of a second. Reduce Motion turns this off.
+- A new wordmark, clearer numbers and file names, and a photograph of Howe Ridge in About flowstate.
+- A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
+- The area around the photo starts in Darker Grey. A background you have already chosen stays.
+
+## [0.2.0] - 2026-12-27
+
 ### Added
 
 - Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
@@ -16,16 +27,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **Your existing edits can look different.** flowstate now draws Develop edits with its own engine on JPEG, HEIC, PNG and TIFF photos, and on RAW files with an Adobe profile. RAW files with other profiles still use Apple's decoder and look the same. Your edits, ratings and albums are kept.
-- All previews are drawn again after the update. While an original is offline, its photo shows the old preview, marked as out of date.
+- **Silvergrain is now called flowstate.** It starts with a new catalogue. The old one stays where it was, and Silvergrain 0.1.0 can still open it.
+- A new icon: the tone curve as an ƒ.
+- Develop draws JPEG, HEIC, PNG and TIFF photos, and RAW files with an Adobe profile, with its own engine. RAW files with other profiles still use Apple's decoder.
+- While an original is offline, its photo can show an older preview, marked as out of date.
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
 - A photo that needs more memory than your Mac has shows an error instead of opening.
 - The crop menu lists each shape once: Original, 1:1, 4:5, 2:3, 16:9 and Custom. Press X to switch between landscape and portrait.
 - Going to another photo or tool keeps an unfinished crop. Only Escape and Cancel discard it.
 - A crop now stays in place when you use Transform, as in Lightroom. Photos that have both an angled or imported crop and Transform settings will look different.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
-- A darker, flatter look in neutral greys. Changed sliders stand out, and a mark under each one shows its default.
-- The area around the photo starts in Darker Grey. A background you have already chosen stays.
 
 ### Removed
 
@@ -57,5 +68,6 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.1.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/paulbalaji/flowstate/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0

@@ -69,7 +69,7 @@ private struct MetadataChoices: View {
         let range = lib.metadata.ranges[field]
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text(field.rawValue).font(.system(size: Style.heading, weight: .semibold))
+                Text(field.rawValue).font(.system(size: Style.heading, weight: .medium))
                 Spacer()
                 Button("Clear") {
                     lib.metadata.ranges[field] = nil

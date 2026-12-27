@@ -20,7 +20,7 @@ struct SettingsPicker: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(syncing ? "Synchronise Settings" : "Copy Settings")
                             .font(.system(size: 16, weight: .medium))
-                        Text(source.name).truncationMode(.middle).foregroundStyle(Color.quietInk)
+                        Text(source.name).font(.fileName(Style.body)).truncationMode(.middle).foregroundStyle(Color.quietInk)
                     }
                 }
                 Spacer(minLength: 8)
@@ -155,7 +155,7 @@ struct SettingsPicker: View {
             Toggle(isOn: Binding(get: { all }, set: { on in
                 if on { groups.formUnion(fields) } else { groups.subtract(fields) }
             })) {
-                Text(title).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+                Text(title).fontWeight(.medium).frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
             }
             .toggleStyle(StudioToggleStyle(mixed: !all && !groups.isDisjoint(with: fields)))
             ForEach(fields, id: \.self) { group in

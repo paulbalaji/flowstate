@@ -189,7 +189,7 @@ private struct ImportTile: View {
                 // The tick belongs to the name, so it never covers the photo.
                 HStack(spacing: 5) {
                     Image(systemName: checked ? "checkmark.square" : "square").font(.system(size: 13))
-                    Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    Text(url.lastPathComponent).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }.foregroundStyle(checked ? Color.active : .restInk).frame(height: 24)
             }

@@ -32,15 +32,17 @@ extension Checks {
         try routes("library and viewing modes", [
             ("g", .grid), ("e", .loupe), ("d", .develop), ("f", .full), ("l", .lights(1)),
             ("r", .crop), ("w", .balance), ("v", .mono), ("y", .compare), ("z", .zoom),
-            (" ", .space), ("t", .toolbar), ("\t", .panels(all: false)), ("\u{1b}", .escape),
+            (" ", .space), ("t", .toolbar), ("\t", nil), ("\u{1b}", .escape),
             ("j", .gridStyle), ("i", nil), ("\\", nil), ("", nil), ("?", nil),
             ("+1", nil), ("05", nil), ("d\u{301}", nil), ("📷", nil)
         ])
         try routes("Develop-only overlays", [("j", .clipping), ("i", .info), ("\\", .before)], develop: true, single: true)
         try routes("loupe ignores Develop overlays", [("j", nil), ("\\", nil)], single: true)
-        try routes("Shift panels and reverse lights", [
-            ("\t", .panels(all: true)), ("\u{19}", .panels(all: true)), ("L", .lights(-1)), ("D", nil), ("V", nil)
+        try routes("Backtab and reverse lights", [
+            ("\t", nil), ("\u{19}", nil), ("L", .lights(-1)), ("D", nil), ("V", nil)
         ], .shift)
+        try routes("Side panels", [("\t", .panels(all: false))], .option)
+        try routes("All panels", [("\t", .panels(all: true)), ("\u{19}", .panels(all: true))], [.option, .shift])
         try routes("Caps Lock keeps plain letter commands", [("D", .develop), ("P", .flag(.pick, advance: false))], .capsLock)
         try routes("F5 to F8 control workspace panels", [
             (String(UnicodeScalar(NSF5FunctionKey)!), .header), (String(UnicodeScalar(NSF6FunctionKey)!), .strip),
