@@ -55,6 +55,8 @@ final class Library {
     var current: String? {
         didSet {
             if oldValue != current {
+                keyboard.drag = nil
+                draft = nil
                 pendingCrop = nil
                 heldPanel = nil
                 opening = nil
@@ -185,6 +187,7 @@ final class Library {
     private(set) var copied: (edits: Edits, groups: Set<EditGroup>)?
     private var pendingSettings: (source: String, edits: Edits, selection: Set<String>)?
     var history = [String: [Edits]]()
+    let keyboard = WorkspaceKeys.Focus()
     var draft: Photo?
     /// The Develop panel whose eye is held down. Only the pictures leave it out. Sliders and saving
     /// never see it. The panel that started it can disappear before the button comes up, so it ends

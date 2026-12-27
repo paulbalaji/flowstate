@@ -83,6 +83,8 @@ struct DevelopSlider: View {
     @Environment(\.targetAdjustment) private var targetAdjustment
     @Environment(\.activeAdjustment) private var activeAdjustment
     @Environment(\.basicWidth) private var basicWidth
+    @Environment(WorkspaceKeys.Focus.self) private var keyboard
+    @ViewState private var token: UUID?
     @ViewState private var drag = SliderScale.Drag()
     @GestureState private var pressed = false
     @ViewState private var editing = false
@@ -207,6 +209,8 @@ struct DevelopSlider: View {
         .disabled(placeholder != nil).opacity(placeholder == nil ? 1 : 0.45)
         .focusable(enabled && placeholder == nil, interactions: .edit)
         .focusEffectDisabled().focused($focused).focusedValue(\.slider, true)
+        .onChange(of: pressed) { if !pressed { release() } }
+        .onDisappear { release() }
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
             guard !editing, enabled, placeholder == nil, key.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
             step(key.key == .upArrow || key.key == .rightArrow ? 1 : -1, coarse: key.modifiers.contains(.shift),
@@ -224,13 +228,28 @@ struct DevelopSlider: View {
             .frame(width: size.width, height: size.height)
     }
 
+    private func release() {
+        guard let token else { return }
+        if keyboard.drag == token { keyboard.drag = nil }
+        self.token = nil
+        drag = SliderScale.Drag()
+    }
+
     private func slide(width: Double?) -> some Gesture {
         DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true }.onChanged { event in
+            if token == nil {
+                token = UUID()
+                keyboard.drag = token
+                focused = true
+            }
+            guard keyboard.drag == token else { return }
             if let next = scale.update(&drag, value: value, startX: event.startLocation.x,
                                        x: event.location.x, width: width, fine: NSEvent.modifierFlags.contains(.shift)) {
                 value = next
             }
         }.onEnded { _ in
+            defer { release() }
+            guard let token, keyboard.drag == token else { return }
             switch drag.end(scrub: width == nil) {
             case .commit:
                 finishEdit()
@@ -238,7 +257,7 @@ struct DevelopSlider: View {
             case .edit:
                 focused = true
                 editing = true
-            case .idle: focusPhoto()
+            case .idle: break
             }
         }
     }
