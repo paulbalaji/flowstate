@@ -442,6 +442,40 @@ pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const r
     return 0;
 }
 
+test "adjacent native sections reproduce a turned RGB export with detail and grain" {
+    const w = 173;
+    const h = 97;
+    var source: [w * h]Pixel = undefined;
+    var prng = std.Random.DefaultPrng.init(128);
+    for (&source) |*pixel| {
+        for (pixel[0..3]) |*code| code.* = prng.random().int(u16);
+        pixel[3] = 65535;
+    }
+    var full: [w * h]Pixel = undefined;
+    var tile: [49 * w]Pixel = undefined;
+    for ([_]bool{ false, true }) |mono| {
+        const edits = d.Settings{
+            .turns = 1,
+            .black_and_white = mono,
+            .grey_mix = @splat(18),
+            .sharpen = 95,
+            .luminance = 47,
+            .vignette = -35,
+            .grain = 62,
+        };
+        const settings = rgb.Settings{ .develop = &edits, .exposure_ev = 0.35 };
+        try std.testing.expectEqual(0, rgb.sg_rgb_look(&source, w, h, w, &settings, &full, h, w));
+        for ([_]usize{ 0, 49 }) |x| {
+            const rect = Rect{ .x = x, .width = @min(49, h - x), .height = w };
+            try std.testing.expectEqual(0, sg_native_region(null, null, &source, &settings, w, h, rect, &tile));
+            for (0..w) |y| {
+                const row = y * h + x;
+                try std.testing.expectEqualSlices(Pixel, full[row..][0..rect.width], tile[y * rect.width ..][0..rect.width]);
+            }
+        }
+    }
+}
+
 test "native sections match export across seams, the noise grid and the corners of a rotated camera" {
     const w = 351;
     const h = 223;
