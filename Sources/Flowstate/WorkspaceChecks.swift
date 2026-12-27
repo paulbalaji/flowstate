@@ -2594,7 +2594,12 @@ private struct PanelHost: View {
     let catalogue = try Catalogue(at: root.appending(path: "Credit"))
     var first = try workspacePhoto(root.appending(path: "a.jpg"), bytes: Data([1]))
     var second = try workspacePhoto(root.appending(path: "b.jpg"), bytes: Data([2]))
+    var keywords = CreditEdit([first])
+    keywords.add("Proof")
     first.photographer = "Alex"
+    var loaded = first
+    keywords.apply(to: &loaded)
+    guard loaded.photographer == "Alex", loaded.keywords == ["Proof"] else { throw Failure("Keywords erased the imported artist") }
     second.photographer = "Sam"
     first.editKeywords("Lake,Ice", replacing: [])
     second.editKeywords("Lake,Boat", replacing: [])
