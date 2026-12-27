@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Preparing a large export is faster when many folders contain the same filenames.
 - Large catalogues open faster. The first search prepares results in the background.
+- Develop and export now process JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile in the same way. RAW files with other profiles still use Apple's decoder.
 - Small JPEGs export faster in batches. Export can reuse the last RAW prepared in Develop. Export groups fold away, and the button now shows what still needs attention.
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
@@ -38,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.
 - Stopping an export still lists the files written and replaced. Large RAW and JPEG pairs export one at a time when only the RAW has edits.
-- Export checks for changes during replacement and rejects preset names that differ only in case or accent encoding.
+- Export checks for changes during replacement and rejects preset names that differ only in capitalisation or how an accented letter is stored.
 
 ## [0.2.0] - 2026-12-27
 
