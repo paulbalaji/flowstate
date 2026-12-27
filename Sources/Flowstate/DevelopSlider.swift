@@ -180,7 +180,7 @@ struct DevelopSlider: View {
                         }
                         .pointer(.iBeam)
                     } else {
-                        Text(readout + unit).font(.figures(Style.body))
+                        Text(readout + unit).font(.figures(Style.body)).tracking(unit.isEmpty ? 0 : -0.5)
                             .fixedSize()
                             .foregroundStyle(!enabled ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
