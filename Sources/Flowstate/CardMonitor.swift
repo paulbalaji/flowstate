@@ -46,7 +46,9 @@ struct CardMonitor: ViewModifier {
                 if lib.sheet == .ingest { lib.sheet = nil }
                 lib.offeredCard = nil
                 lib.importCards.removeAll()
-                lib.error = "Card disconnected. Completed imports were kept. Reconnect the card to retry."
+                // The import may have just finished and reported its failed photos.
+                let notice = "Card disconnected. Completed imports were kept. Reconnect the card to retry."
+                lib.error = [notice, lib.error].compactMap { $0 }.joined(separator: "\n")
             }
             .onChange(of: lib.sheet) {
                 if lib.sheet != .ingest {

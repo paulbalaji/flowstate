@@ -616,6 +616,17 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             throw Failure("Failed Undo or Redo lost its retry")
         }
     }
+    // The keyboard still reaches Undo while the error is showing.
+    for redo in [false, true] {
+        guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock test catalogue") }
+        for _ in 1...2 { if redo { undo.redo() } else { undo.undo() } }
+        guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock test catalogue") }
+        lib.cancelPresentation()
+        for _ in 1...2 { if redo { undo.redo() } else { undo.undo() } }
+        guard lib.error == nil, try catalogue.load().map(\.edits) == (redo ? resetPhotos : prior) else {
+            throw Failure("Repeated Undo or Redo lost a step")
+        }
+    }
 }
 
 @MainActor private func checkMixers(_ root: URL) throws {
