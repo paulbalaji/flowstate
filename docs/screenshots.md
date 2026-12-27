@@ -40,7 +40,7 @@ done)
 
 ## Website photographs
 
-The photographs in `website/photos/` are public domain samples from the table above. Grinnell uses flowstate 0.3.0 exports at 1800 × 1200 (AVIF) and 1000 × 666 (JPEG). The roadmap photos use the unedited samples. Keep the slider positions beside Grinnell in step with these settings.
+The photographs in `website/photos/` are public domain samples from the table above. Grinnell uses flowstate 0.3.0 exports at 1800 × 1200 (AVIF) and 1000 × 666 (JPEG). Keep the slider positions beside Grinnell in step with these settings.
 
 | File | Sample | Settings |
 |---|---|---|
@@ -61,7 +61,24 @@ done
 sips -s format jpeg -s formatOptions 55 --resampleWidth 1600 "$sample" --out website/photos/golden-valley-1600.jpg
 ```
 
-The roadmap runs from the newest release down to the oldest, then lists what is in progress and planned. In `website/index.html`, give each release one photograph. Add the class `next` to dim planned releases, and move `released` and its red mark to the latest one.
+## Roadmap pictures
+
+In `website/index.html`, put the newest release first and give it the `released` class for the red mark. Keep `id="next"` on the first upcoming release. Show one change per version at 12∶5, with the same framing on phones and laptops. Use a working build for upcoming tools and replace the picture if the tool changes before release.
+
+Use sRGB and measure crops in pixels from the top left. For tagged screenshots, use `git show v0.1.0:website/screenshots/library.jpg` or `git show v0.2.0:website/screenshots/develop.jpg` and redirect the output to a temporary file.
+
+| Version | File | How to remake it |
+|---|---|---|
+| 0.3.1 | `orientation` | Rotate a copy of Saint Mary 90° anticlockwise. Save a second copy with EXIF orientation 6 and the same pixels. Run `Scripts/zig.sh screenshots -- OUTPUT PHOTO` once for each JPEG with separate output folders. Use the two Develop captures as described below. |
+| 0.3.0 | `profiles` | From the two Grinnell AVIF exports, take 720 × 600 at (180, 280) from `grinnell-edited` and 720 × 600 at (900, 280) from `grinnell-mono`. Join left to right and resize to 960 × 400. |
+| 0.2.0 | `balance` | From Develop with Golden Valley open, centre the 552 × 160 white balance panel at (2052, 672) on a 600 × 250 dark grey background (`#282828`). |
+| 0.1.0 | `flags` | From Library take 792 × 330 at (451, 99), covering Golden Valley and Oldman Lake. |
+| 0.4.0 | `crop` | In a 2640 × 1660 capture, open Many Glacier in Crop, shrink the frame at its original aspect ratio and turn to +14.70°. Capture while turning so the fine grid shows. Take 1200 × 500 at (640, 266). |
+| 0.5.0 | `gradient` | At 1640 × 1000, add a linear gradient over the sky in Many Glacier and subtract a radial gradient around the peak. With the red overlay on, turn the gradient to follow the ridge. Take 660 × 275 at (408, 199). |
+
+For Saint Mary, take 1512 × 1008 at (484, 208) from the sideways view and 808 × 1212 at (836, 106) from the upright view. On a 1008 × 420 background matching Develop (`#2e2e2e`), place the first at (84, 42) resized to 504 × 336 and the second at (660, 12) resized to 264 × 396. The JPEG illustrates orientation. The Nikon ZR checks used rotated copies of landscape RAWs.
+
+Save each crop as a PNG outside the site, then use `sips` as above, at quality 64 for AVIF and 82 for JPEG (86 for Crop, 92 for flags, white balance and the gradient). Keep both files below 120 KB each and use their pixel dimensions on the image.
 
 ## Preview and publish the website
 
