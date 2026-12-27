@@ -30,9 +30,13 @@ Source checks cover [projects](../Sources/Checks/ProjectChecks.swift), [card han
 
 ### Catalogue import
 
-**In development for 0.5.0.** File → Import Lightroom Catalogue… reads a private copy of the selected catalogue with its write-ahead log. Only the layout observed in Classic 16.1 has been checked. A changed source or unrecognised layout stops the import. The app references originals by their recorded Mac paths. Missing originals keep their folder, ratings, flags and ordinary collection membership. Repeated names in different folders are distinct. Ambiguous collection names, other metadata, virtual copies and Develop edits stay in Lightroom.
+**In development for 0.5.0.** File → Import Lightroom Catalogue… reads a private copy of the selected catalogue with its write-ahead log. Only the layout observed in Classic 16.1 has been checked. A changed source or unrecognised layout stops the import. The app references originals by their recorded Mac paths. Missing originals keep their folder, ratings, flags and ordinary collection membership. Repeated names in different folders are distinct. Ambiguous collection names, other metadata, virtual copies, snapshots and history stay in Lightroom.
 
-The import records Lightroom image identifiers in the project so a repeat cannot replace edits or resurrect photos you removed. Cancel rolls back both photos and identifiers. Undo Import removes them together. Only a future release could add Develop settings, and only on photos without local edits.
+For photos marked as edited, flowstate reads the current settings only. Process version 15.4 uses the [preset mapping](#preset-mapping) below. Other versions stay in Lightroom. Crop and straighten use the recorded sensor dimensions and rotations AB, BC, CD and DA. The current settings describe the whole photo. For example, an absent colour noise reduction amount means zero, while an omitted preset slider leaves the target unchanged. In the reference catalogue all 27 steps setting colour noise reduction to zero omitted the amount. All 84 nonzero steps stored it explicitly.
+
+The Edits row counts photos using flowstate profiles, photos with some settings left out and photos whose edits stayed in Lightroom. In Develop, the Lightroom import note under Presets lists changes, substitutions and omissions. These include masks, healing, Lens Blur, Glow, Guided Upright data, lens profiles and a vignette style without an amount. The original profile data does not transfer.
+
+The import records Lightroom image identifiers in the project so a repeat cannot replace edits or resurrect photos you removed. A repeat can bring edits to a previously imported photo without them. A local edit protects it even after Reset. Cancel rolls back the whole transaction. Undo Import removes new photos and restores previous edits, notes and eligibility together.
 
 **Separate command-line experiment.**
 

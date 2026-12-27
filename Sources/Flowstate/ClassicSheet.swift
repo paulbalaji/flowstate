@@ -29,7 +29,11 @@ struct ClassicSheet: View {
 
     private func summary(_ plan: ClassicImport) -> some View {
         let r = plan.report
-        let photos = count(r.added, "photo")
+        let added = count(r.added, lib.classicDone ? "photo" : "new photo")
+        let updated = r.updated > 0 ? "edits on \(count(r.updated, "existing photo"))" : ""
+        let summary = list([added, updated])
+        let heading = plan.count == 0 ? "No new photos or edits for \(project)" :
+            lib.classicDone ? "Added \(summary) to \(project)" : "\(summary.prefix(1).uppercased())\(summary.dropFirst()) for \(project)"
         let included = list([r.added > 0 ? "Original folders" : "", count(r.ratings, "rating"),
                              count(r.flags, "flag"), count(r.memberships, "collection membership")])
         let left = list([
@@ -40,18 +44,23 @@ struct ClassicSheet: View {
             count(r.titles, "title"), count(r.captions, "caption"), count(r.credits, "credit"),
             count(r.unread, "unreadable metadata record"), count(r.unsupported, "unsupported file or path", plural: "unsupported files or paths")
         ])
-        let edits = r.edits == 0 ? "" : "Edits on \(count(r.edits, "photo"))"
+        let complete = r.edits - plan.partial - plan.left
+        let edits = list([
+            complete > 0 ? "\(count(complete, "photo")) with flowstate’s profiles" : "",
+            plan.partial > 0 ? "\(complete > 0 ? plan.partial.formatted() : count(plan.partial, "photo")) with some settings left out" : "",
+            plan.left > 0 ? "\(plan.left.formatted()) \(plan.left == 1 ? "stays" : "stay") in Lightroom" : ""
+        ])
         let offline = plan.offline.keys.sorted().map { "\($0) · \(count(plan.offline[$0] ?? 0, "photo"))" }
         let skipped = count(r.skipped, "previously added photo")
         let unchanged = skipped.isEmpty ? "" : " \(skipped) left unchanged."
         return VStack(alignment: .leading, spacing: 10) {
-            Text(r.added == 0 ? "No new photos for \(project)" :
-                 lib.classicDone ? "Added \(photos) to \(project)" : "\(count(r.added, "new photo")) for \(project)")
+            Text(heading)
                 .font(.system(size: Style.heading, weight: .semibold))
             Text("Originals stay in place." + unchanged)
                 .foregroundStyle(Color.quietInk)
             row("Included", included)
-            row("Left in Lightroom", [edits, left].filter { !$0.isEmpty }.joined(separator: "\n"), warning: true)
+            row("Edits", edits, warning: plan.partial + plan.left > 0)
+            row("Left in Lightroom", left, warning: true)
             row("Offline", offline.joined(separator: "\n"), warning: true)
             if r.offline > 0 {
                 Text("You can rate offline photos. Reconnect the originals to view or export them.")
@@ -72,6 +81,10 @@ struct ClassicSheet: View {
             Color.rule.frame(height: 1)
             if let plan = lib.classicPlan {
                 StudioForm { summary(plan) }
+                if plan.report.edits > 0 {
+                    Text("Photos may look different in flowstate.")
+                        .fontWeight(.medium)
+                }
             } else {
                 HStack {
                     ProgressView().controlSize(.small)
@@ -81,8 +94,8 @@ struct ClassicSheet: View {
             Color.rule.frame(height: 1)
             HStack {
                 if lib.classicProgress > 0, lib.job != nil, let plan = lib.classicPlan {
-                    ProgressView(value: Double(lib.classicProgress), total: Double(plan.photos.count))
-                    Text("\(lib.classicProgress) of \(plan.photos.count)").monospacedDigit()
+                    ProgressView(value: Double(lib.classicProgress), total: Double(plan.count))
+                    Text("\(lib.classicProgress) of \(plan.count)").monospacedDigit()
                 } else {
                     Text("Your Lightroom catalogue stays unchanged.").foregroundStyle(Color.quietInk)
                 }
@@ -93,19 +106,19 @@ struct ClassicSheet: View {
                     }
                     Button("Show in Library") { lib.closeClassic() }
                         .keyboardShortcut(.defaultAction).buttonStyle(StudioButtonStyle(primary: true))
-                } else if lib.classicPlan?.photos.isEmpty == true {
+                } else if lib.classicPlan?.count == 0 {
                     Button("Done") { lib.closeClassic() }.keyboardShortcut(.defaultAction)
                 } else {
                     Button("Cancel") { lib.closeClassic() }.keyboardShortcut(.cancelAction)
                     if let plan = lib.classicPlan, lib.job == nil {
-                        Button("Import \(count(plan.photos.count, "photo"))") { lib.importClassic() }
+                        Button(plan.photos.isEmpty ? "Import Edits" : "Import \(count(plan.count, "photo"))") { lib.importClassic() }
                             .keyboardShortcut(.defaultAction).buttonStyle(StudioButtonStyle(primary: true))
                     }
                 }
             }.buttonStyle(StudioButtonStyle())
         }
         .font(.system(size: Style.body))
-        .padding(Style.margin).frame(width: 644).dialogueSurface()
+        .padding(Style.margin).frame(width: 760).dialogueSurface()
         .padding(Style.margin)
     }
 }

@@ -28,13 +28,21 @@ struct PresetPanel: View {
     var body: some View {
         let empty = lib.personal.presets.isEmpty && lib.presets.isEmpty
         let failures = lib.personal.failures + lib.presetFailures
-        SidebarGroup("Presets", empty: empty && failures.isEmpty) {
+        let note = lib.active?.classicNote
+        SidebarGroup("Presets", empty: empty && failures.isEmpty && note == nil) {
             LazyVStack(spacing: 0) {
                 // A click must never change more photos than people expect.
                 if lib.selected.count > 1, !empty {
                     Text(lib.autoSync ? "Applies to all \(lib.selected.count) photos" : "Applies to this photo only")
                         .lineLimit(1).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
                         .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
+                }
+                if let note {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Lightroom import").font(.system(size: Style.body, weight: .medium))
+                        PresetEffect(effect: note)
+                    }
+                    .padding(.leading, Style.indent).padding(.vertical, 6)
                 }
                 foldersView(lib.personal.presets, personal: true)
                 if !lib.personal.presets.isEmpty && !lib.presets.isEmpty {
@@ -141,7 +149,7 @@ struct PresetPanel: View {
                     Button("Move to Trash", role: .destructive) { lib.deletePreset(preset) }
                 }
             }
-            if open { PresetEffect(preset: preset, photo: lib.active).padding(.leading, Style.indent * 2 + inset).padding(.top, 2).padding(.bottom, 8) }
+            if open { PresetEffect(effect: preset.effect(on: lib.active), preset: preset).padding(.leading, Style.indent * 2 + inset).padding(.top, 2).padding(.bottom, 8) }
         }
     }
 
@@ -162,16 +170,15 @@ struct PresetPanel: View {
 }
 
 private struct PresetEffect: View {
-    let preset: Preset
-    let photo: Photo?
+    let effect: Preset.Effect
+    var preset: Preset?
 
     var body: some View {
-        let effect = preset.effect(on: photo)
         VStack(alignment: .leading, spacing: 4) {
-            line("Changes", effect.changes)
-            line("Adapted", effect.adapted + [preset.adaptedProfile].compactMap { $0 })
+            line(preset == nil ? "Imported" : "Changes", effect.changes)
+            line("Adapted", effect.adapted + [preset?.adaptedProfile].compactMap { $0 })
             line("Skipped", effect.skipped)
-            if preset.automaticWhiteBalance {
+            if preset?.automaticWhiteBalance == true {
                 Text("This preset asks for automatic white balance. Press ⇧⌘U to set it for this photo.")
                     .fixedSize(horizontal: false, vertical: true)
             }
