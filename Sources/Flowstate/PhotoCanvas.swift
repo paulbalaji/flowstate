@@ -18,9 +18,9 @@ struct PhotoCanvas: NSViewRepresentable {
     static func dismantleNSView(_ view: PhotoSurface, coordinator: ()) { view.stop() }
 }
 
-final class PhotoSurface: NSView {
+package final class PhotoSurface: NSView {
     private let surface = CAMetalLayer()
-    private var frameToDraw: CanvasFrame?
+    package private(set) var frameToDraw: CanvasFrame?
     private var clipping = false
     private var edits: Edits?
     private var pending: PhotoCanvas?
@@ -29,7 +29,7 @@ final class PhotoSurface: NSView {
     private var answer: WindowTiming.Update?
     #endif
 
-    override init(frame: NSRect) {
+    package override init(frame: NSRect) {
         super.init(frame: frame)
         surface.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         surface.pixelFormat = .bgra8Unorm
@@ -38,9 +38,9 @@ final class PhotoSurface: NSView {
         wantsLayer = true
     }
 
-    required init?(coder: NSCoder) { nil }
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    package required init?(coder: NSCoder) { nil }
+    package override var isFlipped: Bool { true }
+    package override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func stop() {
         rendering?.cancel()
@@ -86,9 +86,9 @@ final class PhotoSurface: NSView {
         }
     }
 
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); redraw() }
-    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); redraw() }
-    override func setFrameSize(_ newSize: NSSize) {
+    package override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); redraw() }
+    package override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); redraw() }
+    package override func setFrameSize(_ newSize: NSSize) {
         if frame.size == newSize { return }
         super.setFrameSize(newSize)
         redraw()
