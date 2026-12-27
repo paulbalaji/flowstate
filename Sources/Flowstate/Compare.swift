@@ -7,18 +7,21 @@ import SwiftUI
 @MainActor @Observable final class Compare {
     let original: Set<Photo.ID>
     let slots: [Int]
+    let stack: Bool
     var state: sg_comparison
 
     init?(_ lib: Library) {
         guard lib.canComparePhotos, let current = lib.current else { return nil }
         let selected = lib.selected
         let visible = lib.job == nil ? lib.visible.slots : lib.visible.slots.filter { !lib.photos[$0].needsDetails }
-        let order = selected.count <= 2 ? visible : visible.filter { selected.contains(lib.photos[$0].id) }
+        let members = lib.compareStack
+        stack = !members.isEmpty
+        let order = stack ? members : (selected.count <= 2 ? visible : visible.filter { selected.contains(lib.photos[$0].id) })
         guard order.count > 1, let first = order.firstIndex(where: { lib.photos[$0].id == current }) else { return nil }
         let second = order.firstIndex { lib.photos[$0].id != current && selected.contains(lib.photos[$0].id) }
         original = selected
         slots = order
-        state = sg_compare_start(order.count, first, second ?? order.count, selected.count)
+        state = sg_compare_start(order.count, first, second ?? order.count, stack ? order.count : selected.count)
     }
 
     func pane(_ slot: Int) -> sg_compare_pane { sg_compare_get(state, slot) }
@@ -62,6 +65,11 @@ import SwiftUI
 
     // Compare owns these keys only while its canvas has the workspace.
     func handle(_ input: String, modifiers: NSEvent.ModifierFlags, repeating: Bool, in lib: Library) -> Bool {
+        if stack, modifiers.contains(.command), modifiers.isDisjoint(with: [.option, .control, .shift]),
+           input == "\r" || input == "\u{3}" {
+            if !repeating { lib.chooseFromStack(self) }
+            return true
+        }
         guard modifiers.isDisjoint(with: [.command, .option, .control]) else { return false }
         if modifiers.contains(.shift), state.zoom {
             let delta: CGPoint
@@ -91,7 +99,7 @@ import SwiftUI
     func send(_ action: WorkspaceShortcut, in lib: Library) -> Bool {
         switch action {
         case .escape, .grid, .comparePhotos:
-            let chosen = lib.photos[index(0)].id
+            let chosen = lib.photos[stack ? slots[0] : index(0)].id
             lib.comparison = nil
             lib.selected = original
             lib.selected.insert(chosen)
@@ -100,6 +108,7 @@ import SwiftUI
             lib.send(.grid)
         case .develop, .loupe:
             lib.comparison = nil
+            if stack, let id = lib.current { lib.revealStackMember(id) }
             lib.keepingCandidate = true
             lib.send(action)
         case .space, .zoom: state.zoom.toggle()
@@ -114,7 +123,9 @@ import SwiftUI
 
 extension Library {
     var canComparePhotos: Bool {
-        guard !develop, visible.count > 1 else { return false }
+        guard !develop else { return false }
+        if job == nil, selected.count == 1, activeStack?.expanded == false { return true }
+        guard visible.count > 1 else { return false }
         if job == nil { return true }
         guard incoming?.copied == false, let active, !active.needsDetails else { return false }
         return visible.contains {

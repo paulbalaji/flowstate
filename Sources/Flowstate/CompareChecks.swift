@@ -2,6 +2,7 @@ import AppKit
 import Grain
 
 @MainActor func checkCompare(_ root: URL) throws {
+    try checkStacks(root)
     let catalogue = try Catalogue(at: root.appending(path: "Compare"))
     let frames = try (0..<8).map { i in
         try workspacePhoto(root.appending(path: "burst-\(i).jpg"), bytes: Data([UInt8(i)]))
@@ -120,4 +121,59 @@ import Grain
     undo.undo()
     guard lib.comparison == nil, lib.active?.id == frames[0].id, lib.photos.count == frames.count
     else { throw Failure("Compare kept a deleted candidate after Undo") }
+}
+
+@MainActor private func checkStacks(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Stacks"))
+    var frames = try (0..<8).map { i in
+        try workspacePhoto(root.appending(path: "exposure-\(i).jpg"), bytes: Data([UInt8(i)]), camera: "Test")
+    }
+    // One shot has two files. A rated JPEG must protect its RAW as well.
+    frames[6].rating = 4
+    frames[7].flag = .pick
+    frames.append(try workspacePhoto(root.appending(path: "exposure-6.DNG"), bytes: Data([9]), camera: "Test"))
+    try catalogue.save(frames)
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    func perform(_ action: () -> Void) throws {
+        undo.beginUndoGrouping()
+        action()
+        undo.endUndoGrouping()
+        if let error = lib.error { throw Failure(error) }
+    }
+    lib.selectAll()
+    try perform { lib.send(.stack) }
+    guard lib.visible.count == 1, lib.selection.count == 1,
+          lib.activeStack?.shots == 8, lib.statisticsPhotos.count == 9 else {
+        throw Failure("A closed burst lost a file or selected a hidden member")
+    }
+    lib.send(.toggleStack)
+    guard lib.visible.count == 9 else { throw Failure("A paired JPEG disappeared") }
+    lib.select(frames[6])
+    try perform { lib.send(.promote) }
+    lib.send(.toggleStack)
+    guard lib.current == frames[8].id, lib.selection.map(\.id) == [frames[8].id] else {
+        throw Failure("Closing the stack left a hidden selection or promoted a JPEG over its RAW")
+    }
+    guard lib.send(.comparePhotos), let session = lib.comparison, session.slots.count == 8,
+          !session.slots.contains(6), session.state.count == 6 else { throw Failure("Wrong burst in Compare") }
+    let winner = session.active
+    try perform { lib.chooseFromStack(session) }
+    let saved = try catalogue.load()
+    guard lib.comparison == nil, lib.visible.count == 1, lib.current == frames[winner].id,
+          saved[winner].flag == .pick, saved[6].rating == 4, saved[6].flag == .none,
+          saved[7].flag == .pick, saved[8].flag == .none, saved.filter({ $0.flag == .reject }).count == 5 else {
+        throw Failure("Choosing a burst winner overwrote a protected shot or missed a loser")
+    }
+    undo.undo()
+    let restored = try catalogue.load()
+    guard restored.map(\.flag) == frames.map(\.flag), lib.visible.first?.id == frames[8].id else {
+        throw Failure("Undo lost the previous top or marks")
+    }
+    try perform { lib.send(.unstack) }
+    guard lib.visible.count == 9, try catalogue.load().allSatisfy({ $0.stack == nil }) else {
+        throw Failure("Unstack left a photo hidden")
+    }
 }

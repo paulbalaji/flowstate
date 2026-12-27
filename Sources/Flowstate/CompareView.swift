@@ -97,7 +97,16 @@ struct CompareView: View {
         HStack(spacing: 4) {
             Button { lib.send(.grid) } label: { Glyph(.grid) }.help("Grid (G)").accessibilityLabel("Grid")
             Text("Compare").fontWeight(.medium).foregroundStyle(Color.active)
-            if session.original.count > session.state.count {
+            if session.stack {
+                Text("\(session.state.count) of \(session.slots.count) shots")
+                if let choice = lib.stackChoice(session) {
+                    Button(choice.label + "  ⌘Return") { lib.chooseFromStack(session) }
+                        .buttonStyle(StudioButtonStyle(height: 23))
+                        .disabled(lib.job != nil)
+                        .fixedSize()
+                        .help("Move the outlined photo to the top. Keep other picks and rated shots unchanged.")
+                }
+            } else if session.original.count > session.state.count {
                 Text("\(session.state.count) of \(session.original.count) selected")
             }
             Spacer()

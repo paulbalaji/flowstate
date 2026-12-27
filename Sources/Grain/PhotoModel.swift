@@ -288,6 +288,13 @@ extension PhotoModel {
         }
     }
 
+    package func promotion(at slot: Int) -> (changes: [sg_stack_change], decision: sg_stack_decision)? {
+        guard let info = stack(at: slot), !info.partial else { return nil }
+        var changes = [sg_stack_change](repeating: sg_stack_change(), count: info.files)
+        let decision = sg_model_promote(model, slot, &changes)
+        return (changes, decision)
+    }
+
     package func allMatches(_ visible: VisiblePhotos) -> [Photo] {
         var matches = [Photo]()
         for slot in visible.slots {

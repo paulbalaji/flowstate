@@ -411,6 +411,45 @@ export fn sg_model_members(m: *const Model, slot: usize, slots: [*]usize, repres
     return n;
 }
 
+const Change = extern struct { slot: usize, shot: u32, reject: bool };
+const Decision = extern struct {
+    rejected: usize = 0,
+    files: usize = 0,
+    protected: usize = 0,
+};
+
+// Moving one shot also moves its JPEG. Protect the whole shot if the
+// photographer marked either version. Preview and save use the same plan.
+export fn sg_model_promote(m: *const Model, slot: usize, changes: [*]Change) Decision {
+    const group = groupFor(m, slot) orelse return .{};
+    const photos = m.photos.items;
+    const winner = photos[slot].number;
+    const members = group.members.items;
+    var plan: Decision = .{};
+    var start: usize = 0;
+    while (start < members.len) {
+        const number = photos[members[start]].number;
+        var end = start;
+        var protect = false;
+        while (end < members.len and photos[members[end]].number == number) : (end += 1) {
+            const row = photos[members[end]].row;
+            if (row.rating > 0 or row.flag == 1) protect = true;
+        }
+        const top = number == winner;
+        if (!top and protect) plan.protected += 1;
+        const rank = if (top) 1 else if (number < winner) number + 1 else number;
+        const before = plan.files;
+        for (members[start..end], start..) |i, j| {
+            const reject = !top and !protect and photos[i].row.flag != 2;
+            if (reject) plan.files += 1;
+            changes[j] = .{ .slot = i, .shot = @intCast(rank), .reject = reject };
+        }
+        if (plan.files > before) plan.rejected += 1;
+        start = end;
+    }
+    return plan;
+}
+
 fn foldGroups(m: *Model, slots: []usize) !usize {
     try indexGroups(m);
     if (m.groups.count() == 0) return slots.len;

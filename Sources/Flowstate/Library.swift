@@ -2315,23 +2315,54 @@ extension Library {
     private func promote() {
         guard canStack, let slot = model.find(current), let info = model.stack(at: slot),
               !info.partial, info.number > 1 else { return }
-        let slots = model.members(at: slot)
-        saveChanges(at: slots, promoted(slot, in: slots))
+        guard let plan = model.promotion(at: slot) else { return }
+        savePromotion(plan.changes)
         if error == nil { status = "Moved shot \(info.number) of \(info.shots) to the top" }
     }
 
-    private func promoted(_ winner: Int, in slots: [Int]) -> [Photo] {
-        let shot = photos[winner].stack?.shot
-        var rank: UInt32 = 1
-        var previous: UInt32?
-        return slots.map { i in
-            var photo = photos[i]
-            if photo.stack?.shot == shot { photo.stack?.shot = 1 }
-            else {
-                if previous != photo.stack?.shot { rank += 1; previous = photo.stack?.shot }
-                photo.stack?.shot = rank
+    private func savePromotion(_ plan: [sg_stack_change], picking winner: Int? = nil) {
+        let changed = plan.map { change in
+            var photo = photos[change.slot]
+            photo.stack?.shot = change.shot
+            if let winner {
+                if change.slot == winner { photo.flag = .pick }
+                else if change.reject { photo.flag = .reject }
             }
             return photo
         }
+        saveChanges(at: plan.map(\.slot), changed)
+    }
+
+    var compareStack: [Int] {
+        guard selected.count == 1, job == nil, let info = activeStack, !info.expanded else { return [] }
+        return model.members(at: info.top, representatives: true)
+    }
+
+    func stackChoice(_ session: Compare) -> (changes: [sg_stack_change], label: String)? {
+        guard session.stack, comparison === session,
+              model.members(at: session.active, representatives: true) == session.slots,
+              let plan = model.promotion(at: session.active) else { return nil }
+        let counts = plan.decision
+        var label = "Pick 1"
+        if counts.rejected > 0 {
+            label += " · Reject \(counts.rejected)"
+            if counts.files != counts.rejected { label += " (\(counts.files) files)" }
+        }
+        if counts.protected_shots > 0 { label += " · Keep \(counts.protected_shots) picked or rated" }
+        return (plan.changes, label)
+    }
+
+    func chooseFromStack(_ session: Compare) {
+        guard job == nil, !presenting, let choice = stackChoice(session) else { return }
+        let winner = session.active
+        savePromotion(choice.changes, picking: winner)
+        guard error == nil else { return }
+        comparison = nil
+        model.expand(at: winner, false)
+        selected = [photos[winner].id]
+        current = photos[winner].id
+        refresh()
+        send(.grid)
+        status = choice.label
     }
 }
