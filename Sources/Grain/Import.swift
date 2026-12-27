@@ -74,6 +74,10 @@ extension Imaging {
         defer { try? FileManager.default.removeItem(at: temporary) }
         try write(temporary)
         try Task.checkCancellation()
+        try publishExclusive(temporary, to: destination)
+    }
+
+    static func publishExclusive(_ temporary: URL, to destination: URL) throws {
         guard renamex_np(temporary.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
             let code = errno
             if code == ENOTSUP {

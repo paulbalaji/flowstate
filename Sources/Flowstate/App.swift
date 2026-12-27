@@ -163,7 +163,7 @@ struct Workspace: View {
         .studioOverlay(presented: lib.exportSummary != nil, cancel: lib.cancelPresentation) {
             if let summary = lib.exportSummary {
                 VStack(alignment: .leading, spacing: Style.groupGap) {
-                    Text("Export complete").font(.system(size: Style.title, weight: .medium))
+                    Text(summary.cancelled ? "Export cancelled" : "Export complete").font(.system(size: Style.title, weight: .medium))
                     Text(summary.counts).font(.figures(Style.body))
                     Text(summary.folder.path).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head)
                         .foregroundStyle(Color.quietInk).help(summary.folder.path)

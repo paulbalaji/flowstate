@@ -860,6 +860,7 @@ final class Library {
     }
 
     struct ExportSummary {
+        let cancelled: Bool
         let folder: URL
         let counts: String
         let details: [String]
@@ -878,15 +879,21 @@ final class Library {
             var details = failures + skipped
             status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(failures.count) failed"
             let rendered = results.compactMap(\.renderedJPEG)
-            if openInJPEGmini && !rendered.isEmpty {
-                try Task.checkCancellation()
+            if openInJPEGmini && !rendered.isEmpty && !Task.isCancelled {
                 do {
                     try await JPEGmini.open(rendered)
                     status += "  ·  Sent \(rendered.count) to JPEGmini"
-                } catch is CancellationError { throw CancellationError() }
+                } catch is CancellationError { }
                 catch { details.insert("JPEGmini handoff failed. \(error.localizedDescription)", at: 0) }
             }
-            exportSummary = ExportSummary(folder: batch.folder, counts: status, details: details)
+            if Task.isCancelled { status = "Cancelled  ·  " + status }
+            for report in results {
+                for url in report.written {
+                    if report.replaced.contains(url) { details.append("Replaced · " + url.lastPathComponent) }
+                    else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
+                }
+            }
+            exportSummary = ExportSummary(cancelled: Task.isCancelled, folder: batch.folder, counts: status, details: details)
         }
     }
 

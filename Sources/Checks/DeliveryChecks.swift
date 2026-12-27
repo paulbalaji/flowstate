@@ -127,6 +127,19 @@ extension Checks {
                    && Data(contentsOf: existing) == original, "unselected catalogue photo protected across folder alias and case")
         options.prefix = "Job"
         try old.write(to: existing)
+        let staged = root.appending(path: "staged")
+        try original.write(to: staged)
+        let swap = try ExportReplacement(existing)
+        let changed = Data("modified".utf8)
+        try changed.write(to: existing)
+        do {
+            try swap.swap(staged)
+            throw Failure("Discarded an edit during replacement.")
+        } catch let failure as Failure where failure.errorDescription == "File changed since confirmation." {
+            try expect(try Data(contentsOf: existing) == changed && Data(contentsOf: staged) == original,
+                       "an in-place change during the swap restores both files")
+        }
+        try files.removeItem(at: staged)
         let replacement = try await prepare()
         try expect(replacement.replacements == ["Job-0001.jpg"], "ordinary output needs confirmation")
         try Data([9]).write(to: existing, options: .atomic)
@@ -136,6 +149,17 @@ extension Checks {
         let success = try await engine.export(prepare())
         try expect(try success[0].written.count == 1 && Data(contentsOf: existing).count > 500,
                    "approved replacement publishes a finished JPEG")
+        let second = root.appending(path: "next.jpg")
+        try original.write(to: second)
+        let next = try await engine.ingest(second)
+        let batch = try await engine.prepareExport([source, next], catalogue: [], folder: root, options: options)
+        let stopped = try await Task {
+            try await engine.export(batch) { _ in withUnsafeCurrentTask { $0?.cancel() } }
+        }.value
+        try expect(stopped.flatMap(\.written).map(\.lastPathComponent) == ["Job-0001.jpg"] &&
+                   stopped.flatMap(\.replaced) == stopped.flatMap(\.written) &&
+                   !files.fileExists(atPath: root.appending(path: "Job-0002.jpg").path),
+                   "stopping a batch reports the completed replacement and leaves the next file alone")
         options.conflict = .number
         let numbered = try await engine.export(prepare())
         try expect(numbered[0].written.first?.lastPathComponent == "Job-0001-2.jpg", "numbering preserves existing files")

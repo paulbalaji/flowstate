@@ -39,6 +39,17 @@ package struct Delivery: Sendable {
     fileprivate var outputs = [Output]()
     fileprivate var pairedRaw: Photo?
     fileprivate var missingRaw: String?
+    // Exact-fit crops may need EXIF. Resolve off the panel, before sizing
+    // workers, and freeze the same source for the render and its receipt.
+    fileprivate mutating func resolvePair() {
+        guard let raw = pairedRaw else { return }
+        pairedRaw = nil
+        if let i = outputs.firstIndex(where: { $0.kind == .jpeg }),
+           raw.hasDeliveryEdits, !outputs[i].source.hasDeliveryEdits {
+            outputs[i].source = raw
+        }
+    }
+
     package var filenames: [String] { outputs.map(\.name) }
 }
 
@@ -62,28 +73,87 @@ package struct RenderedJPEG: Sendable {
     }
 }
 
+private extension FileStamp {
+    // APFS updates ctime on rename, including both sides of RENAME_SWAP.
+    func moved(to url: URL) -> FileStamp? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_nlink == 1, info.st_mode & S_IFMT == S_IFREG,
+              let now = try? FileStamp(url), now.identity == identity, now.size == size,
+              now.seconds == seconds, now.nanos == nanos, !now.placeholder else { return nil }
+        return now
+    }
+}
+
+package struct ExportReplacement {
+    private let destination: URL
+    fileprivate let stamp: FileStamp
+    private let digest: String
+
+    package init(_ destination: URL) throws {
+        guard let stamp = try FileStamp(destination), stamp.moved(to: destination) == stamp else {
+            throw Failure("File changed since confirmation.")
+        }
+        self.destination = destination
+        self.stamp = stamp
+        digest = try stamp.verifiedDigest(destination)
+    }
+
+    package func swap(_ temporary: URL) throws {
+        guard renamex_np(temporary.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
+            throw Failure("Cannot safely replace this file.")
+        }
+        // An open writer can change the same inode after the last check.
+        // Verify the displaced bytes too, even if its mtime was restored.
+        guard let displaced = stamp.moved(to: temporary),
+              (try? displaced.verifiedDigest(temporary)) == digest else {
+            guard renamex_np(temporary.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw Failure("File changed. Recover the previous file from \(temporary.path).")
+            }
+            throw Failure("File changed since confirmation.")
+        }
+        try FileManager.default.removeItem(at: temporary)
+    }
+}
+
 package struct DeliveryReport: Sendable {
     package fileprivate(set) var renderedJPEG: RenderedJPEG?
     package fileprivate(set) var written = [URL]()
+    package fileprivate(set) var replaced = [URL]()
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var failed = [String]()
     package fileprivate(set) var fingerprints = [URL: Data]()
 
     // No history is stored. Pass the exact edit that drew the file, even if
     // the selection or the edits have changed while it was exporting.
-    fileprivate mutating func finish(_ url: URL, source: Photo, options: ExportOptions, original: Bool) throws {
+    fileprivate mutating func finish(_ temporary: URL, at url: URL, output: Delivery.Output, options: ExportOptions) throws {
+        guard let stamp = try FileStamp(temporary) else { throw Failure("Missing export.") }
+        defer {
+            // Never discard a displaced file if the reverse swap failed.
+            if (try? FileStamp(temporary))?.identity == stamp.identity { try? FileManager.default.removeItem(at: temporary) }
+        }
+        let source = output.source
         let edits = String(decoding: try JSONEncoder().encode(source.edits), as: UTF8.self)
         let settings = String(decoding: try JSONEncoder().encode(options), as: UTF8.self)
-        let stamp = try FileStamp(url)
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let data = try Data(contentsOf: temporary, options: .mappedIfSafe)
         var digest = [UInt8](repeating: 0, count: 32)
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         let jpeg = data.withUnsafeBytes { raw in
-            sg_delivery_finish(source.id, edits, settings, url.path, original,
+            sg_delivery_finish(source.id, edits, settings, url.path, output.kind == .original,
                                raw.bindMemory(to: UInt8.self).baseAddress, raw.count, &digest)
         }
-        guard let stamp, try FileStamp(url) == stamp else { throw Failure("File changed after export.") }
-        if jpeg { renderedJPEG = RenderedJPEG(url, stamp: stamp) }
+        try Task.checkCancellation()
+        guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
+        if let expected = output.replacing {
+            guard try FileStamp(url) == expected else { throw Failure("File changed since confirmation.") }
+            let replacement = try ExportReplacement(url)
+            guard replacement.stamp == expected else { throw Failure("File changed since confirmation.") }
+            try replacement.swap(temporary)
+            replaced.append(url)
+        } else {
+            try Imaging.publishExclusive(temporary, to: url)
+        }
+        guard let published = stamp.moved(to: url) else { throw Failure("File changed after export.") }
+        if jpeg { renderedJPEG = RenderedJPEG(url, stamp: published) }
         fingerprints[url] = Data(digest)
         written.append(url)
     }
@@ -199,6 +269,13 @@ package struct DeliveryBatch: Sendable {
         plans.flatMap { $0.outputs.compactMap { $0.replacing == nil ? nil : $0.name } }
     }
     package var count: Int { plans.count }
+    package var workers: Int {
+        let pixels = plans.flatMap(\.outputs).map {
+            let size = $0.source.width.multipliedReportingOverflow(by: $0.source.height)
+            return size.overflow ? Int.max : size.partialValue
+        }.max() ?? 0
+        return sg_delivery_workers(options.format == .jpeg, options.longEdge, pixels)
+    }
 }
 
 private func numbered(_ stem: String, _ number: Int) throws -> String {
@@ -227,6 +304,7 @@ extension Imaging {
         var reserved = Set(plans.flatMap(\.filenames).map { $0.lowercased() })
         for i in plans.indices {
             try Task.checkCancellation()
+            plans[i].resolvePair()
             let outputs = plans[i].outputs
             guard let first = outputs.first else { continue }
             let stem = (first.name as NSString).deletingPathExtension
@@ -285,34 +363,13 @@ extension Imaging {
         }
     }
 
-    private func replace(_ expected: FileStamp, at destination: URL, write: (URL) throws -> Void) throws {
-        let temporary = destination.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)")
-        try write(temporary)
-        var discard = true
-        defer { if discard { try? FileManager.default.removeItem(at: temporary) } }
-        try Task.checkCancellation()
-        var info = stat()
-        guard lstat(destination.path, &info) == 0, info.st_nlink == 1, info.st_mode & S_IFMT == S_IFREG,
-              try FileStamp(destination) == expected else { throw Failure("File changed since confirmation.") }
-        // An atomic exchange preserves the displaced file. If another writer
-        // won the race after the check, put their file back before returning.
-        guard renamex_np(temporary.path, destination.path, UInt32(RENAME_SWAP)) == 0 else {
-            throw Failure("Cannot safely replace this file.")
-        }
-        guard lstat(temporary.path, &info) == 0, info.st_dev == expected.identity.device,
-              info.st_ino == expected.identity.inode, info.st_nlink == 1 else {
-            discard = renamex_np(temporary.path, destination.path, UInt32(RENAME_SWAP)) == 0
-            if !discard { throw Failure("File changed. Recover the previous file from \(temporary.path).") }
-            throw Failure("File changed since confirmation.")
-        }
-    }
-
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions) throws -> DeliveryReport {
-        try Task.checkCancellation()
+        var item = item
+        item.resolvePair()
         var report = DeliveryReport()
         if let name = item.missingRaw { report.skipped.append("\(name) · No RAW selected.") }
-        for var output in item.outputs {
-            try Task.checkCancellation()
+        for output in item.outputs {
+            if Task.isCancelled { break }
             let destination = folder.appending(path: output.name)
             if let problem = output.problem {
                 report.failed.append("\(output.name) · \(problem)")
@@ -323,21 +380,14 @@ extension Imaging {
                 continue
             }
             do {
-                if output.kind == .jpeg, let raw = item.pairedRaw, raw.hasDeliveryEdits, !output.source.hasDeliveryEdits {
-                    output.source = raw
-                }
-                if let stamp = output.replacing {
-                    try replace(stamp, at: destination) {
-                        try write(output, destination: $0, options: options)
-                    }
-                } else if FileManager.default.fileExists(atPath: destination.path) {
+                if output.replacing == nil, FileManager.default.fileExists(atPath: destination.path) {
                     report.skipped.append("\(output.name) · Already exists.")
                     continue
-                } else {
-                    try write(output, destination: destination, options: options)
                 }
-                try report.finish(destination, source: output.source, options: options, original: output.kind == .original)
-            } catch is CancellationError { throw CancellationError() }
+                let temporary = folder.appending(path: ".\(UUID().uuidString)")
+                try write(output, destination: temporary, options: options)
+                try report.finish(temporary, at: destination, output: output, options: options)
+            } catch is CancellationError { break }
             catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
         }
         return report
@@ -374,11 +424,7 @@ extension Imaging {
     package nonisolated func export(_ batch: DeliveryBatch,
                                     progress: @MainActor @Sendable (Int) -> Void = { _ in }) async throws -> [DeliveryReport] {
         let options = batch.options
-        let pixels = batch.plans.flatMap(\.outputs).map {
-            let size = $0.source.width.multipliedReportingOverflow(by: $0.source.height)
-            return size.overflow ? Int.max : size.partialValue
-        }.max() ?? 0
-        let workers = sg_delivery_workers(options.format == .jpeg, options.longEdge, pixels)
+        let workers = batch.workers
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
             var results = [DeliveryReport](repeating: DeliveryReport(), count: batch.count)
             var next = 0, finished = 0
@@ -395,8 +441,8 @@ extension Imaging {
             while let (index, worker, report) = try await group.next() {
                 results[index] = report
                 finished += 1
-                if next < batch.count { submit(worker) }
                 await progress(finished)
+                if !Task.isCancelled, next < batch.count { submit(worker) }
             }
             return results
         }

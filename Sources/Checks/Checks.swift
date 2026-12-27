@@ -204,18 +204,30 @@ import UniformTypeIdentifiers
 
     // Use opaque bytes under RAW extensions to exercise copying without claiming a RAW decode.
     static func checkDelivery(engine: Imaging, jpeg: Photo, plain: Photo, folder: URL, other: URL) async throws {
-        func standIn(_ source: Photo, at url: URL) throws -> Photo {
+        func standIn(_ source: Photo, at url: URL, size: (Int, Int)? = nil) throws -> Photo {
             try FileManager.default.copyItem(at: source.url, to: url)
             let data = try JSONEncoder().encode(source)
             guard var fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 throw Failure("Expected a photo record")
             }
             fields["url"] = url.absoluteString
+            if let size { fields["width"] = size.0; fields["height"] = size.1 }
             return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         }
 
         let dng = try standIn(jpeg, at: jpeg.url.deletingPathExtension().appendingPathExtension("DNG"))
         let cr3 = try standIn(plain, at: other.appending(path: "sample.CR3"))
+        var large = try standIn(plain, at: plain.url.deletingPathExtension().appendingPathExtension("DNG"), size: (9520, 6336))
+        var small = plain
+        small.edits = Edits()
+        large.edits.exposure = 1
+        var proofs = ExportOptions()
+        proofs.longEdge = 2048
+        let heavy = try await engine.prepareExport([small, large, jpeg], catalogue: [], folder: folder, options: proofs)
+        small.edits.exposure = 1
+        let light = try await engine.prepareExport([large, small, jpeg], catalogue: [], folder: folder, options: proofs)
+        try expect(heavy.count == 2 && heavy.workers == 1 && light.workers == 2,
+                   "a 60 MP pair limits concurrency only when rendering its edited RAW")
         try await checkJPEGSize(engine: engine, jpeg: jpeg, dng: dng, folder: folder)
         try await conflictChecks(jpeg, engine: engine, folder: folder)
         try await deliveryCredit(jpeg, engine: engine, folder: folder)
