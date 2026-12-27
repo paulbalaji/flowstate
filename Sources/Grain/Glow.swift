@@ -1,7 +1,7 @@
 import GrainZig
 
-// Persist just the occupied entries. Keep list order for editing. The shared
-// Develop stage sorts its own copy before adding light.
+/// The glows of a photo, one of each style at most and in the order of the menu.
+/// The order has no effect on the picture.
 package struct GlowList: Codable, Hashable, Sendable {
     private enum Version: UInt8, Codable { case first = 1 }
     private let version: Version
@@ -29,21 +29,39 @@ package struct GlowList: Codable, Hashable, Sendable {
         }
     }
 
-    package init(_ list: sg_glow_list) throws {
-        guard list.count <= SG_MAX_GLOWS else { throw Failure("Too many glows.") }
+    package init(_ list: sg_glow_list) {
         version = .first
-        entries = withUnsafeBytes(of: list.entries) {
-            $0.bindMemory(to: sg_glow.self).prefix(Int(list.count)).map(Entry.init)
+        entries = withUnsafeBytes(of: list.entries) { bytes in
+            Self.oneOfEach(bytes.bindMemory(to: sg_glow.self).prefix(Int(list.count)).map(Entry.init))
         }
+    }
+
+    private init(_ entries: [Entry]) { (version, self.entries) = (.first, entries) }
+
+    private static func oneOfEach(_ found: [Entry]) -> [Entry] {
+        (0..<UInt32(SG_MAX_GLOWS)).compactMap { style in found.first { $0.style == style } }
     }
 
     package init(from decoder: Decoder) throws {
         let record = try decoder.container(keyedBy: CodingKeys.self)
         version = try record.decode(Version.self, forKey: .version)
-        entries = try record.decode([Entry].self, forKey: .entries)
-        guard entries.count <= SG_MAX_GLOWS, entries.allSatisfy({ $0.style <= 4 }) else {
+        let found = try record.decode([Entry].self, forKey: .entries)
+        guard found.allSatisfy({ $0.style < SG_MAX_GLOWS }) else {
             throw DecodingError.dataCorruptedError(forKey: .entries, in: record, debugDescription: "Invalid glow list.")
         }
+        entries = Self.oneOfEach(found)
+    }
+
+    package var glows: [sg_glow] { entries.map(\.value) }
+    /// The one the sliders belong to. Without that style it is the first.
+    package func shown(_ style: UInt32) -> sg_glow? { (entries.first { $0.style == style } ?? entries.first)?.value }
+
+    package func setting(_ key: WritableKeyPath<sg_glow, Float>, to amount: Float, on style: UInt32) -> GlowList {
+        GlowList(entries.map { entry in
+            var glow = entry.value
+            if glow.style == style { glow[keyPath: key] = amount }
+            return Entry(glow)
+        })
     }
 
     package var active: Bool { entries.contains { $0.enabled && $0.amount > 0 } }

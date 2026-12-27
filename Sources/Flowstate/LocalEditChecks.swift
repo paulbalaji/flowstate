@@ -17,7 +17,9 @@ import SwiftUI
 @MainActor func checkLocalCopies(_ root: URL) throws {
     let catalogue = try Catalogue(at: root.appending(path: "Local settings"))
     let photos = try (0...1).map {
-        try workspacePhoto(root.appending(path: "local-\($0).jpg"), bytes: Data([UInt8($0)]), width: 480, height: 320)
+        var photo = try workspacePhoto(root.appending(path: "local-\($0).jpg"), bytes: Data([UInt8($0)]), width: 480, height: 320)
+        photo.edits.masks = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.0857387,0.2\#($0)],"end":[0.5,0.8]}}}]}]}"#)
+        return photo
     }
     try catalogue.save(photos)
     let lib = try Library(catalogue: catalogue)
@@ -26,7 +28,8 @@ import SwiftUI
     try repair(lib, at: 0.7, mode: "heal")
     let own = lib.photos[1].edits.repairs
     lib.select(photos[0])
-    try repair(lib, at: 0.4, mode: "clone")
+    // JSONSerialization writes this place with more digits than Zig.
+    try repair(lib, at: 0.08573877251389317, mode: "clone")
     lib.change { $0.edits.exposure = 1 }
     lib.selected = Set(photos.map(\.id))
     lib.syncImmediately()
@@ -40,12 +43,24 @@ import SwiftUI
     lib.autoSync = false
     guard lib.photos[1].edits.repairs == own else { throw Failure("Auto Sync changed a repair") }
     lib.beginSettings(.syncSettings)
-    lib.confirmSettings([.heal])
+    lib.confirmSettings([.heal, .masks])
     lib.beginSettings(.copySettings)
-    lib.confirmSettings([.heal])
+    lib.confirmSettings([.heal, .masks])
     lib.select(photos[1])
     lib.paste()
     guard try catalogue.load()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
+    lib.applyPrevious()
+    let reopened = try Library(catalogue: catalogue)
+    reopened.select(photos[0])
+    reopened.send(.develop)
+    reopened.beginSettings(.copySettings)
+    reopened.confirmSettings([.heal, .masks])
+    reopened.select(photos[1])
+    reopened.paste()
+    let edits = try catalogue.load()[1].edits
+    guard edits.repairs?.count == 2, edits == lib.photos[1].edits, try edits.masks.map(MaskSet.init)?.items(width: 480, height: 320).count == 2 else {
+        throw Failure("Previous or Paste after reopening added a repair or mask again")
+    }
 }
 
 private let drawingSize = CGSize(width: 480, height: 320)
@@ -368,7 +383,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
             lib.draft = lib.active
             var list = sg_glow_list()
             _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 1)
-            lib.draft?.edits.glow = try GlowList(list)
+            lib.draft?.edits.glow = GlowList(list)
         }
         switch action {
         case .disconnect:
@@ -444,7 +459,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
                 if tool == .basic { lib.draft?.edits.exposure = 3 } else {
                     var list = sg_glow_list()
                     _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 1)
-                    lib.draft?.edits.glow = try GlowList(list)
+                    lib.draft?.edits.glow = GlowList(list)
                 }
             }
             guard lib.previewPhoto(lib.photos[0]).edits != before[0] else { throw Failure("No held value: \(name)") }
@@ -473,21 +488,29 @@ private let drawingSize = CGSize(width: 480, height: 320)
     }
 }
 
+/// Auto Sync sets what changed here on the glow of the same style there, in the catalogue, the export and Undo.
 @MainActor func checkSyncedGlow(_ root: URL) throws {
-    func glows(_ items: [(style: UInt32, amount: Float, spread: Float)]) throws -> GlowList {
-        var list = sg_glow_list()
-        for item in items { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), item.style) }
-        withUnsafeMutableBytes(of: &list.entries) {
-            let entries = $0.bindMemory(to: sg_glow.self)
-            for (i, item) in items.enumerated() { (entries[i].amount, entries[i].spread) = (item.amount, item.spread) }
+    typealias Light = (style: Int, amount: Int, spread: Int)
+    func glows(_ lights: [Light]) throws -> GlowList? {
+        let entries = lights.map {
+            #"{"style":\#($0.style),"amount":\#($0.amount),"range":50,"spread":\#($0.spread),"warmth":0,"direction":0,"softness":50,"enabled":true}"#
         }
-        return try GlowList(list)
+        let record = #"{"version":1,"entries":[\#(entries.joined(separator: ","))]}"#
+        return lights.isEmpty ? nil : try JSONDecoder().decode(GlowList.self, from: Data(record.utf8))
     }
-    let bloom: UInt32 = 1, motion: UInt32 = 3, streak: UInt32 = 4
-    let before = try [glows([(bloom, 40, 50)]), glows([(motion, 60, 70), (bloom, 80, 20)]), glows([(streak, 50, 50)])]
-    let after = try [glows([(bloom, 90, 50)]), glows([(motion, 60, 70), (bloom, 90, 20)]), glows([(streak, 50, 50), (bloom, 90, 50)])]
-    func library(_ name: String, _ lists: [GlowList]) throws -> Library {
-        let lib = try localLibrary(root.appending(path: name), count: 3)
+    let diffusion = 0, bloom = 1, halation = 2, motion = 3, streak = 4
+    let others: [Light] = [(diffusion, 20, 50), (halation, 60, 50), (motion, 25, 50), (streak, 15, 50)]
+    // Every step names the glows of all photos. Only the first photo is edited.
+    let cases: [(name: String, before: [[Light]], steps: [[[Light]]])] = [
+        ("a slider", [[(bloom, 40, 50)], [(motion, 60, 70), (bloom, 80, 20)], [(streak, 50, 50)]],
+         [[[(bloom, 90, 50)], [(bloom, 90, 20), (motion, 60, 70)], [(bloom, 90, 50), (streak, 50, 50)]]]),
+        // A damaged record can hold two of a style. The first one counts.
+        ("two of a style", [[(bloom, 40, 50), (bloom, 40, 50)], [(bloom, 10, 50), (bloom, 90, 50), (motion, 60, 70)]],
+         [[[], [(motion, 60, 70)]]]),
+        ("a full list", [[], others + [(bloom, 77, 20)]], [[[(bloom, 40, 50)], others + [(bloom, 40, 50)]], [[], others]])
+    ]
+    func library(_ name: String, _ lists: [GlowList?]) throws -> Library {
+        let lib = try localLibrary(root.appending(path: name), count: lists.count)
         for (photo, list) in zip(lib.photos, lists) {
             lib.select(photo)
             lib.change { $0.edits.glow = list }
@@ -503,25 +526,41 @@ private let drawingSize = CGSize(width: 480, height: 320)
             return Data(bytes: bytes, count: image.pixelsHigh * image.bytesPerRow)
         }
     }
-    let lib = try library("Synced glow", before), wanted = try library("Wanted glow", after)
-    let undo = UndoManager()
-    undo.groupsByEvent = false
-    lib.undo = undo
-    lib.selected = Set(lib.photos.map(\.id))
-    lib.autoSync = true
-    _ = lib.beginSlider()
-    lib.draft = lib.active
-    lib.draft?.edits.glow = after[0]
-    lib.keyboard.drag = nil
-    undo.beginUndoGrouping()
-    lib.finishAdjustment(on: lib.photos[0].id)
-    undo.endUndoGrouping()
-    guard try lib.catalogue.load().map(\.edits.glow) == after else { throw Failure("Auto Sync replaced the glows of another photo") }
-    lib.autoSync = false
-    let pictures = try exports(lib, "Synced export")
-    guard try pictures == exports(wanted, "Wanted export"), Set(pictures).count == 3 else { throw Failure("Exported another glow") }
-    undo.undo()
-    guard try lib.catalogue.load().map(\.edits.glow) == before, !undo.canUndo else { throw Failure("One Undo did not restore all three") }
+    for (name, start, steps) in cases {
+        let before = try start.map(glows), lib = try library("Synced " + name, before)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        lib.undo = undo
+        var states = [before]
+        for (i, step) in steps.enumerated() {
+            let after = try step.map(glows)
+            lib.selected = Set(lib.photos.map(\.id))
+            lib.autoSync = true
+            _ = lib.beginSlider()
+            lib.draft = lib.active
+            lib.draft?.edits.glow = after[0]
+            lib.keyboard.drag = nil
+            undo.beginUndoGrouping()
+            lib.finishAdjustment(on: lib.photos[0].id)
+            undo.endUndoGrouping()
+            guard try lib.catalogue.load().map(\.edits.glow) == after else { throw Failure("Auto Sync with \(name), step \(i + 1)") }
+            states.append(after)
+            lib.autoSync = false
+            guard try exports(lib, "Synced \(name) \(i)") == exports(library("Wanted \(name) \(i)", after), "Wanted \(name) \(i)") else {
+                throw Failure("Exported another glow with \(name), step \(i + 1)")
+            }
+            lib.select(lib.photos[0])
+        }
+        for state in states.dropLast().reversed() {
+            undo.undo()
+            guard try lib.catalogue.load().map(\.edits.glow) == state else { throw Failure("One Undo did not restore all photos with \(name)") }
+        }
+        guard !undo.canUndo else { throw Failure("Extra Undo step with \(name)") }
+        for state in states.dropFirst() {
+            undo.redo()
+            guard try lib.catalogue.load().map(\.edits.glow) == state else { throw Failure("Redo with \(name)") }
+        }
+    }
 }
 
 /// Subject can finish behind a dialogue. What the photo shows at the confirmation counts.
@@ -529,32 +568,98 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let subject = try [Float(1), 0, 1, 0].withUnsafeBufferPointer {
         try MaskSet.subject(nil, mask: nil, combine: .add, width: 2, height: 2, pixels: $0, stride: 2)
     }
-    for name in ["export", "copy", "sync", "preset"] {
+    guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }), let guides = Perspective.guided([.init(x: 0.2, y: 0, endX: 0.1, endY: 1), .init(x: 0.8, y: 0, endX: 0.9, endY: 1)], aspect: 1.5) else {
+        throw Failure("Missing slider or guide correction")
+    }
+    let late = try MaskSet.apply(.slide(mask: 0, slider: exposure.id, 4), to: subject.record).record
+    var stale = [String]()
+    func library(_ name: String) throws -> Library {
         let lib = try localLibrary(root.appending(path: "Late " + name))
         lib.personal = PersonalPresets(root: root.appending(path: "Late presets"))
         lib.change { $0.edits.exposure = 1 }
-        if name == "sync" { lib.selected = Set(lib.photos.map(\.id)) }
-        switch name {
-        case "export": lib.sheet = .export
-        case "copy": lib.beginSettings(.copySettings)
-        case "sync": lib.beginSettings(.syncSettings)
-        default: lib.beginPreset()
-        }
-        guard lib.sheet != nil else { throw Failure("No dialogue for \(name)") }
-        lib.stage(masks: subject.record)
-        lib.saveStagedMasks()
-        switch name {
-        case "export": guard lib.sheetPhotos.map(\.edits) == [lib.photos[0].edits], lib.photos[0].edits.masks != nil else { throw Failure("Export lacks the subject") }
-        case "copy":
-            lib.confirmSettings([.exposure, .masks])
-            guard lib.copied?.source.edits == lib.photos[0].edits else { throw Failure("Copy lacks the subject") }
-        case "sync":
-            lib.confirmSettings([.exposure])
-            guard lib.photos[1].edits.exposure == 1, lib.photos[1].edits.masks == nil else { throw Failure("Sync after a late subject") }
-        default:
-            let saved = lib.savePreset(name: "Late", folder: "Test", groups: [.exposure, .masks], replacing: nil)
-            guard saved == nil, lib.personal.presets.compactMap(\.saved).contains(where: { $0.edits.masks != nil }) else { throw Failure("The preset lacks the subject") }
-        }
-        guard lib.error == nil, lib.sheet == nil || name == "export" else { throw Failure("\(name) refused: \(lib.error ?? "")") }
+        return lib
     }
+    for sheet in Sheet.allCases {
+        // A new dialogue has to choose a side here before this compiles.
+        let confirm: @MainActor (Library) -> Edits?
+        switch sheet {
+        case .ingest, .classicImport, .album, .credit, .time, .rename, .statistics, .findOriginals, .renamePreset, .smart, .removePhoto:
+            continue // Uses no edits.
+        case .export: confirm = { $0.sheetSelection.first?.edits }
+        case .copySettings: confirm = { $0.confirmSettings([.exposure, .masks]); return $0.copied?.source.edits }
+        case .syncSettings:
+            // Sync leaves a subject behind, and it still has to run.
+            confirm = { lib in
+                lib.confirmSettings([.exposure, .masks])
+                return lib.photos[1].edits.exposure == 1 && lib.photos[1].edits.masks == nil ? lib.photos[0].edits : nil
+            }
+        case .savePreset:
+            confirm = { lib in
+                _ = lib.savePreset(name: "Late", folder: "Test", groups: [.exposure, .masks], replacing: nil)
+                return lib.personal.presets.compactMap(\.saved).first?.edits
+            }
+        case .snapshot: confirm = { $0.saveSnapshot("Late"); return $0.photos[0].snapshots?.first?.edits }
+        case .perspective: confirm = { $0.confirmGuides(guides); return $0.photos[0].edits.finishing?.perspective == guides ? $0.photos[0].edits : nil }
+        }
+        let lib = try library(sheet.rawValue)
+        if sheet == .syncSettings { lib.selected = Set(lib.photos.map(\.id)) }
+        lib.sheet = sheet
+        guard lib.sheet == sheet else { throw Failure("No dialogue for \(sheet)") }
+        lib.stage(masks: late)
+        lib.saveStagedMasks()
+        guard lib.photos[0].edits.masks?.hasSubject == true else { throw Failure("No late subject for \(sheet)") }
+        let edits = confirm(lib)
+        if edits?.masks?.hasSubject != true || lib.error != nil { stale.append("\(sheet) \(lib.error ?? "")") }
+    }
+
+    // The pickers offer, tick and name what the photo has now.
+    for sheet in hasSession ? [Sheet.copySettings, .savePreset] : [] {
+        let lib = try library("picker " + sheet.rawValue)
+        lib.sheet = sheet
+        let picker = try SpokenView(SettingsPicker(lib: lib, syncing: false, groups: lib.startingGroups, presetName: "Late picker", folder: "Test"),
+                                    size: CGSize(width: 700, height: 800))
+        defer { picker.close() }
+        lib.change { $0.edits.contrast = 1.3 }
+        lib.stage(masks: late)
+        lib.saveStagedMasks()
+        if sheet == .savePreset {
+            try waitFor("Save Preset does not name the late subject: \(picker.texts)") { picker.texts.contains("Exposure, Masking changed but not included") }
+            try picker.press("Include changes")
+            try waitFor("Include changes left something out: \(picker.texts)") { picker.texts.contains("All changes included") }
+        } else { _ = picker.labels }
+        try picker.press(sheet == .savePreset ? "Save" : "Copy")
+        let saved = lib.personal.presets.compactMap(\.saved).first { $0.edits.masks != nil && $0.groups.contains(.contrast) }
+        if sheet == .savePreset ? saved == nil : lib.copied?.groups.contains(.contrast) != true { stale.append("picker for \(sheet)") }
+    }
+
+    // Export asks once more before it replaces a file. Undo and a late subject both count there.
+    let lib = try library("replace"), folder = root.appending(path: "Late files")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "Late-0001.jpg")
+    try Data([1]).write(to: file)
+    let undo = UndoManager()
+    lib.undo = undo
+    lib.change { $0.edits.exposure = 3 }
+    var options = ExportOptions()
+    (options.prefix, options.conflict) = ("Late", .replace)
+    var batch: Result<DeliveryBatch, Error>?
+    Task { [options] in
+        do { batch = .success(try await lib.worker.prepareExport([lib.photos[0]], catalogue: lib.photos, folder: folder, options: options) { try FileManager.default.removeItem(at: $0) }) }
+        catch { batch = .failure(error) }
+    }
+    try waitFor("No plan for a late subject") { batch != nil }
+    if let batch = try batch?.get() { lib.export(batch) }
+    guard lib.replacement != nil else { throw Failure("Export did not ask before replacing") }
+    undo.undo()
+    lib.stage(masks: late)
+    lib.saveStagedMasks()
+    lib.confirmReplacement()
+    try waitFor("Replacing did not end") { lib.job == nil }
+    let picture = NSBitmapImageRep(data: try Data(contentsOf: file))
+    guard let subject = picture?.colorAt(x: 40, y: 20)?.brightnessComponent, let rest = picture?.colorAt(x: 440, y: 20)?.brightnessComponent else {
+        throw Failure("No replaced file: \(lib.exportSummary?.details ?? [])")
+    }
+    // The photo is about 0.25 here. Undo leaves one stop, and the subject adds four on the left.
+    if subject < 0.9 || rest > 0.5 { stale.append("replace \(subject) \(rest)") }
+    guard stale.isEmpty else { throw Failure("Without the late subject: " + stale.joined(separator: ", ")) }
 }

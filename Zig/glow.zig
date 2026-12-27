@@ -32,37 +32,38 @@ pub const List = extern struct {
 
 const Command = enum(u32) { select, add, remove, reset, toggle };
 
-// An empty list keeps index zero ready for the first addition. A selection
-// can outlive a slot when the photographer undoes a change or pastes a list.
-pub export fn sg_glow_edit(list: *List, selected: u32, command: u32, index: u32) u32 {
-    const current = @min(selected, list.count -| 1);
-    if (list.count > list.entries.len) return current;
-    const action = std.enums.fromInt(Command, command) orelse return current;
+fn slot(list: *const List, style: u32) ?u32 {
+    for (list.entries[0..@min(list.count, list.entries.len)], 0..) |g, i| if (@backingInt(g.style) == style) return @intCast(i);
+    return null;
+}
+
+// Glows go by their style, and a list has one of each at most. Returns the one to show next.
+pub export fn sg_glow_edit(list: *List, selected: u32, command: u32, style: u32) u32 {
+    const action = std.enums.fromInt(Command, command) orelse return selected;
     if (action == .add) {
         const amounts = [_]f32{ 40, 40, 75, 22, 14 };
-        if (list.count == list.entries.len or index >= amounts.len) return current;
-        list.entries[list.count] = .{ .style = @fromBackingInt(@intCast(index)), .amount = amounts[index] };
+        if (style >= amounts.len or slot(list, style) != null or list.count >= list.entries.len) return selected;
+        list.entries[list.count] = .{ .style = @fromBackingInt(style), .amount = amounts[style] };
         list.count += 1;
-        return list.count - 1;
+        return style;
     }
-    if (index >= list.count) return current;
+    const index = slot(list, style) orelse return selected;
     const item = &list.entries[index];
     switch (action) {
-        .select => return index,
+        .select => return style,
         .add => unreachable,
         .remove => {
             list.count -= 1;
             for (index..list.count) |i| list.entries[i] = list.entries[i + 1];
             list.entries[list.count] = .{};
-            return if (index < current) current - 1 else @min(current, list.count -| 1);
         },
         .reset => {
             item.* = .{ .style = item.style };
-            return index;
+            return style;
         },
         .toggle => item.enabled = !item.enabled,
     }
-    return current;
+    return selected;
 }
 
 pub const Glow = extern struct {
@@ -718,6 +719,21 @@ pub fn applyList(pic: *d.Picture, list: List, scratch: Allocator) !void {
 
 pub fn apply(pic: *d.Picture, s: d.Settings, scratch: Allocator) !void {
     try applyList(pic, s.glow, scratch);
+}
+
+test "a list takes one glow of each style" {
+    var list = List{};
+    for ([_]u32{ 3, 1, 3, 0, 4, 1, 2, 9 }, [_]u32{ 1, 2, 2, 3, 4, 4, 5, 5 }) |style, count| {
+        const shown = sg_glow_edit(&list, 3, @backingInt(Command.add), style);
+        try std.testing.expectEqual(count, list.count);
+        try std.testing.expect(shown == 3 or shown == style);
+    }
+    list.entries[0].amount = 70;
+    try std.testing.expectEqual(0, sg_glow_edit(&list, 0, @backingInt(Command.remove), 1));
+    try std.testing.expectEqual(null, slot(&list, 1));
+    try std.testing.expectEqual(1, sg_glow_edit(&list, 0, @backingInt(Command.add), 1));
+    try std.testing.expectEqual(5, list.count);
+    try std.testing.expectEqual(70, list.entries[slot(&list, 3).?].amount);
 }
 
 test "overlapping glows read the same lamp and share a single shoulder" {

@@ -173,13 +173,13 @@ Open **Transform** in Develop to straighten a building. Try **Auto** first. If i
 
 Press **Q** for **Heal**. Click a spot to choose a source automatically or drag to paint. Move either circle to refine the repair. Clone copies the source directly. Use **Show Spots** to find dust, **[** and **]** to resize, **H** to hide markers, and Delete to remove the selected repair. Escape stops a drag. Press Return, **Q** or Escape again to close Heal. Each repair must fit inside 1% of the photo. Copy and Sync leave Heal unchecked by default.
 
-Use **+** beside **Glow** to add Diffusion, Bloom, Halation, Motion or Streak. Combine up to five, click the eye to compare each one, or double-click its name to reset it. Motion and Streak also have Direction.
+Use **+** beside **Glow** to add Diffusion, Bloom, Halation, Motion or Streak. Combine all five if you like, click the eye to compare each one, or double-click its name to reset it. Motion and Streak also have Direction.
 
 ### Share Develop settings
 
 Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Copy and Sync start with the changes on this photo except Heal, masks, crop and 90° turns. Choosing Heal or Masking adds new repairs or masks once and keeps existing ones. Auto Sync leaves repairs alone. **Modified** restores that selection. White Balance only transfers between RAW photos or between finished pictures.
 
-**Auto Sync** applies each change to the selection and switches off when you leave Develop. A glow slider moves only the matching glow on each photo, or adds that glow where there is none. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
+**Auto Sync** applies each change to the selection and switches off when you leave Develop. A glow slider moves only the same glow on each photo, or adds that glow where there is none. Adding or deleting a glow does the same on all of them. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
 
 **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
@@ -204,7 +204,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - With JPEGmini Pro installed, you can open finished JPEGs there. The app remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
 
-If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. **In development for 0.5.0** · Quitting during an export or a copy asks first.
+If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
 
 ### Keep another edit
 
@@ -252,7 +252,7 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 ## Save your own presets
 
-Edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, crop and rotation. Tick Masking to take gradients, Brush and Subject into other catalogues. Heal stays out of presets. Save Preset lists any changes left out. Choose **Include** or **Include changes** to tick them all. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
+Edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, Masking, crop and rotation. Tick Masking to take gradients, Brush and Subject into other catalogues. Heal stays out of presets. Save Preset lists any changes left out. Choose **Include** or **Include changes** to tick them all. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
 
 Your folders appear above Lightroom’s. Click the arrow to see what will change. Click the name to apply it to this photo, or to the selection with Auto Sync on. ⌘Z undoes the whole change. Control-click a preset you made to rename it, move it, update it from the current photo or move it to the Trash.
 

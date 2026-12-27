@@ -88,7 +88,7 @@ enum EditToolChecks {
             let url = folder.appending(path: "card-\(index).jpg")
             try Self.card(card.size, tag: card.tag, at: url)
             var photo = try await engine.ingest(url)
-            photo.edits.glow = try GlowList(glow.glow)
+            photo.edits.glow = GlowList(glow.glow)
             photo.edits.repairs = try Checks.repairFixture("""
             {"version":1,"orientation":1,"original":[\(Int(card.size.width)),\(Int(card.size.height))],"spots":[\
             {"id":"speck","mode":"heal","target":[\(speck.x),\(speck.y)],"source":[0.3,0.7],"size":0.016}]}
@@ -181,7 +181,7 @@ extension Checks {
             #"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"heal","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#).fitted(width: photo.width, height: photo.height)
         var list = sg_glow_list()
         _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 3)
-        photo.edits.glow = try GlowList(list)
+        photo.edits.glow = GlowList(list)
         photo.edits.framing = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 3)
         var copy = photo
         copy.virtualCopy = "copy"

@@ -30,7 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import Lightroom virtual copies with their own names, ratings and edits. Reconnecting the original brings its copies back too.
 - Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place. Undo the whole import in one step.
 - Bring supported Lightroom edits across, including crop and straighten. Unedited RAWs start with Colour noise reduction at 25, just as they do with Add. In Develop, open Presets to see what changed or stayed in Lightroom. Import again to pick up missing edits without replacing your own.
-- Stack up to five glows in Develop: Diffusion, Bloom, Halation, Motion and Streak. Each has its own controls and can be switched off without losing its settings. Presets, Copy and Sync include them. Auto Sync changes only the matching glow on each photo.
+- Combine up to five glows in Develop: Diffusion, Bloom, Halation, Motion and Streak. Each has its own controls and can be switched off without losing its settings. Presets, Copy and Sync include them. Auto Sync changes only the same glow on each photo.
 
 ### Changed
 
@@ -51,12 +51,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Quitting while photos export or copy from a card asks first and says how many are left. If you quit anyway, finished photos stay and the half-written one is removed. After a crash, the next export to the same folder clears what was left behind. Closing the window no longer cancels an export or import.
+- Quitting while photos export or copy from a card asks first and says how many are left. If you quit anyway, finished photos stay and flowstate takes up to ten seconds to remove the half-written one. After a crash, the next export to the same folder clears half-written files, except on network drives. An empty hidden file can stay behind. Closing the window no longer cancels an export or import.
 - **Help → flowstate Help** opens the guide on GitHub.
 - A number you typed into a slider is kept when you quit before pressing Return.
 - Undo after Paste, Sync, a preset, Auto or Reset keeps the edit you were making. Undo again to remove that edit.
 - If a drive disconnects while you are editing, the catalogue keeps the adjustment you started.
 - Healed and cloned spots stay repaired while you paint a mask.
+- Pasting or syncing the same Heal spots again no longer adds them twice.
 - Undo while you drag a slider, a crop, a mask or a repair cancels just that drag. Releasing the pointer keeps other edits that arrived while you were drawing.
 - Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.
 - Export, Copy, Sync and Save Preset use the settings you see when you confirm, even if Subject finishes after the dialogue opens.
@@ -66,6 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export tells you to start again if a drive returns without a usable destination folder.
 - A single click in the filmstrip or grid selects the photo immediately. Double-clicking in the grid still opens Loupe.
 - On macOS 15, a click on a slider’s name chooses it for + and − again, and a double-click resets it.
+- Quick clicks on different sliders no longer reset one of them. ⌘Q works while you hold a slider or type a number.
 - VoiceOver in Compare skips photos and loading messages outside the visible selection.
 - Lightroom catalogue imports no longer report a skipped correction when Upright was off.
 - Lightroom import counts edits without a photo and photos without a matching original. It warns about damaged catalogues and skips mismatched and duplicate files.

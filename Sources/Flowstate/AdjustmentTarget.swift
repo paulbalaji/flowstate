@@ -73,7 +73,7 @@ struct AdjustmentTarget {
         for (group, open) in tools where name.hasPrefix(group) != open { return nil }
         let edits = lib.previewPhoto(photo).edits
         if name.hasPrefix("Glow/") {
-            guard let glow = edits.glow?.entry(lib.selectedGlow),
+            guard let glow = edits.glow?.shown(lib.selectedGlow),
                   glow.directional || name != "Glow/Softness" && name != "Glow/Direction" else { return nil }
         }
         if lib.masking {
