@@ -17,7 +17,7 @@ pub fn build(b: *std.Build) void {
     });
     const include = b.pathJoin(&.{ sdk, "usr/include" });
     const sqlite = b.addTranslateC(.{
-        .root_source_file = .{ .cwd_relative = b.pathJoin(&.{ include, "sqlite3.h" }) },
+        .root_source_file = b.path("Zig/sqlite.h"),
         .target = target,
         .optimize = optimize,
     });

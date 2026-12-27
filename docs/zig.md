@@ -52,6 +52,8 @@ The photo and Navigator sample the same unmarked texture. Clipping reads the nea
 
 On an idle Mac, run `Scripts/zig.sh timing -- edit PHOTO1 PHOTO2 PHOTO3 PHOTO4` with four local photos, or `timing -- masks RAW1 RAW2` to drag a gradient with one and five masks. The tool creates a disposable project, drives the front window and restores focus. Set `FLOWSTATE_TIMING_RAW` to a private output prefix for the sample log. Use actual drawable presentation times for the canvas and transaction markers for SwiftUI. Missing display times stay missing.
 
+Heal repairs the photo before anything else reads it. `sg_raw_repair` derives a frame whose camera pixels already hold the repairs, after colour noise reduction and before the tone guides are measured. Fit, 100%, thumbnails and export read that frame, so none of them has its own repair step. The full-size plane shares its memory with the original and only copies the pages a repair touches. `sg_rgb_repair` does the same for finished pictures.
+
 ## Rendering versions
 
 [Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. A build draws only `Rendering.current`, so there is no choice of renderer per photo.

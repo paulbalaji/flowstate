@@ -11,6 +11,9 @@ const max_nodes = 32768;
 pub const Node = struct {
     key: Str = "",
     resource: bool = false,
+    attributes: bool = false,
+    table: bool = false,
+    title: Str = "",
     text: Str = "",
     first: ?*Node = null,
     last: ?*Node = null,
@@ -99,6 +102,7 @@ fn xml(tree: *Tree, data: Str) !*Node {
                     stack[depth] = element;
                 }
                 while (xmlTextReaderMoveToNextAttribute(r) == 1) {
+                    element.attributes = true;
                     const key = try xmlKey(tree.arena, r);
                     if (eql(u8, key, "rdf:parseType")) element.resource = eql(u8, try xmlValue(tree.arena, r), "Resource");
                     if (key.len == 0 or std.mem.startsWith(u8, key, "rdf:")) continue;
@@ -209,6 +213,7 @@ const Legacy = struct {
 
     fn table(self: *Legacy, parent: *Node, depth: usize) !void {
         if (depth >= max_depth or !self.take('{')) return invalid;
+        parent.table = true;
         var keys: std.StringHashMapUnmanaged(void) = .empty;
         while (!self.take('}')) {
             var key: Str = "";
@@ -216,7 +221,13 @@ const Legacy = struct {
                 key = try self.string();
                 if (key.len == 0 or !self.take(']')) return invalid;
             } else if (std.ascii.isAlphabetic(self.peek()) or self.peek() == '_') {
+                const start = self.rest;
                 key = self.token();
+                if (eql(u8, key, "true") or eql(u8, key, "false")) {
+                    // A boolean inside an array is a value, not a field name.
+                    self.rest = start;
+                    key = "";
+                }
                 if (std.mem.indexOfAny(u8, key, "+-.") != null) return invalid;
             }
             if (key.len != 0) {
@@ -238,21 +249,31 @@ const Legacy = struct {
     }
 };
 
-pub fn read(arena: Allocator, input: Str) !*Node {
+pub const Source = enum(c_int) { strict, xmp, template, catalogue };
+
+pub fn read(arena: Allocator, input: Str, source: Source) !*Node {
     if (input.len > 8 << 20 or std.mem.indexOfScalar(u8, input, 0) != null or !std.unicode.utf8ValidateSlice(input)) return invalid;
     const data = if (std.mem.startsWith(u8, input, "\xef\xbb\xbf")) input[3..] else input;
     var tree = Tree{ .arena = arena };
     var reader = Legacy{ .tree = &tree, .rest = data };
     reader.space();
-    if (reader.peek() == '<') return xml(&tree, data);
+    if (reader.peek() == '<') {
+        if (source == .template or source == .catalogue) return invalid;
+        return xml(&tree, data);
+    }
+    if (source == .xmp) return invalid;
     if (!reader.take('s') or !reader.take('=')) return invalid;
-    var root = Node{};
-    try reader.table(&root, 0);
+    const root = try arena.create(Node);
+    root.* = .{};
+    try reader.table(root, 0);
     _ = reader.take(';');
     reader.space();
-    if (reader.rest.len != 0 or !eql(u8, root.value("type"), "Develop")) return invalid;
+    if (reader.rest.len != 0) return invalid;
+    if (source == .catalogue) return root;
+    if (!eql(u8, root.value("type"), "Develop")) return invalid;
     const value = root.child("value") orelse return invalid;
     const settings = value.child("settings") orelse return invalid;
     if (settings.first == null) return invalid;
+    settings.title = if (root.child("title")) |title| title.text else root.value("internalName");
     return settings;
 }

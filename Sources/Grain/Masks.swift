@@ -137,11 +137,7 @@ package final class MaskSet {
 
     /// The masks in a preset file, or nil when it has none that can be read as a list.
     /// One that this version cannot draw stays in the list, locked, with all it said.
-    package static func preset(_ file: Data) -> MaskRecord? {
-        var found: OpaquePointer?
-        let status = file.withUnsafeBytes { sg_preset_read($0.bindMemory(to: UInt8.self).baseAddress, $0.count, &found) }
-        guard status == 0, let found else { return nil }
-        defer { sg_preset_release(found) }
+    package static func preset(_ found: OpaquePointer) -> MaskRecord? {
         // The preset owns these masks, so only their text leaves.
         guard let masks = sg_preset_settings(found).pointee.develop?.pointee.masks, sg_masks_count(masks) > 0 else { return nil }
         var count = 0

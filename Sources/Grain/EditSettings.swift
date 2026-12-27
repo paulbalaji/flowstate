@@ -66,6 +66,9 @@ extension Edits {
         settings.distortion = Float(finishing.distortion)
         settings.lens_amount = Float(finishing.lensAmount)
         settings.lens_midpoint = Float(finishing.lensMidpoint)
+        if let perspective = finishing.perspective {
+            Self.fill(&settings.upright, perspective.matrix)
+        }
         settings.vertical = Float(finishing.vertical)
         settings.horizontal = Float(finishing.horizontal)
         settings.rotation = Float(finishing.rotation)
@@ -137,7 +140,12 @@ extension Edits {
         settings.roundness = Float(finishing.roundness)
         settings.feather = Float(finishing.feather)
         settings.vignette_highlights = Float(finishing.highlights)
-        settings.grain_type = finishing.grainType.rawValue
+        settings.grain_type = switch finishing.grainType {
+        case .standard: 0
+        case .speckled: 1
+        case .coarse: 2
+        case .nightColour: 3
+        }
         settings.grain = Float(finishing.grain)
         settings.size = Float(finishing.size)
         settings.roughness = Float(finishing.roughness)

@@ -24,8 +24,14 @@ struct WriteLocation: Codable, Sendable {
     // Fetch fresh values, since the URL caches its original volume.
     var disconnected: Bool {
         guard let volume, volume.path != "/" else { return false }
-        let disk = try? URL(fileURLWithPath: volume.path).resourceValues(forKeys: [.isVolumeKey, .volumeUUIDStringKey])
-        return disk?.isVolume != true || (uuid != nil && disk?.volumeUUIDString != uuid)
+        let disk = mounted
+        return disk == nil || (uuid != nil && disk?.volumeUUIDString != uuid)
+    }
+
+    private var mounted: URLResourceValues? {
+        guard let volume, let disk = try? URL(fileURLWithPath: volume.path).resourceValues(forKeys: [.isVolumeKey, .volumeUUIDStringKey]),
+              disk.isVolume == true else { return nil }
+        return disk
     }
 
     // Without an identifier, another drive could be using the same path.
@@ -62,7 +68,11 @@ struct WriteLocation: Codable, Sendable {
         // volume name and SQLite errno there, never probe the drive again.
         let probe = !Thread.isMainThread
         if code == ENODEV || code == ENXIO || (probe && disconnected) {
-            problem = "“\(name)” is disconnected. Reconnect it and try again."
+            // A remount can change a FAT32 identifier or leave a stale
+            // folder handle even when the drive has the same identifier.
+            problem = !catalogue && probe && mounted != nil
+                ? "“\(name)” was disconnected. Start the export again."
+                : "“\(name)” is disconnected. Reconnect it and try again."
         } else if code == ENOSPC || code == EDQUOT || (probe && catalogue && statfs(folder.path, &space) == 0 && space.f_bavail == 0) {
             problem = "“\(name)” is full. Free up space and try again."
         } else if code == EACCES || code == EPERM || code == EROFS {

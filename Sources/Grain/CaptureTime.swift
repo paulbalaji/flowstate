@@ -1,4 +1,6 @@
+import Foundation
 import GrainZig
+import ImageIO
 
 package struct ClockSuggestion: Equatable, Sendable {
     package let targetSerial: String
@@ -79,5 +81,50 @@ package enum TimeCorrection: Sendable {
     package func apply(to photo: inout Photo) {
         guard let value = preview(photo) else { return }
         photo.correctedCapture = value == photo.capture ? nil : value
+    }
+}
+
+extension Photo {
+    private static func rawTime(_ data: Data) -> [CFString: String] {
+        data.withUnsafeBytes { bytes in
+            let fields = sg_capture_raw_time(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+            var result = [CFString: String]()
+            result[kCGImagePropertyExifDateTimeOriginal] = fields.original.map(String.init(cString:))
+            result[kCGImagePropertyExifDateTimeDigitized] = fields.digitised.map(String.init(cString:))
+            result[kCGImagePropertyExifOffsetTimeOriginal] = fields.offset.map(String.init(cString:))
+            result[kCGImagePropertyExifOffsetTimeDigitized] = fields.digitised_offset.map(String.init(cString:))
+            result[kCGImagePropertyExifSubsecTimeOriginal] = fields.fraction.map(String.init(cString:))
+            result[kCGImagePropertyExifSubsecTimeDigitized] = fields.digitised_fraction.map(String.init(cString:))
+            return result
+        }
+    }
+
+    func deliveryTime(raw: Data?) -> [CFString: String]? {
+        var time = displayCapture
+        guard time.withUTF8({ sg_capture_valid($0.baseAddress, $0.count) }) else { return nil }
+        var result = [kCGImagePropertyExifDateTimeOriginal: time]
+        let source: [CFString: Any]
+        if let raw {
+            source = Self.rawTime(raw)
+        } else {
+            source = Self.properties(at: url)?[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        }
+        // A clock correction shifts whole seconds. Never infer a zone from
+        // the size of the shift, or attach precision from a different shot.
+        guard source[kCGImagePropertyExifDateTimeOriginal] as? String == capture else { return result }
+        func precision(_ offset: CFString, _ fraction: CFString) {
+            if let zone = source[offset] as? String, zone.wholeMatch(of: /[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00)/) != nil {
+                result[offset] = zone
+            }
+            if let digits = source[fraction] as? String, digits.wholeMatch(of: /[0-9]+/) != nil {
+                result[fraction] = digits
+            }
+        }
+        precision(kCGImagePropertyExifOffsetTimeOriginal, kCGImagePropertyExifSubsecTimeOriginal)
+        if source[kCGImagePropertyExifDateTimeDigitized] as? String == capture {
+            result[kCGImagePropertyExifDateTimeDigitized] = time
+            precision(kCGImagePropertyExifOffsetTimeDigitized, kCGImagePropertyExifSubsecTimeDigitized)
+        }
+        return result
     }
 }

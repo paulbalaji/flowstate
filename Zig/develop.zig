@@ -88,6 +88,7 @@ pub const Settings = extern struct {
     scale: f32 = 100,
     offset_x: f32 = 0,
     offset_y: f32 = 0,
+    upright: [9]f64 = @import("perspective.zig").identity,
     crop: [4]f64 = .{ 0, 0, 1, 1 },
     straighten: f64 = 0,
     sensor_orientation: u32 = 0,

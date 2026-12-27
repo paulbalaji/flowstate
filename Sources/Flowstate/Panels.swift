@@ -18,7 +18,7 @@ struct PanelMemory {
 }
 
 private struct InspectorLayoutKey: EnvironmentKey {
-    static let defaultValue = WorkspaceLayout.Inspector(size: .zero, cropping: false)
+    static let defaultValue = WorkspaceLayout.Inspector(size: .zero)
 }
 
 extension EnvironmentValues {
@@ -48,31 +48,35 @@ struct Inspector: View {
     }
 
     private func inspector(size: CGSize) -> some View {
-        let layout = WorkspaceLayout.Inspector(size: size, cropping: lib.cropTool, panelWidth: panelWidth)
+        let layout = WorkspaceLayout.Inspector(size: size, panelWidth: panelWidth)
         return VStack(spacing: 0) {
             DraftContent { histogram(layout) }
             if lib.develop {
                 Hairline()
                 HStack(spacing: 14) {
-                    tool(.adjust, !lib.cropTool && !lib.masking, "Edit", "Edit") { lib.endTools() }
+                    tool(.adjust, !lib.toolOpen && !lib.masking, "Edit", "Edit") { lib.send(.finishTool) }
                     tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
+                    tool(.heal, lib.healing, "Heal", "Remove spots (Q)") { lib.send(.heal) }
                     tool(.mask, lib.masking, "Masking", "Masking (⇧W)") { lib.send(.mask) }
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
                 .disabled(lib.originalOffline)
-                if lib.cropTool { crop }
+                Group {
+                    if lib.cropTool { CropPanel(lib: lib) } else if lib.healing { HealPanel(lib: lib) }
+                }
+                .disabled(lib.originalOffline)
             }
             Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                // Crop is one task with its own Done. The other panels come back with it.
+                // A tool is one task with its own Done. The other panels come back with it.
                 if lib.masking {
                     MaskPanel(session: lib.masks, inset: layout.panelInset).disabled(lib.originalOffline)
-                } else if lib.develop && !lib.cropTool {
+                } else if lib.develop && !lib.toolOpen {
                     DraftContent { adjustments(layout) }.disabled(lib.originalOffline)
                 }
-                if !lib.cropTool { facts(layout) }
+                if !lib.toolOpen { facts(layout) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
             }
@@ -231,7 +235,9 @@ struct Inspector: View {
                 LensPanel(value: staged(\.finishing, FinishingEdits()), photo: displayed,
                           originalRevision: lib.originalRevision)
             }
-            section("Transform") { TransformPanel(value: staged(\.finishing, FinishingEdits())) }
+            section("Transform") {
+                TransformPanel(value: staged(\.finishing, FinishingEdits()), lib: lib, photo: photo).id(photo.id)
+            }
             section("Effects") { EffectsPanel(value: staged(\.finishing, FinishingEdits())) }
             section("Calibration") { CalibrationPanel(value: colourEdits) }
         }
@@ -367,52 +373,6 @@ struct Inspector: View {
         })
     }
 
-    private var crop: some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 6) {
-                Text("Aspect").foregroundStyle(Color.quietInk).frame(width: Style.axis - 6, alignment: .trailing)
-                StudioPicker("Crop aspect", selection: $lib.cropEdits.nativeCrop, options: Crop.allCases.map(Optional.some)) {
-                    $0?.rawValue ?? "Replace crop…"
-                }
-                if lib.canSwapCropAspect {
-                    cropButton("arrow.left.arrow.right", "Swap aspect (X)") { lib.swapCropAspect() }
-                }
-            }
-            if let framing = lib.cropEdits.framing {
-                HStack(spacing: 5) {
-                    Text("Imported crop")
-                    if framing.angle != 0 {
-                        Text(String(format: "%+.2f°", framing.angle)).font(.figures(Style.body))
-                    }
-                    Spacer(minLength: 0)
-                    Button("Reset crop") { lib.cropEdits.nativeCrop = .original }
-                        .buttonStyle(StudioButtonStyle()).help("Remove imported crop and straightening")
-                }.lineLimit(1).padding(.top, 3)
-            } else if lib.cropEdits.crop != .original {
-                DevelopSlider("Horizontal", value: $lib.cropEdits.centerX, range: 0...1, neutral: 0.5, digits: 2)
-                DevelopSlider("Vertical", value: $lib.cropEdits.centerY, range: 0...1, neutral: 0.5, digits: 2)
-            }
-            HStack(spacing: 6) {
-                cropButton("rotate.left", "Rotate left") { rotate(3) }
-                cropButton("rotate.right", "Rotate right") { rotate(1) }
-                Spacer(minLength: 0)
-                Button("Cancel") { lib.cancelCrop() }.help("Cancel crop (Esc)")
-                Button("Done") { lib.acceptCrop() }.buttonStyle(StudioButtonStyle(primary: true))
-                    .help("Apply crop (Return)")
-            }
-            .buttonStyle(StudioButtonStyle()).padding(.top, 3)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .adjustmentGroup("Crop")
-    }
-
-    private func cropButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 13))
-        }
-        .buttonStyle(ToolButtonStyle(width: 24)).help(title).accessibilityLabel(title)
-    }
-
     var colourEdits: Binding<ColourEdits> { staged(\.colour, ColourEdits()) }
 
     // Whether Temp and Tint hold absolute values. As Shot in Kelvin is known
@@ -482,10 +442,6 @@ struct Inspector: View {
         })
     }
 
-    private func rotate(_ turns: Int) {
-        lib.cropEdits.turns = (lib.cropEdits.turns + turns) % 4
-    }
-
     private func commit(_ updated: Edits) {
         lib.draft = nil
         lib.before = false
@@ -495,20 +451,6 @@ struct Inspector: View {
 }
 
 private extension Edits {
-    // Imported framing is shown until an explicit aspect choice replaces it.
-    var nativeCrop: Crop? {
-        get { framing == nil ? crop : nil }
-        set {
-            guard let newValue else { return }
-            if framing != nil || newValue == .original {
-                centerX = 0.5
-                centerY = 0.5
-            }
-            framing = nil
-            crop = newValue
-        }
-    }
-
     var tintAmount: Double {
         get { tint ?? 0 }
         set { tint = newValue == 0 ? nil : newValue }
@@ -699,6 +641,7 @@ func withoutPanel(_ title: String, _ current: Edits) -> Edits {
         edits.finishing?.distortion = 0
         edits.finishing?.lensAmount = 0
     case "Transform":
+        edits.finishing?.perspective = nil
         edits.finishing?.vertical = 0
         edits.finishing?.horizontal = 0
         edits.finishing?.rotation = 0

@@ -16,6 +16,7 @@
 #include "delivery.h"
 #include "histogram.h"
 #include "render.h"
+#include "crop.h"
 #include "develop.h"
 #include "mask_edit.h"
 #include "catalogue.h"
@@ -70,6 +71,11 @@ int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *opt
 // Filter native colour before reducing or rendering. Keep source alive until
 // sg_raw_release(*out). Pass zero chroma in subsequent Develop settings.
 int32_t sg_raw_colour(const sg_raw_frame *source, float amount, float detail, float smoothness, sg_raw_frame **out);
+// A frame with the repairs in its own colour, before white balance, exposure and
+// every other control. Works on native and reduced frames. Keep source alive
+// until sg_raw_release(*out). Status as sg_spots_read and sg_spots_choose.
+struct sg_spots;
+int32_t sg_raw_repair(const sg_raw_frame *source, const struct sg_spots *repairs, sg_raw_frame **out);
 // Area-average to smaller dimensions. Round the short edge to the nearest pixel.
 // For built-in profiles, release the source after reduction. The preview
 // owns its camera averages and never retains the full frame. Use a distinct output slot.
@@ -133,6 +139,19 @@ sg_white_mode sg_preset_white_mode(const char *mode);
 // The file buffer can be released immediately. Errors leave *out null.
 // 1 invalid argument, 2 malformed file, 3 invalid table, 4 allocation failure.
 typedef struct sg_preset sg_preset;
+// The app keeps valid fields and lists omissions. The strict reader below
+// rejects an invalid recipe. Status 5 means an unverified catalogue process.
+typedef enum { SG_STRICT, SG_XMP, SG_TEMPLATE, SG_CATALOGUE } sg_preset_source;
+typedef struct {
+    const char *title, *group;
+    sg_white_mode mode;
+    bool treatment, crop;
+} sg_preset_details;
+typedef struct { const char *key; double value; bool adapted; } sg_preset_slider;
+int32_t sg_preset_translate(sg_preset_source source, const uint8_t *bytes, size_t len, sg_preset **out);
+sg_preset_details sg_preset_info(const sg_preset *preset);
+const sg_preset_slider *sg_preset_control(const sg_preset *preset, size_t index);
+const char *sg_preset_requested(const sg_preset *preset, size_t index);
 int32_t sg_preset_read(const uint8_t *bytes, size_t len, sg_preset **out);
 const sg_raw_settings *sg_preset_settings(const sg_preset *preset);
 // Map catalogue metadata or the profile fields of a preset. Absent strings
@@ -223,8 +242,9 @@ bool sg_guides_complete(sg_guides *guides, const sg_raw_settings *raw);
 bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, void *target);
 bool sg_guides_render(sg_guides *guides, const sg_raw_settings *raw, uint16_t *output);
 void sg_guides_release(sg_guides *guides);
-// A live section borrows the original for the lifetime of the preview.
-bool sg_preview_local(size_t width, size_t height, const sg_develop_settings *edits);
+// A live section borrows the original for the lifetime of the preview. rect is
+// in the edited photo, and the edits can turn, crop and transform it.
+bool sg_preview_local(const sg_develop_settings *edits);
 sg_preview *sg_preview_region(const sg_raw_frame *frame, sg_region rect);
 
 // Decode opaque ProPhoto samples once into the prepared input. False for
@@ -246,6 +266,13 @@ bool sg_rgb_texture(sg_preview *preview, const sg_rgb_settings *settings, void *
 int32_t sg_rgb_look(const uint16_t *source, size_t width, size_t height,
                     size_t full_long_edge, const sg_rgb_settings *settings,
                     uint16_t *rgba, size_t out_width, size_t out_height);
+
+// The same repairs in place on a finished picture, tightly packed ProPhoto RGBA16.
+int32_t sg_rgb_repair(uint16_t *pixels, size_t width, size_t height, size_t full_long_edge,
+                      const struct sg_spots *repairs);
+// Copy a large buffer. The two share memory until either is written.
+void *sg_pages_copy(const void *source, size_t count);
+void sg_pages_release(void *copy, size_t count);
 
 // Reduce an original with the export weights, without a full linear buffer.
 // read supplies width * rows ProPhoto RGBA16 pixels from the top, or cancels.

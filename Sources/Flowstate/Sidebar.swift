@@ -265,7 +265,7 @@ private struct EditHistory: View {
         if let photo = lib.active, let steps = lib.history(photo.id), !steps.isEmpty {
             SidebarGroup("History", open: false) {
                 ForEach(steps.indices, id: \.self) { i in
-                    Button { lib.restoreStep(steps[i], on: photo) } label: {
+                    Button { if lib.keepTool(), let photo = lib.active { lib.restoreStep(steps[i], on: photo) } } label: {
                         HStack {
                             Text("Step \(steps.count - i)")
                             Spacer()

@@ -18,7 +18,7 @@ pub const Rect = extern struct {
     width: usize,
     height: usize,
 
-    fn expanded(r: Rect, canvas: Size, margin: usize) Rect {
+    pub fn expanded(r: Rect, canvas: Size, margin: usize) Rect {
         const x = r.x -| margin;
         const y = r.y -| margin;
         return .{ .x = x, .y = y, .width = @min(canvas[0], r.x + r.width + margin) - x, .height = @min(canvas[1], r.y + r.height + margin) - y };
@@ -39,6 +39,37 @@ pub const Rect = extern struct {
         const v = @max(0.5, p.size[1] - @as(f64, @floatFromInt(p.height - y)) + 0.5);
         const u = @min(p.size[0] - 0.5, @as(f64, @floatFromInt(x)) + 0.5);
         return p.sourcePoint(u, v, true);
+    }
+
+    pub fn holds(r: Rect, other: Rect) bool {
+        return other.x >= r.x and other.y >= r.y and other.x + other.width <= r.x + r.width and other.y + other.height <= r.y + r.height;
+    }
+
+    // As source, but quick enough for every step of a drag: 33 points a side
+    // and a margin for what lies between them.
+    pub fn reach(r: Rect, p: geometry.Plan, canvas: Size) Rect {
+        const steps = 32;
+        var low: geometry.Point = .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) };
+        var high: geometry.Point = @splat(0);
+        var empty = false;
+        for (0..steps + 1) |j| {
+            for (0..steps + 1) |i| {
+                const pt = point(p, r.x + (r.width - 1) * i / steps, r.y + (r.height - 1) * j / steps) orelse {
+                    empty = true;
+                    continue;
+                };
+                low = @min(low, pt);
+                high = @max(high, pt);
+            }
+        }
+        if (low[0] > high[0]) return .{ .width = @min(canvas[0], 1), .height = @min(canvas[1], 1) };
+        // Next to an empty corner the photo's own edge can lie a whole step further out.
+        const spare: f64 = if (empty) @floatFromInt(4 * @max(r.width, r.height) / steps + 4) else 4;
+        const a = @max(@as(geometry.Point, @splat(0)), low - @as(geometry.Point, @splat(spare)));
+        const b = @min(@as(geometry.Point, .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) }), high + @as(geometry.Point, @splat(spare)));
+        const x: usize = @intFromFloat(a[0]);
+        const y: usize = @intFromFloat(a[1]);
+        return .{ .x = x, .y = y, .width = @as(usize, @intFromFloat(@ceil(b[0]))) - x, .height = @as(usize, @intFromFloat(@ceil(b[1]))) - y };
     }
 
     fn source(r: Rect, p: geometry.Plan, canvas: Size) Rect {
@@ -201,6 +232,12 @@ fn extract(whole: d.Picture, src: *d.Picture) void {
     }
 }
 
+// Maximum native filter supports, in application order.
+pub fn support(s: d.Settings) usize {
+    return @as(usize, if (s.texture != 0) 21 else 0) + @as(usize, if (s.chroma != 0) 43 else 0) +
+        @as(usize, if (s.luminance != 0) 6 else 0) + @as(usize, if (s.sharpen != 0) 6 else 0);
+}
+
 pub const Section = struct {
     size: Size,
     plan: geometry.Plan,
@@ -219,10 +256,7 @@ pub const Section = struct {
         const target = r.expanded(canvas, 2 * @as(usize, @intFromFloat(@ceil(radius))));
         const moved = !geometry.unchanged(size[0], size[1], s);
         const region = if (moved) target.source(plan, size) else target;
-        // Maximum native filter supports, in application order.
-        const margin: usize = @as(usize, if (s.texture != 0) 21 else 0) + @as(usize, if (s.chroma != 0) 43 else 0) +
-            @as(usize, if (s.luminance != 0) 6 else 0) + @as(usize, if (s.sharpen != 0) 6 else 0);
-        return .{ .size = size, .plan = plan, .canvas = canvas, .rect = r, .moved = moved, .target = target, .source = region.expanded(size, if (prepare) 21 + 43 + 6 + 6 else margin) };
+        return .{ .size = size, .plan = plan, .canvas = canvas, .rect = r, .moved = moved, .target = target, .source = region.expanded(size, if (prepare) 21 + 43 + 6 + 6 else support(s)) };
     }
 
     fn finish(view: Section, original: Original, src: *d.Picture, s: d.Settings, output: [*]Pixel) !void {
@@ -531,15 +565,16 @@ test "native sections match export across seams, the noise grid and the corners 
         .{ .contrast = 28, .whites = 60, .blacks = -40, .texture = 25, .turns = 1, .crop_ratio = 1.3, .centre_x = 0.2, .grain = 33 },
         .{ .highlights = -45, .shadows = 32, .dehaze = 20, .clarity = 43, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .grain = 25 },
         .{ .masks = &masks },
-        .{ .masks = &masks, .highlights = -45, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .crop_ratio = 1.3, .grain = 25 },
+        .{ .masks = &masks, .highlights = -45, .sharpen = 80, .distortion = 28, .rotation = 5, .chroma = 45, .crop_ratio = 1.3, .grain = 25, .upright = .{ 1, 0.03, 0, -0.02, 1, 0, 0.09, 0.14, 1 } },
     };
-    for (0..cases.len + 10) |index| {
-        // Compare all five textures at 1:1 on the whole photo and a quarter-width crop.
+    const textures = @import("grain.zig").texture_count;
+    for (0..cases.len + 2 * textures) |index| {
+        // Compare each texture at 1:1 on the whole photo and a quarter-width crop.
         const s = if (index < cases.len) cases[index] else d.Settings{
             .grain = 60,
             .size = 67,
-            .grain_type = @intCast((index - cases.len) % 5),
-            .crop = if (index < cases.len + 5) .{ 0, 0, 1, 1 } else .{ 0.375, 0.375, 0.625, 0.625 },
+            .grain_type = @intCast((index - cases.len) % textures),
+            .crop = if (index < cases.len + textures) .{ 0, 0, 1, 1 } else .{ 0.375, 0.375, 0.625, 0.625 },
         };
         const plan = try geometry.Plan.init(w, h, s);
         const settings = raw.Settings{ .develop = &s, .exposure_ev = 0.35 };
@@ -611,4 +646,48 @@ test "native sections match export across seams, the noise grid and the corners 
     edits = .{ .clarity = 21 };
     options.exposure_ev = 0.5;
     try std.testing.expectError(error.Invalidated, guides.render(options, patch.ptr));
+}
+
+test "live sections follow a crop, a turn and Transform with every control that needs no whole photo" {
+    if (!preview.sg_metal_available()) return error.SkipZigTest;
+    const w = 351;
+    const h = 223;
+    const codes = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(codes);
+    for (codes, 0..) |*pixel, i| {
+        const l = 2000 + (i * 37 % 30500);
+        pixel.* = .{ @intCast(l / 2), @intCast(l), @intCast(l / 2 + i % 271) };
+    }
+    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 800, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = codes }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    const rect = Rect{ .x = 23, .y = 31, .width = 67, .height = 53 };
+    const patch = try std.testing.allocator.alloc(Pixel, rect.width * rect.height);
+    defer std.testing.allocator.free(patch);
+    const live = preview.sg_preview_region(&frame, rect) orelse return error.Metal;
+    defer preview.sg_preview_release(live);
+    // One preview serves the whole drag, so every step has to load what it needs.
+    for ([_]d.Settings{
+        .{},
+        .{ .contrast = 30, .saturation = -20 },
+        .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4 },
+        .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4, .contrast = 40, .texture = 30, .sharpen = 60 },
+        .{ .turns = 1, .crop_ratio = 0.8, .lens_amount = -40, .vignette = -35 },
+        .{ .vertical = 45, .horizontal = -30, .rotation = 6 },
+        .{ .turns = 3, .scale = 50, .distortion = 60, .sharpen = 20 },
+        .{ .scale = 150, .offset_x = 20, .distortion = -80 },
+        .{ .texture = -40 },
+        .{},
+    }) |edits| {
+        for ([_]f64{ 0, 0.7 }) |ev| {
+            const options = raw.Settings{ .develop = &edits, .exposure_ev = ev };
+            try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, patch.ptr));
+            var seconds: f64 = undefined;
+            const drawn = preview.sg_preview_render(live, &options, &seconds) orelse return error.Metal;
+            for (patch, 0..) |pixel, i| for (pixel, drawn[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
+        }
+    }
+    // These need the whole photo. Never guess them from a section.
+    for ([_]d.Settings{ .{ .highlights = 1 }, .{ .shadows = 1 }, .{ .clarity = 1 }, .{ .dehaze = 1 }, .{ .luminance = 1 }, .{ .chroma = 1 }, .{ .grain = 1 } }) |edits| {
+        var seconds: f64 = undefined;
+        try std.testing.expect(!preview.sg_preview_local(&edits) and preview.sg_preview_render(live, &.{ .develop = &edits }, &seconds) == null);
+    }
 }

@@ -48,7 +48,7 @@ pub const Action = enum(u8) {
     sync_immediate = 42,
     match_total_exposures = 43,
     swap_crop_aspect = 44,
-    accept_crop = 45,
+    finish_tool = 45,
     mask = 46,
     gradient = 47,
     mask_overlay = 48,
@@ -57,11 +57,14 @@ pub const Action = enum(u8) {
     step_mask = 51,
     rename_mask = 52,
     brush_size = 53,
-    stack = 55,
-    unstack = 56,
-    toggle_stack = 57,
-    promote = 58,
-    add_target = 59,
+    heal = 55,
+    hide_spots = 56,
+    delete_spot = 57,
+    stack = 58,
+    unstack = 59,
+    toggle_stack = 60,
+    promote = 61,
+    add_target = 62,
     _,
 };
 
@@ -83,6 +86,7 @@ pub const Input = extern struct {
     typing: bool = false,
     masking: bool = false,
     brushing: bool = false,
+    healing: bool = false,
 };
 
 pub fn resolve(scalar: u32, input: Input) Command {
@@ -166,9 +170,15 @@ pub fn resolve(scalar: u32, input: Input) Command {
         else => {},
     };
     if (shift) return .{ .action = if (key == 'w') .mask else .none };
+    if (input.healing) switch (key) {
+        '[', ']' => return .{ .action = .brush_size, .value = if (key == '[') -1 else 1 },
+        'h' => return .{ .action = .hide_spots },
+        0x7f, 0x08, 0xf728 => return .{ .action = .delete_spot },
+        else => {},
+    };
     if (key == '[' or key == ']') return .{ .action = .star, .value = if (key == '[') -1 else 1 };
     return .{ .action = switch (key) {
-        '\r', 0x03 => if (input.cropping) .accept_crop else .none,
+        '\r', 0x03 => if (input.cropping or input.healing) .finish_tool else .none,
         0x1b => .escape,
         0xf708 => .header,
         0xf709 => .strip,
@@ -185,6 +195,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
         'j' => if (input.develop) .clipping else if (!input.single) .grid_style else .none,
         'i' => if (input.single) .info else .none,
         'r' => .crop,
+        'q' => .heal,
         'w' => .balance,
         'v' => .mono,
         'y' => .compare,
@@ -221,7 +232,7 @@ fn expectKey(key: u32, context: Input, expected: Command) !void {
 
 test "command ABI and key repeat policy" {
     try std.testing.expectEqual(4, @sizeOf(Command));
-    try std.testing.expectEqual(10, @sizeOf(Input));
+    try std.testing.expectEqual(11, @sizeOf(Input));
     for (0..256) |i| {
         const action: Action = @fromBackingInt(@intCast(i));
         const expected = action == .navigate or action == .star or action == .resize or action == .adjust or action == .step_mask or action == .brush_size;
@@ -270,7 +281,7 @@ test "ratings, flags, selection, panels and lighting direction" {
 }
 
 test "crop shortcuts require unmodified keys and protect against rejection" {
-    for ([_]u8{ 'X', '\r', 0x03 }, [_]Action{ .swap_crop_aspect, .accept_crop, .accept_crop }) |key, action| {
+    for ([_]u8{ 'X', '\r', 0x03 }, [_]Action{ .swap_crop_aspect, .finish_tool, .finish_tool }) |key, action| {
         try expectKey(key, .{ .cropping = true }, .{ .action = action });
         try expectKey(key, .{ .cropping = true, .shift = true }, .{});
         try expectKey(key, .{ .cropping = true, .option = true }, .{});

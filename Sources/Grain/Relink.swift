@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import ImageIO
+import GrainZig
 
 // A large batch may take seconds to hash. Check both ends again after the
 // last hash, so replacing an early file invalidates the whole proposal.
@@ -54,7 +55,7 @@ package struct FileStamp: Hashable, Codable {
         return digest
     }
 
-    init?(_ url: URL) throws {
+    package init?(_ url: URL) throws {
         var info = stat()
         guard stat(url.path, &info) == 0 else {
             if errno == ENOENT || errno == ENOTDIR { return nil }
@@ -95,12 +96,21 @@ extension Photo {
         return exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? ""
     }
 
-    // Only an interrupted Add lacks a fingerprint. Without an EXIF date,
+    // An interrupted Add lacks a fingerprint. Without an EXIF date,
     // require the original modification time too. The user confirms the match.
     func pendingMatch(_ file: URL, _ stamp: FileStamp) -> Bool {
-        guard let pending, name == file.lastPathComponent, stamp.size == pending.stamp.size,
+        guard let pending, name == file.lastPathComponent, !stamp.placeholder else { return false }
+        if classicID != nil {
+            let info = Self.properties(at: file)
+            let exif = info?[kCGImagePropertyExifDictionary] as? [CFString: Any]
+            return sg_classic_match(Int64(width), Int64(height), capture,
+                                    info?[kCGImagePropertyPixelWidth] as? Int64 ?? 0,
+                                    info?[kCGImagePropertyPixelHeight] as? Int64 ?? 0,
+                                    exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? "", file == url)
+        }
+        guard let prior = pending.stamp, stamp.size == prior.size,
               !stamp.placeholder, let date = pending.capture, date == Self.captureTime(at: file) else { return false }
-        return !date.isEmpty || (stamp.seconds == pending.stamp.seconds && stamp.nanos == pending.stamp.nanos)
+        return !date.isEmpty || (stamp.seconds == prior.seconds && stamp.nanos == prior.nanos)
     }
 }
 

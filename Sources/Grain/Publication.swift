@@ -35,8 +35,11 @@ final class DestinationDirectory: Sendable {
     @discardableResult
     func checkDirectory(_ folder: URL, during operation: String) throws -> dev_t {
         var opened = stat(), current = stat()
-        guard fstat(fileDescriptor, &opened) == 0, lstat(folder.path, &current) == 0,
-              opened.st_dev == current.st_dev, opened.st_ino == current.st_ino else {
+        let available = fstat(fileDescriptor, &opened) == 0 && lstat(folder.path, &current) == 0
+        guard available, opened.st_dev == current.st_dev, opened.st_ino == current.st_ino else {
+            if operation == "export", !available || opened.st_dev != current.st_dev {
+                throw Failure("The destination folder is no longer available. Start the export again.")
+            }
             throw Failure("The destination changed during \(operation).")
         }
         return opened.st_dev

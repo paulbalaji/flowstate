@@ -147,27 +147,30 @@ extension Imaging {
     // jump the queue without another read or a second catalogue entry.
     package func reference(_ photo: Photo) throws -> Photo {
         guard let pending = photo.pending else { return photo }
-        if let result = additions[photo.digest] {
-            guard try FileStamp(photo.url) == pending.stamp else { throw Failure("The original changed during import.") }
+        guard let stamp = try FileStamp(photo.url), !stamp.placeholder,
+              stamp == pending.stamp || (pending.stamp == nil && photo.pendingMatch(photo.url, stamp)) else {
+            throw Failure("The original changed during import.")
+        }
+        if pending.stamp != nil, let result = additions[photo.digest] {
             return try result.get()
         }
         try Task.checkCancellation()
         let result = Result<Photo, Error> {
             try autoreleasepool {
-                guard pending.stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
+                guard stamp.size <= memory / 4 else { throw Failure("The original is too large to open on this Mac.") }
                 let handle = try FolderDiscovery.openLocal(photo.url)
                 defer { try? handle.close() }
                 let bytes = try handle.readToEnd() ?? Data()
-                guard bytes.count == pending.stamp.size, try FileStamp(photo.url) == pending.stamp else {
+                guard bytes.count == stamp.size, try FileStamp(photo.url) == stamp else {
                     throw Failure("The original changed during import.")
                 }
                 let hash = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
                 let details = try readSource(photo.url, digest: hash, photographer: pending.credit, bytes: bytes)
-                guard try FileStamp(photo.url) == pending.stamp else { throw Failure("The original changed during import.") }
+                guard try FileStamp(photo.url) == stamp else { throw Failure("The original changed during import.") }
                 return details
             }
         }
-        if !Task.isCancelled { additions[photo.digest] = result }
+        if !Task.isCancelled, pending.stamp != nil { additions[photo.digest] = result }
         return try result.get()
     }
 
@@ -201,6 +204,13 @@ extension Imaging {
         return try develop(frame, edits: edits, edge: 2048)
     }
 
+    // A reduced decode can succeed after only the first progressive scans.
+    // Require an end marker after the last scan, allowing appended metadata.
+    static func hasJPEGEnd(_ data: Data) -> Bool {
+        guard let scan = data.range(of: Data([0xff, 0xda]), options: .backwards) else { return false }
+        return data.range(of: Data([0xff, 0xd9]), in: scan.upperBound..<data.endIndex) != nil
+    }
+
     private func readSource(_ input: URL, digest: String, photographer: String, bytes: Data? = nil) throws -> Photo {
         try Task.checkCancellation()
         let imageSource = if let bytes { CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input)) }
@@ -211,8 +221,11 @@ extension Imaging {
         }
         var dngDigest: String?
         let image: CGImage
-        if bytes != nil {
+        if let bytes {
             if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
+                guard bytes.suffix(2).elementsEqual([0xff, 0xd9]) || Self.hasJPEGEnd(bytes) else {
+                    throw Failure("The JPEG is damaged or incomplete.")
+                }
                 _ = try Self.checkedJPEG(source, subsample: 8)
             }
             guard let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -222,7 +235,7 @@ extension Imaging {
                 kCGImageSourceShouldCacheImmediately: true
             ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
             image = embedded
-            if let bytes { dngDigest = Self.dngDigest(input, bytes) }
+            dngDigest = Self.dngDigest(input, bytes)
         } else {
             if Self.raw.contains(input.pathExtension.lowercased()) {
                 let data = try Self.readCameraFile(input, limit: Self.originalLimit)
@@ -241,7 +254,7 @@ extension Imaging {
                                  width: image.width, height: image.height)
         photo.dngDigest = dngDigest
         photo.picture = Picture(image)?.signature
-        let preview = bytes == nil ? (photo.isRaw ? Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
+        let preview = bytes == nil ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
             if bytes == nil { try savePreview(image, for: photo, to: file) }
             else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
@@ -305,6 +318,7 @@ extension Imaging {
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
                      settings: settings.joined(separator: "  ·  "),
                      correctable: correctable)
+        photo.exifOrientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
         photo.edits = photo.initialEdits
         photo.exif = metadata
         photo.exif?.make = tiff[kCGImagePropertyTIFFMake] as? String
@@ -383,6 +397,12 @@ package actor ImportBatch {
             } catch is CancellationError { throw CancellationError() }
             catch { unavailable = error.localizedDescription }
         }
+    }
+
+    package func referenceStamp(_ photo: Photo) -> FileStamp? {
+        if let stamp = photo.pendingStamp { return stamp }
+        guard let stamp = try? FileStamp(photo.url), photo.pendingMatch(photo.url, stamp) else { return nil }
+        return stamp
     }
 
     package func list(_ urls: [URL]) throws -> [Photo] {

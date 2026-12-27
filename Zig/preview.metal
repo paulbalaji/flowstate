@@ -1330,14 +1330,11 @@ kernel void shade(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(
 }
 
 struct Geometry {
-    uint width, height, cols, rows, turns;
-    packed_float2 step, origin, size, centre, offset, scale, rotation, frame, stretch, straighten;
+    uint width, height, cols, rows, source[4], place[2];
+    packed_float2 step, size;
     float distortion, inverseRadius;
     RGB inverse[3];
 };
-float2 rotatePoint(float2 v, float2 cs) {
-    return float2(cs.x * v.x - cs.y * v.y, cs.y * v.x + cs.x * v.y);
-}
 float3 bilinear(device const RGB *src, uint2 size, uint2 a, float2 f) {
     uint2 b = min(a + 1, size - 1);
     float3 tl = src[a.y * size.x + a.x], tr = src[a.y * size.x + b.x];
@@ -1354,28 +1351,20 @@ kernel void resample(device const RGB *src [[buffer(0)]], device const Tap *taps
     dst[i] = tap.a.x == 0xffffffffu ? float3(0) : bilinear(src, size, tap.a, tap.f);
 }
 float3 sampleFrame(device const RGB *src, float2 point, constant Geometry &p) {
-    float2 r = float2(p.origin) + point - float2(p.centre);
-    if (features & 1) {
-        r = rotatePoint(r - float2(p.offset), p.rotation) * float2(p.scale) / float2(p.centre);
-        float3 uvw;
-        for (uint j = 0; j < 3; ++j)
-            uvw[j] = p.inverse[j][0] * r.x + p.inverse[j][1] * r.y + p.inverse[j][2];
-        if (any(abs(uvw.xy) > uvw.z) || uvw.z <= 0) return 0;
-        r = uvw.xy / uvw.z * float2(p.centre);
-    }
-    if (p.turns & 1) r = float2(r.y, -r.x);
-    if (p.turns & 2) r = -r;
-    float2 q = float2(p.frame) + rotatePoint(r * float2(p.stretch), p.straighten);
+    float3 uvw;
+    for (uint j = 0; j < 3; ++j)
+        uvw[j] = p.inverse[j][0] * point.x + p.inverse[j][1] * point.y + p.inverse[j][2];
+    float2 q = uvw.xy / uvw.z;
     float2 size = float2(p.width, p.height);
-    if (features & 2) {
+    if (features & 1) {
         float2 d = q - size * .5f;
         float radius = min(1.f, sqrt(d.x * d.x + d.y * d.y) * p.inverseRadius);
         q += d * (p.distortion * (1 - radius) * (1 - radius) * (1 + 2 * radius));
-        if (any(abs(q - size * .5f) > size * .5f)) return 0;
     }
     q = clamp(q - .5f, float2(0), size - 1);
-    uint2 a = uint2(q);
-    return bilinear(src, uint2(p.width, p.height), a, q - float2(a));
+    uint2 a = uint2(q), corner = uint2(p.source[0], p.source[1]), room = uint2(p.source[2], p.source[3]);
+    float2 f = q - float2(a);
+    return bilinear(src, room, clamp(a, corner, corner + room - 1) - corner, f);
 }
 kernel void geometry(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
                      constant Geometry &p [[buffer(5)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
@@ -1384,7 +1373,7 @@ kernel void geometry(device const RGB *src [[buffer(0)]], device RGB *dst [[buff
     float2 footprint = p.step;
     uint2 n = uint2(ceil(min(footprint, size) * .5f));
     float2 step = footprint / float2(n);
-    float left = float(pos.x) * footprint.x, top = size.y - float(p.rows - pos.y) * footprint.y;
+    float left = float(pos.x + p.place[0]) * footprint.x, top = size.y - float(p.rows - pos.y - p.place[1]) * footprint.y;
     float3 sum = 0;
     for (uint y = 0; y < n.y; ++y)
         for (uint x = 0; x < n.x; ++x) {

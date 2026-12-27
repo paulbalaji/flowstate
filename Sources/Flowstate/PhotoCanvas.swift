@@ -13,11 +13,13 @@ struct PhotoCanvas: NSViewRepresentable {
     let scrubbing: Bool
     let previewing: Bool
     let covered: Bool
+    /// The crop tool draws the photo itself.
+    let hidden: Bool
     let viewport: CGRect
     let canvas: CGSize
     let zoom: Int
     var live: CanvasFrame?
-    let prepared: (CGSize, CGSize?) -> Void
+    let prepared: (CanvasFrame, CGSize?) -> Void
     let changed: (Result<(CanvasFrame, CGRect?), Error>) -> Void
 
     // One strip beyond the tile still contains enlarged preview pixels.
@@ -109,7 +111,8 @@ package final class PhotoSurface: NSView {
         let settle = leaving || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
         if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
         let changed = clipping != request.clipping || view?.live !== request.live || view?.viewport != request.viewport ||
-            view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
+            view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing ||
+            view?.hidden != request.hidden
         #if TIMING
         if request.main, request.zoom > 0, view?.viewport != request.viewport, edits == request.picture.edits {
             answer = WindowTiming.Update(area: .canvas, photo: request.picture.id.value, input: WindowTiming.input,
@@ -155,7 +158,7 @@ package final class PhotoSurface: NSView {
                 let frame = saved.picture.frame
                 Task { [weak self] in
                     guard let self, ready?.frame === frame, view?.previewing == false else { return }
-                    request.prepared(CGSize(width: frame.width, height: frame.height), request.picture.needsDetails ? nil : frame.nativeSize)
+                    request.prepared(frame, request.picture.needsDetails ? nil : frame.nativeSize)
                 }
                 refine()
                 redraw()
@@ -209,7 +212,7 @@ package final class PhotoSurface: NSView {
                     }
                     #endif
                     ready = (frame, next, false)
-                    next.prepared(CGSize(width: frame.width, height: frame.height), next.picture.needsDetails ? nil : frame.nativeSize)
+                    next.prepared(frame, next.picture.needsDetails ? nil : frame.nativeSize)
                     refine(fade: fade)
                     if surface.device == nil { surface.device = frame.texture.device }
                     redraw()
@@ -255,6 +258,7 @@ package final class PhotoSurface: NSView {
                     }
                     refining = nil
                     self.ready = (frame ?? ready.frame, view, true)
+                    if let frame { view.prepared(frame, view.picture.needsDetails ? nil : frame.nativeSize) }
                     redraw()
                 } catch {
                     if !Task.isCancelled { view.changed(.failure(error)) }
@@ -296,7 +300,7 @@ package final class PhotoSurface: NSView {
                 guard let frame else {
                     // A transparent pixel may only survive at full resolution.
                     detail = nil
-                    view.prepared(CGSize(width: ready.frame.width, height: ready.frame.height), nil)
+                    view.prepared(ready.frame, nil)
                     return
                 }
                 detail = (frame, rect, photo.edits, true)
@@ -342,7 +346,10 @@ package final class PhotoSurface: NSView {
             redraw()
         }
     }
-    @objc private func visibilityChanged(_ notification: Notification) { redraw() }
+    @objc private func visibilityChanged(_ notification: Notification) {
+        retries = 0
+        redraw()
+    }
 
     package override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); redraw() }
     package override func setFrameSize(_ newSize: NSSize) {
@@ -354,7 +361,8 @@ package final class PhotoSurface: NSView {
     // Offscreen capture reads the prepared texture directly. There is no
     // display to present a drawable on until the window becomes visible.
     private func redraw() {
-        guard let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        // macOS drops every frame of a transparent layer.
+        guard view?.hidden != true, let (frame, request, _) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
         if view?.zoom == 0, view?.covered == true, refining != nil { return }
         submission += 1
         let draw = submission, batch = generation.withLock { $0 }
@@ -414,17 +422,19 @@ package final class PhotoSurface: NSView {
     private func retry(_ draw: Int, error: Error? = nil) {
         guard submission == draw, presented < draw, ready != nil else { return }
         let batch = generation.withLock { $0 }
-        // A drawable can be temporarily unavailable. A rejected command
-        // will not improve by resubmitting the same work.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+        // macOS drops frames while a display wakes or a window comes back. Keep
+        // the finished picture and try again, less often the longer it takes.
+        // A rejected command will not improve by resubmitting the same work.
+        let pause: Double = retries < 2 ? 0.02 : min(5, 0.05 * Double(1 << min(retries, 8)))
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in
             guard let self, submission == draw, presented < draw, generation.withLock({ $0 == batch }),
                   let ready, ready.request.picture.edits == edits else { return }
-            if error == nil, retries < 2 {
+            guard let error else {
                 retries += 1
                 redraw()
                 return
             }
-            if let error { Logger().error("Presentation failed: \(error.localizedDescription)") }
+            Logger().error("Presentation failed: \(error.localizedDescription)")
             generation.withLock { $0 += 1 }
             self.ready = nil
             cancelRefinement()

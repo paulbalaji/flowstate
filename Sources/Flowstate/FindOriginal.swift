@@ -29,7 +29,7 @@ extension Library {
 
     @discardableResult
     func findOriginal(_ url: URL) -> Bool {
-        guard job == nil, !presenting, !cropTool, draft == nil, url.isFileURL, WorkspaceKeys.finishEntry() else { return false }
+        guard job == nil, !presenting, !toolOpen, draft == nil, url.isFileURL, WorkspaceKeys.finishEntry() else { return false }
         run { [self] in
             status = "Finding exported edit…"
             let result = try await Catalogue.Journal(catalogue).findOriginal(url, in: photos, engine: worker)
@@ -52,6 +52,7 @@ extension Library {
         select(match.photo)
         send(.develop)
         status = match.exact ? "Exported from this photo on \(match.date ?? "")" : "Possible match"
+        matchStatus = status
     }
 
     func recover(_ match: OriginalMatch, asCopy: Bool) {

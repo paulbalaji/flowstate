@@ -79,6 +79,53 @@ fn format(seconds: i64) ?Timestamp {
     return bytes;
 }
 
+pub export fn sg_capture_valid(text: ?[*]const u8, len: usize) bool {
+    return len == 19 and parse((text orelse return false)[0..19]) != null;
+}
+
+// ImageIO drops OffsetTimeOriginal on camera RAWs. Read the primary EXIF
+// directory in the verified source, never a timestamp from a preview.
+const tiff = @import("dng_warp.zig");
+const RawTime = extern struct {
+    original: ?[*:0]const u8 = null,
+    digitised: ?[*:0]const u8 = null,
+    offset: ?[*:0]const u8 = null,
+    digitised_offset: ?[*:0]const u8 = null,
+    fraction: ?[*:0]const u8 = null,
+    digitised_fraction: ?[*:0]const u8 = null,
+};
+
+fn ascii(exif: tiff.Ifd, tag: u16) ?[*:0]const u8 {
+    const row = exif.find(tag) orelse return null;
+    const count = tiff.word(row[4..], exif.order);
+    if (count < 2 or count > 32) return null;
+    const bytes = exif.read(tag, 2, count) catch return null;
+    if (bytes[count - 1] != 0) return null;
+    for (bytes[0 .. count - 1]) |c| if (!std.ascii.isPrint(c)) return null;
+    return bytes[0 .. count - 1 :0].ptr;
+}
+
+fn cameraExif(bytes: []const u8) !tiff.Ifd {
+    if (bytes.len >= 12 and std.mem.eql(u8, bytes[4..12], "ftypcrx ")) {
+        const boxes = try @import("r6_container.zig").parse(bytes);
+        return tiff.Ifd.root(boxes.cmt2);
+    }
+    const root = try tiff.Ifd.root(bytes);
+    return tiff.Ifd.init(bytes, root.order, tiff.word(try root.read(34665, 4, 1), root.order));
+}
+
+pub export fn sg_capture_raw_time(data: ?[*]const u8, len: usize) RawTime {
+    const exif = cameraExif((data orelse return .{})[0..len]) catch return .{};
+    return .{
+        .original = ascii(exif, 0x9003),
+        .digitised = ascii(exif, 0x9004),
+        .offset = ascii(exif, 0x9011),
+        .digitised_offset = ascii(exif, 0x9012),
+        .fraction = ascii(exif, 0x9291),
+        .digitised_fraction = ascii(exif, 0x9292),
+    };
+}
+
 pub export fn sg_capture_align(reference: ?[*]const u8, reference_len: usize, target: ?[*]const u8, target_len: usize, seconds: ?*i64) bool {
     const out = seconds orelse return false;
     if (reference_len != 19 or target_len != 19) return false;

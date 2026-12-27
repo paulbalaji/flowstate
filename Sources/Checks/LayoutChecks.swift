@@ -66,14 +66,14 @@ extension Checks {
                    WorkspaceLayout.Grid.resized(140, direction: -1) == 130 &&
                    WorkspaceLayout.Grid.resized(210, direction: 1) == 230,
                    "thumbnail key steps use the same bounds as the size control")
-        let narrow = WorkspaceLayout.Inspector(size: CGSize(width: 268, height: 380), cropping: true)
-        let wide = WorkspaceLayout.Inspector(size: CGSize(width: 350, height: 1200), cropping: false)
-        let scrolled = WorkspaceLayout.Inspector(size: CGSize(width: 350, height: 1200), cropping: false, panelWidth: 307)
-        try expect(narrow.histogram == 41 && narrow.toolbox == 30 && narrow.footer == 32 &&
+        let narrow = WorkspaceLayout.Inspector(size: CGSize(width: 268, height: 380))
+        let wide = WorkspaceLayout.Inspector(size: CGSize(width: 350, height: 1200))
+        let scrolled = WorkspaceLayout.Inspector(size: CGSize(width: 350, height: 1200), panelWidth: 307)
+        try expect(narrow.histogram == 61 && narrow.toolbox == 30 && narrow.footer == 32 &&
                    wide.histogram == 119 && wide.toolbox == 36 && wide.footer == 41 &&
                    wide.panelInset == 10 &&
                    wide.detailMagnified == 810 && wide.detailInset == 34,
-                   "compact crop tools preserve vertical room for the adjustment panels")
+                   "small windows keep room below the histogram for the tools and their panels")
         try expect(narrow.wheel == 98 && wide.wheel == 139 && wide.singleWheel == 139 * 1.7 &&
                    scrolled.wheel == 117 && scrolled.singleWheel < wide.singleWheel,
                    "grading wheels reserve space for a persistent scrollbar")

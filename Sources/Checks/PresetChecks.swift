@@ -1,8 +1,55 @@
 import Foundation
 import Grain
+import GrainZig
 import ImageIO
 
 extension Checks {
+    // Exercise the same validation and application as a preset, including
+    // the effect of a rejected value on edits already present.
+    static func setXMP<T>(_ part: inout T, _ path: WritableKeyPath<Edits, T?>, _ key: String, value: Double) -> Bool {
+        let xml = """
+        <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:\(key)="\(value)"/>
+        </r:RDF>
+        """
+        guard let preset = try? Preset(url: URL(fileURLWithPath: "/test.xmp"), data: Data(xml.utf8), source: SG_XMP) else { return false }
+        var edits = Edits()
+        edits[keyPath: path] = part
+        preset.apply(to: &edits)
+        if let updated = edits[keyPath: path] { part = updated }
+        return preset.supported.contains(key)
+    }
+
+    private static func pairedSettings(_ url: URL) throws {
+        let xmp = """
+        <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"
+            c:Exposure2012="0.123456789" c:WhiteBalance="Custom" c:Temperature="7200" c:Tint="-7"
+            c:ColorGradeShadowSat="49" c:SplitToningShadowSaturation="10" c:GrainAmount="7" c:GrayMixerBlue="15">
+            <c:Look><r:Description c:Name="B&amp;W 03"/></c:Look>
+            <c:ToneCurvePV2012><r:Seq><r:li>5,8</r:li><r:li>210,230</r:li></r:Seq></c:ToneCurvePV2012>
+            <c:Masks><r:Description c:Exposure2012="3"/></c:Masks>
+          </r:Description>
+        </r:RDF>
+        """
+        let settings = """
+        s = { ProcessVersion = "15.4", Exposure2012 = 0.123456789, WhiteBalance = "Custom", Temperature = 7200, Tint = -7,
+              ColorGradeShadowSat = 49, SplitToningShadowSaturation = 10, GrainAmount = 7, GrayMixerBlue = 15,
+              Look = { Name = "B&W 03", Group = { ["en-US"] = "Fixtures" } }, ToneCurvePV2012 = {5,8,210,230},
+              Masks = { { Exposure2012 = 3 } } }
+        """
+        let preset = try Preset(url: url, data: Data(xmp.utf8), source: SG_XMP)
+        let photo = try Preset(url: url, data: Data(settings.utf8), source: SG_CATALOGUE)
+        var a = Edits(), b = Edits()
+        preset.apply(to: &a, raw: true)
+        photo.apply(to: &b, raw: true)
+        try expect(a == b && b.exposure == 0.123456789 && b.white == WhiteBalance(7200, -7) &&
+                   b.profile == .mono && b.contrast == 1.2 && b.colour?.grading["Shadows"]?.saturation == 49 &&
+                   b.curves?.composite.points.count == 2 && preset.supported == photo.supported &&
+                   preset.unsupported == photo.unsupported && preset.adaptedProfile == photo.adaptedProfile,
+                   "XMP and catalogue settings yield identical global edits and omissions")
+    }
+
     static func presetChecks(_ photo: Photo, engine: Imaging) async throws {
         try legacyChecks()
         try maskPresetChecks()
@@ -28,6 +75,7 @@ extension Checks {
           </rdf:RDF>
         </x:xmpmeta>
         """
+        try pairedSettings(fixture)
         try Data(xml.utf8).write(to: fixture)
         try Data("ignored".utf8).write(to: folder.appending(path: "notes.txt"))
         let scan = Preset.discover(in: [root, fixture])
@@ -343,6 +391,14 @@ extension Checks {
                    equal.supported.count == 2 && equal.unsupported.isEmpty,
                    "invalid or matching Colour Grading leaves valid legacy controls intact")
         let colour = try read(#"c:ConvertToGrayscale="False""#)
+        for fields in [#"c:ConvertToGrayscale="False" c:Highlights2012="0""#,
+                       #"c:Highlights2012="0" c:ConvertToGrayscale="False""#] {
+            var reset = Edits()
+            reset.profile = .mono
+            reset.basic?.highlights = 20
+            try read(fields).apply(to: &reset)
+            try expect(reset.basic == BasicEdits(), "explicit Basic resets survive a treatment change in either order")
+        }
         var bands = Edits()
         try read(#"c:GrayMixerRed="60" c:GrayMixerOrange="-50" c:LuminanceAdjustmentRed="5""#).apply(to: &bands)
         let manual = try read(#"c:AutoGrayscaleMix="False" c:GrayMixerRed="0" c:GrayMixerAqua="-101""#,
@@ -440,8 +496,8 @@ extension Checks {
         clipped.apply(to: &imported)
         let restored = try JSONDecoder().decode(CurveEdits.self, from: JSONEncoder().encode(imported.curves))
         try expect(restored.red.sample(0.1) == 0 && restored.red.sample(0.9) == 1 &&
-                   abs(restored.red.sample(0.35) - 0.25) < 1e-10 && restored.composite.sample(0.35) < 0.2,
-                   "clipped channel stays straight while the composite keeps its toe after reopening")
+                   abs(restored.red.sample(0.35) - 0.25) < 1e-10 && restored.composite == restored.red,
+                   "clipped composite and channel curves hold their ends without bending after reopening")
         let invalid = [red + red, red.replacingOccurrences(of: "r:Seq", with: "r:Bag"),
                        red.replacingOccurrences(of: "0, 8", with: "127, 8"),
                        red.replacingOccurrences(of: "255, 247", with: "128, 247"),

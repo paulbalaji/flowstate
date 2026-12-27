@@ -71,8 +71,7 @@ package struct BasicEdits: Hashable, Codable, Sendable {
     package var profile = Profile.colour
     package init() {}
 
-    mutating func setXMP(_ key: String, value: Double) -> Bool {
-        guard (-100...100).contains(value) else { return false }
+    mutating func assign(_ key: String, value: Double) -> Bool {
         switch key {
         case "Highlights2012": highlights = value
         case "Shadows2012": shadows = value

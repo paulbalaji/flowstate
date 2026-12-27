@@ -95,7 +95,12 @@ struct Flowstate: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About flowstate") { openWindow(id: "about") }
             }
-            if let library, let wait = library.catalogueWait, !library.editingText,
+            if library?.sheet == .classicImport {
+                CommandGroup(replacing: .undoRedo) {
+                    Button("Undo") {}.keyboardShortcut("z").disabled(true)
+                    Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
+                }
+            } else if let library, let wait = library.catalogueWait, !library.editingText,
                library.waitsForCatalogue(redo: false) || library.waitsForCatalogue(redo: true) {
                 CommandGroup(replacing: .undoRedo) {
                     ForEach([false, true], id: \.self) { redo in
@@ -113,6 +118,8 @@ struct Flowstate: App {
                 ProjectActions(projects: projects).disabled(projects.busy)
                 Divider()
                 Button("Import…") { library?.sheet = .ingest }.keyboardShortcut("i")
+                    .disabled(projects.busy || library == nil)
+                Button("Import Lightroom Catalogue…") { projects.chooseClassic() }
                     .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
@@ -356,6 +363,9 @@ struct Workspace: View {
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
                         SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.sheetSource?.copyGroups ?? [])
+                    case .perspective:
+                        if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, photo: photo) }
+                    case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: lib.statisticsPhotos, scope: lib.scope.title, dismiss: lib.cancelPresentation)
@@ -400,11 +410,11 @@ struct Workspace: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             guard lib.keyboard.drag != nil else { return }
             lib.cancelSlider()
-            if sliderFocused == true, !lib.presenting { browsing = true }
+            if sliderFocused == true, !lib.presenting { photoTakesKeys() }
         }
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
-            browsing = !lib.presenting
+            if lib.presenting { browsing = false } else { photoTakesKeys() }
         }
         .onChange(of: lib.current) {
             if keyOwner == .slider { focusPhoto() }
@@ -418,6 +428,12 @@ struct Workspace: View {
     private func focusPhoto() {
         guard !lib.presenting, keyOwner != .external else { return }
         tabbing = false
+        photoTakesKeys()
+    }
+
+    /// From the next key on, although SwiftUI moves its focus later.
+    private func photoTakesKeys() {
+        if browsing { lib.keyboard.arrived() } else { lib.keyboard.ask(nil) }
         browsing = true
     }
 
@@ -446,7 +462,8 @@ struct Workspace: View {
                             }
                         }
                         .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
-                        .onAppear { browsing = true }
+                        .onAppear { photoTakesKeys() }
+                        .onChange(of: browsing) { if browsing { lib.keyboard.arrived() } }
                         .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { browsing = true }
                         .overlay {
@@ -613,7 +630,7 @@ struct Workspace: View {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)
                 if photo.virtualCopy != nil {
-                    Text("Virtual copy").font(.system(size: Style.small)).layoutPriority(1)
+                    Text(photo.copyName ?? "Virtual copy").font(.system(size: Style.small)).lineLimit(1).layoutPriority(1)
                         .help("Independent edits of the same original file")
                 }
                 if let issue = lib.issue(for: photo) {
@@ -724,8 +741,9 @@ struct Workspace: View {
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
                                               clipping: lib.clipping, stepping: lib.stepping && !lib.develop, openingIn: lib, plate: lib.compare ? "After" : nil, scrubbing: lib.drafting,
                                               preview: lib.previewEdits(for: photo),
-                                              cropEditor: lib.cropTool ? lib : nil,
+                                              crop: lib.cropTool ? lib.crop : nil,
                                               masks: lib.masking ? lib.masks : nil,
+                                              heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
                                               toggleZoom: { lib.send(.zoom) })
@@ -765,7 +783,9 @@ struct Workspace: View {
                                 ForEach(0..<rows, id: \.self) { row in
                                     let start = row * grid.columns
                                     HStack(spacing: grid.gap) {
-                                        ForEach(items[start..<min(start + grid.columns, items.count)]) { item in
+                                        // Reuse the cells when filtering. Each thumbnail keys its work by photo.
+                                        ForEach(start..<min(start + grid.columns, items.count), id: \.self) { index in
+                                            let item = items[index]
                                             interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }
                                                 .frame(width: grid.cell)
                                         }
@@ -843,9 +863,9 @@ struct Workspace: View {
                 .accessibilityLabel("\(item.name), \(issue.badgeTitle) original")
                 .help(issue.badgeTitle + " · " + issue.badgeHelp)
             }
-            if item.edits.framing != nil {
-                Glyph(.crop, size: 12, label: "Imported crop").foregroundStyle(Color.active).photoPlate()
-                    .help("Imported crop · Press R to replace or reset")
+            if item.edits.cropped {
+                Glyph(.crop, size: 12, label: "Cropped").foregroundStyle(Color.active).photoPlate()
+                    .help("Cropped · Press R to change")
             }
         }.padding(3)
     }
@@ -862,7 +882,7 @@ struct Workspace: View {
                 .overlay(alignment: .top) { gridBadges(item) }
                 .overlay(alignment: .bottomLeading) {
                     if item.virtualCopy != nil {
-                        Text("Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
+                        Text(item.copyName ?? "Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
                             .foregroundStyle(Color.active).photoPlate(3).padding(4)
                             .help("Virtual copy of \(item.name)")
                     }
@@ -903,8 +923,11 @@ struct Workspace: View {
 
     private func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View) -> some View {
         content().contentShape(Rectangle())
-        .onTapGesture(count: 2) { lib.select(item); if !lib.develop { lib.send(.loupe) } }
+        // Select immediately, without waiting for the double-click interval.
         .onTapGesture { lib.select(item, modifiers: NSEvent.modifierFlags) }
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            if !lib.develop && lib.current == item.id { lib.send(.loupe) }
+        })
         .draggable(CollectionItem(id: item.id, url: item.url))
         .contextMenu {
             Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)
@@ -946,9 +969,28 @@ struct Workspace: View {
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
            owner != .photo || lib.keyboard.reachesAll(), let window = event.window {
             tabbing = true
-            // On macOS 15 SwiftUI gives its focus views to other controls on every update, so Tab may not reach the sliders.
+            if owner == .slider, !lib.keyboard.reachesAll(), let (rows, focused) = lib.keyboard.panelRows() {
+                let next = focused + (event.modifierFlags.contains(.shift) ? -1 : 1)
+                if rows.indices.contains(next) {
+                    rows[next].scrollToVisible(rows[next].bounds.insetBy(dx: 0, dy: -Style.headerHeight))
+                    lib.keyboard.ask(rows[next])
+                    rows[next].focus()
+                } else {
+                    photoTakesKeys()
+                }
+                return true
+            }
+            // Before macOS 26 SwiftUI gives its focus views to other controls on every update, which sends AppKit's key loop
+            // round in circles. Its own Tab works there. On macOS 27 its own Tab stays on the photo.
+            guard #available(macOS 26, *) else { return false }
             if event.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) }
             else { window.selectNextKeyView(nil) }
+            return true
+        }
+        // The focus may arrive after the next key. An arrow still belongs to the slider that Tab chose.
+        if let row = lib.keyboard.pendingRow, owner == .slider, (123...126).contains(event.keyCode),
+           event.modifierFlags.isDisjoint(with: [.command, .control]) {
+            row.step(event.keyCode == 124 || event.keyCode == 126 ? 1 : -1, event.modifierFlags.contains(.shift), event.modifierFlags.contains(.option))
             return true
         }
         guard !lib.presenting, let input = WorkspaceShortcut.input(event) else { return false }
@@ -956,7 +998,7 @@ struct Workspace: View {
                                                         repeating: event.isARepeat, in: lib) { return true }
         guard let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags, develop: lib.develop,
                                                   single: single || lib.comparison != nil, cropping: lib.cropTool, masking: lib.masking,
-                                                  brushing: lib.masking && lib.masks.brush.armed)
+                                                  brushing: lib.masking && lib.masks.brush.armed, healing: lib.healing)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
         if case .navigate = key, owner == .slider { return false }
@@ -993,7 +1035,7 @@ struct Workspace: View {
         case .rate, .flag, .star, .addTarget, .comparePhotos, .stack, .unstack, .toggleStack, .promote: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
-        case .swapCropAspect, .acceptCrop, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
+        case .heal, .hideSpots, .deleteSpot, .swapCropAspect, .finishTool, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
              .compare, .zoom, .before, .space, .panels, .escape, .header, .strip, .sidebar, .inspector,
              .toolbar, .resize, .magnify, .ingest: return false
         }

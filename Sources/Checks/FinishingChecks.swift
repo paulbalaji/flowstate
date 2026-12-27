@@ -73,6 +73,15 @@ extension Checks {
             return CIImage(cgImage: try engine.develop(source, edits: settings, edge: 0, nativeEdge: 0))
         }
         let original = pixels(source)
+        var guided = FinishingEdits()
+        guided.perspective = Perspective.guided([
+            .init(x: 0.3, y: 0, endX: 0.1, endY: 1),
+            .init(x: 0.7, y: 0, endX: 0.9, endY: 1)
+        ], aspect: bounds.width / bounds.height)
+        let reopened = try JSONDecoder().decode(FinishingEdits.self, from: JSONEncoder().encode(guided))
+        let upright = try pixels(finished(reopened))
+        try expect(upright != original && (upright.min() ?? 0) > 0 && upright == (try pixels(finished(guided))),
+                   "guided correction fills the frame and reopens with identical pixels")
         var edits = FinishingEdits()
         try expect(pixels(finished(edits)) == original, "neutral finishing preserves pixels")
         for (label, key) in [("sharpening", \FinishingEdits.sharpen), ("luminance smoothing", \.luminance),
@@ -80,7 +89,7 @@ extension Checks {
                              ("vertical perspective", \.vertical), ("horizontal perspective", \.horizontal),
                              ("rotation", \.rotation), ("scale", \.scale)] {
             edits = FinishingEdits()
-            edits[keyPath: key] = key == \.rotation ? 4 : 70
+            edits[keyPath: key] = key == \.rotation ? 4 : key == \.scale ? 130 : 70
             let result = try finished(edits)
             try expect(result.extent == bounds && pixels(result) != original, "\(label) changes the frame within original bounds")
         }
@@ -153,8 +162,8 @@ extension Checks {
         let large = try pixels(finished(edits))
         edits.roughness = 100
         try expect(large != grain && large != pixels(finished(edits)), "independent grain size and roughness")
-        try expect(edits.setXMP("GrainFrequency", value: 40) && edits.roughness == 40 &&
-                   !edits.setXMP("GrainAmount", value: 101) && !edits.setXMP("Unrelated", value: 0), "finishing XMP validation")
+        try expect(setXMP(&edits, \.finishing, "GrainFrequency", value: 40) && edits.roughness == 40 &&
+                   !setXMP(&edits, \.finishing, "GrainAmount", value: 101) && !setXMP(&edits, \.finishing, "Unrelated", value: 0), "finishing XMP validation")
         try expect(try JSONDecoder().decode(FinishingEdits.self, from: JSONEncoder().encode(edits)) == edits,
                    "finishing values persist")
     }

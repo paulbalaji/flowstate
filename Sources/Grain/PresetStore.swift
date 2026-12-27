@@ -9,6 +9,8 @@ package struct SavedSettings: Sendable {
     package let edits: Edits
     package let raw: Bool
     package let groups: Set<EditGroup>
+    /// The photo a saved crop was made for, the right way up.
+    package let cropSize: CGSize?
     fileprivate let bytes: Data
 
     func applicable(raw target: Bool) -> Set<EditGroup> {
@@ -41,6 +43,7 @@ package struct PresetStore: Sendable {
         var raw = false
         var source: Edits?
         var selected = [String]()
+        var size: [Double]?
     }
 
     private struct Contents: Decodable {
@@ -49,6 +52,7 @@ package struct PresetStore: Sendable {
         let edits: Edits
         let selected: Set<EditGroup>
         let skipped: [String]
+        let size: [Double]?
     }
 
     private static func convert(_ request: Data, _ file: Data) throws -> Data {
@@ -69,7 +73,11 @@ package struct PresetStore: Sendable {
     private func decode(_ file: URL, _ bytes: Data) throws -> Preset {
         let json = try Self.convert(Self.read.get(), bytes)
         guard let value = try? JSONDecoder().decode(Contents.self, from: json) else { throw Error.damaged }
-        let saved = SavedSettings(edits: value.edits, raw: value.raw, groups: value.selected, bytes: bytes)
+        var size: CGSize?
+        if value.selected.contains(.crop), let sides = value.size, sides.count == 2, sides.allSatisfy({ $0 > 0 }) {
+            size = CGSize(width: sides[0], height: sides[1])
+        }
+        let saved = SavedSettings(edits: value.edits, raw: value.raw, groups: value.selected, cropSize: size, bytes: bytes)
         return Preset(url: file.standardizedFileURL, name: value.name, folder: value.folder, saved: saved, skipped: value.skipped)
     }
 
@@ -119,8 +127,10 @@ package struct PresetStore: Sendable {
     }
 
     package func save(name: String, folder: String, edits: Edits? = nil, raw: Bool = false,
-                      groups: Set<EditGroup> = [], original: Preset? = nil, replacing: Preset? = nil) throws -> Preset {
-        try writing {
+                      groups: Set<EditGroup> = [], cropSize: CGSize? = nil, original: Preset? = nil, replacing: Preset? = nil) throws -> Preset {
+        // A repair belongs to one original.
+        let groups = groups.subtracting([.heal])
+        return try writing {
             if let original { try verify(original) }
             if let replacing { try verify(replacing) }
             let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -131,7 +141,8 @@ package struct PresetStore: Sendable {
             } else if replacing != nil { throw Error.changed }
             let prior = original ?? replacing
             let url = prior?.id ?? root.appending(path: UUID().uuidString + ".fspreset")
-            let request = Request(name: name, folder: folder, raw: raw, source: edits, selected: groups.map(\.rawValue))
+            let size: [Double]? = groups.contains(.crop) ? cropSize.map { [Double($0.width), Double($0.height)] } : nil
+            let request = Request(name: name, folder: folder, raw: raw, source: edits, selected: groups.map(\.rawValue), size: size)
             let bytes = try Self.convert(JSONEncoder().encode(request), prior?.saved?.bytes ?? Data())
             let result = try decode(url, bytes)
             if let prior { try replace(prior, with: result, removing: original == nil ? nil : replacing) }

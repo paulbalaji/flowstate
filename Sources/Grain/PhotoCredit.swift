@@ -30,8 +30,11 @@ extension Photo {
         creditKeywords = Keywords(Self.keywords(text, existing: keywords, replacing: shared))
     }
 
-    // ImageIO receives an allow-list built from the catalogue, never the original's properties.
-    var deliveryProperties: [CFString: Any] {
+    // Only the capture clock and explicitly requested credit fields reach ImageIO.
+    func deliveryProperties(includeCredit: Bool, raw: Data? = nil) -> [CFString: Any] {
+        var properties = [CFString: Any]()
+        properties[kCGImagePropertyExifDictionary] = deliveryTime(raw: raw)
+        guard includeCredit else { return properties }
         var iptc = [CFString: Any]()
         if !photographer.isEmpty {
             iptc[kCGImagePropertyIPTCCredit] = photographer
@@ -39,6 +42,7 @@ extension Photo {
         }
         if let copyright, !copyright.isEmpty { iptc[kCGImagePropertyIPTCCopyrightNotice] = copyright }
         if !keywords.isEmpty { iptc[kCGImagePropertyIPTCKeywords] = keywords }
-        return iptc.isEmpty ? [:] : [kCGImagePropertyIPTCDictionary: iptc]
+        if !iptc.isEmpty { properties[kCGImagePropertyIPTCDictionary] = iptc }
+        return properties
     }
 }

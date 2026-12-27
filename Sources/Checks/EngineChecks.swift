@@ -76,6 +76,10 @@ extension Checks {
               let saved = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Failure("Missing saved preview") }
         try expect(try difference(opening.image, saved).size == 0,
                    "opening keeps the full saved picture without applying white balance twice")
+        var adjusted = copy
+        adjusted.edits.white = WhiteBalance(4100, 5.04)
+        try expect(try await viewer.openingPreview(adjusted) == nil,
+                   "a small Tint change cannot reuse another copy’s saved preview")
         let plain = try await viewer.preview(master, edge: 640)
         var drag = master
         drag.edits.basic = BasicEdits()

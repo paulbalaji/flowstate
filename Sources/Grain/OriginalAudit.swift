@@ -28,6 +28,15 @@ package actor OriginalAudit {
         file = cache.appending(path: "Originals-\(key).json")
     }
 
+    package struct Orientation: Sendable {
+        package static let verified = Notification.Name("flowstate.verifiedOrientation")
+        package let url: URL
+        package let digest: String
+        package let value: Int
+
+        func publish() { NotificationCenter.default.post(name: Self.verified, object: self) }
+    }
+
     package static let baseline = Notification.Name("flowstate.verifiedDNG")
 
     package struct Update: Sendable {
@@ -60,7 +69,7 @@ package actor OriginalAudit {
             try Task.checkCancellation()
             let url = photo.url
             guard seen.insert(url).inserted else { continue }
-            if photo.needsDetails { results[url] = .unfinished; continue }
+            if photo.needsDetails { results[url] = photo.pendingStamp == nil ? .offline : .unfinished; continue }
             do {
                 guard let stamp = try FileStamp(url) else { results[url] = .offline; continue }
                 let device = stamp.identity.device

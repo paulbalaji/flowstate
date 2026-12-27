@@ -3,6 +3,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import GrainZig
+import ImageIO
 
 extension Imaging {
     static let originalLimit = 256 << 20
@@ -25,6 +26,9 @@ extension Imaging {
     }
 
     static func recordBaseline(_ photo: Photo, _ raw: Data) {
+        if photo.exifOrientation == nil, let source = CGImageSourceCreateWithData(raw as CFData, nil) {
+            photo.verifiedOrientation(Photo.orientation(source))?.publish()
+        }
         if photo.dngDigest == nil, let baseline = dngDigest(photo.url, raw) {
             NotificationCenter.default.post(name: OriginalAudit.baseline, object: OriginalAudit.Update(photo, photo.digest, baseline, nil))
         }

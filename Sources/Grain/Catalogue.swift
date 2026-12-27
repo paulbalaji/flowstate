@@ -98,6 +98,7 @@ package struct Edits: Codable, Hashable, Sendable {
     package var colour: ColourEdits?
     package var finishing: FinishingEdits?
     package var masks: MaskRecord?
+    package var repairs: RepairRecord?
     package var exposure = 0.0
     package var contrast = 1.0
     package var saturation = 1.0
@@ -147,6 +148,20 @@ package struct PathKey: Hashable, Codable, Sendable {
     }
 }
 
+/// Leaves a value out of the saved record.
+@propertyWrapper package struct Unsaved: Codable, Sendable {
+    package var wrappedValue: Int?
+    package init(wrappedValue: Int?) { self.wrappedValue = wrappedValue }
+}
+
+extension KeyedEncodingContainer {
+    mutating func encode(_: Unsaved, forKey _: Key) throws {}
+}
+
+extension KeyedDecodingContainer {
+    func decode(_: Unsaved.Type, forKey _: Key) throws -> Unsaved { Unsaved(wrappedValue: nil) }
+}
+
 package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
@@ -156,6 +171,10 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
     package var stack: Stack?
     package var virtualCopy: String?
+    package var copyName: String?
+    // Independent of file paths, including after Locate Original.
+    var classicID: String?
+    package var classicNote: Preset.Effect?
     package struct Snapshot: Codable, Identifiable, Sendable {
         package let id: UUID
         package var name: String
@@ -173,8 +192,10 @@ package struct Photo: Identifiable, Codable, Sendable {
     package func copyVersion() -> Photo {
         var copy = self
         copy.virtualCopy = UUID().uuidString
+        copy.copyName = nil
         copy.snapshots = nil
         copy.stack = nil
+        copy.classicID = nil
         return copy
     }
 
@@ -184,6 +205,8 @@ package struct Photo: Identifiable, Codable, Sendable {
         copy.url = original.url
         copy.digest = original.digest
         copy.dngDigest = original.dngDigest
+        copy.exifOrientation = original.exifOrientation
+        copy.orientationRead = original.orientationRead
         return copy
     }
 
@@ -199,10 +222,9 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
 
     package fileprivate(set) var url: URL
-    // Only an edit made during Add can persist a provisional record.
-    // A retry must see the same file before it can complete the record.
+    // Classic imports can start offline. An interrupted Add always has a stamp.
     struct Pending: Codable, Sendable {
-        let stamp: FileStamp
+        let stamp: FileStamp?
         let credit: String
         var capture: String?
     }
@@ -215,12 +237,15 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var needsDetails: Bool { pending != nil }
     package var hasPendingEdits: Bool {
         guard let pending else { return false }
-        return edits != initialEdits || flag != .none || rating != 0 || !albums.isEmpty
+        return classicID != nil || edits != initialEdits || flag != .none || rating != 0 || !albums.isEmpty
             || correctedCapture != nil || photographer != pending.credit || copyright != nil || !keywords.isEmpty
     }
     package internal(set) var digest: String
     package internal(set) var dngDigest: String?
     package fileprivate(set) var width, height: Int
+    var exifOrientation: Int?
+    /// Asked from the original after opening. The file could be another one by now, so this is never saved.
+    @Unsaved package internal(set) var orientationRead: Int?
     package fileprivate(set) var camera, lens, capture, settings: String
     package var exif: CameraSettings?
     package var cameraSettings: CameraSettings { exif ?? CameraSettings(legacy: settings) }
@@ -282,6 +307,8 @@ package struct Photo: Identifiable, Codable, Sendable {
         } else {
             precondition(virtualCopy == snapshot.virtualCopy)
         }
+        restored.exifOrientation = exifOrientation
+        restored.orientationRead = orientationRead
         restored.url = url
         restored.digest = digest
         restored.dngDigest = dngDigest
@@ -474,7 +501,7 @@ package final class Catalogue {
                 if photo.isRaw, photo.renderingVersion == 3 {
                     let tone = photo.edits.basic ?? BasicEdits()
                     if tone.highlights != 0 || tone.shadows != 0 || tone.whites != 0 || tone.blacks != 0 ||
-                        (photo.edits.finishing?.grain ?? 0) > 0 {
+                        (photo.edits.finishing?.grain ?? 0) > 0 || photo.edits.cropsAfterTransform {
                         affected.insert(photos.count)
                         changedRAW[photo.displayCamera, default: 0] += 1
                     }
@@ -603,20 +630,39 @@ package final class Catalogue {
     }
 
     package struct Removal {
-        fileprivate let rows: String
+        fileprivate let rows: [String]
+        fileprivate let classic: Bool
     }
 
-    package func remove(_ photos: [Photo]) throws -> Removal {
-        let keys = try JSONEncoder().encode(photos.map(\.catalogueKey))
-        var length = 0
-        guard let rows = sg_catalogue_remove(db, String(decoding: keys, as: UTF8.self), photos.count, &length) else { throw failure() }
-        defer { sg_bytes_free(rows, length) }
-        return Removal(rows: String(decoding: UnsafeBufferPointer(start: rows, count: length), as: UTF8.self))
+    package func remove(_ photos: [Photo], undoClassic: Bool = false, restoringEdits: [Photo] = []) throws -> Removal {
+        // A whole library can exceed SQLite's limit for a single JSON value.
+        // Keep Undo in pages, all under one transaction.
+        try check(sg_catalogue_begin_removal(db))
+        defer { sg_catalogue_rollback(db) }
+        var pages = [String]()
+        let size = undoClassic ? 1024 : max(photos.count, 1)
+        for start in stride(from: 0, to: photos.count, by: size) {
+            let page = photos[start...].prefix(size)
+            let keys = try JSONEncoder().encode(page.map(\.catalogueKey))
+            var length = 0
+            guard let rows = sg_catalogue_remove(db, String(decoding: keys, as: UTF8.self), page.count, &length, undoClassic) else { throw failure() }
+            defer { sg_bytes_free(rows, length) }
+            pages.append(String(decoding: UnsafeBufferPointer(start: rows, count: length), as: UTF8.self))
+        }
+        for photo in restoringEdits { try writeClassicEdits(photo, undo: true) }
+        try check(sg_catalogue_commit(db))
+        return Removal(rows: pages, classic: undoClassic)
     }
 
-    package func restore(_ removal: Removal, as photos: [Photo]) throws {
-        let targets = try JSONEncoder().encode(photos.map { [$0.catalogueKey, $0.url.absoluteString, $0.digest, $0.dngDigest] })
-        try check(sg_catalogue_restore(db, removal.rows, String(decoding: targets, as: UTF8.self)))
+    package func restore(_ removal: Removal, as photos: [Photo], reapplyingEdits: [Photo] = []) throws {
+        let targets = removal.classic ? Data() : try JSONEncoder().encode(photos.map { [$0.catalogueKey, $0.url.absoluteString, $0.digest, $0.dngDigest] })
+        try check(sg_catalogue_begin_removal(db))
+        defer { sg_catalogue_rollback(db) }
+        for page in removal.rows {
+            try check(sg_catalogue_restore(db, page, String(decoding: targets, as: UTF8.self), removal.classic))
+        }
+        for photo in reapplyingEdits { try writeClassicEdits(photo, undo: false) }
+        try check(sg_catalogue_commit(db))
     }
 
     private var importOrder = [Photo.ID: Int64]()
@@ -630,8 +676,8 @@ package final class Catalogue {
 
     package func finishAdding() { importOrder.removeAll() }
 
-    package func admit(_ photo: Photo, completing pending: Photo? = nil) throws {
-        try save([photo], admission: pending?.digest ?? "")
+    package func admit(_ photo: Photo) throws {
+        try save([photo], admission: "")
     }
 
     package func saveMarks(_ marks: [Photo.Mark], in photos: [Photo], at slots: [Int]) throws {
@@ -672,10 +718,12 @@ package final class Catalogue {
         }
         let defaults = Array(try encoder.encode(Edits.neutralGroups))
         let order = importOrder.isEmpty ? [] : photos.map { importOrder[$0.id] ?? 0 }
+        let edited = photos.compactMap { $0.classicID != nil && $0.edits != $0.initialEdits ? $0.classicID : nil }
+        let ids = edited.isEmpty ? nil : String(decoding: try encoder.encode(edited), as: UTF8.self)
         try order.withUnsafeBufferPointer { rows in
             try withExtendedLifetime(photos) {
                 try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending,
-                                            rows.isEmpty ? nil : rows.baseAddress, books, books.count))
+                                            rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids))
             }
         }
     }
@@ -788,11 +836,10 @@ package final class Catalogue {
                 try Task.checkCancellation()
                 let oldID = family[i].catalogueKey
                 family[i].url = move.destination
+                if family[i].needsOrientation { family[i].takeOrientation(from: original) }
                 var completed = ""
                 if let details = move.details {
-                    let version = family[i].virtualCopy
                     family[i] = details.restoringChanges(from: family[i])
-                    family[i].virtualCopy = version
                     completed = String(decoding: try JSONEncoder().encode(family[i]), as: UTF8.self)
                 }
                 try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString, completed))
@@ -965,6 +1012,17 @@ extension Catalogue {
 }
 
 extension Catalogue {
+    package func acceptOrientation(_ update: OriginalAudit.Orientation, for family: [Photo]) throws -> [Photo] {
+        let keys = try JSONEncoder().encode(family.map(\.catalogueKey))
+        try check(sg_catalogue_orientation(db, String(decoding: keys, as: UTF8.self), update.digest, String(update.value)))
+        return family.map { photo in
+            var result = photo
+            result.exifOrientation = update.value
+            result.orientationRead = nil
+            return result
+        }
+    }
+
     package func acceptDNGUpdates(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
         try check(sg_catalogue_begin_dng(db))
         defer { sg_catalogue_rollback(db) }
@@ -985,5 +1043,67 @@ extension Catalogue {
             NSLog("DNG metadata %@ %@ -> %@", Date().description, update.old, update.new)
         }
         return changes
+    }
+
+    @MainActor package func reviewClassic(_ file: URL, existing: [Photo]) async throws -> ClassicImport {
+        guard let rows = sg_catalogue_classic_ids(db) else { throw failure() }
+        struct Entry: Decodable {
+            let id: String
+            let edited: Int
+        }
+        let decoder = JSONDecoder()
+        var known = [String: Bool]()
+        do {
+            defer { sg_catalogue_rows_close(rows) }
+            while let data = try next(rows) {
+                let entry = try decoder.decode(Entry.self, from: data)
+                known[entry.id] = entry.edited != 0
+                if known.count % 2048 == 0 {
+                    await Task.yield()
+                    try Task.checkCancellation()
+                }
+            }
+        }
+        let reader = Task.detached(priority: .userInitiated) { [known] in
+            try ClassicImport.read(file, known: known, existing: existing)
+        }
+        return try await withTaskCancellationHandler { try await reader.value } onCancel: { reader.cancel() }
+    }
+
+    private func writeClassicEdits(_ photo: Photo, undo: Bool) throws {
+        guard let source = photo.classicID else { throw Failure("Missing Lightroom photo identifier.") }
+        let encoder = JSONEncoder()
+        let edits = String(decoding: try encoder.encode(photo.edits), as: UTF8.self)
+        let note = String(decoding: try encoder.encode(photo.classicNote), as: UTF8.self)
+        try check(sg_catalogue_classic_edits(db, photo.catalogueKey, source, edits, note, undo))
+    }
+
+    @MainActor package func importClassic(_ plan: ClassicImport, progress: (Int) -> Void) async throws {
+        try Task.checkCancellation()
+        let count = Int64(plan.photos.count)
+        guard plan.count > 0 else { return }
+        try check(sg_catalogue_begin_classic(db, count))
+        defer { sg_catalogue_rollback(db) }
+        let encoder = JSONEncoder()
+        for (index, photo) in plan.photos.enumerated() {
+            guard let source = photo.classicID else { throw Failure("Missing Lightroom photo identifier.") }
+            let data = try encoder.encode(photo)
+            try check(sg_catalogue_put_classic(db, photo.catalogueKey, String(decoding: data, as: UTF8.self), source, photo.classicNote?.applied == true))
+            if index % 256 == 0 {
+                progress(index + 1)
+                await Task.yield()
+                try Task.checkCancellation()
+            }
+        }
+        for (index, photo) in plan.updates.enumerated() {
+            try writeClassicEdits(photo, undo: false)
+            if index % 256 == 0 {
+                progress(plan.photos.count + index + 1)
+                await Task.yield()
+                try Task.checkCancellation()
+            }
+        }
+        try Task.checkCancellation()
+        try check(sg_catalogue_commit(db))
     }
 }

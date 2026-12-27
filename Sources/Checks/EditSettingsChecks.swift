@@ -28,7 +28,7 @@ extension Checks {
 
         // Nobody can add a saved setting without a check here.
         let elsewhere: Set = ["white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "basic.profile",
-                              "finishing.roughness", "finishing.grainType", "masks"]
+                              "finishing.roughness", "finishing.grainType", "finishing.perspective", "masks", "repairs"]
         func fields(_ value: Any, _ prefix: String = "") -> [String] {
             Mirror(reflecting: value).children.compactMap { $0.label.map { prefix + $0 } }
         }
@@ -239,7 +239,10 @@ extension Checks {
         finishing("horizontal", \.horizontal, signed, geometry: true) { $0.squares.left / $0.squares.right }
         finishing("rotation", \.rotation, -10...10, geometry: true) { $0.squares.angle }
         finishing("aspect", \.aspect, signed, geometry: true) { $0.squares.width / $0.squares.height }
-        finishing("scale", \.scale, 50...150, neutral: 100, geometry: true) { $0.squares.width }
+        // With empty corners trimmed, only an inset frame has room to zoom out.
+        all.append(Control(name: "finishing.scale", range: 50...150, neutral: 100,
+                           set: on(\.finishing, .init(), \.scale), measure: { $0.squares.width }, geometry: true,
+                           before: { $0.framing = CropFraming(rect: [0.25, 0.25, 0.75, 0.75], angle: 0) }))
         // The ends move the picture out of the frame.
         finishing("offsetX", \.offsetX, -20...20, geometry: true) { $0.squares.x }
         finishing("offsetY", \.offsetY, -20...20, geometry: true) { $0.squares.y }
@@ -412,11 +415,13 @@ extension Checks {
             let gaps = zip(bytes(a), bytes(b)).map { abs(Int($0) - Int($1)) }
             return (Double(gaps.reduce(0, +)) / Double(gaps.count), gaps.max() ?? 255)
         }
-        for type in [UTType.png, .tiff] {
+        for type in [UTType.png, .tiff, .heic] {
             let url = folder.appending(path: "clear." + (type.preferredFilenameExtension ?? ""))
             guard let file = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil) else { throw Failure("Clear") }
             CGImageDestinationAddImage(file, source, nil)
             guard CGImageDestinationFinalize(file) else { throw Failure("Clear") }
+            // Include any loss from HEIC compression in the reference.
+            guard let decoded = CIImage(contentsOf: url) else { throw Failure("Clear reference") }
             var photo = try await engine.ingest(url)
             if MTLCreateSystemDefaultDevice() != nil {
                 let frame = try await engine.canvas(photo, revision: 0)
@@ -428,7 +433,7 @@ extension Checks {
                 change(&photo.edits)
                 // Independent reference for this chart's clockwise turn and centre square.
                 func before(_ image: CGImage) throws -> CGImage {
-                    var reference = CIImage(cgImage: source)
+                    var reference = decoded
                     if photo.edits.turns == 1 {
                         reference = reference.oriented(.right).cropped(to: CGRect(x: 0, y: 300, width: 1800, height: 1800))
                     }

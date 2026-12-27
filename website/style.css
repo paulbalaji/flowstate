@@ -92,7 +92,7 @@ kbd { font: inherit }
   .mod { letter-spacing: .06em; margin-right: .25em }
   .long .mod { display: block }
   .chord dt kbd:last-child { position: absolute; top: calc((var(--y) - .88) * 20%); left: calc((var(--x) + .44) / 58 * 100%); font-size: 1.5em; font-weight: 600; letter-spacing: 0; color: var(--bright) }
-  /* E and V do two things. Their letter is already there. */
+  /* C, E and V do two things. Their letter is already there. */
   .both dt kbd:last-child { clip-path: inset(50%) }
   .cards .stars { clip-path: inset(50%) }
   .rate { grid-area: 1 / 5 / auto / span 20; display: grid; grid-template-columns: repeat(5, 1fr) }
@@ -150,7 +150,7 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .panel .note { margin-top: auto; padding-top: 1.25rem; font-size: .875rem }
 #mono:checked ~ .panel .colour, #mono:not(:checked) ~ .panel .mix { display: none }
 
-/* Every release is one row. Planned work is dimmer than what you can download. */
+/* Every release is one row. */
 #roadmap .head { display: grid; grid-template-columns: 1fr auto; gap: .5rem var(--gutter); align-items: end; margin-bottom: 1.75rem }
 .more { display: flex; white-space: nowrap; gap: 1.5rem; grid-area: 1 / 2 / span 2 }
 .releases > li { display: grid; grid-template-columns: 1fr 1.2fr 1.6fr; gap: 1rem var(--gutter); padding: 1.75rem 0; border-top: 1px solid var(--line); scroll-margin-top: 1rem }
@@ -160,11 +160,9 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .releases h3 a:hover { text-decoration: underline 2px }
 .when { display: block; margin-top: .6rem; color: var(--text); font-size: 1rem; font-weight: 400; line-height: 1.5; letter-spacing: 0 }
 .released .when::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
-.releases img { aspect-ratio: 1.8; object-fit: cover }
-.next img { filter: brightness(.45) }
 .releases ul { display: grid; gap: .75rem; align-content: start; max-width: 40rem }
 .releases ul strong { display: block }
-#next ul { grid-template-columns: 1fr 1fr; column-gap: var(--gutter); max-width: none }
+.released ul, #next ul { grid-template-columns: 1fr 1fr; column-gap: var(--gutter); max-width: none }
 
 .limits, #install { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr }
 .limits ul { display: grid; gap: 2rem calc(var(--gutter) * 1.5); grid-template-columns: 1fr 1fr }
@@ -197,7 +195,7 @@ footer { flex-wrap: wrap; margin-top: var(--gap); padding-block: 1.25rem 2rem; f
   .more { grid-area: auto }
   .releases > li { grid-template-columns: 1fr 1.6fr }
   .releases > li > ul { grid-column: 2 }
-  #next ul { grid-template-columns: minmax(0, 1fr) }
+  .released ul, #next ul { grid-template-columns: minmax(0, 1fr) }
   .releases picture { grid-column: 1; grid-row: 2 }
   .releases picture + ul { grid-row: 1 / span 2 }
   .releases > li { grid-template-rows: auto 1fr }
@@ -214,6 +212,5 @@ footer { flex-wrap: wrap; margin-top: var(--gap); padding-block: 1.25rem 2rem; f
   .releases h3 { display: flex; align-items: baseline; gap: .75rem }
   .when { margin: 0; font-size: .9375rem }
   .releases picture { display: block; margin: 1rem calc(var(--side) * -1) 0 }
-  .releases img { aspect-ratio: 2.4 }
   .releases ul { margin-top: 1rem }
 }

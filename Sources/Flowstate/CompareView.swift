@@ -36,6 +36,8 @@ struct CompareView: View {
                                   y: (CGFloat(i / columns) + 0.5) * height)
                         .opacity(slot == nil ? 0 : 1)
                         .allowsHitTesting(slot != nil)
+                        // A preloaded pane has no accessible photo, caption or loading status.
+                        .accessibilityElement(children: slot == nil ? .ignore : .contain)
                         .accessibilityHidden(slot == nil)
                     }
                 }
@@ -79,7 +81,7 @@ struct CompareView: View {
                     Text("Select").font(.system(size: Style.body, weight: .medium))
                 }
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
-                if photo.virtualCopy != nil { Text("Virtual copy") }
+                if photo.virtualCopy != nil { Text(photo.copyName ?? "Virtual copy").lineLimit(1) }
                 Spacer(minLength: 0)
                 if photo.rating > 0 { Text(String(repeating: "★", count: min(5, photo.rating))).font(.figures(Style.small)) }
                 FlagMark(flag: photo.flag, size: 12)
