@@ -150,27 +150,21 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .panel .note { margin-top: auto; padding-top: 1.25rem; font-size: .875rem }
 #mono:checked ~ .panel .colour, #mono:not(:checked) ~ .panel .mix { display: none }
 
-/* One photograph across the whole window. Every band holds all of it, moved so
-   that together they show it once. */
-#roadmap { padding-inline: 0 }
-#roadmap .head { display: grid; grid-template-columns: 1fr auto; gap: .5rem var(--gutter); align-items: end; padding: 0 var(--side); margin-bottom: 1.75rem }
+/* Every release is one row. Planned work is dimmer than what you can download. */
+#roadmap .head { display: grid; grid-template-columns: 1fr auto; gap: .5rem var(--gutter); align-items: end; margin-bottom: 1.75rem }
 .more { display: flex; white-space: nowrap; gap: 1.5rem; grid-area: 1 / 2 / span 2 }
-.strip { display: grid; grid-template-columns: repeat(24, 1fr) }
-.strip > li { grid-column: span var(--span) }
-.band { position: relative; overflow: hidden; height: min(42.1vw, 82vh) }
-.band img { position: absolute; top: 0; left: calc(-100% * var(--from) / var(--span)); width: calc(2400% / var(--span)); height: 100%; max-width: none; object-fit: cover; object-position: 50% 35% }
-.strip > li > :not(.band) { padding-right: var(--gutter) }
-.strip > li:first-child > :not(.band) { margin-left: var(--side) }
-.ev { margin-top: .75rem; font-size: .875rem; font-variant-numeric: tabular-nums }
-.strip h3 { margin: 1.5rem 0 1.25rem; font: var(--big); font-size: clamp(1.75rem, 3.3vw, 3.5rem); letter-spacing: -.04em }
-.when { display: block; margin-top: .35rem; color: var(--text); font-size: 1rem; font-weight: 400; line-height: 1.5; letter-spacing: 0 }
+.releases > li { display: grid; grid-template-columns: 1fr 1.2fr 1.6fr; gap: 1rem var(--gutter); padding: 1.75rem 0; border-top: 1px solid var(--line); scroll-margin-top: 1rem }
+.releases > li > ul { grid-column: 3 }
+.releases h3 { font: var(--big); letter-spacing: -.04em; line-height: 1 }
+.releases h3 a { text-decoration: none }
+.releases h3 a:hover { text-decoration: underline 2px }
+.when { display: block; margin-top: .6rem; color: var(--text); font-size: 1rem; font-weight: 400; line-height: 1.5; letter-spacing: 0 }
 .released .when::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
-.strip ul { font-size: .9375rem; line-height: 1.4 }
-.strip a { color: inherit }
-.strip a:hover { color: var(--bright) }
-.strip ul li { padding: .45rem 0; position: relative }
-.frame { display: none }
-.strip ul strong { display: block }
+.releases img { aspect-ratio: 1.8; object-fit: cover }
+.next img { filter: brightness(.45) }
+.releases ul { display: grid; gap: .75rem; align-content: start; max-width: 40rem }
+.releases ul strong { display: block }
+#next ul { grid-template-columns: 1fr 1fr; column-gap: var(--gutter); max-width: none }
 
 .limits, #install { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr }
 .limits ul { display: grid; gap: 2rem calc(var(--gutter) * 1.5); grid-template-columns: 1fr 1fr }
@@ -191,7 +185,7 @@ footer { flex-wrap: wrap; margin-top: var(--gap); padding-block: 1.25rem 2rem; f
   .panel i { transition: --at .7s cubic-bezier(.4, 0, .1, 1) }
 }
 
-/* Below this width the strip has no room, so every feature gets its own frame. */
+/* Below this width the photograph moves under the version number. */
 @media (max-width: 60rem) {
   .intro, .limits, #install { grid-template-columns: minmax(0, 1fr) }
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
@@ -201,24 +195,12 @@ footer { flex-wrap: wrap; margin-top: var(--gap); padding-block: 1.25rem 2rem; f
   .panel dl > div { break-inside: avoid }
   #roadmap .head { grid-template-columns: minmax(0, 1fr) }
   .more { grid-area: auto }
-  .band, .ev, #roadmap .head span { display: none }
-  .strip { grid-template-columns: minmax(0, 1fr); gap: 3rem; padding: 0 var(--side) }
-  .strip > li { grid-column: auto }
-  .strip > li > :not(.band), .strip > li:first-child > :not(.band) { margin-left: 0; padding: 0 }
-  .strip h3 { display: flex; align-items: baseline; gap: .75rem; margin: 0 0 1rem }
-  .strip ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem .5rem }
-  .strip .later ul { grid-template-columns: minmax(0, 1fr); gap: .5rem }
-  .strip ul li { padding: 0 }
-  .strip ul strong { margin-top: .625rem }
-  .strip ul p { padding-right: .5rem }
-  .frame { display: block; position: relative; aspect-ratio: 3 / 2; overflow: hidden }
-  .frame img { height: 100%; object-fit: cover }
-  .wide { grid-column: 1 / -1 }
-  .wide .frame { aspect-ratio: 2.56; margin-inline: calc(var(--side) * -1) }
-  .next .frame { filter: brightness(.4) }
-  .later ul li { border: 1px solid var(--line); padding: .625rem .75rem }
-  /* A tile with one link is a target all over. */
-  .later li > a:only-child::after { content: ""; position: absolute; inset: 0 }
+  .releases > li { grid-template-columns: 1fr 1.6fr }
+  .releases > li > ul { grid-column: 2 }
+  #next ul { grid-template-columns: minmax(0, 1fr) }
+  .releases picture { grid-column: 1; grid-row: 2 }
+  .releases picture + ul { grid-row: 1 / span 2 }
+  .releases > li { grid-template-rows: auto 1fr }
 }
 @media (max-width: 40rem) {
   .intro { padding-top: 1.5rem; row-gap: 1rem }
@@ -228,4 +210,10 @@ footer { flex-wrap: wrap; margin-top: var(--gap); padding-block: 1.25rem 2rem; f
   .get br { display: none }
   .get span { flex: 1 1 10rem }
   .limits ul { grid-template-columns: minmax(0, 1fr) }
+  .releases > li { display: block }
+  .releases h3 { display: flex; align-items: baseline; gap: .75rem }
+  .when { margin: 0; font-size: .9375rem }
+  .releases picture { display: block; margin: 1rem calc(var(--side) * -1) 0 }
+  .releases img { aspect-ratio: 2.4 }
+  .releases ul { margin-top: 1rem }
 }

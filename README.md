@@ -171,10 +171,16 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Roadmap
 
-**[0.3.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1) is out.** It opens Nikon ZR photos marked as portrait, and more RAWs that other apps changed before you imported them. In 0.3.0, Library and Develop got a [new layout](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys. Edit in [Colour or Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic and export [16-bit TIFFs](#export-tiffs). [High ISO comparisons](#required-raw-cameras) show where photos still differ from Lightroom.
+- **[0.3.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1), latest** · Opens more RAWs that other apps changed before you imported them, and Nikon ZR photos marked as portrait.
+- **[0.3.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.0)** · [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic, a [new interface](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys and [16-bit TIFFs](#export-tiffs). [High ISO comparisons](#required-raw-cameras) show where photos still differ from Lightroom.
+- **[0.2.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.2.0)** · Silvergrain became flowstate. White balance uses Lightroom’s Temp and Tint numbers.
+- **[0.1.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.1.0)** · First release.
 
-- **0.4.0 planned** · Support [every ISO on all seven cameras](https://github.com/paulbalaji/flowstate/issues/126) and use the GPU to update the photo faster as you drag a slider. Add [preset creation](https://github.com/paulbalaji/flowstate/issues/25), [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [types of film grain](https://github.com/paulbalaji/flowstate/issues/128).
-- **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). Other plans include [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124).
+What comes next:
+
+- **0.4.0, in progress** · [Free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [your own presets](https://github.com/paulbalaji/flowstate/issues/25), [types of film grain](https://github.com/paulbalaji/flowstate/issues/128), [Compare](https://github.com/paulbalaji/flowstate/issues/46) for two to six photos and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Supported RAWs open [whatever the ISO](https://github.com/paulbalaji/flowstate/issues/126), and the GPU updates the photo as you drag a slider.
+- **0.5.0, planned** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22) and importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with its edits.
+- **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
 

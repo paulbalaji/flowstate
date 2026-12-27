@@ -40,14 +40,13 @@ done)
 
 ## Website photographs
 
-The photographs in `website/photos/` are public domain samples from the table above. Grinnell uses flowstate 0.3.0 exports at 1800 × 1200 (AVIF) and 1000 × 666 (JPEG). The strip uses 0.1.0 exports of Fifty Mountain. The small roadmap photos use the unedited samples. Keep the slider positions beside Grinnell and the Exposure labels under the strip in step with these settings.
+The photographs in `website/photos/` are public domain samples from the table above. Grinnell uses flowstate 0.3.0 exports at 1800 × 1200 (AVIF) and 1000 × 666 (JPEG). The roadmap photos use the unedited samples. Keep the slider positions beside Grinnell in step with these settings.
 
 | File | Sample | Settings |
 |---|---|---|
 | `grinnell-original` | Grinnell | Colour, as imported |
 | `grinnell-edited` | Grinnell | Colour, Temp 6,900, Exposure +0.10, Highlights −30, Shadows +20, Clarity +10, Dehaze +8, Vibrance +25 |
 | `grinnell-mono` | Grinnell | Monochrome, Highlights −25, Shadows +15, Clarity +10, Dehaze +8, B&W mix Aqua −35 and Blue −45 |
-| `strip-0` to `strip-3` | Fifty Mountain | Exposure 0, −1.50, −3.00 and −5.00 |
 
 The photograph at the top is the unedited Golden Valley sample, the one the Develop screenshot has open. Its smooth sky shows blocks at low quality, so the AVIF files are 10-bit. From the repository root:
 
@@ -62,7 +61,7 @@ done
 sips -s format jpeg -s formatOptions 55 --resampleWidth 1600 "$sample" --out website/photos/golden-valley-1600.jpg
 ```
 
-On wide screens each roadmap entry shows part of the same photograph. In `website/index.html`, set `--from` to the first column, starting at zero, and `--span` to the number of columns it covers. The four widths add up to 24. At 960 pixels or less each feature gets its own frame, dimmed for planned releases.
+The roadmap runs from the newest release down to the oldest, then lists what is in progress and planned. In `website/index.html`, give each release one photograph. Add the class `next` to dim planned releases, and move `released` and its red mark to the latest one.
 
 ## Preview and publish the website
 
