@@ -838,7 +838,7 @@ final class Library {
             status = "Preparing import…"
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
             let batch = try await ImportBatch(engine: worker, destination: destination, photographer: photographer, library: photos)
-            var added = 0, skipped = 0
+            let queue = try JobQueue(files.map(\.absoluteString))
             var failures = [String]()
             var first: Photo?
             defer {
@@ -850,24 +850,29 @@ final class Library {
                     startMonitoring()
                 }
             }
-            for (i, file) in files.enumerated() {
-                try Task.checkCancellation()
-                status = "Importing \(i+1) of \(files.count)  ·  \(file.lastPathComponent)"
+            while let key = try queue.next() {
+                guard let file = URL(string: key) else { throw Failure("Invalid import source.") }
+                status = "Importing \(queue.progress.completed + 1) of \(queue.progress.total)  ·  \(file.lastPathComponent)"
                 do {
                     try await discovery?.validateAddition(file)
-                    guard let photo = try await batch.add(file) else { skipped += 1; continue }
-                    try await discovery?.validateAddition(file)
-                    try Task.checkCancellation()
-                    try catalogue.save([photo])
-                    photos.append(photo)
+                    let photo = try await batch.add(file) { [self] item in
+                        try await discovery?.validateAddition(file)
+                        try Task.checkCancellation()
+                        try catalogue.save([item])
+                        photos.append(item)
+                    }
+                    queue.finish(written: photo == nil ? 0 : 1, skipped: photo == nil ? 1 : 0)
                     if first == nil { first = photo }
-                    added += 1
-                    if added == 1 || added % 25 == 0 { index() }
+                    if queue.progress.refresh { index() }
                 } catch is CancellationError { throw CancellationError() }
-                catch { failures.append("\(file.lastPathComponent) · \(error.localizedDescription)") }
+                catch {
+                    queue.finish(failed: 1)
+                    if failures.count < 6 { failures.append("\(file.lastPathComponent) · \(error.localizedDescription)") }
+                }
             }
-            status = "\(added) imported  ·  \(skipped) skipped  ·  \(failures.count) failed"
-            if !failures.isEmpty { error = failures.prefix(6).joined(separator: "\n") }
+            let totals = queue.progress
+            status = "\(totals.written) imported  ·  \(totals.skipped) skipped  ·  \(totals.failed) failed"
+            if !failures.isEmpty { error = failures.joined(separator: "\n") }
         }
     }
 

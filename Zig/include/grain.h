@@ -18,6 +18,7 @@
 #include "develop.h"
 #include "catalogue.h"
 #include "model.h"
+#include "jobs.h"
 
 #ifdef __cplusplus
 extern "C" {

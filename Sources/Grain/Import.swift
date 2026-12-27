@@ -248,7 +248,7 @@ package actor ImportBatch {
         }
     }
 
-    package func add(_ url: URL) async throws -> Photo? {
+    package func add(_ url: URL, publish: @MainActor @Sendable (Photo) async throws -> Void = { _ in }) async throws -> Photo? {
         let digest = try Imaging.digest(url)
         if let expected = known[url.path] {
             guard digest == expected else {
@@ -293,6 +293,17 @@ package actor ImportBatch {
                                           copyTo: recovery == nil ? destination : nil, photographer: photographer)
         if let recovery, try FileStamp(recovery.url) != recovery.stamp {
             throw Failure("The destination changed during import.")
+        }
+        // A verified copy may already be on disk when validation or the save
+        // fails. Keep it available for recovery without admitting a phantom row.
+        do {
+            try Task.checkCancellation()
+            try await publish(photo)
+        } catch {
+            if destination != nil, recovery == nil, let size = try? photo.url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                candidates[size, default: []].append(photo.url)
+            }
+            throw error
         }
         known[photo.id] = digest
         if destination != nil { byDigest[digest, default: []].append(photo.url) }
