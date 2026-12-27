@@ -52,7 +52,7 @@ extension Checks {
         edit.edits.saturation = 0
         let mixed = try await pixels(edit)
         try expect(mixed == contrast, "Monochrome ignores global vibrance and saturation before tone edits")
-        for profile in Profile.allCases where profile != .mono {
+        for profile in Profile.allCases where !profile.isMonochrome && !profile.usesEngine {
             var colour = edit
             colour.edits.basic?.profile = profile
             colour.edits.saturation = 1

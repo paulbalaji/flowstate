@@ -2,7 +2,65 @@
 
 [Rendering parity milestone](https://github.com/paulbalaji/silvergrain/milestone/1) · Audited against Silvergrain `616a201`, Lightroom Classic 16.1 build 202612111216, process 15.4. This document separates measured behaviour from proposed engine changes.
 
-**First match the RAW import.** Use two independent comparisons. Import shows what the photographer sees with the actual defaults. Neutral isolates the requested camera profile and a recorded subset of controls. A neutral match can still miss the creative Look, sharpening, noise reduction and optional lens corrections present on import. Keep Develop feature expansion and slider fitting behind the baseline work.
+**First match the RAW import.** Use two independent comparisons. Import shows what the photographer sees with the actual defaults. Neutral isolates the requested camera profile and a recorded subset of controls. A neutral match can still miss the selected profile, sharpening, noise reduction and optional lens corrections present on import. Keep Develop feature expansion and slider fitting behind the baseline work.
+
+## Current RAW comparison path
+
+The shared path for Develop with an Adobe profile, profile TIFFs and RenderPairs is
+`sg_raw_prepare`, optional `sg_raw_reduce`, `sg_raw_render`, then
+`sg_raw_release`. The input selects lens correction, interpolation and
+import detail. The render selects the camera profile, colour or monochrome
+profile, white balance, exposure and Develop settings. A null camera profile
+selects the embedded ProRAW treatment. The camera profile is supplied locally
+and never stored in the app.
+
+Develop stages receive interleaved linear ProPhoto RGB floats. Spatial
+corrections originally measured in encoded units still use integer guides.
+At the endpoints of the measured SDR curves, carry signed scene values
+through the edits. Encode the result after the last stage. Reduced frames
+keep the original calibration and scale the radius of colour noise reduction.
+Develop draws every photo from the reduced frame. On very noisy Q3 photos
+the [export differs slightly](raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges).
+For 60 MP Q3 files with a centred DefaultUserCrop, apply the lens correction
+in full sensor coordinates and sample the requested rectangle. Its edges
+must fall on pixel boundaries. The app still uses Core Image for Develop
+and standard JPEGs.
+For the built-in Colour and Monochrome comparisons, use
+[`sg_raw_profile`](camera-profiles.md) on the same prepared frame.
+These profiles use the photograph or the built-in camera measurements.
+They need no local Adobe files and do not change the app defaults.
+
+Use the existing camera-specific RenderPairs options with the original,
+camera profile, new TIFF path and optional Adobe Color or Adobe Monochrome
+XMP. Add `--perturbed` for the +1 EV comparison. For example,
+
+```sh
+Scripts/zig.sh render -- --q3-sdr "$raw" "$dcp" "$output" "$mono_xmp" --perturbed
+```
+
+The older replay experiments below combined intermediate exports offline.
+Their commands and measurements describe the revisions cited there. The
+current Monochrome comparison takes the finished image directly from
+RenderPairs. The Q3 response pair still writes separate import and Adobe
+Color files.
+
+### ProRAW white balance comparison
+
+The previous full-size colour export rounded the As Shot white. The shared
+path keeps the unrounded white at both sizes. We compared the same three
+public rear-camera ProRAW files at 0 and +1 EV with matching Lightroom
+exports. All 12 references repeated exactly and passed registration.
+Each row averages six per-frame mean ΔE00 scores. Lower is closer.
+
+| Profile | Rounded | Unrounded |
+| --- | ---: | ---: |
+| Adobe Color | 0.168 | 0.205 |
+| Adobe Standard, neutral controls | 0.128 | 0.174 |
+
+The change increased average error. All 12 results still passed individually.
+The highest mean went from 0.254 to 0.275, the highest p95 from 0.506 to
+0.481 and the lowest linear Y SSIM from 0.999897 to 0.999890. These figures
+exclude the embedded Apple import and Adobe Monochrome.
 
 ## Verify the required RAW cameras
 
@@ -42,13 +100,15 @@ On 18 public scenes from six bodies, the [offline camera pipelines](raw-profiles
 
 The app uses macOS RAW decoding. On [six public frames](#test-both-sdr-looks-from-app-neutral), the app passed 0/11 eligible import and neutral comparisons. Offline profile replays from that neutral output passed 0/12. The app’s own Monochrome treatment passed [0/18](#can-a-brightness-curve-fix-monochrome) on an expanded set. These tests lack an iPhone 18 Pro reference.
 
+See [the 198 profile TIFF comparisons](raw-profiles.md#profile-tiffs-across-the-supported-iso-ranges) for differences from Lightroom across the supported ISO ranges.
+
 | Camera | Required original | Sample results |
 |---|---|---|
 | Leica Q3 | DNG | Passed. [Profile TIFF export](../README.md#required-raw-cameras) supports Adobe Color and Adobe Monochrome at ISO 100–500. The [offline sensor path](raw-profiles.md#test-relative-interpolation-on-the-q3) passed 7/7 neutral and 7/7 Adobe Color. [Untouched Adobe Color imports](raw-profiles.md#compare-native-q3-import-detail) passed 12/14 development frames and 3/3 new exposures in RenderPairs. |
-| Canon EOS R6 Mark III | CR3 | Passed. Desktop [profile TIFFs](../README.md#required-raw-cameras) accept supported upright ISO 100 CR3s and lossless DNG conversions. All [15 original and converted pairs](raw-profiles.md#compare-an-original-r6-mark-iii-cr3) matched at every sensor site. Offline, [eight RF45mm and RF50mm frames](raw-profiles.md#check-r6-bayer-detail-on-controlled-renders) and [four RF20mm frames](raw-profiles.md#check-r6-detail-on-the-rf20mm-lens) at ISO 100 passed neutral and Adobe Color with optional Bayer detail, and Adobe Monochrome without it. At [+1 EV](raw-profiles.md#limit-r6-monochrome-clipping-at-1-ev), eleven of twelve frames passed both Adobe profiles. One failed alignment. [RenderPairs lens correction](raw-profiles.md#correct-r6-lens-distortion-and-shading-from-the-cr3) passed neutral and Adobe Color on six original CR3s across all three lenses with automatic lateral CA off. A separate [offline MLX test](raw-profiles.md#calibrate-r6-detail-after-lens-correction) combined those two renders to improve Adobe Color detail at 0 EV on eleven development scenes. None of the twelve files repeated exactly on untouched import. |
-| Nikon ZR | NEF | Six upright lossless NEFs passed [lens alignment](#nikon-zr-lens-alignment) with one zoom lens. The Apple RAW path missed the colour targets. The [profile TIFF export](../README.md#required-raw-cameras) uses the same controlled 0 EV renderer as RenderPairs. The [combined offline decoder](raw-profiles.md#compare-relative-reconstruction-on-lossless-nikon-zr-files) passed 6/6 neutral and 6/6 Adobe Color comparisons. At [+1 EV](raw-profiles.md#compare-nikon-zr-at-1-ev), all six passed Adobe Color and Adobe Monochrome. Five matched across Lightroom runs. With [experimental `--zr-detail`](raw-profiles.md#protect-shadows-on-lossless-zr-imports), it passed 6/6 untouched imports. High Efficiency★ failed in the app. The [LibRaw diagnostic](raw-profiles.md#nikon-zr-decode-check) is separate. |
-| Canon EOS 5D Mark IV | CR2 | Standard RAW, Dual Pixel RAW, mRAW and sRAW passed. A multiple-exposure CR2 failed. [Profile TIFF export](../README.md#required-raw-cameras) supports upright standard and Dual Pixel RAW at ISO 100. The [offline Dual Pixel primary image](raw-profiles.md#check-the-5d-mark-iv-dual-pixel-primary-image) passed all four comparisons using the standard RAW exposure estimate from the same shoot. The [Zig CR2 probe](raw-profiles.md#decode-a-5d-mark-iv-cr2-in-zig) passed all eight comparisons on two full-size controls from one shoot. On [six more files](raw-profiles.md#compare-the-5d-mark-iv-recipes-on-six-new-files), the native `RenderPairs` comparison passed 2/6 neutral, [3/6 Adobe Color](raw-profiles.md#recover-5d-mark-iv-adobe-color-highlights-at-iso-100), [6/6 Adobe Monochrome](raw-profiles.md#preserve-5d-mark-iv-monochrome-endpoints-at-high-iso) and 1/6 untouched import comparisons. [Seven additional ISO 100 files](raw-profiles.md#check-seven-more-5d-mark-iv-files-at-iso-100) passed both controlled Adobe profiles. |
-| Sony α7 IV (ILCE-7M4) | ARW | Passed. [Profile TIFF export](../README.md#required-raw-cameras) supports upright compressed ISO 250 and lossless ISO 100 originals. The [offline Zig ARW2 probe](raw-profiles.md#decode-the-compressed-sony-mosaic-in-zig) passed neutral, Adobe Color, Adobe Monochrome and [untouched import](raw-profiles.md#combine-scene-colour-and-dng-sharpening) on one upright compressed frame. On [six lossless frames](raw-profiles.md#decode-lossless-sony-tiles-and-check-both-adobe-profiles), the directional probe passed neutral, both Adobe profiles and [untouched zoom import](raw-profiles.md#correct-sony-zoom-geometry-on-import) at ISO 100 (5/5 each) and missed at ISO 12,800 (0/1 each). [Experimental Monochrome](raw-profiles.md#test-lossless-sony-monochrome-at-iso-12800) passed the single ISO 12,800 frame. [Filtered neutral and Adobe Color](raw-profiles.md#compare-sony-neutral-and-adobe-color-at-iso-12800) improved on that frame but still missed both colour targets. |
+| Canon EOS R6 Mark III | CR3 | Passed. Desktop [profile TIFFs](../README.md#required-raw-cameras) accept supported full-size CR3s and lossless DNG conversions at ISO 100–6400, upright or rotated left. All [15 original and converted pairs](raw-profiles.md#compare-an-original-r6-mark-iii-cr3) matched at every sensor site. Offline, [eight RF45mm and RF50mm frames](raw-profiles.md#check-r6-bayer-detail-on-controlled-renders) and [four RF20mm frames](raw-profiles.md#check-r6-detail-on-the-rf20mm-lens) at ISO 100 passed neutral and Adobe Color with optional Bayer detail, and Adobe Monochrome without it. At [+1 EV](raw-profiles.md#limit-r6-monochrome-clipping-at-1-ev), eleven of twelve frames passed both Adobe profiles. One failed alignment. [RenderPairs lens correction](raw-profiles.md#correct-r6-lens-distortion-and-shading-from-the-cr3) passed neutral and Adobe Color on six original CR3s across all three lenses with automatic lateral CA off. A separate [offline MLX test](raw-profiles.md#calibrate-r6-detail-after-lens-correction) combined those two renders to improve Adobe Color detail at 0 EV on eleven development scenes. None of the twelve files repeated exactly on untouched import. |
+| Nikon ZR | NEF | Six upright lossless NEFs passed [lens alignment](#nikon-zr-lens-alignment) with one zoom lens. The Apple RAW path missed the colour targets. The [profile TIFF export](../README.md#required-raw-cameras) supports upright lossless NEFs at ISO 100–400. The [combined offline decoder](raw-profiles.md#compare-relative-reconstruction-on-lossless-nikon-zr-files) passed 6/6 neutral and 6/6 Adobe Color comparisons. At [+1 EV](raw-profiles.md#compare-nikon-zr-at-1-ev), all six passed Adobe Color and Adobe Monochrome. Five matched across Lightroom runs. With [experimental `--zr-detail`](raw-profiles.md#protect-shadows-on-lossless-zr-imports), it passed 6/6 untouched imports. High Efficiency★ failed in the app. The [LibRaw diagnostic](raw-profiles.md#nikon-zr-decode-check) is separate. |
+| Canon EOS 5D Mark IV | CR2 | Standard RAW, Dual Pixel RAW, mRAW and sRAW passed. A multiple-exposure CR2 failed. [Profile TIFF export](../README.md#required-raw-cameras) supports standard and Dual Pixel RAW at ISO 100–6400, upright or rotated left. The [offline Dual Pixel primary image](raw-profiles.md#check-the-5d-mark-iv-dual-pixel-primary-image) passed all four comparisons using the standard RAW exposure estimate from the same shoot. The [Zig CR2 probe](raw-profiles.md#decode-a-5d-mark-iv-cr2-in-zig) passed all eight comparisons on two full-size controls from one shoot. On [six more files](raw-profiles.md#compare-the-5d-mark-iv-recipes-on-six-new-files), the native `RenderPairs` comparison passed 2/6 neutral, [3/6 Adobe Color](raw-profiles.md#recover-5d-mark-iv-adobe-color-highlights-at-iso-100), [6/6 Adobe Monochrome](raw-profiles.md#preserve-5d-mark-iv-monochrome-endpoints-at-high-iso) and 1/6 untouched import comparisons. [Seven additional ISO 100 files](raw-profiles.md#check-seven-more-5d-mark-iv-files-at-iso-100) passed both controlled Adobe profiles. |
+| Sony α7 IV (ILCE-7M4) | ARW | Passed. [Profile TIFF export](../README.md#required-raw-cameras) supports upright compressed ISO 100–250 and lossless ISO 100–6400 originals. The [offline Zig ARW2 probe](raw-profiles.md#decode-the-compressed-sony-mosaic-in-zig) passed neutral, Adobe Color, Adobe Monochrome and [untouched import](raw-profiles.md#combine-scene-colour-and-dng-sharpening) on one upright compressed frame. On [six lossless frames](raw-profiles.md#decode-lossless-sony-tiles-and-check-both-adobe-profiles), the directional probe passed neutral, both Adobe profiles and [untouched zoom import](raw-profiles.md#correct-sony-zoom-geometry-on-import) at ISO 100 (5/5 each) and missed at ISO 12,800 (0/1 each). [Experimental Monochrome](raw-profiles.md#test-lossless-sony-monochrome-at-iso-12800) passed the single ISO 12,800 frame. [Filtered neutral and Adobe Color](raw-profiles.md#compare-sony-neutral-and-adobe-color-at-iso-12800) improved on that frame but still missed both colour targets. |
 | Ricoh GR III | DNG | Passed. Native RenderPairs passed [34/34 untouched imports](raw-profiles.md#check-clockwise-gr-iii-portraits). Neutral, Adobe Color and Adobe Monochrome each passed 34/34 at both 0 and +1 EV. Both [desktop TIFF profiles](../README.md#required-raw-cameras) matched the corresponding 0 EV RenderPairs pixels on all 34 files. Only two scenes were at ISO 500. |
 | iPhone 18 Pro | DNG | Mosaic and linear RGB DNG passed. The default Apple RAW path missed the [Lightroom targets](#compare-iphone-18-pro-linear-dngs) on three linear DNGs, one per rear camera. The [offline linear DNG comparison](raw-profiles.md#render-an-iphone-18-pro-sdr-comparison) passed neutral, Adobe Color, Adobe Monochrome and [neutral at +1 EV](raw-profiles.md#check-iphone-neutral-at-1-ev) on all three. [Unedited ProRAW TIFF export](../README.md#export-an-unedited-tiff) passed the untouched import targets on the same three files. [Profile TIFF export](../README.md#required-raw-cameras) supports Adobe Color and Adobe Monochrome on these three rear cameras. |
 
@@ -450,6 +510,298 @@ Each treatment used 24,385,536 pixels per frame. On the initial frame both versi
 | Untouched | 0/5 | 5/5 | 3.228 | 7.562 | 0.97912 |
 
 All 12 Lightroom pairs and repeated app outputs matched exactly within each renderer. All 108 coarse and 924 dense tiles aligned in the new app. None of the 12 comparisons met both colour targets. The High Efficiency★ sample has a different correction mode and still requires conversion.
+
+### Develop response at reset
+
+We compared the desktop Develop path at `61e2bdb` with Lightroom Classic
+16.1 build 202612111216, process 15.4. We used public α7 IV and 5D Mark IV
+photos (raw.pixls.us 6932 and 983) and a synthetic GR III DNG with ten
+rows of neutral steps and 22 rows of colour patches. Both photographs
+aligned on all nine registration tiles. The chart aligned on six. The three
+tiles across the repeating neutral steps had ambiguous peaks. We retained
+the full chart as a diagnostic.
+
+For Lightroom, use Adobe Color over Adobe Standard at zero exposure with
+lens, detail and other Basic adjustments off. Set temperature and tint to
+the numeric As Shot readings. Move one control at a time to −50 and +50,
+or −1000 and +1000 K for Temperature. Repeat the numeric reset last.
+Silvergrain uses Apple RAW and Standard. Move Temperature by the same
+amount from its 6500 K neutral, leaving tint at zero. This compares slider
+travel. Absolute Kelvin calibration remains untested. Each engine
+repeated its own reset pixel for pixel. The five numeric Lightroom resets matched their
+separate As Shot exports. One earlier Sony run was discarded because
+setting As Shot by name left the warmer pixels in the final export.
+
+For each native ProPhoto RGB16 pixel, add the Silvergrain edit minus its
+reset in D50 Lab to the Lightroom reset. Measure ΔE00 from that prediction
+to the Lightroom edit. Average the six individual means and six individual
+95th percentiles with equal weight. Count opposite directions where the
+two Lab change vectors have a negative dot product and the Lightroom
+change exceeds one Lab unit in length. The last column counts opposite
+directions without a threshold. Each control covers 132,349,952 pixels
+across both settings.
+
+| Control | Mean ΔE00 | Mean p95 ΔE00 | Opposite | Above one Lab unit | Opposite at any magnitude |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Contrast | 11.975 | 25.023 | 14,527,777 | 129,239,164 | 14,863,273 |
+| Dehaze | 8.216 | 16.696 | 10,881,943 | 128,259,650 | 12,372,178 |
+| Temperature | 3.132 | 5.502 | 18,979 | 128,379,192 | 122,614 |
+| Clarity | 3.107 | 9.458 | 18,541,536 | 88,545,361 | 33,702,100 |
+| Blacks | 2.768 | 5.227 | 45,718,783 | 121,769,783 | 48,455,673 |
+| Vibrance | 2.122 | 5.146 | 609,192 | 103,590,722 | 2,778,519 |
+| Whites | 2.115 | 4.774 | 44,192,899 | 102,601,853 | 53,199,539 |
+| Highlights | 2.024 | 6.202 | 10,304,520 | 63,019,745 | 49,592,129 |
+| Shadows | 2.000 | 4.741 | 19,649,249 | 82,433,620 | 52,267,645 |
+| Saturation | 1.606 | 4.554 | 730,817 | 109,355,028 | 2,908,281 |
+| Texture | 1.347 | 4.442 | 4,840,710 | 73,713,903 | 9,558,680 |
+
+Contrast had the largest error. A previous global curve increased
+wrong-direction changes on the R6 Mark III. Dehaze needs spatial tests.
+We selected Temperature as the largest remaining mean error. We estimated
+the missing sRGB change from both photos and checked the tone dependence
+on the chart. We reserved dkamera ZR 01 and Photography Blog R6 Mark III
+05 for validation. Both had appeared in earlier experiments.
+
+Neither Temperature trial passed. A correction based on tone increased
+visible reversals on the ZR from 4,560 to 5,372. The second trial reduced
+the correction near black and clipping and gave blue more weight in its
+own curve. It followed inspection of reversal counts by clipping group
+on the validation frames. All five resets remained identical to the
+original Silvergrain pixels. Mean change error fell by more than half
+on all four photos, but the 5D Mark IV gained 3,742 visible reversals
+at +1000 K. Develop keeps its existing Temperature response.
+
+| Frame | Mean ΔE00 before | Mean ΔE00 trial 2 | Opposite before | Opposite trial 2 |
+| --- | ---: | ---: | ---: | ---: |
+| α7 IV | 4.438 | 1.441 | 123 | 112 |
+| 5D Mark IV | 2.712 | 0.900 | 11,653 | 15,395 |
+| Synthetic GR III | 2.248 | 1.310 | 7,203 | 7,020 |
+| ZR | 3.270 | 1.455 | 4,560 | 4,546 |
+| R6 Mark III | 3.158 | 1.234 | 0 | 0 |
+
+### Temperature and Tint at larger offsets
+
+We retested the second Temperature trial on the same α7 IV and 5D Mark IV.
+We allowed an increase of up to 0.05% of all pixels per frame in visible
+opposite changes. The worst increase at ±1000 K was 0.0124% on the 5D
+Mark IV. We also required lower mean change error separately for each
+new edit. Both Lightroom resets matched their earlier captures exactly.
+Each row reports mean change ΔE00 over all native pixels.
+
+| Edit from reset | α7 IV before | α7 IV trial | 5D Mark IV before | 5D Mark IV trial |
+| --- | ---: | ---: | ---: | ---: |
+| −3000 K | 23.166 | 20.408 | 10.349 | 9.415 |
+| +3000 K | 6.822 | 4.790 | 4.940 | 2.903 |
+| Tint −30 | 2.171 | 2.171 | 2.030 | 2.030 |
+| Tint +30 | 2.788 | 2.788 | 2.101 | 2.101 |
+
+All four Tint edits were pixel-identical to the existing app because
+the correction skipped zero Temperature offsets. At −3000 K the trial
+also rotated hue by more than 90° from the existing app in seven Sony
+and two Canon pixels where both Lab chromas exceeded five. We rejected
+the trial.
+
+### Shared Develop tone adjustments
+
+Classic 16.1, process 15.4, Adobe Color. The table shows the mean change
+in L* by each application's own starting L*. Sample every 13th row and
+column starting at (row 6, column 4), then average the four photo means
+equally. The app comparison uses Apple RAW at `61e2bdb`. The new Zig
+stages have no effect on that path.
+
+| Starting L* | Whites −50 app | Classic | Whites +50 app | Classic | Blacks −50 app | Classic | Blacks +50 app | Classic |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0–10 | 0.00 | −0.13 | 0.00 | 0.25 | −2.99 | −4.55 | 4.22 | 4.84 |
+| 10–20 | 0.00 | −0.47 | 0.00 | 0.85 | −4.49 | −9.05 | 3.79 | 6.03 |
+| 20–30 | 0.00 | −0.82 | 0.00 | 1.46 | −1.71 | −7.76 | 1.43 | 5.39 |
+| 30–40 | −0.01 | −1.31 | −0.01 | 2.32 | −0.03 | −5.79 | −0.02 | 4.82 |
+| 40–50 | −0.01 | −2.02 | 0.01 | 3.51 | 0.10 | −4.49 | −0.14 | 4.22 |
+| 50–60 | 0.02 | −2.94 | 0.00 | 4.92 | 0.01 | −3.51 | −0.02 | 3.49 |
+| 60–70 | 0.18 | −3.79 | −0.13 | 6.09 | −0.01 | −2.51 | −0.02 | 2.58 |
+| 70–80 | −0.62 | −4.69 | 0.74 | 7.05 | −0.01 | −1.55 | −0.01 | 1.60 |
+| 80–90 | −2.63 | −5.29 | 3.09 | 7.45 | 0.01 | −0.83 | 0.01 | 0.82 |
+| 90–100 | −3.16 | −4.68 | 2.44 | 4.89 | 0.00 | −0.30 | 0.00 | 0.26 |
+
+The app's fixed middle anchors leave small, sometimes opposite changes
+across tones that Classic moves substantially. The signs agree near the
+intended ends. Classic also varies by photo. Both the α7 IV and 5D Mark IV
+reach L* 0 and 100 on the sample grid. Yet at L* 45 ±1 and chroma below
+10, median Whites +50 raises L* by 2.97 and 3.95 respectively. At L* 15
+±1, Blacks +50 raises it by 7.06 and 5.55. The extrema alone cannot
+predict the response. These data do not isolate a particular percentile.
+
+For the shared stages, compose each adjustment before the profile point
+curve by inverting and reapplying that curve in a lookup table. Contrast
+uses the full crop's green estimate below, kept across preview sizes.
+Whites and Blacks use one broad curve with a soft limit near the ends.
+Mapping RGB extrema and retaining the middle channel's relative position
+preserves linear RGB hue.
+
+Use the [change metric above](#develop-response-at-reset) on every pixel,
+with each edit's own batch reset. Fit Whites and Blacks on the α7 IV,
+5D Mark IV and synthetic GR III. Reserve ZR 01 and R6 Mark III 05 for
+validation. Both had been inspected previously. All 16 edits at ±50
+at least halved mean change error. The worst opposite rate among pixels
+Classic moved by more than one Lab unit was 0.011%. Five edits also
+passed all three absolute image thresholds. The two Canons used matched
+ProPhoto exports as inputs because RAW preparation did not cover them.
+
+| Control | Edits | App mean change ΔE00 | Shared mean change ΔE00 | Opposite pixels | Pixels moved over one Lab unit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Whites | 8 | 2.109 | 0.581 | 2,550 | 183,271,972 |
+| Blacks | 8 | 3.267 | 0.642 | 19 | 215,767,260 |
+
+On the α7 IV, Contrast +25 gave mean change error 0.493 ΔE00. Adding
+Whites +50 and Blacks −50 gave 0.830, with 1,215 opposite changes among
+32,409,554 visibly moved pixels. The combined image missed absolute
+parity with mean 1.234, p95 2.603 and linear Y SSIM 0.99571.
+
+At ±100 on the α7 IV and 5D Mark IV, none of the eight single edits
+passed absolute parity. One tile on 5D Whites +100 was ambiguous and
+retained. All 65,536 neutral codes stayed ordered. Where adjacent input
+pixels differed by at most one code in every channel, no output step
+exceeded four codes. No adjacent pair differing by more than 64 codes
+became identical. Among colours spanning at least 0.01 in linear RGB
+before and after, the middle channel's relative position changed by
+less than 0.003. These checks do not establish perceptual equivalence.
+
+On a separate set of 13 photos spanning all seven required cameras,
+Contrast ±50 reduced mean change error from 12.549 to 0.403 ΔE00.
+All 26 edits improved by at least 92%. Of 938,972,493 pixels Classic
+moved by over one Lab unit, opposite changes fell from 169,029,581 to
+144,897. Absolute scores passed for 23 edits. Both Sony edits and
+R6 Mark III 05 at −50 missed the mean threshold. All 234 matched edit
+tiles aligned. Only 184 of 234 app edit tiles gave reliable zero offsets.
+We kept every edit. The four Canon photos used the earlier offline RAW
+pivot estimates. The other nine used the prepared camera data. The
+original seven photos and synthetic charts informed the model. The six
+additional photos had been inspected in earlier comparisons.
+
+### Separating the Whites and Blacks errors
+
+All 11 Whites and Blacks misses failed on mean ΔE00 alone. Across
+478,107,648 edited pixels, we separated errors present at reset from
+errors in the edit. For each pixel, subtract the matched reset's
+difference from Classic in a* and b* from the edited result. This
+keeps the edited L* and the actual colour change. In a second test,
+keep the reset difference and substitute only Classic's change in a*
+and b*. Both diagnostics preserve Y, hence the original SSIM. No
+reference values enter the application.
+
+| Diagnostic | Mean of 16 edit means ΔE00 | Largest edit mean ΔE00 | Largest p95 ΔE00 | Absolute passes |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 1.013 | 1.222 | 2.837 | 5/16 |
+| Remove reset colour error | 0.699 | 0.973 | 2.420 | 16/16 |
+| Remove slider colour error | 0.806 | 1.025 | 2.550 | 15/16 |
+
+Even substituting Classic's entire L* plane leaves mean ΔE00 above
+one for Sony Whites −50, Sony Blacks +50 and R6 Mark III Blacks +50.
+Both starting colour and the way colour changes during an edit matter.
+Check the reset colour match before revising the endpoint curves.
+The reference substitutions diagnose the residual. They do not
+establish that a different starting colour would leave the slider
+response unchanged.
+
+### Highlights and Shadows in Develop
+
+The experimental shared stage missed the change target on six of the
+16 comparison edits. No default changed. All measurements below are
+Develop adjustments from a reset with Adobe Color, Classic 16.1,
+process 15.4. They do not measure untouched import.
+
+We compared four synthetic GR III mosaics. Two 2048 × 1536 pictures
+swapped dark and light fields around identical patches while keeping
+the raw histogram fixed. In the left patch at L* 44.60, Highlights +50
+gave +11.48 L* on dark and +18.69 on light. At L* 20.10, Shadows +50
+gave +1.06 and +0.59 respectively. Whites and Blacks gave the same
+change on both surrounds.
+
+At the upper step from L* 34.93 to 49.31, compare the slider change
+8 px from the edge with the change 17.5% of picture width away on
+the same side. Count the distance to the last sample at least halfway
+back to the near value. Highlights +50 had a +2.62 L* excursion on the
+left and −2.63 on the right. Half-height widths were 133 and 131 px.
+After swapping fields below that step the widths were 65 and 70 px.
+A quarter-size copy of the first design gave 36 and 35 px, measuring
+from 5 px. At the stronger L* 3.53 to 77.66 step, Shadows +50 had a
+70 px dark-side excursion at full size and 18 px at quarter size.
+The flat fields developed gradients, but neither step changed direction
+at ±50 or ±100.
+
+In the fourth picture only the outer 23% on each side changed.
+Eight pixels to the left of the upper step, Highlights +50 rose from
++11.57 to +17.08 L* and Shadows +50 from +0.42 to +1.21. This suggests
+a long-range contribution. A broad spatial filter can also see the
+changed columns, so the test cannot establish separate histogram
+metering in Classic.
+
+[Paris, Hasinoff and Kautz](https://people.csail.mit.edu/hasinoff/pubs/ParisEtAl11-lapfilters-lowres.pdf)
+remap the input around a local reference before extracting each
+Laplacian coefficient.
+[Aubry and colleagues](https://people.csail.mit.edu/sparis/publi/2014/tog/Aubry_14-Fast_Local_Laplacian_Filters.pdf)
+relate the method to bilateral filtering at several scales. Neither
+paper specifies the current sliders. [UCL](https://www.ucl.ac.uk/research-innovation/case-studies/2014/dec/new-photo-and-special-effects-processing-photographers)
+connects the earlier work to the 2012 Lightroom release. A related
+[HDR patent](https://patents.google.com/patent/US8831340B2/en#claims)
+reserves output range for detail. Review the claims before adopting
+that approach. We used no third-party implementation.
+
+The first trial used a single pyramid of square-root luminance.
+Highlights used the picture mean, while Shadows also measured the
+dark and bright tails. The same guide fed both controls. It missed
+the strength and sometimes the sign of the measured excursions.
+
+We fitted on α7 IV 6932, 5D Mark IV 983, ZR 01 and R6 Mark III 05.
+We scored GR III 41 and 27, Q3 07 and R6 Mark III 03 once after
+fitting. Previous Contrast work had inspected these four. We used
+the same matched ProPhoto inputs and frozen app comparison as above.
+All 288 matched edit tiles aligned. No pixels or edits were excluded.
+Each row averages the eight edit means equally. The change test
+requires at least halving mean error and under 5% opposite changes
+among pixels Classic moved by more than one Lab unit.
+
+| Set | Control | App mean change ΔE00 | Trial mean change ΔE00 | Change passes | Absolute passes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fit | Highlights | 1.451 | 0.446 | 8/8 | 5/8 |
+| Fit | Shadows | 2.272 | 0.755 | 8/8 | 3/8 |
+| Comparison | Highlights | 2.109 | 1.120 | 4/8 | 1/8 |
+| Comparison | Shadows | 2.464 | 1.049 | 6/8 | 3/8 |
+
+Both signs missed halving for Highlights on GR III 41 and R6 Mark III
+03, and Shadows on GR III 27. The worst opposite rate was 0.026%.
+At ±100 on the two original fitting cameras, only 5D Mark IV
+Highlights +100 passed absolute parity. All 65,536 neutral codes
+stayed ordered. No horizontal pair within one code in every channel
+developed a step over 26 codes. No pair separated by over 64 codes
+became identical.
+
+#### Keeping flat fields flat
+
+The [shared guide](../Zig/local_tone_pyramid.zig) starts with a 2 × 2
+average of square-root luminance. Subsequent levels halve both
+dimensions with a separable 1:3:3:1 filter until the long edge is at
+most 24 pixels. Reconstruction expands one guide, in place, from the
+coarsest level. At a fine sample `v`, the bilinear estimate can move
+towards a brighter or darker surround only when the four samples two
+parent pixels away along the axes agree on the direction. The nearest
+of those four in brightness limits the shift to twice its distance
+from `v`. For a limited shift `d`, the next guide value is
+`v + d / (1 + (d / 0.28)²)`.
+
+Both [controls](../Zig/develop_local.zig) use that guide to choose
+one adjustment to the original RGB extrema, retaining the relative
+position of the middle channel. No output range is reserved for a
+separate detail layer. We use neither the per-reference Laplacian
+coefficients of Paris, Hasinoff and Kautz nor the bank of remapped
+pyramids in the fast method of Aubry and colleagues.
+
+The original two steps missed a visible rim. On 55 pairs of flat
+greys, Highlights −100 brightened the inner edge of a bright field
+by up to 6.04 L* above the plateau. Shadows +100 darkened a dark
+field by up to 6.21 L*. The new limit kept outward excursions below
+0.001 L* across both signs at 100 for both controls (220 cases).
+No step reversed. The two worst pairs also stayed flat in the
+central half of the image at four slopes and two sizes.
 
 ### Contrast in Develop
 
@@ -1135,6 +1487,7 @@ Use one uncompressed upright RGB16 ProPhoto TIFF per render with its original di
 - Also inspect linear Y RMSE, any-channel black and white endpoints, their disagreement rates and detail at 100%. A metric pass alone cannot establish profile support or recover clipped texture.
 - `metrics.delta_e_00_ge_3` counts pixels with ΔE00 ≥ 3. Check whether the weighted lightness term or the combined chroma and hue error reaches 3 on its own. Include the rotation term in the colour error. The four counts are mutually exclusive. `lightness_only` and `colour_only` mean just that component reaches 3, `both` means each does, and `combined_only` means neither does. These counts help locate large errors. The exact percentile still determines the p95 result.
 - For eligible frames, `endpoint_channels.low` and `endpoint_channels.high` count pixels in 4×4 tables. Rows give the number of candidate channels at the endpoint from 0 to 3. Columns give the reference count. For example, `high[1][3]` counts single-channel clips where Lightroom rendered pure white. These count as agreement in the any-channel rate.
+- `metrics.high.candidate_only_full_pct` reports lost highlights as a percentage of all pixels. Count pixels where all three candidate channels reach 65535 and fewer than three reference channels do. Use `metrics.low.candidate_only_full_pct` for the same comparison at zero. Inspect any frame above 0.05% at either endpoint, even when the frame passes.
 - In `metrics.low` and `metrics.high`, `candidate_only_rgb` and `reference_only_rgb` count unmatched channels in red, green, blue order. If only red clips to white in the candidate and only blue clips in Lightroom, `high[1][1]` records a pixel with matching counts. The new arrays record one extra red clip and one missing blue clip. Neither affects the pass thresholds.
 - Exit 0 means all measured rows meet the numerical targets, 1 indicates a miss, 2 indicates an invalid capture, failed render or ineligible comparison. Keep every exclusion in the denominator. A changed repeat invalidates that row. Reject whole runs with incorrect input hashes, settings or incomplete capture. Repeat across restarts and report instability before using results for optimisation.
 

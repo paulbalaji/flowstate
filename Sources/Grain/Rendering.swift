@@ -3,12 +3,15 @@ import Darwin
 import Foundation
 
 // Which renderer a photo's edits were made with. Version numbers are saved in
-// catalogues, so never reuse one. A photo without a saved version is version 1,
-// Apple RAW with Core Image. The renderer that replaces it gets the next number.
+// catalogues, so never reuse one.
+// 1: Apple RAW with Core Image. Photos without a saved version have it too.
+// 2: Zig for JPEG, HEIC, PNG and TIFF originals and for Adobe profiles. Apple RAW
+//    and Core Image for every other RAW, with the same pixels as version 1.
+// Version 3 will drop Apple RAW.
 package struct Rendering: Codable, Hashable, Sendable {
     // The only version this build draws. Raising it moves every photo when its
     // catalogue opens. See Catalogue.loadUpdated. Older builds then refuse to open it.
-    package static let current = 1
+    package static let current = 2
 
     package struct Earlier: Codable, Hashable, Sendable {
         package let version: Int

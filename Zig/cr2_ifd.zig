@@ -107,9 +107,9 @@ fn strip(data: []const u8, preview_start: usize, offset: usize, auxiliary: bool)
     if (auxiliary) _ = try raw.read(0xc6dd, 3, 256);
     const start: usize = try long(raw, 273);
     if (start <= preview_start) return error.InvalidOffset;
-    const bytes = try tiff.region(data, start, try long(raw, 279));
+    const bytes = tiff.region(data, start, try long(raw, 279)) catch return error.DamagedFile;
     if (!std.mem.startsWith(u8, bytes, "\xff\xd8") or !std.mem.endsWith(u8, bytes, "\xff\xd9"))
-        return error.UnsupportedJpeg;
+        return error.DamagedFile;
     return .{ .start = start, .bytes = bytes, .following = next(raw, offset) };
 }
 
@@ -136,7 +136,7 @@ pub fn parse(data: []const u8) !Input {
     // Both RAW JPEGs can have matching headers. The primary must start
     // immediately after the IFD2 preview even if the IFD3 link is zero.
     const preview_start: usize = try long(preview, 273);
-    const pixels = try tiff.region(data, preview_start, try long(preview, 279));
+    const pixels = tiff.region(data, preview_start, try long(preview, 279)) catch return error.DamagedFile;
     const primary = try strip(data, preview_start, offset, false);
     if (primary.start != preview_start + pixels.len) return error.InvalidOffset;
     const end = primary.start + primary.bytes.len;
@@ -160,12 +160,13 @@ pub fn parse(data: []const u8) !Input {
     };
 }
 
-pub export fn sg_5d4_profile_supported(bytes: [*]const u8, len: usize) bool {
+pub export fn sg_5d4_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
     const input = parse(bytes[0..len]) catch return false;
-    return input.uprightIso100();
+    if (imported) return input.uprightIso100();
+    return input.iso >= 100 and input.iso <= 6400;
 }
 
-fn fixture() [4316]u8 {
+pub fn fixture() [4316]u8 {
     var data: [4316]u8 = @splat(0);
     @memcpy(data[0..12], header);
     std.mem.writeInt(u32, data[12..16], 3540, .little);
@@ -226,22 +227,23 @@ fn fixture() [4316]u8 {
     return data;
 }
 
-test "5D IV desktop profiles require upright ISO 100 standard or Dual Pixel RAW" {
+test "5D IV checks continuous controlled ISO range, RAW layout and orientation on the original" {
     var data = fixture();
-    try std.testing.expect(sg_5d4_profile_supported(&data, data.len));
-    try std.testing.expect(!sg_5d4_profile_supported(&data, data.len - 1));
-
-    data[74] = 8;
-    try std.testing.expect(!sg_5d4_profile_supported(&data, data.len));
-    data[74] = 1;
-    @memset(data[3650..3654], 0);
-    const regular = data[0..4311];
-    try std.testing.expect(sg_5d4_profile_supported(regular, regular.len));
-
-    for ([_]u8{ 50, 200 }) |iso| {
-        data[134] = iso;
-        try std.testing.expectEqual(@as(u16, iso), (try parse(regular)).iso);
-        try std.testing.expect(!sg_5d4_profile_supported(regular, regular.len));
+    try std.testing.expect(!sg_5d4_profile_supported(&data, data.len - 1, false));
+    for ([_]bool{ true, false }) |dual| {
+        if (!dual) @memset(data[3650..3654], 0);
+        const raw = if (dual) data[0..] else data[0..4311];
+        for ([_]u16{ 99, 100, 101, 125, 160, 200, 250, 400, 320, 640, 800, 6399, 6400, 6401, 8000 }) |iso| {
+            std.mem.writeInt(u16, data[134..136], iso, .little);
+            try std.testing.expectEqual(iso, (try parse(raw)).iso);
+            const controlled = iso >= 100 and iso <= 6400;
+            try std.testing.expectEqual(controlled, sg_5d4_profile_supported(raw.ptr, raw.len, false));
+            try std.testing.expectEqual(iso == 100, sg_5d4_profile_supported(raw.ptr, raw.len, true));
+            data[74] = 8;
+            try std.testing.expectEqual(controlled, sg_5d4_profile_supported(raw.ptr, raw.len, false));
+            try std.testing.expect(!sg_5d4_profile_supported(raw.ptr, raw.len, true));
+            data[74] = 1;
+        }
     }
 }
 
@@ -317,7 +319,7 @@ test "5D IV rejects gaps, overlaps and an auxiliary strip presented as the prima
     for ([_]u32{ 0, 7, 9, 0xffffffff }) |count| {
         data = fixture();
         std.mem.writeInt(u32, data[3532..3536], count, .little);
-        try std.testing.expectError(error.InvalidOffset, parse(&data));
+        try std.testing.expectError(if (count == 0xffffffff) error.DamagedFile else error.InvalidOffset, parse(&data));
     }
 }
 
@@ -333,10 +335,10 @@ test "5D IV confines absolute offsets to their directories and checks both strip
     try std.testing.expectError(error.InvalidOffset, parse(&data));
     data = fixture();
     @memset(data[3586..3590], 0xff);
-    try std.testing.expectError(error.InvalidOffset, parse(&data));
+    try std.testing.expectError(error.DamagedFile, parse(&data));
     for ([_]usize{ 4306, 4310, 4311, 4315 }) |offset| {
         data = fixture();
         data[offset] ^= 1;
-        try std.testing.expectError(error.UnsupportedJpeg, parse(&data));
+        try std.testing.expectError(error.DamagedFile, parse(&data));
     }
 }

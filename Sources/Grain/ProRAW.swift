@@ -35,10 +35,12 @@ extension Imaging {
 
     static let originalLimit = 256 << 20
 
-    static func verifiedOriginal(_ photo: Photo) throws -> Data {
+    static func verifiedOriginal(_ photo: Photo, for purpose: String = "Export") throws -> Data {
         let raw = try readCameraFile(photo.url, limit: originalLimit)
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-        guard digest == photo.digest else { throw Failure("Original changed since import. Export skipped.") }
+        guard digest == photo.digest else { throw Failure("Original changed since import. \(purpose) skipped.") }
+        let damaged = raw.withUnsafeBytes { sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+        guard !damaged else { throw Failure("This RAW file is damaged or incomplete.") }
         try Task.checkCancellation()
         return raw
     }
@@ -50,18 +52,11 @@ extension Imaging {
             // Reject other DNG layouts before reserving the 48 MP output buffer.
             switch sg_iphone_import_check(source, bytes.count) {
             case 0: break
-            case 1: throw UnsupportedOriginal("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
+            case 1: throw Failure("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
             default: throw Failure("Invalid embedded profile in iPhone 18 Pro DNG.")
             }
-            let width = 6048, height = 8064
-            var pixels = Data(count: width * height * 8)
-            let status = pixels.withUnsafeMutableBytes { (output: UnsafeMutableRawBufferPointer) in
-                sg_iphone_import(source, bytes.count, output.bindMemory(to: UInt16.self).baseAddress, width, height)
-            }
-            guard status == 0 else { throw Failure("Could not process this iPhone 18 Pro DNG. The file may be damaged.") }
-            try Task.checkCancellation()
-            return try wrapCameraRGB16(pixels, width: width, height: height, proPhoto: true)
         }
+        return try renderProfileTIFF(raw, camera: .iphone, dcp: nil, profile: nil)
     }
 
     package static func readCameraFile(_ url: URL, limit: Int) throws -> Data {
@@ -78,7 +73,7 @@ extension Imaging {
 
     // The standard ROMM colour space has a linear toe. The measured
     // reference uses a single gamma of 461/256 over the full interval.
-    private static func proPhotoSpace() -> CGColorSpace? {
+    static func proPhotoSpace() -> CGColorSpace? {
         CGColorSpace(calibratedRGBWhitePoint: [0.9642, 1, 0.8249], blackPoint: nil,
                      gamma: Array(repeating: 461.0 / 256, count: 3),
                      matrix: [0.797666111, 0.288037048, 0,
@@ -86,10 +81,12 @@ extension Imaging {
                               0.031341576, 0.000085633, 0.8249])
     }
 
-    package static func wrapCameraRGB16(_ pixels: Data, width: Int, height: Int, proPhoto: Bool) throws -> CGImage {
+    package static func wrapCameraRGB16(_ pixels: Data, width: Int, height: Int, proPhoto: Bool,
+                                         alpha: Bool = false) throws -> CGImage {
         // The buffer is already encoded. A second Core Image render
         // would introduce another colour transform and lose 16-bit precision.
-        let layout = CGBitmapInfo.byteOrder16Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+        let layout = CGBitmapInfo.byteOrder16Little.rawValue |
+            (alpha ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast).rawValue
         guard let provider = CGDataProvider(data: pixels as CFData),
               let space = proPhoto ? proPhotoSpace() : CGColorSpace(name: CGColorSpace.sRGB),
               let image = CGImage(width: width, height: height, bitsPerComponent: 16, bitsPerPixel: 64,

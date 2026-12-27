@@ -1,0 +1,126 @@
+//! Smooth colour residuals independently of luminance. Use the spread of
+//! each signal to distinguish small variations from coherent boundaries.
+const std = @import("std");
+const develop = @import("develop.zig");
+const local = @import("neighbourhood.zig");
+const RGB = local.RGB;
+const Field = @Vector(7, f32);
+
+// Diagonal differences cancel a linear ramp. Their median estimates the
+// noise floor even with a few strong edges crossing the sample grid.
+fn noiseFloor(pic: *develop.Picture) f32 {
+    const side = 32;
+    var samples: [side * side]f32 = undefined;
+    if (pic.width < 2 or pic.height < 2) return 0;
+    for (0..side) |j| {
+        const y = (2 * j + 1) * (pic.height - 1) / (2 * side);
+        const a = pic.rows(y, y + 1);
+        const b = pic.rows(y + 1, y + 2);
+        for (0..side) |i| {
+            const x = (2 * i + 1) * (pic.width - 1) / (2 * side);
+            const dx = local.light(a[x]) - local.light(a[x + 1]);
+            const below = local.light(b[x]) - local.light(b[x + 1]);
+            samples[j * side + i] = @abs(dx - below);
+        }
+    }
+    std.mem.sortUnstable(f32, &samples, {}, std.sort.asc(f32));
+    return @min(0.04, samples[samples.len / 2] * 0.74);
+}
+
+const Colour = struct {
+    amount: f32,
+    threshold: f32,
+    guide: f32,
+
+    pub fn measure(rgb: RGB) Field {
+        const y = local.luminance(rgb);
+        const scale = @sqrt(@max(0.002, y));
+        const red = (rgb[0] - y) / scale;
+        const blue = (rgb[2] - y) / scale;
+        return .{ red, blue, red * red + blue * blue, scale, scale * scale, red * scale, blue * scale };
+    }
+
+    pub fn adjust(self: Colour, rgb: RGB, mean: Field) RGB {
+        const point = measure(rgb);
+        const variance = @max(0, mean[2] - mean[0] * mean[0] - mean[1] * mean[1]);
+        const ratio = variance / self.threshold;
+        const weight = self.amount * point[3] / (1 + ratio * ratio);
+        // A wider window needs an edge guide. Regress both colour
+        // residuals on light, with regularisation in flat patches.
+        const spread = @max(0, mean[4] - mean[3] * mean[3]);
+        const slope = self.guide * (point[3] - mean[3]) / (spread + 0.004);
+        const dr = (mean[0] - point[0] + slope * (mean[5] - mean[3] * mean[0])) * weight;
+        const db = (mean[1] - point[1] + slope * (mean[6] - mean[3] * mean[1])) * weight;
+        // Solve for the green residual so the correction has zero Y.
+        return rgb + RGB{ dr, -(0.28804 * dr + 0.00009 * db) / 0.71187, db };
+    }
+};
+
+const Luminance = struct {
+    amount: f32,
+    noise: f32,
+    contrast: f32,
+    pub const measure = local.moments;
+
+    pub fn adjust(self: Luminance, rgb: RGB, mean: @Vector(2, f32)) RGB {
+        const y = local.light(rgb);
+        const variance = @max(0, mean[1] - mean[0] * mean[0]);
+        const smooth = self.amount * self.noise / (self.noise + variance);
+        // Retain local contrast where the signal exceeds the noise floor.
+        const restore = self.contrast * variance / (variance + self.noise);
+        // Opposing channel values can cancel at black. Fade the correction
+        // there so that a tiny positive Y cannot amplify a colour fringe.
+        const positive = local.luminance(@max(rgb, @as(RGB, @splat(0))));
+        const weight = if (@reduce(.Min, rgb) < 0 and positive > 0) y * y / positive else 1;
+        return local.relight(rgb, y, (mean[0] - y) * smooth * (1 - restore) * weight, 1);
+    }
+};
+
+pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
+    if (s.chroma == 0 and s.luminance == 0) return;
+    const floor = noiseFloor(pic);
+    const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
+    if (s.chroma != 0) {
+        const sigma = (0.030 + 0.00036 * s.chroma + 7 * floor + 0.16 * high) * (1.5 - s.chroma_detail / 100);
+        const radius = (1.8 + 0.035 * s.smoothness) * (1 + 130 * floor + high);
+        try local.window(pic, scratch, radius, Colour{
+            .amount = 1 - @exp(-s.chroma / (8 - 3 * high)),
+            .threshold = sigma * sigma,
+            .guide = high,
+        });
+    }
+    if (s.luminance != 0) {
+        const amount = s.luminance / 100;
+        const sigma = (0.01 + 2 * floor + 0.055 * high) * (0.65 + amount) * (1.5 - s.luma_detail / 100);
+        try local.window(pic, scratch, 1.75 + 65 * floor + high, Luminance{
+            .amount = @min(0.95, 0.14 + 810 * floor) * @sqrt(amount),
+            .noise = sigma * sigma,
+            .contrast = s.luma_contrast / 100,
+        });
+    }
+}
+
+test "colour noise reduction removes a blue speck without moving luminance or bleeding over a colour edge" {
+    var data: [21 * 3]f32 = @splat(0.25);
+    data[8] += 0.02;
+    for (11..21) |i| data[i * 3 + 2] = 0.9;
+    const original = data;
+    var pic = develop.Picture{ .pixels = &data, .width = 21, .height = 1, .full_long_edge = 21 };
+    try apply(&pic, .{ .chroma = 100, .chroma_detail = 100, .smoothness = 50 }, std.testing.allocator);
+    try std.testing.expect(data[8] < 0.255);
+    try std.testing.expect(data[32] < 0.255);
+    for (0..21) |i| try std.testing.expectApproxEqAbs(local.luminance(original[i * 3 ..][0..3].*), local.luminance(data[i * 3 ..][0..3].*), 1e-6);
+}
+
+test "luminance detail and contrast retain structure while reducing a low contrast impulse" {
+    var values: [3]f32 = undefined;
+    for ([_]f32{ 0, 100, 0 }, [_]f32{ 0, 0, 100 }, &values) |detail, contrast, *v| {
+        var data: [5 * 3]f32 = @splat(0.25);
+        @memset(data[6..9], 0.31);
+        var pic = develop.Picture{ .pixels = &data, .width = 5, .height = 1, .full_long_edge = 5 };
+        try apply(&pic, .{ .luminance = 75, .luma_detail = detail, .luma_contrast = contrast }, std.testing.allocator);
+        v.* = data[6];
+        try std.testing.expect(v.* > 0.25 and v.* < 0.31);
+    }
+    try std.testing.expect(values[0] < values[1] and values[0] < values[2]);
+}

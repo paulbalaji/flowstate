@@ -79,6 +79,17 @@ fn rootIfd(data: []const u8) !Ifd {
     return Ifd.init(data, .little, 8);
 }
 
+// Call after parse has verified A/D65 and unity AnalogBalance.
+pub fn cameraProfile(data: []const u8) !@import("dcp.zig").Profile {
+    const root = try rootIfd(data);
+    return .{
+        .matrix1 = try dng.colourMatrix(root, 50721),
+        .matrix2 = try dng.colourMatrix(root, 50722),
+        .illuminant1 = 17,
+        .illuminant2 = 21,
+    };
+}
+
 // Read EXIF for import defaults or Monochrome contrast after validating the layout.
 pub fn importIso(data: []const u8) !u16 {
     return dng.importIso(try rootIfd(data));
@@ -137,9 +148,9 @@ pub fn parse(data: []const u8) !Input {
         return error.UnsupportedDng;
 
     const black, const white = try sensorLevels(raw);
-    const payload = try dng.region(data, try long(raw, 273), try long(raw, 279));
+    const payload = dng.region(data, try long(raw, 273), try long(raw, 279)) catch return error.DamagedFile;
     if (!std.mem.startsWith(u8, payload, "\xff\xd8") or !std.mem.endsWith(u8, payload, "\xff\xd9"))
-        return error.UnsupportedJpeg;
+        return error.DamagedFile;
     return .{
         .payload = payload,
         .neutral = try asShot(root),
@@ -275,9 +286,9 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     }
     data = original;
     data[659] = 0;
-    try std.testing.expectError(error.UnsupportedJpeg, parse(&data));
+    try std.testing.expectError(error.DamagedFile, parse(&data));
     dng.field(&data, 250, .little, 273, 4, 1, 0xffffffff);
-    try std.testing.expectError(error.InvalidOffset, parse(&data));
+    try std.testing.expectError(error.DamagedFile, parse(&data));
     dng.field(&data, 250, .little, 273, 4, 2, 656);
     try std.testing.expectError(error.InvalidDirectory, parse(&data));
 }
@@ -334,4 +345,26 @@ test "GR III requires unit DNG baseline sharpness when present" {
     _ = try parse(&data);
     data[468] = 2;
     try std.testing.expectError(error.UnsupportedDng, parse(&data));
+}
+
+test "GR III camera profile needs two signed matrices even when external rendering is possible" {
+    const original = fixture();
+    _ = try parse(&original);
+    try std.testing.expectError(error.MissingTag, cameraProfile(&original));
+    var bytes: [184]u8 = @splat(0);
+    @memcpy(bytes[0..8], original[0..8]);
+    bytes[8] = 2;
+    dng.field(&bytes, 10, .little, 50721, 10, 9, 40);
+    dng.field(&bytes, 22, .little, 50722, 10, 9, 112);
+    for (0..18) |i| {
+        const pos = 40 + 8 * i;
+        bytes[pos] = if (i % 9 % 4 == 0) 1 else 0;
+        bytes[pos + 4] = 1;
+    }
+    bytes[112] = 2;
+    const p = try cameraProfile(&bytes);
+    try std.testing.expectEqual(1.0, p.matrix1.?[0]);
+    try std.testing.expectEqual(2.0, p.matrix2.?[0]);
+    bytes[116] = 0;
+    try std.testing.expectError(error.UnsupportedDng, cameraProfile(&bytes));
 }
