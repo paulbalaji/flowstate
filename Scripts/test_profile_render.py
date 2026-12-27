@@ -830,7 +830,7 @@ class ProfileRenderTests(unittest.TestCase):
         np.testing.assert_array_equal(curve, 65535 - curve[::-1])
 
     def canon_plus_one_fixture(self):
-        meta = dict(self.meta, model="Canon EOS 5D Mark IV", decoder="silvergrain-cr2", demosaic="5d4-directional",
+        meta = dict(self.meta, model="Canon EOS 5D Mark IV", decoder="flowstate-cr2", demosaic="5d4-directional",
                     iso=100, black=[512, 511, 511, 512], white=16383, crop=[12, 12, 6720, 4480], orientation=1)
         (self.root / "meta.json").write_text(json.dumps(meta))
         self.tags = [t for t in self.tags if t[0] != 50708] + [(50708, "s", 0, meta["model"], False)]
@@ -886,7 +886,7 @@ class ProfileRenderTests(unittest.TestCase):
                 np.testing.assert_array_equal(prophoto.read_tiff(actual), prophoto.read_tiff(expected))
 
     def test_5d4_color_detail_rejects_other_recipes(self):
-        canon = dict(self.meta, model="Canon EOS 5D Mark IV", decoder="silvergrain-cr2",
+        canon = dict(self.meta, model="Canon EOS 5D Mark IV", decoder="flowstate-cr2",
                      demosaic="5d4-directional", black=[2048]*4, orientation=1, crop=[12, 12, 6720, 4480], iso=6400)
         params = dict(canon_color_detail=True, enhanced_profile=self.root / "color.xmp",
                       fitted_tone=True, prophoto_reference=self.root / "ref.tif")

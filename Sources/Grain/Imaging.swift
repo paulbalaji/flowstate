@@ -94,7 +94,7 @@ extension Edits {
 package actor Imaging {
     let context: CIContext
     let previews: URL
-    // Lightroom Classic's resources folder holds the Adobe profiles. Silvergrain bundles none.
+    // Lightroom Classic's resources folder holds the Adobe profiles. flowstate bundles none.
     package nonisolated let lightroom: URL?
     package nonisolated let engine = EngineQueue()
     // Bytes of memory in this Mac. Tests make it small.

@@ -11,7 +11,7 @@ extension Checks {
         let nested = search.appending(path: "Nested")
         try files.createDirectory(at: nested, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
-        let project = folder.appending(path: "Session.silvergrain")
+        let project = folder.appending(path: "Session.flowstate")
         let db = try Catalogue.project(project, cache: folder, create: true)
         let viewer = Imaging(previews: db.previews)
 
@@ -117,7 +117,7 @@ extension Checks {
 
     // Fail after two successful UPDATEs, regardless of which family is written first.
     @MainActor private static func checkRecoveryRollback(_ matches: [FolderMatch], rows: [Photo], folder: URL) async throws {
-        let project = folder.appending(path: "Rollback.silvergrain")
+        let project = folder.appending(path: "Rollback.flowstate")
         try Catalogue.project(project, cache: folder, create: true).save(rows)
         let sql = """
         CREATE TABLE writes (path TEXT);

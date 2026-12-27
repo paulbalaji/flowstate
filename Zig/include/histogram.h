@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_HISTOGRAM_H
-#define SILVERGRAIN_HISTOGRAM_H
+#ifndef FLOWSTATE_HISTOGRAM_H
+#define FLOWSTATE_HISTOGRAM_H
 
 #include <stddef.h>
 #include <stdint.h>
