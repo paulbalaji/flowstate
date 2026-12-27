@@ -3,7 +3,7 @@ import GrainZig
 
 package enum WorkspaceShortcut: Equatable {
     case grid, loupe, develop, gridStyle, info, full, lights(Int), clipping, crop, balance, mono, compare, zoom, before
-    case comparePhotos, label(ColourLabel, advance: Bool)
+    case comparePhotos
     case swapCropAspect, acceptCrop
     case navigate(Int, extend: Bool), space, panels(all: Bool), escape, header, strip, sidebar, inspector, toolbar
     case rate(Int, advance: Bool), flag(Flag, advance: Bool), star(Int), rotate(Int)
@@ -37,9 +37,6 @@ package enum WorkspaceShortcut: Equatable {
         let value = Int(command.value)
         switch command.action {
         case SG_ACTION_COMPARE_PHOTOS: self = .comparePhotos
-        case SG_ACTION_LABEL:
-            guard let label = ColourLabel(rawValue: value) else { return nil }
-            self = .label(label, advance: command.shift)
         case SG_ACTION_GRID: self = .grid
         case SG_ACTION_LOUPE: self = .loupe
         case SG_ACTION_DEVELOP: self = .develop
@@ -103,7 +100,6 @@ package enum WorkspaceShortcut: Equatable {
         }
         switch self {
         case .comparePhotos: return make(SG_ACTION_COMPARE_PHOTOS)
-        case let .label(label, advance): return make(SG_ACTION_LABEL, label.rawValue, shift: advance)
         case .grid: return make(SG_ACTION_GRID)
         case .loupe: return make(SG_ACTION_LOUPE)
         case .develop: return make(SG_ACTION_DEVELOP)

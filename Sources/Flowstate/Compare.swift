@@ -58,18 +58,12 @@ import SwiftUI
         focus(state.active, in: lib)
     }
 
-    func move(_ slot: Int, by delta: CGPoint, jump: Bool, in lib: Library) {
-        sg_compare_move(&state, slot, delta.x, delta.y, jump)
-        focus(slot, in: lib)
-    }
-
     // Compare owns these keys only while its canvas has the workspace.
     func handle(_ input: String, modifiers: NSEvent.ModifierFlags, repeating: Bool, in lib: Library) -> Bool {
         guard modifiers.isDisjoint(with: [.command, .option, .control]) else { return false }
         if !modifiers.contains(.shift) {
             switch input.lowercased() {
             case "\r", "\u{3}": if !repeating { swap(in: lib) }
-            case "k": if !repeating { state.locked.toggle() }
             case "\u{f700}": focus((state.active + state.count - 1) % state.count, in: lib)
             case "\u{f701}": focus((state.active + 1) % state.count, in: lib)
             default: return false
@@ -93,10 +87,8 @@ import SwiftUI
             lib.comparison = nil
             lib.refresh()
             lib.send(action)
-        case .space, .zoom: state.zoom.toggle()
-        case .magnify(let direction): state.zoom = direction > 0
         case .navigate(let direction, _): step(direction, in: lib)
-        case .flag, .rate, .star, .label: return false
+        case .flag, .rate, .star: return false
         default: break
         }
         return true
@@ -112,11 +104,6 @@ extension Library {
         switch key {
         case let .flag(value, next): advance = next; update = { $0.flag = value }
         case let .rate(value, next): advance = next; update = { $0.rating = value }
-        case let .label(value, next):
-            advance = next
-            let clear = sg_mark_selection(workspace) && comparison == nil
-                ? selection.allSatisfy { $0.colourLabel == value } : active?.colourLabel == value
-            update = { $0.colourLabel = clear ? nil : value }
         case let .star(delta):
             advance = false
             update = { $0.rating = Int(sg_next_rating(Int32(clamping: $0.rating), Int32(delta))) }
@@ -134,20 +121,5 @@ extension Library {
             if let next, error == nil, let item = visible.first(where: { $0.id == next }) { select(item) }
         }
         return true
-    }
-}
-
-struct ColourMark: View {
-    let label: ColourLabel
-    var body: some View {
-        let colour: Color = switch label {
-        case .red: .red
-        case .yellow: .yellow
-        case .green: .green
-        case .blue: .blue
-        }
-        Text(String(label.rawValue)).font(.figures(10)).foregroundStyle(Color.active)
-            .padding(.horizontal, 3).background(colour.opacity(0.4)).overlay(alignment: .bottom) { colour.frame(height: 2) }
-            .accessibilityLabel(String(describing: label).capitalized + " label")
     }
 }

@@ -9,7 +9,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Press C in Library to compare two to six photos. Use Left and Right to change the candidate and Return to put it first.
-- Keys 6 to 9 add red, yellow, green and blue labels. Press the same key again to clear a label. Hold Shift to advance.
 - Presets are a list in folders. Each one shows what it changes, adapts and skips on the current photo.
 - All photos, Picked, Rejected, Duplicates and collections show how many photos they hold.
 - A Library menu for collections, folders and shooting statistics.

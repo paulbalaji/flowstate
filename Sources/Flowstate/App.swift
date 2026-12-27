@@ -618,7 +618,6 @@ struct Workspace: View {
                 .accessibilityLabel("\(item.name), \(issue.badgeTitle) original")
                 .help(issue.badgeTitle + " · " + issue.badgeHelp)
             }
-            if let label = item.colourLabel { ColourMark(label: label).photoPlate() }
             if item.edits.framing != nil {
                 Glyph(.crop, size: 12, label: "Imported crop").foregroundStyle(Color.active).photoPlate()
                     .help("Imported crop · Press R to replace or reset")
@@ -740,7 +739,7 @@ struct Workspace: View {
         case .selectAll: lib.selected = Set(lib.visible.map(\.id))
         case .rotate(let turn): lib.mark { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
-        case .rate, .flag, .label, .star, .comparePhotos: return false
+        case .rate, .flag, .star, .comparePhotos: return false
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
         case .swapCropAspect, .acceptCrop, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,

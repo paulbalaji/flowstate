@@ -37,7 +37,6 @@ typedef enum sg_action : uint8_t {
     SG_ACTION_TOOLBAR = 23,
     SG_ACTION_RATE = 24,
     SG_ACTION_FLAG = 25,
-    SG_ACTION_LABEL = 51,
     SG_ACTION_STAR = 26,
     SG_ACTION_ROTATE = 27,
     SG_ACTION_SELECT_ALL = 28,

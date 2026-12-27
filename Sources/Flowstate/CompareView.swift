@@ -21,7 +21,8 @@ struct CompareView: View {
                         let i = slot ?? count
                         let photo = lib.photos[session.slots[pane.index]]
                         VStack(spacing: 0) {
-                            FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo))
+                            FrameView(engine: lib.viewer, photo: photo, edge: 2048,
+                                      originalRevision: lib.revision(for: photo))
                                 .frame(width: max(0, width - 12), height: max(0, height - 36))
                                 .contentShape(Rectangle())
                                 .onTapGesture { if let slot { session.focus(slot, in: lib) } }
@@ -55,11 +56,12 @@ struct CompareView: View {
             if slot < session.state.count { session.focus(slot, in: lib) }
         } label: {
             HStack(spacing: 7) {
-                Text(slot == 0 ? "Select" : "Candidate").font(.system(size: Style.body, weight: .medium))
+                if slot == 0 || session.state.count == 2 {
+                    Text(slot == 0 ? "Select" : "Candidate").font(.system(size: Style.body, weight: .medium))
+                }
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
                 if photo.virtualCopy != nil { Text("Virtual copy") }
                 Spacer(minLength: 0)
-                if let label = photo.colourLabel { ColourMark(label: label) }
                 if photo.rating > 0 { Text(String(repeating: "★", count: min(5, photo.rating))).font(.figures(Style.small)) }
                 FlagMark(flag: photo.flag, size: 12)
             }

@@ -32,17 +32,15 @@ import Grain
     try key("c")
     guard let pair = lib.comparison, lib.active?.id == order[3] else { throw Failure("Wrong second frame") }
     try key("5")
-    try key("p")
-    try key("8", shift: true)
-    guard lib.active?.id == order[4], lib.photos.filter({ $0.rating != 0 || $0.flag != .none || $0.colourLabel != nil }).map(\.id) == [order[3]]
+    try key("p", shift: true)
+    guard lib.active?.id == order[4], lib.photos.filter({ $0.rating != 0 || $0.flag != .none }).map(\.id) == [order[3]]
     else { throw Failure("Marking a candidate changed the pair or skipped a frame") }
     undo.undo()
-    guard lib.active?.id == order[4], lib.photos.allSatisfy({ $0.colourLabel == nil }) else { throw Failure("Undo after advancing") }
+    guard lib.active?.id == order[4], lib.photos.allSatisfy({ $0.flag == .none }) else { throw Failure("Undo after advancing") }
     undo.redo()
     try key("\u{f702}")
-    guard lib.active?.id == order[3], lib.active?.colourLabel == .green, lib.active?.flag == .pick,
+    guard lib.active?.id == order[3], lib.active?.flag == .pick,
           lib.active?.rating == 5 else { throw Failure("Wrong candidate after Redo") }
-    try key("8")
     try key("\r")
     try key("x", shift: true)
     guard lib.active?.id == order[0], lib.photos[pair.index(0)].flag == .reject else { throw Failure("Lost Select after Swap") }
@@ -52,7 +50,7 @@ import Grain
     guard lib.active?.id == order[1] else { throw Failure("Next candidate followed the changed rating order") }
     try key("g")
     guard lib.selected == [order[0], order[3]], lib.current == order[3], lib.active?.flag == Flag.none,
-          try catalogue.load().allSatisfy({ $0.colourLabel == nil }) else { throw Failure("Lost selection or marks on return") }
+          try catalogue.load().allSatisfy({ $0.flag == .none }) else { throw Failure("Lost selection or marks on return") }
 
     // A filter can hide either member of the pair while it is being judged.
     lib.selected = [order[0]]
@@ -61,9 +59,9 @@ import Grain
     try key("c")
     guard let hidden = lib.active?.id else { throw Failure("No candidate under a rating filter") }
     try key("2")
-    try key("9")
+    try key("p")
     guard !lib.visible.contains(where: { $0.id == hidden }), lib.active?.id == hidden,
-          lib.active?.colourLabel == .blue else { throw Failure("A filtered candidate lost its next mark") }
+          lib.active?.flag == .pick else { throw Failure("A filtered candidate lost its next mark") }
     try key("g")
     lib.filter = SavedFilter(name: "")
     lib.current = order[3]
@@ -81,8 +79,4 @@ import Grain
     guard seen == Set(order) else { throw Failure("Unreachable burst frames") }
     try key("g")
     guard lib.selected == Set(order), lib.current == order[3] else { throw Failure("Lost the burst selection") }
-    try key("9")
-    guard lib.photos.allSatisfy({ $0.colourLabel == .blue }) else { throw Failure("Mixed colour labels inverted") }
-    try key("9")
-    guard try catalogue.load().allSatisfy({ $0.colourLabel == nil }) else { throw Failure("Labels reappeared on disk") }
 }

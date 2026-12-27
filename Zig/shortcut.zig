@@ -29,7 +29,6 @@ pub const Action = enum(u8) {
     toolbar = 23,
     rate = 24,
     flag = 25,
-    label = 51,
     star = 26,
     rotate = 27,
     select_all = 28,
@@ -125,7 +124,6 @@ pub fn resolve(scalar: u32, input: Input) Command {
     if (input.option and (key == '\t' or key == 0x19)) return .{ .action = .panels, .shift = shift };
     if (input.option) return .{};
     switch (key) {
-        '6'...'9' => return .{ .action = .label, .value = @intCast(key - '0'), .shift = shift },
         '0'...'5' => return .{ .action = .rate, .value = @intCast(key - '0'), .shift = shift },
         'p' => return .{ .action = .flag, .value = 1, .shift = shift },
         'x' => {
@@ -223,7 +221,7 @@ test "ratings, flags, selection, panels and lighting direction" {
         for (0..6) |stars| {
             try expectKey(@intCast('0' + stars), input, .{ .action = .rate, .value = @intCast(stars), .shift = shift });
         }
-        try expectKey('6', input, .{ .action = .label, .value = 6, .shift = shift });
+        try expectKey('6', input, .{});
         for ("pXu", [_]i8{ 1, -1, 0 }) |key, value| {
             try expectKey(key, input, .{ .action = .flag, .value = value, .shift = shift });
             try expectKey(key, .{ .shift = shift, .option = true }, .{});

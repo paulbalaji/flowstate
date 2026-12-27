@@ -55,7 +55,7 @@ extension Checks {
             let shift: NSEvent.ModifierFlags = advance ? .shift : []
             var culling: [Key] = (0...5).map { (String($0), .rate($0, advance: advance)) }
             culling += [("p", .flag(.pick, advance: advance)), ("x", .flag(.reject, advance: advance)),
-                        ("u", .flag(.none, advance: advance)), ("6", .label(.red, advance: advance)), ("9", .label(.blue, advance: advance))]
+                        ("u", .flag(.none, advance: advance)), ("6", nil), ("9", nil)]
             try routes(advance ? "cull and advance" : "cull in place", culling, shift)
             try routes(advance ? "extend selection" : "navigate", [
                 (left, .navigate(-1, extend: advance)), (right, .navigate(1, extend: advance))
