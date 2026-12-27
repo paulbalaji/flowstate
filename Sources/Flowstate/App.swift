@@ -519,7 +519,7 @@ struct Workspace: View {
                 } else {
                     Button { lib.sheet = .ingest } label: { Text("Import…").frame(maxWidth: .infinity) }
                         .disabled(lib.job != nil).help("Import (⇧⌘I)")
-                    let singleSelection = lib.selected.count == 1 && lib.visible.count > 1
+                    let singleSelection = lib.selected.count == 1 && (lib.visible.count > 1 || lib.activeStack != nil)
                     Button { lib.sheet = .export } label: {
                         Text(singleSelection ? "Export 1 photo…" : "Export…")
                             .frame(minWidth: singleSelection ? 102 : nil, maxWidth: .infinity)
@@ -604,7 +604,7 @@ struct Workspace: View {
             }.font(.system(size: Style.small, weight: .medium)).buttonStyle(ToolButtonStyle(width: 22)).padding(.leading, -8)
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
-            Text(photoCountLabel(lib.visible.count) + (lib.visible.count > 1 ? ", \(lib.selected.count) selected" : ""))
+            Text(lib.selectionSummary)
                 .font(.figures(Style.body)).layoutPriority(1).padding(.trailing, 9)
             if let photo = lib.active {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
@@ -681,6 +681,9 @@ struct Workspace: View {
                                           current: lib.current == photo.id, selected: lib.selected.contains(photo.id),
                                           side: layout.stripCell.width, originalRevision: lib.revision(for: photo),
                                           export: lib.exporting[photo.id])
+                                .overlay(alignment: .topLeading) {
+                                    if lib.exporting[photo.id] == nil { stackBadge(photo, compact: true).padding(3) }
+                                }
                         }
                     }
                 }.padding(.horizontal, Style.edge - FilmstripCell.inset(layout.stripCell.width))
@@ -722,6 +725,9 @@ struct Workspace: View {
                     }
                     .frame(width: area.size.width, height: area.size.height)
                     .overlay(alignment: .bottom) { EngineNote(lib: lib) }
+                    .overlay(alignment: .topTrailing) {
+                        if !lib.develop { stackBadge(photo).padding(5) }
+                    }
                     .overlay(alignment: .topLeading) {
                         if state.info != 0 && !lib.compare {
                             VStack(alignment: .leading) {

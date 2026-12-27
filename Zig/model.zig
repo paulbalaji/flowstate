@@ -139,6 +139,7 @@ const Model = struct {
     keys: std.StringHashMapUnmanaged(usize) = .empty,
     ids: std.AutoHashMapUnmanaged(u64, usize) = .empty,
     digests: std.StringHashMapUnmanaged(usize) = .empty,
+    matched: usize = 0,
     next: u64 = 1,
     copies: usize = 0,
     groups: std.AutoHashMapUnmanaged(StackID, Group) = .empty,
@@ -530,10 +531,15 @@ export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]con
     if (facet < 0) {
         if (q.ordering != 0) std.mem.sort(usize, slots[0..n], Sort{ .photos = m.photos.items, .order = q.ordering }, Sort.less);
         for (slots[0..n], 0..) |slot, i| m.photos.items[slot].visible = i;
+        m.matched = n;
         n = foldGroups(m, slots[0..n]) catch @panic("out of memory");
         groupCopies(m, slots[0..n]) catch @panic("out of memory");
     }
     return n;
+}
+
+export fn sg_model_matched(m: *const Model) usize {
+    return m.matched;
 }
 
 export fn sg_model_identity(m: *const Model, slot: usize) u64 {

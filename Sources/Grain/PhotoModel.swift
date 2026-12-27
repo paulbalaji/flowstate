@@ -270,6 +270,8 @@ extension PhotoModel {
 }
 
 extension PhotoModel {
+    package var matched: Int { sg_model_matched(model) }
+
     package func stack(at slot: Int) -> sg_stack? {
         let info = sg_model_stack(model, slot)
         return info.shots == 0 ? nil : info

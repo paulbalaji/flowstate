@@ -31,6 +31,7 @@ typedef struct {
     size_t top, shots, number, files;
     bool expanded, partial;
 } sg_stack;
+size_t sg_model_matched(const sg_model *model);
 sg_stack sg_model_stack(const sg_model *model, size_t slot);
 void sg_model_expand(sg_model *model, size_t slot, bool expanded);
 size_t sg_model_members(const sg_model *model, size_t slot, size_t *slots, bool representatives);

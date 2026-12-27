@@ -2249,6 +2249,13 @@ extension Library {
         return model.stack(at: slot)
     }
 
+    var selectionSummary: String {
+        if !searchPending, model.matched > visible.count {
+            return "\(visible.count) shown · \(model.matched - visible.count) in stacks · \(selected.count) selected"
+        }
+        return photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count) selected" : "")
+    }
+
     var activeStack: sg_stack? { stack(current) }
     var statisticsPhotos: [Photo] { model.allMatches(visible) }
 
