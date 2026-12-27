@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+@testable import Flowstate
 import Grain
 import SQLite3
 

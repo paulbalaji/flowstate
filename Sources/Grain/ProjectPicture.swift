@@ -101,8 +101,10 @@ extension Imaging {
         func thumbnail(_ slot: Int) -> Bool {
             if found[slot] != nil { return true }
             let photo = photos[slot]
+            guard let grid = try? gridKey(photo) else { all[slot].hidden = true; return false }
             let embedded = photo.edits == photo.initialEdits ? file(Self.key(photo, "embedded")) : nil
-            for file in [try? gridFile(photo), embedded].compactMap({ $0 }) {
+            // Not `savedFile`, which asks the original's drive.
+            for file in [file(grid), beforeLamps(grid), embedded].compactMap({ $0 }) {
                 guard let size = ProjectPicture.size(of: file) else { continue }
                 found[slot] = (file, size.width / size.height)
                 return true

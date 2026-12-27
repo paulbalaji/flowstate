@@ -21,10 +21,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
 - Eject a card from the list of sources in Import.
 - Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again.
+- Previews take up less space. An edit replaces the preview it drew before instead of leaving it on disk.
 
 ### Fixed
 
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
+- flowstate opens its window at every start. If you closed the window before quitting and macOS is set to keep windows, it used to start without one.
+- Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG. Previews of all RAW photos are drawn again once, as you scroll to or open them.
+- At high ISO, Loupe could keep a slightly noisier preview than the photo shows in Develop, if the grid drew it first.
 
 ## [0.5.2] - 2026-12-27
 
