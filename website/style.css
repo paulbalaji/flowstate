@@ -180,9 +180,10 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .releases > li > ul { grid-column: 3 }
 .releases > li > h2 + ul { grid-column: 2 / -1 }
 .releases :is(h2, h3) { font: var(--big); letter-spacing: -.04em; line-height: 1 }
-.releases :is(h2, h3) a { text-decoration: none }
-.releases :is(h2, h3) a:hover { text-decoration: underline 2px }
+.releases :is(h2, h3) > a { text-decoration: none }
+.releases :is(h2, h3) > a:hover { text-decoration: underline 2px }
 .when { display: block; margin-top: .6rem; color: var(--text); font-size: 1rem; font-weight: 400; line-height: 1.5; letter-spacing: 0 }
+.when a { display: block; width: fit-content; margin-top: .25rem }
 .released .when::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
 .releases ul { display: grid; gap: .75rem; align-content: start; max-width: 40rem }
 .releases ul strong { display: block }
@@ -195,6 +196,7 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .topic { display: grid; grid-template-columns: 1.35fr 1fr; gap: 1rem var(--gutter); align-items: end }
 .topic h1 { max-width: none }
 .topic .when { margin: 0 0 1rem }
+.topic .when a { display: inline }
 .now::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
 .topic + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
 .panel p + p:not(.bar, .note) { margin-top: 1rem }
