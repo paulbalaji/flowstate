@@ -88,7 +88,8 @@ package struct VerifiedMove: Sendable {
         for (photo, file) in requests {
             try Task.checkCancellation()
             let url = file.standardizedFileURL.resolvingSymlinksInPath()
-            guard url.isFileURL, !requireDirect || file == url, url != photo.url, url.pathExtension.uppercased() == photo.format,
+            guard url.isFileURL, !requireDirect || file == url,
+                  url != photo.url || (photo.needsDetails && !requireDirect), url.pathExtension.uppercased() == photo.format,
                   let after = try FileStamp(url),
                   !photo.needsDetails || photo.pendingMatch(url, after) else {
                 throw Failure("The chosen file does not match the original.")

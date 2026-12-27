@@ -89,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Locate Original can finish adding an edited photo restored to its original location.
 - Copy only adds an XMP file beside the photos it checked on that drive.
 - Export checks again before replacing a file so an original restored to the catalogue stays safe.
 - Adding or copying photos keeps existing edits if a filename is taken during import.

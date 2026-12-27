@@ -580,7 +580,8 @@ package final class Catalogue {
         try check(sg_catalogue_begin_relink(db))
         defer { sg_catalogue_rollback(db) }
         let sources = Set(moves.map { $0.photo.url })
-        let destinations = Set(moves.map(\.destination))
+        // An explicitly confirmed, unfinished original can be back at its own path.
+        let destinations = Set(moves.filter { $0.destination != $0.photo.url }.map(\.destination))
         var families = [URL: [Photo]]()
         var linked = Set<URL>()
         let root = relocation?.source.path
