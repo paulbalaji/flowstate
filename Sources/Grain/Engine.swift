@@ -146,9 +146,9 @@ package actor EngineQueue {
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
-    // A reduced 60 MP frame holds 17 MB. The full one holds about 450 MB and is
-    // dropped as soon as it has been reduced.
-    package static let limit = 8
+    // A reduced 60 MP frame holds about 136 MB once it has edits. The full one
+    // holds about 600 MB and is dropped as soon as it has been reduced.
+    package static let limit = 6
 
     package nonisolated func frame(_ digest: String) -> EngineFrame? {
         cache.withLock { cache in
