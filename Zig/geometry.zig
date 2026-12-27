@@ -169,20 +169,22 @@ const Frame = struct {
         };
     }
 
-    fn axis(self: Frame, relative: Point, turns: u32) Point {
-        const x = relative[0];
-        const y = relative[1];
-        const r = switch (turns % 4) {
-            0 => relative,
-            1 => pair(y, -x),
-            2 => -relative,
-            else => pair(-y, x),
-        };
-        return rotate(r * self.stretch, self.cosine, self.sine);
+    /// A direction in the crop, seen in the turned photo it was taken from.
+    fn direction(self: Frame, v: Point, turns: u32) Point {
+        return turned(rotate(turned(v, 4 - turns % 4) * self.stretch, self.cosine, self.sine), turns);
     }
 };
 
 /// Clockwise quarter turns around the origin.
+fn turned(p: Point, turns: u32) Point {
+    return switch (turns % 4) {
+        0 => p,
+        1 => pair(-p[1], p[0]),
+        2 => -p,
+        else => pair(p[1], -p[0]),
+    };
+}
+
 pub const Plan = struct {
     inverse: Matrix,
     size: Point,
@@ -238,15 +240,19 @@ pub const Plan = struct {
         const diagonal = @sqrt(@reduce(.Add, centre * centre));
         const distortion = s.distortion / 180;
         const safe = pair(safeRadius(centre[0], diagonal, distortion), safeRadius(centre[1], diagonal, distortion));
-        const origin = pair(crop.x, size[1] - crop.y - crop.height);
-        const extent_px = pair(crop.width, crop.height);
-        const framing = perspective.affine(frame.axis(.{ 1, 0 }, s.turns), frame.axis(.{ 0, 1 }, s.turns), frame.centre);
-        const adjusted = product(framing, product(manual(size, s), perspective.translate(origin)));
-        // An inset crop must select the same pixels as the full corrected picture.
-        // Establish the lens and guide coverage before applying that crop.
+        // Correct the whole turned photo once. A crop then selects the
+        // same pixels as the unframed view, even with manual offsets.
+        const whole = if (s.turns % 2 == 0) source else pair(source[1], source[0]);
+        const back = 4 - s.turns % 4;
+        const unturn = perspective.affine(turned(.{ 1, 0 }, back), turned(.{ 0, 1 }, back), centre);
+        const adjusted = product(unturn, manual(whole, s));
+        const corner = pair(crop.x, size[1] - crop.y - crop.height) - size * pair(0.5, 0.5);
+        const origin = whole * pair(0.5, 0.5) + turned(frame.centre - centre, s.turns) + frame.direction(corner, s.turns);
+        const framing = perspective.affine(frame.direction(.{ 1, 0 }, s.turns), frame.direction(.{ 0, 1 }, s.turns), origin);
         const lens = try constrain(perspective.identity, source, centre, safe);
         const upright = if (guided) try constrain(product(perspective.scale(source[0], source[1]), product(perspective.inverse(s.upright).?, perspective.scale(1 / source[0], 1 / source[1]))), source, centre, centre) else perspective.identity;
-        const framed_map = try constrain(product(upright, adjusted), extent_px, centre, centre);
+        const corrected = try constrain(product(upright, adjusted), whole, centre, centre);
+        const framed_map = try constrain(product(corrected, framing), pair(crop.width, crop.height), centre, centre);
         return .{
             .inverse = product(lens, framed_map),
             // Cell spacing follows the delivery. The uncropped native edge
@@ -380,9 +386,9 @@ test "straightened crop, half turn, Transform, distortion and resize stay regist
     }, allocator);
     try std.testing.expectEqual(512, picture.width);
     try std.testing.expectEqual(320, picture.height);
-    // Reference grid after fitting the lens field. Invert the measured radial displacement,
+    // Reference grid for a crop after Transform. Invert the measured radial displacement,
     // scale the radius by 0.85960038 (short edge bound), then apply the displacement.
-    for ([_]usize{ 10260, 82176, 148942 }, [_][2]f32{ .{ 839.382, 595.198 }, .{ 509.184, 487.217 }, .{ 224.404, 368.943 } }) |i, expected| {
+    for ([_]usize{ 10260, 82176, 148942 }, [_][2]f32{ .{ 849.609, 599.635 }, .{ 518.008, 492.645 }, .{ 240.203, 378.746 } }) |i, expected| {
         for (expected, data[3 * i ..][0..2]) |v, got| try std.testing.expectApproxEqAbs(v, got, 0.5);
     }
 }
