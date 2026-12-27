@@ -24,6 +24,8 @@ enum Style {
     // One grid for both side panels. Text, numbers and buttons keep `edge` from both sides, a row
     // under a heading starts `indent` further in, and a highlight reaches `bleed` past the text.
     static let edge: CGFloat = 10, indent: CGFloat = 14, bleed: CGFloat = 6
+    /// Around everything in a dialogue.
+    static let margin: CGFloat = 14
     static let headerHeight: CGFloat = 28, row: CGFloat = 22, groupGap: CGFloat = 8
     /// One line runs down the right column. Names end at it. Headings, tracks and values start from it.
     static let axis = CGFloat(SliderScale.row.label_width + SliderScale.row.gap)

@@ -14,20 +14,20 @@ struct CollectionPanel: View {
                     .dropDestination(for: CollectionItem.self) { items, _ in lib.addToCollection(name, dropped: items) }
                     .contextMenu {
                         Button("Rename…") { lib.scope = scope; lib.sheet = .rename }
-                        Button("Remove collection") { lib.replaceCollection(name, with: nil) }
+                        Button("Remove Collection") { lib.replaceCollection(name, with: nil) }
                     }
             }
             ForEach(lib.savedFilters, id: \.name) { saved in
                 // No number. It would mean searching the whole catalogue after every change.
                 SidebarRow(title: saved.name, symbol: "magnifyingglass", selected: lib.smartCollection == saved) { lib.recall(saved) }
                     .help("Smart collection. Searches all photos for " + saved.name)
-                    .contextMenu { Button("Delete smart collection") { lib.deleteFilter(saved) } }
+                    .contextMenu { Button("Delete Smart Collection") { lib.deleteFilter(saved) } }
             }
         } actions: { shown in
             HeadingMenu(title: "Add a collection", shown: shown) { close in
-                Button("New from selection…") { close(); lib.sheet = .album }.disabled(lib.current == nil)
+                Button("New Collection from Selection…") { close(); lib.sheet = .album }.disabled(lib.current == nil)
                 if !lib.develop {
-                    Button("New smart collection from filters…") { close(); lib.sheet = .smart }
+                    Button("New Smart Collection from Filters…") { close(); lib.sheet = .smart }
                         .disabled(lib.filter == SavedFilter(name: ""))
                 }
                 if !lib.albums.isEmpty, lib.current != nil {

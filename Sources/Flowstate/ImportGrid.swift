@@ -121,24 +121,26 @@ struct ImportGrid: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Text("\(selection.selectedCount) of \(selection.files.count) selected")
-                    .font(.figures(Style.body)).lineLimit(1)
-                if selection.sourceCount > 1 {
-                    ViewThatFits {
-                        Text("·  \(selection.sourceCount) sources").foregroundStyle(Color.quietInk)
-                        EmptyView()
+            if !selection.files.isEmpty {
+                HStack(spacing: 6) {
+                    Text("\(selection.selectedCount) of \(selection.files.count) selected")
+                        .font(.figures(Style.body)).lineLimit(1)
+                    if selection.sourceCount > 1 {
+                        ViewThatFits {
+                            Text("·  \(selection.sourceCount) sources").foregroundStyle(Color.quietInk)
+                            EmptyView()
+                        }
                     }
+                    Spacer(minLength: 0)
+                    Button("All") { selection.selectAll(true) }
+                        .disabled(selection.selectedCount == selection.files.count)
+                        .help("Select all photos")
+                    Button("None") { selection.selectAll(false) }
+                        .disabled(selection.selectedCount == 0)
+                        .help("Deselect all photos")
                 }
-                Spacer(minLength: 0)
-                Button("All") { selection.selectAll(true) }
-                    .disabled(selection.selectedCount == selection.files.count)
-                    .help("Select all photos")
-                Button("None") { selection.selectAll(false) }
-                    .disabled(selection.selectedCount == 0)
-                    .help("Deselect all photos")
+                .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
             }
-            .buttonStyle(StudioButtonStyle()).padding(7).background(Color.panel)
             Group {
                 if selection.scanning {
                     HStack {
@@ -149,7 +151,7 @@ struct ImportGrid: View {
                 } else if let error = selection.error {
                     Text(error).lineLimit(4).help(error).padding()
                 } else if selection.files.isEmpty {
-                    Text(selection.sourceCount == 0 ? "Choose files or folders to preview photos." : "No supported photos found.")
+                    Text(selection.sourceCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
                         .foregroundStyle(Color.quietInk).padding()
                 } else {
                     ScrollView {

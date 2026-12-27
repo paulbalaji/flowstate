@@ -21,9 +21,9 @@ struct ImportWorkspace: View {
 
     private var summary: String {
         if let message { return message }
-        if !copy { return "Add in place  ·  Originals stay in their current folders" }
-        if let target { return "Copy to  " + target.path + "  ·  Skip identical files" }
-        return destination == nil ? "Choose a destination on the right." : "Enter a valid photographer folder name."
+        if !copy { return "Photos stay where they are" }
+        if let target { return "Copies to " + target.path + " and skips identical files" }
+        return destination == nil ? "Choose a destination on the right" : "Enter a valid photographer folder name"
     }
 
     var body: some View {
@@ -39,7 +39,7 @@ struct ImportWorkspace: View {
                     Button("Choose files…", action: chooseFiles)
                         .help("Select individual files or multiple folders with macOS")
                 }
-                .padding(.horizontal, 14).frame(height: 46).background(Color.panel)
+                .padding(.horizontal, Style.margin).frame(height: 46).background(Color.panel)
                 HStack(spacing: 1) {
                     ImportBrowser(folder: Binding(get: { source }, set: { select([$0]) }), title: "Source")
                         .frame(width: max(210, layout.left))
@@ -70,13 +70,13 @@ struct ImportWorkspace: View {
                     if copy { Toggle("Create photographer subfolder", isOn: $byPhotographer) }
                     Spacer(minLength: 0)
                     Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
-                    Button(photoCountLabel(selection.selectedCount, verb: "Import"), action: submit)
+                    Button(selection.selectedCount == 0 ? "Import" : photoCountLabel(selection.selectedCount, verb: "Import"), action: submit)
                         .buttonStyle(StudioButtonStyle(primary: true))
                         .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && target == nil))
-                }.padding(.horizontal, 12).frame(height: 44).background(Color.panel)
+                }.padding(.horizontal, Style.margin).frame(height: 44).background(Color.panel)
                 Text(summary).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(message == nil ? Color.quietInk : Color.warning)
-                    .padding(.horizontal, 12).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Style.margin).frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 26).help(summary)
             }
         }

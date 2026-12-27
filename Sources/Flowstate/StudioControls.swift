@@ -122,21 +122,30 @@ struct ModuleButtonStyle: ButtonStyle {
 struct StudioField: View {
     private let placeholder: String
     @Binding private var text: String
+    /// The end of a path says where it leads, so that end shows until someone types.
+    private let path: Bool
     @Environment(\.isEnabled) private var enabled
     @FocusState private var focused: Bool
 
-    init(_ placeholder: String, text: Binding<String>) {
+    init(_ placeholder: String, text: Binding<String>, path: Bool = false) {
         self.placeholder = placeholder
         _text = text
+        self.path = path
     }
 
     var body: some View {
+        let resting = path && !focused && !text.isEmpty
         TextField("", text: $text).textFieldStyle(.plain).focused($focused)
-            .font(.system(size: Style.body)).foregroundStyle(enabled ? Color.ink : .disabledInk)
+            .font(path ? .fileName(Style.body) : .system(size: Style.body))
+            .foregroundStyle(resting ? Color.clear : enabled ? .ink : .disabledInk)
             .padding(.horizontal, 7).frame(height: 24).chip(.well)
             .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(Color.rule).allowsHitTesting(false))
             .focusRing(focused)
             .overlay(alignment: .leading) {
+                if resting {
+                    Text(text).font(.fileName(Style.body)).foregroundStyle(enabled ? Color.ink : .disabledInk)
+                        .lineLimit(1).truncationMode(.head).padding(.horizontal, 7).allowsHitTesting(false).accessibilityHidden(true)
+                }
                 if text.isEmpty {
                     Text(placeholder).font(.system(size: Style.body)).foregroundStyle(enabled ? Color.quietInk : .disabledInk)
                         .lineLimit(1).padding(.horizontal, 7).allowsHitTesting(false).accessibilityHidden(true)

@@ -633,11 +633,11 @@ struct Workspace: View {
         .onTapGesture { lib.select(item, modifiers: NSEvent.modifierFlags) }
         .draggable(CollectionItem(id: item.id, url: item.url))
         .contextMenu {
-            Button("Adjust capture time…") { if !lib.selected.contains(item.id) { lib.select(item) }; lib.sheet = .time }
+            Button("Adjust Capture Time…") { if !lib.selected.contains(item.id) { lib.select(item) }; lib.sheet = .time }
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
             Button("Locate Original…") { lib.locateOriginal(item) }.disabled(projects.busy)
             if case .album(let name) = lib.scope {
-                Button("Remove from collection") { lib.change([item.id]) { $0.albums.remove(name) } }
+                Button("Remove from Collection") { lib.change([item.id]) { $0.albums.remove(name) } }
             }
         }
     }

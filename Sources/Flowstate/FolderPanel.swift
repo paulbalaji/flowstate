@@ -30,13 +30,13 @@ struct FolderPanel: View {
             }
         } actions: { shown in
             HeadingMenu(title: "Track or show folders", shown: shown) { close in
-                Button("Track folder…") { close(); lib.chooseTrackedFolder() }.disabled(!lib.canUpdateOriginals || lib.scanningFolders)
+                Button("Track Folder…") { close(); lib.chooseTrackedFolder() }.disabled(!lib.canUpdateOriginals || lib.scanningFolders)
                 if !lib.trackedFolders.isEmpty {
-                    Button("Look for new photos") { close(); lib.scanFolders() }.disabled(!lib.canUpdateOriginals || lib.scanningFolders)
+                    Button("Look for New Photos") { close(); lib.scanFolders() }.disabled(!lib.canUpdateOriginals || lib.scanningFolders)
                 }
                 Button { close(); lib.includeSubfolders.toggle() } label: {
                     HStack {
-                        Text("Show photos in subfolders")
+                        Text("Show Photos in Subfolders")
                         Spacer()
                         if lib.includeSubfolders { Image(systemName: "checkmark").font(.system(size: 10, weight: .medium)) }
                     }
@@ -53,9 +53,9 @@ struct FolderPanel: View {
             .help(path + (tracked == nil ? "" : offline ? "\nTracked, but the folder can’t be reached" : "\nTracked for new photos"))
             .contextMenu {
                 if let tracked {
-                    Button("Locate folder…") { lib.locateFolder(tracked) }.disabled(!lib.canUpdateOriginals || lib.scanningFolders)
-                    Button("Look for new photos", action: lib.scanFolders).disabled(!lib.canUpdateOriginals || lib.scanningFolders)
-                    Button("Stop tracking") { lib.stopTracking(tracked) }.disabled(!lib.canUpdateOriginals)
+                    Button("Locate Folder…") { lib.locateFolder(tracked) }.disabled(!lib.canUpdateOriginals || lib.scanningFolders)
+                    Button("Look for New Photos", action: lib.scanFolders).disabled(!lib.canUpdateOriginals || lib.scanningFolders)
+                    Button("Stop Tracking") { lib.stopTracking(tracked) }.disabled(!lib.canUpdateOriginals)
                 }
             }
     }

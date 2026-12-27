@@ -143,7 +143,7 @@ You can browse offline photos from saved previews, but exporting needs the origi
 
 ## Bring presets and catalogues from Lightroom
 
-The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. They appear by folder under **Presets** in Develop. Use + there to add others. Click a preset to apply it to the current photo, or to the whole selection with Auto Sync on. Control-click for **Apply to 12 photos** without Auto Sync. The arrow beside a preset shows what it changes, adapts and skips. Masks, Adobe profiles and automatic B&W mixes are not supported. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
+The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. They appear by folder under **Presets** in Develop. Use + there to add others. Click a preset to apply it to the current photo, or to the whole selection with Auto Sync on. Control-click for **Apply to 12 Photos** without Auto Sync. The arrow beside a preset shows what it changes, adapts and skips. Masks, Adobe profiles and automatic B&W mixes are not supported. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
 
 ### Try a Classic catalogue locally
 

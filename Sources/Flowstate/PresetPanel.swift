@@ -40,8 +40,8 @@ struct PresetPanel: View {
             }
         } actions: { shown in
             HeadingMenu(title: "Add presets", shown: shown) { close in
-                Button("Add presets…") { close(); lib.choosePresets() }.disabled(lib.scanning)
-                Button("Read presets again") { close(); lib.loadPresets() }.disabled(lib.scanning)
+                Button("Add Presets…") { close(); lib.choosePresets() }.disabled(lib.scanning)
+                Button("Read Presets Again") { close(); lib.loadPresets() }.disabled(lib.scanning)
             }
         }
         .onChange(of: lib.current) { applied = nil }
@@ -65,9 +65,9 @@ struct PresetPanel: View {
             }
             .help(preset.name + (several > 1 && !lib.autoSync ? "\nChanges this photo only. Control-click to apply it to all \(several)." : ""))
             .contextMenu {
-                Button(several > 1 ? "Apply to this photo" : "Apply") { lib.apply(preset); applied = preset.id }.disabled(!usable || lib.current == nil)
-                if several > 1 { Button("Apply to \(several) photos") { lib.apply(preset, everywhere: true); applied = preset.id }.disabled(!usable) }
-                Button(open ? "Hide what it changes" : "Show what it changes") { explain(preset, !open) }
+                Button(several > 1 ? "Apply to This Photo" : "Apply") { lib.apply(preset); applied = preset.id }.disabled(!usable || lib.current == nil)
+                if several > 1 { Button("Apply to \(several) Photos") { lib.apply(preset, everywhere: true); applied = preset.id }.disabled(!usable) }
+                Button(open ? "Hide What It Changes" : "Show What It Changes") { explain(preset, !open) }
             }
             if open { PresetEffect(preset: preset, photo: lib.active).padding(.leading, Style.indent * 2 + inset).padding(.top, 2).padding(.bottom, 8) }
         }

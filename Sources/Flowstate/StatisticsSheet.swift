@@ -27,17 +27,16 @@ struct StatisticsSheet: View {
     private func statistics(width: CGFloat, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? 7 : 12) {
             HStack {
-                Text("Shooting statistics").font(.system(size: 16, weight: .medium))
+                Text("Shooting statistics").font(.system(size: Style.title, weight: .medium))
                 Spacer()
-                Button("Done") { dismiss() }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+                Text(scope + "  ·  " + photoCountLabel(photos.count)).font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1)
             }
-            Text("\(scope)   /   \(photoCountLabel(photos.count)) after filters").foregroundStyle(Color.quietInk).lineLimit(1)
             if photos.isEmpty {
-                EmptyMessage(title: "No photos in this view", detail: "Change the filters or choose another collection.") {}
+                EmptyMessage(title: "No photos in this view") {}
             } else {
                 if let report {
                     HStack(spacing: compact ? 10 : 30) {
-                        metric("Keeper rate", percent(report.overall.keeperRate))
+                        metric("Keepers", percent(report.overall.keeperRate))
                         metric("Picked", "\(report.overall.picks)")
                         metric("Rejected", "\(report.rejected)")
                         metric("Unflagged", "\(report.unflagged)")
@@ -49,18 +48,21 @@ struct StatisticsSheet: View {
                                  options: MetadataField.allCases.filter { $0 != .flag && $0 != .capture },
                                  title: { $0.rawValue }).frame(maxWidth: 145)
                     Spacer()
-                    columns("Photos", "Picks", "Keeper rate").foregroundStyle(Color.quietInk)
+                    columns("Photos", "Picked", "Keepers").foregroundStyle(Color.quietInk)
+                        .help("Keepers are picked photos out of all photos in the group, unflagged ones included.")
                 }
                 if let report, report.field == field, report.overall.total == photos.count {
                     table(report, width: width)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                Text("Keeper rate = picks / all photos in the group, including unflagged photos.")
-                    .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+            }
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
             }
         }
-        .font(.system(size: Style.body)).foregroundStyle(Color.ink).padding(compact ? 12 : 20)
+        .font(.system(size: Style.body)).foregroundStyle(Color.ink).padding(Style.margin)
     }
 
     private struct Request: Equatable {
@@ -104,7 +106,7 @@ struct StatisticsSheet: View {
                                     .frame(width: geo.size.width * CGFloat(count.picks) / CGFloat(peak))
                             }.frame(height: 7)
                             columns("\(count.total)", "\(count.picks)", percent(count.keeperRate))
-                        }.frame(height: 26)
+                        }.frame(height: Style.row)
                     }
                 }
             }

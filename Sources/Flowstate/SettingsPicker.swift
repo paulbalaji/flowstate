@@ -18,8 +18,8 @@ struct SettingsPicker: View {
                         .frame(width: 72, height: 48).background(Color.well)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(syncing ? "Synchronise Settings" : "Copy Settings")
-                            .font(.system(size: 16, weight: .medium))
+                        Text(syncing ? "Sync settings" : "Copy settings")
+                            .font(.system(size: Style.title, weight: .medium))
                         Text(source.name).font(.fileName(Style.body)).truncationMode(.middle).foregroundStyle(Color.quietInk)
                     }
                 }
@@ -31,7 +31,7 @@ struct SettingsPicker: View {
                 }
                 subsetMenu.disabled(lib.subsetAction != nil)
             }
-            .lineLimit(1).padding(.horizontal, 14).padding(.vertical, 9)
+            .lineLimit(1).padding(.horizontal, Style.margin).padding(.vertical, 9)
             Hairline()
             HStack(alignment: .top, spacing: 0) {
                 column {
@@ -44,13 +44,14 @@ struct SettingsPicker: View {
                     field(.mixer)
                     field(.grayMixer)
                     field(.grading)
+                    field(.grain)
                     field(.calibration)
                     section("Detail", [.sharpening, .luminanceNoise, .colorNoise])
                 }
                 column {
                     section("Lens Corrections", [.lensProfile, .distortion, .lensVignette])
                     field(.transform)
-                    section("Effects", [.vignette, .grain])
+                    field(.vignette)
                     field(.crop)
                 }
             }
@@ -71,19 +72,19 @@ struct SettingsPicker: View {
                         lib.subsetAction = nil
                     }
                 case nil:
-                    Button("Check All") { groups = Set(EditGroup.allCases) }
-                    Button("Check None") { groups.removeAll() }
+                    Button("Check all") { groups = Set(EditGroup.allCases) }
+                    Button("Check none") { groups.removeAll() }
                     Button("Modified") { groups = lib.active?.edits.modifiedGroups ?? [] }
                         .help("Select only settings that differ from the original defaults")
                     Button("Default") { groups = EditGroup.standard }
                         .help("Exclude lens corrections, transform, crop and rotation")
                     Spacer(minLength: 8)
                     Button("Cancel") { lib.cancelPresentation() }.keyboardShortcut(.cancelAction)
-                    Button(syncing ? "Synchronise" : "Copy") { lib.confirmSettings(groups) }
+                    Button(syncing ? "Sync" : "Copy") { lib.confirmSettings(groups) }
                         .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
                         .disabled(groups.isEmpty)
                 }
-            }.padding(14)
+            }.padding(Style.margin)
         }
         .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).frame(width: 676)
@@ -146,7 +147,7 @@ struct SettingsPicker: View {
 
     private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 7, content: content)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.margin)
     }
 
     private func section(_ title: String, _ fields: [EditGroup]) -> some View {

@@ -33,7 +33,7 @@ struct FindOriginals: View {
             let width = min(max(1, area.size.width - 24), 1080)
             VStack(spacing: 1) {
                 HStack(spacing: 10) {
-                    Text(locating ? "Locate Folder" : "Find Originals").font(.system(size: 16, weight: .medium))
+                    Text(locating ? "Locate folder" : "Find originals").font(.system(size: Style.title, weight: .medium))
                     Spacer()
                     if locating {
                         if let relocation {
@@ -45,7 +45,7 @@ struct FindOriginals: View {
                     } else {
                         Text("\(lib.selected.count) selected").foregroundStyle(Color.quietInk).font(.figures(Style.body))
                     }
-                }.padding(.horizontal, 14).frame(height: 42).background(Color.panel)
+                }.padding(.horizontal, Style.margin).frame(height: 46).background(Color.panel)
                 HStack(spacing: 1) {
                     if !lib.reviewingMoves {
                         ImportBrowser(folder: Binding(get: { folder }, set: { path in
@@ -67,7 +67,7 @@ struct FindOriginals: View {
                                 Spacer()
                                 Button("All") { checked = eligible }.disabled(checked.count == eligible.count)
                                 Button("None") { checked.removeAll() }.disabled(checked.isEmpty)
-                            }.font(.figures(Style.body)).padding(.horizontal, 12).frame(height: 38).background(Color.panel)
+                            }.font(.figures(Style.body)).padding(.horizontal, Style.margin).frame(height: 38).background(Color.panel)
                         }
                     }.background(Color.well)
                 }
@@ -96,23 +96,23 @@ struct FindOriginals: View {
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                 }
             } else {
-                Text(folder.path).lineLimit(1).truncationMode(.middle).help(folder.path)
+                Text(folder.path).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(folder.path)
             }
             Spacer(minLength: 4)
             if scan != nil {
                 Button("Stop", action: clear)
             } else {
-                Button(lib.reviewingMoves ? "Check Again" : "Search Folder", action: search)
+                Button(lib.reviewingMoves ? "Check again" : "Search folder", action: search)
                     .fixedSize()
                     .disabled(lib.job != nil || !canSearch)
             }
-        }.padding(.horizontal, 12).frame(height: locating ? 56 : 40).background(Color.panel)
+        }.padding(.horizontal, Style.margin).frame(height: locating ? 56 : 40).background(Color.panel)
     }
 
     private func path(_ label: String, _ value: String) -> some View {
         HStack {
             Text(label).frame(width: 58, alignment: .leading).foregroundStyle(Color.quietInk)
-            Text(value).lineLimit(1).truncationMode(.middle).help(value)
+            Text(value).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(value)
         }.accessibilityElement(children: .combine)
     }
 
@@ -129,9 +129,9 @@ struct FindOriginals: View {
             }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
-            Button(locating ? "Update Folder" : "Reconnect \(results.isEmpty ? 0 : checked.count)", action: confirm)
+            Button(locating ? "Update folder" : results.isEmpty || checked.isEmpty ? "Reconnect" : photoCountLabel(checked.count, verb: "Reconnect"), action: confirm)
                 .buttonStyle(StudioButtonStyle(primary: true)).disabled(!canConfirm)
-        }.padding(.horizontal, 14).frame(height: locating ? 54 : 46).background(Color.panel)
+        }.padding(.horizontal, Style.margin).frame(height: locating ? 54 : 46).background(Color.panel)
     }
 
     @ViewBuilder private var review: some View {
@@ -149,14 +149,11 @@ struct FindOriginals: View {
         } else if let relocation, relocation.matches.isEmpty {
             VStack(spacing: 7) {
                 Text("No catalogued originals in this folder.").fontWeight(.medium)
-                Text("Update Folder to track the new location without reconnecting photos.")
+                Text("Update folder tracks the new place without reconnecting photos.")
                     .foregroundStyle(Color.quietInk)
             }.multilineTextAlignment(.center).padding()
         } else if results.isEmpty {
-            VStack(spacing: 7) {
-                Text(lib.reviewingMoves ? "Click Check Again to verify possible moves." : "Choose a folder, then click Search Folder.").fontWeight(.medium)
-                Text("Review matches before updating the catalogue.").foregroundStyle(Color.quietInk)
-            }.multilineTextAlignment(.center).padding()
+            Text(lib.reviewingMoves ? "Nothing checked yet" : "Choose a folder on the left and search it").foregroundStyle(Color.quietInk).padding()
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -183,7 +180,7 @@ struct FindOriginals: View {
         let paths = (["Original  " + source.path] + item.candidates.map { "Found  " + $0.path }).joined(separator: "\n")
         let details = HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(source.path).fontWeight(.medium)
+                Text(source.path).font(.fileName(Style.body, weight: .medium))
                 Text(info.detail).foregroundStyle(Color.quietInk)
             }.lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
@@ -201,7 +198,7 @@ struct FindOriginals: View {
         }
         .accessibilityLabel("\(info.status), \(paths)").accessibilityHint(item.canReconnect ? "" : info.detail)
         .help(paths)
-        .padding(.horizontal, 12).frame(height: 49)
+        .padding(.horizontal, Style.margin).frame(height: 49)
         .background(checked.contains(source) ? Color.panel : Color.clear)
     }
 

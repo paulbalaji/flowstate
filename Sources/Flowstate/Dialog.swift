@@ -80,7 +80,7 @@ struct Dialog: View {
                         if sheet == .time { timeSummary(plan) }
                         actions(plan)
                     }
-                    .padding(space.height < 400 ? 12 : 20)
+                    .padding(Style.margin)
                     .frame(width: width)
                 }
             }
