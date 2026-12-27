@@ -12,7 +12,7 @@ pub export fn sg_raw_offered(model: ?[*:0]const u8, iso: i64) bool {
     const name = std.mem.trim(u8, std.mem.span(model orelse return false), " \t\r\n");
     const limits = .{
         .{ "RICOH GR III", 0, std.math.maxInt(i64) }, .{ "iPhone 18 Pro", 0, std.math.maxInt(i64) },
-        .{ "LEICA Q3", 100, 50000 },                  .{ "Canon EOS R6 Mark III", 100, 6400 },
+        .{ "LEICA Q3", 100, 50000 },                  .{ "Canon EOS R6 Mark III", 100, 12800 },
         .{ "Canon EOS 5D Mark IV", 100, 6400 },       .{ "ILCE-7M4", 100, 6400 },
         .{ "NIKON ZR", 100, 400 },
     };

@@ -77,7 +77,7 @@ package enum ProfileCamera: String, Sendable {
     }
 
     fileprivate static let invalidR6 =
-        "Expected a full-size RAW or C-RAW R6 Mark III CR3 or converted DNG at ISO 100–6400."
+        "Expected a full-size RAW or C-RAW R6 Mark III CR3 or converted DNG at ISO 100 to 12800."
     fileprivate static let invalidR6Lens = "Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table."
 }
 
@@ -148,7 +148,7 @@ extension Photo {
     package var profileCamera: ProfileCamera? {
         switch (format, camera.trimmingCharacters(in: .whitespacesAndNewlines)) {
         case ("CR2", "Canon EOS 5D Mark IV") where (100...6400).contains(cameraSettings.iso ?? 0): .canon5d4
-        case (let type, "Canon EOS R6 Mark III") where (type == "CR3" || type == "DNG") && (100...6400).contains(cameraSettings.iso ?? 0): .r6
+        case (let type, "Canon EOS R6 Mark III") where (type == "CR3" || type == "DNG") && (100...12800).contains(cameraSettings.iso ?? 0): .r6
         case ("DNG", "RICOH GR III"): .gr3
         case ("DNG", "LEICA Q3") where (100...50000).contains(cameraSettings.iso ?? 0): .q3
         case _ where proRAWCandidate: .iphone

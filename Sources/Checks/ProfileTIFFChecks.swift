@@ -181,11 +181,11 @@ extension Checks {
         record["exif"] = ["iso": 100]
         record["width"] = 6960
         record["height"] = 4640
-        for iso in [99, 101, 160, 320, 639, 640, 641, 800, 6400, 6401] {
+        for iso in [99, 101, 160, 320, 639, 640, 641, 800, 6400, 8000, 12800, 12801] {
             var candidate = record
             candidate["exif"] = ["iso": iso]
             let photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: candidate))
-            try expect(photo.exportProfiles == ((100...6400).contains(iso) ? controlled : []), "R6 Mark III profile choices at ISO \(iso)")
+            try expect(photo.exportProfiles == ((100...12800).contains(iso) ? controlled : []), "R6 Mark III profile choices at ISO \(iso)")
         }
         let r6 = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         try expect(r6.profileCamera == .r6 && r6.exportProfiles == controlled, "R6 Mark III menu recognises an ISO 100 DNG")
