@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Set a target collection and press B to add selected photos from any folder.
+- Stack bursts after import or with ⌘G. Open a stack with S or compare its shots with C. Pick one and reject the rest with ⌘Return, keeping earlier picks and star ratings.
 - Masks with linear and radial gradients. Draw them on the photo, add, subtract or intersect them, and give each mask its own sliders. Open Masking with ⇧W, or start a gradient with M or ⇧M. The list floats over the photo, where you can move it or fold it into a strip.
 - Paint masks with Brush. Change Size, Feather and Flow, follow clear edges or hold Option to erase. Undo removes one stroke at a time.
 - Linear and radial gradient masks in Lightroom XMP presets now apply, next to the masks already on the photo. The preset panel names any mask it cannot draw yet.
