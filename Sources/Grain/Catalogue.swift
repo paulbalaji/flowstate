@@ -810,28 +810,41 @@ extension Catalogue {
         private var originals: OriginalFiles?
         private var revision: Int64 = -1
 
-        // Never probe a drive on the workspace actor. If the catalogue changed
-        // while the files were being checked, discard that result and start over.
-        @concurrent private static func inspect(_ paths: [String], folder: URL, replacing: Bool) async throws -> OriginalFiles {
-            try OriginalFiles(paths.map { URL(fileURLWithPath: $0, isDirectory: false) }, in: folder, replacing: replacing)
+        private var keys: Data?
+
+        func beginExport(_ planned: OriginalFiles?) {
+            originals = planned
+            keys = nil
+            revision = -1
         }
 
-        func isOriginal(_ url: URL, replacing identity: FileStamp.Identity? = nil, recovery: Bool = false) async throws -> Bool {
+        @concurrent private static func inspect(_ keys: Data, using originals: OriginalFiles) async throws -> OriginalFiles {
+            try await originals.checking(keys.split(separator: 0).map { String(decoding: $0, as: UTF8.self) })
+        }
+
+        func isOriginal(_ url: URL) async throws -> Bool {
             let folder = url.deletingLastPathComponent()
-            let replacing = recovery || identity != nil
             while true {
                 guard !closed else { throw CancellationError() }
                 let current = try catalogue.revision()
-                if let originals, revision == current, originals.folder == folder, !replacing || originals.replacing {
-                    return originals.contains(url.lastPathComponent, identity: identity)
+                let cached = originals?.folder == folder
+                if cached, revision == current, let originals {
+                    return originals.names.contains(OriginalFiles.fold(url.lastPathComponent))
                 }
-                var paths = [String]()
                 guard let rows = sg_catalogue_query_originals(catalogue.db) else { throw catalogue.failure() }
+                let snapshot: Data
                 do {
                     defer { sg_catalogue_rows_close(rows) }
-                    while let path = try catalogue.next(rows) { paths.append(String(decoding: path, as: UTF8.self)) }
+                    guard let bytes = try catalogue.next(rows) else { throw catalogue.failure() }
+                    snapshot = bytes
                 }
-                originals = try await Self.inspect(paths, folder: folder, replacing: replacing)
+                // Edits can land during a slow folder check. Equal keys need
+                // no more drive access and no suspension before publication.
+                if !cached || snapshot != keys {
+                    let base = originals.flatMap { $0.folder == folder ? $0 : nil } ?? OriginalFiles(in: folder)
+                    originals = try await Self.inspect(snapshot, using: base)
+                    keys = snapshot
+                }
                 revision = current
             }
         }
