@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 58 20">
+<g fill="none" stroke="#262626" stroke-width=".05">
+<rect x="0.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="24.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="28.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="32.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="36.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="40.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="44.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="48.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="52.13" y="0.13" width="5.74" height="3.74" rx=".22"/>
+<rect x="0.13" y="4.13" width="5.74" height="3.74" rx=".22"/>
+<rect x="6.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="22.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="30.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="38.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="46.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="50.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="0.13" y="8.13" width="6.74" height="3.74" rx=".22"/>
+<rect x="7.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="27.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="35.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="39.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="43.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="47.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="51.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="0.13" y="12.13" width="4.74" height="3.74" rx=".22"/>
+<rect x="5.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="9.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="25.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="29.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="37.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="41.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="45.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="49.13" y="12.13" width="8.74" height="3.74" rx=".22"/>
+<rect x="0.13" y="16.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="4.13" y="16.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="8.13" y="16.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="12.13" y="16.13" width="4.74" height="3.74" rx=".22"/>
+<rect x="17.13" y="16.13" width="19.74" height="3.74" rx=".22"/>
+<rect x="37.13" y="16.13" width="4.74" height="3.74" rx=".22"/>
+<rect x="42.13" y="16.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="46.13" y="16.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="50.13" y="16.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="54.13" y="16.13" width="3.74" height="3.74" rx=".22"/>
+<path d="M54.35 4.13H57.65a.22.22 0 0 1 .22.22V11.65a.22.22 0 0 1-.22.22H55.35a.22.22 0 0 1-.22-.22V8.09a.22.22 0 0 0-.22-.22H54.35a.22.22 0 0 1-.22-.22V4.35a.22.22 0 0 1 .22-.22Z"/>
+</g>
+<g fill="#242424">
+<rect x="4.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="8.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="12.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="16.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="20.13" y="0.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="10.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="14.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="18.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="26.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="34.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="42.13" y="4.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="11.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="15.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="19.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="23.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="31.13" y="8.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="13.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="17.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="21.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+<rect x="33.13" y="12.13" width="3.74" height="3.74" rx=".22"/>
+</g>
+</svg>
