@@ -54,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
 - Opening an older catalogue saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
+- Grain looks finer in smaller previews and exports. Cropping keeps the same grain size and strength at a given output size. Existing edits with grain can look different.
 - Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
 - Develop, previews and exports use the same profiles. Exports render from the original, so highlights and colour can differ from the preview. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
@@ -122,6 +123,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Grid and filmstrip previews use the same Exposure and Whites adjustments for RAW photos as Develop.
 - Offline photos keep their earlier previews, marked out of date. Editing one photo keeps the saved previews of copies in other projects.
 - Batch edits skip RAW photos that can’t be shown. You can still flag, rate and tag them.
+- Grain no longer forms a woven pattern in dark areas.
 - Retrying a copy after a failed save now adds the photo even if the drive changed the spelling of its filename.
 - Select All is unavailable until the first search finishes. Importing photos keeps the search active.
 - You can track two folders whose names use different spellings of the same Unicode character.

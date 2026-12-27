@@ -129,7 +129,7 @@ In the unreleased build, save export settings as a preset. For existing filename
 
 - Develop, previews and exports use the same profiles. Exports render from the original, so highlights and colour can differ from the preview.
 - Set a prefix and starting number, or keep the original names. By default, existing files are skipped.
-- Set the long edge. Smaller photos are not enlarged.
+- Set the long edge. Smaller photos are not enlarged. With **Grain** on, a tight crop can grow to fit the requested size within the original frame. Full size keeps the crop’s own dimensions. Grain looks finer in smaller exports and stays the same size and strength when you crop at a fixed output size.
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
 - JPEGs are sRGB. JPEGs and TIFFs leave out the camera’s EXIF and your Develop settings. RAWs are exact copies, including any location or edits already inside them.
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
