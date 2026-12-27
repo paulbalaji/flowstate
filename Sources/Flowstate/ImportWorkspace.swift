@@ -229,7 +229,7 @@ struct ImportWorkspace: View {
             guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
                   roots.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) else { return }
             probing?.cancel()
-            selection.scan([])
+            selection.reset()
             trackable = nil
             roots = []
             message = "Drive disconnected. Choose another source."
@@ -266,7 +266,7 @@ struct ImportWorkspace: View {
         source = first.hasDirectoryPath ? first : first.deletingLastPathComponent()
         let folders = Set(roots.map { $0.hasDirectoryPath ? $0 : $0.deletingLastPathComponent() })
         probing?.cancel()
-        selection.scan([])
+        selection.reset()
         self.roots = roots
         message = "Checking source…"
         probing = Task {
@@ -294,11 +294,11 @@ struct ImportWorkspace: View {
             return
         }
         if roots.count == 1, first.path == "/" || first.path == URL.homeDirectory.path {
-            selection.scan([])
+            selection.reset()
             message = "Choose a photo folder inside this location."
             return
         }
-        selection.scan(roots)
+        selection.scan(roots, folderCount: folderCount)
     }
 
     private func chooseFiles() {

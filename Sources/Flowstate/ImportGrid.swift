@@ -7,7 +7,7 @@ final class ImportSelection {
     private(set) var files = [URL]()
     private(set) var scanning = false
     private(set) var error: String?
-    private(set) var sourceCount = 0
+    private(set) var folderCount = 0
     fileprivate private(set) var previews = ImportPreviews()
     var listing: ObjectIdentifier { ObjectIdentifier(previews) }
 
@@ -67,7 +67,7 @@ final class ImportSelection {
 
     deinit { task?.cancel() }
 
-    private func reset(sourceCount: Int) {
+    func reset(folderCount: Int = 0) {
         cancel()
         files = []
         totalBytes = nil
@@ -75,20 +75,19 @@ final class ImportSelection {
         error = nil
         previews = ImportPreviews()
         selectAll(true)
-        self.sourceCount = sourceCount
+        self.folderCount = folderCount
     }
 
     // A tracked-folder review is a fixed list of files. Never expand a path
     // into new descendants if it has become a directory since the scan.
     func review(_ additions: [URL], folderCount: Int) {
-        reset(sourceCount: folderCount)
+        reset(folderCount: folderCount)
         var seen = Set<URL>()
         files = additions.filter { seen.insert($0).inserted }
     }
 
-    func scan(_ roots: [URL]) {
-        reset(sourceCount: roots.count)
-        guard !roots.isEmpty else { return }
+    func scan(_ roots: [URL], folderCount: Int) {
+        reset(folderCount: folderCount)
         guard roots.allSatisfy(\.isFileURL) else {
             error = "Choose local files or folders."
             return
@@ -150,9 +149,9 @@ struct ImportGrid: View {
                 HStack(spacing: 6) {
                     Text("\(selection.selectedCount) of \(selection.files.count) selected")
                         .font(.figures(Style.body)).lineLimit(1)
-                    if selection.sourceCount > 1 {
+                    if selection.folderCount > 1 {
                         ViewThatFits {
-                            Text("·  \(selection.sourceCount) sources").foregroundStyle(Color.quietInk)
+                            Text("·  \(selection.folderCount) folders").foregroundStyle(Color.quietInk)
                             EmptyView()
                         }
                     }
@@ -174,7 +173,7 @@ struct ImportGrid: View {
                 } else if let error = selection.error {
                     Text(error).lineLimit(4).help(error).padding()
                 } else if selection.files.isEmpty {
-                    Text(selection.sourceCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
+                    Text(selection.folderCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
                         .foregroundStyle(Color.quietInk).padding()
                 } else {
                     ScrollView {
