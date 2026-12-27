@@ -406,9 +406,26 @@ export fn sg_inverse_destroy(action: *Inverse) void {
     alloc.destroy(action);
 }
 
+// Only cancellation or failure of Add retires identities permanently.
+// Keep snapshot offsets stable for surviving members of a batch.
+export fn sg_inverse_discard(m: *const Model, action: *Inverse, slots: [*]const usize, count: usize) bool {
+    var empty = true;
+    for (action.ids) |*id| {
+        if (m.ids.get(id.*)) |slot| {
+            if (std.sort.binarySearch(usize, slots[0..count], slot, orderSlot) != null) id.* = 0;
+        }
+        if (id.* != 0) empty = false;
+    }
+    return empty;
+}
+
+fn orderSlot(a: usize, b: usize) std.math.Order {
+    return std.math.order(a, b);
+}
+
 export fn sg_inverse_resolve(m: *const Model, action: *const Inverse, slots: [*]usize, count: usize, length: *usize) ?[*]const u8 {
     if (action.ids.len != count) return null;
-    for (action.ids, slots[0..count]) |id, *slot| slot.* = m.ids.get(id) orelse return null;
+    for (action.ids, slots[0..count]) |id, *slot| slot.* = if (id == 0) absent else m.ids.get(id) orelse return null;
     length.* = action.snapshots.len;
     return action.snapshots.ptr;
 }

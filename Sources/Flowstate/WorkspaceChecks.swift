@@ -114,6 +114,9 @@ import SQLite3
             do { print((try body() ? "PASS " : "SKIP ") + name) }
             catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
         }
+        check("Compare import targets") { try checkCompareImport(root) }
+        check("Undo after cancelled Add") { try checkInterruptedMarks(root, move: false) }
+        check("Locate Original after interrupted Add") { try checkInterruptedMarks(root, move: true) }
         check("Grain Type, Auto Sync, Undo, crop pixels and reset") { try checkGrain(root) }
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
@@ -693,7 +696,9 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
               unfinished.map(\.url) == (undoFirst ? [] : [last]) else {
             throw Failure("Cancelling Add lost a saved photo or kept an untouched placeholder")
         }
-        if !undoFirst {
+        if undoFirst {
+            guard !history.canRedo else { throw Failure("Redo kept a discarded photo") }
+        } else {
             guard unfinished.first?.rating == 5 else { throw Failure("Cancelling Add lost a rating") }
             interrupted.resumeAdding(from: folder)
             let end = Date(timeIntervalSinceNow: 12)
@@ -735,6 +740,97 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         }
         print("PASS Add left exactly one original in the folder and on the test volume")
     }
+}
+
+@MainActor private func checkCompareImport(_ root: URL) throws -> Bool {
+    let files = (1...3).map { root.appending(path: "References/frame-\($0).jpg") }
+    let folder = root.appending(path: "CompareCopy")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    for destination in [nil, folder] {
+        let db = try Catalogue(at: root.appending(path: UUID().uuidString))
+        var frames = try files.prefix(2).map { try workspacePhoto($0, bytes: Data(contentsOf: $0)) }
+        frames[0].edits.exposure = 1
+        try db.save(frames)
+        let lib = try Library(catalogue: db)
+        defer { lib.stopMonitoring() }
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.exposure])
+        guard lib.send(.comparePhotos), let pair = lib.comparison else { throw Failure("Missing comparison") }
+        lib.ingest([files[2]], destination: destination, photographer: "")
+        try waitFor("Import did not finish in Compare") { lib.job == nil }
+        lib.paste()
+        lib.sheet = .export
+        guard lib.error == nil, lib.comparison === pair, lib.active?.id == frames[1].id,
+              lib.sheetTargets == [frames[1].id], try db.load().map(\.edits.exposure) == [1, 1, 0] else {
+            throw Failure("Compare pasted or exported a different photo after import")
+        }
+        lib.sheet = nil
+        if destination == nil {
+            let broken = root.appending(path: "unreadable.jpg")
+            try Data([1]).write(to: broken)
+            lib.filter = SavedFilter(name: "", stars: 0, exact: true)
+            lib.change { $0.rating = 2 }
+            lib.ingest([broken], destination: nil, photographer: "")
+            try waitFor("Failed Add did not end") { lib.job == nil }
+            guard lib.error != nil, lib.photos.count == 3, lib.comparison === pair, lib.selection.map(\.id) == [frames[1].id] else {
+                throw Failure("Discarding an unreadable import lost the filtered candidate")
+            }
+            lib.cancelPresentation()
+            lib.send(.loupe)
+            guard lib.loupe, lib.active?.id == frames[1].id else { throw Failure("Loupe lost the candidate") }
+            lib.send(.grid)
+            guard lib.active?.id == frames[0].id else { throw Failure("Grid kept a hidden selection") }
+        }
+    }
+    return true
+}
+
+@MainActor private func checkInterruptedMarks(_ root: URL, move: Bool) throws -> Bool {
+    let db = try Catalogue(at: root.appending(path: UUID().uuidString))
+    let first = try workspacePhoto(root.appending(path: "prior.jpg"), bytes: Data([1]))
+    try db.save([first])
+    let lib = try Library(catalogue: db)
+    defer { lib.stopMonitoring() }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    func rate(_ ids: Set<Photo.ID>, _ stars: Int) {
+        undo.beginUndoGrouping()
+        lib.change(ids) { $0.rating = stars }
+        undo.endUndoGrouping()
+    }
+    rate([first.id], 1)
+    let files = (1...30).map { root.appending(path: "References/frame-\($0).jpg") }
+    let last = files[29], moved = root.appending(path: last.lastPathComponent)
+    lib.ingest(files, destination: nil, photographer: "")
+    let end = Date(timeIntervalSinceNow: 10)
+    while lib.photos.count == 1, lib.job != nil, Date() < end {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
+    }
+    guard let pending = lib.photos.last, pending.needsDetails else { throw Failure("Expected an unfinished photo") }
+    rate([first.id, pending.id], 5)
+    if move {
+        try FileManager.default.moveItem(at: last, to: moved)
+        defer { try? FileManager.default.moveItem(at: moved, to: last) }
+        try waitFor("Add did not report the missing file") { lib.job == nil }
+        guard let live = lib.photos.last, live.id == pending.id, live.needsDetails, live.rating == 5,
+              let saved = try db.load().last, saved.id == live.id else { throw Failure("Lost an unfinished rating") }
+        _ = try VerifiedMove.verify([(saved, moved)])
+        _ = try VerifiedMove.verify([(live, moved)])
+    } else {
+        rate([pending.id], 0)
+        lib.job?.cancel()
+        try waitFor("Add did not stop") { lib.job == nil }
+        guard !lib.photos.contains(where: { $0.id == pending.id }) else { throw Failure("Kept a discarded photo") }
+        undo.undo()
+        guard lib.error == nil, lib.photos.first?.rating == 1 else { throw Failure(lib.error ?? "Undo missed a mixed rating") }
+        undo.undo()
+        guard !undo.canUndo, lib.photos.first?.rating == 0 else { throw Failure("Undo missed the earlier rating") }
+        undo.redo()
+        undo.redo()
+        guard !undo.canRedo, lib.photos.first?.rating == 5 else { throw Failure("Redo missed the surviving rating") }
+    }
+    return true
 }
 
 @MainActor private func checkImportCulling(_ root: URL) throws {

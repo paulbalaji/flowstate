@@ -61,7 +61,7 @@ final class Projects {
             do {
                 let (db, photos) = try await Self.prepare(file, root: root, create: create)
                 let next = try Library(catalogue: db, loaded: photos)
-                if let library { library.undo?.removeAllActions(withTarget: library) }
+                library?.clearUndo()
                 library?.stopMonitoring()
                 library?.heldPanel = nil
                 library = next

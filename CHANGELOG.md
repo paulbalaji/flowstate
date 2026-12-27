@@ -40,6 +40,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Edits and exports in Compare stay on the highlighted photo when an import finishes. Develop and Loupe open that photo even if its new rating hides it from the grid.
+- Stopping Add no longer blocks Undo. If you rated several photos together, Undo still restores the ratings of those you kept.
+- Locate Original recognises a photo moved during Add without reopening the catalogue.
+- Undo restores Develop History when you remove a photo or virtual copy.
 - Undo restores the previous settings when you replace a Develop preset.
 - Editing keywords while a photo loads keeps the photographer’s credit from the original.
 - If the catalogue cannot save an export record, the finished file and previous file’s location still appear in the results. Try Again skips the finished file.

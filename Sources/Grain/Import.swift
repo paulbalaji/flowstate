@@ -374,7 +374,11 @@ package actor ImportBatch {
             guard let stamp = try? FileStamp(url), !stamp.placeholder else { continue }
             var photo = Photo(url: url, digest: UUID().uuidString, width: 1, height: 1,
                               camera: "", lens: "", capture: "", settings: "", correctable: false)
-            photo.pending = Photo.Pending(stamp: stamp, credit: credit)
+            // An edit may be saved after the drive has gone away. Collect
+            // matching evidence here, on the import actor, while it is local.
+            let capture = autoreleasepool { Photo.captureTime(at: url) }
+            guard (try? FileStamp(url)) == stamp else { continue }
+            photo.pending = Photo.Pending(stamp: stamp, credit: credit, capture: capture)
             photo.photographer = credit
             photo.rendering = Rendering()
             result.append(photo)

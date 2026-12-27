@@ -122,12 +122,14 @@ import Grain
         [["Wedding.jpg", "Wedding.DNG"], ["Wedding-2.jpg"], ["Wedding-3.jpg", "Wedding-3.DNG"]] else {
         throw Failure("Copies broke RAW pairing or numbering")
     }
+    let history = library.history(copy.id)
     try bytes.write(to: url)
     try step { library.askToRemove(); library.confirmRemoval() }
     guard try catalogue.load().map(\.id) == [photo.id, raw.id], try Data(contentsOf: url) == bytes else {
         throw Failure("Copy removal affected original")
     }
     undo.undo()
+    guard let history, !history.isEmpty, library.history(copy.id) == history else { throw Failure("Undo lost Develop History") }
     undo.undo()
     guard library.active?.edits == mono, library.active?.snapshots?.first?.id == snapshot.id else {
         throw Failure("Undo after restoring a copy")
