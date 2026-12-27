@@ -9,7 +9,7 @@ import SQLite3
     private func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
 
     /// Level, upright and level again. Each walk has its own catalogue.
-    private func open(_ name: String, known: Bool = true, files: Bool = false) throws -> (lib: Library, undo: UndoManager, photos: [Photo]) {
+    private func open(_ name: String, unread: Set<Int> = [], files: Bool = false) throws -> (lib: Library, undo: UndoManager, photos: [Photo]) {
         let folder = root.appending(path: "Walk " + name)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let sizes = [(480, 320), (320, 480), (480, 320)]
@@ -17,7 +17,7 @@ import SQLite3
         for (i, size) in sizes.enumerated() {
             let url = folder.appending(path: "frame-\(i).jpg"), bytes = Data(name.utf8 + [UInt8(i)])
             if files { try bytes.write(to: url) }
-            photos.append(try workspacePhoto(url, bytes: bytes, width: size.0, height: size.1, orientation: known ? 1 : nil))
+            photos.append(try workspacePhoto(url, bytes: bytes, width: size.0, height: size.1, orientation: unread.contains(i) ? nil : 1))
         }
         let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
         try catalogue.save(photos)
@@ -136,7 +136,7 @@ import SQLite3
 
     /// Photos from older catalogues only know from their original which way up they are.
     func unknownOrientation() throws -> Bool {
-        let (lib, undo, photos) = try open("orientation", known: false)
+        let (lib, undo, photos) = try open("orientation", unread: [0, 1, 2])
         let source = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
         // The last one lies on its side, so only the file says that it is upright.
@@ -145,19 +145,18 @@ import SQLite3
             CGImageDestinationAddImage(file, source, [kCGImagePropertyOrientation: tag] as CFDictionary)
             guard CGImageDestinationFinalize(file) else { throw Failure("No JPEG") }
         }
-        let started = Photo.headerReadsOnMain
-        func settled(_ what: String) throws {
-            try waitFor(what) { lib.photos[2].edits != photos[2].edits }
-            let reads = Photo.headerReadsOnMain - started
-            guard reads == 0 else { throw Failure("\(what) reads \(reads) originals on the main thread") }
+        let started = Photo.headerReadsOnMain, stored = try lib.catalogue.load()
+        lib.readOrientations()
+        try waitFor("The originals are never read") { !lib.photos.contains(where: \.needsOrientation) }
+        guard !undo.canUndo, try lib.catalogue.load().filter(\.needsOrientation).count == stored.count else { throw Failure("Reading an orientation changed the catalogue") }
+        func fits(_ what: String) throws {
+            turn()
             let size = lib.photos[2].edits.cropFrame(photo: CGSize(width: 320, height: 480)).size
-            guard abs(size.width - size.height) < 0.5 else { throw Failure("\(what) stretched a square to \(size)") }
+            guard lib.photos[2].edits.framing != nil, abs(size.width - size.height) < 0.5 else { throw Failure("\(what) stretched a square to \(size)") }
             undo.undo()
             turn()
             guard lib.photos[2].edits == photos[2].edits else { throw Failure("Undo \(what)") }
         }
-        lib.send(.crop)
-        try waitFor("Crop never learns which way up the photo is") { lib.crop.frame != nil }
         try crop(lib)
         lib.send(.finishTool)
         turn()
@@ -169,56 +168,90 @@ import SQLite3
         lib.selected = [photos[0].id, photos[2].id]
         lib.beginSettings(.syncSettings)
         lib.confirmSettings([.crop])
-        try settled("Sync")
+        try fits("Sync")
         lib.select(photos[2])
         turn()
         lib.paste()
-        try settled("Paste")
+        try fits("Paste")
         lib.apply(preset)
-        try settled("a preset")
+        try fits("a preset")
         lib.select(photos[0])
         lib.select(photos[2])
         lib.applyPrevious()
-        try settled("Previous")
-        guard Photo.headerReadsOnMain == started else {
-            throw Failure("Read \(Photo.headerReadsOnMain - started) originals on the main thread")
-        }
+        try fits("Previous")
+        let reads = Photo.headerReadsOnMain - started
+        guard reads == 0 else { throw Failure("Read \(reads) originals on the main thread") }
         return true
     }
 
+    /// Opening a pipe waits for its other end, like a drive that no longer answers.
     func silentDrive() throws -> Bool {
-        let (lib, undo, photos) = try open("silent", known: false)
-        lib.headerWait = .milliseconds(300)
-        // Opening a pipe waits for its other end, like a drive that no longer answers.
-        for photo in photos { guard mkfifo(photo.url.path, 0o600) == 0 else { throw Failure("No pipe") } }
+        let (lib, undo, photos) = try open("silent", unread: [1]), slow = photos[1]
+        guard lib.photos[1].needsOrientation, mkfifo(slow.url.path, 0o600) == 0 else { throw Failure("No silent drive") }
         // Whoever still waits is let go after a while, so this check can fail but never hang.
-        let pipes = photos.map(\.url.path)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 20) {
-            for pipe in pipes {
-                let end = Darwin.open(pipe, O_RDWR | O_NONBLOCK)
-                usleep(50_000)
-                close(end)
-            }
+        func letGo() {
+            let end = Darwin.open(slow.url.path, O_RDWR | O_NONBLOCK)
+            usleep(50_000)
+            close(end)
         }
-        var square = Edits()
-        square.setCrop(CropFrame(photo: CGSize(width: 480, height: 320)).shaped(1))
-        let started = ContinuousClock.now
-        lib.apply(square, raw: false, to: [photos[1].id], groups: [.crop], copying: photos[0])
-        guard ContinuousClock.now - started < .seconds(1) else { throw Failure("The window waits for the drive") }
-        try waitFor("Nothing says that the drive is silent") { lib.status.hasPrefix("Skipped") }
-        guard !undo.canUndo, lib.photos.map(\.edits) == photos.map(\.edits) else { throw Failure("A silent drive changed the photo") }
-        // With Auto Sync the photo on screen keeps its crop all the same.
-        lib.status = "Ready"
-        lib.send(.crop)
-        lib.crop.learn(photos[0], shown: CGSize(width: 480, height: 320), turns: 0)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 20) { letGo() }
         try crop(lib)
-        let expected = lib.cropEdits
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.crop, .exposure])
+        turn()
+        let copied = lib.photos.map(\.edits)
         lib.selected = Set(photos.map(\.id))
         lib.autoSync = true
+        lib.crop.angle = 6
         lib.send(.finishTool)
-        guard !lib.cropTool, lib.photos[0].edits == expected else { throw Failure("A silent drive holds back the crop on screen") }
-        try waitFor("Auto Sync says nothing about the silent drive") { lib.status.hasPrefix("Skipped") }
-        guard lib.photos[1...].map(\.edits) == photos[1...].map(\.edits) else { throw Failure("Auto Sync changed a photo on a silent drive") }
+        turn()
+        let skipped = "Skipped 1 photo. Its original hasn’t been read yet."
+        guard lib.photos[0].edits.framing?.angle == -6, lib.photos[2].edits.framing?.angle == -6, lib.photos[1].edits == slow.edits,
+              lib.status == skipped else { throw Failure("Auto Sync with a silent drive: \(lib.status)") }
+        let synced = lib.photos.map(\.edits)
+        lib.autoSync = false
+        lib.select(slow)
+        lib.status = "Ready"
+        lib.paste()
+        turn()
+        guard lib.photos.map(\.edits) == synced, lib.status == skipped else { throw Failure("Paste with a silent drive: \(lib.status)") }
+        // Without a crop nothing has to wait.
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.exposure])
+        lib.paste()
+        guard lib.status.hasPrefix("Pasted") else { throw Failure("Paste without a crop: \(lib.status)") }
+        letGo()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
+        guard lib.photos.map(\.edits) == synced else { throw Failure("An edit arrived late") }
+        undo.undo()
+        guard lib.photos.map(\.edits) == copied, try lib.catalogue.load().map(\.edits) == copied else { throw Failure("Undo Auto Sync with a silent drive") }
+        return true
+    }
+
+    func redoAfterCrop() throws -> Bool {
+        let (lib, undo, photos) = try open("redo")
+        try crop(lib, angle: 3)
+        lib.send(.finishTool)
+        turn()
+        let cropped = lib.photos[0].edits
+        lib.send(.crop)
+        lib.crop.angle = 7
+        lib.crop.finish()
+        turn()
+        var brighter = cropped
+        brighter.exposure = 2
+        lib.commit(photos[0], brighter)
+        turn()
+        undo.undo()
+        turn()
+        undo.undo()
+        turn()
+        guard lib.cropEdits == cropped, undo.canRedo else { throw Failure("Undo exposure and a crop drag") }
+        lib.send(.finishTool)
+        turn()
+        guard undo.canRedo else { throw Failure("Leaving an unchanged crop takes Redo away") }
+        undo.redo()
+        guard lib.photos[0].edits == brighter else { throw Failure("Redo the exposure after leaving Crop") }
         return true
     }
 
@@ -300,6 +333,90 @@ import SQLite3
         guard square(lib, 1), lib.photos[1].edits == pasted, shown == pasted else { throw Failure("A preset crops to \(shape(lib, 1)), unlike Paste") }
         undo.undo()
         guard lib.photos[1].edits == photos[1].edits else { throw Failure("Undo a preset with a crop") }
+        return true
+    }
+
+    func failedCropKeepsRedo() throws -> Bool {
+        let (lib, undo, photos) = try open("failed")
+        try crop(lib, angle: 4)
+        var brighter = photos[0].edits
+        brighter.exposure = 2
+        lib.commit(photos[0], brighter)
+        turn()
+        undo.undo()
+        turn()
+        let expected = lib.cropEdits
+        var writer: OpaquePointer?
+        defer { sqlite3_close(writer) }
+        guard undo.canRedo, sqlite3_open(root.appending(path: "Walk failed/Catalogue/Catalogue.sqlite").path, &writer) == SQLITE_OK,
+              sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
+        let saved = lib.keepCrop()
+        guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
+        guard !saved, undo.canRedo, lib.cropEdits == expected else { throw Failure("A crop that could not be saved takes Redo away") }
+        lib.cancelPresentation()
+        guard lib.keepCrop(), lib.photos[0].edits == expected else { throw Failure("Save the crop again") }
+        turn()
+        undo.undo()
+        guard lib.photos[0].edits == photos[0].edits else { throw Failure("Undo the crop after saving it again") }
+        return true
+    }
+
+    /// An original can be half copied or replaced for a while. What it says then doesn't count.
+    func brokenOriginal() throws -> Bool {
+        let folder = root.appending(path: "Walk broken")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func jpeg(_ orientation: Int) throws -> Data {
+            let data = NSMutableData()
+            guard let bitmap = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+                  let image = bitmap.makeImage(), let file = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil)
+            else { throw Failure("No picture to test with") }
+            CGImageDestinationAddImage(file, image, [kCGImagePropertyOrientation: orientation] as CFDictionary)
+            guard CGImageDestinationFinalize(file) else { throw Failure("No picture to test with") }
+            return data as Data
+        }
+        let original = try jpeg(6)
+        for (name, broken) in [("unreadable", Data([1, 2])), ("replaced", try jpeg(1))] {
+            let url = folder.appending(path: name + ".jpg"), slow = folder.appending(path: name + "-slow.jpg")
+            try broken.write(to: url)
+            let photos = [try workspacePhoto(folder.appending(path: "source.jpg"), bytes: Data([0]), width: 480, height: 320),
+                          try workspacePhoto(url, bytes: original, width: 480, height: 320, orientation: nil),
+                          try workspacePhoto(slow, bytes: Data([1]), width: 480, height: 320, orientation: nil)]
+            let catalogue = try Catalogue(at: folder.appending(path: name))
+            try catalogue.save(photos)
+            let lib = try Library(catalogue: catalogue)
+            lib.select(photos[0])
+            lib.send(.develop)
+            try crop(lib)
+            lib.beginSettings(.copySettings)
+            lib.confirmSettings([.crop])
+            lib.send(.finishTool)
+            lib.readOrientation(of: [photos[1]])
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+            guard lib.photos[1].needsOrientation == (name == "unreadable") else { throw Failure("The \(name) original was not read") }
+            lib.change([photos[1].id]) { $0.rating = 4 }
+            guard try catalogue.load()[1].needsOrientation else { throw Failure("The catalogue keeps what the \(name) original says") }
+            lib.showOriginalIssues([url: .changed])
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+            guard lib.photos[1].needsOrientation else { throw Failure("An original that is \(name) says which way up its photo is") }
+            // The next read never ends. The answer before it must still arrive.
+            guard mkfifo(slow.path, 0o600) == 0 else { throw Failure("No silent drive") }
+            defer {
+                let end = Darwin.open(slow.path, O_RDWR | O_NONBLOCK)
+                usleep(50_000)
+                close(end)
+            }
+            try original.write(to: url, options: .atomic)
+            lib.showOriginalIssues([:])
+            lib.readOrientation(of: [photos[2], photos[1]])
+            try waitFor("The original says nothing after it is back") { !lib.photos[1].needsOrientation }
+            lib.select(lib.photos[1])
+            turn()
+            lib.paste()
+            guard lib.photos[1].uprightSize == CGSize(width: 320, height: 480), square(lib, 1) else {
+                throw Failure("After an original was \(name), Paste crops to \(shape(lib, 1))")
+            }
+        }
         return true
     }
 }

@@ -147,6 +147,20 @@ package struct PathKey: Hashable, Codable, Sendable {
     }
 }
 
+/// Leaves a value out of the saved record.
+@propertyWrapper package struct Unsaved: Codable, Sendable {
+    package var wrappedValue: Int?
+    package init(wrappedValue: Int?) { self.wrappedValue = wrappedValue }
+}
+
+extension KeyedEncodingContainer {
+    mutating func encode(_: Unsaved, forKey _: Key) throws {}
+}
+
+extension KeyedDecodingContainer {
+    func decode(_: Unsaved.Type, forKey _: Key) throws -> Unsaved { Unsaved(wrappedValue: nil) }
+}
+
 package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
@@ -221,6 +235,8 @@ package struct Photo: Identifiable, Codable, Sendable {
     package internal(set) var dngDigest: String?
     package fileprivate(set) var width, height: Int
     var exifOrientation: Int?
+    /// Asked from the original after opening. The file could be another one by now, so this is never saved.
+    @Unsaved package internal(set) var orientationRead: Int?
     package fileprivate(set) var camera, lens, capture, settings: String
     package var exif: CameraSettings?
     package var cameraSettings: CameraSettings { exif ?? CameraSettings(legacy: settings) }
@@ -282,8 +298,8 @@ package struct Photo: Identifiable, Codable, Sendable {
             restored.rendering = rendering
         } else {
             precondition(virtualCopy == snapshot.virtualCopy)
-            restored.exifOrientation = snapshot.exifOrientation ?? exifOrientation
         }
+        restored.orientationRead = orientationRead
         restored.url = url
         restored.digest = digest
         restored.dngDigest = dngDigest

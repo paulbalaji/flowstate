@@ -131,24 +131,25 @@ extension CropFrame {
 extension Photo {
     /// Width and height the right way up, before the edits. The catalogue only has them as the sensor lies.
     package var uprightSize: CGSize {
-        (5...8).contains(exifOrientation ?? 1) ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+        (5...8).contains(exifOrientation ?? orientationRead ?? 1) ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
     }
 
     /// What a copied crop was made for. Sizes arrive only once Add has read the photo.
     package var cropSize: CGSize? { needsDetails ? nil : uprightSize }
 
     /// Catalogues from before 0.4.0 leave the orientation to the original.
-    package var needsOrientation: Bool { exifOrientation == nil && !needsDetails }
+    package var needsOrientation: Bool { exifOrientation == nil && orientationRead == nil && !needsDetails }
 
-    /// Reads it. This waits for the drive, so never on the main thread. Nil without the original.
+    /// Reads it. This waits for the drive, so never on the main thread. Nil if the original can't be read now.
     package func oriented() -> Photo? {
-        guard let stamp = try? FileStamp(url), !stamp.placeholder else { return nil }
+        guard let orientation = originalOrientation else { return nil }
         var photo = self
-        photo.exifOrientation = originalOrientation ?? 1
+        photo.orientationRead = orientation
         return photo
     }
 
-    package mutating func takeOrientation(from other: Photo) { exifOrientation = other.exifOrientation }
+    package mutating func takeOrientation(from other: Photo) { orientationRead = other.orientationRead }
+    package mutating func forgetOrientation() { orientationRead = nil }
 
     package mutating func take(_ groups: Set<EditGroup>, from source: Photo) {
         edits.apply(source.edits, groups: groups)

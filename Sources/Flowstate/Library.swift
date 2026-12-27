@@ -79,6 +79,7 @@ final class Library {
                 if let matchStatus, status == matchStatus { status = "Ready" }
                 matchStatus = nil
                 if let current, develop || loupe || workspace.full { opened.insert(current) }
+                if let active { readOrientation(of: [active]) }
             }
             if develop { recordDevelopPhoto() }
         }
@@ -98,7 +99,6 @@ final class Library {
         guard let current, current != lastDevelopID else { return }
         previousDevelopID = lastDevelopID
         lastDevelopID = current
-        if let active { learnOrientation(of: [active]) }
     }
 
     private(set) var workspace = sg_workspace_init() { didSet { heldPanel = nil; endPreview() } }
@@ -169,7 +169,7 @@ final class Library {
             if opened.insert(current).inserted, action == .develop { opening = current }
         }
         workspace = next
-        if cropTool, let active { learnOrientation(of: autoSync ? selection : [active]) }
+        if cropTool, let active { readOrientation(of: autoSync ? selection : [active]) }
         if keepingCandidate && !develop && !loupe {
             keepingCandidate = false
             refresh()
@@ -247,31 +247,20 @@ final class Library {
         guard let pending = pendingCrop, let current else { return true }
         // The steps go before the saved crop takes their place in Undo.
         pendingCrop = nil
-        if ownStep({ save(pending, to: current) }) { return true }
+        if save(pending, to: current, alone: true) { return true }
         pendingCrop = pending
         return false
     }
 
-    /// Undo joins everything done in one event. The crop stays a step of its own when Paste or Reset follows at once.
-    private func ownStep(_ change: () -> Bool) -> Bool {
-        guard let undo, undo.groupsByEvent, undo.groupingLevel == 0 else { return change() }
-        let revision = historyRevision
-        undo.groupsByEvent = false
-        defer { undo.groupsByEvent = true }
-        undo.beginUndoGrouping()
-        let done = change()
-        undo.endUndoGrouping()
-        // Drop the step again when nothing was saved.
-        if historyRevision == revision { undo.undo() }
-        return done
-    }
-
     @discardableResult
-    private func save(_ pending: Edits, to id: Photo.ID) -> Bool {
+    private func save(_ pending: Edits, to id: Photo.ID, alone: Bool = false) -> Bool {
         guard let photo = photos.first(where: { $0.id == id }) else { return true }
         var updated = photo.edits
         updated.apply(pending, groups: [.crop])
         guard updated != photo.edits else { return true }
+        // Undo joins everything done in one event. The crop stays a step of its own when Paste or Reset follows at once.
+        ownUndoStep = alone
+        defer { ownUndoStep = false }
         // Saving needs only the catalogue. Never lose a crop to a drive that went away meanwhile.
         if isGone(photo) { change([id]) { $0.edits = updated } } else { commit(photo, updated) }
         return error == nil
@@ -523,6 +512,7 @@ final class Library {
                 sheetSelection = []
                 sheetSource = nil
             }
+            if let sheetSource { readOrientation(of: [sheetSource]) }
             if sheet == nil { editingPreset = nil }
             if sheet != .export { exportNotice = nil }
             if sheet != .ingest { reviewAdditions = [] }
@@ -620,6 +610,14 @@ final class Library {
         guard issues != originalIssues else { return }
         originalIssues = issues
         if originalOffline, keepCrop() { endTools() }
+        // What was read from a file that is not the original doesn't count.
+        for slot in photos.indices where photos[slot].orientationRead != nil {
+            guard let issue = issues[photos[slot].url], issue != .offline else { continue }
+            photos[slot].forgetOrientation()
+            if copied?.source.id == photos[slot].id { copied?.source.forgetOrientation() }
+        }
+        // A drive that is back can answer now.
+        if monitor != nil { readOrientations() }
         indexAvailability()
         if scope == .unavailable { refresh() }
     }
@@ -1060,12 +1058,18 @@ final class Library {
         before = false
     }
 
-    private func reportSkipped(_ count: Int, after message: String = "") {
+    private func reportSkipped(_ count: Int, unread: Int = 0, after message: String = "") {
         guard error == nil else { return }
+        var parts = message.isEmpty ? [] : [message]
         if count > 0 {
             let subject = count == 1 ? "the original is" : "the originals are"
-            status = (message.isEmpty ? "" : message + " ") + "Skipped \(photoCountLabel(count)) because \(subject) offline or couldn’t be read."
-        } else if !message.isEmpty { status = message }
+            parts.append("Skipped \(photoCountLabel(count)) because \(subject) offline or couldn’t be read.")
+        }
+        if unread > 0 {
+            let reason = unread == 1 ? "Its original hasn’t" : "Their originals haven’t"
+            parts.append("Skipped \(photoCountLabel(unread)). \(reason) been read yet.")
+        }
+        if !parts.isEmpty { status = parts.joined(separator: " ") }
     }
 
     func restoreStep(_ edits: Edits, on photo: Photo) {
@@ -1093,55 +1097,30 @@ final class Library {
                from source: Photo? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, confirmation: String = "") {
         if let source, !canEdit(source) { reportSkipped(1); return }
         guard canChangeSelection else { return }
-        // A drive may have reconnected while Sync was open. Keep the
-        // white balances the dialogue promised to leave alone.
-        let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
-        let origin = source ?? copying
-        let editable = model.positions(targets).map { photos[$0] }.filter(canEdit)
-        // A crop has to fit each photo, so it matters which way up they are.
-        let fits = edits.framing != nil && (source.map { $0.edits.framing != edits.framing } ?? groups.contains(.crop))
-        let sized = origin != nil || cropSize != nil
-        let unread = fits && sized ? ([origin].compactMap(\.self) + editable).filter(\.needsOrientation) : []
-        guard !unread.isEmpty, !editable.isEmpty else {
-            place(edits, raw: raw, to: targets, groups: groups, from: source, previous: source?.edits, cropOf: cropSize ?? origin?.cropSize,
-                  preserving: pending, confirmation: confirmation)
-            return
-        }
-        // The photo on screen has its crop already and never waits for the others.
-        if let source { updateEdits([source.id]) { $0.edits = edits } }
-        let others = source.map { targets.subtracting([$0.id]) } ?? targets
-        guard !others.isEmpty else { return }
-        let reading = "Reading \(photoCountLabel(unread.count))…"
-        if job == nil { status = reading }
-        learnOrientation(of: unread) { [self] found in
-            if status == reading { status = "Ready" }
-            var origin = origin
-            if let url = origin?.url, let answer = found[url] { origin?.takeOrientation(from: answer) }
-            let silent = origin?.needsOrientation == true ? others : others.filter { id in
-                model.find(id).map { photos[$0].needsOrientation } ?? true
-            }
-            place(edits, raw: raw, to: others.subtracting(silent), groups: groups, previous: source?.edits, cropOf: cropSize ?? origin?.cropSize,
-                  preserving: pending, skipping: silent.count, confirmation: confirmation)
-        }
-    }
-
-    private func place(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup>, from source: Photo? = nil,
-                       previous: Edits?, cropOf origin: CGSize?, preserving pending: Set<Photo.ID>, skipping: Int = 0, confirmation: String) {
-        let all = model.positions(targets)
-        let slots = all.filter { canEdit(photos[$0]) }
-        let left = all.count - slots.count + skipping
-        guard !slots.isEmpty else { reportSkipped(left); return }
+        let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
+        // A crop has to fit each photo, so both have to be known the right way up.
+        let origin = source ?? copying, made = cropSize ?? origin?.cropSize
+        let fits = edits.framing != nil && made != nil && (source.map { $0.edits.framing != edits.framing } ?? groups.contains(.crop))
+        let unread = !fits ? [] : Set(online.filter { slot in
+            photos[slot].id != source?.id && (photos[slot].needsOrientation || origin?.needsOrientation == true)
+        })
+        if !unread.isEmpty { readOrientation(of: [origin].compactMap(\.self) + unread.map { photos[$0] }) }
+        let slots = online.filter { !unread.contains($0) }
+        guard !slots.isEmpty else { reportSkipped(all.count - online.count, unread: unread.count); return }
         do {
             let recipients = slots.filter { photos[$0].id != source?.id }
+            // A drive may have reconnected while Sync was open. Keep the
+            // white balances the dialogue promised to leave alone.
+            let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
             let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
-                                                       groups: groups, previous: previous, preservingBalance: pending,
-                                                       cropOf: origin)
+                                                       groups: groups, previous: source?.edits, preservingBalance: pending,
+                                                       cropOf: made)
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             updateEdits(Set(replacements.keys)) { photo in
                 if let value = replacements[photo.id] { photo.edits = value }
             }
-            var message = job == nil && !searchPending && left == 0 && targets.count == slots.count ? confirmation : ""
+            var message = job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
@@ -1153,44 +1132,17 @@ final class Library {
             if skipMasks && !recipients.isEmpty {
                 message = "Masks skipped because the selection includes Subject." + (message.isEmpty ? "" : " " + message)
             }
-            reportSkipped(left, after: message)
+            reportSkipped(all.count - online.count, unread: unread.count, after: message)
         } catch { self.error = error.localizedDescription }
     }
 
-    /// How long a drive may take over each answer.
-    @ObservationIgnored var headerWait = Duration.seconds(10)
+    @ObservationIgnored private(set) lazy var orientations = OrientationReader { [weak self] in self?.take($0) }
 
-    /// Asks the originals which way up they are without holding up the window. A drive that never
-    /// answers holds back only its own photos.
-    func learnOrientation(of items: [Photo], then: (([URL: Photo]) -> Void)? = nil) {
-        let files = Dictionary(items.filter(\.needsOrientation).map { ($0.url, $0) }) { first, _ in first }
-        guard !files.isEmpty else { return }
-        let (answers, reader) = AsyncStream.makeStream(of: Photo?.self)
-        for drive in Dictionary(grouping: files.values, by: { $0.url.pathComponents.prefix(3) }).values {
-            DispatchQueue.global(qos: .userInitiated).async {
-                for item in drive { reader.yield(autoreleasepool { item.oriented() }) }
-            }
-        }
-        Task {
-            var found = [URL: Photo](), answer = answers.makeAsyncIterator()
-            for _ in files {
-                let limit = Task { [headerWait] in
-                    try await Task.sleep(for: headerWait)
-                    reader.finish()
-                }
-                guard let photo = await answer.next() else { break }
-                limit.cancel()
-                if let photo { found[photo.url] = photo }
-            }
-            if !found.isEmpty {
-                var next = photos
-                for i in next.indices {
-                    if let photo = found[next[i].url], photo.digest == next[i].digest { next[i].takeOrientation(from: photo) }
-                }
-                photos = next
-                if let url = copied?.source.url, let photo = found[url] { copied?.source.takeOrientation(from: photo) }
-            }
-            then?(found)
+    /// Only the orientation, and only while it is still the same file. The catalogue never keeps it.
+    private func take(_ found: [Photo]) {
+        for photo in found where issue(for: photo).map({ $0 == .offline }) ?? true {
+            if let slot = model.find(photo.id), photos[slot].digest == photo.digest { photos[slot].takeOrientation(from: photo) }
+            if let source = copied?.source, source.id == photo.id, source.digest == photo.digest { copied?.source.takeOrientation(from: photo) }
         }
     }
 
@@ -1589,6 +1541,7 @@ final class Library {
 
     private static let catalogueAction = "Catalogue Change"
     private var historyRevision = 0
+    @ObservationIgnored private var ownUndoStep = false
     var editingText = false
     private static let exportWait = "Finish exporting first"
     var catalogueWait: String? {
@@ -1616,6 +1569,17 @@ final class Library {
     func registerUndo(catalogueChange: Bool = false, pending: PhotoModel.Inverse? = nil,
                       _ action: @escaping @MainActor (Library) throws -> Void) {
         let target: AnyObject = pending ?? self
+        let alone = ownUndoStep && undo?.groupsByEvent == true && undo?.groupingLevel == 0
+        if alone {
+            undo?.groupsByEvent = false
+            undo?.beginUndoGrouping()
+        }
+        defer {
+            if alone {
+                undo?.endUndoGrouping()
+                undo?.groupsByEvent = true
+            }
+        }
         undo?.registerUndo(withTarget: target) { [weak self] target in
             MainActor.assumeIsolated {
                 guard let library = self else { return }

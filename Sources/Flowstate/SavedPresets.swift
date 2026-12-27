@@ -51,11 +51,11 @@ extension Library {
             error = "The photo or its settings changed. Review the photo and try again."
             return nil
         }
-        // The orientation can arrive after the dialogue opened.
+        // Which way up it is can arrive after the dialogue opened.
         let photo = source == nil ? nil : active
         if let photo, photo.needsOrientation, photo.edits.framing != nil, groups.contains(.crop) {
-            learnOrientation(of: [photo])
-            error = "The crop needs the original of \(photo.name). Connect it and try again."
+            readOrientation(of: [photo])
+            error = "The original of \(photo.name) hasn’t been read yet. Connect its drive or try again in a moment."
             return nil
         }
         do {

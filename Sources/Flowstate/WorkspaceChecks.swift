@@ -137,6 +137,9 @@ import os
         check("Export waits for a crop that could not be saved") { try walks.refusedCrop() }
         check("crops for photos of unknown orientation never hold up the window") { try walks.unknownOrientation() }
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
+        check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
+        check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
+        check("a broken original never decides which way up a photo is") { try walks.brokenOriginal() }
         check("a crop outlives its original going away") { try walks.driveGone() }
         check("Paste, Reset, Previous and presets keep an unfinished crop in Undo") { try walks.replacedCrop() }
         check("a preset crops like Paste") { try walks.presetShape() }
