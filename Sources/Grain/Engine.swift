@@ -2,6 +2,7 @@ import CoreImage
 import Foundation
 import GrainZig
 import ImageIO
+import Metal
 import os
 
 package enum EngineState: Equatable, Sendable {
@@ -30,8 +31,10 @@ extension Edits {
 // Owns one prepared original. ARC releases it once, after the last render
 // that uses it, including on eviction, cancellation and project close.
 package final class EngineFrame: @unchecked Sendable {
-    private let handle: OpaquePointer
+    let handle: OpaquePointer
     let width, height: Int
+    let originalSize: CGSize
+    var nativeEdge: Int { Int(max(originalSize.width, originalSize.height)) }
     private let asShot: sg_raw_settings
 
     init(_ raw: Data) throws {
@@ -57,10 +60,12 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_release(frame)
             throw Failure("Could not read this photo’s white balance.")
         }
+        originalSize = CGSize(width: w, height: h)
         (handle, width, height, asShot) = (frame, w, h, settings)
     }
 
     private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int) {
+        originalSize = source.originalSize
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
     }
 
@@ -101,9 +106,7 @@ package final class EngineFrame: @unchecked Sendable {
         }
     }
 
-    // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
-    func image(_ edits: Edits, edge: Int, geometryOnly: Bool) throws -> CGImage {
-        let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
+    func settings(_ edits: Edits) -> sg_raw_settings {
         var settings = asShot
         settings.exposure_ev = edits.exposure
         settings.cancelled = Imaging.cancelled(width, height)
@@ -112,6 +115,13 @@ package final class EngineFrame: @unchecked Sendable {
             settings.temperature = min(max(white.temperature, 2000), 50_000)
             settings.tint = min(max(white.tint, -150), 150)
         }
+        return settings
+    }
+
+    // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
+    func image(_ edits: Edits, edge: Int, geometryOnly: Bool) throws -> CGImage {
+        let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
+        var settings = settings(edits)
         return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
             settings.develop = develop
             return try Imaging.engineImage(width, height, develop) { output, w, h in
@@ -120,6 +130,47 @@ package final class EngineFrame: @unchecked Sendable {
                 return status
             }
         }
+    }
+}
+
+// Construct off the decode queue. Once published only EngineQueue
+// renders from the handle, which borrows the original camera frame.
+private final class NativeGuides: @unchecked Sendable {
+    let camera: EngineFrame
+    let rect: CGRect
+    let edits: Edits
+    let handle: OpaquePointer
+
+    private init(_ camera: EngineFrame, _ rect: CGRect, _ edits: Edits, _ handle: OpaquePointer) {
+        self.edits = edits
+        (self.camera, self.rect, self.handle) = (camera, rect, handle)
+    }
+
+    deinit { sg_guides_release(handle) }
+
+    @concurrent static func prepare(_ camera: EngineFrame, edits: Edits, rect: CGRect) async -> NativeGuides? {
+        guard !Task.isCancelled else { return nil }
+        let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
+        var settings = camera.settings(edits)
+        return edits.withEngineSettings(edge: 0) { develop in
+            settings.develop = develop
+            guard let handle = sg_guides_prepare(camera.handle, &settings, box) else { return nil }
+            return NativeGuides(camera, rect, edits, handle)
+        }
+    }
+
+    func image(_ edits: Edits) throws -> CGImage? {
+        let w = Int(rect.width), h = Int(rect.height)
+        var pixels = Data(count: w * h * 8)
+        var settings = camera.settings(edits)
+        let ok = edits.withEngineSettings(edge: 0) { develop in
+            settings.develop = develop
+            return pixels.withUnsafeMutableBytes { buffer in
+                sg_guides_render(handle, &settings, buffer.bindMemory(to: UInt16.self).baseAddress)
+            }
+        }
+        guard ok else { return nil }
+        return try Imaging.wrapCameraRGB16(pixels, width: w, height: h, proPhoto: true)
     }
 }
 
@@ -133,8 +184,63 @@ package actor EngineQueue {
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
-    // A reduced 60 MP frame holds about 136 MB once it has edits. The full one
-    // holds about 600 MB and is dropped as soon as it has been reduced.
+    // Keep only the current decoded original alongside the reduced neighbours.
+    private var original: (digest: String, frame: EngineFrame)?
+    private var finished: (digest: String, size: CGSize, samples: [UInt16])?
+
+    private var guides: NativeGuides?
+    private var preparingGuides = false
+
+    package func prepareGuides(_ photo: Photo, rect: CGRect) async {
+        guard let original, original.digest == photo.digest, !Task.isCancelled, !preparingGuides else { return }
+        if guides?.rect == rect, guides?.edits == photo.edits { return }
+        preparingGuides = true
+        defer { preparingGuides = false }
+        guides = nil
+        let result = await NativeGuides.prepare(original.frame, edits: photo.edits, rect: rect)
+        if !Task.isCancelled, self.original?.frame === original.frame { guides = result }
+    }
+
+    package func guidedImage(_ photo: Photo, rect: CGRect) throws -> CGImage? {
+        guard original?.digest == photo.digest, let guides, guides.rect == rect else { return nil }
+        return try guides.image(photo.edits)
+    }
+
+    private var section: (rect: CGRect, preview: PicturePreview)?
+
+    // Navigator and histogram may still be rendering Fit on Imaging.
+    // Draw the section on the original's serial queue, sharing the
+    // thread-safe context and immutable pipelines of the visible frame.
+    package func dragDetail(_ photo: Photo, rect: CGRect, over base: CanvasFrame) throws -> CanvasFrame? {
+        guard let original, original.digest == photo.digest, max(rect.width, rect.height) <= 4096 else { return nil }
+        let image: CIImage
+        if photo.edits.withEngineSettings(edge: 0, { sg_preview_local(original.frame.width, original.frame.height, $0) }) {
+            if section?.rect != rect {
+                section = (rect, try PicturePreview(original.frame, region: rect))
+            }
+            guard let live = try section?.preview.render(photo.edits, device: base.texture.device) else { return nil }
+            image = live
+        } else if let tile = try guidedImage(photo, rect: rect), let space = Imaging.proPhotoSpace() {
+            image = CIImage(cgImage: try base.context.convert(tile, format: .RGBA16, space: space))
+        } else { return nil }
+        try Task.checkCancellation()
+        return try CanvasFrame(renderer: base.renderer, context: base.context, image: image, outdated: false)
+    }
+
+    package func retainOnly(_ digest: String?) {
+        if original?.digest != digest { guides = nil; section = nil; original = nil }
+        if finished?.digest != digest { finished = nil }
+    }
+
+    private func native(_ photo: Photo) throws -> EngineFrame {
+        retainOnly(photo.digest)
+        if let original { return original.frame }
+        let frame = try EngineFrame(Imaging.verifiedOriginal(photo))
+        try Task.checkCancellation()
+        if frame.width * frame.height <= 65_000_000 { original = (photo.digest, frame) }
+        return frame
+    }
+
     package static let limit = 6
 
     package nonisolated func frame(_ digest: String) -> EngineFrame? {
@@ -156,7 +262,7 @@ package actor EngineQueue {
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return .offline }
         do {
             let frame = try autoreleasepool {
-                try EngineFrame(Imaging.verifiedOriginal(photo)).reduced(edge: 2048)
+                try native(photo).reduced(edge: 2048)
             }
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
@@ -273,7 +379,7 @@ extension Imaging {
         try checkMemory(frame.width, frame.height)
         let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly)
         try Task.checkCancellation()
-        return try convert(image, format: format, space: outputSpace)
+        return try context.convert(image, format: format, space: outputSpace)
     }
 
     // The same edits on a finished RGB picture. Its native edge tells the engine
@@ -295,25 +401,17 @@ extension Imaging {
             }
         }
         try Task.checkCancellation()
-        return try convert(image, format: format, space: outputSpace)
+        return try context.convert(image, format: format, space: outputSpace)
     }
 
     // Colour management in and out. Core Image changes nothing else here.
-    private func proPhoto(_ picture: CIImage, _ width: Int, _ height: Int) throws -> [UInt16] {
+    func proPhoto(_ picture: CIImage, _ width: Int, _ height: Int) throws -> [UInt16] {
         guard let space = Self.proPhotoSpace() else { throw Failure("Could not read the image.") }
         return try [UInt16](unsafeUninitializedCapacity: width * height * 4) { pixels, count in
             guard let address = pixels.baseAddress else { throw Failure("Could not read the image.") }
             context.render(picture, toBitmap: address, rowBytes: width * 8, bounds: picture.extent, format: .RGBA16, colorSpace: space)
             count = pixels.count
         }
-    }
-
-    private func convert(_ picture: CGImage, format: CIFormat, space: CGColorSpace) throws -> CGImage {
-        let image = CIImage(cgImage: picture)
-        guard let result = context.createCGImage(image, from: image.extent, format: format, colorSpace: space) else {
-            throw Failure("Could not create the image.")
-        }
-        return result
     }
 
     // A batch edit may reach the grid before a photo has opened in Develop.
@@ -353,5 +451,70 @@ extension Imaging {
         edits.tint = nil
         edits.colour?.grayMixer = nil
         return try develop(CIImage(cgImage: proxy), edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
+    }
+}
+
+extension EngineQueue {
+    // Serial with decode, separate from the preview actor. New pointer
+    // samples can keep moving the last drawable while a region is in flight.
+    func region(_ photo: Photo, rect: CGRect, imaging: Imaging) async throws -> CGImage? {
+        try Task.checkCancellation()
+        retainOnly(photo.digest)
+        let camera: EngineFrame?
+        let size: CGSize
+        if photo.isRaw {
+            let source = try native(photo)
+            camera = source
+            size = source.originalSize
+        } else {
+            camera = nil
+            if finished == nil {
+                guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
+                guard try stamp.verifiedDigest(photo.url) == photo.digest else { throw Failure("Original changed since import.") }
+                let decoded = try await imaging.decodePicture(photo.url, edge: 0)
+                let dimensions = decoded.extent.size
+                let samples = try await imaging.proPhoto(decoded, Int(dimensions.width), Int(dimensions.height))
+                try Task.checkCancellation()
+                guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import.") }
+                retainOnly(photo.digest)
+                finished = (photo.digest, dimensions, samples)
+            }
+            guard let finished else { return nil }
+            size = finished.size
+        }
+        let w = Int(size.width), h = Int(size.height)
+        let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
+        var pixels = Data(count: box.width * box.height * 8)
+        let result = photo.edits.withEngineSettings(edge: 0) { develop in
+            pixels.withUnsafeMutableBytes { buffer in
+                let target = buffer.bindMemory(to: UInt16.self).baseAddress
+                if let camera {
+                    var raw = camera.settings(photo.edits)
+                    raw.develop = develop
+                    return sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target)
+                }
+                guard let finished else { return Int32(1) }
+                return photo.edits.withPictureSettings(develop) { settings in
+                    settings.cancelled = Imaging.cancelled(w, h)
+                    return finished.samples.withUnsafeBufferPointer {
+                        sg_native_region(nil, nil, $0.baseAddress, &settings, w, h, box, target)
+                    }
+                }
+            }
+        }
+        try Task.checkCancellation()
+        if result == 3 { return nil }
+        guard result == 0 else { throw Failure("Could not draw the full-size detail (\(result)).") }
+        return try Imaging.wrapCameraRGB16(pixels, width: box.width, height: box.height, proPhoto: true)
+    }
+}
+
+extension CIContext {
+    func convert(_ picture: CGImage, format: CIFormat, space: CGColorSpace) throws -> CGImage {
+        let image = CIImage(cgImage: picture)
+        guard let result = createCGImage(image, from: image.extent, format: format, colorSpace: space) else {
+            throw Failure("Could not create the image.")
+        }
+        return result
     }
 }

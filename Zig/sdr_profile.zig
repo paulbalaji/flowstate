@@ -63,6 +63,7 @@ pub fn decodeTable(table: *[65536]f64) void {
 }
 
 const Tables = struct {
+    encoding: Encoding,
     response: profile.Response,
     decode: [65536]f64,
 };
@@ -80,6 +81,7 @@ pub fn tables() *const Tables {
         if (!Cache.ready.load(.monotonic)) {
             profile.sg_fitted_response(&Cache.data.response);
             decodeTable(&Cache.data.decode);
+            Cache.data.encoding.build();
             Cache.ready.store(true, .release);
         }
     }
@@ -1381,9 +1383,67 @@ fn runCanon(settings: Render) c_int {
 }
 
 // The prepared Develop path has already measured black at sensor resolution.
+// Bound the gamut test for ordinary ProPhoto colours. The Lab transfer
+// is concave, with a linear toe. For RGB between 0.55 M and M, expanding
+// chroma by 1.25 leaves X and Z between (1.25*0.55 - 0.25) M and
+// (1 + 0.25*0.45)^3 M. Y is unchanged below the white knee. Substitution
+// in fromLab puts all three channels inside (0.10 M, 1.64 M).
+fn interior(pixel: Linear) bool {
+    const m = @max(pixel[0], pixel[1], pixel[2]);
+    return m > 0.00001 and m < 0.6 and @min(pixel[0], pixel[1], pixel[2]) > 0.55 * m;
+}
+
+// The square root only indexes the search. The actual 16-bit decisions
+// use the first float32 input for each code, including ties to even.
+const Encoding = struct {
+    start: [65536]u16,
+    threshold: [65536]f32,
+
+    fn build(self: *Encoding) void {
+        self.threshold[0] = 0;
+        for (1..65536) |i| {
+            const edge = std.math.pow(f64, (@as(f64, @floatFromInt(i)) - 0.5) / 65535, 461.0 / 256.0);
+            var bits: u32 = @bitCast(@as(f32, @floatCast(edge)));
+            while (proPhoto(@as(f32, @bitCast(bits))) < i) bits += 1;
+            while (proPhoto(@as(f32, @bitCast(bits - 1))) >= i) bits -= 1;
+            self.threshold[i] = @bitCast(bits);
+        }
+        var code: u16 = 0;
+        for (&self.start, 0..) |*v, i| {
+            const root = @as(f32, @floatFromInt(i)) / 65535;
+            while (code < 65535 and self.threshold[code + 1] <= root * root) code += 1;
+            v.* = code;
+        }
+    }
+
+    fn encode(self: *const Encoding, x: f32) u16 {
+        if (!(x > 0)) return 0;
+        if (x >= 1) return 65535;
+        var i = self.start[@intFromFloat(@sqrt(x) * 65535)];
+        while (x < self.threshold[i]) i -= 1;
+        while (i < 65535 and x >= self.threshold[i + 1]) i += 1;
+        return i;
+    }
+};
+
 pub fn deliveryCodes(pixel: Linear, built_in: bool) [4]u16 {
-    const rgb = if (built_in) gamut.deliver(gamut.prophoto, pixel) else pixel;
-    return .{ proPhoto(rgb[0]), proPhoto(rgb[1]), proPhoto(rgb[2]), 65535 };
+    const rgb = if (built_in and !interior(pixel)) gamut.deliver(gamut.prophoto, pixel) else pixel;
+    const transfer = &tables().encoding;
+    return .{ transfer.encode(rgb[0]), transfer.encode(rgb[1]), transfer.encode(rgb[2]), 65535 };
+}
+
+test "native delivery agrees with the profile at every half code and inside the gamut" {
+    const transfer = &tables().encoding;
+    for (transfer.threshold[1..]) |edge| {
+        const bits: u32 = @bitCast(edge);
+        for ([_]f32{ @bitCast(bits - 1), edge }) |x| try std.testing.expectEqual(proPhoto(x), transfer.encode(x));
+    }
+    for (0..16) |i| for (0..16) |j| for (0..16) |k| {
+        const pixel = Linear{ @as(f32, @floatFromInt(i)) / 25, @as(f32, @floatFromInt(j)) / 25, @as(f32, @floatFromInt(k)) / 25 };
+        const rgb = gamut.deliver(gamut.prophoto, pixel);
+        const codes = deliveryCodes(pixel, true);
+        for (rgb, codes[0..3]) |x, v| try std.testing.expectEqual(proPhoto(x), v);
+    };
 }
 
 pub fn finishProfile(settings: Render) c_int {

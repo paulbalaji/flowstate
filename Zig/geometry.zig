@@ -219,7 +219,8 @@ pub const Plan = struct {
     }
 
     fn colour(self: *const Plan, pic: Picture, x: f64, y: f64) RGB {
-        return sample(pic, self.place(x, y) orelse return @splat(0));
+        const pos = self.place(x, y) orelse return @splat(0);
+        return sample(pic, pos - pair(@floatFromInt(pic.origin[0]), @floatFromInt(pic.origin[1])));
     }
 };
 
@@ -247,9 +248,9 @@ const Job = struct {
         const dy = p.step[1] / @as(f64, @floatFromInt(ny));
         const weight: RGB = @splat(1 / @as(f32, @floatFromInt(nx * ny)));
         for (first..end) |y| {
-            const top = p.size[1] - @as(f64, @floatFromInt(p.height - y)) * p.step[1];
+            const top = p.size[1] - @as(f64, @floatFromInt(p.height - y - dst.origin[1])) * p.step[1];
             for (0..dst.width) |x| {
-                const left = @as(f64, @floatFromInt(x)) * p.step[0];
+                const left = @as(f64, @floatFromInt(x + dst.origin[0])) * p.step[0];
                 var sum: RGB = @splat(0);
                 for (0..ny) |j| {
                     const v = @max(0.5, top + (@as(f64, @floatFromInt(j)) + 0.5) * dy);
@@ -263,6 +264,11 @@ const Job = struct {
         }
     }
 };
+
+pub fn project(src: Picture, dst: *Picture, plan: Plan) !void {
+    const job = Job{ .source = src, .plan = plan };
+    try develop.parallel(dst, &job, Job.rows);
+}
 
 pub fn unchanged(w: usize, h: usize, s: Settings) bool {
     return !framed(s) and s.crop_ratio == 0 and s.turns % 4 == 0 and s.distortion == 0 and
@@ -283,8 +289,7 @@ pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
         .height = plan.height,
         .full_long_edge = pic.full_long_edge,
     };
-    const job = Job{ .source = pic.*, .plan = plan };
-    try develop.parallel(&dst, &job, Job.rows);
+    try project(pic.*, &dst, plan);
     dst.pixels = pic.pixels[0..data.len];
     @memcpy(dst.pixels, data);
     pic.* = dst;

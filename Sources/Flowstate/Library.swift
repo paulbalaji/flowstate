@@ -139,6 +139,10 @@ final class Library {
         return true
     }
 
+    func zoom(_ scale: Int) {
+        sg_set_zoom(&workspace, UInt8(clamping: scale))
+    }
+
     func endTools() {
         pendingCrop = nil
         sg_end_tools(&workspace)
@@ -202,7 +206,13 @@ final class Library {
         return model.history(key)
     }
     let keyboard = WorkspaceKeys.Focus()
-    var draft: Photo?
+    // Menus care only when a drag starts or ends.
+    private(set) var drafting = false
+    var draft: Photo? {
+        didSet {
+            if (oldValue == nil) != (draft == nil) { drafting = draft != nil }
+        }
+    }
 
     struct SliderDrag {
         let id = UUID()
@@ -413,7 +423,7 @@ final class Library {
         let issue: OriginalIssue?
     }
     var engineRequest: EngineRequest? {
-        guard comparison == nil, develop || loupe, let photo = active, photo.isRaw else { return nil }
+        guard comparison == nil, develop || loupe, let photo = active, photo.isRaw, !photo.needsDetails else { return nil }
         return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo))
     }
     // Nil while preparing.
@@ -545,6 +555,9 @@ final class Library {
         // Resume their checked read before the original audit starts.
         let unfinished = photos.filter(\.needsDetails).map(\.url)
         if !unfinished.isEmpty { ingest(unfinished, destination: nil, photographer: "") }
+        #if TIMING
+        WindowTiming.current = { [unowned self] in current?.value }
+        #endif
     }
 
     func loadPresets(adding urls: [URL] = []) {

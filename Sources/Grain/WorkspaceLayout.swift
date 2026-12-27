@@ -73,8 +73,9 @@ package struct WorkspaceLayout {
         sg_comparison_layout(size.width, size.height, aspect, 1, 0).stacked != 0
     }
 
-    package static func zoomed(_ size: CGSize) -> CGSize {
-        sg_zoomed_size(size.width, size.height).size
+    package static func viewport(photo: CGSize, backing: CGSize, centre: CGPoint, zoom: Int) -> CGRect {
+        let v = sg_viewport_pixels(photo.width, photo.height, backing.width, backing.height, centre.x, centre.y, Int32(zoom))
+        return CGRect(x: v.x, y: v.y, width: v.width, height: v.height)
     }
 
     package struct Inspector: Sendable {

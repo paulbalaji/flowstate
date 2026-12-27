@@ -166,7 +166,7 @@ const Grain = struct {
 
     fn rows(g: Grain, pic: *Picture, first: usize, end: usize) void {
         for (first..end) |y| {
-            const ys = [2]Span{ Span.init(y, g.layers[0]), Span.init(y, g.layers[1]) };
+            const ys = [2]Span{ Span.init(pic.origin[1] + y, g.layers[0]), Span.init(pic.origin[1] + y, g.layers[1]) };
             for (pic.rows(y, y + 1), 0..) |*rgb, x| {
                 const i = y * pic.width + x;
                 var amount: f32 = 0;
@@ -312,7 +312,7 @@ pub fn apply(pic: *Picture, s: Settings, scratch: std.mem.Allocator) !void {
     };
     const columns = try scratch.alloc([2]Span, if (reuse) 0 else pic.width);
     defer scratch.free(columns);
-    for (columns, 0..) |*col, x| col.* = .{ Span.init(x, layers[0]), Span.init(x, layers[1]) };
+    for (columns, 0..) |*col, x| col.* = .{ Span.init(pic.origin[0] + x, layers[0]), Span.init(pic.origin[0] + x, layers[1]) };
     try develop.parallel(pic, Grain{
         .field = if (field) |f| f.values else null,
         .columns = columns,

@@ -10,12 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Second copy** in Import checks a second drive independently and tells you which destination failed.
 - Drop an exported photo on the window or choose File → Find Original to find the original and save its exported edit as a snapshot or virtual copy. Use the arrow keys to compare possible matches with your file.
-- The catalogue keeps a private record of each finished export, including the photo, edits and export settings. Opening an older catalogue saves a backup before the update.
+- The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
 - Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N still creates a project.
 - Save, reuse and manage export presets.
 - Skip, number or confirm replacement of existing exports. Check the results for the whole batch and open the folder in Finder.
 - Set and search credit, copyright and keywords for a selection. Suggestions keep finished keywords. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
 
+- Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain.
+- Check focus at 100% or 200% in Loupe and Develop. Click to zoom, drag to pan and keep the same area in view as you step through photos.
 - Support for full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
 - **Colour** and **Monochrome** for supported RAW files and JPEG, HEIC, PNG and TIFF photos, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
 - Temp in Kelvin and Tint for RAW photos.
@@ -54,6 +56,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
 - Opening an older catalogue saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
+- At 100%, RAW photos can stay sharp as you adjust Highlights, Shadows, Texture, Clarity, Dehaze, sharpening or noise reduction after a short pause.
+- At 100% and 200%, panning brings the next area into focus sooner. Loading filmstrip thumbnails no longer holds up the first slider drag.
+- Sliders respond faster in Develop. The photo, Navigator, histogram and clipping warnings share the same preview.
 - Grain looks finer in smaller previews and exports. Cropping keeps the same grain size and strength at a given output size. Existing edits with grain can look different.
 - Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
@@ -109,6 +114,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import and export now flag incomplete JPEGs that could appear to open with part of the photo missing.
 - Keyboard adjustments to Temp and Tint keep working when you switch between RAW and JPEG, HEIC, PNG or TIFF photos.
 - Canon EOS R6 Mark III CR3 photos open a little brighter while keeping detail in highlights.
+- Develop keeps the thumbnail visible while a photo opens, shows the last edit after a drag or Undo, and waits for the right photo before you can crop or sample white balance.
 - Leica Q3 photos with odd-sized digital zoom crops and more high ISO photos from the Leica Q3 and Canon EOS R6 Mark III now open. This includes ISO 100000 on the Q3.
 - Full-size Canon EOS 5D Mark IV photos converted to lossless DNG can now open.
 - More Nikon ZR, Sony α7 IV and Ricoh GR III photos open, including those with missing lens corrections. Lens Corrections shows which corrections were applied.

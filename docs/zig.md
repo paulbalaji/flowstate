@@ -8,8 +8,16 @@ Zig is the default for new application logic. Keep platform services behind a na
 - [Portable Zig](../Zig/portable.zig) handles workspace transitions, layout, selection, shortcuts, slider gestures, capture times, histogram bins, colour tables, curves and render planning. It builds without Apple frameworks. [SQLite](../Zig/catalogue.zig) owns the schema, queries, transactions and writer checks. It delivers pages of keyed photo records, merges updates in a batch and stores each photo’s `rendering` value in its own column. Swift Codable supplies typed snapshots for the Mac.
 - The [project model](../Zig/model.zig) owns photo identities, searchable fields, metadata ranges, facet counts, ordering, recent edits and Undo batches. The Mac supplies Unicode normalisation, ImageIO metadata and UndoManager grouping. SwiftUI observes the published records and visible order after each save. Relinking changes the path key while keeping the same identity for each original and virtual copy until the project closes.
 - [Edit batches](../Zig/edits.zig) apply settings groups for Paste and Sync, or individual changed controls for Auto Sync. [Jobs](../Zig/jobs.zig) queue slots in fixed lists of import URLs and export plans, plan RAW and JPEG pairs and allocate names. Native tasks perform file operations and acknowledge results. A cancelled batch leaves committed work intact.
-- [Develop sliders](../Sources/Flowstate/DevelopSlider.swift) use Zig geometry and a [Metal shader](../Zig/slider.metal). Objective-C returns the rendered pixels asynchronously. SwiftUI shows the same geometry while waiting and on machines without Metal. This path still copies a small texture for each changed control.
+- [Develop sliders](../Sources/Flowstate/DevelopSlider.swift) use [Zig geometry and gestures](../Zig/slider.zig). SwiftUI draws the controls.
 - SwiftUI and AppKit own the event loop, views, text, accessibility and native dialogs. Swift still hosts project selection, file monitoring, presets and parts of the processing pipeline. Apple frameworks provide image containers, colour management, Core Image and GPU execution. See the [remaining migration](https://github.com/paulbalaji/flowstate/issues/64). Keep imaging research and experiments separate in Neuro.
+
+## Develop canvas
+
+[PhotoCanvas](../Sources/Flowstate/PhotoCanvas.swift) keeps one request in flight per view and replaces pending requests with the newest edit. For opaque JPEG, HEIC, PNG and TIFF originals, Zig decodes a reduced ProPhoto RGB source once and directs the [Metal plan](../Zig/preview.zig) into a texture. The host converts it to an sRGB proof on the GPU. Core Animation handles the display profile. RAW treatments, transparency and offline previews still use their reference processing before presentation. Export always starts from the original.
+
+The photo and Navigator sample the same unmarked texture. Clipping reads the nearest codes. The histogram reads back only 768 counts. At 100% and 200%, a [native region](../Zig/region.zig) covers the visible part of the photo.
+
+On an idle Mac, run `Scripts/zig.sh timing -- edit PHOTO1 PHOTO2 PHOTO3 PHOTO4` with four local photos. The tool creates a disposable project, drives the front window and restores focus. Set `FLOWSTATE_TIMING_RAW` to a private output prefix for the sample log. Use actual drawable presentation times for the canvas and transaction markers for SwiftUI. Missing display times stay missing.
 
 ## Rendering versions
 

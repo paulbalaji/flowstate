@@ -55,7 +55,9 @@ struct Flowstate: App {
         let size = initialSize
         Window("flowstate", id: "main") {
             Group {
-                if let library {
+                if MTLCreateSystemDefaultDevice() == nil {
+                    ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
+                } else if let library {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                         .modifier(CardMonitor(lib: library))
                         .onAppear { library.loadPresets() }
@@ -150,10 +152,14 @@ struct Flowstate: App {
 
 // Capture only the workspace. Preset discovery, volume monitoring and project
 // restoration belong to the live window and never run for documentation.
-@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool) throws -> some View {
+@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool, native: Bool = false) throws -> some View {
     let library = try Library(catalogue: catalogue)
     library.thumbnail = 182
-    if develop { library.send(.develop) }
+    if native {
+        library.send(develop ? .develop : .loupe)
+        library.send(.zoom)
+        if !develop { library.send(.inspector) }
+    } else if develop { library.send(.develop) }
     else if let root = library.folderRows.first, root.hasChildren {
         library.toggleFolder(root.path)
         library.scope = .folder(root.path)
@@ -167,6 +173,13 @@ struct Flowstate: App {
     }
 }
 
+// Read the draft inside the views that display it. Reading it while laying
+// out the workspace would rebuild the filmstrip and menus on every step.
+struct DraftContent<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
 struct Workspace: View {
     @Bindable var lib: Library
     let projects: Projects
@@ -177,6 +190,7 @@ struct Workspace: View {
     @ViewState private var tabbing = false
     @ViewState private var stageSize = CGSize.zero
     private var state: sg_workspace { lib.workspace }
+    @ViewState private var centre = CGPoint(x: 0.5, y: 0.5)
     @ViewState private var secondary = SecondaryPreview()
     @ViewState private var selectedAdjustment: AdjustmentTarget?
 
@@ -231,6 +245,9 @@ struct Workspace: View {
             if let search = lib.originalSearch { FindOriginal(lib: lib, search: search) }
         }
         .onAppear { lib.undo = undo }
+        .task(id: single || state.full ? lib.active?.digest : nil) {
+            await lib.viewer.engine.retainOnly(single || state.full ? lib.active?.digest : nil)
+        }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
         .onDisappear { secondary.panel?.close() }
         .onChange(of: undo) { lib.undo = undo }
@@ -344,8 +361,10 @@ struct Workspace: View {
                     if !state.full && state.toolbar { toolbar(layout).focusSection() }
                 }.frame(width: layout.canvas).background(backdrop).clipped()
                 if state.inspector, !state.full, let photo = lib.active {
-                    Inspector(lib: lib, photo: photo)
-                        .environment(\.activeAdjustment, adjustment?.name)
+                    DraftContent {
+                        Inspector(lib: lib, photo: photo)
+                            .environment(\.activeAdjustment, adjustment?.name)
+                    }
                         .environment(\.targetAdjustment, { name, value, range, digits in
                             selectedAdjustment = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
                         })
@@ -382,8 +401,10 @@ struct Workspace: View {
         VStack(spacing: 0) {
             if let photo = lib.active {
                 SidebarGroup("Navigator") {
-                    FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
-                              originalRevision: lib.revision(for: photo), before: lib.before)
+                    DraftContent {
+                        FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
+                                  originalRevision: lib.revision(for: photo), before: lib.before, scrubbing: lib.drafting)
+                    }
                         .frame(maxWidth: .infinity).frame(height: layout.navigator)
                         .onTapGesture { lib.send(.space) }
                 }.padding(.bottom, Style.groupGap)
@@ -414,7 +435,7 @@ struct Workspace: View {
                 if lib.compare { lib.send(.compare) }
                 else if !lib.develop { lib.send(.loupe) }
                 else if lib.before { lib.send(.before) }
-                else if state.zoom { lib.send(.zoom) }
+                else if state.zoom != 0 { lib.zoom(0) }
             } label: { Glyph(.photo) }
                 .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe")
             if !lib.develop {
@@ -434,8 +455,10 @@ struct Workspace: View {
                 if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(Color.quietInk) }
                 // Both choices, so the lit one says how the photo is shown. Works with the side panels closed.
                 HStack(spacing: 0) {
-                    Button("Fit") { lib.send(.magnify(-1)) }.buttonStyle(ToolButtonStyle(active: !state.zoom, word: true))
-                    Button("2×") { lib.send(.magnify(1)) }.buttonStyle(ToolButtonStyle(active: state.zoom, word: true))
+                    ForEach(0...2, id: \.self) { scale in
+                        Button(["Fit", "100%", "200%"][scale]) { lib.zoom(scale) }
+                            .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, word: true, width: scale == 0 ? 28 : 42))
+                    }
                 }.help("Zoom (Z)").padding(.trailing, 4)
             } else {
                 if !layout.compactToolbar { Text("Sort").foregroundStyle(Color.quietInk).padding(.leading, 6) }
@@ -567,27 +590,17 @@ struct Workspace: View {
                     split {
                         if lib.compare {
                             FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo), before: true,
-                                      plate: "Before")
+                                      plate: "Before", zoom: Int(state.zoom), centre: $centre, toggleZoom: { lib.send(.zoom) })
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                        let frame = FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
+                        FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
-                                              clipping: lib.clipping, openingIn: lib, plate: lib.compare ? "After" : nil,
+                                              clipping: lib.clipping, openingIn: lib, plate: lib.compare ? "After" : nil, scrubbing: lib.drafting,
                                               cropEditor: lib.cropTool ? lib : nil,
-                                              sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil)
-                        Group {
-                            if state.zoom {
-                                GeometryReader { geo in
-                                    let enlarged = WorkspaceLayout.zoomed(geo.size)
-                                    ScrollView([.horizontal, .vertical]) {
-                                        frame.frame(width: enlarged.width, height: enlarged.height)
-                                    }.defaultScrollAnchor(.center)
-                                }
-                            } else {
-                                frame.frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                        }
-                        .onTapGesture(count: 2) { lib.send(.zoom) }
+                                              sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
+                                              zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
+                                              toggleZoom: { lib.send(.zoom) })
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .frame(width: area.size.width, height: area.size.height)
                     .overlay(alignment: .bottom) { EngineNote(lib: lib) }

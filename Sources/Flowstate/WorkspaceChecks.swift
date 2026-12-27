@@ -1902,7 +1902,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     try press(126, "\u{f700}", arrow)
     if lib.active?.edits.exposure != 0.1 || lib.draft != nil { failures.append("Thumb click lost keyboard adjustment") }
     try press(49, " ")
-    guard lib.workspace.zoom else { throw Failure("Space did not zoom with a focused slider") }
+    guard lib.workspace.zoom != 0 else { throw Failure("Space did not zoom with a focused slider") }
     let edited = lib.photos.map(\.edits)
     try press(35, "P", .shift)
     try press(124, "\u{f703}", arrow)

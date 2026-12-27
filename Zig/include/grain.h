@@ -93,6 +93,9 @@ typedef struct {
     bool (*cancelled)(void);
 } sg_raw_settings;
 
+// Borrowed id<MTLLibrary> shared by preview and presentation.
+void *sg_metal_library(void);
+
 // Use one preview per picture and one render at a time. For RAW, lend
 // a reduced frame until release. Leave *input untouched. For RGB, pass
 // NULL for frame and fill *input once with linear ProPhoto f32 triples.
@@ -192,6 +195,29 @@ typedef struct {
     const sg_develop_settings *develop; // NULL for no further edits
     bool (*cancelled)(void); // As in sg_raw_settings
 } sg_rgb_settings;
+
+// Native rectangles use integer pixels from the top left of the finished crop.
+// Exactly one of camera and picture supplies the original. Output is ProPhoto RGBA16.
+typedef struct { size_t x, y, width, height; } sg_region;
+int32_t sg_native_region(const sg_raw_frame *camera, const sg_raw_settings *raw,
+                         const uint16_t *picture, const sg_rgb_settings *rgb,
+                         size_t width, size_t height, sg_region region, uint16_t *output);
+// One serial owner. Retain the camera until release. Output has the
+// prepared region's dimensions. False means the guides no longer apply.
+typedef struct sg_guides sg_guides;
+sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *raw, sg_region region);
+bool sg_guides_render(sg_guides *guides, const sg_raw_settings *raw, uint16_t *output);
+void sg_guides_release(sg_guides *guides);
+// A live section borrows the original for the lifetime of the preview.
+bool sg_preview_local(size_t width, size_t height, const sg_develop_settings *edits);
+sg_preview *sg_preview_region(const sg_raw_frame *frame, sg_region rect);
+
+// Decode opaque ProPhoto samples once into the prepared input. False for
+// transparency. Draw into a caller-owned, writable RGBA16Unorm MTLTexture
+// of the exact edited size. The command has completed when the call returns.
+bool sg_preview_decode(float *input, const uint16_t *source, size_t width, size_t height);
+bool sg_preview_texture(sg_preview *preview, const sg_raw_settings *settings, void *target);
+bool sg_rgb_texture(sg_preview *preview, const sg_rgb_settings *settings, void *target);
 
 // Same Develop stages for a finished RGB picture. Source and output are
 // tightly packed ProPhoto RGBA16 with premultiplied alpha and must not

@@ -7,6 +7,7 @@ const RGB = local.RGB;
 const Field = @Vector(6, f32);
 
 const Texture = struct {
+    pub const guide_name = "texture";
     amount: f32,
 
     pub fn measure(rgb: RGB) Field {
@@ -39,7 +40,7 @@ pub fn strength(value: f32) f32 {
 }
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
-    if (s.texture == 0) return;
+    if (s.texture == 0 and !local.Guides.preparing(pic)) return;
     try local.window(pic, scratch, 21, Texture{ .amount = strength(s.texture) });
 }
 

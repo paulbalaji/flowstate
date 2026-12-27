@@ -3,6 +3,7 @@ using namespace metal;
 #pragma STDC FP_CONTRACT OFF
 
 constant uint features [[function_constant(0)]];
+constant bool canvas = (features & (1u << 28)) != 0;
 typedef packed_float3 RGB;
 struct Span {
     uint first, last;
@@ -11,7 +12,7 @@ struct Span {
 struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
-    float warmCast, sourceTone[4097];
+    float warmCast, sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
@@ -22,6 +23,8 @@ struct Colour {
     float exposure, vibrance, saturation, tint;
     RGB hues, sat;
     uint count;
+    float profileSaturation;
+    uint contrast;
 };
 
 float low(float3 v) {
@@ -255,7 +258,8 @@ float3 deliverColour(float3 rgb, device const Tables &t) {
     return saturate(convertToTarget(compress<true>(rgb, t), t));
 }
 ushort4 encode(float3 v, device const Tables &t) {
-    v = deliverColour(v, t);
+    if (features & (1u << 31)) v = saturate(v);
+    else v = deliverColour(v, t);
     if (features & (1 << 27)) return ushort4(ushort3(round(v * 65535)), 65535);
     float3 x = sqrt(v) * 4096;
     return ushort4(
@@ -348,19 +352,26 @@ float3 camera(float3 codes, device const Tables &t) {
 }
 
 kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
-
+                   texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
                    uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.width + pos.x;
     float3 v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
     if (features & 2)
         v = camera(v, t);
-    else if (p.exposure > 1)
-        v = composite(t.sourceTone, v, false);
-    else
+    else if (features & (1u << 29))
+        v = transform(t.cameraMatrix, v);
+    else if (p.exposure <= 1)
         v *= p.exposure;
+    if (!(features & 2) && p.exposure > 1)
+        v = composite(t.sourceTone, v, false);
+    if (features & (1u << 30)) {
+        for (uint c = 0; c < 3; ++c) v[c] = lookup(t.profileTone, v[c], false);
+        float y = grey(v);
+        v = y + (v - y) * p.profileSaturation;
+    }
     if (features & 4) v = calibrate(v, p);
-    if (features & 8)
+    if (p.contrast)
         for (uint c = 0; c < 3; ++c)
             v[c] = lookup(t.contrast, v[c], false);
     if (features & 16) v = composite(t.ends, v, false);
@@ -389,7 +400,9 @@ kernel void colour(device const RGB *src [[buffer(0)]], device void *dst [[buffe
                 v[c] = x * (1 + k) / (1 + x * k);
             }
         }
-    if (features & 1)
+    if (canvas)
+        target.write(float4(encode(v, t)) / 65535.f, pos);
+    else if (features & 1)
         ((device ushort4 *)dst)[i] = encode(v, t);
     else
         ((device RGB *)dst)[i] = v;
@@ -1108,6 +1121,7 @@ kernel void grainField(device float2 *field [[buffer(0)]], device const Tables &
     field[pos.y * p.width + pos.x] = v;
 }
 kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[buffer(1)]],
+                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                     device const float2 *field [[buffer(2)]], device const Tables &t [[buffer(4)]],
                     constant Effects &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.width + pos.x;
@@ -1125,5 +1139,64 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
         float3 excess = max(0.f, abs(delta) - .7f * room);
         v += delta - copysign(excess * excess / max(1e-20f, .3f * room + excess), delta);
     }
-    dst[i] = encode(v, t);
+    if (canvas) target.write(float4(encode(v, t)) / 65535.f, pos);
+    else dst[i] = encode(v, t);
+}
+
+// The source texture holds sRGB codes in photo order, top row first.
+struct PhotoVertex {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex PhotoVertex photoVertex(uint index [[vertex_id]]) {
+    float2 p = float2((index << 1) & 2, index & 2);
+    return {float4(2 * p.x - 1, 1 - 2 * p.y, 0, 1), p};
+}
+
+fragment float4 photoFragment(PhotoVertex point [[stage_in]], texture2d<float> photo [[texture(0)]],
+                              texture2d<float> detail [[texture(1)]], constant uint &clipping [[buffer(0)]],
+                              constant float4 *coords [[buffer(1)]]) {
+    constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+    constexpr sampler exact(filter::nearest, address::clamp_to_edge);
+    float2 pos = coords[0].xy + point.uv * coords[0].zw;
+    float2 tile = pos - coords[1].zw;
+    float2 uv = pos / coords[1].xy;
+    bool native = all(tile >= 0) && all(tile < coords[2].xy);
+    float4 pixel;
+    if (native) pixel = detail.read(uint2(tile));
+    else pixel = photo.sample(smooth, uv);
+    if (clipping) {
+        float4 code = pixel;
+        if (!native) code = photo.sample(exact, uv);
+        if (code.a > 0) {
+            if (all(code.rgb == 0)) return float4(0, 0, 1, 1);
+            if (any(code.rgb == code.a)) return float4(1, 0, 0, 1);
+        }
+    }
+    return pixel;
+}
+
+// Count the unmarked sRGB photo. Each group reduces locally before merging
+// its bins, even for large patches of clipped pixels.
+kernel void photoHistogram(texture2d<float, access::read> photo [[texture(0)]],
+                           device atomic_uint *bins [[buffer(0)]],
+                           uint index [[thread_position_in_grid]],
+                           uint stride [[threads_per_grid]],
+                           uint lane [[thread_index_in_threadgroup]]) {
+    threadgroup atomic_uint partial[768];
+    for (uint c = 0; c < 768; c += 256)
+        atomic_store_explicit(&partial[c + lane], 0u, memory_order_relaxed);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint w = photo.get_width();
+    for (uint i = index; i < w * photo.get_height(); i += stride) {
+        uint3 code = uint3(round(photo.read(uint2(i % w, i / w)).rgb * 255.f));
+        for (uint c = 0; c < 3; ++c)
+            atomic_fetch_add_explicit(&partial[c * 256 + code[c]], 1u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint c = 0; c < 768; c += 256) {
+        uint total = atomic_load_explicit(&partial[c + lane], memory_order_relaxed);
+        if (total) atomic_fetch_add_explicit(&bins[c + lane], total, memory_order_relaxed);
+    }
 }

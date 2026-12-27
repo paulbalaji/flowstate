@@ -84,9 +84,9 @@ pub fn apply(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
 
         fn finish(m: @This(), p: *Picture, first: usize, end: usize) void {
             for (first..end) |j| {
-                const y = Axis.init(j, m.step, m.h);
+                const y = Axis.init(j + p.origin[1], m.step, m.h);
                 for (p.rows(j, j + 1), 0..) |*rgb, i| {
-                    const x = Axis.init(i, m.step, m.w);
+                    const x = Axis.init(i + p.origin[0], m.step, m.w);
                     const top = m.sample(y.lo, x);
                     const bottom = m.sample(y.hi, x);
                     rgb.* = m.filter.adjust(rgb.*, top + (bottom - top) * @as(Field, @splat(y.weight)));
@@ -95,9 +95,12 @@ pub fn apply(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
         }
     };
 
-    const step = @max(1, (@max(pic.width, pic.height) + 128) / 256);
-    const w = (pic.width + step - 1) / step;
-    const h = (pic.height + step - 1) / step;
+    const size = pic.canvas orelse [2]usize{ pic.width, pic.height };
+    const step = @max(1, (@max(size[0], size[1]) + 128) / 256);
+    const w = (size[0] + step - 1) / step;
+    const h = (size[1] + step - 1) / step;
+    if (pic.guides) |g| if (g.phase != .scene)
+        return develop.parallel(pic, Map{ .data = @field(g, Op.guide_name), .w = w, .h = h, .step = step, .filter = op }, Map.finish);
     const data = try scratch.alloc(Field, w * h);
     defer scratch.free(data);
     const tmp = try scratch.alloc(Field, w * h);
@@ -110,6 +113,10 @@ pub fn apply(pic: *Picture, scratch: std.mem.Allocator, op: anytype) !void {
     for (0..3) |_| {
         Map.blur(data, tmp, w, h, radius);
         Map.blur(tmp, data, h, w, radius);
+    }
+    if (pic.guides) |g| {
+        @field(g, Op.guide_name) = try g.storage.allocator().dupe(Field, data);
+        if (op.amount == 0) return;
     }
     try develop.parallel(pic, map, Map.finish);
 }

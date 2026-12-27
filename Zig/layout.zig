@@ -140,8 +140,21 @@ pub export fn sg_comparison_layout(width: f64, height: f64, image_width: f64, im
     return .{ .gap = 2, .stacked = @intFromBool(dimension(width) < dimension(height) * aspect) };
 }
 
-pub export fn sg_zoomed_size(width: f64, height: f64) Extent {
-    return .{ .width = dimension(width) * 2, .height = dimension(height) * 2 };
+const Viewport = extern struct { x: f64, y: f64, width: f64, height: f64 };
+
+// Snap the origin to a photo pixel. Rounding the centre instead would move
+// the image by half a pixel when the backing width changes parity.
+pub export fn sg_viewport_pixels(w: f64, h: f64, screen_w: f64, screen_h: f64, x: f64, y: f64, zoom: i32) Viewport {
+    if (zoom <= 0) return .{ .x = 0, .y = 0, .width = w, .height = h };
+    const scale: f64 = @floatFromInt(zoom);
+    const width = @min(w, @max(1, @ceil(screen_w / scale)));
+    const height = @min(h, @max(1, @ceil(screen_h / scale)));
+    return .{
+        .x = std.math.clamp(@round(x * w - width / 2), 0, w - width),
+        .y = std.math.clamp(@round(y * h - height / 2), 0, h - height),
+        .width = width,
+        .height = height,
+    };
 }
 
 pub export fn sg_inspector_layout(width: f64, height: f64, cropping: u32, measured_panel_width: f64) Inspector {
@@ -233,8 +246,10 @@ test "comparison considers turns and defaults to horizontal at equal aspect" {
     try std.testing.expect(sg_comparison_layout(700, 600, 3, 2, -1).stacked == 0);
     try std.testing.expect(sg_comparison_layout(900, 600, 3, 2, 2).stacked == 0);
     try std.testing.expect(sg_comparison_layout(700, 600, 0, 0, 0).stacked == 0);
-    const zoom = sg_zoomed_size(456.5, 180);
-    try std.testing.expect(zoom.width == 913 and zoom.height == 360);
+    const retina = sg_viewport_pixels(9528, 6328, 913, 360, 1, 0, 1);
+    try std.testing.expect(retina.x == 8615 and retina.y == 0 and retina.width == 913 and retina.height == 360);
+    const small = sg_viewport_pixels(320, 500, 913, 360, 0, 0.5, 2);
+    try std.testing.expect(small.x == 0 and small.y == 160 and small.width == 320 and small.height == 180);
 }
 
 test "inspector reserves height for crop tools and accounts for a visible scrollbar" {

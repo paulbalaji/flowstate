@@ -2,6 +2,13 @@ package enum GrainType: UInt32, Codable, CaseIterable, Sendable {
     case standard, speckled, coarse, softColour, nightColour
 }
 
+// Catalogues saved before the grain picker have only the three sliders.
+private extension KeyedDecodingContainer {
+    func decode(_ type: GrainType.Type, forKey key: Key) throws -> GrainType {
+        try decodeIfPresent(type, forKey: key) ?? .standard
+    }
+}
+
 package struct FinishingEdits: Codable, Hashable, Sendable {
     package var sharpen = 0.0
     package var radius = 1.0

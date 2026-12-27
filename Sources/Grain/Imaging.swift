@@ -53,9 +53,61 @@ extension Edits {
 }
 
 package actor Imaging {
+    private var livePicture: PicturePreview?
+    private var canvasRenderer: CanvasFrame.Renderer?
+    private var lastCanvas: (id: Photo.ID, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
+
+    package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
+        // Add assigns a temporary identity until the original has been checked.
+        let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
+        // Coalesce cold requests with preparation for the inspector. The
+        // actor stays available for thumbnails while the original loads.
+        if photo.isRaw, !hasEngineFrame(photo) {
+            if case .failed(let reason) = try await prepareEngine(photo), photo.rendering?.earlier == nil {
+                throw Failure(reason)
+            }
+        }
+        try Task.checkCancellation()
+        if let lastCanvas, lastCanvas.id == photo.id, lastCanvas.digest == photo.digest,
+           lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
+        let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
+        canvasRenderer = renderer
+        let frame = try autoreleasepool {
+            if photo.isRaw {
+                if let camera = engine.frame(photo.digest) {
+                    if livePicture?.camera !== camera {
+                        livePicture = nil
+                        livePicture = try PicturePreview(camera)
+                    }
+                } else {
+                    livePicture = nil
+                }
+            } else if let source = try picturePreview(photo) {
+                if livePicture?.source !== source {
+                    livePicture = nil
+                    let samples = try proPhoto(source, Int(source.extent.width), Int(source.extent.height))
+                    livePicture = try PicturePreview(source, samples: samples, nativeEdge: max(photo.width, photo.height))
+                }
+            } else {
+                livePicture = nil
+            }
+            if let livePicture, livePicture.opaque {
+                let image = try livePicture.render(photo.edits, device: renderer.queue.device)
+                return try CanvasFrame(renderer: renderer, context: context, image: image, outdated: false)
+            }
+            // Saved proxies and transparent pixels need their
+            // export stages. Never retry a failed live edit with different pixels.
+            let picture = try load(photo, edge: 2048)
+            return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
+                                   outdated: picture.outdated)
+        }
+        lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
+        return frame
+    }
+
     let context: CIContext
     let previews: URL
-    package nonisolated let engine = EngineQueue()
+    package nonisolated let engine: EngineQueue
     // Bytes of memory in this Mac. Tests make it small.
     nonisolated let memory: UInt64
     // Measured at the peak of a full-size export with every control set.
@@ -64,7 +116,7 @@ package actor Imaging {
     private var activePicture: (digest: String, stamp: FileStamp, url: URL, frame: CIImage)?
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
-    private nonisolated let unreadable = OSAllocatedUnfairLock(initialState: Set<Photo.ID>())
+    private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
     var additions = [String: Result<Photo, Error>]()
     private var savedPictures = [String: Data]()
 
@@ -84,11 +136,27 @@ package actor Imaging {
         let edits: Edits
         let image: CGImage
     }
-    private nonisolated let frames = OSAllocatedUnfairLock(initialState: [Int: [Frame]]())
+    private nonisolated let frames: OSAllocatedUnfairLock<[Int: [Frame]]>
     static let raw = ["dng", "cr3", "cr2", "nef", "arw", "raf", "orf", "rw2"]
     static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
     package init(previews: URL, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
+        self.init(previews: previews, memory: memory, sharing: nil)
+    }
+
+    // A missing filmstrip thumbnail can require a full RAW decode. Keep
+    // those requests serial, off the actor that serves the visible photo.
+    private lazy var thumbnails = Imaging(previews: previews, memory: memory, sharing: self)
+
+    package func thumbnail(_ photo: Photo) async throws -> Preview {
+        if photo.needsDetails { return try load(photo, edge: 640) }
+        return try await thumbnails.load(photo, edge: 640)
+    }
+
+    private init(previews: URL, memory: UInt64, sharing viewer: Imaging?) {
+        engine = viewer?.engine ?? EngineQueue()
+        frames = viewer?.frames ?? OSAllocatedUnfairLock(initialState: [:])
+        unreadable = viewer?.unreadable ?? OSAllocatedUnfairLock(initialState: [])
         self.previews = previews
         self.memory = memory
         if let device = MTLCreateSystemDefaultDevice() {
@@ -99,6 +167,9 @@ package actor Imaging {
     }
 
     init(exportingWith worker: Imaging) {
+        engine = EngineQueue()
+        frames = OSAllocatedUnfairLock(initialState: [:])
+        unreadable = OSAllocatedUnfairLock(initialState: [])
         context = worker.context
         previews = worker.previews
         memory = worker.memory
@@ -549,5 +620,45 @@ package actor Imaging {
         try Task.checkCancellation()
         let data = try exportJPEG(image, options: options, credit: options.includeCredit ? credit : nil)
         try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
+    }
+}
+
+extension Imaging {
+    package func nativeSize(_ photo: Photo) -> CGSize? {
+        let size: CGSize
+        if photo.isRaw {
+            guard let camera = engine.frame(photo.digest) else { return nil }
+            size = camera.originalSize
+        } else {
+            guard let activePicture, activePicture.digest == photo.digest else { return nil }
+            let preview = activePicture.frame.extent
+            let turned = (preview.width > preview.height) != (photo.width > photo.height)
+            size = turned ? CGSize(width: photo.height, height: photo.width) : CGSize(width: photo.width, height: photo.height)
+        }
+        return photo.edits.withEngineSettings(edge: 0, geometryOnly: true) { edits in
+            var w = 0, h = 0
+            guard sg_develop_size(Int(size.width), Int(size.height), edits, &w, &h) == 0 else { return nil }
+            return CGSize(width: w, height: h)
+        }
+    }
+
+    package func nativeImage(_ photo: Photo, rect: CGRect) async throws -> CGImage? {
+        // Budget for the decoded original, global guides and filter scratch.
+        let pixels = Double(photo.width) * Double(photo.height)
+        let needed = pixels * 48 + rect.width * rect.height * 80
+        guard needed <= Double(memory) * 0.60 else { throw Failure("Not enough memory for this view.") }
+        guard let image = try await engine.region(photo, rect: rect, imaging: self),
+              let space = Self.proPhotoSpace() else { return nil }
+        try Task.checkCancellation()
+        // Use the same final conversion as a 16-bit ProPhoto TIFF. Core Image
+        // rounds the working values even when both colour spaces are identical.
+        return try context.convert(image, format: .RGBA16, space: space)
+    }
+
+    package func detail(_ photo: Photo, rect: CGRect) async throws -> CanvasFrame? {
+        guard let image = try await nativeImage(photo, rect: rect) else { return nil }
+        let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
+        canvasRenderer = renderer
+        return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: image), outdated: false)
     }
 }

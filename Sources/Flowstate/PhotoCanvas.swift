@@ -1,0 +1,291 @@
+import Grain
+import Metal
+import os
+import SwiftUI
+
+struct PhotoCanvas: NSViewRepresentable {
+    let engine: Imaging
+    let picture: Photo
+    let revision: Int
+    let clipping: Bool
+    let main: Bool
+    let scrubbing: Bool
+    let viewport: CGRect
+    let canvas: CGSize
+    let zoom: Int
+    let prepared: (CGSize, CGSize?) -> Void
+    let changed: (Result<CanvasFrame, Error>) -> Void
+    #if TIMING
+    let input = WindowTiming.input
+    #endif
+
+    func makeNSView(context: Context) -> PhotoSurface { PhotoSurface() }
+    func updateNSView(_ view: PhotoSurface, context: Context) { view.request(self) }
+    static func dismantleNSView(_ view: PhotoSurface, coordinator: ()) { view.stop() }
+}
+
+package final class PhotoSurface: NSView {
+    private let surface = CAMetalLayer()
+    private var ready: (frame: CanvasFrame, request: PhotoCanvas)?
+    // Offscreen checks exercise the same viewport and sampler as a drawable.
+    package func captureTexture() throws -> MTLTexture? {
+        guard let ready else { return nil }
+        guard let view, view.zoom != 0 else { return ready.frame.texture }
+        guard let detail, detail.edits == ready.request.picture.edits, detail.rect.contains(view.viewport) else { return nil }
+        let pixels = convertToBacking(bounds)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
+            width: Int(pixels.width.rounded()), height: Int(pixels.height.rounded()), mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        guard let texture = ready.frame.texture.device.makeTexture(descriptor: descriptor),
+              let command = draw(ready.frame, to: texture) else { throw Failure("Could not capture the photo.") }
+        command.commit()
+        command.waitUntilCompleted()
+        guard command.status == .completed else { throw Failure("Could not draw the photo.") }
+        return texture
+    }
+    private var view: PhotoCanvas?
+    private var detail: (frame: CanvasFrame, rect: CGRect, edits: Edits)?
+    private var requested: (rect: CGRect, edits: Edits)?
+    private var warming: Task<Void, Never>?
+    private var refining: Task<Void, Never>?
+    private let generation = OSAllocatedUnfairLock(initialState: 0)
+    private var submission = 0
+    private var presented = 0
+    private var clipping = false
+    private var edits: Edits?
+    private var pending: PhotoCanvas?
+    private var rendering: Task<Void, Never>?
+    #if TIMING
+    private var answer: WindowTiming.Update?
+    #endif
+
+    package override init(frame: NSRect) {
+        super.init(frame: frame)
+        surface.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        surface.pixelFormat = .bgra8Unorm
+        surface.isOpaque = false
+        layer = surface
+        wantsLayer = true
+    }
+
+    package required init?(coder: NSCoder) { nil }
+    package override var isFlipped: Bool { true }
+    package override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func stop() {
+        generation.withLock { $0 += 1 }
+        ready = nil
+        warming?.cancel()
+        rendering?.cancel()
+        refining?.cancel()
+        view = nil
+        detail = nil
+        pending = nil
+    }
+
+    // One request in flight. Keep only the newest edit while it renders.
+    // SwiftUI replaces this view when the source or revision changes.
+    func request(_ request: PhotoCanvas) {
+        let settle = view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
+        let changed = clipping != request.clipping || view?.viewport != request.viewport ||
+            view?.canvas != request.canvas || view?.zoom != request.zoom || view?.scrubbing != request.scrubbing
+        #if TIMING
+        if request.main, request.zoom > 0, view?.viewport != request.viewport, edits == request.picture.edits {
+            answer = WindowTiming.Update(area: .canvas, photo: request.picture.id.value, input: WindowTiming.input,
+                                         requested: CACurrentMediaTime(), complete: true)
+        }
+        #endif
+        if changed || edits != request.picture.edits {
+            warming?.cancel()
+            if request.main, request.picture.isRaw, request.zoom == 1, !request.scrubbing, !request.viewport.isEmpty {
+                warming = Task(priority: .utility) { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                    await self?.refining?.value
+                    guard !Task.isCancelled else { return }
+                    await request.engine.engine.prepareGuides(request.picture, rect: request.viewport)
+                }
+            }
+        }
+        view = request
+        clipping = request.clipping
+        guard settle || edits != request.picture.edits else {
+            if changed { refine(); redraw() }
+            return
+        }
+        // An Undo, paste or reset supersedes even work already on the GPU.
+        // During a drag keep feeding the display between pointer samples.
+        refining?.cancel()
+        requested = nil
+        if !request.scrubbing {
+            // Keep the last matching tile until the padded section arrives.
+            if detail?.edits != request.picture.edits { detail = nil }
+            generation.withLock { $0 += 1 }
+            ready = nil
+        }
+        edits = request.picture.edits
+        pending = request
+        guard rendering == nil else { return }
+        rendering = Task(priority: .userInitiated) {
+            defer { rendering = nil }
+            while let next = pending, !Task.isCancelled {
+                pending = nil
+                let batch = generation.withLock { $0 }
+                #if TIMING
+                let start = CACurrentMediaTime()
+                defer { if next.main { WindowTiming.waited(.canvas, start, CACurrentMediaTime()) } }
+                #endif
+                do {
+                    // During a drag only the visible pixels need to answer
+                    // the input. Keep Fit underneath for any newly exposed area.
+                    if next.scrubbing, next.zoom > 0, let base = ready?.frame,
+                       let live = try await next.engine.engine.dragDetail(next.picture, rect: next.viewport, over: base) {
+                        guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
+                        ready = (base, next)
+                        detail = (live, next.viewport, next.picture.edits)
+                        #if TIMING
+                        if next.main {
+                            answer = WindowTiming.Update(area: .canvas, photo: next.picture.id.value, input: next.input,
+                                                         requested: start, complete: true)
+                        }
+                        #endif
+                        redraw()
+                        continue
+                    }
+                    let frame = try await next.engine.canvas(next.picture, revision: next.revision)
+                    try Task.checkCancellation()
+                    guard generation.withLock({ $0 == batch }) else { continue }
+                    #if TIMING
+                    if next.main {
+                        answer = WindowTiming.Update(area: .canvas, photo: next.picture.id.value, input: next.input,
+                                                     requested: start, complete: true)
+                    }
+                    #endif
+                    let dimensions = await next.engine.nativeSize(next.picture)
+                    guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
+                    ready = (frame, next)
+                    next.prepared(CGSize(width: frame.width, height: frame.height), dimensions)
+                    refine()
+                    if surface.device == nil { surface.device = frame.texture.device }
+                    redraw()
+                } catch {
+                    if !Task.isCancelled && pending == nil { next.changed(.failure(error)) }
+                }
+            }
+        }
+    }
+
+    private func refine() {
+        guard let view, view.zoom > 0, !view.scrubbing, view.canvas.width > 1, let ready,
+              ready.request.picture.edits == view.picture.edits else {
+            refining?.cancel()
+            requested = nil
+            detail = nil
+            return
+        }
+        let photo = view.picture
+        let bounds = CGRect(origin: .zero, size: view.canvas)
+        let pixels = view.viewport
+        if let requested, requested.edits == photo.edits, requested.rect.contains(pixels) { return }
+        // A reversal can return to the current section before the next one arrives.
+        refining?.cancel()
+        requested = nil
+        // Start the next section while the current margin still covers
+        // the viewport. Keep drawing it over Fit until the replacement lands.
+        let ahead = pixels.insetBy(dx: -64, dy: -64).intersection(bounds)
+        if let detail, detail.edits == photo.edits, detail.rect.contains(ahead) { return }
+        let rect = pixels.insetBy(dx: -160, dy: -160).intersection(bounds)
+        requested = (rect, photo.edits)
+        refining = Task(priority: .userInitiated) { [weak self] in
+            do {
+                let frame = try await view.engine.detail(photo, rect: rect)
+                guard let self, !Task.isCancelled else { return }
+                requested = nil
+                guard let frame else { return }
+                detail = (frame, rect, photo.edits)
+                redraw()
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                requested = nil
+                view.changed(.failure(error))
+            }
+        }
+    }
+
+    private func draw(_ frame: CanvasFrame, to target: MTLTexture) -> MTLCommandBuffer? {
+        guard let view, view.zoom > 0 else { return frame.draw(to: target, clipping: clipping) }
+        let tile = detail?.edits == ready?.request.picture.edits ? detail : nil
+        return frame.draw(to: target, clipping: clipping, viewport: view.viewport, canvas: view.canvas,
+                          detail: tile?.frame, region: tile?.rect ?? .zero)
+    }
+
+    package override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let event = NSWindow.didChangeOcclusionStateNotification
+        NotificationCenter.default.removeObserver(self, name: event, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(visibilityChanged(_:)), name: event, object: window)
+            redraw()
+        }
+    }
+    @objc private func visibilityChanged(_ notification: Notification) { redraw() }
+
+    package override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); redraw() }
+    package override func setFrameSize(_ newSize: NSSize) {
+        if frame.size == newSize { return }
+        super.setFrameSize(newSize)
+        redraw()
+    }
+
+    // Offscreen capture reads the prepared texture directly. There is no
+    // display to present a drawable on until the window becomes visible.
+    private func redraw() {
+        guard let (frame, request) = ready, window?.occlusionState.contains(.visible) == true, !bounds.isEmpty else { return }
+        submission += 1
+        let draw = submission, batch = generation.withLock { $0 }
+        let size = convertToBacking(bounds).size
+        // A zoomed drawable covers the viewport, never the whole original.
+        let fit = view?.zoom == 0
+        let pixels = CGSize(width: min(fit ? CGFloat(frame.width) : .infinity, max(1, size.width.rounded())),
+                            height: min(fit ? CGFloat(frame.height) : .infinity, max(1, size.height.rounded())))
+        if surface.drawableSize != pixels { surface.drawableSize = pixels }
+        guard let drawable = surface.nextDrawable(),
+              let command = self.draw(frame, to: drawable.texture) else { retry(draw); return }
+        #if TIMING
+        if let answer {
+            WindowTiming.submitted(answer, drawable)
+        }
+        #endif
+        let shown: @MainActor @Sendable (Bool) -> Void = { [weak self] visible in
+            guard let self, generation.withLock({ $0 == batch }), presented < draw else { return }
+            guard visible else { retry(draw); return }
+            #if TIMING
+            if submission == draw { answer = nil }
+            #endif
+            presented = draw
+            request.changed(.success(frame))
+        }
+        drawable.addPresentedHandler { @Sendable result in
+            let visible = result.presentedTime > 0
+            DispatchQueue.main.async { shown(visible) }
+        }
+        // Present on the Metal callback queue. Waiting for the main run
+        // loop here competes with the next drag sample and holds a drawable.
+        nonisolated(unsafe) let submitted = drawable
+        command.addCompletedHandler { @Sendable [weak self, generation] result in
+            if result.status == .completed {
+                generation.withLock { if $0 == batch { submitted.present() } }
+            } else {
+                DispatchQueue.main.async { self?.retry(draw) }
+            }
+        }
+        command.commit()
+    }
+
+    private func retry(_ draw: Int) {
+        guard submission == draw, ready != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+            guard let self, submission == draw, presented < draw else { return }
+            redraw()
+        }
+    }
+}

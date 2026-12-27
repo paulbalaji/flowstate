@@ -49,7 +49,7 @@ struct Inspector: View {
     private func inspector(size: CGSize) -> some View {
         let layout = WorkspaceLayout.Inspector(size: size, cropping: lib.cropTool, panelWidth: panelWidth)
         return VStack(spacing: 0) {
-            histogram(layout)
+            DraftContent { histogram(layout) }
             if lib.develop {
                 // A band of its own between what the camera did and what you do. Healing and masks join here.
                 Hairline()
@@ -65,7 +65,7 @@ struct Inspector: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                 // Crop is one task with its own Done. The other panels come back with it.
-                if lib.develop && !lib.cropTool { adjustments(layout) }
+                if lib.develop && !lib.cropTool { DraftContent { adjustments(layout) } }
                 if !lib.cropTool { facts(layout) }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
@@ -90,9 +90,11 @@ struct Inspector: View {
                             .disabled(previous == nil)
                             .help(previous.map { "Apply all settings from \($0.name), including crop (⌥⌘V)" } ?? "View another photo in Develop first")
                     }
-                    Button { lib.commit(photo, Edits(), reset: true) } label: {
-                        Text("Reset").frame(maxWidth: .infinity)
-                    }.disabled(edits == Edits())
+                    DraftContent {
+                        Button { lib.commit(photo, Edits(), reset: true) } label: {
+                            Text("Reset").frame(maxWidth: .infinity)
+                        }.disabled(edits == Edits())
+                    }
                 }
                 .buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)
             }
