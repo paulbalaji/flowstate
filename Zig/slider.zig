@@ -90,8 +90,8 @@ const CaptureExposure = extern struct {
         inline for (.{ self.aperture, self.iso, self.shutter }) |value| {
             if (!finite(value) or value <= 0) return null;
         }
-        // Older catalogues may store the saturated EXIF short instead of the actual ISO.
-        if (self.iso == 65_535) return null;
+        // Saturated EXIF values cannot determine relative exposure.
+        if (self.iso == 65_535 or self.iso >= 0xffffffff) return null;
         // The recorded settings already reflect any camera exposure compensation.
         return @log2(self.shutter) + @log2(self.iso) - 2 * @log2(self.aperture);
     }
@@ -239,10 +239,12 @@ test "match total exposure rejects invalid settings on either frame without writ
             try expect(sg_match_exposure(target, 0, source, &result) == 1 and result == 99);
         }
     }
-    var legacy = source;
-    legacy.iso = 65_535;
-    try expect(sg_match_exposure(source, 0, legacy, &result) == 1 and result == 99);
-    try expect(sg_match_exposure(legacy, 0, source, &result) == 1 and result == 99);
+    for ([_]f64{ 65_535, 0xffffffff }) |iso| {
+        var saturated = source;
+        saturated.iso = iso;
+        try expect(sg_match_exposure(source, 0, saturated, &result) == 1 and result == 99);
+        try expect(sg_match_exposure(saturated, 0, source, &result) == 1 and result == 99);
+    }
     try expect(sg_match_exposure(source, std.math.nan(f64), source, &result) == 2 and result == 99);
 }
 

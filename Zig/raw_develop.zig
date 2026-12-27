@@ -185,9 +185,6 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (input.multiple) return 11;
         if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
         if (options.detail and (input.iso < 2500 or input.iso > 8000)) return 9;
-        // RenderPairs also compares the ISO 8000 detail treatment with
-        // its unfiltered source. The app preflights the calibrated range.
-        if (input.iso < 100 or input.iso > 8000) return 1;
         const w, const h = input.dimensions();
         var shadows = canon.Shadows{};
         const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (input.uprightIso100()) &shadows else null) catch |err| {
@@ -247,7 +244,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .neutral = input.neutral,
             .baseline = input.baseline,
             .rotation = if (input.reverse()) .half else .none,
-            .iso = gr3.importIso(data) catch return 9,
+            .iso = gr3.importIso(data) catch 0,
             .noise = input.noise,
             .black = input.black,
             .white = input.white,
@@ -266,6 +263,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         frame.* = .{
             .model = .{ .iphone = calibration },
+            .iso = input.iso,
             .noise = input.noise_profile,
             .width = input.rotation.size(input.tiles.height, input.tiles.width)[0],
             .height = input.rotation.size(input.tiles.height, input.tiles.width)[1],
@@ -279,6 +277,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (options.imported or options.detail) return 8;
         frame.* = .{
             .model = .{ .iphone = .{ .model = input.model, .first = input.profile.matrix1.?, .second = input.profile.matrix2.?, .analog = @splat(1), .embedded = null, .sites = &.{}, .bayer = true } },
+            .iso = input.iso,
             .noise = input.noise,
             .camera_profile = input.profile,
             .rotation = input.rotation,
@@ -326,7 +325,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (options.detail) return 8;
         if (input.rotation != .none) return 1;
         const crop = input.area.active();
-        const iso = dng.sensitivity(input.root) catch return 1;
+        const iso = dng.sensitivity(input.root) catch 0;
         frame.* = .{
             .model = .zr,
             .width = crop[2],
@@ -348,7 +347,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         const w: usize = @intFromFloat(geometry[0]);
         const h: usize = @intFromFloat(geometry[1]);
         const cal = dng.q3Calibration(data) catch return 3;
-        const iso = dng.q3ImportIso(data) catch return 9;
+        const iso = dng.q3ImportIso(data) catch 0;
         if (options.detail and (!options.imported or (!(iso >= 100 and iso <= 500) and !@import("q3_import_noise.zig").supported(iso)))) return 9;
         frame.* = .{
             .model = .q3,
@@ -408,7 +407,9 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
             .canon5d4 => |v| v.high_pedestal,
             else => true,
         };
-        if (calibrated) frame.noise = raw_noise.measured(frame.model, frame.iso);
+        if (frame.iso == 0 and measured.cameras.get(frame.model).noise_curve) {
+            frame.noise = raw_noise.estimateCamera(frame.pixels(frame.colour), frame.sensorWidth());
+        } else if (calibrated) frame.noise = raw_noise.measured(frame.model, frame.iso);
     }
     if (measured.cameras.get(frame.model).matrices) |p|
         frame.camera_profile = p;
@@ -493,7 +494,7 @@ fn Reduction(comptime Sample: type) type {
             const native = if (src.noise) |m| m.scaled(@splat(65535), 1) else null;
             const calibration = measured.cameras.get(src.model);
             const noisy = Sample == Camera and native != null and !src.input.imported;
-            const adjust = calibration.noise_curve and src.iso >= raw_noise.minimum_measured_iso;
+            const adjust = calibration.noise_curve and (src.iso == 0 or src.iso >= raw_noise.minimum_measured_iso);
             const covariance: [][6]f32 = if (noisy and (adjust or (calibration.sample_noise and dst.cube != null))) try allocator.alloc([6]f32, output.len) else &.{};
             defer allocator.free(covariance);
             const reduction = Self{ .covariance = covariance, .model = native, .src = src, .dst = dst, .input = input, .output = output };
@@ -631,12 +632,12 @@ fn profileTone(exposure_ev: f64, samples: *profile.Response) void {
 }
 
 // First measured high ISO where averaging before the profile shifts
-// either treatment by over one sRGB code on average. The phone reads ISO
-// from the catalogue. Recheck potential grid candidates after decoding.
+// either treatment by over one sRGB code on average. Use catalogue ISO only to shortlist
+// grid candidates. All seven decoders now read the original sensitivity.
 pub export fn sg_raw_needs_fit(frame: ?*const Prepared, iso: f64) bool {
     const f = frame orelse return iso >= 800;
     return switch (f.model) {
-        .iphone => iso >= 800,
+        .iphone => f.iso >= 800,
         .q3 => f.iso >= 3200,
         .zr => f.iso >= 4000,
         .canon5d4, .r6, .a7iv => f.iso >= 6400,
@@ -1751,17 +1752,23 @@ test "a damaged original from any camera is not mistaken for another layout" {
     }
 }
 
-test "GR III and Q3 originals without a valid ISO are refused, not developed without noise handling" {
+test "GR III and Q3 with unknown sensitivity still decode the sensor pattern" {
     const fixtures = @import("raw_fixtures.zig");
-    for ([_]bool{ false, true }) |q3| for ([_]u16{ 0, 65535 }) |iso| {
+    for ([_]bool{ false, true }, [_]u16{ 0, 65535 }) |q3, iso| {
         const data = try fixtures.mosaicDng(q3);
         defer std.testing.allocator.free(data);
         dng.field(data, if (q3) 1094 else 662, .little, 34855, 3, 1, iso);
         var slot: ?*Prepared = null;
         var w: usize = 0;
         var h: usize = 0;
-        try std.testing.expectEqual(9, sg_raw_prepare(data.ptr, data.len, null, &slot, &w, &h));
-    };
+        try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, null, &slot, &w, &h));
+        defer sg_raw_release(slot);
+        try std.testing.expectEqual(0, slot.?.iso);
+        const pixels = slot.?.pixels(slot.?.colour);
+        for (pixels) |pixel| {
+            if (!std.meta.eql(pixel, pixels[0])) break;
+        } else return error.MissingPattern;
+    }
 }
 
 test "RAW boundary rejects nulls, mismatched Q3 calibration and short or overflowing rows before writing" {
@@ -1770,7 +1777,7 @@ test "RAW boundary rejects nulls, mismatched Q3 calibration and short or overflo
     var h: usize = 2;
     const data = gr3.fixture();
     try std.testing.expectEqual(1, sg_raw_prepare("", 0, null, &slot, &w, &h));
-    try std.testing.expectEqual(9, sg_raw_prepare(&data, data.len, null, &slot, &w, &h));
+    try std.testing.expectEqual(5, sg_raw_prepare(&data, data.len, null, &slot, &w, &h));
     try std.testing.expectEqual(1, sg_raw_prepare(null, 1, null, &slot, &w, &h));
     try std.testing.expectEqual(1, sg_raw_prepare("", 0, null, null, &w, &h));
     try std.testing.expectEqual(1, sg_raw_prepare("", 0, null, &slot, null, &h));

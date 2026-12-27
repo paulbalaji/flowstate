@@ -81,22 +81,23 @@ fn interpolate(rows: [5][]const f64, x: usize, y: usize, detail: *f64) Pair {
     return .{ .a = pixel, .b = pixel * rep(guide(pixel)) };
 }
 
-// The observed high pedestal can round down by one code on any
-// number of planes, including none. Do not extend it above 2048.
+// Optical black is measured from the masked columns. Require a
+// common RGGB pedestal within rounding and keep 12 bits of headroom.
 pub fn commonBlack(black: [4]u16) !u16 {
     const low = std.mem.min(u16, &black);
     const high = std.mem.max(u16, &black);
-    // Two ISO 100 originals measured 510 on some planes and 511 on the rest.
-    if (low == 510 and high == 511) return low;
-    if ((low == 511 and high <= 512) or (low >= 2047 and high <= 2048)) return low;
-    return error.UnsupportedBlack;
+    if (low < 256 or high > 4096 or high - low > 1) return error.UnsupportedBlack;
+    return low;
 }
 
-test "5D Mark IV accepts the measured one-code spread above 510" {
+test "5D Mark IV requires a plausible and uniform measured black" {
     try std.testing.expectEqual(510, try commonBlack(.{ 510, 511, 511, 510 }));
     try std.testing.expectEqual(510, try commonBlack(.{ 510, 510, 511, 510 }));
-    try std.testing.expectError(error.UnsupportedBlack, commonBlack(@splat(510)));
-    try std.testing.expectError(error.UnsupportedBlack, commonBlack(.{ 509, 510, 510, 509 }));
+    for ([_]u16{ 510, 512, 1030, 2046, 2050 }) |value| {
+        try std.testing.expectEqual(value, try commonBlack(@splat(value)));
+        try std.testing.expectEqual(value, try commonBlack(.{ value, value + 1, value, value + 1 }));
+    }
+    for ([_]u16{ 0, 255, 4097, 16383, 65535 }) |value| try std.testing.expectError(error.UnsupportedBlack, commonBlack(@splat(value)));
     try std.testing.expectError(error.UnsupportedBlack, commonBlack(.{ 510, 510, 512, 510 }));
 }
 
@@ -273,10 +274,10 @@ test "reject invalid active dimensions, calibration and samples" {
     try reject(error.InvalidNeutral, reconstruct(a, src, 4, 4, black, .{ 0.0009, 1, 1 }, dst));
     try reject(error.InvalidNeutral, reconstruct(a, src, 4, 4, black, .{ 1, 1, 1.1 }, dst));
     try reject(error.InvalidNeutral, reconstruct(a, src, 4, 4, black, .{ std.math.nan(f64), 1, 1 }, dst));
-    try reject(error.UnsupportedBlack, reconstruct(a, src, 4, 4, @splat(512), neutral, dst));
+    try reject(error.UnsupportedBlack, reconstruct(a, src, 4, 4, @splat(0), neutral, dst));
     try reject(error.UnsupportedBlack, reconstruct(a, src, 4, 4, .{ 511, 511, 511, 513 }, neutral, dst));
-    try reject(error.UnsupportedBlack, reconstruct(a, src, 4, 4, .{ 2048, 2048, 2049, 2048 }, neutral, dst));
-    try reject(error.UnsupportedBlack, reconstruct(a, src, 4, 4, .{ 2046, 2047, 2047, 2047 }, neutral, dst));
+    try reject(error.UnsupportedBlack, reconstruct(a, src, 4, 4, .{ 2048, 2048, 2050, 2048 }, neutral, dst));
+    try reject(error.UnsupportedBlack, reconstruct(a, src, 4, 4, .{ 2045, 2047, 2047, 2047 }, neutral, dst));
     @memset(src, 2049);
     try reconstruct(a, src, 4, 4, @splat(2048), neutral, dst);
     for (dst) |pixel| try std.testing.expectEqual([3]u16{ 5, 5, 5 }, pixel);
