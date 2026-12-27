@@ -1115,7 +1115,6 @@ private enum Interruption { case cancel, abandon, move }
     let undo = UndoManager()
     lib.undo = undo
     lib.ingest([files[0]], destination: nil, photographer: "", tracking: folder)
-    // The monitor that Add leaves knows what it has just read. A new one reads every original again.
     try waitFor("Initial folder Add") { lib.job == nil }
     guard try db.trackedFolders() == [folder], lib.trackingIncludes(day), lib.photos.count == 1 else {
         throw Failure(lib.error ?? "Add lost the tracked folder")
@@ -1150,6 +1149,11 @@ private enum Interruption { case cancel, abandon, move }
     guard try db.load().map(\.url) == Array(files.prefix(3)), lib.photos.map(\.photographer) == ["", "A", "A"] else {
         throw Failure(lib.error ?? "Redo lost the reviewed originals or credit")
     }
+    // The monitor knows what it has read. A new one would read every original again.
+    let monitor = lib.monitor
+    lib.stopTracking(folder)
+    lib.includeTrackedFolder(folder)
+    guard lib.monitor === monitor, lib.trackedFolders == [folder] else { throw Failure("Tracking a folder reads every original again") }
     // One file that cannot be read does not stop the folder from being tracked.
     let mixed = root.resolvingSymlinksInPath().appending(path: "Mixed shoot", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: mixed, withIntermediateDirectories: false)

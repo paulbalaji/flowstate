@@ -49,7 +49,7 @@ struct Flowstate: App {
     private var library: Library? { projects.opening ? nil : projects.library }
 
     init() {
-        // In the background macOS can hold the window back, but never the menu bar.
+        // Not from the window: with some homes it never appears in the background.
         if CommandLine.arguments.contains(menuCheck) { checkMenu(projects) }
     }
 
