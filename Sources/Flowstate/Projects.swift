@@ -81,6 +81,7 @@ final class Projects {
                 try Task.checkCancellation()
                 let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters)
                 if let library { library.undo?.removeAllActions(withTarget: library) }
+                library?.savePosition()
                 library?.stopMonitoring()
                 library?.heldPanel = nil
                 library = next
@@ -204,5 +205,40 @@ struct ProjectActions: View {
             .disabled(projects.library?.selected.isEmpty != false)
         Button("Export Catalogue Metadata…") { projects.exportMetadata() }
             .disabled(projects.library?.photos.isEmpty != false)
+    }
+}
+
+// Local viewing preferences only. A photo key distinguishes virtual copies,
+// the digest distinguishes an original from a new file at the same path.
+struct ProjectPosition: Codable {
+    static func read(_ catalogue: Catalogue) -> Self? {
+        guard catalogue.upgrade == nil, let key = catalogue.positionKey,
+              let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    let scope: Scope
+    let includeSubfolders: Bool
+    let filter: SavedFilter
+    let ordering: Ordering
+    let photo: Photo.ID?
+    let digest: String?
+    let develop: Bool
+    let index: Int
+    let next, previous: Photo.ID?
+    let scroll: Double?
+}
+
+extension Library {
+    func savePosition() {
+        guard let key = catalogue.positionKey else { return }
+        let index = visibleIndex(current)
+        let position = ProjectPosition(scope: scope, includeSubfolders: includeSubfolders, filter: filter,
+                                       ordering: ordering, photo: current, digest: active?.digest,
+                                       develop: develop, index: index ?? 0, next: neighbor(1)?.id,
+                                       previous: neighbor(-1)?.id, scroll: gridPosition)
+        if let data = try? JSONEncoder().encode(position) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
     }
 }

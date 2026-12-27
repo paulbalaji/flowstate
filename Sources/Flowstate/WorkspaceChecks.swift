@@ -59,6 +59,8 @@ import os
         try checkUpdatedPhotos(root)
         print("PASS upgrade review lists only changed edits and protects unreadable originals")
         try checkVersions(root)
+        try checkProjectPosition(root)
+        print("PASS reopen the selected copy, keep removed or hidden photos out of Develop")
         try checkRestoration(root)
         try checkFindOriginal(root)
         print("PASS recover a renamed export as a snapshot or virtual copy without replacing the current edit")

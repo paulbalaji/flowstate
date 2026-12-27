@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Reopen a project on this Mac at the same photo in Library or Develop, with your folder or collection, filters, sort order and place in the grid. If the photo is gone or hidden, the grid opens at a nearby photo.
 - Choose **Second copy** in Import to check two destinations independently against the card. The report tells you which copy failed.
 - Drop an exported photo on the window or choose File → Find Exported Edit to open the original and save the exported edit as a snapshot or virtual copy. If several exports match, flowstate selects the one with the same filename first. Use the arrow keys to compare possible matches. The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
 - Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N creates a collection from the selection. New Project moves to ⌥⌘N.
@@ -25,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The grid shows how many photos are selected, even when only one is selected. The Export button calls out a single selection among several photos. Copy, Paste and Sync confirm what they did.
 - Save Preset lists changes left out of your preset. Include them in one click. Saving your first preset keeps the presets you were browsing in view.
-- Import and Export make it clearer how to use the current folder. An empty catalogue no longer numbers blank spaces or offers photo navigation.
+- Import and Export make it clearer how to use the current folder. An empty catalogue shows an Import button without blank thumbnails. After export, the status line only lists skips and failures when they happen.
 - On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
 - Grid and the filmstrip mark camera previews until your RAW colours are ready. Loupe, Compare and Develop can show a saved preview when a drive is offline.
 - **Add** lists photos straight away. You can rate and edit while the details load, without copying originals. If you stop Add or disconnect a card, photos you rated or edited keep their place. Reopen the catalogue or reconnect the card to finish adding them.

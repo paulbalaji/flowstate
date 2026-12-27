@@ -66,6 +66,7 @@ struct Flowstate: App {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                         .modifier(CardMonitor(lib: library))
                         .onAppear { library.loadPresets() }
+                        .onDisappear { if !projects.opening { library.savePosition() } }
                         .id(ObjectIdentifier(library))
                 }
                 else { ContentUnavailableView("Catalogue unavailable", systemImage: "externaldrive.badge.xmark",
@@ -73,6 +74,9 @@ struct Flowstate: App {
             }
             .onOpenURL { projects.open($0) }
             .onDisappear { projects.stopOpening() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                projects.library?.savePosition()
+            }
             .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
             .preferredColorScheme(.dark).tint(.quietInk).focusEffectDisabled()
             .onAppear {
@@ -413,10 +417,11 @@ struct Workspace: View {
                 VStack(spacing: 0) {
                     ZStack {
                         if lib.photos.isEmpty {
-                            // Reserve the inspector and strip when sizing the empty slots.
-                            let filled = WorkspaceLayout(size: size, leftVisible: layout.left > 0,
-                                                         rightVisible: state.inspector && !state.full)
-                            EmptyContactSheet(lib: lib, width: filled.canvas, strip: state.strip && !state.full ? layout.strip : 0)
+                            VStack(spacing: 12) {
+                                Text("No photos yet").font(.system(size: Style.title, weight: .medium)).foregroundStyle(Color.ink)
+                                Button("Import photos…") { lib.sheet = .ingest }
+                                    .buttonStyle(StudioButtonStyle(primary: true)).disabled(lib.job != nil)
+                            }
                         } else { stage }
                     }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -614,10 +619,13 @@ struct Workspace: View {
                 Text("±  " + adjustment.name.replacingOccurrences(of: "/", with: " › "))
                     .lineLimit(1).truncationMode(.middle)
             }
-            // Develop has no room for filters, so it says when some are on.
-            if lib.develop, lib.filter != SavedFilter(name: ""), lib.smartCollection == nil {
-                Button("Filtered") { lib.clearFilters() }
-                    .fixedSize().foregroundStyle(Color.ink).help("Clear the filters and show every photo here")
+            if lib.filter != SavedFilter(name: "") {
+                let title = FilterPanel(lib: lib).activeTitle
+                Button { lib.clearFilters() } label: {
+                    Label(title, systemImage: "xmark.circle").lineLimit(1)
+                }
+                .frame(minWidth: 76, maxWidth: 250, alignment: .trailing).layoutPriority(1)
+                .foregroundStyle(Color.ink).help(title + "\nClear the filters and show every photo here")
             }
             if lib.develop, lib.autoSync {
                 Button("Auto Sync") { lib.autoSync = false }
@@ -659,7 +667,7 @@ struct Workspace: View {
             .padding(.bottom, layout.stripInset)
             .background(Color.well)
             .onChange(of: lib.current, initial: true) { _, id in
-                if let id, let index = items.firstIndex(where: { $0.id == id }) { proxy.scrollTo(index, anchor: .center) }
+                if let index = lib.visibleIndex(id) { proxy.scrollTo(index, anchor: .center) }
             }
         }
     }
@@ -709,6 +717,7 @@ struct Workspace: View {
                 GeometryReader { viewport in
                     let grid = WorkspaceLayout.Grid(width: viewport.size.width, preferred: lib.thumbnail,
                                                     height: viewport.size.height, style: state.grid_style)
+                    let position = lib.gridPosition, height = viewport.size.height
                     ScrollViewReader { proxy in
                         ScrollView {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: grid.gap), count: grid.columns), spacing: grid.gap) {
@@ -716,8 +725,17 @@ struct Workspace: View {
                                     interactiveTile(item) { tile(item, height: grid.height, stars: grid.cell >= 190) }.id(item.id)
                                 }
                             }.padding(grid.inset)
+                            .id("grid")
+                            .onGeometryChange(for: Double.self) { area in
+                                let travel = max(1, area.size.height - height)
+                                return min(1, max(0, -area.frame(in: .scrollView).minY / travel))
+                            } action: { lib.gridPosition = $0 }
                         }
-                        .onChange(of: lib.current, initial: true) { _, id in if let id { proxy.scrollTo(id) } }
+                        .onChange(of: lib.current, initial: true) { old, id in
+                            if old == id, let position {
+                                proxy.scrollTo("grid", anchor: UnitPoint(x: 0, y: position))
+                            } else if let id { proxy.scrollTo(id) }
+                        }
                     }
                 }
             }

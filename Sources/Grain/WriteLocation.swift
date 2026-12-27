@@ -8,7 +8,7 @@ struct WriteLocation: Codable, Sendable {
     let folder: URL
     private let volume: URL?
     private let name: String
-    private let uuid: String?
+    let uuid: String?
 
     init(_ folder: URL) {
         self.folder = folder
