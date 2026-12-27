@@ -131,171 +131,178 @@ private enum Action: CaseIterable {
             throw Failure("Incomplete receipts")
         }
     }
-    for step in 1...40 {
-        let before = try state()
-        let all = lib.photos
-        let images = all.filter { !$0.isRaw }
-        var action = Action.allCases[pick(Action.allCases.count)]
-        let candidates = [Action.rate, .flag, .version, .snapshot, .collection, .move].contains(action) ? all : images
-        let photo = candidates[pick(candidates.count)]
-        lib.select(photo)
-        if !lib.develop { lib.send(.develop) }
-        lib.autoSync = false
-        let others = images.filter { $0.id != photo.id }
-        let other = others[pick(others.count)]
-        if action == .undo && past.isEmpty || action == .redo && future.isEmpty { action = Action.allCases[pick(7)] }
-        if action == .again && lib.previousExport == nil { action = .skip }
-        // A manually opened empty group adds an Undo step that normal event grouping never creates.
-        if (action == .paste && photo.edits.exposure == other.edits.exposure) || (action == .preset && photo.edits.exposure == 2) { action = .edit }
-        if inputs.isEmpty && [Action.add, .copy, .cancel].contains(action) { action = .rate }
-        let context = "Seed \(seed), step \(step), \(action)"
-        func finish() throws {
-            try waitFor("\(context) did not finish") { lib.job == nil }
-            lib.stopMonitoring()
-            if let error = lib.error { throw Failure(error) }
-        }
-        switch action {
-        case .rate, .flag, .edit, .preset, .sync, .paste, .version, .snapshot, .collection:
-            undo.beginUndoGrouping()
-            var targets: Set<Photo.ID> = [photo.id]
-            switch action {
-            case .rate: lib.mark { $0.rating = ($0.rating + 1) % 6 }
-            case .flag: lib.mark { $0.flag = $0.flag == .pick ? .reject : .pick }
-            case .edit, .sync:
-                if action == .sync {
-                    targets.insert(other.id)
-                    lib.selected = targets
-                    lib.autoSync = true
-                }
-                var edits = photo.edits
-                edits.exposure = edits.exposure > 1 ? -1 : edits.exposure + 0.5
-                lib.commit(photo, edits)
-            case .preset: lib.apply(preset)
-            case .paste:
-                lib.beginSettings(.copySettings)
-                lib.confirmSettings([.exposure])
-                lib.select(other)
-                targets = [other.id]
-                lib.paste()
-            case .version: lib.createCopy()
-            case .snapshot: lib.beginSnapshot(); lib.saveSnapshot("Step \(step)")
-            default: lib.change { $0.albums = $0.albums.isEmpty ? ["Batch"] : [] }
-            }
-            undo.endUndoGrouping()
-            let after = try state()
-            for i in before.indices where !targets.contains(lib.photos[i].id) && after[i] != before[i] {
-                throw Failure("Wrong target")
-            }
-            if action == .version {
-                guard let copy = lib.active, copy.virtualCopy != nil, copy.digest == photo.digest,
-                      copy.edits == photo.edits, after.count == before.count + 1 else { throw Failure("Copy lost edits") }
-            } else if action == .snapshot {
-                guard let saved = lib.active?.snapshots?.last, saved.edits == photo.edits,
-                      saved.name == "Step \(step)" else { throw Failure("Snapshot lost edits") }
-            } else if action == .sync || action == .paste {
-                let expected = action == .sync ? lib.active?.edits.exposure : photo.edits.exposure
-                guard lib.photos.first(where: { $0.id == other.id })?.edits.exposure == expected else { throw Failure("Missed target") }
-            }
-            guard before != after else { throw Failure("No change after \(action)") }
-            past.append(before)
-            future.removeAll()
-        case .undo, .redo:
-            try travel(action == .redo)
-        case .add, .copy, .cancel:
-            let source = inputs.removeLast()
-            let destination = action == .add ? nil : copies
-            lib.ingest([source], destination: destination, photographer: "")
-            if action == .cancel { lib.job?.cancel(); inputs.append(source) }
-            try finish()
-            if action != .cancel {
-                let url = destination?.appending(path: source.lastPathComponent) ?? source
-                files[url] = files[source]
-                guard let added = lib.photos.last, added.url == url else { throw Failure("Import") }
-                for i in past.indices { past[i].append(try Version(added)) }
-                for i in future.indices { future[i].append(try Version(added)) }
-            }
-        case .skip, .number, .replace, .again:
-            if action == .again {
-                lib.exportAgain()
-                try finish()
-                // Repeat must ask afresh. Decline it so only the injected Trash can ever run.
-                if lib.replacement != nil { lib.cancelPresentation() }
-            } else {
-                var options = ExportOptions()
-                options.conflict = action == .replace ? .replace : action == .number ? .number : .skip
-                var selection = [photo]
-                if photo.virtualCopy == nil, let raw = all.first(where: {
-                    $0.isRaw && $0.virtualCopy == nil && $0.url.deletingPathExtension() == photo.url.deletingPathExtension()
-                }) {
-                    selection.append(raw)
-                    options.format = .both
-                }
-                guard let name = try options.plan(selection).first?.filenames.first else { throw Failure("Missing export name") }
-                let existing = output.appending(path: name)
-                if pick(3) != 0 && !fm.fileExists(atPath: existing.path) {
-                    try jpeg.write(to: existing)
-                    existingCount += 1
-                }
-                var result: Result<DeliveryBatch, Error>?
-                let library = lib
-                Task { [selection, options] in
-                    do {
-                        result = .success(try await library.worker.prepareExport(selection, catalogue: library.photos,
-                            folder: output, options: options) { file in
-                                try FileManager.default.moveItem(at: file, to: trash.appending(path: UUID().uuidString))
-                            })
-                    } catch { result = .failure(error) }
-                }
-                try waitFor("\(context) did not prepare the export") { result != nil }
-                guard let result else { throw Failure("Export preparation") }
-                lib.export(try result.get())
-                let previous = try lib.replacement?.replacements.map { try hash(output.appending(path: $0)) } ?? []
-                if lib.replacement != nil { lib.confirmReplacement() }
-                try finish()
-                if !previous.isEmpty {
-                    let saved = try contents(trash).map(hash)
-                    guard previous.allSatisfy(saved.contains) else { throw Failure("Lost previous export") }
-                }
-            }
-            guard lib.exportSummary?.groups.isEmpty != false else { throw Failure("Export failed") }
-            if lib.exportSummary != nil { lib.cancelPresentation() }
-            let exported = try contents(output)
-            let total = try exported.count + contents(trash).count
-            written[photo.virtualCopy, default: 0] += total - existingCount
-            existingCount = total
-            for file in exported {
-                guard ["jpg", "dng"].contains(file.pathExtension) else { throw Failure("Leftover export") }
-                delivered.insert(file.lastPathComponent + (try hash(file)).uppercased())
-            }
-        case .move:
-            let next = photo.url.deletingLastPathComponent().appending(path: "Moved-\(step).\(photo.url.pathExtension)")
-            try fm.moveItem(at: photo.url, to: next)
-            files[next] = files.removeValue(forKey: photo.url)
-            lib.applyRelinks([photo.url: try lib.catalogue.relink(photo, to: next)])
-        case .offline:
-            let offline = root.appending(path: "Offline")
-            try fm.moveItem(at: drive, to: offline)
-            let missing = all.filter { $0.url.deletingLastPathComponent().path == drive.path }
-            func scan() throws {
-                lib.startMonitoring()
-                try waitFor("\(context) did not check the originals") { !lib.checkingOriginals }
+    // The seed alone does not repeat a failure that depends on timing, so say what ran before it.
+    var history = [String]()
+    do {
+        for step in 1...40 {
+            let before = try state()
+            let all = lib.photos
+            let images = all.filter { !$0.isRaw }
+            var action = Action.allCases[pick(Action.allCases.count)]
+            let candidates = [Action.rate, .flag, .version, .snapshot, .collection, .move].contains(action) ? all : images
+            let photo = candidates[pick(candidates.count)]
+            lib.select(photo)
+            if !lib.develop { lib.send(.develop) }
+            lib.autoSync = false
+            let others = images.filter { $0.id != photo.id }
+            let other = others[pick(others.count)]
+            if action == .undo && past.isEmpty || action == .redo && future.isEmpty { action = Action.allCases[pick(7)] }
+            if action == .again && lib.previousExport == nil { action = .skip }
+            // A manually opened empty group adds an Undo step that normal event grouping never creates.
+            if (action == .paste && photo.edits.exposure == other.edits.exposure) || (action == .preset && photo.edits.exposure == 2) { action = .edit }
+            if inputs.isEmpty && [Action.add, .copy, .cancel].contains(action) { action = .rate }
+            history.append("\(action)")
+            let context = "Step \(step), \(action)"
+            func finish() throws {
+                try waitFor("\(context) did not finish") { lib.job == nil }
                 lib.stopMonitoring()
+                if let error = lib.error { throw Failure(error) }
             }
-            try scan()
-            guard lib.unavailableCount == missing.count else { throw Failure("Offline copies") }
-            try fm.moveItem(at: offline, to: drive)
-            try scan()
-            guard lib.unavailableCount == 0 else { throw Failure("Drive did not return") }
-        case .reopen:
-            try verify()
-            undo.removeAllActions()
-            past.removeAll()
-            future.removeAll()
-            lib = try Library(catalogue: Catalogue(at: project))
-            lib.undo = undo
-            guard try state() == before else { throw Failure("Reopen") }
+            switch action {
+            case .rate, .flag, .edit, .preset, .sync, .paste, .version, .snapshot, .collection:
+                undo.beginUndoGrouping()
+                var targets: Set<Photo.ID> = [photo.id]
+                switch action {
+                case .rate: lib.mark { $0.rating = ($0.rating + 1) % 6 }
+                case .flag: lib.mark { $0.flag = $0.flag == .pick ? .reject : .pick }
+                case .edit, .sync:
+                    if action == .sync {
+                        targets.insert(other.id)
+                        lib.selected = targets
+                        lib.autoSync = true
+                    }
+                    var edits = photo.edits
+                    edits.exposure = edits.exposure > 1 ? -1 : edits.exposure + 0.5
+                    lib.commit(photo, edits)
+                case .preset: lib.apply(preset)
+                case .paste:
+                    lib.beginSettings(.copySettings)
+                    lib.confirmSettings([.exposure])
+                    lib.select(other)
+                    targets = [other.id]
+                    lib.paste()
+                case .version: lib.createCopy()
+                case .snapshot: lib.beginSnapshot(); lib.saveSnapshot("Step \(step)")
+                default: lib.change { $0.albums = $0.albums.isEmpty ? ["Batch"] : [] }
+                }
+                undo.endUndoGrouping()
+                let after = try state()
+                for i in before.indices where !targets.contains(lib.photos[i].id) && after[i] != before[i] {
+                    throw Failure("Wrong target")
+                }
+                if action == .version {
+                    guard let copy = lib.active, copy.virtualCopy != nil, copy.digest == photo.digest,
+                          copy.edits == photo.edits, after.count == before.count + 1 else { throw Failure("Copy lost edits") }
+                } else if action == .snapshot {
+                    guard let saved = lib.active?.snapshots?.last, saved.edits == photo.edits,
+                          saved.name == "Step \(step)" else { throw Failure("Snapshot lost edits") }
+                } else if action == .sync || action == .paste {
+                    let expected = action == .sync ? lib.active?.edits.exposure : photo.edits.exposure
+                    guard lib.photos.first(where: { $0.id == other.id })?.edits.exposure == expected else { throw Failure("Missed target") }
+                }
+                guard before != after else { throw Failure("No change after \(action)") }
+                past.append(before)
+                future.removeAll()
+            case .undo, .redo:
+                try travel(action == .redo)
+            case .add, .copy, .cancel:
+                let source = inputs.removeLast()
+                let destination = action == .add ? nil : copies
+                lib.ingest([source], destination: destination, photographer: "")
+                if action == .cancel { lib.job?.cancel(); inputs.append(source) }
+                try finish()
+                if action != .cancel {
+                    let url = destination?.appending(path: source.lastPathComponent) ?? source
+                    files[url] = files[source]
+                    guard let added = lib.photos.last, added.url == url else { throw Failure("Import") }
+                    for i in past.indices { past[i].append(try Version(added)) }
+                    for i in future.indices { future[i].append(try Version(added)) }
+                }
+            case .skip, .number, .replace, .again:
+                if action == .again {
+                    lib.exportAgain()
+                    try finish()
+                    // Repeat must ask afresh. Decline it so only the injected Trash can ever run.
+                    if lib.replacement != nil { lib.cancelPresentation() }
+                } else {
+                    var options = ExportOptions()
+                    options.conflict = action == .replace ? .replace : action == .number ? .number : .skip
+                    var selection = [photo]
+                    if photo.virtualCopy == nil, let raw = all.first(where: {
+                        $0.isRaw && $0.virtualCopy == nil && $0.url.deletingPathExtension() == photo.url.deletingPathExtension()
+                    }) {
+                        selection.append(raw)
+                        options.format = .both
+                    }
+                    guard let name = try options.plan(selection).first?.filenames.first else { throw Failure("Missing export name") }
+                    let existing = output.appending(path: name)
+                    if pick(3) != 0 && !fm.fileExists(atPath: existing.path) {
+                        try jpeg.write(to: existing)
+                        existingCount += 1
+                    }
+                    var result: Result<DeliveryBatch, Error>?
+                    let library = lib
+                    Task { [selection, options] in
+                        do {
+                            result = .success(try await library.worker.prepareExport(selection, catalogue: library.photos,
+                                folder: output, options: options) { file in
+                                    try FileManager.default.moveItem(at: file, to: trash.appending(path: UUID().uuidString))
+                                })
+                        } catch { result = .failure(error) }
+                    }
+                    try waitFor("\(context) did not prepare the export") { result != nil }
+                    guard let result else { throw Failure("Export preparation") }
+                    lib.export(try result.get())
+                    let previous = try lib.replacement?.replacements.map { try hash(output.appending(path: $0)) } ?? []
+                    if lib.replacement != nil { lib.confirmReplacement() }
+                    try finish()
+                    if !previous.isEmpty {
+                        let saved = try contents(trash).map(hash)
+                        guard previous.allSatisfy(saved.contains) else { throw Failure("Lost previous export") }
+                    }
+                }
+                guard lib.exportSummary?.groups.isEmpty != false else { throw Failure("Export failed") }
+                if lib.exportSummary != nil { lib.cancelPresentation() }
+                let exported = try contents(output)
+                let total = try exported.count + contents(trash).count
+                written[photo.virtualCopy, default: 0] += total - existingCount
+                existingCount = total
+                for file in exported {
+                    guard ["jpg", "dng"].contains(file.pathExtension) else { throw Failure("Leftover export") }
+                    delivered.insert(file.lastPathComponent + (try hash(file)).uppercased())
+                }
+            case .move:
+                let next = photo.url.deletingLastPathComponent().appending(path: "Moved-\(step).\(photo.url.pathExtension)")
+                try fm.moveItem(at: photo.url, to: next)
+                files[next] = files.removeValue(forKey: photo.url)
+                lib.applyRelinks([photo.url: try lib.catalogue.relink(photo, to: next)])
+            case .offline:
+                let offline = root.appending(path: "Offline")
+                try fm.moveItem(at: drive, to: offline)
+                let missing = all.filter { $0.url.deletingLastPathComponent().path == drive.path }
+                func scan() throws {
+                    lib.startMonitoring()
+                    try waitFor("\(context) did not check the originals") { !lib.checkingOriginals }
+                    lib.stopMonitoring()
+                }
+                try scan()
+                guard lib.unavailableCount == missing.count else { throw Failure("Offline copies") }
+                try fm.moveItem(at: offline, to: drive)
+                try scan()
+                guard lib.unavailableCount == 0 else { throw Failure("Drive did not return") }
+            case .reopen:
+                try verify()
+                undo.removeAllActions()
+                past.removeAll()
+                future.removeAll()
+                lib = try Library(catalogue: Catalogue(at: project))
+                lib.undo = undo
+                guard try state() == before else { throw Failure("Reopen") }
+            }
+            if let message = lib.error { throw Failure(message) }
+            if step % 10 == 0 { try verify() }
         }
-        if let message = lib.error { throw Failure(message) }
-        if step % 10 == 0 { try verify() }
+    } catch {
+        throw Failure("Sequence seed \(seed) after \(history.count) steps (\(history.joined(separator: ", "))): \(error.localizedDescription)")
     }
 }
