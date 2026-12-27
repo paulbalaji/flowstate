@@ -258,6 +258,7 @@ import os
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
+        check("The Lens panel never describes another photo") { try checkLensText(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
@@ -1304,9 +1305,9 @@ let menuCheck = "--check-menu"
     let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
     let spoken: SpokenView
 
-    init(_ project: URL, photo: URL) throws {
+    init(_ project: URL, photo: URL, others: [Photo] = []) throws {
         let catalogue = try Catalogue(at: project)
-        try catalogue.save([workspacePhoto(photo, bytes: Data(contentsOf: photo), width: 24, height: 16)])
+        try catalogue.save([workspacePhoto(photo, bytes: Data(contentsOf: photo), width: 24, height: 16)] + others)
         let lib = try Library(catalogue: catalogue)
         self.lib = lib
         spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade))
@@ -1355,6 +1356,29 @@ let menuCheck = "--check-menu"
         try click("Import…")
         try waitFor("The folder was not listed") { self.spoken.contains(button) }
     }
+}
+
+@MainActor private func checkLensText(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let folder = root.appending(path: "Lens text"), first = root.appending(path: "lens-first.jpg")
+    let raw = root.appending(path: "lens-second.dng"), bytes = Data([1])
+    try workspaceJPEG().write(to: first)
+    try bytes.write(to: raw)
+    let stage = try ImportStage(folder, photo: first, others: [workspacePhoto(raw, bytes: bytes)]), lib = stage.lib
+    defer { stage.close() }
+    for panel in ["Basic", "Grain"] { lib.panels.open[panel] = false }
+    lib.panels.open["Lens Corrections"] = true
+    lib.select(lib.photos[0])
+    lib.send(.develop)
+    func shows(_ text: String) -> Bool { stage.spoken.texts.contains { $0.contains(text) } }
+    let unsuited = "need the original RAW file", unreadable = "can’t read lens corrections"
+    try waitFor("No text for the JPEG") { shows(unsuited) }
+    lib.select(lib.photos[1])
+    try waitFor("No text for the RAW") {
+        if shows(unsuited) { throw Failure("The text of the photo before stays while the next one is read") }
+        return shows(unreadable)
+    }
+    return true
 }
 
 @MainActor private func checkImportScreen(_ root: URL) throws -> Bool {

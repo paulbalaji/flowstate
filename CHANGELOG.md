@@ -20,6 +20,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
+- Lens no longer shows the previous photo’s text while it reads the next one.
+- Lens no longer asks you to connect the original of a RAW over 256 MB. flowstate can’t open files that large.
+- Heal picks its source from the original RAW again. In 0.5.2 it could use a saved preview and sometimes chose a worse match.
 
 ## [0.5.2] - 2026-12-27
 
