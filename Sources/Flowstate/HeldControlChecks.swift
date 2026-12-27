@@ -48,9 +48,23 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     var value: () -> String = { "" }
 }
 
+/// Where the table is and what has failed so far, so that a wait that never ends can say both.
+@MainActor private final class Trail {
+    var place = "opening the workspace", step = ""
+    var failures = [String]()
+}
+
+@MainActor func checkHeldControls(_ root: URL) throws -> String {
+    let trail = Trail()
+    do { return try holdEverything(root, trail) } catch {
+        let place = trail.step.isEmpty ? trail.place : trail.place + ", " + trail.step
+        throw Failure((["\(place): \(error.localizedDescription)"] + trail.failures).joined(separator: "\n"))
+    }
+}
+
 /// Puts every slider the panels show, and the drags on the photo, through the same endings. The sliders come
 /// from the panels, so a new one is part of this without being named here.
-@MainActor func checkHeldControls(_ root: URL) throws -> String {
+@MainActor private func holdEverything(_ root: URL, _ trail: Trail) throws -> String {
     guard hasSession else { return "SKIP held controls · no macOS GUI session" }
     let lib = try localLibrary(root.appending(path: "Held controls"))
     let projects = Projects(library: lib)
@@ -161,6 +175,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     for photo in [second, first] {
         lib.select(photo)
         for scene in scenes {
+            trail.place = "setting up \(scene.name) on photo \(photo.id == first.id ? 1 : 2)"
             try scene.open()
             var left = try sliders().map(\.name)
             // Some work only once another one is up, a vignette's Highlights only when its Amount is below zero.
@@ -175,6 +190,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         }
         lib.panels.grading = "Three-way"
     }
+    trail.place = "setting up repairs and masks"
     lib.select(second)
     try repair(lib, at: 0.7, mode: "clone")
     lib.select(first)
@@ -233,7 +249,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
 
     // MARK: One control, one ending
 
-    var failures = [String](), cells = 0
+    var cells = 0
     func shown() -> Edits { lib.current == first.id ? lib.cropPreview(lib.photos[0]).edits : lib.photos[0].edits }
     /// An edit that is finished and stays, whatever happens to the drag after it.
     var finished = [Edits]()
@@ -262,6 +278,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
                 return view is CropPointerView || view is HealInput.SpotView || view is MaskMarksView
             }
         }
+        trail.step = "after the press"
         try window.send(.leftMouseDown, at: control.from)
         // What a tool is set to stays, so the next drag goes to the other side.
         var end = control.to
@@ -276,6 +293,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         guard lib.holdingDrag else { throw Failure("does not start") }
         guard !control.panel || held != before[0] || turned != start else { throw Failure("changes nothing") }
         var dropped = false
+        trail.step = "while held"
         switch ending {
         case .release, .sync: break
         // The limit in the README: macOS drops the key, and the release saves.
@@ -301,6 +319,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             try update()
             try window.send(.leftMouseDragged, at: CGPoint(x: end.x + 6, y: end.y + 2))
         }
+        trail.step = "after the button came up"
         try window.send(.leftMouseUp, at: end)
         try update()
         if ending == .drive {
@@ -344,6 +363,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             throw Failure("Auto Sync sent \(sent) and changed \(others)")
         }
         // One step for a kept drag, none for the others. Either way the edit before it is next.
+        trail.step = "Undo after it"
         if after != before {
             try undoKey()
             guard lib.photos.map(\.edits) == before else { throw Failure("one Undo does not take back the drag alone") }
@@ -364,6 +384,8 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
 
     var seen = Set<String>(), done = Set<String>()
     for scene in scenes {
+        trail.place = "opening \(scene.name)"
+        let earlier = (cells, ContinuousClock.now)
         try scene.open()
         try edit()
         func look() throws -> [Control] { try sliders() + scene.drags() }
@@ -379,8 +401,11 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
                 }
                 guard let control = controls.first(where: { $0.name == name }) else { throw Failure("\(name) is gone") }
                 cells += 1
+                trail.place = "\(name), \(ending.rawValue)"
+                defer { trail.step = "" }
                 do { return try run(control, ending) } catch {
-                    failures.append("\(name), \(ending.rawValue): \(error.localizedDescription)")
+                    trail.failures.append("\(trail.place), \(trail.step): \(error.localizedDescription)")
+                    trail.step = "starting again after a failure"
                     // Start again from a clean state, so that one fault is reported once.
                     if FileManager.default.fileExists(atPath: away.path) { try? FileManager.default.moveItem(at: away, to: first.url) }
                     lib.showOriginalIssues([:])
@@ -409,7 +434,9 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
                 for ending in Ending.allCases where ![.sync, .escape].contains(ending) { _ = try attempt(ending) }
             }
         }
+        print("  \(scene.name): \(cells - earlier.0) endings in \(earlier.1.duration(to: .now).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1))))")
     }
-    if !failures.isEmpty { throw Failure("\(failures.count) of \(cells) endings\n" + failures.joined(separator: "\n")) }
+    trail.place = "\(trail.failures.count) of \(cells) endings"
+    guard trail.failures.isEmpty else { throw Failure("failed") }
     return "PASS \(done.count) controls end a held drag as they should, \(cells) endings for \(seen.sorted().joined(separator: ", "))"
 }
