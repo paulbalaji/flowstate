@@ -93,6 +93,11 @@ fn box(rest: *Bytes, name: *const [4]u8) !Bytes {
     return p[start..@intCast(end)];
 }
 
+// The camera leaves out the padding before the RAW data when none is needed.
+fn padding(rest: *Bytes) !void {
+    if (rest.len >= 8 and std.mem.eql(u8, rest.*[4..8], "free")) _ = try box(rest, "free");
+}
+
 fn words(p: Bytes, values: []const u32) !void {
     if (p.len != values.len * 4) return invalid;
     for (values, 0..) |v, i| if (be32(p[i * 4 ..]) != v) return invalid;
@@ -199,7 +204,7 @@ pub fn parse(file: Bytes) !Container {
     var movie = try box(&rest, "moov");
     _ = try box(&rest, "uuid");
     _ = try box(&rest, "uuid");
-    _ = try box(&rest, "free");
+    try padding(&rest);
     // A cut exactly at the box boundary leaves no partial length to check.
     if (rest.len == 0) return error.DamagedFile;
     const data = try box(&rest, "mdat");
@@ -291,6 +296,20 @@ test "BMFF boxes cannot escape parents or be implicitly zero-sized" {
         var rest = bad;
         try std.testing.expectError(invalid, box(&rest, "mdat"));
     }
+}
+
+test "CR3 padding before the RAW data is optional but stays inside the file" {
+    for ([_]Bytes{ "\x00\x00\x00\x0cfree1234\x00\x00\x00\x09mdat5", "\x00\x00\x00\x09mdat5" }) |good| {
+        var rest = good;
+        try padding(&rest);
+        try std.testing.expectEqualStrings("5", try box(&rest, "mdat"));
+        try std.testing.expectEqual(0, rest.len);
+    }
+    var cut: Bytes = "\x00\x00\x00\x0dfree1234";
+    try std.testing.expectError(invalid, padding(&cut));
+    var other: Bytes = "\x00\x00\x00\x0cuuid1234";
+    try padding(&other);
+    try std.testing.expectError(invalid, box(&other, "mdat"));
 }
 
 test "CTMD maker values stay inside the current item and reject duplicate tags" {
