@@ -1156,43 +1156,72 @@ test "ZR HE star refuses a partial plane and unsupported sensitivity before read
     try std.testing.expect(frame == null and w == 9 and h == 7);
 }
 
-test "RAW patterned captures match the original upright SDR exports after input release" {
+const PatternBody = enum { gr3, q3, sony, zr, iphone };
+
+fn expectSameExport(body: PatternBody) !void {
     const fixtures = @import("raw_fixtures.zig");
-    const Body = enum { gr3, q3, sony, zr, iphone };
-    for ([_]Body{ .gr3, .q3, .sony, .zr, .iphone }) |body| {
-        var frame: ?*Prepared = null;
-        defer sg_raw_release(frame);
-        var w: usize = 0;
-        var h: usize = 0;
-        var p = switch (body) {
-            .q3 => testProfile("LEICA Q3", "Adobe Standard v2"),
-            .gr3 => testProfile("RICOH GR III", "Adobe Standard"),
-            .sony => testProfile("Sony ILCE-7M4", "Adobe Standard"),
-            .zr => testProfile("Nikon ZR", "Adobe Standard"),
-            .iphone => testProfile(wb.iphone_models[0], "Adobe Standard"),
+    var frame: ?*Prepared = null;
+    defer sg_raw_release(frame);
+    var w: usize = 0;
+    var h: usize = 0;
+    var p = switch (body) {
+        .q3 => testProfile("LEICA Q3", "Adobe Standard v2"),
+        .gr3 => testProfile("RICOH GR III", "Adobe Standard"),
+        .sony => testProfile("Sony ILCE-7M4", "Adobe Standard"),
+        .zr => testProfile("Nikon ZR", "Adobe Standard"),
+        .iphone => testProfile(wb.iphone_models[0], "Adobe Standard"),
+    };
+    if (body == .sony or body == .zr) p[256] = 0;
+    {
+        const data = try switch (body) {
+            .gr3, .q3 => fixtures.mosaicDng(body == .q3),
+            .sony => fixtures.arw(),
+            .zr => fixtures.nef(),
+            .iphone => fixtures.linearDng(),
         };
-        if (body == .sony or body == .zr) p[256] = 0;
-        {
-            const data = try switch (body) {
-                .gr3, .q3 => fixtures.mosaicDng(body == .q3),
-                .sony => fixtures.arw(),
-                .zr => fixtures.nef(),
-                .iphone => fixtures.linearDng(),
-            };
-            defer std.testing.allocator.free(data);
-            try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, null, &frame, &w, &h));
-        }
-        const split = try allocator.alloc(Pixel, w * h);
-        defer allocator.free(split);
-        try std.testing.expectEqual(0, sg_raw_render(frame, &p, p.len, split.ptr, w, h, w * h * 8, w * 8, null, 0, null, 0, &.{}));
-        // Full-frame digests from the pre-cutover exports on the same fixtures.
-        const expected = [_]u64{ 0x7cb8b640d54f6ed5, 0xbe5916b07b35b486, 0x91c5b0a5ab2a1f17, 0xc8a8cc2ebf85807b, 0x5f4cd73dc2bde809 };
-        try std.testing.expectEqual(expected[@backingInt(body)], std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(split)));
-        // A flat or symmetric fixture would conceal a reversed crop.
-        for (split, 0..) |rgb, i| {
-            if (rgb[0] != rgb[2] and !std.meta.eql(rgb, split[split.len - 1 - i])) break;
-        } else return error.MissingPattern;
+        defer std.testing.allocator.free(data);
+        try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, null, &frame, &w, &h));
     }
+    const split = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(split);
+    try std.testing.expectEqual(0, sg_raw_render(frame, &p, p.len, split.ptr, w, h, w * h * 8, w * 8, null, 0, null, 0, &.{}));
+    // Full-frame digests from the pre-cutover exports on the same fixtures.
+    const expected = [_]u64{ 0x7cb8b640d54f6ed5, 0xbe5916b07b35b486, 0x91c5b0a5ab2a1f17, 0xc8a8cc2ebf85807b, 0x5f4cd73dc2bde809 };
+    try std.testing.expectEqual(expected[@backingInt(body)], std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(split)));
+    // A flat or symmetric fixture would conceal a reversed crop.
+    for (split, 0..) |rgb, i| {
+        if (rgb[0] != rgb[2] and !std.meta.eql(rgb, split[split.len - 1 - i])) break;
+    } else return error.MissingPattern;
+}
+
+test "RAW patterned captures match the original upright SDR exports after input release" {
+    const Run = struct {
+        next: std.atomic.Value(usize) = .init(0),
+        results: [5]anyerror!void = @splat(error.NotRun),
+
+        fn work(self: *@This()) void {
+            while (true) {
+                const i = self.next.fetchAdd(1, .monotonic);
+                if (i >= self.results.len) return;
+                self.results[i] = expectSameExport(@fromBackingInt(@intCast(i)));
+            }
+        }
+    };
+    // Limit the number of full-resolution frames in memory at once.
+    var run = Run{};
+    var threads: [3]std.Thread = undefined;
+    {
+        var started: usize = 0;
+        defer for (threads[0..started]) |thread| thread.join();
+        for (&threads) |*thread| {
+            thread.* = try std.Thread.spawn(.{}, Run.work, .{&run});
+            started += 1;
+        }
+    }
+    for (run.results, 0..) |result, i| result catch |err| {
+        std.debug.print("{t}: {t}\n", .{ @as(PatternBody, @fromBackingInt(@intCast(i))), err });
+        return err;
+    };
 }
 
 test "RAW reduction shares fractional footprints and preserves full-size calibration" {
