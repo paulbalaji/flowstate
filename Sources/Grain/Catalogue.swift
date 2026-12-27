@@ -711,7 +711,7 @@ extension Catalogue {
 
         func finish(_ source: Photo, options: ExportOptions, digest: Data,
                     filename: String, bytes: Int, picture: Data?,
-                    publish: @Sendable () throws -> (FileStamp, String?)) throws -> (FileStamp, String?) {
+                    publish: @Sendable ((URL) throws -> Bool) throws -> (FileStamp, String?)) throws -> (FileStamp, String?) {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             func json(_ value: some Encodable) throws -> String {
@@ -725,7 +725,11 @@ extension Catalogue {
                                                              Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress))
             }
             defer { sg_catalogue_rollback(db) }
-            let result = try publish()
+            let result = try publish { url in
+                let found = sg_catalogue_original(db, url.path)
+                guard found >= 0 else { throw catalogue.failure() }
+                return found == 1
+            }
             do { try catalogue.check(sg_catalogue_commit(db)) }
             catch { throw Failure("File exported, but its record could not be saved. \(error.localizedDescription)") }
             return result

@@ -89,6 +89,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Export checks again before replacing a file so an original restored to the catalogue stays safe.
 - Adding or copying photos keeps existing edits if a filename is taken during import.
 - While importing or exporting, Undo and Redo wait before adding or removing photos and virtual copies. You can still undo edits, stars and flags.
 - Import checks both destinations against the card, including when reviewing a tracked folder. It counts each verified copy once on retry.

@@ -60,6 +60,17 @@ extension Checks {
         let refused = try await engine.export(stale, journal: other)[0]
         try expect(try refused.failed == ["\(file.lastPathComponent) · The catalogue changed elsewhere. Reopen it before saving."] &&
                    refused.replaced.isEmpty && Data(contentsOf: file) == Data([5]), "a stale catalogue leaves the previous export in place")
+        // A previously removed original returns after replacement was confirmed.
+        try fixture(at: file, stripes: true)
+        let protected = try await engine.ingest(file)
+        let previous = try Data(contentsOf: file)
+        let confirmed = try await engine.prepareExport([copy], catalogue: [original], folder: root, options: options) { _ in
+            throw POSIXError(.ENOTSUP)
+        }
+        try catalogue.save([protected])
+        let result = try await engine.export(confirmed, journal: journal)[0]
+        try expect(try result.failed == ["\(file.lastPathComponent) · Original photo protected."] &&
+                   result.written.isEmpty && Data(contentsOf: file) == previous, "a restored original survives confirmed replacement")
         var alternate = raw.copyVersion()
         alternate.edits.exposure = -1
         try catalogue.save([raw, alternate])

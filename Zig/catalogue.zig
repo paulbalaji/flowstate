@@ -658,6 +658,18 @@ fn addExports(self: *Catalogue) Error!void {
     );
 }
 
+// Called inside the export transaction, including for numbered recovery files.
+pub export fn sg_catalogue_original(self: *Catalogue, path: [*:0]const u8) i32 {
+    const row = self.prepare("SELECT 1 FROM photos WHERE path=?") catch return -1;
+    defer _ = c.sqlite3_finalize(row);
+    if (c.sqlite3_bind_text(row, 1, path, -1, null) != c.SQLITE_OK) return status(self.sqliteFail());
+    return switch (c.sqlite3_step(row)) {
+        c.SQLITE_ROW => 1,
+        c.SQLITE_DONE => 0,
+        else => status(self.sqliteFail()),
+    };
+}
+
 // The native host publishes the checked temporary file between begin and
 // commit. A failed publication rolls back the record and any new values.
 pub export fn sg_catalogue_begin_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
