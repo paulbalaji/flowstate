@@ -308,7 +308,7 @@ struct ImportWorkspace: View {
             message = "Choose a photo folder inside this location."
             return
         }
-        selection.scan(roots, folderCount: folderCount)
+        selection.scan(roots, folderCount: folderCount, catalogue: lib.photos)
     }
 
     private func chooseFiles() {

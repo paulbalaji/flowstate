@@ -51,6 +51,55 @@ extension Imaging {
         return paths.sorted { $0.path < $1.path }
     }
 
+    /// The files that are already in the catalogue, as far as names, sizes and file headers can tell. Import still
+    /// compares whole files. A photo with any doubt counts as new, so that nobody erases a card without its copy.
+    @concurrent package static func imported(_ files: [URL], in photos: [Photo],
+                                             onCard: @Sendable (URL) -> Bool = { CardImport.removable(containing: $0) != nil },
+                                             progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> Set<URL> {
+        var folders = [URL: Bool]()
+        func leaves(_ file: URL) -> Bool {
+            let folder = file.deletingLastPathComponent()
+            if let known = folders[folder] { return known }
+            let result = onCard(folder)
+            folders[folder] = result
+            return result
+        }
+        var paths = Set<PathKey>(), names = [String: [Photo]]()
+        for photo in photos where photo.virtualCopy == nil && !photo.needsDetails {
+            paths.insert(PathKey(photo.url.path))
+            guard !photo.capture.isEmpty else { continue }
+            // Copy numbers a photo if its name is taken.
+            for stem in unnumbered((photo.name as NSString).deletingPathExtension) {
+                names[(stem + "." + photo.url.pathExtension).lowercased(), default: []].append(photo)
+            }
+        }
+        var found = Set<URL>(), candidates = [(file: URL, photos: [Photo])]()
+        for file in files {
+            // A formatted card uses the same paths again.
+            if paths.contains(PathKey(file.path)), !leaves(file) { found.insert(file) }
+            else if let same = names[file.lastPathComponent.lowercased()] { candidates.append((file, same)) }
+        }
+        for (i, candidate) in candidates.enumerated() {
+            try Task.checkCancellation()
+            if i % 10 == 0 { await progress(i, candidates.count) }
+            let file = candidate.file
+            guard let stamp = try? FileStamp(file), !stamp.placeholder else { continue }
+            // Neither a missing original nor one that is still on a card is a copy.
+            let same = candidate.photos.filter { (try? FileStamp($0.url))?.size == stamp.size && !leaves($0.url) }
+            guard !same.isEmpty, let properties = autoreleasepool(invoking: { Photo.properties(at: file) }) else { continue }
+            let shot = details(file, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
+            if same.contains(where: { $0.capture == shot.capture && $0.camera == shot.camera &&
+                ($0.exif == nil || $0.exif?.serial == shot.exif?.serial) }) { found.insert(file) }
+        }
+        return found
+    }
+
+    /// The name of a file, and the one it had if Copy numbered it.
+    static func unnumbered(_ stem: String) -> [String] {
+        guard let dash = stem.lastIndex(of: "-"), let n = Int(stem[stem.index(after: dash)...]), n > 1, stem.hasSuffix("-\(n)") else { return [stem] }
+        return [stem, String(stem[..<dash])]
+    }
+
     static func digest(_ url: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
@@ -505,13 +554,8 @@ package actor ImportBatch {
         let requested = Set(stems.map(key))
         var earlier = [String: [String]]()
         for (stem, names) in existing {
-            var bases = [stem]
-            if let dash = stem.lastIndex(of: "-"), let n = Int(stem[stem.index(after: dash)...]), n > 1,
-               stem.hasSuffix("-\(n)") {
-                bases.append(String(stem[..<dash]))
-            }
             guard names.contains(where: { Imaging.extensions.contains(($0 as NSString).pathExtension.lowercased()) }) else { continue }
-            for base in bases where requested.contains(base) { earlier[base, default: []].append(stem) }
+            for base in Imaging.unnumbered(stem) where requested.contains(base) { earlier[base, default: []].append(stem) }
         }
         // Index each numbered copy once. A retry of a whole shoot must
         // not walk all earlier numbers for every file on the card.

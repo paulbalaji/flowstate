@@ -234,9 +234,11 @@ Reopening a project or the default catalogue on this Mac brings back your photo,
 
 ### Import another photographer’s card
 
-From 0.6.0, open the project and click **Import photos…** when you insert the card. Type or choose a **Photographer**. Leave it blank to use the artist in each photo. Click a folder to choose it, or use **Other…** and press ⇧⌘G to type a path. Under **Where do they go?**, check the destination, selection size and free space before you click **Import**. If the copies don’t fit, Import says how much space is missing and doesn’t start. Photos already in the folder don’t count.
+From 0.6.0, open the project and click **Import photos…** when you insert the card. Type or choose a **Photographer**. Leave it blank to use the artist in each photo. Click a folder to choose it, or use **Other…** and press ⇧⌘G to type a path. Under **Where do they go?**, check the destination, selection size and free space before you click **Import**. If the copies don’t fit, Import says how much space is missing and doesn’t start. Photos already in the folder don’t count. Once every copy has been checked, flowstate says that you can take the card out.
 
-A new photographer starts in the last folder you copied to and gets a subfolder there. Choose a different folder or untick **Create photographer subfolder** to copy directly into the chosen folder. Your choice stays when you correct the name. The project remembers it for each photographer after a successful copy. If you stop a copy, flowstate says how many finished copies aren’t in the catalogue yet. Import again to add them without copying them twice. If the drive can’t be verified, choose the destination again.
+Photos that are already in the catalogue are marked and start without a tick. Click **Select them** to tick them all.
+
+A new photographer starts in the last folder you copied to and gets a subfolder there. Choose a different folder or untick **Create photographer subfolder** to copy directly into the chosen folder. Your choice stays when you correct the name. The project remembers it for each photographer after a successful copy. If you stop a copy, flowstate says how many finished copies aren’t in the catalogue yet. Import again to add them without copying them twice. flowstate checks them first and counts as it goes. If the drive can’t be verified, choose the destination again.
 
 ### Track a shoot folder
 

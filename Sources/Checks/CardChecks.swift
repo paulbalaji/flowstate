@@ -132,6 +132,29 @@ extension Checks {
                        "the volume decides which spelling belongs to a RAW and JPEG pair")
         }
 
+        // Before a whole file is read, only a photo without any doubt counts as imported.
+        func imported(_ files: [URL], _ photos: [Photo]) async throws -> Set<URL> {
+            try await Imaging.imported(files, in: photos, onCard: { $0.path.hasPrefix(cardA.path) }) { _, _ in }
+        }
+        let stranger = first.appending(path: "new.jpg")
+        try manager.copyItem(at: a, to: stranger)
+        let back = try await imported([a, stranger], [photo]), added = try await imported([photo.url], [photo])
+        try expect(try await imported([a], []).isEmpty && back == [a] && added == [photo.url],
+                   "a card that comes back shows which photos are in the catalogue")
+        let same = try Data(contentsOf: a)
+        try (same + Data([0])).write(to: a)
+        try expect(try await imported([a], [photo]).isEmpty, "a file of another size counts as new")
+        var later = same
+        guard let time = later.range(of: Data("05:12:09".utf8)) else { throw Failure("Missing capture time") }
+        later[time.upperBound - 1] = UInt8(ascii: "8")
+        try later.write(to: a)
+        try expect(try await imported([a], [photo]).isEmpty, "a photo from another second counts as new")
+        try same.write(to: a)
+        try manager.removeItem(at: stranger)
+        let place = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        let left = try await engine.reference(place.list([a])[0])
+        try expect(try await imported([a], [left]).isEmpty, "a photo that is still only on the card counts as new")
+
         let offline = root.appending(path: "Offline")
         try manager.moveItem(at: cardA, to: offline)
         try await expectError("disconnected card cannot start import") {

@@ -1450,6 +1450,17 @@ let menuCheck = "--check-menu"
         throw Failure(lib.error ?? "Add did not use the photos where they are")
     }
 
+    // The same folder again.
+    lib.offeredCard = shoot
+    try click("Import…")
+    try waitFor("Import does not say what is already in the catalogue") { spoken.texts.contains("3 photos are already in the catalogue") }
+    guard spoken.contains("Import"), !spoken.isSelected("1.jpg") else { throw Failure("Import offers photos that are already in the catalogue") }
+    try click("Select photos already in the catalogue")
+    guard spoken.contains("Import 3 photos"), spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be ticked") }
+    try click("Deselect photos already in the catalogue")
+    guard !spoken.isSelected("1.jpg") else { throw Failure("Photos in the catalogue cannot be unticked again") }
+    try click("Cancel")
+
     // Closing the window in the middle of a review stops the folder watch, not the import.
     try add(4...9)
     let arrived = try files()
