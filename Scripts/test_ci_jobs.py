@@ -47,7 +47,7 @@ class CIJobTests(unittest.TestCase):
         for files, jobs in [
             (["website/index.html", "docs/zig.md", "CHANGELOG.md"], SITE),
             (["Sources/Flowstate/App.swift"], APP),
-            (["Sources/Flowstate/WorkspaceChecks.swift"], APP),
+            (["Sources/AppChecks/WorkspaceChecks.swift"], APP),
             (["Sources/Checks/CropChecks.swift"], {"native"}),
             (["Sources/Grain/Export.swift"], APP | {"native"}),
             (["Sources/WindowBench/WindowBench.swift"], set()),

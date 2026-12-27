@@ -85,13 +85,21 @@ pub fn build(b: *std.Build) void {
     app.has_side_effects = true;
     b.getInstallStep().dependOn(&app.step);
 
+    // With the app, so that both have the same compiled library.
+    const app_checks = b.addSystemCommand(&.{ "Scripts/host.sh", "app-checks" });
+    app_checks.addFileArg(engine.getEmittedBin());
+    app_checks.addFileArg(preview);
+    app_checks.has_side_effects = true;
+    app_checks.step.dependOn(&app.step);
+    b.step("app-checks", "Build the app and the program that checks it").dependOn(&app_checks.step);
+
     // CI builds these with the app and runs them on another Mac.
     const tools = b.addSystemCommand(&.{ "Scripts/host.sh", "tools" });
     tools.addFileArg(engine.getEmittedBin());
     tools.addFileArg(preview);
     tools.has_side_effects = true;
-    tools.step.dependOn(&app.step);
-    b.step("tools", "Build the app, the private renderer and the capture tool").dependOn(&tools.step);
+    tools.step.dependOn(&app_checks.step);
+    b.step("tools", "Build the app, its checks, the private renderer and the capture tool").dependOn(&tools.step);
     inline for (.{
         .{ "test-host", "Run rendering parity and integration checks" },
         .{ "bench", "Benchmark Swift and Zig kernels" },

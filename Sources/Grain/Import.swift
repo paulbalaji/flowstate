@@ -203,9 +203,7 @@ extension Imaging {
     }
 
     func cameraPreview(_ data: Data, edits: Edits) throws -> CGImage {
-        let camera = try EngineFrame(data).applying(edits)
-        let frame = try camera.needsFit ? camera : camera.reduced(edge: 2048)
-        return try develop(frame, edits: edits, edge: 2048)
+        try develop(EngineFrame(data).forLoupe(edits), edits: edits, edge: 2048)
     }
 
     // A reduced decode can succeed after only the first progressive scans.

@@ -10,6 +10,34 @@ At `613c0e3`, call `sg_raw_profile_linear` for linear ProPhoto RGB from a native
 
 Colour no longer checks sRGB before editing or compresses Q3 and 5D IV separately. When the matrix puts a component below 4% of Y, approach zero at constant Y before the tone curve. Clipping that component had left the 5D IV magenta ramp flat in Y while its hue kept changing. After tone, ease the last 4% of chroma towards the physical boundary. The boundary is an inscribed polygon in ProPhoto, checked against the convex hull of the [5 nm CIE observer](#sources-and-reproduction-of-the-four-measured-pairs). It excludes imaginary blues and greens. It sets no exposure ceiling.
 
+### Blue and violet lamps
+
+The matrices give a narrow blue or violet lamp almost no Y, or less than none, on all seven cameras. Colour treated Y ≤ 0 as black, and RAW Colour noise reduction divided by the same Y. `light` in `Zig/gamut.zig` now settles this for both, and `lampLight` in `Zig/preview.metal` matches it: a colour never counts for less than 6% of its strongest channel. sRGB blue has 7.0%, the least of any display colour, so nothing changes from 6.99% up. A curve with unit slope joins the two. The missing light goes to all three channels alike, which keeps the hue.
+
+We compared floors of 2, 4, 6 and 8% with a compression towards the gamut edge, using in-camera JPEGs of up to 27 affected photos per variant at a long edge of 700 pixels. These are medians over the pixels each variant changed by more than 8 of 255, before RAW Colour noise reduction.
+
+| Variant | L* off the JPEG, before | After | Hue off the JPEG, before | After | Lab distance to the JPEG |
+|---|---:|---:|---:|---:|---:|
+| 2%, joined at 4% | −30 | −26 | 21° | 1° | 28% less |
+| 4%, joined at 8% | −23 | −17 | 7° | 2° | 37% less |
+| **6%, joined at 7%** | **−22** | **−14** | **6°** | **2°** | **48% less** |
+| 8%, joined at 16% | −19 | −9 | 6° | 2° | 49% less |
+| Compression to the edge | −19 | −9 | 7° | 2° | 53% less |
+
+Compression came slightly closer, but over 0.1% of pixels changed by more than 8 of 255 on 16 of 148 photos that had Y ≤ 0 on under 0.1% of pixels. The 6% floor did so on 5. In a made-up fade from blue to violet, measured before tone, compression also left a dark band of 2 to 18 L*. The 2, 6 and 8% floors left none there.
+
+Local lightness detail in nine of the worst affected photos went from a correlation of 0.37 with the JPEG to 0.88. Its contrast went from 24 to 57% of the JPEG’s. No variant did better than that. Two of the nine lost contrast. The larger loss, from 147 to 45% in a crowd photo, is real contrast and not noise. Shapes 17 to 97 pixels wide at 100%, such as clothes against the haze, went from 141 to 58% of the JPEG’s. Before, clipping had exaggerated them. Details 3 to 17 pixels wide have 89%. What went away as noise are the black speckles, 29% of the pixels at 100%.
+
+We tried once to win that back by lifting each area as a whole and keeping the ratio between a pixel’s light and its surroundings. The crowd photo went from 49 to 75%, but the median of the nine fell from 60 to 53% at a long edge of 1400 pixels, and dark rings appeared around lamps. We dropped it.
+
+With RAW Colour noise reduction at 25, 10 of 109 such photos changed over 0.1% of their pixels by more than 1 of 255 at a long edge of 1400 pixels, and 4 by more than 8. 35 stayed bit-identical. The rest changed less.
+
+The floor also lifts single noisy pixels in near-black shadows. In dark crops of 20 photos at +3 EV with RAW Colour noise reduction off, two changed by more than 8 of 255 on 11 to 15% of pixels, and blue rose by 5 to 6. At the default 25 it was 1% or less. On the 5D Mark IV crop’s photo that brought blue in the darkest tenth from 57 to 80% of the area average, so it removes part of an old error.
+
+Saved RAW previews get a new name, so they are drawn again once. An original that is offline or can’t be read keeps the picture it had. Only the RAW itself tells whether a photo has such light, and opening it costs as much as drawing the preview. So this covers every RAW photo, not only those with lamps.
+
+Three limits remain. The lamps are still about 14 L* darker than the JPEG and bluer. The brightest lamp areas look flat, because blue reaches white before the other channels. Strong blue light also stays pure blue where the JPEG turns paler, so haze and clothes meet at almost the same blue. In five stage photos these areas span 4 to 13 L*, against 16 to 41 in the JPEG, and keep 40 to 58% of its local contrast. After tone, a made-up blue with next to no red (up to 5% of blue after white balance) dips by up to 15 L* in its fade to violet. No photo here had that colour.
+
 The reference matrices in `Zig/gamut.zig` cover sRGB, Display P3, Adobe RGB and ProPhoto. The app uses ICC colour management for displays and exports. For a matrix display, solve the screen profile’s D50 colourant columns against the ProPhoto columns and normalise each row to sum to one. The native caller must update this matrix when the screen changes. This stage does not read ICC files or implement LUT display profiles.
 
 In D50 Lab, leave colours through 80% of the destination boundary unchanged. Compress the rest along a constant-hue line. For excess chroma measured in units of the remaining room, map t to t / (1 + t). This joins with unit slope. Keep L* fixed through 98 for positive Y. Near white, allow the neutral end of the line to drop by up to one L* at white. A fixed L* made two adjacent iPhone ultra wide highlights jump by 0.110 in linear ProPhoto blue when green reached white. The new step was 0.00025.
