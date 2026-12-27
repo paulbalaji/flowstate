@@ -126,6 +126,8 @@ package struct ClassicImport: Sendable {
             }
             photo.flag = item.pick == 1 ? .pick : item.pick == -1 ? .reject : .none
             photo.rating = Int(item.rating)
+            let label = String(cString: item.label)
+            photo.colourLabel = label.isEmpty ? nil : label
             photo.albums = names
             photo.edits = photo.initialEdits
             photo.rendering = Rendering()

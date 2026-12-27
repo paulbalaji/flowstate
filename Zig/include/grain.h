@@ -156,7 +156,10 @@ const char *sg_preset_unavailable_profile(const sg_preset *preset);
 const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);
 void sg_preset_release(sg_preset *preset);
 // Owned XMP, released with sg_bytes_free. Supply unrotated sensor dimensions.
-uint8_t *sg_lightroom_xmp(const sg_raw_settings *raw, int64_t width, int64_t height, uint32_t orientation, size_t *length);
+uint8_t *sg_lightroom_xmp(const sg_raw_settings *raw, const char *camera, int64_t width, int64_t height, uint32_t orientation, size_t *length);
+// Borrowed packet (size zero if absent), then an owned copy with embedded XMP.
+const uint8_t *sg_dng_packet(const uint8_t *bytes, size_t len, size_t *size);
+uint8_t *sg_dng_embed(const uint8_t *bytes, size_t len, const uint8_t *xml, size_t n, uint16_t orientation, size_t *size);
 
 // Upright opaque ProPhoto RGBA16. Supply output dimensions from
 // sg_develop_size and space for width * height * 4 codes. Exposure and

@@ -34,16 +34,17 @@ struct ClassicSheet: View {
         let summary = list([added, updated])
         let heading = plan.count == 0 ? "No new photos or edits for \(project)" :
             lib.classicDone ? "Added \(summary) to \(project)" : "\(summary.prefix(1).uppercased())\(summary.dropFirst()) for \(project)"
+        let labels = plan.photos.count { $0.colourLabel != nil }
         let included = list([r.added > r.added_copies ? "Original folders" : "",
                              count(r.added_copies, "virtual copy", plural: "virtual copies"), count(r.ratings, "rating"),
-                             count(r.flags, "flag"), count(r.memberships, "collection membership")])
+                             count(r.flags, "flag"), count(labels, "colour label for export", plural: "colour labels for export"), count(r.memberships, "collection membership")])
         let left = list([
             count(r.copies, "virtual copy", plural: "virtual copies"), count(r.snapshots, "snapshot"),
             count(r.orphan_edits, "set of edits without a photo", plural: "sets of edits without a photo"),
             count(r.broken_links, "photo without a matching original", plural: "photos without a matching original"),
             count(r.history, "history step"), count(r.stacks, "stack"), count(r.sets, "collection set"),
             count(r.rules, "smart collection"), count(r.ambiguous, "ambiguous collection membership"),
-            count(r.labels, "colour label"), count(r.keywords, "keyword assignment"),
+            count(r.labels - labels, "colour label"), count(r.keywords, "keyword assignment"),
             count(r.titles, "title"), count(r.captions, "caption"), count(r.credits, "credit"),
             count(r.unread, "unreadable metadata record"), count(r.unsupported, "unsupported file or path", plural: "unsupported files or paths")
         ])

@@ -303,7 +303,7 @@ private struct ExportPanel: View {
                                 .font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(destination?.path ?? "Choose a folder")
                         }
                         row("If present") {
-                            StudioPicker("Existing files", selection: $options.conflict, options: ExportConflict.allCases) { $0.rawValue }
+                            StudioPicker("Existing files", selection: $options.conflict, options: options.writesLightroomEdits ? [.skip, .number] : ExportConflict.allCases) { $0.rawValue }
                         }
                     }
                     section("File naming") {
@@ -446,8 +446,20 @@ private struct ExportPanel: View {
                 }
             }
             if options.format.includesOriginal {
-                row("Original RAW") {
-                    Text("Exact copies retain location data and embedded edits.").foregroundStyle(Color.ink)
+                if options.format == .raw {
+                    row("Original RAW") {
+                        Toggle("Include edits for Lightroom", isOn: $options.includeLightroomEdits)
+                            .onChange(of: options.writesLightroomEdits, initial: true) { _, active in
+                                if active && options.conflict == .replace { options.conflict = .skip }
+                            }
+                    }
+                }
+                row(options.format == .raw ? "" : "Original RAW") {
+                    Text(options.writesLightroomEdits
+                         ? "Choose a separate folder. Copies keep location data and include stars, credit and keywords. Edits go inside DNG copies or beside other RAWs. Colours may differ. Lightroom may miss flags."
+                         : "Exact copies retain location data and embedded edits.")
+                        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

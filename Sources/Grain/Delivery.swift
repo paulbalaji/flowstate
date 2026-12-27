@@ -157,6 +157,7 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var replaced = [URL: String]()
     package fileprivate(set) var skipped = [String]()
+    package fileprivate(set) var lightroomNotes = [String]()
     package fileprivate(set) var recordFailures = [String]()
     package struct Missing: Sendable {
         fileprivate let output: Delivery.Output
@@ -171,12 +172,29 @@ package struct DeliveryReport: Sendable {
     }
     package fileprivate(set) var fingerprints = [URL: Data]()
 
-    fileprivate mutating func finish(_ data: Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
+    fileprivate mutating func finish(_ input: Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
                                         journal: Catalogue.Journal?) async throws {
-        guard !data.isEmpty else { throw Failure("The exported file is empty.") }
-        let digest = Data(SHA256.hash(data: data))
+        guard !input.isEmpty else { throw Failure("The exported file is empty.") }
+        var digest = Data(SHA256.hash(data: input))
+        if output.kind == .original && digest.map({ String(format: "%02x", $0) }).joined() != output.source.digest {
+            throw Failure.changedOriginal
+        }
+        let folder = url.deletingLastPathComponent()
+        let transfer: LightroomCopy?
+        if output.kind == .original && options.writesLightroomEdits {
+            guard output.replacing == nil, folder.resolvingSymlinksInPath().path.lowercased() !=
+                    output.source.url.resolvingSymlinksInPath().deletingLastPathComponent().path.lowercased() else {
+                throw Failure("Choose a different folder for Lightroom copies.")
+            }
+            guard let source = CGImageSourceCreateWithData(input as CFData, nil),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+                throw Failure("Could not read the original orientation.")
+            }
+            transfer = try LightroomCopy(output.source, data: input, orientation: properties[kCGImagePropertyOrientation] as? Int ?? 1)
+            if let transfer, transfer.sidecar == nil { digest = Data(SHA256.hash(data: transfer.raw)) }
+        } else { transfer = nil }
+        let data = transfer?.raw ?? input
         let expected = digest.map { String(format: "%02x", $0) }.joined()
-        if output.kind == .original && expected != output.source.digest { throw Failure.changedOriginal }
         try Task.checkCancellation()
         let temporary = url.deletingLastPathComponent().appending(path: ".\(UUID())")
         let fd = open(temporary.path, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
@@ -203,14 +221,38 @@ package struct DeliveryReport: Sendable {
             guard try FileStamp(url) == previous.stamp,
                   try previous.stamp.verifiedDigest(url) == previous.digest else { throw Failure("File changed since confirmation.") }
         }
+        let xmp = url.deletingPathExtension().appendingPathExtension("xmp")
+        let staged = folder.appending(path: ".\(UUID().uuidString)")
+        let sidecar = transfer?.sidecar
+        if let sidecar { try sidecar.write(to: staged, options: .withoutOverwriting) }
+        defer { if sidecar != nil { unlink(staged.path) } }
         @Sendable func publish(original: (URL) throws -> Bool) throws -> (FileStamp, String?) {
             try Task.checkCancellation()
             guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
             guard try !original(url) else { throw Failure("Original photo protected.") }
+            if transfer != nil {
+                guard try !original(xmp), !LightroomCopy.occupied(url) else {
+                    throw Failure("A photo or Lightroom file already has this name.")
+                }
+            }
             let previous = try output.replacing?(temporary, stamp, fd, original)
             if previous == nil { try Imaging.publishExclusive(temporary.path, to: url.path) }
             guard let published = try FileStamp(url), stamp.matchesMovedFile(published, descriptor: fd) else {
                 throw Failure("File changed after export." + (previous.map { " " + $0 } ?? ""))
+            }
+            if let sidecar {
+                do {
+                    guard try Data(contentsOf: staged) == sidecar, try FileStamp(url) == published else {
+                        throw Failure("Files changed during export.")
+                    }
+                    try Imaging.publishExclusive(staged.path, to: xmp.path)
+                } catch {
+                    // Never delete a file that another writer has substituted.
+                    guard (try? FileStamp(url)) == published, unlink(url.path) == 0 else {
+                        throw Failure("Could not save the Lightroom edits. Check \(output.name).")
+                    }
+                    throw error
+                }
             }
             return (published, previous)
         }
@@ -227,6 +269,9 @@ package struct DeliveryReport: Sendable {
         if output.kind == .jpeg { renderedJPEG = RenderedJPEG(url, stamp: result.0) }
         fingerprints[url] = digest
         written.append(url)
+        if let transfer, !transfer.differences.isEmpty {
+            lightroomNotes.append(output.name + " · " + transfer.differences.joined(separator: ". "))
+        }
     }
 }
 
@@ -422,7 +467,19 @@ extension Imaging {
             }
             if options.conflict == .replace, let stamp = try? FileStamp(path) { originals.insert(stamp.identity) }
         }
+        var stems = Set<String>()
+        if options.writesLightroomEdits {
+            let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            stems = Set((files + Array(protected)).compactMap { name in
+                let file = name.lowercased() as NSString
+                return LightroomCopy.extensions.contains(file.pathExtension) ? file.deletingPathExtension : nil
+            })
+        }
         var reserved = protected.union(plans.flatMap(\.filenames).map { $0.lowercased() })
+        var planned = Set<String>()
+        if options.writesLightroomEdits {
+            planned = Set(plans.flatMap(\.filenames).map { ($0.lowercased() as NSString).deletingPathExtension })
+        }
         for i in plans.indices {
             try Task.checkCancellation()
             let outputs = plans[i].outputs
@@ -448,8 +505,15 @@ extension Imaging {
                     let linked = info.st_nlink != 1 || info.st_mode & S_IFMT != S_IFREG
                     let original = protected.contains(name.lowercased()) ||
                         (exists && originals.contains(.init(device: info.st_dev, inode: info.st_ino)))
+                    if options.writesLightroomEdits && (stems.contains(base.lowercased()) ||
+                        (suffix > 1 && planned.contains(base.lowercased()))) {
+                        if options.conflict == .number { suffix += 1; continue retry }
+                        output.skip = "A photo or Lightroom file already has this name."
+                        resolved.append(output)
+                        continue
+                    }
                     let occupied = exists || (suffix > 1 && reserved.contains(name.lowercased()))
-                    switch Int(sg_delivery_conflict(options.conflict == .number, options.conflict == .replace,
+                    switch Int(sg_delivery_conflict(options.conflict == .number, options.conflict == .replace && !options.writesLightroomEdits,
                                                     occupied, original, !linked)) {
                     case SG_NUMBER: suffix += 1; continue retry
                     case SG_ORIGINAL: output.skip = "Original photo protected."
@@ -480,6 +544,7 @@ extension Imaging {
                     }
                     resolved.append(output)
                 }
+                if options.writesLightroomEdits { planned.insert(base.lowercased()) }
                 plans[i].outputs = resolved
                 if suffix > 1 { for output in resolved { reserved.insert(output.name.lowercased()) } }
                 break

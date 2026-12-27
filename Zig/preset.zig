@@ -602,7 +602,7 @@ fn truth(value: bool) Str {
     return if (value) "True" else "False";
 }
 
-fn packet(raw: Raw, width: i64, height: i64, orientation: u32) ![]u8 {
+fn packet(raw: Raw, camera: Str, width: i64, height: i64, orientation: u32) ![]u8 {
     if (!raw.valid()) return invalid;
     var s = (raw.develop orelse return invalid).*;
     const oriented = try @import("render.zig").sensorCrop(&s, width, height, orientation);
@@ -623,9 +623,12 @@ fn packet(raw: Raw, width: i64, height: i64, orientation: u32) ![]u8 {
     } else try bytes.appendSlice(allocator, " crs:WhiteBalance=\"As Shot\"");
     _ = try visitSliders(&s, Write{ .bytes = &bytes, .crop = crop });
     try bytes.print(allocator,
-        \\ crs:AutoGrayscaleMix="False" crs:CameraProfile="Adobe Standard" crs:ToneCurveName2012="Custom">
+        \\ crs:AutoGrayscaleMix="False" crs:CameraProfile="{s}" crs:ToneCurveName2012="Custom">
         \\<crs:Look><rdf:Description crs:Name="{s}" crs:Amount="1"/></crs:Look>
-    , .{if (s.black_and_white) @as(Str, "Adobe Monochrome") else "Adobe Color"});
+    , .{
+        if (std.ascii.eqlIgnoreCase(camera, "LEICA Q3")) @as(Str, "Adobe Standard v2") else "Adobe Standard",
+        if (s.black_and_white) @as(Str, "Adobe Monochrome") else "Adobe Color",
+    });
     const linear = [_]Point{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 1 } };
     for (channels, s.curves) |key, line| {
         try bytes.print(allocator, "<crs:{s}><rdf:Seq>", .{key});
@@ -643,8 +646,8 @@ fn packet(raw: Raw, width: i64, height: i64, orientation: u32) ![]u8 {
     return bytes.toOwnedSlice(allocator);
 }
 
-pub export fn sg_lightroom_xmp(raw: *const Raw, width: i64, height: i64, orientation: u32, length: *usize) ?[*]u8 {
-    const xml = packet(raw.*, width, height, orientation) catch return null;
+pub export fn sg_lightroom_xmp(raw: *const Raw, camera: [*:0]const u8, width: i64, height: i64, orientation: u32, length: *usize) ?[*]u8 {
+    const xml = packet(raw.*, std.mem.span(camera), width, height, orientation) catch return null;
     length.* = xml.len;
     return xml.ptr;
 }

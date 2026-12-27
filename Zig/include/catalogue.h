@@ -29,7 +29,7 @@ typedef struct {
     int32_t rating, pick, width, height, orientation;
     const char *settings;
     size_t length;
-    const char *master, *name;
+    const char *master, *name, *label;
 } sg_classic_item;
 bool sg_classic_match(int64_t width, int64_t height, const char *capture,
                       int64_t w, int64_t h, const char *exif, bool same_path);

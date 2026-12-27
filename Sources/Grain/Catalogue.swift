@@ -219,6 +219,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package internal(set) var rendering: Rendering?
     package var flag = Flag.none
     package var rating = 0
+    package var colourLabel: String?
     package var photographer = ""
     package var copyright: String?
     var creditKeywords: [String]?
@@ -247,6 +248,7 @@ package struct Photo: Identifiable, Codable, Sendable {
             photo.edits = snapshot.edits
             photo.flag = snapshot.flag
             photo.rating = snapshot.rating
+            photo.colourLabel = snapshot.colourLabel
             photo.albums = snapshot.albums
             photo.correctedCapture = snapshot.correctedCapture
             photo.copyright = snapshot.copyright

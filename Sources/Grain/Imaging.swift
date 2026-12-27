@@ -11,6 +11,8 @@ package struct ExportOptions: Sendable, Codable, Equatable {
     package var jpegmini = false
     package var format = ExportFormat.jpeg
     package var includeCredit = false
+    package var includeLightroomEdits = false
+    package var writesLightroomEdits: Bool { format == .raw && includeLightroomEdits }
     package var longEdge = 0
     // TIFF only. JPEGs are always sRGB.
     package var space = ExportSpace.proPhoto

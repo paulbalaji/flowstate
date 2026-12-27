@@ -1541,7 +1541,7 @@ final class Library {
         let missing = results.flatMap(\.missing)
         let stopped = missing.count { $0.reason == nil }
         let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
-        let warnings = results.flatMap(\.recordFailures)
+        let warnings = results.flatMap(\.recordFailures) + results.flatMap(\.lightroomNotes)
         var details = warnings + skipped
         status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(missing.count - stopped) failed"
         if stopped > 0 { status += "  ·  \(stopped) unfinished" }

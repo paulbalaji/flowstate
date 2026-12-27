@@ -77,6 +77,16 @@ Choose **TIFF** in **Export** to continue in another editor. You get a full-size
 
 A photo that can’t be exported is listed with the reason, and the rest of the batch continues. For a RAW and JPEG pair, flowstate exports the RAW.
 
+## Take edits to Lightroom
+
+**Experimental, planned for 0.6.0.** In the unreleased build, choose **Export → Original RAW → Include edits for Lightroom**. It starts off. Choose a separate folder. Existing photos and Lightroom files are skipped or numbered together. The originals stay untouched.
+
+Keep each XMP file beside its RAW copy. DNG copies carry the edits inside. Copies retain location data. They include stars, any colour label from a Classic import, credit, copyright, keywords, corrected capture time, crop, rotation and supported Develop settings.
+
+Colour becomes Adobe Color and Monochrome becomes Adobe Monochrome. Expect differences in colour and detail. Grain uses Lightroom’s standard type. Check the summary for each photo’s omissions. Keep your project for snapshots, collections and edits that don’t transfer.
+
+We have written these files but haven’t seen them in Lightroom Classic yet. Don’t rely on picks and rejects transferring.
+
 ## Install
 
 You need an Apple Silicon Mac with macOS 14 or later.
@@ -142,7 +152,7 @@ In the unreleased build, save export settings as a preset. For existing filename
 - Set a prefix and starting number, or keep the original names. By default, existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged. With **Grain** on, a tight crop can grow to fit the requested size within the original frame. Full size keeps the crop’s own dimensions. Grain looks finer in smaller exports and stays the same size and strength when you crop at a fixed output size.
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
-- JPEGs are sRGB. JPEGs and TIFFs leave out the camera’s EXIF and your Develop settings. RAWs are exact copies, including any location or edits already inside them.
+- JPEGs are sRGB. JPEGs and TIFFs leave out the camera’s EXIF and your Develop settings. By default RAWs are exact copies, including any location or edits already inside them. [Include edits for Lightroom](#take-edits-to-lightroom) changes the metadata in DNG copies.
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - With JPEGmini Pro installed, you can open finished JPEGs there. The app remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
 
@@ -203,7 +213,7 @@ The review counts edits without a photo, photos without a matching original and 
 
 New photos join existing collections with the same name. If several collections in Lightroom share a name, their memberships stay in Lightroom. Supported Develop settings come across, including crop and straighten. Photos may look different with flowstate’s Colour and Monochrome profiles. Unedited photos start as they do with Add. In Develop, open **Presets** to see what was imported, adapted or skipped for the current photo.
 
-Keep your Lightroom catalogue for masks, healing, Lens Blur, Glow, unrecognised edits, snapshots, history, stacks, smart collections, collection sets, colour labels, titles, captions, keywords and credits.
+Keep your Lightroom catalogue for masks, healing, Lens Blur, Glow, unrecognised edits, snapshots, history, stacks, smart collections, collection sets, titles, captions, keywords and credits.
 
 Cancel leaves your project unchanged. **Undo Import** removes the new photos and restores earlier settings in one step. Import again to add new photos and bring edits to photos previously imported without them. Photos you’ve edited in flowstate stay as they are, even after Reset.
 
@@ -227,6 +237,7 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 - **0.4.0 planned** · Check focus at 100% or 200%. [Compare up to six photos](https://github.com/paulbalaji/flowstate/issues/46). Save snapshots, virtual copies and [your own Develop and export presets](https://github.com/paulbalaji/flowstate/issues/25). Create a collection with ⌘N in Library, save a preset with ⇧⌘N in Develop or repeat an export with ⌥⇧⌘E. Preview presets, profiles and grain types before applying them. [Find the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Check [noise and colour across the full ISO range](https://github.com/paulbalaji/flowstate/issues/126) on all seven cameras. Update the photo faster as you drag a slider and match noisy shadows to the export when you let go. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [five grain types](https://github.com/paulbalaji/flowstate/issues/128).
 - **0.5.0 planned** · [Bring a Lightroom Classic library into the app](https://github.com/paulbalaji/flowstate/issues/53). Review which photos, virtual copies and edits will transfer and undo the import in one step.
+- **0.6.0 planned** · [Take edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with copies of the original RAWs. Check the result on all seven cameras.
 - **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) is also planned.
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
