@@ -1590,6 +1590,9 @@ let menuCheck = "--check-menu"
     guard lib.error?.contains("\(copied.count) photos copied but not added") == true else {
         throw Failure("Stop does not mention the copies it leaves: \(lib.status)")
     }
+    guard lib.error == lib.status, lib.status.hasPrefix("Cancelled. \(60 - copied.count) photos not copied yet.") else {
+        throw Failure("Stop lists each photo it leaves: \(lib.error ?? lib.status)")
+    }
     lib.error = nil
     let said = StatusLog()
     said.listen(to: lib)
@@ -1707,7 +1710,7 @@ let menuCheck = "--check-menu"
         let names = try FileManager.default.contentsOfDirectory(atPath: out.path).filter { $0.hasPrefix("IMG_") }
         let count = selection == Array(files.prefix(2)) ? 1 : 2
         guard lib.job == nil, names.count == count * 3,
-              lib.error?.components(separatedBy: "Invalid or unsupported image.").count == selection.count + 1 else {
+              lib.error?.contains("\n\(selection.count) photos · Invalid or unsupported image. (IMG_0001.CR3, IMG_0001.jpg") == true else {
             throw Failure("Missing or repeated camera family: \(names), \(lib.error ?? lib.status)")
         }
         for n in 1...count {
@@ -1759,7 +1762,7 @@ let menuCheck = "--check-menu"
     lib.ingest(files, destination: folder, photographer: "")
     try waitFor("Copy did not finish reporting unreadable originals") { lib.job == nil }
     for file in files {
-        guard lib.job == nil, lib.error?.contains(file.path) == true,
+        guard lib.job == nil, lib.error?.contains(file.lastPathComponent) == true,
               lib.error?.contains("Invalid or unsupported image.") == true,
               try Data(contentsOf: folder.appending(path: file.lastPathComponent)) == Data(contentsOf: file) else {
             throw Failure("An unreadable card original was left behind or its failure hidden")
@@ -1903,7 +1906,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     let failures = files.map { "\($0.path) · Destination \(folder.path) · Another catalogue entry already uses this destination." }
     try runImport()
     guard lib.status.contains("7 failed"),
-          lib.error?.components(separatedBy: "\n") == [lib.status] + failures,
+          lib.error?.components(separatedBy: "\n") == [lib.status, "7 photos · Destination \(folder.path) · " +
+            "Another catalogue entry already uses this destination. (conflict-1.jpg, conflict-2.jpg, conflict-3.jpg and 4 more)"],
           originals.allSatisfy({ !FileManager.default.fileExists(atPath: $0.url.path) }) else {
         throw Failure("Import hid a conflict or changed an existing copy")
     }
@@ -3970,6 +3974,11 @@ func checkMixedDeliveries(_ root: URL) throws {
 }
 
 private func checkImportSafety() throws -> Bool {
+    let failures = (1...5).map { "/a/\($0).jpg · The file “\($0).jpg” couldn’t be opened." } + ["/a/6.jpg · Damaged.", "No drive."]
+    let lines = ImportReceipt.reasons(failures)
+    guard lines == ["5 photos · The file couldn’t be opened. (1.jpg, 2.jpg, 3.jpg and 2 more)", "/a/6.jpg · Damaged.", "No drive."] else {
+        throw Failure("Import lists its failures as \(lines)")
+    }
     // A stick, a card, a card that says nothing about itself, and an external drive or a folder on this Mac.
     guard CardImport.leaves(removable: true, camera: false), CardImport.leaves(removable: true, camera: true),
           CardImport.leaves(removable: false, camera: true), !CardImport.leaves(removable: false, camera: false),

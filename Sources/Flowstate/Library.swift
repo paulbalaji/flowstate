@@ -2013,7 +2013,7 @@ final class Library {
         status = ImportReceipt(added: queue.progress.written, skipped: queue.progress.skipped,
                                failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
         if !failures.isEmpty || error != nil {
-            error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
+            error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
         }
     }
 
@@ -2173,7 +2173,7 @@ final class Library {
                 if folder == nil {
                     status = ImportReceipt(added: added.count, skipped: completed - added.count - failures.count,
                                            failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
-                    if !failures.isEmpty { error = ([status] + failures).joined(separator: "\n") }
+                    if !failures.isEmpty { error = ([status] + ImportReceipt.reasons(failures)).joined(separator: "\n") }
                     return
                 }
             }
@@ -2181,18 +2181,16 @@ final class Library {
             if let backup { changed += await backup.recheck() }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let failed = transferFailures + changed.count
-            let unchecked = plan.items.count - completed
+            let unchecked = plan.items.dropFirst(completed).count { !$0.sidecar }
             let total = await batch.copiedPhotos
             guard generation == jobGeneration else { return }
             let qualifier = omitted == 0 ? "" : "selected "
             let drives = backup == nil ? "" : (separate ? " on both drives" : " in both folders")
             let checks = failed == 1 ? "1 failed check" : "\(failed) failed checks"
             if Task.isCancelled || unchecked > 0 {
-                status = "Cancelled with \(unchecked) unchecked and \(checks)."
+                status = unchecked == 0 ? "Cancelled." : "Cancelled. \(photoCountLabel(unchecked)) not copied yet."
+                if failed > 0 { status += " \(checks)." }
                 if waiting > 0 { status += " \(photoCountLabel(waiting)) copied but not added. Import again to add \(waiting == 1 ? "it" : "them")." }
-                for file in plan.items.dropFirst(completed) {
-                    failures.append("\(file.url.path) · Cancelled before verification.")
-                }
             } else if failed > 0 {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
                 status = "Copy incomplete (\(checks), \(added.count) imported) · \(reason)"
@@ -2208,8 +2206,8 @@ final class Library {
                 }
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
-            if !failures.isEmpty || error != nil {
-                error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
+            if unchecked > 0 || !failures.isEmpty || error != nil {
+                error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
             }
         }
     }
@@ -2417,6 +2415,26 @@ struct ImportReceipt {
         if skipped > 0 { parts.append("\(photoCountLabel(skipped)) already in the catalogue.") }
         if failed > 0 { parts.append("\(photoCountLabel(failed)) failed.") }
         return parts.joined(separator: " ")
+    }
+
+    /// One line for each reason, however many photos it stopped.
+    static func reasons(_ failures: [String]) -> [String] {
+        var order = [String](), groups = [String: [String]]()
+        for failure in failures {
+            let parts = failure.components(separatedBy: " · "), name = (parts[0] as NSString).lastPathComponent
+            // macOS puts the name of the file into the reason.
+            let reason = parts.count == 1 ? failure
+                : parts.dropFirst().joined(separator: " · ").replacingOccurrences(of: " “\(name)”", with: "")
+            if groups[reason] == nil { order.append(reason) }
+            groups[reason, default: []].append(failure)
+        }
+        return order.map { reason in
+            let lines = groups[reason, default: []]
+            if lines.count == 1 || lines[0] == reason { return lines[0] }
+            let names = lines.prefix(3).map { ($0.components(separatedBy: " · ")[0] as NSString).lastPathComponent }.joined(separator: ", ")
+            let more = lines.count > 3 ? " and \((lines.count - 3).formatted()) more" : ""
+            return "\(lines.count.formatted()) photos · \(reason) (\(names)\(more))"
+        }
     }
 
     /// A card pulled out part of the way.

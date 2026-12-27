@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Shift-click in Import ticks or unticks every photo from the last one you clicked.
 - Eject a card from the list of sources in Import.
 - Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again, and counts them while it checks them.
+- When an import stops or photos fail, you see one line for each reason instead of one for each photo.
 - Once every copy has been checked, Import says that you can take the card out. The import then goes on without it.
 
 ### Fixed
