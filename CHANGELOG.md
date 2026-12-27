@@ -41,6 +41,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Export stops if its folder is moved or replaced. If the previous file cannot go to the Trash, the result shows its new name.
+- A slow card or drive no longer stops you editing or cancelling during import, export or reconnection.
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
 - Offline RAW photos keep their saved previews and earlier edits across successive catalogue updates.

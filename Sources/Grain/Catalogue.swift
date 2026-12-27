@@ -705,15 +705,32 @@ package struct ExportRecord: Decodable, Sendable {
 }
 
 extension Catalogue {
-    // Only the workspace owns the live connection. Hold its transaction for
-    // the final rename and stamp check, never for rendering or hashing.
+    // Serialise the final moves per batch. Each verified publication queues
+    // its receipt on the workspace actor before the next move can start.
+    actor Publisher {
+        func finish(publish: @Sendable () throws -> (FileStamp, Delivery.PreviousFile?),
+                    record: @MainActor @Sendable () -> String?) async throws -> (FileStamp, Delivery.PreviousFile?, String?) {
+            let (stamp, previous) = try publish()
+            return (stamp, previous, await record())
+        }
+    }
+
     @MainActor package final class Journal {
         let catalogue: Catalogue
-        package init(_ catalogue: Catalogue) { self.catalogue = catalogue }
+        nonisolated let publisher = Publisher()
+        private let active: @MainActor () -> Bool
+        package init(_ catalogue: Catalogue, active: @escaping @MainActor () -> Bool = { true }) {
+            self.catalogue = catalogue
+            self.active = active
+        }
 
-        func finish(_ source: Photo, options: ExportOptions, digest: Data,
-                    filename: String, bytes: Int, picture: Data?,
-                    publish: @Sendable () throws -> (FileStamp, String?)) throws -> (FileStamp, String?) {
+        func checkCurrent() throws {
+            try catalogue.check(sg_catalogue_check_current(catalogue.db))
+        }
+
+        func record(_ source: Photo, options: ExportOptions, digest: Data,
+                    filename: String, bytes: Int, picture: Data?) throws {
+            guard active() else { throw CancellationError() }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             func json(_ value: some Encodable) throws -> String {
@@ -723,14 +740,9 @@ extension Catalogue {
                                             filename: filename, bytes: bytes, picture: picture)
             let db = catalogue.db
             try digest.withUnsafeBytes { raw in
-                try catalogue.check(sg_catalogue_begin_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
+                try catalogue.check(sg_catalogue_record_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
                                                              Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress))
             }
-            defer { sg_catalogue_rollback(db) }
-            let result = try publish()
-            do { try catalogue.check(sg_catalogue_commit(db)) }
-            catch { throw Failure("File exported, but its record could not be saved. \(error.localizedDescription)") }
-            return result
         }
     }
 

@@ -1,6 +1,18 @@
 import Darwin
 import Foundation
 
+extension FileHandle {
+    @discardableResult
+    func checkDirectory(_ folder: URL, during operation: String) throws -> dev_t {
+        var opened = stat(), current = stat()
+        guard fstat(fileDescriptor, &opened) == 0, lstat(folder.path, &current) == 0,
+              opened.st_dev == current.st_dev, opened.st_ino == current.st_ino else {
+            throw Failure("The destination changed during \(operation).")
+        }
+        return opened.st_dev
+    }
+}
+
 extension Imaging {
     // A card copy can use names relative to its open folder. Projects may
     // instead move from a private staging folder on the same volume.

@@ -48,7 +48,7 @@ enum Sheet: String, Identifiable {
 final class Library {
     let catalogue: Catalogue
     let viewer: Imaging
-    let worker: Imaging
+    private(set) var worker: Imaging
     private let model = PhotoModel()
     private(set) var photos: [Photo]
     private(set) var visible = VisiblePhotos()
@@ -1112,14 +1112,44 @@ final class Library {
         }
     }
 
+    @ObservationIgnored private var jobGeneration = 0
+
     func run(_ operation: @escaping @MainActor () async throws -> Void) {
         guard job == nil else { return }
+        let generation = jobGeneration
         job = Task {
-            defer { job = nil }
-            do { try await operation() }
-            catch is CancellationError { status = "Cancelled" }
-            catch { self.error = error.localizedDescription; status = "Stopped" }
+            defer { if generation == jobGeneration { job = nil } }
+            do {
+                try Task.checkCancellation()
+                try await operation()
+            } catch {
+                guard generation == jobGeneration else { return }
+                if Task.isCancelled { status = "Cancelled" }
+                else { self.error = error.localizedDescription; status = "Stopped" }
+            }
         }
+    }
+
+    func stopJob() {
+        guard let job else { return }
+        job.cancel()
+        // Allow cooperative cancellation to report known results. Never wait
+        // for a blocked system call, or call an unverified file a failure.
+        Task {
+            try await Task.sleep(for: .milliseconds(500))
+            if self.job == job { abandonJob() }
+        }
+    }
+
+    func abandonJob() {
+        guard let job else { return }
+        job.cancel()
+        jobGeneration += 1
+        self.job = nil
+        worker = Imaging(previews: catalogue.previews)
+        exporting = [:]
+        incoming = nil
+        status = "The drive isn’t responding. Check the files before trying again."
     }
 
     func locateOriginal(_ photo: Photo) {
@@ -1444,24 +1474,30 @@ final class Library {
 
     private func deliver(_ batch: DeliveryBatch) async throws {
         UserDefaults.standard.set(try JSONEncoder().encode(batch.previous), forKey: "previousExport")
-        if batch.options.format.includesJPEG && JPEGmini.application != nil {
+        if batch.options.format.includesJPEG, await JPEGmini.application() != nil {
             UserDefaults.standard.set(batch.options.jpegmini, forKey: "openExportsInJPEGmini")
         }
+        try Task.checkCancellation()
+        let generation = jobGeneration
+        let journal = Catalogue.Journal(catalogue) { [weak self] in self?.jobGeneration == generation }
         exporting = Dictionary(batch.photoIDs.map { ($0, .waiting) }) { first, _ in first }
-        defer { exporting = exporting.mapValues { _ in .unfinished } }
+        defer { if generation == jobGeneration { exporting = exporting.mapValues { _ in .unfinished } } }
         status = "Exporting 0 of \(batch.count)"
-        let results = try await worker.export(batch, journal: Catalogue.Journal(catalogue)) { [self] finished, ids, failed in
+        let results = try await worker.export(batch, journal: journal) { [self] finished, ids, failed in
+            guard generation == jobGeneration else { return }
             if !Task.isCancelled {
                 for id in ids { exporting[id] = failed.contains(id) ? .unfinished : nil }
             }
             status = "Exporting \(finished) of \(batch.count)"
         }
+        guard generation == jobGeneration else { return }
         let written = results.reduce(0) { $0 + $1.written.count }
         let skipped = results.flatMap(\.skipped)
         let missing = results.flatMap(\.missing)
         let stopped = missing.count { $0.reason == nil }
         let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
-        var details = skipped
+        let warnings = results.flatMap(\.warnings)
+        var details = skipped + warnings
         status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(missing.count - stopped) failed"
         if stopped > 0 { status += "  ·  \(stopped) unfinished" }
         let rendered = results.compactMap(\.renderedJPEG)
@@ -1469,6 +1505,7 @@ final class Library {
         if batch.options.jpegmini && !rendered.isEmpty && !Task.isCancelled {
             do {
                 try await JPEGmini.open(rendered)
+                try Task.checkCancellation()
                 status += "  ·  Sent \(rendered.count) to JPEGmini"
             } catch is CancellationError { }
             catch {
@@ -1476,6 +1513,7 @@ final class Library {
                 details.insert("JPEGmini handoff failed. \(error.localizedDescription)", at: 0)
             }
         }
+        guard generation == jobGeneration else { return }
         if Task.isCancelled { status = "Cancelled  ·  " + status }
         for report in results {
             for url in report.written {
@@ -1483,7 +1521,8 @@ final class Library {
                 else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
             }
         }
-        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, !handoffFailed, written > 0 {
+        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
+           !results.contains(where: \.retainedPrevious) {
             exportedFolder = batch.folder
             return
         }

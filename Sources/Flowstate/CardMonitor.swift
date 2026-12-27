@@ -24,7 +24,7 @@ struct CardMonitor: ViewModifier {
                 }
             }
             .onAppear { lib.startMonitoring() }
-            .onDisappear { lib.stopMonitoring() }
+            .onDisappear { lib.abandonJob(); lib.stopMonitoring() }
             .onChange(of: lib.canUpdateOriginals) { lib.monitor?.resume() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 lib.monitor?.request()
@@ -44,7 +44,7 @@ struct CardMonitor: ViewModifier {
                 offers.removeAll(where: removed)
                 guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else { return }
                 let notice = ImportReceipt.disconnected(volume, lib.incoming)
-                lib.job?.cancel()
+                lib.stopJob()
                 if lib.sheet == .ingest { lib.sheet = nil }
                 lib.offeredCard = nil
                 lib.importCards.removeAll()

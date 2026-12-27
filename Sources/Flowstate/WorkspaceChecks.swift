@@ -6,6 +6,7 @@ import Grain
 import GrainZig
 import SwiftUI
 import SQLite3
+import os
 
 // Keep the main actor running while background work publishes its result.
 // Send each action once and fail if the expected state never arrives.
@@ -119,6 +120,9 @@ import SQLite3
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
+        check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
+        check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
+        check("editing and stopping during a blocked replacement") { try checkStalledExport(root) }
         check("marks for photos an export did not write") { try checkExportMarks(root) }
         check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
         check("small targets reach into the empty space around them") { try checkTargets() }
@@ -2484,6 +2488,124 @@ private func checkImportSafety() throws -> Bool {
                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let jpeg = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }
     return jpeg
+}
+
+@MainActor private func checkExportDestination(_ root: URL, replace: Bool) throws -> Bool {
+    let manager = FileManager.default
+    let folder = root.appending(path: replace ? "Retained" : "Redirected")
+    try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+    let jpeg = try workspaceJPEG()
+    let photo = try workspacePhoto(root.appending(path: folder.lastPathComponent + ".jpg"), bytes: jpeg, width: 24, height: 16)
+    try jpeg.write(to: photo.url)
+    let catalogue = try Catalogue(at: root.appending(path: UUID().uuidString))
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue)
+    var options = ExportOptions()
+    if replace {
+        options.conflict = .replace
+        try Data([42]).write(to: folder.appending(path: photo.name))
+    }
+    var result: Result<DeliveryBatch, Error>?
+    Task {
+        do {
+            result = .success(try await lib.worker.prepareExport([photo], catalogue: [photo], folder: folder, options: options) { _ in
+                throw POSIXError(.ENOTSUP)
+            })
+        } catch { result = .failure(error) }
+    }
+    try waitFor("No export plan") { result != nil }
+    guard let batch = try result?.get() else { throw Failure("No export plan") }
+    if !replace {
+        try manager.moveItem(at: folder, to: root.appending(path: "Moved"))
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+    }
+    lib.export(batch)
+    if replace {
+        lib.confirmReplacement()
+        try waitFor("Replacement did not end") { lib.job == nil }
+        let retained = folder.appending(path: "Retained-2.jpg")
+        guard try Data(contentsOf: retained) == Data([42]),
+              lib.exportSummary?.details.contains(where: { $0.contains(retained.lastPathComponent) }) == true else {
+            throw Failure("Missing retained filename")
+        }
+    } else {
+        for attempt in 1...2 {
+            try waitFor("Export did not end") { lib.job == nil }
+            guard try manager.contentsOfDirectory(atPath: folder.path).isEmpty,
+                  lib.exportSummary?.groups.first?.reason == "The destination changed during export." else {
+                throw Failure("Redirected export on attempt \(attempt)")
+            }
+            if attempt == 1 { lib.retryExport() }
+        }
+    }
+    return true
+}
+
+@MainActor private func checkStalledExport(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Blocked")
+    let catalogue = try Catalogue(at: folder)
+    let jpeg = try workspaceJPEG()
+    let photos = try ["first", "next"].map { name in
+        let file = root.appending(path: name + ".jpg")
+        try jpeg.write(to: file)
+        return try workspacePhoto(file, bytes: jpeg, width: 24, height: 16)
+    }
+    try catalogue.save(photos)
+    let lib = try Library(catalogue: catalogue)
+    let first = folder.appending(path: photos[0].name)
+    try Data([1]).write(to: first)
+    let release = DispatchSemaphore(value: 0)
+    defer { release.signal() }
+    let delay = OSAllocatedUnfairLock<Duration?>(initialState: nil)
+    Task {
+        var options = ExportOptions()
+        options.conflict = .replace
+        do {
+            let batch = try await lib.worker.prepareExport(photos, catalogue: photos, folder: folder, options: options) { previous in
+                let start = ContinuousClock.now
+                DispatchQueue.main.async { delay.withLock { $0 = start.duration(to: .now) } }
+                guard release.wait(timeout: .now() + 5) == .success else { throw Failure("Blocked window") }
+                try FileManager.default.removeItem(at: previous)
+            }
+            lib.export(batch)
+            lib.confirmReplacement()
+        } catch { lib.error = error.localizedDescription }
+    }
+    try waitFor("Replacement did not start") { delay.withLock { $0 != nil } || lib.error != nil }
+    guard let delay = delay.withLock({ $0 }), delay < .milliseconds(50) else { throw Failure("Window blocked while replacing a file") }
+    let undo = UndoManager()
+    lib.undo = undo
+    undo.groupsByEvent = false
+    undo.beginUndoGrouping()
+    lib.change([photos[0].id]) { $0.edits.exposure = 2 }
+    undo.endUndoGrouping()
+    undo.undo()
+    guard lib.photos[0].edits == photos[0].edits else { throw Failure("Undo blocked by replacement") }
+    undo.beginUndoGrouping()
+    lib.change([photos[0].id]) { $0.edits.exposure = 1 }
+    undo.endUndoGrouping()
+    guard try Catalogue(at: folder).load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
+        throw Failure("Edit blocked by replacement")
+    }
+    guard let job = lib.job else { throw Failure("Missing export job") }
+    let start = ContinuousClock.now
+    lib.stopJob()
+    guard start.duration(to: .now) < .milliseconds(50) else { throw Failure("Stop waited for the drive") }
+    let projects = Projects(library: lib)
+    try waitFor("Cannot switch projects while the drive is blocked") { !projects.busy }
+    projects.open(root.appending(path: "New.flowstate"), create: true)
+    try waitFor("Cannot close the old project") { !projects.opening }
+    guard projects.library !== lib, lib.exportSummary == nil else { throw Failure("Unverified export reported") }
+    var drained = false
+    Task { await job.value; drained = true }
+    release.signal()
+    try waitFor("Replacement did not finish") { drained }
+    guard lib.exportSummary == nil, (try? catalogue.exports(of: first)) == nil,
+          !FileManager.default.fileExists(atPath: folder.appending(path: photos[1].name).path),
+          try catalogue.load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
+        throw Failure("Cancelled export wrote another file or lost a newer edit")
+    }
+    return true
 }
 
 @MainActor private func checkExportMarks(_ root: URL) throws -> Bool {

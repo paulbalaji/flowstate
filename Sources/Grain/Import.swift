@@ -321,11 +321,8 @@ package actor ImportBatch {
     // Keep the folder open across drive validation, transfer and the last
     // check. A replaced path cannot redirect publication or a retry.
     private func checkFolder(_ folder: URL) throws -> dev_t {
-        var opened = stat(), current = stat()
-        guard let directory, fstat(directory.fileDescriptor, &opened) == 0,
-              lstat(folder.path, &current) == 0, opened.st_dev == current.st_dev,
-              opened.st_ino == current.st_ino else { throw Failure("The destination changed during import.") }
-        return opened.st_dev
+        guard let directory else { throw Failure("The destination changed during import.") }
+        return try directory.checkDirectory(folder, during: "import")
     }
 
     package var copiedPhotos: Int {

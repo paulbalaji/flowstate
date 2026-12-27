@@ -124,8 +124,10 @@ extension Checks {
         let backup = siblings[0]
         let missing = folder.appending(path: "missing.jpg")
         try files.removeItem(at: first)
+        let parent = try FileHandle(forReadingFrom: folder)
+        defer { try? parent.close() }
         do {
-            try Imaging.publishOrRestore(missing, to: first, backup: backup) {}
+            try Imaging.publishOrRestore(missing, to: first, backup: backup, in: parent.fileDescriptor) {}
             throw Failure("Published a missing export")
         } catch POSIXError.ENOENT {}
         try expect(try Data(contentsOf: first) == previous && !files.fileExists(atPath: backup.path),
@@ -134,7 +136,7 @@ extension Checks {
         try previous.write(to: backup)
         try changed.write(to: first)
         do {
-            try Imaging.publishOrRestore(next, to: first, backup: backup) {}
+            try Imaging.publishOrRestore(next, to: first, backup: backup, in: parent.fileDescriptor) {}
             throw Failure("Replaced a competing file")
         } catch let error as Failure where error.errorDescription ==
             "Could not restore the previous file. Check \(backup.lastPathComponent) and \(next.lastPathComponent)." {}

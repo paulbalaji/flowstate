@@ -152,13 +152,16 @@ const Catalogue = struct {
         self.version = try self.dataVersion();
     }
 
+    fn checkCurrent(self: *Catalogue) Error!void {
+        if (try self.dataVersion() != self.version) return self.fail("The catalogue changed elsewhere. Reopen it before saving.");
+    }
+
     fn begin(self: *Catalogue, sql: [*:0]const u8) Error!void {
         if (self.writing != .schema) try self.exec("BEGIN IMMEDIATE");
         self.writing = .normal;
         errdefer self.rollback();
         // Only commits from *other* connections advance this connection's data_version.
-        const version = try self.dataVersion();
-        if (version != self.version) return self.fail("The catalogue changed elsewhere. Reopen it before saving.");
+        try self.checkCurrent();
         self.writer = try self.prepare(sql);
     }
 
@@ -699,15 +702,17 @@ fn addExports(self: *Catalogue) Error!void {
     );
 }
 
-// The native host publishes the checked temporary file between begin and
-// commit. A failed publication rolls back the record and any new values.
-pub export fn sg_catalogue_begin_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
+// Refuse a known stale replacement before touching the old file. The
+// transaction checks again after publication, including concurrent writes.
+pub export fn sg_catalogue_check_current(self: *Catalogue) i32 {
+    return status(self.checkCurrent());
+}
+
+pub export fn sg_catalogue_record_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
     self.begin("INSERT INTO export_values(value) VALUES(?),(?),(?) ON CONFLICT(value) DO NOTHING") catch return -1;
-    recordExport(self, key, photo, edits, settings, rendering, digest) catch {
-        self.rollback();
-        return -1;
-    };
-    return 0;
+    defer self.rollback();
+    recordExport(self, key, photo, edits, settings, rendering, digest) catch return -1;
+    return status(self.commit());
 }
 
 fn recordExport(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) Error!void {

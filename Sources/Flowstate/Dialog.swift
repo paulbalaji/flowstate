@@ -239,7 +239,7 @@ private struct ExportPanel: View {
     private var defaults: ExportOptions {
         var settings = ExportOptions()
         settings.includeCredit = lib.sheetSelection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
-        settings.jpegmini = jpegminiAvailable && rememberJPEGmini
+        settings.jpegmini = rememberJPEGmini
         return settings
     }
 
@@ -290,7 +290,7 @@ private struct ExportPanel: View {
         VStack(alignment: .leading, spacing: Style.groupGap) {
             HStack(spacing: Style.margin) {
                 Text("Export").font(.system(size: Style.title, weight: .medium))
-                ExportPresets(settings: plan.options, defaults: defaults, managing: $managingPresets, apply: apply)
+                ExportPresets(settings: plan.options, defaults: defaults, managing: $managingPresets, apply: apply).disabled(checking != nil)
             }
             ScrollView {
                 VStack(spacing: Style.groupGap) {
@@ -324,7 +324,7 @@ private struct ExportPanel: View {
                     postProcessing
                 }.fixedSize(horizontal: false, vertical: true)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .scrollBounceBehavior(.basedOnSize).disabled(checking != nil)
             if sendJPEGs {
                 Text("JPEGmini Pro may replace exported JPEGs depending on its settings.")
                     .font(.system(size: Style.small, weight: .medium)).foregroundStyle(Color.active)
@@ -336,7 +336,7 @@ private struct ExportPanel: View {
                 if let reason {
                     Text(reason).foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
                 }
-                Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { checking?.cancel(); lib.sheet = nil }.keyboardShortcut(.cancelAction)
                 Button(checking == nil ? "Export" : "Checking…") {
                     guard let destination, var export = plan.options else { return }
                     export.jpegmini = sendJPEGs
@@ -346,21 +346,24 @@ private struct ExportPanel: View {
                             let batch = try await lib.worker.prepareExport(lib.sheetSelection, catalogue: lib.photos,
                                                                           folder: destination, options: export)
                             try Task.checkCancellation()
-                            lib.export(batch)
-                        } catch is CancellationError { }
-                        catch { lib.error = error.localizedDescription }
+                            if lib.sheet == .export { lib.export(batch) }
+                        } catch {
+                            if !Task.isCancelled, lib.sheet == .export { lib.error = error.localizedDescription }
+                        }
                     }
                 }
                 .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
-                .disabled(reason != nil)
+                .disabled(reason != nil || checking != nil)
             }
         }
         .padding(Style.margin)
         .foregroundStyle(Color.ink)
-        .disabled(checking != nil)
+        .task {
+            let available = await JPEGmini.application() != nil
+            if !Task.isCancelled { jpegminiAvailable = available }
+        }
         .onDisappear { checking?.cancel() }
         .onAppear {
-            jpegminiAvailable = JPEGmini.application != nil
             if lib.exportNotice != nil, let previous = lib.previousExport { apply(previous.options) }
             else { options = defaults }
         }
