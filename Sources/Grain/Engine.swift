@@ -538,7 +538,7 @@ extension EngineQueue {
                 let dimensions = decoded.extent.size
                 let samples = try await imaging.proPhoto(decoded, Int(dimensions.width), Int(dimensions.height))
                 try Task.checkCancellation()
-                guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import.") }
+                guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure("Original changed since import.") }
                 retainOnly(photo.digest)
                 finished = (photo.digest, dimensions, samples)
             }

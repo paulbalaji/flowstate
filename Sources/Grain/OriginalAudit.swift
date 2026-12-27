@@ -69,8 +69,8 @@ package actor OriginalAudit {
             try Task.checkCancellation()
             do {
                 let actual = try verified[key] ?? Imaging.digest(url)
-                guard try FileStamp(url) == key.stamp else { results[url] = .unreadable; continue }
-                verified[key] = actual
+                guard let current = try key.stamp.refreshed(url, digest: actual) else { results[url] = .unreadable; continue }
+                verified[CacheKey(stamp: current, volume: key.volume)] = actual
                 if actual != expected { results[url] = .changed }
             } catch {
                 try Task.checkCancellation()

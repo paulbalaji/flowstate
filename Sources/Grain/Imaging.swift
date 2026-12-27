@@ -262,8 +262,8 @@ package actor Imaging {
         guard digest == photo.digest else { throw Failure.changedOriginal }
         let frame = try decodePicture(photo.url, edge: 2048)
         // The file can be swapped after it was hashed.
-        guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
-        activePicture = (digest, stamp, photo.url, frame)
+        guard let current = try stamp.refreshed(photo.url, digest: digest) else { throw Failure.changedOriginal }
+        activePicture = (digest, current, photo.url, frame)
         return frame
     }
 
@@ -519,7 +519,7 @@ package actor Imaging {
               let thumbnail = Self.thumbnail(proxy, edge: edge) else { return frame }
         let key = neutralKey(photo, lens: lens)
         // The file can be swapped after it was hashed.
-        guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
+        guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
         guard let file = file(key), (try? data.write(to: file, options: .atomic)) != nil else { return thumbnail }
         return thumbnail
     }
@@ -568,13 +568,13 @@ package actor Imaging {
             let frame = try EngineFrame(Self.verifiedOriginal(photo))
             return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
         }
-        let stamp = try FileStamp(photo.url)
-        guard try Self.digest(photo.url) == photo.digest else {
+        let original = try FileStamp(photo.url)
+        guard try Self.digest(photo.url) == photo.digest, let stamp = original else {
             throw Failure.changedOriginal
         }
         let full = try decodePicture(photo.url, edge: 0)
         let image = try develop(full, edits: photo.edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
-        guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
+        guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
         return image
     }
 

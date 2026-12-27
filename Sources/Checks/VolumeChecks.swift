@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Grain
+import os
 
 extension Checks {
     @MainActor static func volumeChecks(_ photo: Photo, engine: Imaging) async throws {
@@ -24,6 +25,7 @@ extension Checks {
             task.waitUntilExit()
             guard task.terminationStatus == 0 else { throw Failure("hdiutil failed: \(arguments)") }
         }
+        var deliveryTime = Duration.zero
         for format in ["ExFAT", "MS-DOS FAT32", "Case-sensitive APFS", "HFS+"] {
             let root = manager.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString)
             let image = root.appending(path: "disk.dmg")
@@ -38,7 +40,9 @@ extension Checks {
                 var options = ExportOptions()
                 options.prefix = "Pending"
                 pending = try await engine.prepareExport([photo], catalogue: [], folder: volume, options: options)
-                try await deliveryOnVolume(photo, engine: engine, volume: volume, format: format)
+                deliveryTime += try await ContinuousClock().measure {
+                    try await deliveryOnVolume(photo, engine: engine, volume: volume, format: format)
+                }
                 let library = try Catalogue(at: root.appending(path: "Publication"))
                 try library.save([photo])
                 try await publishFiles(photo, library: library, volume: volume, format: format)
@@ -53,8 +57,9 @@ extension Checks {
             defer { try? manager.removeItem(at: file) }
             try expect(stopped.written.isEmpty && !manager.fileExists(atPath: file.path) &&
                        stopped.failed == ["Pending-0001.jpg · “FSTEST” is disconnected. Reconnect it and try again. Originals are safe. No partial file was exported."],
-                       "\(format) never delivers into a bare mount folder after ejection")
+                       "\(format) never delivers into a bare mount folder after ejection \(stopped.failed)")
         }
+        print("Export and replacement checks across all four file systems took \(deliveryTime)")
     }
 
     private static func deliveryOnVolume(_ photo: Photo, engine: Imaging, volume: URL, format: String) async throws {
@@ -66,15 +71,34 @@ extension Checks {
         options.longEdge = 128
         let first = folder.appending(path: "Café day-0001.jpg")
         let next = folder.appending(path: "Café day-0001-2.jpg")
+        // macOS chooses which Trash to use, so follow the file it reports.
+        let bin = OSAllocatedUnfairLock<URL?>(initialState: nil)
         func deliver(_ conflict: ExportConflict) async throws -> DeliveryReport {
             options.conflict = conflict
-            let batch = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options)
-            return try await engine.export(batch)[0]
+            bin.withLock { $0 = nil }
+            let batch = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options) { file in
+                var moved: NSURL?
+                try FileManager.default.trashItem(at: file, resultingItemURL: &moved)
+                let url = moved as URL?
+                bin.withLock { $0 = url }
+            }
+            let report = try await engine.export(batch)[0]
+            guard report.failed.isEmpty else { throw Failure("\(format) \(conflict) \(report.failed)") }
+            return report
         }
-        let fresh = try await deliver(.skip)
-        let bytes = try Data(contentsOf: first)
-        try expect(try fresh.renderedJPEG?.verifiedURL() == first && bytes.count > 500 &&
-                   fresh.fingerprints[first] == Data(SHA256.hash(data: bytes)), "\(format) delivers a complete JPEG")
+        var bytes = Data()
+        for attempt in 1...40 {
+            let fresh = try await deliver(.skip)
+            guard try fresh.renderedJPEG?.verifiedURL() == first else {
+                throw Failure("\(format) export \(attempt) failed \(fresh.skipped)")
+            }
+            bytes = try Data(contentsOf: first)
+            guard bytes.count > 500, fresh.fingerprints[first] == Data(SHA256.hash(data: bytes)) else {
+                throw Failure("\(format) incomplete export \(attempt)")
+            }
+            if attempt < 40 { try files.removeItem(at: first) }
+        }
+        print("PASS", format, "delivers 40 complete JPEGs")
         let previous = Data("previous export".utf8)
         try previous.write(to: first)
         let skipped = try await deliver(.skip)
@@ -95,25 +119,42 @@ extension Checks {
         try files.setAttributes(fixed, ofItemAtPath: first.path)
         let refused = try await engine.export(stale)[0]
         try expect(try refused.failed == [first.lastPathComponent + " · File changed since confirmation."] &&
-                   Data(contentsOf: first) == changed, "\(format) refuses a same-size change after confirmation")
-        try previous.write(to: first)
-        let replacement = try await deliver(.replace)
-        let trash = volume.appending(path: ".Trashes/\(getuid())")
-        let saved = try files.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-        try expect(try replacement.written == [first] && Data(contentsOf: first) == bytes &&
-                   saved.count == 1 && Data(contentsOf: saved[0]) == previous && Data(contentsOf: next) == bytes,
-                   "\(format) sends only the previous export to the Trash")
+                   Data(contentsOf: first) == changed, "\(format) refuses a same-size change after confirmation \(refused.failed)")
+        func previousFiles() throws -> [URL] {
+            try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles).filter {
+                $0.lastPathComponent != first.lastPathComponent && $0.lastPathComponent != next.lastPathComponent
+            }
+        }
+        for attempt in 1...10 {
+            let prior = Data("previous export \(attempt)".utf8)
+            try prior.write(to: first)
+            let replacement = try await deliver(.replace)
+            guard replacement.written == [first], try Data(contentsOf: first) == bytes, try Data(contentsOf: next) == bytes else {
+                throw Failure("\(format) replacement \(attempt) failed \(replacement.skipped)")
+            }
+            if let saved = bin.withLock({ $0 }) {
+                guard !replacement.retainedPrevious, try Data(contentsOf: saved) == prior else {
+                    throw Failure("\(format) wrong previous export in the Trash")
+                }
+            } else {
+                // A fresh volume may have no Trash.
+                let saved = try previousFiles()
+                guard replacement.retainedPrevious, saved.count == 1, let kept = saved.first,
+                      replacement.replaced[first]?.contains(kept.lastPathComponent) == true,
+                      try Data(contentsOf: kept) == prior else { throw Failure("\(format) previous export missing") }
+                try files.removeItem(at: kept)
+            }
+        }
+        print("PASS", format, "preserves all 10 replaced files")
         try previous.write(to: first)
         let batch = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options) { _ in
             throw POSIXError(.ENOTSUP)
         }
         let kept = try await engine.export(batch)[0]
-        let siblings = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter {
-            $0.lastPathComponent != first.lastPathComponent && $0.lastPathComponent != next.lastPathComponent
-        }
+        let siblings = try previousFiles()
         try expect(try kept.written == [first] && Data(contentsOf: first) == bytes && siblings.count == 1 &&
                    kept.replaced[first]?.contains(siblings[0].lastPathComponent) == true && Data(contentsOf: siblings[0]) == previous,
-                   "\(format) keeps the old file under a free number without Trash")
+                   "\(format) keeps the old file under a free number without Trash \(kept.failed)")
 
         // Empty files on FAT use the directory entry as the file number.
         try Data().write(to: first)
