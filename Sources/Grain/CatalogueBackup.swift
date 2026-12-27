@@ -7,16 +7,28 @@ extension Catalogue {
 
     @MainActor package func backup(to destination: URL) async throws {
         guard let identity = try FileStamp(file)?.identity, atOriginalPath else { throw Self.moved }
-        try await Self.snapshot(from: file, project: projectURL != nil, to: destination, identity: identity)
+        try await Self.copyCatalogue(from: file, project: projectURL != nil, to: destination, identity: identity)
+    }
+
+    private static func copyCatalogue(from source: URL, project: Bool, to destination: URL, identity: FileStamp.Identity) async throws {
+        try snapshot(from: source, project: project, to: destination, identity: identity)
     }
 
     package static func restore(from source: URL, to destination: URL) async throws {
-        try await snapshot(from: source, project: true, to: destination)
+        try snapshot(from: source, project: true, to: destination)
+    }
+
+    func backupBeforeUpdate(to version: Int) throws {
+        guard let identity = try FileStamp(file)?.identity, atOriginalPath else { throw Self.moved }
+        let base = file.deletingPathExtension().lastPathComponent
+        let name = "\(base) before v\(version) \(UUID().uuidString).flowstate"
+        let destination = file.deletingLastPathComponent().appending(path: name)
+        try Self.snapshot(from: file, project: projectURL != nil, to: destination, identity: identity)
     }
 
     // Use a separate SQLite reader. The open catalogue stays on its own actor.
     private static func snapshot(from source: URL, project: Bool, to destination: URL,
-                                 identity: FileStamp.Identity? = nil) async throws {
+                                 identity: FileStamp.Identity? = nil) throws {
         try Task.checkCancellation()
         guard source.isFileURL, destination.isFileURL, destination.pathExtension.lowercased() == "flowstate" else {
             throw Failure("Choose a new .flowstate project file.")

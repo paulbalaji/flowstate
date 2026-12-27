@@ -17,6 +17,47 @@ extension Checks {
         try await switchChecks(folder)
         try nameChecks()
         try await secondVersionChecks(folder)
+        try await treatmentChecks(folder)
+    }
+
+    private static func treatmentChecks(_ folder: URL) async throws {
+        let file = folder.appending(path: "Treatments.flowstate")
+        let source = folder.appending(path: "chart.jpg")
+        try fixture(at: source, stripes: false)
+        let photo = try await Imaging(previews: folder).ingest(source)
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
+        fields["url"] = folder.appending(path: "offline.dng").absoluteString
+        var raw = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        raw.edits.basic = BasicEdits()
+        raw.edits.warmth = -1200
+        raw.edits.tint = 27
+        raw.edits.white = WhiteBalance(9100, -10)
+        let names = ["Standard", "Vivid", "Soft", "Monochrome", "Adobe Color", "Adobe Monochrome"]
+        let copies = names.map { name in
+            var copy = raw
+            copy.virtualCopy = name
+            return copy
+        }
+        try Catalogue.project(file, cache: folder, create: true).save(copies)
+        try run(file, #"UPDATE photos SET rendering='{"version":2}', record=json_set(record,'$.edits.basic.profile',json_extract(record,'$.virtualCopy'))"#)
+        let moved = try Catalogue.project(file, cache: folder).loadUpdated()
+        try expect(moved.count == names.count && moved.allSatisfy {
+            let adobe = $0.virtualCopy?.hasPrefix("Adobe") == true
+            return $0.edits.white == (adobe ? raw.edits.white : WhiteBalance(5300, 27)) &&
+                $0.edits.warmth == 0 && $0.edits.tint == nil &&
+                $0.rendering?.earlier?.profile == $0.virtualCopy && $0.rendering?.earlier?.edits.white == raw.edits.white
+        }, "the original RAW treatment decides which white balance survives the update")
+        let copiesOnDisk = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v3 ") }) else {
+            throw Failure("Missing backup before the treatment update")
+        }
+        let saved = try Catalogue.project(backup, cache: folder, rendering: 2).load()
+        try expect(saved.count == names.count && saved.allSatisfy { $0.renderingVersion == 2 && $0.edits.warmth == -1200 },
+                   "the backup keeps the earlier catalogue readable")
+        do {
+            _ = try Catalogue.project(file, cache: folder, rendering: 2)
+            throw Failure("Version 2 opened the updated catalogue")
+        } catch let error as Failure where error.localizedDescription == "A newer version of flowstate updated this catalogue. Open it with that version." {}
     }
 
     private static func recordChecks(_ folder: URL) async throws {
@@ -87,7 +128,7 @@ extension Checks {
 
         let copy = folder.appending(path: "SecondCopy.flowstate")
         try manager.copyItem(at: file, to: copy)
-        let opened = try Catalogue.project(copy, cache: cache), moved = try opened.loadUpdated()
+        let opened = try Catalogue.project(copy, cache: cache, rendering: 2), moved = try opened.loadUpdated()
         try expect(before.count == 4 && storedPhotos(copy) == before && storedPhotos(file) == before, "the second version changes no record")
         try expect(moved.map(\.id) == first.map(\.id) && moved.map(\.edits) == photos.map(\.edits) && moved.map(\.rating) == [1, 2, 3, 4] &&
                    moved.allSatisfy { $0.renderingVersion == 2 && $0.albums == ["Set"] } &&

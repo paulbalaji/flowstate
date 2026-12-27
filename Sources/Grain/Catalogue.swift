@@ -290,23 +290,36 @@ package final class Catalogue {
 
     package func load() throws -> [Photo] {
         var photos = [Photo]()
-        try readPhotos { photos.append($0) }
+        try readPhotos { photo, _ in photos.append(photo) }
         return photos
     }
 
-    // Moves every photo to this build's renderer in one save and keeps the earlier
-    // edit values. Writes nothing until Rendering.current goes up. If the save
-    // fails, this throws and the catalogue stays as it was.
+    // Keep the unmapped treatment in the snapshot. Two of the old profiles
+    // now decode to Monochrome but used different white balance controls.
     package func loadUpdated() throws -> [Photo] {
-        var photos = try load()
-        let behind = photos.indices.filter { photos[$0].renderingVersion < rendering }
-        guard !behind.isEmpty else { return photos }
-        for i in behind { photos[i].updateRendering(to: rendering) }
-        try save(behind.map { photos[$0] })
+        var photos = [Photo](), changes = [Photo]()
+        try readPhotos { original, record in
+            var photo = original
+            if photo.renderingVersion < rendering {
+                var profile: String?
+                if photo.renderingVersion < 3 && rendering >= 3 {
+                    let fields = try JSONSerialization.jsonObject(with: record) as? [String: Any]
+                    let edits = fields?["edits"] as? [String: Any]
+                    profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
+                }
+                photo.updateRendering(to: rendering, previousProfile: profile)
+                changes.append(photo)
+            }
+            photos.append(photo)
+        }
+        if !changes.isEmpty {
+            try backupBeforeUpdate(to: rendering)
+            try save(changes)
+        }
         return photos
     }
 
-    private func readPhotos(_ visit: (Photo) throws -> Void) throws {
+    private func readPhotos(_ visit: (Photo, Data) throws -> Void) throws {
         guard let rows = sg_catalogue_query_photos(db) else { throw failure() }
         defer { sg_catalogue_rows_close(rows) }
         var done = false
@@ -320,20 +333,20 @@ package final class Catalogue {
                 batch.append(Data(bytesNoCopy: page, count: count, deallocator: .custom { sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1) }))
             }
             let pages = batch
-            let results = pages.map { _ in OSAllocatedUnfairLock<Result<[Photo], Error>?>(initialState: nil) }
+            let results = pages.map { _ in OSAllocatedUnfairLock<Result<[(Photo, Data)], Error>?>(initialState: nil) }
             DispatchQueue.concurrentPerform(iterations: pages.count) { i in
                 let result = Result { try Self.decodePage(pages[i]) }
                 results[i].withLock { $0 = result }
             }
             for result in results {
-                for photo in try result.withLock({ $0! }).get() { try visit(photo) }
+                for (photo, record) in try result.withLock({ $0! }).get() { try visit(photo, record) }
             }
         }
     }
 
-    private static func decodePage(_ page: Data) throws -> [Photo] {
+    private static func decodePage(_ page: Data) throws -> [(Photo, Data)] {
         let decoder = JSONDecoder()
-        var photos = [Photo]()
+        var photos = [(Photo, Data)]()
         photos.reserveCapacity(256)
         var offset = 0
         while offset < page.count {
@@ -345,14 +358,14 @@ package final class Catalogue {
             guard photo.url.isFileURL, key.elementsEqual(photo.catalogueKey.utf8) else {
                 throw Failure("A photo does not match its catalogue entry.")
             }
-            photos.append(photo)
+            photos.append((photo, page[offset..<stop]))
             offset = stop + 1
         }
         return photos
     }
 
     func verifyBackupRecords() throws {
-        try readPhotos { _ in try Task.checkCancellation() }
+        try readPhotos { _, _ in try Task.checkCancellation() }
         _ = try savedFilters()
         _ = try trackedFolders()
     }
@@ -440,7 +453,7 @@ package final class Catalogue {
         let root = relocation?.source.path
         // Check the whole batch against the original state. In particular a
         // destination cannot be a path that another move would vacate.
-        try readPhotos { photo in
+        try readPhotos { photo, _ in
             try Task.checkCancellation()
             if let root, sg_folder_contains(root, photo.url.path) { linked.insert(photo.url) }
             guard !destinations.contains(photo.url) else {
