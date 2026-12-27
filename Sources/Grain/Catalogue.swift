@@ -222,6 +222,7 @@ package final class Catalogue {
             let temporary = file.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: temporary) }
             _ = try Catalogue(file: temporary, cache: cache, project: true, create: true, rendering: rendering)
+            try checkRecoveryFiles(at: file)
             try FileManager.default.moveItem(at: temporary, to: file)
         }
         return try Catalogue(file: file, cache: cache, project: true, create: false, rendering: rendering)

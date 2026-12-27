@@ -43,16 +43,20 @@ extension Catalogue {
         // records without rewriting them, preserving unknown fields.
         try Catalogue.project(copy, cache: stage).verifyBackupRecords()
         try Task.checkCancellation()
+        try checkRecoveryFiles(at: destination)
+        guard renamex_np(copy.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
+            if errno == EEXIST { throw Failure("This file already exists. Choose a new name.") }
+            throw Failure("Could not save the project. Choose a different location.")
+        }
+    }
+
+    static func checkRecoveryFiles(at destination: URL) throws {
         // A leftover journal can be replayed against a new project at this path.
         for suffix in ["-journal", "-wal", "-shm"] {
             var info = stat()
             guard lstat(destination.path + suffix, &info) != 0, errno == ENOENT else {
                 throw Failure("A catalogue recovery file already exists here. Choose a new name.")
             }
-        }
-        guard renamex_np(copy.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
-            if errno == EEXIST { throw Failure("This file already exists. Choose a new name.") }
-            throw Failure("Could not save the project. Choose a different location.")
         }
     }
 }
