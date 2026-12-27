@@ -871,7 +871,7 @@ package actor Imaging {
                     return image
                 }
                 var base = photo
-                base.edits = Edits()
+                base.edits = photo.initialEdits
                 if let file = engineProxy(base), let proxy = Self.read(file, edge: 2048) {
                     outdated = true
                     // An offline stand-in cannot recover the original's highlights.

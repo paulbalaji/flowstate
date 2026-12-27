@@ -239,6 +239,18 @@ extension Checks {
         try expect(try names() == ([earlier, exact, String(embedded), stranger] + grids).sorted(),
                    "an exact preview replaces the grid's and the one from 0.5.0, and no other file")
 
+        // Undo can ask for a picture that is gone after the drive is lost too.
+        photo.edits = photo.initialEdits
+        try await viewer.saveLoupe(photo)
+        photo.edits.exposure = 0.5
+        let away = folder.appending(path: "away.dng")
+        try files.moveItem(at: original, to: away)
+        for edge in [640, 2048] {
+            let shown = try await Imaging(previews: previews, alone: { true }).load(photo, edge: edge)
+            try expect(shown.outdated, "Undo on a lost drive shows a marked stand-in at \(edge)")
+        }
+        try files.moveItem(at: away, to: original)
+
         // Neither a link nor a folder behind a link, and nothing while another flowstate runs.
         let target = folder.appending(path: "target.jpg"), link = folder.appending(path: "linked")
         try Data("own".utf8).write(to: target)
