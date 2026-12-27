@@ -139,6 +139,11 @@ import os
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
+        check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
+        check("a known upright crop keeps the edited RAW in a pair") { try walks.pairedCrop() }
+        check("export keeps the verified orientation on reopening") { try walks.verifiedCrop(export: true) }
+        check("Develop keeps the verified orientation on reopening") { try walks.verifiedCrop(export: false) }
+        check("a lost destination requires a fresh export") { try walks.lostExportFolder() }
         check("a broken original never decides which way up a photo is") { try walks.brokenOriginal() }
         check("a crop outlives its original going away") { try walks.driveGone() }
         check("Paste, Reset, Previous and presets keep an unfinished crop in Undo") { try walks.replacedCrop() }

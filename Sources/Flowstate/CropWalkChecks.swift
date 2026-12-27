@@ -361,20 +361,126 @@ import SQLite3
         return true
     }
 
+    private func jpeg(_ orientation: Int) throws -> Data {
+        let data = NSMutableData()
+        guard let bitmap = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let image = bitmap.makeImage(), let file = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil)
+        else { throw Failure("No picture to test with") }
+        CGImageDestinationAddImage(file, image, [kCGImagePropertyOrientation: orientation] as CFDictionary)
+        guard CGImageDestinationFinalize(file) else { throw Failure("No picture to test with") }
+        return data as Data
+    }
+
+    private func legacy(_ name: String, replaced: Bool = false) throws -> (Library, Photo) {
+        let folder = root.appending(path: name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let bytes = try jpeg(6), url = folder.appending(path: "frame.jpg")
+        try bytes.write(to: url)
+        let photo = try workspacePhoto(url, bytes: bytes, width: 480, height: 320, orientation: nil)
+        let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
+        var copy = photo
+        copy.virtualCopy = "Proof"
+        try catalogue.save([photo, copy])
+        if replaced { try jpeg(1).write(to: url) }
+        let lib = try Library(catalogue: catalogue)
+        lib.readOrientations()
+        try waitFor("No orientation") { !lib.photos.contains(where: \.needsOrientation) }
+        if replaced { try bytes.write(to: url) }
+        return (lib, lib.photos[0])
+    }
+
+    private func run(_ operation: @escaping @MainActor () async throws -> Void) throws {
+        var result: Result<Void, Error>?
+        Task {
+            do { try await operation(); result = .success(()) }
+            catch { result = .failure(error) }
+        }
+        try waitFor("No result") { result != nil }
+        try result?.get()
+    }
+
+    func movedCrop() throws -> Bool {
+        let (lib, photo) = try legacy("Moved crop")
+        lib.select(photo)
+        lib.send(.develop)
+        try crop(lib)
+        lib.send(.finishTool)
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.crop])
+        let destination = root.appending(path: "Moved.jpg")
+        try FileManager.default.moveItem(at: photo.url, to: destination)
+        try run {
+            let family = try await lib.catalogue.relinkInWorkspace(photo, to: destination)
+            guard family.count == 2, family.allSatisfy({ $0.uprightSize.width == 320 }) else {
+                throw Failure("The reconnected family lost its orientation")
+            }
+            lib.applyRelinks([photo.url: family])
+            lib.select(lib.photos[1])
+            lib.paste()
+        }
+        guard lib.photos.allSatisfy({ $0.url == destination && $0.uprightSize.width == 320 }),
+              square(lib, 1) else { throw Failure("Paste lost the orientation of a reconnected copy") }
+        return true
+    }
+
+    func pairedCrop() throws -> Bool {
+        let (_, photo) = try legacy("Paired crop")
+        var jpeg = photo
+        jpeg.edits.crop = .classicPortrait
+        var raw = try workspacePhoto(photo.url.deletingPathExtension().appendingPathExtension("dng"), bytes: Data([1]))
+        raw.edits.exposure = 1
+        try FileManager.default.removeItem(at: photo.url)
+        let reads = Photo.headerReadsOnMain
+        let plans = try ExportOptions().plan([raw, jpeg])
+        guard plans.first?.photoIDs == [raw.id], Photo.headerReadsOnMain == reads else {
+            throw Failure("A crop that trims nothing displaced the edited RAW")
+        }
+        return true
+    }
+
+    func verifiedCrop(export: Bool) throws -> Bool {
+        if !export && MTLCreateSystemDefaultDevice() == nil { return false }
+        let (lib, photo) = try legacy(export ? "Export orientation" : "Develop orientation", replaced: true)
+        guard photo.uprightSize.width == 480 else { throw Failure("Expected a temporary replacement") }
+        lib.startMonitoring()
+        defer { lib.stopMonitoring() }
+        guard try lib.catalogue.load().allSatisfy(\.needsOrientation) else { throw Failure("A header alone was saved") }
+        try run {
+            if export {
+                let batch = try await lib.viewer.prepareExport([photo], catalogue: lib.photos, folder: root, options: ExportOptions())
+                let reports = try await lib.viewer.export(batch, journal: Catalogue.Journal(lib.catalogue))
+                guard reports.first?.written.count == 1 else { throw Failure("No export") }
+            } else {
+                _ = try await lib.viewer.canvas(photo, revision: 0)
+            }
+        }
+        turn()
+        guard try lib.catalogue.load().allSatisfy({ !$0.needsOrientation && $0.uprightSize.width == 320 }) else {
+            throw Failure("Reopening lost the verified orientation")
+        }
+        return true
+    }
+
+    func lostExportFolder() throws -> Bool {
+        let (lib, photo) = try legacy("Lost folder")
+        let folder = root.appending(path: "Destination")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try run {
+            let batch = try await lib.viewer.prepareExport([photo], catalogue: lib.photos, folder: folder, options: ExportOptions())
+            try FileManager.default.removeItem(at: folder)
+            let report = try await lib.viewer.export(batch)[0]
+            guard report.written.isEmpty, report.failed.count == 1, report.failed[0].contains("Start the export again.") else {
+                throw Failure("Lost destination: \(report.failed)")
+            }
+        }
+        return true
+    }
+
     /// An original can be half copied or replaced for a while. What it says then doesn't count.
     func brokenOriginal() throws -> Bool {
         let folder = root.appending(path: "Walk broken")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        func jpeg(_ orientation: Int) throws -> Data {
-            let data = NSMutableData()
-            guard let bitmap = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
-                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
-                  let image = bitmap.makeImage(), let file = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil)
-            else { throw Failure("No picture to test with") }
-            CGImageDestinationAddImage(file, image, [kCGImagePropertyOrientation: orientation] as CFDictionary)
-            guard CGImageDestinationFinalize(file) else { throw Failure("No picture to test with") }
-            return data as Data
-        }
         let original = try jpeg(6)
         for (name, broken) in [("unreadable", Data([1, 2])), ("replaced", try jpeg(1))] {
             let url = folder.appending(path: name + ".jpg"), slow = folder.appending(path: name + "-slow.jpg")
