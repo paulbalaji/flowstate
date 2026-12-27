@@ -15,7 +15,25 @@ typedef struct {
     uint8_t flag;
     size_t master_length;
     bool updated, raw_review;
+    uint8_t stack[16];
+    uint32_t shot;
+    bool raw;
 } sg_record;
+typedef struct {
+    sg_span source, stem, date, fraction;
+    size_t slot;
+    uint8_t kind;
+    int64_t time;
+    size_t group, shot;
+} sg_burst_frame;
+void sg_bursts(const uint8_t *bytes, sg_burst_frame *rows, size_t count, bool manual);
+typedef struct {
+    size_t top, shots, number, files;
+    bool expanded, partial;
+} sg_stack;
+sg_stack sg_model_stack(const sg_model *model, size_t slot);
+void sg_model_expand(sg_model *model, size_t slot, bool expanded);
+size_t sg_model_members(const sg_model *model, size_t slot, size_t *slots, bool representatives);
 typedef struct { sg_span text; double number; uint8_t kind; } sg_value;
 typedef struct { sg_value low, high; uint8_t field; } sg_constraint;
 typedef struct {

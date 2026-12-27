@@ -81,6 +81,11 @@ struct Fields {
         r.shutter = exif.shutter ?? 0
         r.rating = Int64(p.rating)
         r.flag = p.flag.code
+        if let stack = p.stack, p.virtualCopy == nil {
+            r.stack = stack.id.uuid
+            r.shot = stack.shot
+            r.raw = p.isRaw
+        }
         r.master_length = p.virtualCopy == nil ? 0 : p.url.path.utf8.count
         return r
     }
@@ -261,5 +266,75 @@ extension PhotoModel {
         guard let bytes = sg_history(model, slot, &length) else { return nil }
         defer { sg_bytes_free(bytes, length) }
         return try? JSONDecoder().decode([Edits].self, from: Data(bytesNoCopy: bytes, count: length, deallocator: .none))
+    }
+}
+
+extension PhotoModel {
+    package func stack(at slot: Int) -> sg_stack? {
+        let info = sg_model_stack(model, slot)
+        return info.shots == 0 ? nil : info
+    }
+
+    package func expand(at slot: Int, _ expanded: Bool) {
+        sg_model_expand(model, slot, expanded)
+    }
+
+    package func members(at slot: Int, representatives: Bool = false) -> [Int] {
+        guard let info = stack(at: slot) else { return [] }
+        return [Int](unsafeUninitializedCapacity: info.files) { buffer, n in
+            n = sg_model_members(model, slot, buffer.baseAddress, representatives)
+        }
+    }
+
+    package func allMatches(_ visible: VisiblePhotos) -> [Photo] {
+        var matches = [Photo]()
+        for slot in visible.slots {
+            if let info = stack(at: slot), !info.expanded {
+                matches.append(contentsOf: members(at: slot).map { visible.photos[$0] })
+            } else { matches.append(visible.photos[slot]) }
+        }
+        return matches
+    }
+}
+
+// Plans are built for a specific selection or completed import. Applying a
+// plan changes ordinary photo records together in one catalogue transaction.
+package struct StackPlan {
+    package private(set) var members = [(slot: Int, stack: Photo.Stack)]()
+    package private(set) var shots = 0
+    package private(set) var count = 0
+
+    package init(_ photos: [Photo], slots: [Int], manualTop: Int? = nil) {
+        guard slots.count >= 2 else { return }
+        var fields = Fields()
+        var frames = slots.map { i in
+            let photo = photos[i]
+            var row = sg_burst_frame()
+            let camera = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
+            let source = [photo.url.deletingLastPathComponent().path, photo.exif?.make ?? "",
+                          camera, photo.exif?.serial ?? ""]
+            row.source = fields.raw(camera.isEmpty ? "" : source.joined(separator: "\0"))
+            row.stem = fields.raw(photo.url.deletingPathExtension().lastPathComponent)
+            row.date = fields.raw(photo.capture)
+            row.fraction = fields.raw(photo.exif?.subsecond ?? "")
+            row.kind = photo.isRaw ? 1 : (["JPEG", "JPG"].contains(photo.format) ? 2 : 0)
+            row.slot = i
+            return row
+        }
+        sg_bursts(fields.bytes, &frames, slots.count, manualTop != nil)
+        let top = manualTop.flatMap { slot in frames.first { $0.slot == slot }?.shot }
+        var previous = 0, lastShot = 0
+        var id = UUID()
+        for frame in frames where frame.group != 0 {
+            if frame.group != previous {
+                id = UUID()
+                count += 1
+                previous = frame.group
+                lastShot = 0
+            }
+            if frame.shot != lastShot { shots += 1; lastShot = frame.shot }
+            let rank = frame.shot == top ? 1 : (frame.shot < (top ?? 0) ? frame.shot + 1 : frame.shot)
+            members.append((frame.slot, Photo.Stack(id: id, shot: UInt32(rank))))
+        }
     }
 }

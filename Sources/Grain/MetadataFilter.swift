@@ -3,6 +3,7 @@ import Foundation
 package struct CameraSettings: Codable, Sendable {
     package var serial: String?
     var artist: String?
+    var make, subsecond: String?
     package var focalLength, aperture, iso, shutter: Double?
 
     init(serial: String?, focalLength: Double?, aperture: Double?, iso: Double?, shutter: Double?) {

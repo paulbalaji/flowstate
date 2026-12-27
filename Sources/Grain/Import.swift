@@ -302,6 +302,8 @@ extension Imaging {
                      correctable: correctable)
         photo.edits = photo.initialEdits
         photo.exif = metadata
+        photo.exif?.make = tiff[kCGImagePropertyTIFFMake] as? String
+        photo.exif?.subsecond = (exif[kCGImagePropertyExifSubsecTimeOriginal] as? String)?.trimmingCharacters(in: .whitespaces)
         photo.rendering = Rendering()
         let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = (tiff[kCGImagePropertyTIFFArtist] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)

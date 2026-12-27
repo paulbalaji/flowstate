@@ -150,6 +150,11 @@ package struct PathKey: Hashable, Codable, Sendable {
 package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
+    package struct Stack: Codable, Equatable, Sendable {
+        package let id: UUID
+        package var shot: UInt32
+    }
+    package var stack: Stack?
     package var virtualCopy: String?
     package struct Snapshot: Codable, Identifiable, Sendable {
         package let id: UUID
@@ -169,6 +174,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         var copy = self
         copy.virtualCopy = UUID().uuidString
         copy.snapshots = nil
+        copy.stack = nil
         return copy
     }
 
