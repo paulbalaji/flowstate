@@ -142,9 +142,9 @@ struct Dialog: View {
                 TextField("Snapshot name", text: $name).onAppear { name = lib.snapshotName }
             case .removePhoto:
                 if lib.sheetSource?.virtualCopy != nil {
-                    Text("Only this copy and its snapshots will be removed. The original and other copies stay in the catalogue.")
+                    Text("This removes only this copy, its snapshots and its export history.")
                 } else {
-                    Text("This removes the photo, all its virtual copies (\(max(0, lib.sheetSelection.count - 1))) and their snapshots from the catalogue. The original file stays on disk.")
+                    Text("This removes the photo, its virtual copies (\(max(0, lib.sheetSelection.count - 1))), snapshots and export history from the catalogue but keeps the original file on disk.")
                 }
             case .album, .rename:
                 TextField("Collection name", text: $name)

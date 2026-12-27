@@ -65,6 +65,7 @@ const Photo = struct {
     offline: bool = false,
     visible: usize = absent,
     sibling: usize = absent,
+    search_slot: usize = absent,
 
     fn text(self: Photo, field: Span) Text {
         return field.read(self.data.ptr);
@@ -134,8 +135,8 @@ const Model = struct {
     copies: usize = 0,
     recent: std.AutoHashMapUnmanaged(u64, Recent) = .empty,
 
-    fn update(m: *Model, bytes: [*]const u8, records: []const Record, slots: []const usize) !void {
-        for (records, slots) |input, slot| {
+    fn update(m: *Model, bytes: [*]const u8, records: []const Record, slots: []const usize, restoring: ?[*]const u64) !void {
+        for (records, slots, 0..) |input, slot, i| {
             var r = input;
             const start = r.key.start;
             const data = try alloc.dupe(u8, bytes[start .. r.capture.start + r.capture.length]);
@@ -144,8 +145,8 @@ const Model = struct {
                 if (T == Span) @field(r, name).start -= start;
             }
             var p = Photo{ .row = r, .data = data, .id = m.next };
-            if (slot == m.photos.items.len) {
-                m.next += 1;
+            if (restoring != null or slot == m.photos.items.len) {
+                if (restoring) |ids| p.id = ids[i] else m.next += 1;
                 try m.ids.put(alloc, p.id, slot);
                 if (r.master_length == 0) {
                     const digest = p.text(r.digest);
@@ -156,7 +157,7 @@ const Model = struct {
                     }
                     entry.value_ptr.* += 1;
                 } else m.copies += 1;
-                try m.photos.append(alloc, p);
+                try m.photos.insert(alloc, slot, p);
             } else {
                 const old = m.photos.items[slot];
                 p.id = old.id;
@@ -166,6 +167,12 @@ const Model = struct {
                 m.photos.items[slot] = p;
             }
             try m.keys.put(alloc, p.text(r.key), slot);
+        }
+        if (restoring != null) {
+            for (m.photos.items[slots[0]..], slots[0]..) |p, slot| {
+                m.keys.getPtr(p.text(p.row.key)).?.* = slot;
+                m.ids.getPtr(p.id).?.* = slot;
+            }
         }
     }
 };
@@ -188,8 +195,8 @@ export fn sg_model_destroy(m: *Model) void {
     m.digests.deinit(alloc);
     alloc.destroy(m);
 }
-export fn sg_model_update(m: *Model, bytes: [*]const u8, records: [*]const Record, slots: [*]const usize, count: usize) void {
-    m.update(bytes, records[0..count], slots[0..count]) catch @panic("out of memory");
+export fn sg_model_update(m: *Model, bytes: [*]const u8, records: [*]const Record, slots: [*]const usize, count: usize, restoring: ?[*]const u64) void {
+    m.update(bytes, records[0..count], slots[0..count], restoring) catch @panic("out of memory");
 }
 // Compact in catalogue order. Surviving photos keep their session IDs, so
 // earlier undo actions and edits still resolve after another photo is removed.
@@ -201,8 +208,15 @@ export fn sg_model_remove(m: *Model, slots: [*]const usize, count: usize) void {
             _ = m.keys.remove(key);
             _ = m.ids.remove(photo.id);
             if (photo.row.master_length == 0) {
-                m.digests.getPtr(photo.text(photo.row.digest)).?.* -= 1;
+                const digest = photo.text(photo.row.digest);
+                const n = m.digests.getPtr(digest).?;
+                n.* -= 1;
+                if (n.* == 0) alloc.free(m.digests.fetchRemove(digest).?.key);
             } else m.copies -= 1;
+            if (m.recent.getPtr(photo.id)) |entry| {
+                entry.deinit();
+                _ = m.recent.remove(photo.id);
+            }
             alloc.free(photo.data);
             removed += 1;
         } else if (removed > 0) {
@@ -215,13 +229,10 @@ export fn sg_model_remove(m: *Model, slots: [*]const usize, count: usize) void {
     m.photos.items.len -= removed;
 }
 
-export fn sg_model_restore_ids(m: *Model, ids: [*]const u64, count: usize) void {
-    const start = m.photos.items.len - count;
-    for (m.photos.items[start..], ids[0..count], start..) |*photo, id, slot| {
-        _ = m.ids.remove(photo.id);
-        photo.id = id;
-        m.ids.putAssumeCapacityNoClobber(id, slot);
-    }
+// Keep offsets into the first search snapshot stable across compaction.
+// Changed and restored rows carry their own text, even during indexing.
+export fn sg_model_begin_search(m: *Model) void {
+    for (m.photos.items, 0..) |*p, i| p.search_slot = i;
 }
 
 export fn sg_model_slot(m: *const Model, id: u64) usize {
@@ -315,7 +326,8 @@ export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]con
             p.visible = absent;
             p.sibling = absent;
         }
-        const snapshot = if (q.words.length != 0 and i < indexed) search[offsets[i]..offsets[i + 1]] else "";
+        const j = p.search_slot;
+        const snapshot = if (q.words.length != 0 and j < indexed) search[offsets[j]..offsets[j + 1]] else "";
         if (!p.matches(m, q, bytes, ranges[0..count], facet, snapshot)) continue;
         if (facet >= 0) {
             const value = p.value(@intCast(facet));

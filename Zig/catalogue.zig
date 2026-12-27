@@ -26,6 +26,7 @@ const Catalogue = struct {
     writer: ?*c.sqlite3_stmt = null,
     version: c_int = 0,
     newest: i64,
+    next_photo: i64 = 0,
     writing: enum { none, normal, relink } = .none,
     message: [*c]const u8 = "",
     owned: [*c]u8 = null,
@@ -334,7 +335,7 @@ pub export fn sg_catalogue_rows_close(rows: ?*Rows) void {
 
 fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
     return status(self.begin(
-        \\INSERT INTO photos(path,record,rendering) VALUES(?1,?2,json_extract(?2,'$.rendering'))
+        \\INSERT INTO photos(path,record,rendering,rowid) VALUES(?1,?2,json_extract(?2,'$.rendering'),?3)
         \\ON CONFLICT(path) DO UPDATE SET record=excluded.record, rendering=excluded.rendering
     ));
 }
@@ -377,6 +378,11 @@ pub export fn sg_catalogue_begin_filters(self: *Catalogue) i32 {
 }
 
 fn sg_catalogue_put_photo(self: *Catalogue, path: [*:0]const u8, record: [*:0]const u8) i32 {
+    // Leave holes for Undo even when we removed the last row before importing.
+    if (self.next_photo != 0) {
+        if (c.sqlite3_bind_int64(self.writer, 3, self.next_photo) != c.SQLITE_OK) return status(self.sqliteFail());
+        self.next_photo += 1;
+    }
     return status(self.put(&.{ path, record }));
 }
 
@@ -475,14 +481,90 @@ fn mergeRecord(a: std.mem.Allocator, prior: []const u8, record: [:0]const u8, de
     return a.dupeSentinel(u8, try std.json.Stringify.valueAlloc(a, new, .{}), 0);
 }
 
-// Only catalogue rows are removed. The caller supplies the complete family
-// for an original, or one key for a virtual copy.
-pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: usize) i32 {
-    self.begin("DELETE FROM photos WHERE path IN (SELECT value FROM json_each(?))") catch return -1;
+fn write(self: *Catalogue, sql: [*:0]const u8, args: []const [*:0]const u8) Error!void {
+    self.finishWriter();
+    self.writer = try self.prepare(sql);
+    try self.put(args);
+}
+
+// Only Undo holds the deleted rows. Keep the exact stored records, including
+// unknown fields, and the original rowids for import and delivery order.
+pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: usize, length: *usize) ?[*]u8 {
+    self.begin(
+        \\SELECT json_group_array(json_object('id',p.rowid,'record',p.record,'rendering',p.rendering,
+        \\ 'exports',(SELECT json_group_array(json_array(x.id,hex(x.fingerprint),a.value,e.value,s.value,x.rendering,x.finished))
+        \\ FROM exports x JOIN export_values a ON a.id=x.photo JOIN export_values e ON e.id=x.edits
+        \\ JOIN export_values s ON s.id=x.settings WHERE x.owner=p.rowid))),
+        \\ (SELECT max(rowid) FROM photos)
+        \\FROM json_each(?) k CROSS JOIN photos p WHERE p.path=k.value
+    ) catch return null;
     defer self.rollback();
-    self.put(&.{keys}) catch return -1;
-    if (c.sqlite3_changes64(self.db) != count) return status(self.fail("The selection changed. Try again."));
-    return status(self.commit());
+    const row = self.writer.?;
+    if (c.sqlite3_bind_text(row, 1, keys, -1, null) != c.SQLITE_OK or c.sqlite3_step(row) != c.SQLITE_ROW) {
+        _ = status(self.sqliteFail());
+        return null;
+    }
+    self.next_photo = @max(self.next_photo, c.sqlite3_column_int64(row, 1) + 1);
+    const data = c.sqlite3_column_text(row, 0);
+    if (data == null) {
+        _ = status(self.sqliteFail());
+        return null;
+    }
+    const saved = alloc.dupe(u8, std.mem.span(data)) catch {
+        _ = status(self.fail("Cannot save the removed photos for Undo."));
+        return null;
+    };
+    removeRows(self, keys, count) catch {
+        alloc.free(saved);
+        return null;
+    };
+    length.* = saved.len;
+    return saved.ptr;
+}
+
+fn removeRows(self: *Catalogue, keys: [*:0]const u8, count: usize) Error!void {
+    try self.exec("PRAGMA secure_delete=ON");
+    try write(self, "DELETE FROM exports WHERE owner IN (SELECT rowid FROM photos WHERE path IN (SELECT value FROM json_each(?)))", &.{keys});
+    if (c.sqlite3_changes(self.db) != 0) try self.exec(
+        \\DELETE FROM export_values WHERE id NOT IN
+        \\ (SELECT photo FROM exports UNION SELECT edits FROM exports UNION SELECT settings FROM exports)
+    );
+    try write(self, "DELETE FROM photos WHERE path IN (SELECT value FROM json_each(?))", &.{keys});
+    if (c.sqlite3_changes64(self.db) != count) return self.fail("The selection changed. Try again.");
+    try self.commit();
+}
+
+pub export fn sg_catalogue_restore(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) i32 {
+    defer self.rollback();
+    return status(restoreRows(self, saved, targets));
+}
+
+fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) Error!void {
+    // A matching reimport can already have deliveries of its own.
+    try self.begin(
+        \\UPDATE exports SET owner=json_extract(?1,'$[0].id')
+        \\WHERE owner=(SELECT rowid FROM photos WHERE path=json_extract(?2,'$[0][0]'))
+    );
+    try self.put(&.{ saved, targets });
+    try write(self,
+        \\INSERT INTO photos(rowid,path,record,rendering)
+        \\SELECT r.value->>'id', t.value->>0, json_replace(r.value->>'record','$.url',t.value->>1), r.value->>'rendering'
+        \\FROM json_each(?1) r JOIN json_each(?2) t ON t.key=r.key WHERE true
+        \\ON CONFLICT(path) DO UPDATE SET rowid=excluded.rowid,record=excluded.record,rendering=excluded.rendering
+    , &.{ saved, targets });
+    const deliveries = " FROM json_each(?) r, json_each(r.value,'$.exports') x ";
+    try write(self,
+        \\INSERT OR IGNORE INTO export_values(value)
+        \\SELECT v.value
+    ++ deliveries ++ ", json_each(x.value) v WHERE v.key BETWEEN 2 AND 4", &.{saved});
+    try write(self,
+        \\INSERT INTO exports
+        \\SELECT x.value->>0, r.value->>'id', unhex(x.value->>1), p.id,e.id,s.id,x.value->>5,x.value->>6
+    ++ deliveries ++
+        \\JOIN export_values p ON p.value=x.value->>2 JOIN export_values e ON e.value=x.value->>3
+        \\JOIN export_values s ON s.value=x.value->>4
+    , &.{saved});
+    try self.commit();
 }
 
 pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize) i32 {
@@ -520,40 +602,41 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
     return status(self.commit());
 }
 
-// Keep historical source identities even after a photo leaves the catalogue.
 // Canonical JSON values (photo, edits and settings) are shared across exports.
 fn addExports(self: *Catalogue) Error!void {
     try self.exec(
         \\CREATE TABLE IF NOT EXISTS export_values(id INTEGER PRIMARY KEY, value TEXT NOT NULL UNIQUE);
         \\CREATE TABLE IF NOT EXISTS exports(
+        \\ id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL,
         \\ fingerprint BLOB NOT NULL, photo INTEGER NOT NULL, edits INTEGER NOT NULL,
         \\ settings INTEGER NOT NULL, rendering INTEGER NOT NULL, finished INTEGER NOT NULL);
+        \\CREATE INDEX IF NOT EXISTS export_owner ON exports(owner);
         \\CREATE INDEX IF NOT EXISTS export_fingerprint ON exports(fingerprint);
     );
 }
 
 // The native host publishes the checked temporary file between begin and
 // commit. A failed publication rolls back the record and any new values.
-pub export fn sg_catalogue_begin_export(self: *Catalogue, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
+pub export fn sg_catalogue_begin_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
     self.begin("INSERT INTO export_values(value) VALUES(?),(?),(?) ON CONFLICT(value) DO NOTHING") catch return -1;
-    recordExport(self, photo, edits, settings, rendering, digest) catch {
+    recordExport(self, key, photo, edits, settings, rendering, digest) catch {
         self.rollback();
         return -1;
     };
     return 0;
 }
 
-fn recordExport(self: *Catalogue, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) Error!void {
+fn recordExport(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) Error!void {
     try self.put(&.{ photo, edits, settings });
     const row = try self.prepare(
-        \\INSERT INTO exports SELECT ?1, p.id, e.id, s.id, ?2, unixepoch()
-        \\FROM export_values p, export_values e, export_values s
-        \\WHERE p.value=?3 AND e.value=?4 AND s.value=?5
+        \\INSERT INTO exports SELECT NULL,original.rowid,?1, p.id, e.id, s.id, ?2, unixepoch()
+        \\FROM export_values p, export_values e, export_values s, photos original
+        \\WHERE p.value=?3 AND e.value=?4 AND s.value=?5 AND original.path=?6
     );
     defer _ = c.sqlite3_finalize(row);
     if (c.sqlite3_bind_blob(row, 1, digest, 32, null) != c.SQLITE_OK or
         c.sqlite3_bind_int64(row, 2, rendering) != c.SQLITE_OK) return self.sqliteFail();
-    for ([_][*:0]const u8{ photo, edits, settings }, 3..) |value, i| {
+    for ([_][*:0]const u8{ photo, edits, settings, key }, 3..) |value, i| {
         if (c.sqlite3_bind_text(row, @intCast(i), value, -1, null) != c.SQLITE_OK) return self.sqliteFail();
     }
     if (c.sqlite3_step(row) != c.SQLITE_DONE) return self.sqliteFail();

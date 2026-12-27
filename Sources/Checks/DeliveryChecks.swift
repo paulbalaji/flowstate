@@ -157,12 +157,14 @@ extension Checks {
         let saved = root.appending(path: "previous")
         let clash = try await engine.prepareExport([source], catalogue: [], folder: root, options: options) { url in
             try FileManager.default.moveItem(at: url, to: saved)
-            try old.write(to: url, options: .withoutOverwriting)
+            // The new file must already be present when the previous one goes to Trash.
+            guard try Data(contentsOf: existing).count > 500 else { throw Failure("Empty destination") }
+            try old.write(to: existing, options: .atomic)
         }
         let blocked = try await engine.export(clash)[0]
         try expect(try blocked.written.isEmpty && blocked.failed.first?.contains("Previous file is in the Trash.") == true &&
                    Data(contentsOf: existing) == old && Data(contentsOf: saved) == Data([9]),
-                   "a new arrival after moving the previous file preserves both")
+                   "replacement never vacates the destination and detects later changes")
         let second = root.appending(path: "next.jpg")
         try original.write(to: second)
         let next = try await engine.ingest(second)

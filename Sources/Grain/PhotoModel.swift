@@ -92,24 +92,21 @@ package final class PhotoModel {
     package init() {}
     deinit { sg_model_destroy(model) }
 
+    package func beginSearch() { sg_model_begin_search(model) }
     package var search: PhotoSearch?
     package func update(_ photos: [Photo], at slots: [Int], searchable: Bool = false,
-                        folder: (Int) -> String = { _ in "" }) {
+                        restoring: [UInt64]? = nil, folder: (Int) -> String = { _ in "" }) {
         guard !slots.isEmpty else { return }
         var fields = Fields()
         let rows = slots.map { fields.record(photos[$0], folder: folder($0), searchable: searchable) }
-        sg_model_update(model, fields.bytes, rows, slots, rows.count)
-        count = max(count, (slots.max() ?? -1) + 1)
+        precondition(restoring == nil || restoring?.count == rows.count)
+        sg_model_update(model, fields.bytes, rows, slots, rows.count, restoring)
+        count = restoring == nil ? max(count, slots.max()! + 1) : count + slots.count
     }
 
     package func remove(_ slots: [Int]) {
         sg_model_remove(model, slots, slots.count)
         count -= slots.count
-        search = nil
-    }
-
-    package func restoreIDs(_ ids: [UInt64]) {
-        sg_model_restore_ids(model, ids, ids.count)
     }
 
     package func slot(_ id: UInt64) -> Int? {

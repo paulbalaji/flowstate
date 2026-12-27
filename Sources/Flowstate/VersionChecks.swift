@@ -123,3 +123,77 @@ import Grain
         throw Failure("Undo family removal")
     }
 }
+
+@MainActor func checkRestoration(_ root: URL) throws {
+    let bytes = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+    func wait(_ lib: Library) throws {
+        let end = Date(timeIntervalSinceNow: 10)
+        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        if let error = lib.error { throw Failure(error) }
+        guard lib.job == nil else { throw Failure("Timed out") }
+    }
+    for (same, renamed) in [(true, false), (true, true), (false, false)] {
+        let folder = root.appending(path: UUID().uuidString)
+        let catalogue = try Catalogue(at: folder)
+        let file = folder.appending(path: "portrait.png")
+        try bytes.write(to: file)
+        var original = try workspacePhoto(file, bytes: same ? bytes : Data([1]))
+        original.edits.exposure = 2
+        var first = original.copyVersion()
+        first.snapshots = [.init(name: "Saved", edits: original.edits)]
+        var second = original.copyVersion()
+        second.editKeywords("Proof", replacing: [])
+        let family = [original, first, second]
+        try catalogue.save(family)
+        let lib = try Library(catalogue: catalogue)
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        lib.undo = undo
+        func remove(_ photo: Photo) {
+            undo.beginUndoGrouping()
+            lib.select(photo)
+            lib.askToRemove()
+            lib.confirmRemoval()
+            undo.endUndoGrouping()
+        }
+        lib.filter.search = "portrait"
+        lib.clearFilters()
+        remove(first)
+        lib.filter.search = "Proof"
+        let end = Date(timeIntervalSinceNow: 5)
+        while lib.visible.isEmpty, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        guard lib.visible.map(\.id) == [second.id] else { throw Failure("Search followed the removed row") }
+        lib.clearFilters()
+        undo.undo()
+        guard lib.visible.map(\.id) == family.map(\.id), try catalogue.load().map(\.id) == family.map(\.id) else {
+            throw Failure("Undo changed the export order")
+        }
+        if !same { remove(first) }
+        remove(original)
+        let imported = renamed ? folder.appending(path: "recovered.png") : file
+        if renamed { try FileManager.default.moveItem(at: file, to: imported) }
+        lib.ingest([imported], destination: nil, photographer: "")
+        try wait(lib)
+        guard lib.photos.count == 1 else { throw Failure("Reimport: \(lib.status)") }
+        undo.undo()
+        if same {
+            for photos in [lib.photos, try catalogue.load()] {
+                guard photos.map(\.virtualCopy) == family.map(\.virtualCopy), photos.allSatisfy({ $0.url == imported }),
+                      photos[0].edits.exposure == 2,
+                      photos[1].snapshots?.first?.id == first.snapshots?.first?.id else {
+                    throw Failure("Reimport lost edits, copies or snapshots")
+                }
+            }
+        } else {
+            for attempt in 0..<2 {
+                if attempt == 1 { undo.undo() }
+                guard lib.error == "A different photo now uses this filename. Move it before trying Undo again.",
+                      lib.photos.count == 1, lib.photos[0].digest != original.digest, try catalogue.load().count == 1 else {
+                    throw Failure("Undo attached edits to a different original")
+                }
+                lib.cancelPresentation()
+                guard undo.canUndo else { throw Failure("Failed Undo was lost") }
+            }
+        }
+    }
+}

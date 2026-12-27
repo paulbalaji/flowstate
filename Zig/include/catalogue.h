@@ -52,7 +52,8 @@ bool sg_catalogue_pending(const sg_catalogue *catalogue);
 // Alternating NUL-terminated keys and JSON records. Free every returned page.
 uint8_t *sg_catalogue_page(sg_catalogue *catalogue, sg_catalogue_rows *rows, size_t *length, bool *done);
 void sg_bytes_free(uint8_t *bytes, size_t length);
-int32_t sg_catalogue_remove(sg_catalogue *catalogue, const char *keys, size_t count);
+uint8_t *sg_catalogue_remove(sg_catalogue *catalogue, const char *keys, size_t count, size_t *length);
+int32_t sg_catalogue_restore(sg_catalogue *catalogue, const char *saved, const char *targets);
 int32_t sg_catalogue_save(sg_catalogue *catalogue, const uint8_t *data, size_t length,
                           const uint8_t *defaults, size_t size);
 void sg_catalogue_rows_close(sg_catalogue_rows *rows);
@@ -63,7 +64,7 @@ int32_t sg_catalogue_save_tracked_folders(sg_catalogue *catalogue, const char *r
 // Begin takes the write lock and rejects changes made by other connections.
 // A failed begin or commit has already rolled back. After a failed put, or to
 // abandon a write, call rollback; it does nothing when no write is active.
-int32_t sg_catalogue_begin_export(sg_catalogue *catalogue, const char *photo, const char *edits,
+int32_t sg_catalogue_begin_export(sg_catalogue *catalogue, const char *key, const char *photo, const char *edits,
                                   const char *settings, int64_t rendering, const uint8_t digest[32]);
 sg_catalogue_rows *sg_catalogue_exports(sg_catalogue *catalogue, const char *hex);
 int32_t sg_catalogue_begin_relink(sg_catalogue *catalogue);

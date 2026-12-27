@@ -392,6 +392,7 @@ final class Library {
             refresh()
             guard searchPending, !searchStarted else { return }
             searchStarted = true
+            model.beginSearch()
             let snapshot = photos
             Task { [weak self] in
                 let search = await Task.detached(priority: .userInitiated) { PhotoSearch(snapshot) }.value
@@ -445,13 +446,13 @@ final class Library {
         }
     }
 
-    func index(moved: Bool = false, changed: [Int] = []) {
+    func index(moved: Bool = false, changed: [Int] = [], restoring: [UInt64]? = nil) {
         let rebuild = moved || folders.indexedCount != photos.count
         if rebuild { folders.update(photos, moved: moved) }
-        model.update(photos, at: changed, searchable: searchStarted, folder: folders.folder)
+        model.update(photos, at: changed, searchable: searchStarted, restoring: restoring, folder: folders.folder)
         model.update(photos, at: Array(model.count..<photos.count), searchable: searchStarted, folder: folders.folder)
         if rebuild {
-            if changed.isEmpty, !originalIssues.isEmpty { indexAvailability() }
+            if changed.isEmpty || restoring != nil, !originalIssues.isEmpty { indexAvailability() }
             if let path = selectedFolder { folders.reveal(path) }
             folderRows = folders.rows(recursive: includeSubfolders)
             if moved, let path = selectedFolder {
@@ -787,12 +788,17 @@ final class Library {
         report(skipped)
     }
 
-    private func saveChanges(at indices: [Int], _ changed: [Photo], retry: PhotoModel.Inverse? = nil) {
+    private func saveChanges(at indices: [Int], _ changed: [Photo]) {
         guard !indices.isEmpty else { return }
         do {
             let inverse = try undo.map { _ in try model.inverse(photos, slots: indices) }
             try catalogue.save(changed)
-            if let inverse { registerUndo(inverse) }
+            if let inverse {
+                registerUndo { library in
+                    let (slots, records) = try library.model.resolve(inverse, in: library.photos)
+                    library.saveChanges(at: slots, records)
+                }
+            }
             for (i, p) in zip(indices, changed) {
                 if photos[i].edits != p.edits, p.id == current {
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -810,25 +816,23 @@ final class Library {
             index(changed: indices)
         } catch {
             self.error = error.localizedDescription
-            guard let retry, let undo, undo.isUndoing || undo.isRedoing else { return }
-            // Moving this group back only restores the retry, without writing any photos.
-            undo.registerUndo(withTarget: self) { library in
-                MainActor.assumeIsolated {
-                    library.registerUndo(retry)
-                    library.undo?.setActionName("")
-                }
-            }
-            undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
         }
     }
 
-    private func registerUndo(_ inverse: PhotoModel.Inverse) {
+    private func registerUndo(_ action: @escaping @MainActor (Library) throws -> Void) {
         undo?.registerUndo(withTarget: self) { library in
             MainActor.assumeIsolated {
-                do {
-                    let (slots, records) = try library.model.resolve(inverse, in: library.photos)
-                    library.saveChanges(at: slots, records, retry: inverse)
-                } catch { library.error = error.localizedDescription }
+                do { try action(library) }
+                catch { library.error = error.localizedDescription }
+                guard library.error != nil, let undo = library.undo else { return }
+                // Dismissing the error moves the failed group back without writing.
+                undo.registerUndo(withTarget: library) { target in
+                    MainActor.assumeIsolated {
+                        target.registerUndo(action)
+                        target.undo?.setActionName("")
+                    }
+                }
+                undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
             }
         }
     }
@@ -1021,7 +1025,16 @@ extension Library {
 
     func createCopy() {
         guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }
-        insertVersions([photo.copyVersion()])
+        let copy = photo.copyVersion()
+        do {
+            try catalogue.save([copy])
+            photos.append(copy)
+            index()
+            if scope == .duplicates { scope = .all }
+            if model.find(copy.id, visible: true) != nil { select(copy) }
+            let ids = try model.identities([copy.id])
+            registerUndo { try $0.removeVersions(ids) }
+        } catch { self.error = error.localizedDescription }
     }
 
     func askToRemove() {
@@ -1039,52 +1052,62 @@ extension Library {
     }
 
     private func removeVersions(_ ids: [UInt64]) throws {
-        let slots = ids.compactMap(model.slot).sorted()
+        let slots = ids.compactMap(model.slot)
         guard slots.count == ids.count, !slots.isEmpty else { throw Failure("The selection changed. Try again.") }
         let removed = slots.map { photos[$0] }
-        let original = removed[0].virtualCopy == nil ? nil : model.find(PathKey(removed[0].url.path))
-        let parent = try original.flatMap { try model.identities([photos[$0].id]).first }
-        try catalogue.remove(removed)
+        let first = removed[0]
+        let parentKey = PathKey(first.url.path)
+        let copyOnly = removed.count == 1 && first.virtualCopy != nil
+        let parent = copyOnly ? try model.identities([parentKey]).first : nil
+        let saved = try catalogue.remove(removed)
+        let survivors = photos.count - removed.count
         model.remove(slots)
-        let keys = Set(removed.map(\.id))
-        photos.removeAll { keys.contains($0.id) }
-        if searchStarted { model.search = PhotoSearch(photos) }
-        if original != nil, let first = removed.first, selected.contains(first.id) {
-            current = PathKey(first.url.path)
-            selected.insert(PathKey(first.url.path))
+        for slot in slots.reversed() { photos.remove(at: slot) }
+        if copyOnly, selected.contains(first.id) {
+            current = parentKey
+            selected.insert(parentKey)
         }
         index(moved: true)
         monitor?.request()
-        undo?.registerUndo(withTarget: self) { library in
-            MainActor.assumeIsolated {
-                var records = removed
-                if let parent, let slot = library.model.slot(parent) {
-                    records[0] = records[0].rejoining(library.photos[slot])
+        registerUndo { library in
+            var records = removed
+            var existing = library.model.find(parentKey)
+            if let parent {
+                guard let slot = library.model.slot(parent) ?? existing,
+                      library.photos[slot].digest == first.digest else {
+                    throw Failure("The original for this virtual copy is missing or has changed.")
                 }
-                library.insertVersions(records, restoring: ids)
+                records[0] = first.rejoining(library.photos[slot])
+            } else {
+                // A renamed reimport is a match only among newly added originals.
+                // Never take over a duplicate that was already in the project.
+                if existing.map({ library.photos[$0].digest }) != first.digest {
+                    let matches = library.photos.indices.dropFirst(survivors).filter {
+                        library.photos[$0].virtualCopy == nil && library.photos[$0].digest == first.digest
+                    }
+                    if matches.count == 1 { existing = matches.first }
+                }
+                if let existing {
+                    guard existing >= survivors, library.photos[existing].digest == first.digest else {
+                        throw Failure("A different photo now uses this filename. Move it before trying Undo again.")
+                    }
+                    records = removed.map { $0.rejoining(library.photos[existing]) }
+                }
             }
+            guard records.allSatisfy({ $0.virtualCopy == nil || library.model.find($0.id) == nil }) else {
+                throw Failure("This virtual copy is already in the catalogue.")
+            }
+            try library.catalogue.restore(saved, as: records)
+            if !copyOnly, let existing {
+                library.model.remove([existing])
+                library.photos.remove(at: existing)
+            }
+            for (slot, photo) in zip(slots, records) { library.photos.insert(photo, at: slot) }
+            library.index(moved: true, changed: slots, restoring: ids)
+            if library.model.find(records[0].id, visible: true) != nil { library.select(records[0]) }
+            library.monitor?.request()
+            library.registerUndo { try $0.removeVersions(ids) }
         }
-    }
-
-    private func insertVersions(_ items: [Photo], restoring: [UInt64]? = nil) {
-        do {
-            guard items.allSatisfy({ model.find($0.id) == nil }) else {
-                throw Failure("A photo already occupies this place in the catalogue.")
-            }
-            try catalogue.save(items)
-            photos.append(contentsOf: items)
-            index()
-            if let restoring { model.restoreIDs(restoring) }
-            let ids = try model.identities(items.map(\.id))
-            if scope == .duplicates && restoring == nil { scope = .all }
-            if model.find(items[0].id, visible: true) != nil { select(items[0]) }
-            undo?.registerUndo(withTarget: self) { library in
-                MainActor.assumeIsolated {
-                    do { try library.removeVersions(ids) }
-                    catch { library.error = error.localizedDescription }
-                }
-            }
-        } catch { self.error = error.localizedDescription }
     }
 
     func beginSnapshot(_ snapshot: Photo.Snapshot? = nil) {

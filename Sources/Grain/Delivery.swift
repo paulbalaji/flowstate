@@ -31,7 +31,7 @@ package struct Delivery: Sendable {
         var source: Photo
         var name: String
         let kind: Kind
-        var replacing: (@Sendable () throws -> String)?
+        var replacing: (@Sendable (URL, FileStamp) throws -> String)?
         var skip: String?
         var problem: String?
     }
@@ -74,29 +74,44 @@ package struct RenderedJPEG: Sendable {
     }
 }
 
-private func movePrevious(_ url: URL, confirmed: FileStamp, reserved: Set<String>, trash: (URL) throws -> Void) throws -> String {
-    func check() throws {
+private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stamp: FileStamp,
+                     reserved: Set<String>, trash: (URL) throws -> Void) throws -> String {
+    // Stage the finished export under the fallback name. Swapping both names
+    // together keeps the previous file reachable even if Trash is unavailable.
+    let stem = url.deletingPathExtension().lastPathComponent
+    var number = 2
+    while true {
+        let name = try numbered(stem, number) + "." + url.pathExtension
+        number += 1
+        if reserved.contains(name.lowercased()) { continue }
+        let backup = url.deletingLastPathComponent().appending(path: name)
+        do { try Imaging.publishExclusive(temporary, to: backup) }
+        catch POSIXError.EEXIST { continue }
         var info = stat()
-        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
-              try FileStamp(url) == confirmed else { throw Failure("File changed since confirmation.") }
-    }
-    try check()
-    do {
-        try trash(url)
-        return "Previous file is in the Trash."
-    } catch {
-        let stem = url.deletingPathExtension().lastPathComponent
-        var number = 2
-        while true {
-            let name = try numbered(stem, number) + "." + url.pathExtension
-            number += 1
-            if reserved.contains(name.lowercased()) { continue }
-            try check()
-            do {
-                try Imaging.publishExclusive(url, to: url.deletingLastPathComponent().appending(path: name))
-                return "Previous file kept as \(name)."
-            } catch POSIXError.EEXIST { continue }
+        do {
+            guard let staged = try FileStamp(backup), stamp.matchesMovedFile(staged) else { throw Failure("File changed during export.") }
+            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                  try FileStamp(url) == confirmed else { throw Failure("File changed since confirmation.") }
+            guard renamex_np(backup.path, url.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw Failure("This drive could not replace the file safely.")
+            }
+        } catch {
+            if lstat(backup.path, &info) == 0, info.st_dev == stamp.identity.device, info.st_ino == stamp.identity.inode {
+                unlink(backup.path)
+            }
+            throw error
         }
+        guard let old = try FileStamp(backup), confirmed.matchesMovedFile(old) else { throw Failure("File changed during replacement. Check \(name).") }
+        do {
+            try trash(backup)
+            return "Previous file is in the Trash."
+        } catch { return "Previous file kept as \(name)." }
+    }
+}
+
+private extension FileStamp {
+    func matchesMovedFile(_ moved: FileStamp) -> Bool {
+        return moved.identity == identity && moved.size == size && moved.seconds == seconds && moved.nanos == nanos
     }
 }
 
@@ -135,30 +150,24 @@ package struct DeliveryReport: Sendable {
               stamp.identity == .init(device: info.st_dev, inode: info.st_ino) else {
             throw Failure("File changed during export.")
         }
-        // Once the old file moves, finish publishing even if Stop was pressed.
-        try Task.checkCancellation()
-        replaced[url] = try output.replacing?()
-        @Sendable func publish() throws -> FileStamp {
+        @Sendable func publish() throws -> (FileStamp, String?) {
+            try Task.checkCancellation()
             guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
-            try Imaging.publishExclusive(temporary, to: url)
-            guard let published = try FileStamp(url), published.identity == stamp.identity,
-                  published.size == stamp.size, published.seconds == stamp.seconds, published.nanos == stamp.nanos else {
-                throw Failure("File changed after export.")
+            let previous = try output.replacing?(temporary, stamp)
+            if previous == nil { try Imaging.publishExclusive(temporary, to: url) }
+            guard let published = try FileStamp(url), stamp.matchesMovedFile(published) else {
+                throw Failure("File changed after export." + (previous.map { " " + $0 } ?? ""))
             }
-            return published
+            return (published, previous)
         }
-        do {
-            let published: FileStamp
-            if let journal {
-                published = try await journal.finish(output.source, options: options, digest: digest, publish: publish)
-            } else {
-                published = try publish()
-            }
-            if output.kind == .jpeg { renderedJPEG = RenderedJPEG(url, stamp: published) }
-        } catch {
-            guard let previous = replaced[url] else { throw error }
-            throw Failure("\(error.localizedDescription) \(previous)")
+        let result: (FileStamp, String?)
+        if let journal {
+            result = try await journal.finish(output.source, options: options, digest: digest, publish: publish)
+        } else {
+            result = try publish()
         }
+        replaced[url] = result.1
+        if output.kind == .jpeg { renderedJPEG = RenderedJPEG(url, stamp: result.0) }
         fingerprints[url] = digest
         written.append(url)
     }
@@ -352,8 +361,8 @@ extension Imaging {
                             resolved.append(output)
                             continue
                         }
-                        output.replacing = { [reserved] in
-                            try movePrevious(url, confirmed: stamp, reserved: reserved, trash: trash)
+                        output.replacing = { [reserved] temporary, finished in
+                            try replace(url, confirmed: stamp, with: temporary, stamp: finished, reserved: reserved, trash: trash)
                         }
                     default: break
                     }

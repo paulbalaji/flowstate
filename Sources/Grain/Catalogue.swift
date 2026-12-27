@@ -171,7 +171,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
 
     package func rejoining(_ original: Photo) -> Photo {
-        precondition(virtualCopy != nil && original.digest == digest)
+        precondition(original.virtualCopy == nil && original.digest == digest)
         var copy = self
         copy.url = original.url
         return copy
@@ -407,9 +407,21 @@ package final class Catalogue {
         try FileManager.default.moveItem(at: temporary, to: url)
     }
 
-    package func remove(_ photos: [Photo]) throws {
+    package struct Removal {
+        fileprivate let rows: String
+    }
+
+    package func remove(_ photos: [Photo]) throws -> Removal {
         let keys = try JSONEncoder().encode(photos.map(\.catalogueKey))
-        try check(sg_catalogue_remove(db, String(decoding: keys, as: UTF8.self), photos.count))
+        var length = 0
+        guard let rows = sg_catalogue_remove(db, String(decoding: keys, as: UTF8.self), photos.count, &length) else { throw failure() }
+        defer { sg_bytes_free(rows, length) }
+        return Removal(rows: String(decoding: UnsafeBufferPointer(start: rows, count: length), as: UTF8.self))
+    }
+
+    package func restore(_ removal: Removal, as photos: [Photo]) throws {
+        let targets = try JSONEncoder().encode(photos.map { [$0.catalogueKey, $0.url.absoluteString] })
+        try check(sg_catalogue_restore(db, removal.rows, String(decoding: targets, as: UTF8.self)))
     }
 
     package func save(_ photos: [Photo]) throws {
@@ -585,7 +597,7 @@ extension Catalogue {
         package init(_ catalogue: Catalogue) { self.catalogue = catalogue }
 
         func finish(_ source: Photo, options: ExportOptions, digest: Data,
-                    publish: @Sendable () throws -> FileStamp) throws -> FileStamp {
+                    publish: @Sendable () throws -> (FileStamp, String?)) throws -> (FileStamp, String?) {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             func json(_ value: some Encodable) throws -> String {
@@ -594,14 +606,14 @@ extension Catalogue {
             let photo = ExportRecord.Source(url: source.url, virtualCopy: source.virtualCopy, digest: source.digest)
             let db = catalogue.db
             try digest.withUnsafeBytes { raw in
-                try catalogue.check(sg_catalogue_begin_export(db, json(photo), json(source.edits), json(options),
+                try catalogue.check(sg_catalogue_begin_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
                                                              Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress))
             }
             defer { sg_catalogue_rollback(db) }
-            let stamp = try publish()
+            let result = try publish()
             do { try catalogue.check(sg_catalogue_commit(db)) }
             catch { throw Failure("File exported, but its record could not be saved. \(error.localizedDescription)") }
-            return stamp
+            return result
         }
     }
 

@@ -38,6 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Removing a photo clears its copies, snapshots and export history. Undo restores them in order, even after you import the same photo again.
+- Replacing an export keeps the previous file in place until the new one is ready and the catalogue can save its details.
 - Export keeps missing originals’ filenames free, checks files again before replacement and ignores unavailable originals elsewhere.
 - Retrying a copy after a failed save now adds the photo even if the drive changed the spelling of its filename.
 - Select All is unavailable until the first search finishes. Importing photos keeps the search active.
