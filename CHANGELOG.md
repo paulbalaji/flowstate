@@ -55,6 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - JPEG photos up to 2048 pixels on the long edge keep their colours in Develop and saved previews.
 - Photos smaller than 64 pixels on both sides now open at 100% with noise reduction applied.
 - Develop reports persistent display failures. Transparent PNG and TIFF photos now show full detail at 100% and 200%.
+- Tight crops now show the detail available in the original at Fit once you stop dragging.
 - The grid toolbar fits the smallest window. In narrow windows, open Shooting Statistics from the Library menu.
 - When every file is skipped, Export says nothing was exported.
 - VoiceOver identifies selected grid photos, star ratings and snapshot actions. Saving a snapshot shows when you are editing a virtual copy.

@@ -39,6 +39,10 @@ extension Photo {
 
     var mayHaveAlpha: Bool { ["PNG", "TIF", "TIFF"].contains(format) }
 
+    var needsCropFit: Bool {
+        max(width, height) > 2048 && (edits.framing != nil || edits.crop != .original)
+    }
+
     package func needsRawPreview(edge: Int) -> Bool {
         isRaw && (edge == 2048 || edge == 512)
     }
@@ -261,7 +265,7 @@ package actor Imaging {
         }
     }
 
-    func decodePicture(_ url: URL, edge: Int, quick: Bool = false) throws -> CIImage {
+    nonisolated func decodePicture(_ url: URL, edge: Int, quick: Bool = false) throws -> CIImage {
         let failed = Failure("Cannot decode \(url.lastPathComponent) on this Mac.")
         guard !Self.raw.contains(url.pathExtension.lowercased()),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw failed }
@@ -438,13 +442,17 @@ package actor Imaging {
         try load(photo, edge: edge, original: original, geometryOnly: geometryOnly).image
     }
 
-    package func keepPreview(_ photo: Photo) throws {
-        let preview = try load(photo, edge: 2048)
-        // Only frames drawn from the original, or its exact JPEG, reach the display
-        // cache. An offline RAW edit is an approximation.
-        guard cachedPreview(photo, edge: 2048) != nil else { throw Failure("Reconnect the original of \(photo.name) first.") }
+    package func keepPreview(_ photo: Photo) async throws {
         guard let file = try file(finishedKey(photo)) else { return }
-        try jpeg(preview.image, quality: 0.94).write(to: file, options: .atomic)
+        let image: CGImage
+        if photo.needsCropFit, let fit = try await engine.fit(photo, keep: false, imaging: self) {
+            image = try context.convert(fit, format: .RGBA8, space: Self.rgb)
+        } else {
+            image = try load(photo, edge: 2048).image
+            // Offline approximations never enter the display cache.
+            guard cachedPreview(photo, edge: 2048) != nil else { throw Failure("Reconnect the original of \(photo.name) first.") }
+        }
+        try jpeg(image, quality: 0.94).write(to: file, options: .atomic)
     }
 
     // The saved picture with these exact edits. Only for an original that can't be read.
@@ -669,7 +677,7 @@ package actor Imaging {
         return try develop(CIImage(cgImage: source), edits: edits, edge: edge, nativeEdge: native, geometryOnly: geometryOnly)
     }
 
-    func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
+    nonisolated func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
         try Task.checkCancellation()
         if photo.isRaw {
             let frame = try EngineFrame(Self.verifiedOriginal(photo)).applying(photo.edits)
