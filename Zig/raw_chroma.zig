@@ -91,9 +91,45 @@ const Guide = struct {
         }
     }
 
+    // Each near estimate covers five cells across. Sample it on a
+    // coarser grid to suppress broad colour fluctuations in the shadows.
+    // Only combine ratios that agree within the uncertainty of the near
+    // estimate. Compare at the centre's light so grain does not form edges.
+    fn coarse(self: *const Guide, first: usize, end: usize) void {
+        const rows = self.cells.len / self.cols;
+        const step = 3;
+        for (first..end) |y| {
+            for (0..self.cols) |x| {
+                const pos = y * self.cols + x;
+                const centre = self.cells[pos];
+                const variance = sum(self.shot * centre + self.read);
+                const near = self.ratios[pos];
+                const light = sum(centre * self.weights);
+                const scale = light * light / (1 + (9.0 / 64.0) * variance);
+                var total: f32 = 0;
+                var pooled: RGB = @splat(0);
+                var j = y % step + (y / step -| 2) * step;
+                while (j < @min(rows, y + 2 * step + 1)) : (j += step) {
+                    var i = x % step + (x / step -| 2) * step;
+                    while (i < @min(self.cols, x + 2 * step + 1)) : (i += step) {
+                        const p = self.ratios[j * self.cols + i];
+                        const d = p - near;
+                        const distance = sum(d * d) * scale;
+                        const weight = 1 / (1 + distance * distance);
+                        pooled += p * all(weight);
+                        total += weight;
+                    }
+                }
+                const mix = variance / @max(1, variance + 0.5 * sum(centre * centre));
+                self.cells[pos] = near + all(mix) * (pooled / all(total) - near);
+            }
+        }
+    }
+
     fn row(self: *const Guide, y: usize) []const RGB {
-        const offset = @min(y * self.cols, self.ratios.len - self.cols);
-        return self.ratios[offset..][0..self.cols];
+        // The coarse pass replaces the cell means with final ratios.
+        const offset = @min(y * self.cols, self.cells.len - self.cols);
+        return self.cells[offset..][0..self.cols];
     }
 
     fn restore(self: *const Guide, first: usize, end: usize) void {
@@ -168,6 +204,7 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
     const n = @min(48, rows);
     strips(&guide, rows, n, Guide.means);
     strips(&guide, rows, n, Guide.pool);
+    strips(&guide, rows, n, Guide.coarse);
     strips(&guide, h, n, Guide.restore);
     return pixels;
 }
