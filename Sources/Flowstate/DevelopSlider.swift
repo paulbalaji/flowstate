@@ -49,9 +49,9 @@ struct DevelopRail: View {
     private let slider: DevelopSlider
 
     init(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = -100...100,
-         neutral: Double = 0, digits: Int = 0, colors: [Color] = [], setting: Bool = false) {
+         neutral: Double = 0, digits: Int = 0, colors: [Color] = [], setting: Bool = false, unit: String = "") {
         slider = DevelopSlider(title, value: value, range: range, neutral: neutral,
-                               digits: digits, colors: colors, compact: true, setting: setting)
+                               digits: digits, colors: colors, compact: true, setting: setting, unit: unit)
     }
 
     var body: some View { slider }
@@ -65,11 +65,13 @@ struct DevelopSlider: View {
     private let compact: Bool
     /// A preference such as thumbnail size, which has no edited state to show.
     private let setting: Bool
+    private let unit: String
     @Environment(\.isEnabled) private var enabled
     // Shown in place of a value that is not known yet. The slider waits.
     private let placeholder: String?
     @Environment(\.focusPhoto) private var focusPhoto
     @Environment(\.finishEdit) private var finishEdit
+    @Environment(\.adjustmentSection) private var section
     @Environment(\.targetAdjustment) private var targetAdjustment
     @Environment(\.activeAdjustment) private var activeAdjustment
     @Environment(Library.self) private var lib
@@ -84,7 +86,7 @@ struct DevelopSlider: View {
 
     init(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = -100...100,
          neutral: Double = 0, digits: Int = 0, colors: [Color] = [], compact: Bool = false,
-         setting: Bool = false, placeholder: String? = nil) {
+         setting: Bool = false, placeholder: String? = nil, unit: String = "") {
         self.title = title
         self.placeholder = placeholder
         _value = value
@@ -92,7 +94,10 @@ struct DevelopSlider: View {
         self.colors = colors
         self.compact = compact
         self.setting = setting
+        self.unit = unit
     }
+
+    private var available: Bool { enabled && placeholder == nil }
 
     private var label: String {
         if let placeholder { return placeholder }
@@ -108,6 +113,17 @@ struct DevelopSlider: View {
         if scale.range.lowerBound >= 1000 { return amount.formatted() }
         guard amount != 0, scale.range.lowerBound < 0 else { return label }
         return (amount < 0 ? "−\u{2009}" : "+\u{2009}") + String(format: "%.*f", scale.digits, abs(amount))
+    }
+
+    private var spokenTitle: String {
+        if section == "Basic" { return title == "Temp" ? "Temperature" : title }
+        return section.isEmpty ? title : section + ", " + title
+    }
+
+    private var spokenValue: String {
+        if let placeholder { return placeholder }
+        if setting && unit == "%" { return value.formatted(.percent.precision(.fractionLength(0))) }
+        return unit.isEmpty ? label : label + " " + unit
     }
 
     private func commit(_ amount: Double) {
@@ -140,7 +156,7 @@ struct DevelopSlider: View {
                     Text(title)
                     Text(title).tracking(-0.5)
                 }
-                .foregroundStyle(!enabled ? Color.disabledInk : edited ? .active : .restInk)
+                .foregroundStyle(!available ? Color.disabledInk : edited ? .active : .restInk)
                 .lineLimit(1)
                 // The slider that + and − move.
                 .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }
@@ -153,6 +169,7 @@ struct DevelopSlider: View {
                     case .second: targetAdjustment(title, $value, scale.range, scale.digits)
                     }
                 })
+                .accessibilityHidden(true)
                 .help("Click to target \(title) for + and −. Double-click to reset.")
             }
             GeometryReader { geo in
@@ -168,8 +185,16 @@ struct DevelopSlider: View {
                 .gesture(slide(width: geo.size.width))
                 .onHover { hovering = $0 }
                 .pointer(.resizeLeftRight, dragging: pressed ? .resizeLeftRight : nil)
-                .accessibilityElement().accessibilityLabel(title).accessibilityValue(label)
-                .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
+                .accessibilityRepresentation {
+                    Slider(value: Binding(get: { value }, set: { if available { commit(scale.rounded($0)) } }), in: scale.range) {
+                        Text(spokenTitle)
+                    }
+                    .accessibilityValue(spokenValue)
+                    .accessibilityAdjustableAction { direction in
+                        guard available else { return }
+                        step(direction == .increment ? 1 : -1)
+                    }
+                }
             }
             if !compact {
                 Group {
@@ -182,11 +207,12 @@ struct DevelopSlider: View {
                                 if let window = lib.keyboard.view?.window, window.firstResponder === window { focusPhoto() }
                             }
                         }
+                        .accessibilityLabel(spokenTitle)
                         .pointer(.iBeam)
                     } else {
                         Text(readout).font(.figures(Style.body))
                             .fixedSize()
-                            .foregroundStyle(!enabled ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
+                            .foregroundStyle(!available ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                             .background(alignment: .trailing) {
                                 // Shows that the number can be typed or dragged.
@@ -194,19 +220,20 @@ struct DevelopSlider: View {
                             }
                             .contentShape(Rectangle()).gesture(slide(width: nil)).onHover { hoveringValue = $0 }
                             .pointer(.resizeLeftRight, dragging: pressed ? .resizeLeftRight : nil)
+                            .accessibilityHidden(true)
                             .help("Click to type a value or drag to adjust. Hold Shift for fine control.")
                     }
                 }.frame(width: row.field_width, height: row.field_height)
             }
         }
         .font(.system(size: Style.body)).frame(height: compact ? row.rail_height : row.label_height)
-        .disabled(placeholder != nil).opacity(placeholder == nil ? 1 : 0.45)
-        .focusable(enabled && placeholder == nil, interactions: .edit)
+        .disabled(placeholder != nil)
+        .focusable(available, interactions: .edit)
         .focusEffectDisabled().focused($focused).focusedValue(\.slider, true)
         .onChange(of: pressed) { if !pressed { release() } }
         .onDisappear { release() }
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
-            guard !editing, enabled, placeholder == nil, key.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+            guard !editing, available, key.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
             step(key.key == .upArrow || key.key == .rightArrow ? 1 : -1, coarse: key.modifiers.contains(.shift),
                  fine: key.modifiers.contains(.option))
             return .handled
@@ -218,7 +245,7 @@ struct DevelopSlider: View {
     private func rail(_ size: CGSize) -> some View {
         SliderRail(position: scale.layout(value, width: size.width).centre,
                    neutral: setting ? nil : scale.layout(scale.neutral, width: size.width).centre, edited: !setting && edited, colors: colors,
-                   look: ControlLook(hovering: hovering, pressed: drag.active, focused: focused, enabled: enabled, active: false))
+                   look: ControlLook(hovering: hovering, pressed: drag.active, focused: focused, enabled: available, active: false))
             .frame(width: size.width, height: size.height)
     }
 

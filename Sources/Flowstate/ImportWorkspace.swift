@@ -106,7 +106,7 @@ struct ImportWorkspace: View {
                                         .truncationMode(.head).help(second.path)
                                     Button { self.second = nil; message = nil } label: {
                                         Image(systemName: "xmark")
-                                    }.help("Remove second copy")
+                                    }.help("Remove second copy").accessibilityLabel("Remove second copy")
                                 }
                             }.padding(.horizontal, Style.edge).frame(height: Style.headerHeight)
                         }.frame(width: max(210, layout.right))
@@ -114,7 +114,7 @@ struct ImportWorkspace: View {
                 }
                 HStack(spacing: 10) {
                     Text("Photographer")
-                    StudioField("Use embedded artist", text: $name).frame(maxWidth: 195)
+                    StudioField("Use embedded artist", text: $name).frame(maxWidth: 195).accessibilityLabel("Photographer")
                     if !lib.credits.isEmpty {
                         let credit = Binding<String?>(get: { nil }, set: { if let value = $0 { name = value } })
                         StudioPicker("Existing photographer", selection: credit, options: lib.credits.map(Optional.some)) {

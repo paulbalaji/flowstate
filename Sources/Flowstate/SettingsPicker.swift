@@ -85,7 +85,7 @@ struct SettingsPicker: View {
                 }.count
                 if skipped > 0 {
                     Text("White Balance will skip \(photoCountLabel(skipped)).")
-                        .foregroundStyle(.secondary).padding(.bottom, 8)
+                        .foregroundStyle(Color.quietInk).padding(.bottom, 8)
                 }
             }
         }

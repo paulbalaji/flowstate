@@ -176,7 +176,7 @@ struct Dialog: View {
                 }
                 if mode == .reference {
                     Text("Set the active photo’s time. The same shift applies to all selected photos.")
-                    StudioField("yyyy:MM:dd HH:mm:ss", text: $target).onAppear { target = lib.sheetSource?.displayCapture ?? "" }
+                    StudioField("yyyy:MM:dd HH:mm:ss", text: $target).accessibilityLabel("Reference date and time").onAppear { target = lib.sheetSource?.displayCapture ?? "" }
                 }
                 if mode == .events {
                     SharedEventFields(selection: lib.sheetSelection, engine: lib.viewer, originalRevision: lib.originalRevision, events: $events)
@@ -413,8 +413,8 @@ private struct ExportPanel: View {
             if includesJPEG {
                 row(limitSize ? "Maximum" : "Quality") {
                     DevelopRail(limitSize ? "Maximum quality" : "Quality", value: $options.quality,
-                                range: 0.1...1, neutral: 0.92, digits: 2, setting: true)
-                    Text(options.quality, format: .percent.precision(.fractionLength(0)))
+                                range: 0.1...1, neutral: 0.92, digits: 2, setting: true, unit: "%")
+                    Text(options.quality, format: .percent.precision(.fractionLength(0))).accessibilityHidden(true)
                         .font(.figures(Style.body)).frame(width: 40, alignment: .trailing)
                 }
                 row("File size") {
@@ -474,7 +474,7 @@ private struct ExportPanel: View {
             row("Action") {
                 StudioPicker("After export", selection: available ? $options.jpegmini : .constant(false),
                              options: [false, true]) { $0 ? "Open in JPEGmini Pro" : "Do nothing" }
-                    .disabled(!available).opacity(available ? 1 : 0.6)
+                    .disabled(!available)
                 if !available {
                     Text(includesJPEG ? "JPEGmini Pro was not found." : "JPEGmini Pro requires JPEGs.")
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk).fixedSize()

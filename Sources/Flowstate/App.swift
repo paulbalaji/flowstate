@@ -430,6 +430,7 @@ struct Workspace: View {
                         .contentShape(Rectangle()).focusable().focusEffectDisabled().focused($browsing)
                         .overlay {
                             if tabbing && browsing {
+                                Rectangle().strokeBorder(Color.well, lineWidth: 3).allowsHitTesting(false)
                                 Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
                             }
                         }
@@ -487,6 +488,10 @@ struct Workspace: View {
                     }
                         .frame(maxWidth: .infinity).frame(height: layout.navigator)
                         .onTapGesture { lib.send(.space) }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Navigator preview, \(photo.name)")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { lib.send(.space) }
                 }.padding(.bottom, Style.groupGap)
             }
             Sidebar(lib: lib).padding(.top, lib.active == nil ? Style.edge : 0)
@@ -554,11 +559,11 @@ struct Workspace: View {
                 }
                 Spacer(minLength: 0)
                 DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
-                            neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true)
+                            neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
                     .frame(minWidth: 40, maxWidth: layout.thumbnailRail).help("Thumbnail size")
             }
-            Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel")
-            Button { lib.send(.inspector) } label: { Glyph(.rightPanel) }.help("Right panel (F8)").accessibilityLabel("Right panel")
+            Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel").accessibilityValue(state.sidebar ? "Shown" : "Hidden")
+            Button { lib.send(.inspector) } label: { Glyph(.rightPanel) }.help("Right panel (F8)").accessibilityLabel("Right panel").accessibilityValue(state.inspector ? "Shown" : "Hidden")
         }
         .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small).padding(.horizontal, 6)
         .frame(height: layout.toolbarHeight)
@@ -640,7 +645,7 @@ struct Workspace: View {
                     .help("Second window").accessibilityLabel("Second window").disabled(lib.current == nil && secondary.panel == nil)
                 Button { lib.send(.strip) } label: {
                     Image(systemName: state.strip ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .bold))
-                }.help("Filmstrip (F6)").accessibilityLabel("Filmstrip")
+                }.help("Filmstrip (F6)").accessibilityLabel("Filmstrip").accessibilityValue(state.strip ? "Shown" : "Hidden")
             }.buttonStyle(ToolButtonStyle()).padding(.trailing, -7)
         }
         .buttonStyle(BareButtonStyle()).lineLimit(1).font(.system(size: 12))
@@ -792,7 +797,7 @@ struct Workspace: View {
                 .overlay(alignment: .top) { gridBadges(item) }
                 .overlay(alignment: .bottomLeading) {
                     if item.virtualCopy != nil {
-                        Text("Virtual copy").font(.system(size: Style.caption, weight: .medium)).lineLimit(1)
+                        Text("Virtual copy").font(.system(size: Style.small, weight: .medium)).lineLimit(1)
                             .foregroundStyle(Color.active).photoPlate(3).padding(4)
                             .help("Virtual copy of \(item.name)")
                     }
@@ -804,14 +809,14 @@ struct Workspace: View {
                     if item.developed { Glyph(.adjust, size: 11, label: "Developed") }
                     // Narrow frames count the stars, so the name keeps its room.
                     if item.rating > 0 {
-                        Text(stars ? String(repeating: "★", count: item.rating) : "\(item.rating)★").font(.figures(Style.caption)).fixedSize()
+                        Text(stars ? String(repeating: "★", count: item.rating) : "\(item.rating)★").font(.figures(Style.small)).fixedSize()
                     }
                     // Its own column, so names, stars and flags each line up down the grid.
                     ZStack { FlagMark(flag: item.flag, size: 11, mounted: current || selected) }.frame(width: 11)
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
                     Text(item.settings.isEmpty ? item.displayCamera : item.settings)
-                        .lineLimit(1).font(.figures(Style.caption)).foregroundStyle(current || selected ? text : .quietInk)
+                        .lineLimit(1).font(.figures(Style.small)).foregroundStyle(current || selected ? text : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 19, alignment: .top)
                 }
