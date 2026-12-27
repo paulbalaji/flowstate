@@ -197,6 +197,11 @@ export fn sg_mosaic_repeat(photos: [*]const Photo, slots: [*]const usize, looks:
 
 const Frame = extern struct { x: f64 = 0, y: f64 = 0, width: f64 = 0, height: f64 = 0 };
 
+/// The share of one side a photo keeps at least. An upright one alone needs this much to fill the picture.
+const kept_side = 0.65;
+/// Added when no arrangement fills the picture.
+const unfilled: f64 = 1000;
+
 // Every way to break the photos into rows, and the same into columns. Of
 // 512 at most, the one that crops least and keeps the photos alike in size.
 export fn sg_mosaic_arrange(ratios: [*]const f64, count: usize, width: f64, height: f64, gap: f64, frames: [*]Frame) f64 {
@@ -243,11 +248,11 @@ export fn sg_mosaic_arrange(ratios: [*]const f64, count: usize, width: f64, heig
             var uneven: f64 = 0;
             for (logs[0..count]) |v| uneven += (v - mean) * (v - mean) / n;
             const crop = @log(stretch);
-            const cost = crop * crop * 60 + uneven * 0.35 + small;
+            // Too much would be lost. Show the photos whole, with room around them.
+            const whole = stretch < kept_side or stretch > 1.0 / kept_side;
+            const cost = crop * crop * 60 + uneven * 0.35 + small + if (whole) unfilled else 0;
             if (!(cost < lowest)) continue;
             lowest = cost;
-            // Too much would be lost. Show the photos whole, with room around them.
-            const whole = stretch < 0.75 or stretch > 1.3;
             const depth = if (whole) @min(1, stretch) else stretch;
             const scale = if (whole) @min(1, stretch) else 1;
             var at = if (whole) (across - total * depth - gaps) / 2 else 0;
@@ -442,16 +447,30 @@ test "photos in a project's picture never overlap, leave it or become strips" {
             // A panorama is a strip by itself.
             try testing.expect(@min(a.width, a.height) > 0.1 * width or std.mem.indexOfScalar(f64, ratios[0..count], 3) != null);
             try testing.expect(a.x > -0.01 and a.y > -0.01 and a.x + a.width < width + 0.01 and a.y + a.height < height + 0.01);
-            // At most a quarter of a photo is lost.
             const kept = (a.width / a.height) / ratios[i];
-            try testing.expect(kept > 0.74 and kept < 1.36);
+            try testing.expect(kept > kept_side - 0.01 and kept < 1.0 / kept_side + 0.02);
             // With the gap between them.
             for (f[0..i]) |b| try testing.expect(a.x + a.width + 1.99 < b.x or b.x + b.width + 1.99 < a.x or
                 a.y + a.height + 1.99 < b.y or b.y + b.height + 1.99 < a.y);
         }
     }
-    // Three uprights: a tall one beside two.
+    // A new project has few photos. Up to four of the usual shapes fill the picture, except
+    // one across with one upright. No crop of a third makes those two square.
     var f: [most]Frame = undefined;
+    for (1..5) |count| for (0..std.math.pow(usize, 4, count)) |mix| {
+        var ratios: [4]f64 = undefined;
+        var across: usize = 0;
+        for (ratios[0..count], 0..) |*ratio, i| {
+            ratio.* = ([_]f64{ 1.5, 4.0 / 3.0, 0.75, 2.0 / 3.0 })[mix / std.math.pow(usize, 4, i) % 4];
+            across += @intFromBool(ratio.* > 1);
+        }
+        const filled = sg_mosaic_arrange(&ratios, count, width, height, 2, &f) < unfilled;
+        try testing.expectEqual(count != 2 or across != 1, filled);
+        var area: f64 = 0;
+        for (f[0..count]) |a| area += (a.width + 2) * (a.height + 2);
+        if (filled) try testing.expectApproxEqAbs((width + 2) * (height + 2), area, 0.1);
+    };
+    // Three uprights: a tall one beside two.
     _ = sg_mosaic_arrange(&.{ 2.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0 }, 3, width, height, 2, &f);
     const tall = if (f[0].height > f[2].height) f[0] else f[2];
     try testing.expect(@abs(tall.height - height) < 0.01 and @abs(f[1].height * 2 + 2 - height) < 0.01);

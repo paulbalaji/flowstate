@@ -161,9 +161,11 @@ extension Imaging {
         for slot in chosen { all[slot].hidden = false }
         let days = Set(chosen.map { all[$0].day }).count
         let least = min(chosen.count, max(5, min(8, days)))
-        let arranged = try (least...chosen.count).map { count in
+        var arranged = [([Int], (cost: Double, frames: [sg_mosaic_frame]))]()
+        // Fewer than `least` only if no more of them fill the picture.
+        for count in (1...chosen.count).reversed() where count >= least || arranged.allSatisfy({ $0.1.cost >= Double(SG_MOSAIC_UNFILLED) }) {
             let slots = count == chosen.count ? chosen : try choose(count, moments: false)
-            return (slots, ProjectPicture.arrange(slots.compactMap { ProjectPicture.size(of: found[$0]!.file) }.map { $0.width / $0.height }))
+            arranged.append((slots, ProjectPicture.arrange(slots.compactMap { ProjectPicture.size(of: found[$0]!.file) }.map { $0.width / $0.height })))
         }
         guard let best = arranged.min(by: { $0.1.cost < $1.1.cost }), best.0.count == best.1.frames.count else { return nil }
         let files = best.0.map { found[$0]!.file }

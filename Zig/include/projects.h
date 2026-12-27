@@ -37,6 +37,8 @@ intptr_t sg_mosaic_repeat(const sg_mosaic_photo *photos, const size_t *slots, co
 
 typedef struct { double x, y, width, height; } sg_mosaic_frame;
 
+// The cost is at least this if the photos don't fill the picture and stay whole.
+#define SG_MOSAIC_UNFILLED 1000
 // Places photos of these width to height ratios side by side, in order. A photo
 // whose frame has another ratio is cropped about its centre. Lower cost is better,
 // also between different numbers of photos. count is 1 to SG_MOSAIC_PHOTOS.
