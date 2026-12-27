@@ -168,6 +168,8 @@ Each pair below is **Silvergrain / Lightroom Classic 16.1**. The three columns f
 
 A strength pass counts each photo and setting separately. At least two thirds must fall within 15% of Classic and none may differ by more than 50%. The measured property must follow Classic’s direction between settings. These are tuning results on previously inspected inputs. They do not establish a pixel match or performance on independent photos.
 
+The positive Dehaze figures below describe `08648c5`. On six other photos, eight of 16 positive settings differed from Classic by more than half. On the GR III façade and Q3 trees, the adjustment darkened the photo even where Classic found little haze. Positive Dehaze now uses the earlier response to the local dark channel and fades the correction near white. Negative settings are unchanged.
+
 The table gives the number of settings within 15% on each photo. A dash means the option was not measured on that photo. The last two columns give the lowest and highest ratio of Silvergrain to Classic. The 5D IV and α7 IV night frames also supply the noise Detail and Smoothness references. The second α7 IV frame and GR III supply the sharpening options and luminance Contrast.
 
 | Control | 5D IV | Q3 | ZR | α7 IV night | R6 III | GR III | α7 IV second | Total | Min | Max |
@@ -187,7 +189,7 @@ The table gives the number of settings within 15% on each photo. A dash means th
 | Colour NR Detail | 3/3 | – | – | 3/3 | – | – | – | 6/6 | 0.944 | 1.106 |
 | Colour NR Smoothness | 1/3 | – | – | 3/3 | – | – | – | 4/6 | 0.832 | 1.027 |
 
-Positive Clarity used to raise uniform linear grey from 0.5 to 0.661 at +100. The contrast term remained active with zero local detail at every radius. It now uses differences between neighbouring patches to weight contrast around the surrounding brightness. Uniform grey stays unchanged. Positive Clarity improved from 0/15 to 10/15. The ZR field still falls short at all three positive Clarity and Dehaze settings. Negative Clarity uses a bounded blend. Colour noise reduction follows luminance edges even on low-noise frames.
+Positive Clarity used to raise uniform linear grey from 0.5 to 0.661 at +100. The contrast term remained active with zero local detail at every radius. It now uses differences between neighbouring patches to weight contrast around the surrounding brightness. Uniform grey stays unchanged. Positive Clarity improved from 0/15 to 10/15. The ZR field fell short at all three positive Clarity and Dehaze settings in that comparison. Negative Clarity uses a bounded blend. Colour noise reduction follows luminance edges even on low-noise frames.
 
 ### Measurement scales
 
