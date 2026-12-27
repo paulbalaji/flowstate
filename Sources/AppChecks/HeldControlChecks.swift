@@ -377,7 +377,11 @@ private func part() throws -> (index: Int, count: Int) {
         trail.step = "while held"
         switch ending {
         case .release, .sync: break
-        case .escape: try key(53, "\u{1b}")
+        case .escape:
+            try key(53, "\u{1b}")
+            try update()
+            // On screen at once, not only when the button comes up.
+            guard shown() == before[0] else { throw Failure("Escape leaves the drag on screen: \(try changes(before[0], shown()))") }
         case .undo:
             try undoKey()
             try undoKey(repeating: true)
@@ -533,10 +537,11 @@ private func part() throws -> (index: Int, count: Int) {
                 }
             }
             // Every control is let go of with Auto Sync on. The other endings follow once for each place that holds
-            // an unfinished edit, and Escape for everything that is not part of the photo, which has no such place.
+            // an unfinished edit, and Escape for everything that is not part of the photo, which has no such place,
+            // and for every curve and wheel.
             guard let found = try attempt(.sync) else { continue }
             let new = seen.insert(found).inserted
-            if new || found == "tool" { _ = try attempt(.escape) }
+            if new || found == "tool" || controls.contains(where: { $0.name == name && $0.panel && $0.row == nil }) { _ = try attempt(.escape) }
             if new {
                 if let control = controls.first(where: { $0.name == name }), let voice = control.voice, control.row?.window != nil {
                     let before = control.value()
