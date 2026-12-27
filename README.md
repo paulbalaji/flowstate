@@ -42,11 +42,11 @@ The same RAW files work in Develop, JPEG export and [TIFF export](#export-tiffs)
 
 The ISO ranges above show which files we opened and checked. They do not promise a colour match. Here is what we found when checking high ISO results against Lightroom.
 
-- **Leica Q3** · 44 photos up to ISO 100000. From ISO 25000, shadows looked greener and yellower in exports and slightly pinker in Develop.
+- **Leica Q3** · We compared 47 photos up to ISO 100000 and found that from ISO 25000, shadows tended to look greener and yellower in Colour exports and pinker in Develop.
 - **Canon EOS R6 Mark III** · 31 full-size RAW photos up to ISO 12800. Develop and exports still tended to look a little darker.
 - **Canon EOS 5D Mark IV** · Four original RAW photos up to ISO 8000. The ISO 8000 export looked slightly lighter.
-- **Nikon ZR** · No high ISO photos compared with Lightroom. We cannot say how shadows or grain compare.
-- **Sony α7 IV** · 11 photos up to ISO 25600. Some exports looked brighter, especially in black and white.
+- **Nikon ZR** · Of eight photos from one flight at ISO 1600 to 4000, the two at ISO 1600 and 2200 had lighter shadows in both Develop and exports.
+- **Sony α7 IV** · Of 13 photos up to ISO 25600, some looked brighter in black and white exports, while two compressed RAWs at ISO 1600 and 2500 were brighter in Colour in both Develop and exports.
 - **Ricoh GR III** · 46 photos up to ISO 51200. Lighter midtones often looked brighter in Develop and exports. All six photos from ISO 1600 upwards showed the same test chart.
 - **iPhone 18 Pro** · No high ISO photos compared with Lightroom. Our checks up to ISO 12500 cannot tell us how closely colour or grain matches.
 
