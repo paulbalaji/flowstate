@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Colour** and **Monochrome** for supported RAW files and JPEG, HEIC, PNG and TIFF photos, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
 - Temp in Kelvin and Tint for RAW photos.
 - **TIFF** in the Export dialog: 16-bit files with your edits and crop, in ProPhoto RGB, Display P3 or sRGB, one photo or a batch.
-- Press C in Library to compare two to six photos. Use Left and Right to change the candidate and Return to put it first.
+- Press C in Library to compare two to six photos. Check focus at 100% and pan together or press K to move one photo. Use Left and Right to change the candidate and Return to put it first.
 - Presets are a list in folders. Each one shows what it changes, adapts and skips on the current photo.
 - All photos, Picked, Rejected, Duplicates and collections show how many photos they hold.
 - A Library menu for collections, folders and shooting statistics.

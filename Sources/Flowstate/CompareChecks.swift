@@ -31,10 +31,26 @@ import Grain
     lib.selected = [order[0], order[3]]
     try key("c")
     guard let pair = lib.comparison, lib.active?.id == order[3] else { throw Failure("Wrong second frame") }
+    // Fit clicks publish the point before the view toggles zoom.
+    pair.move(1, by: CGPoint(x: 0.25, y: 0.75), jump: true, in: lib)
+    try key("z")
+    guard pair.state.zoom, pair.pane(0).x == 0.25, pair.pane(1).y == 0.75 else { throw Failure("Compare zoom missed the point") }
+    try key("k")
+    pair.move(1, by: CGPoint(x: 0.125, y: 0), jump: false, in: lib)
+    try key("k")
+    pair.move(1, by: CGPoint(x: 0, y: -0.25), jump: false, in: lib)
+    guard pair.pane(0).x == 0.25, pair.pane(1).x == 0.375, pair.pane(0).y == 0.5, pair.pane(1).y == 0.5
+    else { throw Failure("Lock lost the candidate offset") }
+    let viewport = CGRect(x: 96, y: 96, width: 960, height: 640)
+    let tile = viewport.insetBy(dx: -96, dy: -96)
+    guard PhotoCanvas.sharpArea(viewport, tile: nil) == nil,
+          PhotoCanvas.sharpArea(viewport.offsetBy(dx: 97, dy: 0), tile: tile) == nil,
+          PhotoCanvas.sharpArea(viewport, tile: tile) == viewport else { throw Failure("Preview passed as native detail") }
     try key("5")
     try key("p", shift: true)
     guard lib.active?.id == order[4], lib.photos.filter({ $0.rating != 0 || $0.flag != .none }).map(\.id) == [order[3]]
     else { throw Failure("Marking a candidate changed the pair or skipped a frame") }
+    guard pair.state.zoom, pair.pane(1).x == 0.25, pair.pane(1).y == 0.5 else { throw Failure("Lost zoom on advance") }
     undo.undo()
     guard lib.active?.id == order[4], lib.photos.allSatisfy({ $0.flag == .none }) else { throw Failure("Undo after advancing") }
     undo.redo()

@@ -99,6 +99,7 @@ private struct DevelopPhoto: View {
     @Environment(\.displayScale) private var scale
     @ViewState private var start: CGPoint?
     @ViewState private var native: CGSize?
+    @ViewState private var sharp: CGRect?
     // Only picking tools need to observe every displayed edit. The
     // placeholder leaves once and does not invalidate the view per frame.
     @Observable final class Display {
@@ -142,6 +143,13 @@ private struct DevelopPhoto: View {
                         .frame(width: visible.width, height: visible.height)
                         .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
                         .frame(width: area.size.width, height: area.size.height)
+                        .overlay(alignment: .bottomLeading) {
+                            if zoom > 0, failure == nil, native == nil || sharp != pixels || display.edits != photo.edits {
+                                Text(size != nil && native == nil ? "Preview only" : "Loading \(zoom * 100)%…")
+                                    .font(.system(size: Style.small)).photoPlate().padding(6)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                 }
             }
             if let reason = broken ?? failure {
@@ -165,7 +173,9 @@ private struct DevelopPhoto: View {
             if native != full { native = full }
         }) { result in
             switch result {
-            case .success(let frame):
+            case .success(let result):
+                let (frame, area) = result
+                if sharp != area { sharp = area }
                 display.edits = photo.edits
                 if !shown { shown = true }
                 if outdated != frame.outdated { outdated = frame.outdated }

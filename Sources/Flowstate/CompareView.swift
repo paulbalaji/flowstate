@@ -1,4 +1,5 @@
 import Grain
+import GrainZig
 import SwiftUI
 
 struct CompareView: View {
@@ -21,11 +22,8 @@ struct CompareView: View {
                         let i = slot ?? count
                         let photo = lib.photos[session.slots[pane.index]]
                         VStack(spacing: 0) {
-                            FrameView(engine: lib.viewer, photo: photo, edge: 2048,
-                                      originalRevision: lib.revision(for: photo))
+                            frame(photo, pane: pane, slot: slot)
                                 .frame(width: max(0, width - 12), height: max(0, height - 36))
-                                .contentShape(Rectangle())
-                                .onTapGesture { if let slot { session.focus(slot, in: lib) } }
                             caption(photo, slot: i).frame(width: max(0, width - 12), height: 24)
                         }
                         .frame(width: width, height: height)
@@ -48,6 +46,26 @@ struct CompareView: View {
             toolbar
         }
         .background(Color.well)
+    }
+
+    private func frame(_ photo: Photo, pane: sg_compare_pane, slot: Int?) -> some View {
+        let centre = Binding<CGPoint>(
+            get: { CGPoint(x: pane.x, y: pane.y) },
+            set: { point in
+                guard let slot, session.pane(slot).index == pane.index else { return }
+                let current = session.pane(slot)
+                let jump = !session.state.zoom
+                let delta = jump ? point : CGPoint(x: point.x - current.x, y: point.y - current.y)
+                session.move(slot, by: delta, jump: jump, in: lib)
+            })
+        return FrameView(engine: lib.viewer, photo: photo, edge: 2048,
+                         originalRevision: lib.revision(for: photo),
+                         zoom: session.state.zoom ? 1 : 0, centre: centre,
+                         toggleZoom: {
+                             guard let slot, session.pane(slot).index == pane.index else { return }
+                             session.focus(slot, in: lib)
+                             session.state.zoom.toggle()
+                         })
     }
 
     private func caption(_ photo: Photo, slot: Int) -> some View {
@@ -86,6 +104,17 @@ struct CompareView: View {
             Button { session.step(1, in: lib) } label: { Image(systemName: "chevron.right") }
                 .help("Next candidate (→)").accessibilityLabel("Next candidate")
             Spacer()
+            Button { session.state.locked.toggle() } label: {
+                Image(systemName: session.state.locked ? "lock.fill" : "lock.open")
+            }
+            .buttonStyle(ToolButtonStyle(active: session.state.locked))
+            .help(session.state.locked ? "Unlock to move one photo (K)" : "Lock to move photos together (K)")
+            .accessibilityLabel("Lock position")
+            Button("Fit") { session.state.zoom = false }
+                .buttonStyle(ToolButtonStyle(active: !session.state.zoom, word: true))
+            Button("100%") { session.state.zoom = true }
+                .buttonStyle(ToolButtonStyle(active: session.state.zoom, word: true, width: 45))
+                .help("Actual pixels (Z or Space)")
         }
         .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body))
         .padding(.horizontal, 8).frame(height: 32).background(Color.panel)

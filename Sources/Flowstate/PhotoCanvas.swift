@@ -14,7 +14,12 @@ struct PhotoCanvas: NSViewRepresentable {
     let canvas: CGSize
     let zoom: Int
     let prepared: (CGSize, CGSize?) -> Void
-    let changed: (Result<CanvasFrame, Error>) -> Void
+    let changed: (Result<(CanvasFrame, CGRect?), Error>) -> Void
+
+    // One strip beyond the tile still contains enlarged preview pixels.
+    static func sharpArea(_ viewport: CGRect, tile: CGRect?) -> CGRect? {
+        tile?.contains(viewport) == true ? viewport : nil
+    }
     #if TIMING
     let input = WindowTiming.input
     #endif
@@ -31,7 +36,7 @@ package final class PhotoSurface: NSView {
     package func captureTexture() throws -> MTLTexture? {
         guard let ready else { return nil }
         guard let view, view.zoom != 0 else { return ready.frame.texture }
-        guard let detail, detail.edits == ready.request.picture.edits, detail.rect.contains(view.viewport) else { return nil }
+        guard let detail, detail.edits == ready.request.picture.edits, PhotoCanvas.sharpArea(view.viewport, tile: detail.rect) != nil else { return nil }
         let pixels = convertToBacking(bounds)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
             width: Int(pixels.width.rounded()), height: Int(pixels.height.rounded()), mipmapped: false)
@@ -160,10 +165,8 @@ package final class PhotoSurface: NSView {
                                                      requested: start, complete: true)
                     }
                     #endif
-                    let dimensions = await next.engine.nativeSize(next.picture)
-                    guard !Task.isCancelled, generation.withLock({ $0 == batch }) else { continue }
                     ready = (frame, next)
-                    next.prepared(CGSize(width: frame.width, height: frame.height), dimensions)
+                    next.prepared(CGSize(width: frame.width, height: frame.height), next.picture.needsDetails ? nil : frame.nativeSize)
                     refine(fade: fade)
                     if surface.device == nil { surface.device = frame.texture.device }
                     redraw()
@@ -271,6 +274,12 @@ package final class PhotoSurface: NSView {
             WindowTiming.submitted(answer, drawable)
         }
         #endif
+        // Record the tile submitted with this drawable. A later task may have
+        // finished by the time Metal calls the presentation handler.
+        let sharp = view.flatMap { current in
+            current.zoom > 0 && detailOpacity == 1 && detail?.edits == request.picture.edits
+                ? PhotoCanvas.sharpArea(current.viewport, tile: detail?.rect) : nil
+        }
         let shown: @MainActor @Sendable (Bool) -> Void = { [weak self] visible in
             guard let self, generation.withLock({ $0 == batch }), presented < draw else { return }
             guard visible else { retry(draw); return }
@@ -278,7 +287,7 @@ package final class PhotoSurface: NSView {
             if submission == draw { answer = nil }
             #endif
             presented = draw
-            request.changed(.success(frame))
+            request.changed(.success((frame, sharp)))
         }
         drawable.addPresentedHandler { @Sendable result in
             let visible = result.presentedTime > 0

@@ -93,13 +93,13 @@ package actor Imaging {
             }
             if let livePicture, livePicture.opaque {
                 let image = try livePicture.render(photo.edits, device: renderer.queue.device)
-                return try CanvasFrame(renderer: renderer, context: context, image: image, outdated: false)
+                return try CanvasFrame(renderer: renderer, context: context, image: image, outdated: false, nativeSize: nativeSize(photo))
             }
             // Saved proxies and transparent pixels need their
             // export stages. Never retry a failed live edit with different pixels.
             let picture = try load(photo, edge: 2048)
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
-                                   outdated: picture.outdated)
+                                   outdated: picture.outdated, nativeSize: nativeSize(photo))
         }
         lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
         return frame
@@ -624,7 +624,9 @@ package actor Imaging {
 }
 
 extension Imaging {
-    package func nativeSize(_ photo: Photo) -> CGSize? {
+    // Resolve orientation while this photo owns the preview. The next
+    // candidate may replace activePicture before the canvas sees the result.
+    private func nativeSize(_ photo: Photo) -> CGSize? {
         let size: CGSize
         if photo.isRaw {
             guard let camera = engine.frame(photo.digest) else { return nil }

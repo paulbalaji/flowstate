@@ -58,12 +58,30 @@ import SwiftUI
         focus(state.active, in: lib)
     }
 
+    func move(_ slot: Int, by delta: CGPoint, jump: Bool, in lib: Library) {
+        sg_compare_move(&state, slot, delta.x, delta.y, jump)
+        focus(slot, in: lib)
+    }
+
     // Compare owns these keys only while its canvas has the workspace.
     func handle(_ input: String, modifiers: NSEvent.ModifierFlags, repeating: Bool, in lib: Library) -> Bool {
         guard modifiers.isDisjoint(with: [.command, .option, .control]) else { return false }
+        if modifiers.contains(.shift), state.zoom {
+            let delta: CGPoint
+            switch input {
+            case "\u{f700}": delta = CGPoint(x: 0, y: -0.05)
+            case "\u{f701}": delta = CGPoint(x: 0, y: 0.05)
+            case "\u{f702}": delta = CGPoint(x: -0.05, y: 0)
+            case "\u{f703}": delta = CGPoint(x: 0.05, y: 0)
+            default: return false
+            }
+            move(state.active, by: delta, jump: false, in: lib)
+            return true
+        }
         if !modifiers.contains(.shift) {
             switch input.lowercased() {
             case "\r", "\u{3}": if !repeating { swap(in: lib) }
+            case "k": if !repeating { state.locked.toggle() }
             case "\u{f700}": focus((state.active + state.count - 1) % state.count, in: lib)
             case "\u{f701}": focus((state.active + 1) % state.count, in: lib)
             default: return false
@@ -87,6 +105,8 @@ import SwiftUI
             lib.comparison = nil
             lib.refresh()
             lib.send(action)
+        case .space, .zoom: state.zoom.toggle()
+        case .magnify(let direction): state.zoom = direction > 0
         case .navigate(let direction, _): step(direction, in: lib)
         case .flag, .rate, .star: return false
         default: break
