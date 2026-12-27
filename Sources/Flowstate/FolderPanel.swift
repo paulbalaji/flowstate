@@ -49,7 +49,7 @@ struct FolderPanel: View {
     }
 
     private func folder(_ row: FolderRow) -> some View {
-        let selected = lib.scope == .folder(row.path)
+        let selected = lib.selectedFolder?.utf8.elementsEqual(row.path.utf8) == true
         let disclosure = (row.expanded ? "Collapse " : "Expand ") + row.path
         return HStack(spacing: 0) {
             if row.hasChildren {

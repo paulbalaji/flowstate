@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Preparing a large export is faster when many folders contain the same filenames.
+- Large catalogues open faster. The first search prepares results in the background.
 - Small JPEGs export faster in batches. Export can reuse the last RAW prepared in Develop. Export groups fold away, and the button now shows what still needs attention.
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
 - **Auto** exposure and **Auto** white balance give different results. Exposure aims for a mid-tone average, ignores clipped areas and holds back when highlights would clip. White balance goes by the colours that are already close to neutral.
@@ -26,10 +28,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Sharpest first** and the sharpness score. Import no longer measures sharpness.
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
 
 ### Fixed
 
+- Selecting or editing one photo no longer affects another whose filename uses a different spelling of the same Unicode character.
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.

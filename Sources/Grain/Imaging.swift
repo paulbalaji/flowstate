@@ -25,18 +25,6 @@ package struct ExportOptions: Sendable, Codable, Equatable {
         let bytes = sg_delivery_bytes(Int64(kilobytes))
         return bytes > 0 ? Int(bytes) : nil
     }
-
-    func stem(for photo: Photo, index: Int) throws -> String {
-        let stem = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !stem.contains("/"), !stem.contains(":"), !stem.utf8.contains(0) else {
-            throw Failure("Choose a prefix without path separators.")
-        }
-        if stem.isEmpty { return photo.url.deletingPathExtension().lastPathComponent }
-        var digits = [UInt8](repeating: 0, count: 19)
-        let count = sg_delivery_sequence(Int64(startNumber), index, padSequence, &digits, 19)
-        guard count > 0 else { throw Failure("Choose a positive start number that fits the whole sequence.") }
-        return stem + "-" + String(decoding: digits.prefix(count), as: UTF8.self)
-    }
 }
 
 extension Photo {
@@ -108,7 +96,7 @@ package actor Imaging {
     package static let bytesPerPixel = 64.0
     // Pictures saved in this session with a custom white balance or B&W Mix, by
     // the photos that show them.
-    var customProxies = [String: URL]()
+    var customProxies = [Photo.ID: URL]()
     // Tests stand in for a macOS update here.
     private nonisolated let rawDecoder: String
     // The external profile a photo is drawn with. Views ask while they draw, so

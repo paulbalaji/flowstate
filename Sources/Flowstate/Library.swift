@@ -6,13 +6,13 @@ import UniformTypeIdentifiers
 // A URL alone would drop a virtual copy into a collection as its master.
 // Keep the catalogue identity local and retain file URL support for Finder.
 struct CollectionItem: Codable, Transferable {
-    let id: String
+    let id: Photo.ID
     let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(for: Self.self, contentType: UTType(exportedAs: "com.paulbalaji.flowstate.item", conformingTo: .data))
             .visibility(.ownProcess)
-        ProxyRepresentation(exporting: { (item: Self) in item.url }, importing: { (url: URL) in Self(id: url.path, url: url) })
+        ProxyRepresentation(exporting: { (item: Self) in item.url }, importing: { (url: URL) in Self(id: PathKey(url.path), url: url) })
     }
 }
 
@@ -33,7 +33,7 @@ enum Scope: Hashable {
 }
 
 enum Ordering: String, CaseIterable {
-    case added = "Import order", time = "Capture time", focus = "Sharpest first", rating = "Highest rated"
+    case added = "Import order", time = "Capture time", rating = "Highest rated"
 }
 
 enum Sheet: String, Identifiable {
@@ -47,22 +47,21 @@ final class Library {
     let catalogue: Catalogue
     let viewer: Imaging
     let worker: Imaging
-    // Undo keys are import slots within this Library. Append or replace in place.
-    // Only the visible projection may be sorted or filtered.
+    private let model = PhotoModel()
     private(set) var photos: [Photo]
-    private(set) var visible = [Photo]()
-    var selected = Set<String>()
-    var current: String? {
+    private(set) var visible = VisiblePhotos()
+    var selected = Set<Photo.ID>()
+    var current: Photo.ID? {
         didSet {
             if oldValue != current { pendingCrop = nil }
             if develop { recordDevelopPhoto() }
         }
     }
-    private var lastDevelopID: String?
-    private var previousDevelopID: String?
+    private var lastDevelopID: Photo.ID?
+    private var previousDevelopID: Photo.ID?
     var previousPhoto: Photo? {
         guard let previousDevelopID else { return nil }
-        return photos.first { $0.id == previousDevelopID }
+        return model.find(previousDevelopID).map { photos[$0] }
     }
 
     private func recordDevelopPhoto() {
@@ -167,8 +166,11 @@ final class Library {
     var subsetAction: SettingsSubsets.Action?
     private(set) var copyGroups = EditGroup.standard
     private(set) var copied: (edits: Edits, groups: Set<EditGroup>)?
-    private var pendingSettings: (source: String, edits: Edits, selection: Set<String>)?
-    var history = [String: [Edits]]()
+    private var pendingSettings: (source: Photo.ID, edits: Edits, selection: Set<Photo.ID>)?
+    func history(_ key: Photo.ID) -> [Edits]? {
+        _ = photos
+        return model.history(key)
+    }
     var draft: Photo?
 
     func previewPhoto(_ item: Photo) -> Photo {
@@ -227,7 +229,9 @@ final class Library {
         originalRevision &+= 1
         guard issues != originalIssues else { return }
         originalIssues = issues
-        unavailableCount = photos.lazy.filter { issues[$0.url] != nil }.count
+        let missing = photos.indices.filter { issues[photos[$0].url] != nil }
+        model.offline(missing.filter { $0 < model.count })
+        unavailableCount = missing.count
         if scope == .unavailable { refresh() }
     }
 
@@ -239,7 +243,7 @@ final class Library {
 
     // Photos keep their own profile if a change asks for an Adobe one that they
     // cannot use. Its white balance goes with it. Undo restores photos as saved.
-    private func skipProfile(_ item: inout Photo, was old: Photo, _ answers: [String: Bool]) -> Skipped? {
+    private func skipProfile(_ item: inout Photo, was old: Photo, _ answers: [Photo.ID: Bool]) -> Skipped? {
         guard changesEngine(item, was: old) else { return nil }
         let supported = viewer.offersEngine(old) ? answers[old.id] : false
         guard supported != true else { return nil }
@@ -259,17 +263,20 @@ final class Library {
     // The catalogue only knows the camera and ISO. Before a change to an Adobe
     // profile the originals say whether they can use it, away from the main
     // thread. True means that `change` runs once they have.
-    private func asksOriginals(_ indices: [Int], _ changed: [Photo], then change: @escaping @MainActor ([String: Bool]) -> Void) -> Bool {
+    private func asksOriginals(_ indices: [Int], _ changed: [Photo], then change: @escaping @MainActor ([Photo.ID: Bool]) -> Void) -> Bool {
         let targets = indices.map { photos[$0] }
         let unknown = zip(targets, changed).filter { changesEngine($1, was: $0) && viewer.offersEngine($0) }.map(\.0)
         guard !unknown.isEmpty else { return false }
+        let keys = targets.map(\.id)
+        let identities = try? model.identities(keys)
         Task { [weak self, viewer] in
             let answers = await viewer.askOriginals(unknown)
             guard let self else { return }
             // An edit made in the meantime must not be overwritten, and a slider
             // still held down would overwrite this change when it is let go.
-            let ids = Set(targets.map(\.id)), now = photos.filter { ids.contains($0.id) }
-            guard now.map(\.edits) == targets.map(\.edits), !now.contains(where: { $0.id == draft?.id }) else {
+            let now = model.positions(Set(keys)).map { photos[$0] }
+            guard let identities, (try? model.identities(keys)) == identities, now.map(\.edits) == targets.map(\.edits),
+                  !now.contains(where: { $0.id == draft?.id }) else {
                 status = "The photos changed. Try again."
                 return
             }
@@ -297,7 +304,8 @@ final class Library {
     // The photo on the stage, if its profile needs the engine. A new original
     // status starts another attempt, such as after a drive returns.
     struct EngineRequest: Equatable {
-        let photo, digest: String
+        let photo: Photo.ID
+        let digest: String
         let issue: OriginalIssue?
     }
     var engineRequest: EngineRequest? {
@@ -358,7 +366,21 @@ final class Library {
     }
 
     private(set) var savedFilters: [SavedFilter]
-    var filter = SavedFilter(name: "") { didSet { refresh() } }
+    @ObservationIgnored private var searchStarted = false
+    var filter = SavedFilter(name: "") {
+        didSet {
+            guard !filter.search.isEmpty, model.search == nil else { refresh(); return }
+            guard !searchStarted else { return }
+            searchStarted = true
+            let snapshot = photos
+            Task { [weak self] in
+                let search = await Task.detached(priority: .userInitiated) { PhotoSearch(snapshot) }.value
+                guard let self else { return }
+                model.search = search
+                if !filter.search.isEmpty { refresh() }
+            }
+        }
+    }
     var metadata: MetadataFilter {
         get { filter.metadata }
         set { filter.metadata = newValue }
@@ -368,20 +390,22 @@ final class Library {
     var scanning = false
     weak var undo: UndoManager?
     var ordering = Ordering.added { didSet { refresh() } }
-    var duplicates = Set<String>()
     var albums = [String]()
     var credits = [String]()
-    var active: Photo? { visible.first { $0.id == current } }
-    var selection: [Photo] { visible.filter { selected.contains($0.id) } }
+    var active: Photo? { model.find(current, visible: true).map { visible[$0] } }
+    var selection: [Photo] {
+        let items = visible
+        return model.positions(selected, visible: true).map { items[$0] }
+    }
 
     init(catalogue: Catalogue) throws {
         self.catalogue = catalogue
         let lightroom = Self.lightroomResources
         viewer = Imaging(previews: catalogue.previews, lightroom: lightroom)
         worker = Imaging(previews: catalogue.previews, lightroom: lightroom, sharing: viewer.engine)
-        photos = try catalogue.loadUpdated()
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
+        photos = try catalogue.loadUpdated()
         index()
     }
 
@@ -401,25 +425,23 @@ final class Library {
         }
     }
 
-    func index(moved: Bool = false) {
-        if moved || folders.indexedCount != photos.count {
-            folders.update(photos, moved: moved)
+    func index(moved: Bool = false, changed: [Int] = []) {
+        let rebuild = moved || folders.indexedCount != photos.count
+        if rebuild { folders.update(photos, moved: moved) }
+        model.update(photos, at: changed, searchable: searchStarted, folder: folders.folder)
+        model.update(photos, at: Array(model.count..<photos.count), searchable: searchStarted, folder: folders.folder)
+        if rebuild {
             if let path = selectedFolder { folders.reveal(path) }
             folderRows = folders.rows(recursive: includeSubfolders)
             if moved, let path = selectedFolder {
                 let range = folders.range(path, recursive: includeSubfolders)
-                if let slot = photos.firstIndex(where: { $0.id == current }),
+                if let slot = model.find(current),
                    !folders.contains(slot: slot, in: range) {
-                    scope = .folder((photos[slot].url.path as NSString).deletingLastPathComponent)
+                    scope = .folder(folders.folder(at: slot))
                 } else if range.isEmpty {
                     scope = .all
                 }
             }
-        }
-        var seen = Set<String>()
-        duplicates = []
-        for photo in photos where photo.virtualCopy == nil && !seen.insert(photo.digest).inserted {
-            duplicates.insert(photo.digest)
         }
         albums = Set(photos.flatMap(\.albums)).sorted()
         credits = Set(photos.map(\.photographer)).subtracting([""]).sorted()
@@ -453,39 +475,40 @@ final class Library {
     }
 
     func isDuplicate(_ item: Photo) -> Bool {
-        item.virtualCopy == nil && duplicates.contains(item.digest)
+        _ = photos
+        return item.virtualCopy == nil && model.duplicate(item.digest)
     }
 
-    private func scopedPhotos(matching matches: (Photo) -> Bool) -> [Photo] {
-        let items = photos
-        switch scope {
-        case .all: return items.filter(matches)
-        case .picks: return items.filter { $0.flag == .pick && matches($0) }
-        case .rejects: return items.filter { $0.flag == .reject && matches($0) }
-        case .duplicates: return items.filter { isDuplicate($0) && matches($0) }
-        case .unavailable: return items.filter { issue(for: $0) != nil && matches($0) }
-        case .album(let title): return items.filter { $0.albums.contains(title) && matches($0) }
-        case .folder(let path):
-            let range = folders.range(path, recursive: includeSubfolders)
-            return items.indices.compactMap { i in
-                folders.contains(slot: i, in: range) && matches(items[i]) ? items[i] : nil
-            }
+    private func query(facet: MetadataField? = nil) -> (slots: [Int], counts: [Int]) {
+        let (kind, term): (Int, String) = switch scope {
+        case .all: (SG_ALL, "")
+        case .picks: (SG_PICKS, "")
+        case .rejects: (SG_REJECTS, "")
+        case .duplicates: (SG_DUPLICATES, "")
+        case .unavailable: (SG_UNAVAILABLE, "")
+        case .album(let name): (SG_ALBUM, name)
+        case .folder(let path): (SG_FOLDER, path)
         }
+        let order = switch ordering {
+        case .added: SG_ADDED
+        case .time: SG_TIME
+        case .rating: SG_RATING
+        }
+        var applied = filter
+        if model.search == nil { applied.search = "" }
+        return model.query(applied, scope: kind, term: term, recursive: includeSubfolders, ordering: order, facet: facet)
     }
 
     func counts(for field: MetadataField) -> [MetadataValue: Int] {
-        metadata.counts(for: field, in: scopedPhotos(matching: filter.matchesAttributes))
+        _ = visible
+        let result = query(facet: field)
+        return Dictionary(uniqueKeysWithValues: zip(result.slots, result.counts).map { (field.value(of: photos[$0]), $1) })
     }
 
     func refresh() {
-        visible = scopedPhotos(matching: filter.matches)
-        switch ordering {
-        case .added: break
-        case .focus: visible.sort { $0.focus > $1.focus }
-        case .rating: visible.sort { $0.rating > $1.rating }
-        case .time: visible.sort { $0.displayCapture < $1.displayCapture }
-        }
-        selected.formIntersection(visible.lazy.map(\.id))
+        visible = VisiblePhotos(photos, slots: query().slots)
+        let retained = model.positions(selected, visible: true)
+        if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
         reconcileAnchor()
     }
 
@@ -512,8 +535,8 @@ final class Library {
         // extension can update the ID set directly.
         let input = sg_selection_input(
             visible_count: visible.count, selected_count: selected.count,
-            anchor: shift ? visible.firstIndex { $0.id == current } ?? -1 : -1,
-            target: shift ? visible.firstIndex { $0.id == id } ?? -1 : -1,
+            anchor: shift ? model.find(current, visible: true) ?? -1 : -1,
+            target: shift ? model.find(id, visible: true) ?? -1 : -1,
             shift: shift, command: modifiers.contains(.command), extend: extending, selected: selected.contains(id)
         )
         let plan = sg_select(input)
@@ -536,10 +559,25 @@ final class Library {
         draft = nil
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
-        change(sync ? selected : [photo.id]) { item in
-            if item.id == photo.id || reset { item.edits = edits }
-            else { item.edits.sync(from: photo.edits, to: edits) }
+        if sync && !reset {
+            apply(edits, to: selected, from: photo)
+        } else {
+            change(sync ? selected : [photo.id]) { $0.edits = edits }
         }
+    }
+
+    private func apply(_ edits: Edits, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [], from source: Photo? = nil) {
+        let slots = model.positions(targets)
+        guard !slots.isEmpty else { return }
+        do {
+            let recipients = slots.filter { photos[$0].id != source?.id }
+            let values = try edits.applying(to: recipients.map { photos[$0].edits }, groups: groups, previous: source?.edits)
+            var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
+            if let source { replacements[source.id] = edits }
+            updateEdits(targets) { photo in
+                if let value = replacements[photo.id] { photo.edits = value }
+            }
+        } catch { self.error = error.localizedDescription }
     }
 
     func resetBasic(_ group: BasicGroup) {
@@ -550,18 +588,8 @@ final class Library {
         updateEdits(sync ? selected : [photo.id]) { $0.edits.reset(group) }
     }
 
-    private func updateEdits(_ targets: Set<String>, answers: [String: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
-        let found = photos.indices.filter { targets.contains(photos[$0].id) }
-        var changed = updated(found, update), skipped = [Skipped]()
-        if answers == nil, asksOriginals(found, changed, then: { [weak self] in self?.updateEdits(targets, answers: $0, update) }) { return }
-        defer { report(skipped) }
-        for (n, i) in found.enumerated() {
-            if let skip = skipProfile(&changed[n], was: photos[i], answers ?? [:]) { skipped.append(skip) }
-        }
-        let edited = zip(found, changed).filter { photos[$0].edits != $1.edits }
-        guard !edited.isEmpty else { return }
-        before = false
-        saveChanges(at: edited.map(\.0), edited.map(\.1))
+    private func updateEdits(_ targets: Set<Photo.ID>, _ update: @escaping (inout Photo) -> Void) {
+        change(targets, editsOnly: true, update)
     }
 
     private func updated(_ indices: [Int], _ update: (inout Photo) -> Void) -> [Photo] {
@@ -662,7 +690,7 @@ final class Library {
     }
 
     private func syncSettings(from source: Photo, groups: Set<EditGroup>) {
-        updateEdits(selected.subtracting([source.id])) { $0.edits.apply(source.edits, groups: groups) }
+        apply(source.edits, to: selected.subtracting([source.id]), groups: groups)
     }
 
     func beginSettings(_ action: Sheet) {
@@ -693,7 +721,7 @@ final class Library {
     func paste() {
         guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
-        updateEdits(batch ? selected : [current]) { $0.edits.apply(copied.edits, groups: copied.groups) }
+        apply(copied.edits, to: batch ? selected : [current], groups: copied.groups)
     }
 
     func applyPrevious() {
@@ -703,7 +731,7 @@ final class Library {
     }
 
     func neighbor(_ amount: Int) -> Photo? {
-        guard let index = visible.firstIndex(where: { $0.id == current }) else { return nil }
+        guard let index = model.find(current, visible: true) else { return nil }
         let next = sg_neighbor(index, visible.count, amount)
         return next < 0 ? nil : visible[next]
     }
@@ -713,24 +741,30 @@ final class Library {
         select(next, extending: extend)
     }
 
-    func change(_ targets: Set<String>? = nil, answers: [String: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
+    func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, answers: [Photo.ID: Bool]? = nil, _ update: @escaping (inout Photo) -> Void) {
         let ids = targets ?? selected
-        let indices = photos.indices.filter { ids.contains(photos[$0].id) }
+        let indices = model.positions(ids)
         var changed = updated(indices, update), skipped = [Skipped]()
-        if answers == nil, asksOriginals(indices, changed, then: { [weak self] in self?.change(ids, answers: $0, update) }) { return }
+        if answers == nil, asksOriginals(indices, changed, then: { [weak self] in self?.change(ids, editsOnly: editsOnly, answers: $0, update) }) { return }
         for (n, i) in indices.enumerated() {
             if let skip = skipProfile(&changed[n], was: photos[i], answers ?? [:]) { skipped.append(skip) }
         }
-        saveChanges(at: indices, changed)
+        if editsOnly {
+            let edited = zip(indices, changed).filter { photos[$0].edits != $1.edits }
+            if !edited.isEmpty {
+                before = false
+                saveChanges(at: edited.map(\.0), edited.map(\.1))
+            }
+        } else { saveChanges(at: indices, changed) }
         report(skipped)
     }
 
-    private func saveChanges(at indices: [Int], _ changed: [Photo]) {
+    private func saveChanges(at indices: [Int], _ changed: [Photo], retry: PhotoModel.Inverse? = nil) {
         guard !indices.isEmpty else { return }
         do {
-            let prior = indices.map { photos[$0] }
+            let inverse = try undo.map { _ in try model.inverse(photos, slots: indices) }
             try catalogue.save(changed)
-            registerUndo(at: indices, prior)
+            if let inverse { registerUndo(inverse) }
             for (i, p) in zip(indices, changed) {
                 if photos[i].edits != p.edits, p.id == current {
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -740,19 +774,19 @@ final class Library {
                         priorCrop.apply(photos[i].edits, groups: [.crop])
                         if priorCrop != p.edits { pendingCrop = nil }
                     }
-                    history[p.id] = Array(([photos[i].edits] + (history[p.id] ?? [])).prefix(20))
+                    model.remember(photos[i].edits, at: i)
                 }
                 photos[i] = p
             }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
-            index()
+            index(changed: indices)
         } catch {
             self.error = error.localizedDescription
-            guard let undo, undo.isUndoing || undo.isRedoing else { return }
+            guard let retry, let undo, undo.isUndoing || undo.isRedoing else { return }
             // Moving this group back only restores the retry, without writing any photos.
             undo.registerUndo(withTarget: self) { library in
                 MainActor.assumeIsolated {
-                    library.registerUndo(at: indices, changed)
+                    library.registerUndo(retry)
                     library.undo?.setActionName("")
                 }
             }
@@ -760,13 +794,13 @@ final class Library {
         }
     }
 
-    private func registerUndo(at indices: [Int], _ prior: [Photo]) {
+    private func registerUndo(_ inverse: PhotoModel.Inverse) {
         undo?.registerUndo(withTarget: self) { library in
             MainActor.assumeIsolated {
-                let restored = zip(indices, prior).map { i, old in
-                    library.photos[i].restoringChanges(from: old)
-                }
-                library.saveChanges(at: indices, restored)
+                do {
+                    let (slots, records) = try library.model.resolve(inverse, in: library.photos)
+                    library.saveChanges(at: slots, records, retry: inverse)
+                } catch { library.error = error.localizedDescription }
             }
         }
     }
@@ -815,6 +849,7 @@ final class Library {
         let replacements = families.mapValues { family in
             Dictionary(uniqueKeysWithValues: family.map { ($0.virtualCopy, $0) })
         }
+        var moved = [Int]()
         for i in photos.indices {
             let old = photos[i]
             guard let updated = replacements[old.url]?[old.virtualCopy] else { continue }
@@ -823,13 +858,13 @@ final class Library {
             if previousDevelopID == old.id { previousDevelopID = updated.id }
             if current == old.id { current = updated.id }
             if draft?.id == old.id { draft = nil }
-            history[updated.id] = history.removeValue(forKey: old.id)
+            moved.append(i)
             photos[i] = updated
         }
+        index(moved: true, changed: moved)
         let remaining = originalIssues.filter { families[$0.key] == nil }
         if remaining.isEmpty && scope == .unavailable { scope = .all }
         showOriginalIssues(remaining)
-        index(moved: true)
         if monitor != nil { startMonitoring() }
     }
 
@@ -846,7 +881,7 @@ final class Library {
                 status = "Cancelled  ·  0 imported  ·  0 skipped  ·  0 failed"
                 return
             }
-            var added = 0, skipped = 0
+            var queue = JobQueue(count: files.count)
             var failures = [String]()
             var first: Photo?
             defer {
@@ -858,23 +893,28 @@ final class Library {
                     startMonitoring()
                 }
             }
-            for (i, file) in files.enumerated() {
-                if Task.isCancelled { break }
-                status = "Importing \(i+1) of \(files.count)  ·  \(file.lastPathComponent)"
+            while let slot = queue.next() {
+                let file = files[slot]
+                status = "Importing \(queue.progress.completed + 1) of \(queue.progress.total)  ·  \(file.lastPathComponent)"
                 do {
                     try await discovery?.validateAddition(file)
-                    guard let photo = try await batch.add(file) else { skipped += 1; continue }
-                    try await discovery?.validateAddition(file)
-                    try Task.checkCancellation()
-                    try catalogue.save([photo])
-                    photos.append(photo)
+                    let photo = try await batch.add(file, publish: { [self] item in
+                        try await discovery?.validateAddition(file)
+                        try Task.checkCancellation()
+                        try catalogue.save([item])
+                        photos.append(item)
+                    })
+                    queue.finish(written: photo == nil ? 0 : 1, skipped: photo == nil ? 1 : 0)
                     if first == nil { first = photo }
-                    added += 1
-                    if added == 1 || added % 25 == 0 { index() }
+                    if queue.progress.refresh { index() }
                 } catch is CancellationError { break }
-                catch { failures.append("\(file.path) · \(error.localizedDescription)") }
+                catch {
+                    queue.finish(failed: 1)
+                    failures.append("\(file.path) · \(error.localizedDescription)")
+                }
             }
-            let counts = "\(added) imported  ·  \(skipped) skipped  ·  \(failures.count) failed"
+            let totals = queue.progress
+            let counts = "\(totals.written) imported  ·  \(totals.skipped) skipped  ·  \(totals.failed) failed"
             status = Task.isCancelled ? "Cancelled  ·  " + counts : counts
             if !failures.isEmpty || error != nil {
                 error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")

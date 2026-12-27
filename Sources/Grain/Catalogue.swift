@@ -1,5 +1,6 @@
 import Foundation
 import GrainZig
+import os
 
 package struct Failure: LocalizedError {
     package let errorDescription: String?
@@ -114,15 +115,43 @@ package struct Edits: Codable, Hashable, Sendable {
     package init() {}
 }
 
+extension Edits {
+    static let neutralGroups: Edits = {
+        var value = Edits()
+        value.basic = BasicEdits()
+        value.colour = ColourEdits()
+        value.curves = CurveEdits()
+        value.finishing = FinishingEdits()
+        return value
+    }()
+}
+
 package enum Flag: String, Codable, Sendable {
     case none, pick, reject
+}
+
+// Swift String equality treats different Unicode spellings as the same text.
+// A catalogue key must compare exactly like SQLite and the Zig path index.
+package struct PathKey: Hashable, Codable, Sendable {
+    package let value: String
+    package init(_ value: String) { self.value = value }
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.value.utf8.elementsEqual(rhs.value.utf8)
+    }
+
+    package func hash(into hasher: inout Hasher) {
+        var text = value
+        text.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
+    }
 }
 
 package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
     package var virtualCopy: String?
-    package var id: String {
+    package var id: PathKey { PathKey(catalogueKey) }
+    var catalogueKey: String {
         guard let virtualCopy else { return url.path }
         return "version:\(virtualCopy.utf8.count):\(virtualCopy):\(url.path)"
     }
@@ -135,7 +164,6 @@ package struct Photo: Identifiable, Codable, Sendable {
     var correctedCapture: String?
     package var displayCapture: String { correctedCapture ?? capture }
     package let tags: [String]
-    package let focus: Double
     package let correctable: Bool
     package var requiresLensWarp: Bool?
     var nefWarpChecked: Bool?
@@ -172,10 +200,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
 
     package func matches(_ query: String) -> Bool {
-        let fields = [name, camera, lens, displayCapture, settings, photographer, copyright ?? "", exif?.serial ?? ""] + tags + albums + keywords
-        return query.split(whereSeparator: \.isWhitespace).allSatisfy { word in
-            fields.contains { $0.localizedCaseInsensitiveContains(String(word)) }
-        }
+        PhotoModel.matches(self, filter: SavedFilter(name: "", search: query))
     }
 }
 
@@ -243,6 +268,10 @@ package final class Catalogue {
             throw Failure(String(cString: sg_catalogue_error(handle)))
         }
         db = handle
+        if sg_catalogue_pending(db) {
+            try verifyBackupRecords()
+            try check(sg_catalogue_commit(db))
+        }
     }
 
     deinit { sg_catalogue_close(db) }
@@ -264,7 +293,7 @@ package final class Catalogue {
 
     package func load() throws -> [Photo] {
         var photos = [Photo]()
-        try readPhotos { photo, _ in photos.append(photo) }
+        try readPhotos { photos.append($0) }
         return photos
     }
 
@@ -280,23 +309,53 @@ package final class Catalogue {
         return photos
     }
 
-    private func readPhotos(_ visit: (Photo, OpaquePointer) throws -> Void) throws {
+    private func readPhotos(_ visit: (Photo) throws -> Void) throws {
         guard let rows = sg_catalogue_query_photos(db) else { throw failure() }
         defer { sg_catalogue_rows_close(rows) }
-        let decoder = JSONDecoder()
-        while let data = try next(rows) {
-            try visit(decoder.decode(Photo.self, from: data), rows)
+        var done = false
+        while !done {
+            // Only this thread steps SQLite. Decode a bounded batch of independent
+            // pages in parallel, then visit in row order, including any failure.
+            var batch = [Data]()
+            while !done && batch.count < 4 {
+                var count = 0
+                guard let page = sg_catalogue_page(db, rows, &count, &done) else { throw failure() }
+                batch.append(Data(bytesNoCopy: page, count: count, deallocator: .custom { sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1) }))
+            }
+            let pages = batch
+            let results = pages.map { _ in OSAllocatedUnfairLock<Result<[Photo], Error>?>(initialState: nil) }
+            DispatchQueue.concurrentPerform(iterations: pages.count) { i in
+                let result = Result { try Self.decodePage(pages[i]) }
+                results[i].withLock { $0 = result }
+            }
+            for result in results {
+                for photo in try result.withLock({ $0! }).get() { try visit(photo) }
+            }
         }
     }
 
-    // Validate one record at a time without loading another catalogue into memory.
-    func verifyBackupRecords() throws {
-        try readPhotos { photo, row in
-            try Task.checkCancellation()
-            guard photo.url.isFileURL, sg_catalogue_photo_matches(row, photo.id) else {
+    private static func decodePage(_ page: Data) throws -> [Photo] {
+        let decoder = JSONDecoder()
+        var photos = [Photo]()
+        photos.reserveCapacity(256)
+        var offset = 0
+        while offset < page.count {
+            let end = page[offset...].firstIndex(of: 0)!
+            let key = page[offset..<end]
+            offset = end + 1
+            let stop = page[offset...].firstIndex(of: 0)!
+            let photo = try decoder.decode(Photo.self, from: page[offset..<stop])
+            guard photo.url.isFileURL, key.elementsEqual(photo.catalogueKey.utf8) else {
                 throw Failure("A photo does not match its catalogue entry.")
             }
+            photos.append(photo)
+            offset = stop + 1
         }
+        return photos
+    }
+
+    func verifyBackupRecords() throws {
+        try readPhotos { _ in try Task.checkCancellation() }
         _ = try savedFilters()
         _ = try trackedFolders()
     }
@@ -321,15 +380,18 @@ package final class Catalogue {
     }
 
     package func save(_ photos: [Photo]) throws {
-        try check(sg_catalogue_begin_photos(db))
-        // Does nothing once committed.
-        defer { sg_catalogue_rollback(db) }
         let encoder = JSONEncoder()
+        var data = [UInt8]()
         for photo in photos {
-            let json = String(decoding: try encoder.encode(photo), as: UTF8.self)
-            try check(sg_catalogue_put_photo(db, photo.id, json))
+            let key = photo.catalogueKey
+            guard photo.url.isFileURL, !key.utf8.contains(0) else { throw Failure("Invalid photo key.") }
+            data.append(contentsOf: key.utf8)
+            data.append(0)
+            data.append(contentsOf: try encoder.encode(photo))
+            data.append(0)
         }
-        try check(sg_catalogue_commit(db))
+        let defaults = Array(try encoder.encode(Edits.neutralGroups))
+        try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count))
     }
 
     @discardableResult
@@ -381,16 +443,13 @@ package final class Catalogue {
         let root = relocation?.source.path
         // Check the whole batch against the original state. In particular a
         // destination cannot be a path that another move would vacate.
-        try readPhotos { photo, row in
+        try readPhotos { photo in
             try Task.checkCancellation()
             if let root, sg_folder_contains(root, photo.url.path) { linked.insert(photo.url) }
             guard !destinations.contains(photo.url) else {
                 throw Failure("A destination is already in this project.")
             }
             if sources.contains(photo.url) {
-                guard sg_catalogue_photo_matches(row, photo.id) else {
-                    throw Failure("A photo does not match its catalogue entry.")
-                }
                 families[photo.url, default: []].append(photo)
             }
         }
@@ -411,13 +470,13 @@ package final class Catalogue {
             }
             for i in family.indices {
                 try Task.checkCancellation()
-                let oldID = family[i].id
+                let oldID = family[i].catalogueKey
                 family[i].url = move.destination
-                try check(sg_catalogue_relink_photo(db, oldID, family[i].id, move.destination.absoluteString))
+                try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString))
             }
             families[original.url] = family
         }
-        if let relocation {
+        if relocation != nil {
             let json = String(decoding: try JSONEncoder().encode(folders), as: UTF8.self)
             try check(sg_catalogue_relink_folders(db, json))
         }

@@ -20,7 +20,7 @@ struct Dialog: View {
 
     private struct TimePlan {
         let correction: TimeCorrection
-        let targets: Set<String>
+        let targets: Set<Photo.ID>
         let before, after: String
         let suggestion: ClockSuggestion?
     }

@@ -24,12 +24,6 @@ ptrdiff_t sg_delivery_presets(const uint8_t *input, size_t len, uint8_t *output,
 // Comma-separated lists. Output capacity must be strlen(existing) + strlen(edited) + 1.
 size_t sg_delivery_keywords(const char *existing, const char *shared, const char *edited, uint8_t *output);
 
-// Decimal start + zero-based index, optionally padded to at least four digits.
-// Returns 1...19 bytes without a terminator, or zero without writing if the
-// sequence is outside 1...INT64_MAX or the buffer is missing or too small.
-size_t sg_delivery_sequence(int64_t start, size_t index, bool padded,
-                            uint8_t *output, size_t capacity);
-
 // Decimal kilobytes. Zero signals nonpositive input or overflow.
 int64_t sg_delivery_bytes(int64_t kilobytes);
 

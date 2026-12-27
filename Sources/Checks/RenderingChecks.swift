@@ -12,6 +12,7 @@ extension Checks {
         let folder = root.appending(path: "Rendering")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
+        try await recordChecks(folder)
         try await existingCatalogueChecks(folder)
         try await switchChecks(folder)
         try await decoderChecks(folder)
@@ -20,6 +21,41 @@ extension Checks {
         try await profileChecks(folder)
         try nameChecks()
         try await secondVersionChecks(folder)
+    }
+
+    private static func recordChecks(_ folder: URL) async throws {
+        let file = folder.appending(path: "Records.flowstate")
+        let source = folder.appending(path: "records.jpg")
+        try fixture(at: source, stripes: false)
+        let engine = Imaging(previews: folder)
+        var photo = try await engine.ingest(source)
+        photo.edits.basic = BasicEdits()
+        photo.edits.basic?.shadows = 18
+        photo.edits.tint = 7
+        try Catalogue.project(file, cache: folder, create: true).save([photo])
+        try run(file, "UPDATE photos SET record=json_set(record,'$.future',42,'$.edits.basic.future',17)")
+        photo.edits = Edits()
+        try Catalogue.project(file, cache: folder).save([photo])
+        let values = try text(file, """
+            SELECT json_array(json_extract(record,'$.future'),json_extract(record,'$.edits.basic.future'),
+                              json_extract(record,'$.edits.basic.shadows'),json_extract(record,'$.edits.tint')) FROM photos
+            """)
+        try expect(values == "[42,17,0,null]", "reset clears known fields and retains unknown controls")
+
+        let saved = SavedFilter(name: "Saved")
+        try Catalogue.project(file, cache: folder).saveFilters([saved])
+        try run(file, "UPDATE saved_filters SET record=json_set(record,'$[0].metadata.future',19)")
+        try Catalogue.project(file, cache: folder).saveFilters([SavedFilter(name: "Another"), saved])
+        try expect(try text(file, "SELECT json_extract(record,'$[1].metadata.future') FROM saved_filters") == "19",
+                   "adding another smart collection preserves unknown filter options")
+
+        try run(file, "DROP TABLE saved_filters; UPDATE photos SET path='wrong'")
+        let before = try Data(contentsOf: file)
+        do {
+            _ = try Catalogue.project(file, cache: folder).loadUpdated()
+            throw Failure("Opened a photo under another key")
+        } catch let error as Failure where error.errorDescription == "A photo does not match its catalogue entry." {}
+        try expect(try Data(contentsOf: file) == before, "failed open rolls back schema changes")
     }
 
     // Version 1 catalogues hold edited JPEG and RAW photos, some with the original away.
@@ -101,7 +137,7 @@ extension Checks {
         try FileManager.default.copyItem(at: file, to: copy)
         let library = try Catalogue.project(file, cache: cache)
         let written = try library.load()
-        try expect(written.map(\.id) == [source.path, copyID] && written.allSatisfy { $0.renderingVersion == 1 && $0.rendering == nil },
+        try expect(written.map(\.id.value) == [source.path, copyID] && written.allSatisfy { $0.renderingVersion == 1 && $0.rendering == nil },
                    "photos and virtual copies in an existing catalogue have the first version")
         let photos = try library.loadUpdated()
         try expect(photos.map(\.renderingVersion) == [Rendering.current, Rendering.current] && photos.map(\.edits) == written.map(\.edits) &&

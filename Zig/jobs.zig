@@ -1,0 +1,185 @@
+const std = @import("std");
+const alloc = std.heap.c_allocator;
+
+const Progress = extern struct {
+    total: usize,
+    workers: usize,
+    pending: usize = 0,
+    completed: usize = 0,
+    written: usize = 0,
+    skipped: usize = 0,
+    failed: usize = 0,
+    refresh: bool = false,
+};
+
+// A slot always indexes the immutable batch, never the live selection.
+// One owner admits work and acknowledges each result in completion order.
+export fn sg_queue_next(q: *Progress) isize {
+    if (q.pending >= q.workers or q.completed + q.pending == q.total) return -1;
+    const slot = q.completed + q.pending;
+    q.pending += 1;
+    return @intCast(slot);
+}
+
+export fn sg_queue_finish(p: *Progress, written: usize, skipped: usize, failed: usize) void {
+    std.debug.assert(p.pending != 0);
+    p.pending -= 1;
+    p.completed += 1;
+    p.written += written;
+    p.skipped += skipped;
+    p.failed += failed;
+    p.refresh = written != 0 and (p.written == 1 or p.written % 25 == 0);
+}
+
+test "failed imports and overlapping exports never repeat or drop a batch slot" {
+    for (1..3) |workers| {
+        var q = Progress{ .total = 3, .workers = workers };
+        for (0..workers) |i| try std.testing.expectEqual(i, sg_queue_next(&q));
+        try std.testing.expectEqual(-1, sg_queue_next(&q));
+        sg_queue_finish(&q, 0, 0, 1);
+        try std.testing.expectEqual(workers, sg_queue_next(&q));
+        sg_queue_finish(&q, 1, 0, 0);
+        try std.testing.expect(q.refresh);
+        if (workers == 1) try std.testing.expectEqual(2, sg_queue_next(&q));
+        sg_queue_finish(&q, 0, 1, 0);
+        try std.testing.expectEqual(-1, sg_queue_next(&q));
+        try std.testing.expect(q.written == 1 and q.failed == 1 and q.skipped == 1 and q.completed == q.total);
+    }
+}
+
+// Pair only the two selected siblings. The first selected item determines
+// numbering even when its partner supplies the rendered image.
+const Text = []const u8;
+const Span = @import("model.zig").Span;
+const Input = extern struct {
+    id: Span,
+    family: Span,
+    camera: Span,
+    capture: Span,
+    stem: Span,
+    folded: Span,
+    raw: bool,
+    jpeg: bool,
+
+    fn read(input: Input, bytes: [*]const u8, slot: usize) Source {
+        return .{
+            .slot = slot,
+            .id = input.id.read(bytes),
+            .family = input.family.read(bytes),
+            .camera = input.camera.read(bytes),
+            .capture = input.capture.read(bytes),
+            .stem = input.stem.read(bytes),
+            .folded = input.folded.read(bytes),
+            .raw = input.raw,
+            .jpeg = input.jpeg,
+        };
+    }
+};
+
+const Source = struct {
+    slot: usize,
+    id: Text,
+    family: Text,
+    camera: Text,
+    capture: Text,
+    stem: Text,
+    folded: Text,
+    raw: bool,
+    jpeg: bool,
+};
+
+const Batch = extern struct {
+    prefix: Span,
+    first: i64,
+    padded: bool,
+    jpeg: bool,
+    tiff: bool,
+};
+
+const Delivery = struct {
+    source: usize,
+    jpeg: ?usize = null,
+    raw: ?usize = null,
+    name: Text = "",
+};
+
+fn compatible(x: Text, y: Text) bool {
+    return x.len == 0 or y.len == 0 or std.mem.eql(u8, x, y);
+}
+
+fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch) ![]u8 {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const prefix = batch.prefix.read(bytes);
+    const Family = struct { count: usize = 0, raw: ?Source = null, jpeg: ?Source = null };
+    var families: std.StringHashMapUnmanaged(Family) = .empty;
+    for (photos, 0..) |input, slot| {
+        const p = input.read(bytes, slot);
+        const entry = try families.getOrPut(a, p.family);
+        if (!entry.found_existing) entry.value_ptr.* = .{};
+        const group = entry.value_ptr;
+        group.count += 1;
+        if (p.raw) group.raw = p;
+        if (p.jpeg) group.jpeg = p;
+    }
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    var names: std.StringHashMapUnmanaged(usize) = .empty;
+    var candidate: std.ArrayList(u8) = .empty;
+    var result: std.ArrayList(Delivery) = .empty;
+    var index: usize = 0;
+    for (photos, 0..) |input, slot| {
+        const p = input.read(bytes, slot);
+        if ((try seen.getOrPut(a, p.id)).found_existing) continue;
+        var item = Delivery{ .source = slot, .jpeg = if (batch.jpeg) slot else null, .raw = if (p.raw) slot else null };
+        const group = families.get(p.family).?;
+        if (group.count == 2 and group.raw != null and group.jpeg != null) {
+            const raw = group.raw.?;
+            const jpeg = group.jpeg.?;
+            if (compatible(raw.camera, jpeg.camera) and compatible(raw.capture, jpeg.capture)) {
+                item.raw = raw.slot;
+                if (batch.jpeg) item.jpeg = jpeg.slot;
+                try seen.put(a, raw.id, {});
+                try seen.put(a, jpeg.id, {});
+            }
+        }
+        if (batch.jpeg or batch.tiff or item.raw != null) {
+            if (prefix.len != 0) {
+                var digits: [19]u8 = undefined;
+                const n = @import("delivery.zig").sequence(batch.first, index, batch.padded, &digits, digits.len);
+                if (n == 0) return error.Sequence;
+                item.name = try std.mem.concat(a, u8, &.{ prefix, "-", digits[0..n] });
+            } else {
+                // Every reserved name can also be a later source stem.
+                const entry = try names.getOrPut(a, p.folded);
+                if (!entry.found_existing) {
+                    entry.value_ptr.* = 2;
+                    item.name = p.stem;
+                } else {
+                    while (true) {
+                        const suffix = entry.value_ptr.*;
+                        entry.value_ptr.* += 1;
+                        candidate.clearRetainingCapacity();
+                        try candidate.print(a, "{s}-{d}", .{ p.folded, suffix });
+                        if (names.contains(candidate.items)) continue;
+                        try names.put(a, try a.dupe(u8, candidate.items), 2);
+                        item.name = try std.fmt.allocPrint(a, "{s}-{d}", .{ p.stem, suffix });
+                        break;
+                    }
+                }
+            }
+            index += 1;
+        }
+        try result.append(a, item);
+    }
+    return std.json.Stringify.valueAlloc(alloc, result.items, .{});
+}
+
+export fn sg_delivery_plan(data: [*]const u8, photos: [*]const Input, count: usize, batch: Batch, size: *usize) ?[*]u8 {
+    const output = plan(data, photos[0..count], batch) catch |err| {
+        size.* = if (err == error.Sequence) 1 else 0;
+        return null;
+    };
+    size.* = output.len;
+    return output.ptr;
+}

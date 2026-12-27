@@ -38,6 +38,10 @@ extension Checks {
         let originalB = try Data(contentsOf: b)
         let library = try Catalogue(at: shoot)
         let batchA = try await ImportBatch(engine: engine, destination: folderA, photographer: "  ", library: [])
+        do {
+            _ = try await batchA.add(a, publish: { _ in throw Failure("Catalogue write refused") })
+            throw Failure("Import ignored a failed catalogue save")
+        } catch let error as Failure where error.errorDescription == "Catalogue write refused" {}
         guard let alex = try await batchA.add(a) else { throw Failure("Missing first frame") }
         try expect(alex.photographer == "Alex" && !alex.tags.contains("Alex"), "embedded artist fallback independent of tags")
 
