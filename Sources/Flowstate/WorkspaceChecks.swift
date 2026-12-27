@@ -225,6 +225,11 @@ import os
         check("Retry protects a restored original across filename case") { try checkRestoredReplacement(root) }
         check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
         check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
+        check("Quit during an export or a copy asks first and leaves only whole files") { try checkQuitting(root) }
+        check("flowstate Help opens the README on GitHub") {
+            guard Flowstate.help.absoluteString == "https://github.com/paulbalaji/flowstate#readme" else { throw Failure("Help opens \(Flowstate.help)") }
+            return true
+        }
         check("marks for photos an export did not write") { try checkExportMarks(root) }
         check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
         check("small targets reach into the empty space around them") { try checkTargets() }
@@ -2761,6 +2766,11 @@ func checkMixedDeliveries(_ root: URL) throws {
         try press(49, " ")
         guard (lib.workspace.zoom != 0) == zoomed else { throw Failure("Space does not zoom after a number closes") }
     }
+    try open()
+    for (code, text) in [(UInt16(18), "1"), (47, "."), (26, "7")] { try press(code, text) }
+    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    let kept = try catalogue.load()[0].edits.exposure
+    guard kept == 1.7 else { throw Failure("Quitting before Return keeps Exposure \(kept) instead of 1.7") }
     return true
 }
 
@@ -3753,6 +3763,148 @@ private func checkImportSafety() throws -> Bool {
           try catalogue.load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
         throw Failure("Cancelled export wrote another file or lost a newer edit")
     }
+    return true
+}
+
+/// FLOWSTATE_TEST_PHOTOS names a folder with at least 12 photos to export instead of the one in the app.
+@MainActor private func checkQuitting(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, total = 12
+    let folder = root.appending(path: "Quitting")
+    try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+    var sources = [URL]()
+    if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_PHOTOS"] {
+        sources = try manager.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "jpg" }.sorted { $0.path < $1.path }
+    } else if let photo = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") {
+        sources = Array(repeating: photo, count: total)
+    }
+    guard sources.count >= total else { throw Failure("Not enough photos to export") }
+    let originals = try sources.prefix(total).enumerated().map { index, source in
+        let url = folder.appending(path: "photo-\(index + 1).jpg")
+        try manager.copyItem(at: source, to: url)
+        return url
+    }
+    func result<T: Sendable>(_ name: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
+        var result: Result<T, Error>?
+        Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
+        try waitFor(name) { result != nil }
+        guard let result else { throw Failure(name) }
+        return try result.get()
+    }
+    let catalogue = try Catalogue(at: folder.appending(path: "Catalogue"))
+    let lib = try Library(catalogue: catalogue)
+    try catalogue.save(result("Reading the photos") { [worker = lib.worker] in
+        var photos = [Photo]()
+        for url in originals { photos.append(try await worker.ingest(url)) }
+        return photos
+    })
+    let library = try Library(catalogue: catalogue), projects = Projects(library: library)
+    library.selected = Set(library.photos.map(\.id))
+
+    /// Quits once and returns the question and whether macOS would end the app.
+    func quit(_ library: Library, _ projects: Projects, answer: Bool, limit: Duration = .seconds(30)) throws -> (asked: [String], ends: Bool) {
+        let quitting = Quitting()
+        var asked = [String](), ended = false
+        quitting.projects = projects
+        quitting.limit = limit
+        quitting.ask = { alert in
+            asked = [alert.messageText, alert.informativeText] + alert.buttons.map(\.title)
+            return answer
+        }
+        quitting.end = { ended = true }
+        switch quitting.applicationShouldTerminate(NSApplication.shared) {
+        case .terminateNow: return (asked, true)
+        case .terminateCancel: return (asked, false)
+        default:
+            try waitFor("Quit never ended") { ended }
+            return (asked, true)
+        }
+    }
+    func destination(_ name: String) throws -> URL {
+        let url = folder.appending(path: name)
+        try manager.createDirectory(at: url, withIntermediateDirectories: false)
+        return url
+    }
+    func files(_ folder: URL) throws -> [String] { try manager.contentsOfDirectory(atPath: folder.path) }
+    func export(to folder: URL) throws {
+        var options = ExportOptions()
+        options.format = .tiff
+        library.export(try result("Export plan") { [options] in
+            try await library.worker.prepareExport(library.selection, catalogue: library.photos, folder: folder, options: options)
+        })
+    }
+    func whole(_ folder: URL) throws -> Int {
+        let names = try files(folder)
+        for name in names {
+            guard !name.hasPrefix("."), let source = CGImageSourceCreateWithURL(folder.appending(path: name) as CFURL, nil),
+                  CGImageSourceCreateImageAtIndex(source, 0, nil)?.dataProvider?.data != nil else { throw Failure("Quit left \(name)") }
+        }
+        return names.count
+    }
+
+    for (work, text) in [(UnfinishedWork(left: 1, total: 1), "1 photo hasn’t been exported yet."),
+                         (UnfinishedWork(left: 1, total: 12), "1 of 12 photos hasn’t been exported yet."),
+                         (UnfinishedWork(left: 7, total: 12), "7 of 12 photos haven’t been exported yet."),
+                         (UnfinishedWork(importing: true, left: 12, total: 12), "12 photos haven’t been imported yet.")] {
+        guard work.question.informativeText == text else { throw Failure("Question before quitting: \(work.question.informativeText)") }
+    }
+    guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks without an export") }
+
+    // One file a crash left behind, one that another flowstate is still writing, one that could be anybody's.
+    let kept = try destination("Kept")
+    let names = [".flowstate-\(UUID().uuidString).partial", ".flowstate-\(UUID().uuidString).partial", ".\(UUID().uuidString)"]
+    for name in names { try Data([1]).write(to: kept.appending(path: name)) }
+    let writing = open(kept.appending(path: names[1]).path, O_RDONLY)
+    guard flock(writing, LOCK_EX | LOCK_NB) == 0 else { throw Failure("Cannot lock the test file") }
+    try export(to: kept)
+    try waitFor("No photo was exported") { library.unfinished?.left ?? total < total }
+    let left = library.unfinished?.left ?? 0
+    guard try quit(library, projects, answer: false) == (["Quit while exporting?", UnfinishedWork(left: left, total: total).question.informativeText,
+                                                          "Keep Exporting", "Quit"], false) else { throw Failure("Keep Exporting") }
+    try waitFor("The export did not go on") { library.job == nil }
+    close(writing)
+    let hidden = try files(kept).filter { $0.hasPrefix(".") }
+    guard Set(hidden) == Set(names[1...]) else { throw Failure("Hidden files after an export: \(hidden)") }
+    for name in hidden { try manager.removeItem(at: kept.appending(path: name)) }
+    guard try whole(kept) == total, library.exportSummary == nil else { throw Failure("Keep Exporting lost photos") }
+    guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks after an export") }
+
+    // Quit as a file is being written, each time with one more finished. Export Again takes the same way out.
+    for attempt in 0..<4 {
+        let place = try destination("Quit \(attempt)")
+        if attempt == 3 {
+            library.previousExport = try result("Export plan") {
+                try await library.worker.prepareExport(library.selection, catalogue: library.photos, folder: place, options: ExportOptions())
+            }.previous
+            library.exportAgain()
+        } else { try export(to: place) }
+        try waitFor("Never writing a file after \(attempt) finished") {
+            let hidden = try files(place).map { $0.hasPrefix(".") }
+            return hidden.contains(true) && hidden.count { !$0 } >= attempt
+        }
+        let answer = try quit(library, projects, answer: true)
+        let count = try whole(place)
+        guard answer.asked.count == 4, answer.ends, library.job == nil, count >= attempt, count < total else { throw Failure("Quit ends with \(count) files, asked \(answer.asked)") }
+        library.cancelPresentation()
+    }
+
+    // Copying in from a card stops the same way.
+    let copies = try destination("Copies")
+    let importer = try Library(catalogue: Catalogue(at: folder.appending(path: "Import"))), importing = Projects(library: importer)
+    importer.ingest(originals, destination: copies, photographer: "")
+    try waitFor("Nothing was copied") { try !files(copies).isEmpty }
+    guard try quit(importer, importing, answer: true).asked.first == "Quit while importing?", importer.job == nil,
+          try whole(copies) < total else { throw Failure("Quit while copying") }
+
+    // A drive that stopped responding ignores the cancellation.
+    var release: CheckedContinuation<Void, Never>?
+    importer.run { await withCheckedContinuation { release = $0 } }
+    try waitFor("No stalled job") { release != nil }
+    importer.unfinished = UnfinishedWork(left: 1, total: 1)
+    guard try quit(importer, importing, answer: true, limit: .milliseconds(200)).ends, importer.job != nil else { throw Failure("A stalled drive holds up Quit") }
+    release?.resume()
+    try waitFor("The stalled job did not end") { importer.job == nil }
     return true
 }
 

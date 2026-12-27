@@ -1720,10 +1720,13 @@ final class Library {
     @ObservationIgnored private var jobGeneration = 0
     @ObservationIgnored private var journal: Catalogue.Journal?
     @ObservationIgnored var workingFile: String?
+    /// Photos an export or a copy has yet to finish, for the question before quitting.
+    @ObservationIgnored var unfinished: UnfinishedWork?
 
     func run(wait: String? = nil, _ operation: @escaping @MainActor () async throws -> Void) {
         guard job == nil else { return }
         jobWait = wait
+        unfinished = nil
         let generation = jobGeneration
         job = Task {
             defer { if generation == jobGeneration { job = nil; jobWait = nil; workingFile = nil; journal = nil } }
@@ -2012,6 +2015,7 @@ final class Library {
         run(wait: "Finish importing first") { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"
+            if destination != nil { unfinished = UnfinishedWork(importing: true, left: files.count, total: files.count) }
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
             let generation = jobGeneration
             var folder: URL?, other: URL?, sources = Set<URL>()
@@ -2078,6 +2082,7 @@ final class Library {
             for (i, item) in ready.enumerated() {
                 if Task.isCancelled { break }
                 let file = item.source
+                unfinished?.left = ready.count - i
                 workingFile = file.lastPathComponent
                 status = "Opening \(i+1) of \(ready.count)  ·  \(file.lastPathComponent)"
                 do {
@@ -2105,6 +2110,7 @@ final class Library {
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
             }
             guard generation == jobGeneration else { return }
+            unfinished = nil
             let notAdded = failures.count - transferFailures
             workingFile = nil
             var changed = await batch.recheck()
@@ -2180,6 +2186,7 @@ final class Library {
         let targets = selection
         run(wait: Self.exportWait) { [self] in
             status = "Checking export folder…"
+            unfinished = UnfinishedWork(left: targets.count, total: targets.count)
             let prepared = try await worker.prepareExport(targets, catalogue: photos, repeating: previous)
             try Task.checkCancellation()
             status = "Ready"
@@ -2245,12 +2252,14 @@ final class Library {
         exporting = Dictionary(batch.photoIDs.map { ($0, .waiting) }) { first, _ in first }
         defer { if generation == jobGeneration { exporting = exporting.mapValues { _ in .unfinished } } }
         status = "Exporting 0 of \(batch.count)"
+        unfinished = UnfinishedWork(left: batch.count, total: batch.count)
         let results = try await worker.export(batch, journal: journal) { [self] finished, ids, failed in
             guard generation == jobGeneration else { return }
             if !Task.isCancelled {
                 for id in ids { exporting[id] = failed.contains(id) ? .unfinished : nil }
             }
             status = "Exporting \(finished) of \(batch.count)"
+            unfinished?.left = batch.count - finished
         }
         guard generation == jobGeneration else { return }
         let written = results.reduce(0) { $0 + $1.written.count }

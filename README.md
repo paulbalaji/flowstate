@@ -204,7 +204,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - With JPEGmini Pro installed, you can open finished JPEGs there. The app remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
 
-If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings.
+If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. **In development for 0.5.0** · Quitting during an export or a copy asks first.
 
 ### Keep another edit
 

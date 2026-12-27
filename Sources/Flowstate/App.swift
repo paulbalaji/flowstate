@@ -36,7 +36,10 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
 }
 
 struct Flowstate: App {
+    static let help = URL(string: "https://github.com/paulbalaji/flowstate#readme")!
+    @NSApplicationDelegateAdaptor private var quitting: Quitting
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     private var library: Library? { projects.opening ? nil : projects.library }
@@ -80,6 +83,8 @@ struct Flowstate: App {
             .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
             .preferredColorScheme(.dark).tint(.quietInk).focusEffectDisabled()
             .onAppear {
+                quitting.projects = projects
+                quitting.reopen = { openWindow(id: "main") }
                 // Test runs stay behind whatever is being used on this Mac.
                 if ProcessInfo.processInfo.environment["FLOWSTATE_BACKGROUND"] != nil {
                     NSApp.setActivationPolicy(.accessory)
@@ -126,6 +131,9 @@ struct Flowstate: App {
                 Button("Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
                     .disabled(projects.busy || library?.current == nil)
+            }
+            CommandGroup(replacing: .help) {
+                Button("flowstate Help") { openURL(Self.help) }.keyboardShortcut("?")
             }
             CommandMenu("Library") {
                 Button("New Collection from Selection…") { library?.sheet = .album }

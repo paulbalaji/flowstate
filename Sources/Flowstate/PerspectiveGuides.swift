@@ -33,7 +33,7 @@ struct PerspectiveGuides: View {
             Text("Draw along two to four edges. Choose up to two verticals and two horizontals.")
             Color.well.overlay {
                 if let image {
-                    Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                    Image(image, scale: 1, label: Text(photo.name)).resizable().aspectRatio(contentMode: .fit)
                         .overlay { GeometryReader { proxy in guides(size: proxy.size) } }
                 } else if failure.isEmpty {
                     ProgressView().controlSize(.small)

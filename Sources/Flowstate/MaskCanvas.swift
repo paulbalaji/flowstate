@@ -15,8 +15,8 @@ struct MaskCanvas: View {
         if let frame = session.frame {
             ZStack {
                 if session.overlayShown, let image = session.brush.overlay {
-                    Image(decorative: image, scale: 1).resizable().interpolation(.medium)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                    Image(image, scale: 1, label: Text("Mask overlay")).resizable().interpolation(.medium)
+                        .allowsHitTesting(false)
                 } else if session.overlayShown, !session.newBrush, let record = session.photo?.edits.masks, let mask = session.selectedIndex {
                     MaskOverlay(request: .init(frame: frame, record: record, mask: mask, colour: session.colour, quick: session.dragging, guided: session.guide != nil), guide: session.guide)
                 }
@@ -45,8 +45,8 @@ private struct MaskOverlay: View {
 
     var body: some View {
         Color.clear
-            .overlay { if let image { Image(decorative: image, scale: 1).resizable().interpolation(.medium) } }
-            .allowsHitTesting(false).accessibilityHidden(true)
+            .overlay { if let image { Image(image, scale: 1, label: Text("Mask overlay")).resizable().interpolation(.medium) } }
+            .allowsHitTesting(false)
             .task(id: request) {
                 // Show a finished picture even if the shape has moved on since.
                 if let next = await MaskPainter.shared.overlay(request, guide), !Task.isCancelled { image = next }
