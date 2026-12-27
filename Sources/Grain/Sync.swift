@@ -104,7 +104,7 @@ extension Edits {
     // RAW temperature and tint are absolute. A finished picture has only
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
-                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil) throws -> (edits: [Edits], skipped: Int) {
+                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false) throws -> (edits: [Edits], skipped: Int) {
         var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
         // Only transfers between photos combine local work. Internal group
         // restoration (including Undo and panel comparisons) still replaces it.
@@ -114,7 +114,7 @@ extension Edits {
                 if groups.contains(.heal) {
                     values[i].repairs = try repairs.map { try $0.adding(to: own.repairs) } ?? own.repairs
                 }
-                if groups.contains(.masks) {
+                if groups.contains(.masks), preset || masks?.hasSubject != true {
                     values[i].masks = masks.flatMap { MaskSet.add($0, to: own.masks) } ?? own.masks
                 }
             }

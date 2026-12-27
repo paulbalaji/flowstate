@@ -9,12 +9,16 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     var book: BrushBook?
     var brushFailure: String?
     package var hasSubject: Bool { book.map { sg_has_subject($0.handle) } ?? false }
-    package var subjectWarning: String? {
-        guard let book, sg_subject_missing(book.handle) else { return nil }
-        return "A Subject mask is missing or damaged. Its adjustments are off."
+    package var maskWarning: String? {
+        guard let book, sg_brush_incomplete(book.handle), let set = try? MaskSet(self) else { return nil }
+        defer { withExtendedLifetime((set, book)) {} }
+        let names = set.items(width: 1, height: 1).enumerated().compactMap { index, item in
+            sg_mask_missing(book.handle, set.handle, index) ? item.name : nil
+        }
+        return "Missing mask data for " + names.joined(separator: ", ") + ". Other adjustments still apply."
     }
 
-    package static func == (lhs: Self, rhs: Self) -> Bool { lhs.json == rhs.json && lhs.brushFailure == rhs.brushFailure && lhs.subjectWarning == rhs.subjectWarning }
+    package static func == (lhs: Self, rhs: Self) -> Bool { lhs.json == rhs.json && lhs.brushFailure == rhs.brushFailure && lhs.maskWarning == rhs.maskWarning }
     package func hash(into hasher: inout Hasher) { hasher.combine(json) }
 
     package init(json: String) { self.json = json }
@@ -224,7 +228,8 @@ package final class MaskSet {
 
     /// The photo's own masks followed by a preset's. Nil when the two can't be combined.
     static func add(_ added: MaskRecord, to target: MaskRecord?) -> MaskRecord? {
-        guard !added.hasSubject, let new = try? MaskSet(added) else { return nil }
+        guard let new = try? MaskSet(added), !new.newer else { return nil }
+        if target == nil { return added }
         var mine: MaskSet?
         if let target {
             guard let set = try? MaskSet(target) else { return nil }

@@ -173,7 +173,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package struct Snapshot: Codable, Identifiable, Sendable {
         package let id: UUID
         package var name: String
-        package let edits: Edits
+        package internal(set) var edits: Edits
 
         package init(name: String, edits: Edits) {
             self.id = UUID()
@@ -564,8 +564,15 @@ package final class Catalogue {
     // Undo and History store the same references as the photo JSON.
     // Resolve their nodes from this project before displaying or saving.
     package func restoreMasks(in photo: inout Photo) {
-        photo.edits.masks?.readBrushes(db)
+        restoreMasks(in: &photo.edits)
+        if let count = photo.snapshots?.count {
+            for index in 0..<count { restoreMasks(in: &photo.snapshots![index].edits) }
+        }
         photo.rendering?.earlier?.edits.masks?.readBrushes(db)
+    }
+
+    package func restoreMasks(in edits: inout Edits) {
+        if edits.masks?.book == nil { edits.masks?.readBrushes(db) }
     }
 
     private static func decodePage(_ page: Data) throws -> [(Photo, Data)] {
@@ -594,9 +601,8 @@ package final class Catalogue {
         try readPhotos { photo, _ in
             try Task.checkCancellation()
             if photo.renderingVersion < rendering { updatingPhotos = true }
-            if let reason = photo.edits.masks?.brushFailure ?? photo.rendering?.earlier?.edits.masks?.brushFailure
-                ?? photo.edits.masks?.subjectWarning ?? photo.rendering?.earlier?.edits.masks?.subjectWarning {
-                throw Failure(reason)
+            for case let mask? in [photo.edits.masks, photo.rendering?.earlier?.edits.masks] + (photo.snapshots ?? []).map({ $0.edits.masks }) {
+                if let reason = mask.brushFailure ?? mask.maskWarning { throw Failure(reason) }
             }
         }
         _ = try savedFilters()
@@ -691,7 +697,11 @@ package final class Catalogue {
         var data = [UInt8]()
         var books = [OpaquePointer?]()
         for photo in photos {
-            for case let masks? in [photo.edits.masks, photo.rendering?.earlier?.edits.masks] {
+            // The node table is append-only. Undo, History, copies and exports can
+            // still use a chain after its last visible brush has been reset.
+            var records = [photo.edits.masks, photo.rendering?.earlier?.edits.masks]
+            if let snapshots = photo.snapshots { records += snapshots.map { $0.edits.masks } }
+            for case let masks? in records {
                 if let reason = masks.brushFailure { throw Failure(reason) }
                 if let book = masks.book {
                     guard photo.renderingVersion >= sg_brush_version() else { throw Failure("Update this catalogue before painting.") }
@@ -905,7 +915,7 @@ package struct ExportRecord: Decodable, Sendable {
     let owner: String
     let ownerDigest: String?
     package let photo: Source
-    package let edits: Edits
+    package internal(set) var edits: Edits
     package let settings: ExportOptions
     package let rendering: Int
     package let finished: Int64
@@ -983,9 +993,10 @@ extension Catalogue {
                                             filename: filename, bytes: bytes, picture: picture)
             let db = catalogue.db
             let current = sg_catalogue_changes(db)
+            defer { withExtendedLifetime(source.edits.masks?.book) {} }
             try digest.withUnsafeBytes { raw in
                 try catalogue.check(sg_catalogue_record_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
-                                                             Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress))
+                                                             Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress, source.edits.masks?.book?.handle))
             }
             // Recording an export cannot change any original path.
             if revision == current { revision = sg_catalogue_changes(db) }
@@ -999,7 +1010,9 @@ extension Catalogue {
         defer { sg_catalogue_rows_close(rows) }
         var results = [ExportRecord]()
         while let bytes = try next(rows) {
-            results.append(try JSONDecoder().decode(ExportRecord.self, from: bytes))
+            var record = try JSONDecoder().decode(ExportRecord.self, from: bytes)
+            restoreMasks(in: &record.edits)
+            results.append(record)
         }
         return results
     }

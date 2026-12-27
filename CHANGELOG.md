@@ -35,6 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Snapshots and recovered exports keep painted and Subject masks. Personal presets carry them between catalogues. If a mask is missing, its name appears and the other adjustments still apply.
+
 - Older catalogues remember which way up a photo goes once Develop or Export has checked the original.
 - Pasting a crop no longer skips photos just after reconnecting them or moving their folder. Export uses the known orientation when choosing between a RAW and its JPEG.
 - Export tells you to start again if a drive returns without a usable destination folder.

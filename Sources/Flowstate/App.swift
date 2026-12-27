@@ -638,7 +638,7 @@ struct Workspace: View {
                     Label("Checking originals…", systemImage: "stop.circle")
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
             }
-            if let warning = lib.active?.edits.masks?.subjectWarning { Text(warning) }
+            if let warning = lib.active?.edits.masks?.maskWarning { Text(warning) }
             else if lib.status != "Ready", !lib.checkingOriginals || lib.job != nil { Text(lib.status).lineLimit(1).help(lib.status) }
             if let folder = lib.exportedFolder {
                 Button("Show in Finder") { Finder.show(folder) }

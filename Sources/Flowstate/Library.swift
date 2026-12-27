@@ -294,7 +294,9 @@ final class Library {
     private(set) var copied: (source: Photo, groups: Set<EditGroup>)?
     func history(_ key: Photo.ID) -> [Edits]? {
         _ = photos
-        return model.history(key)
+        guard var steps = model.history(key) else { return nil }
+        for i in steps.indices { catalogue.restoreMasks(in: &steps[i]) }
+        return steps
     }
     let keyboard = WorkspaceKeys.Focus()
     // Only the two pictures read this. A slider draft can become an edit when
@@ -1121,7 +1123,7 @@ final class Library {
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
-               from source: Photo? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, confirmation: String = "") {
+               from source: Photo? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "") {
         if let source, !canEdit(source) { reportSkipped(1); return }
         guard canChangeSelection else { return }
         let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
@@ -1141,7 +1143,7 @@ final class Library {
             let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
             let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
                                                        groups: groups, previous: source?.edits, preservingBalance: pending,
-                                                       cropOf: made)
+                                                       cropOf: made, preset: preset)
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             updateEdits(Set(replacements.keys)) { photo in
@@ -1155,7 +1157,7 @@ final class Library {
             }
             let skipMasks = if let source {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)
-            } else { groups.contains(.masks) && edits.masks?.hasSubject == true }
+            } else { !preset && groups.contains(.masks) && edits.masks?.hasSubject == true }
             if skipMasks && !recipients.isEmpty {
                 message = "Masks skipped because the selection includes Subject." + (message.isEmpty ? "" : " " + message)
             }

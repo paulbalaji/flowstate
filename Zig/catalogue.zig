@@ -926,9 +926,10 @@ pub export fn sg_catalogue_query_originals(self: *Catalogue) ?*Rows {
     return self.prepare("SELECT coalesce(group_concat(path,char(0)),'') FROM (SELECT path FROM photos ORDER BY path)") catch null;
 }
 
-pub export fn sg_catalogue_record_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
+pub export fn sg_catalogue_record_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8, book: ?*const Book) i32 {
     self.begin("INSERT INTO export_values(value) VALUES(?),(?),(?) ON CONFLICT(value) DO NOTHING") catch return -1;
     defer self.rollback();
+    if (book) |nodes| brushes.save(self.db, &.{nodes}) catch return status(self.fail("Could not save the exported masks."));
     recordExport(self, key, photo, edits, settings, rendering, digest) catch return -1;
     return status(self.commit());
 }

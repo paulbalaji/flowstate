@@ -47,3 +47,106 @@ import SwiftUI
     lib.paste()
     guard try catalogue.load()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
 }
+
+private let drawingSize = CGSize(width: 480, height: 320)
+
+@MainActor private func localLibrary(_ root: URL) throws -> Library {
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let catalogue = try Catalogue(at: root.appending(path: "Project"))
+    guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 320, bitsPerSample: 8,
+        samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+        let pixels = bitmap.bitmapData else { throw Failure("No bitmap") }
+    for y in 0..<320 { memset(pixels + y * bitmap.bytesPerRow, Int32(60 + y / 4), bitmap.bytesPerRow) }
+    for y in 156..<164 { memset(pixels + y * bitmap.bytesPerRow + 260 * 3, 240, 8 * 3) }
+    guard let bytes = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }
+    let photos = try (0...1).map { i in
+        let url = root.appending(path: "frame-\(i).jpg")
+        try bytes.write(to: url)
+        return try workspacePhoto(url, bytes: bytes, width: 480, height: 320)
+    }
+    try catalogue.save(photos)
+    let lib = try Library(catalogue: catalogue)
+    lib.select(photos[0])
+    lib.send(.develop)
+    return lib
+}
+
+@MainActor private func paint(_ lib: Library, release: Bool = true) throws {
+    if !lib.masking { lib.send(.mask) }
+    let session = lib.masks
+    session.learnFrame(of: lib.photos[0], portrait: false)
+    session.armBrush()
+    guard session.brush.begin(CGPoint(x: 80, y: 140), in: drawingSize, erase: false, session: session) else {
+        throw Failure("Could not start painting")
+    }
+    session.brush.move(CGPoint(x: 250, y: 140), session: session)
+    if release { session.brush.move(nil, session: session) }
+}
+
+@MainActor private func deliver(_ lib: Library, to folder: URL) throws -> URL {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    var batch: Result<DeliveryBatch, Error>?
+    Task {
+        do {
+            var options = ExportOptions()
+            options.conflict = .number
+            batch = .success(try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos, folder: folder, options: options))
+        } catch { batch = .failure(error) }
+    }
+    try waitFor("export plan") { batch != nil }
+    lib.export(try batch!.get())
+    try waitFor("export") { lib.job == nil }
+    if lib.presenting { lib.cancelPresentation() }
+    guard let url = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        .first(where: { $0.pathExtension == "jpg" }) else { throw Failure("No JPEG exported") }
+    return url
+}
+
+@MainActor func checkSavedMasks(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Paint"))
+    try paint(lib)
+    try waitFor("brush") { !lib.masks.brush.drawing }
+    lib.send(.finishTool)
+    let subject = try [Float(1), 0, 1, 0].withUnsafeBufferPointer {
+        try MaskSet.subject(lib.active?.edits.masks, mask: nil, combine: .add, width: 2, height: 2, pixels: $0, stride: 2)
+    }
+    lib.change { photo in
+        photo.edits.masks = subject.record
+        photo.edits.exposure = 1
+    }
+    let saved = lib.photos[0].edits
+    lib.beginSnapshot()
+    lib.saveSnapshot("Paint and Subject")
+    let presets = PresetStore(root: root.appending(path: "Portable"))
+    let file = try presets.save(name: "Local", folder: "Set", edits: saved, groups: [.masks, .exposure])
+    let output = try deliver(lib, to: root.appending(path: "Archive"))
+    lib.commit(lib.photos[0], Edits(), reset: true)
+    let other = try localLibrary(root.appending(path: "Other"))
+    guard let preset = presets.scan().presets.first else { throw Failure("Missing personal preset") }
+    other.apply(preset)
+    guard try other.catalogue.load()[0].edits == saved, other.error == nil else { throw Failure("Incomplete personal preset") }
+    let reopened = try Library(catalogue: lib.catalogue)
+    reopened.select(reopened.photos[0])
+    reopened.send(.develop)
+    guard let snapshot = reopened.active?.snapshots?.first else { throw Failure("No snapshot") }
+    reopened.applySnapshot(snapshot)
+    guard reopened.active?.edits == saved else { throw Failure("Incomplete snapshot") }
+    reopened.commit(reopened.photos[0], Edits(), reset: true)
+    guard reopened.findOriginal(output) else { throw Failure("Could not look up export") }
+    try waitFor("export history") { reopened.job == nil }
+    guard let match = reopened.originalSearch?.matches.first else { throw Failure("No exported edit") }
+    reopened.recover(match, asCopy: true)
+    guard reopened.photos.count == 3, reopened.active?.edits == saved else { throw Failure("Incomplete recovered edit") }
+
+    guard var json = try JSONSerialization.jsonObject(with: Data(contentsOf: file.id)) as? [String: Any] else {
+        throw Failure("Missing preset settings")
+    }
+    json.removeValue(forKey: "brushes")
+    try JSONSerialization.data(withJSONObject: json).write(to: file.id)
+    guard let broken = presets.scan().presets.first else { throw Failure("Lost other settings with missing mask data") }
+    other.select(other.photos[1])
+    other.apply(broken)
+    guard other.active?.edits.exposure == 1, other.active?.edits.masks?.maskWarning != nil, other.error == nil else {
+        throw Failure("Missing masks blocked the rest of a preset")
+    }
+}

@@ -307,7 +307,11 @@ package struct Preset: Identifiable, Sendable {
 
     package func apply(to edits: inout Edits, raw: Bool = false) {
         if let saved {
-            edits.apply(saved.edits, groups: saved.applicable(raw: raw))
+            let groups = saved.applicable(raw: raw)
+            edits.apply(saved.edits, groups: groups.subtracting([.masks]))
+            if groups.contains(.masks), let masks = saved.edits.masks {
+                edits.masks = MaskSet.add(masks, to: edits.masks) ?? edits.masks
+            }
             return
         }
         if supported.contains("PerspectiveUpright") {

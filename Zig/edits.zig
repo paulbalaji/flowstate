@@ -206,6 +206,7 @@ const SavedPreset = struct {
     folder: Json,
     raw: bool,
     settings: Json,
+    brushes: ?Json = null,
     size: ?Json = null, // of the photo a crop was made for
 };
 
@@ -216,6 +217,7 @@ const PresetRequest = struct {
     raw: bool = false,
     source: ?Json = null,
     selected: []const Json = &.{},
+    brushes: ?Json = null,
     size: ?Json = null,
 };
 
@@ -237,6 +239,7 @@ fn preset(a: Allocator, request: Text, file: Text) ![]u8 {
         if (r.source) |source| {
             saved.raw = r.raw;
             saved.size = r.size;
+            saved.brushes = r.brushes;
             for (groups) |g| {
                 var fields = try mutable(a, get(saved.settings, g.name));
                 const selected = for (r.selected) |choice| {
@@ -298,6 +301,7 @@ fn preset(a: Allocator, request: Text, file: Text) ![]u8 {
         .selected = selected.items,
         .skipped = skipped.items,
         .size = saved.size,
+        .brushes = saved.brushes,
     }, .{});
 }
 

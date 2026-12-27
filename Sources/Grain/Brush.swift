@@ -8,10 +8,28 @@ final class BrushBook: @unchecked Sendable {
     let handle: OpaquePointer
     init(_ handle: OpaquePointer) { self.handle = handle }
     deinit { sg_brush_release(handle) }
+    func packed() throws -> Data {
+        var length = 0
+        guard let bytes = sg_brush_pack(handle, &length) else { throw Failure("Could not save the masks.") }
+        defer { sg_bytes_free(bytes, length) }
+        return Data(bytes: bytes, count: length)
+    }
     var guided: Bool { sg_brush_guided(handle) }
 }
 
 extension MaskRecord {
+    mutating func readBrushes(from data: Data) throws {
+        let set = try MaskSet(self)
+        guard !set.newer else { return }
+        var restored: OpaquePointer?
+        defer { withExtendedLifetime(set) {} }
+        let status = data.withUnsafeBytes { bytes in
+            sg_brush_unpack(set.handle, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &restored)
+        }
+        guard status == 0 else { throw Failure("Could not read the saved masks.") }
+        book = restored.map(BrushBook.init)
+    }
+
     mutating func readBrushes(_ db: OpaquePointer) {
         guard let set = try? MaskSet(self), !set.newer else { return }
         var restored: OpaquePointer?

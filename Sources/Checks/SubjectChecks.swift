@@ -103,7 +103,7 @@ extension Checks {
             try run(restored, sql)
             let broken = try archive.load()[1]
             let actual = try codes(await engine.preview(broken, edge: 0))
-            try expect(broken.edits.masks?.subjectWarning != nil && actual == expected && actual[0] != actual[4 * (360 * 480 + 240)],
+            try expect(broken.edits.masks?.maskWarning != nil && actual == expected && actual[0] != actual[4 * (360 * 480 + 240)],
                        "a missing or damaged inverted Subject skips only its own layer")
         }
     }
