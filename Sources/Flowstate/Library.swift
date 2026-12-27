@@ -920,7 +920,7 @@ final class Library {
     private func saveChanges(at indices: [Int], _ changed: [Photo], retry: PhotoModel.Inverse? = nil) {
         guard !indices.isEmpty else { return }
         do {
-            let inverse = try undo.map { _ in try model.inverse(photos, slots: indices) }
+            let inverse = try undo.map { _ in try model.inverse(photos, slots: indices, replacingWith: changed) }
             try catalogue.save(changed)
             if let inverse { registerUndo(inverse) }
             for (i, p) in zip(indices, changed) {
