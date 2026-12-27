@@ -47,7 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fine detail in JPEG, HEIC, PNG and TIFF photos keeps its brightness when a large photo fits the window. Before, Compare and saved previews use the same resizing as export.
 - JPEG photos up to 2048 pixels on the long edge keep their colours in Develop and saved previews.
 - Photos smaller than 64 pixels on both sides now open at 100% with noise reduction applied.
-- Develop reports persistent display failures and marks transparent PNG and TIFF photos as previews when full-size detail is unavailable.
+- Develop reports persistent display failures. Transparent PNG and TIFF photos now show full detail at 100% and 200%.
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
 - Offline RAW photos keep their saved previews and earlier edits across successive catalogue updates.

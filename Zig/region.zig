@@ -110,7 +110,6 @@ const Original = union(enum) {
                     for (samples[j * pic.width ..][0..pic.width], 0..) |*dst, i| {
                         const x = coordinate(i, size[0], pic.origin[0], grid);
                         dst.* = src.pixels[y * size[0] + x];
-                        if (dst[3] != 65535) return error.Transparency;
                     }
                 }
                 var response: @import("develop_tone.zig").Table = undefined;
@@ -218,12 +217,24 @@ pub const Section = struct {
     fn finish(view: Section, original: Original, src: *d.Picture, s: d.Settings, output: [*]Pixel) !void {
         var dst = if (view.moved) try view.target.picture(view.canvas) else src.*;
         defer if (view.moved) allocator.free(dst.pixels);
-        if (view.moved) try geometry.project(src.*, &dst, view.plan);
+        const alpha = if (original == .picture)
+            try rgb.project(src, &dst, original.picture.pixels, view.plan, allocator)
+        else
+            null;
+        defer if (alpha) |a| allocator.free(a.pixels);
+        if (original == .camera and view.moved) try geometry.project(src.*, &dst, view.plan);
         dst.full_long_edge = @max(view.size[0], view.size[1]);
         dst.grain_edge = view.plan.grain_edge;
         dst.cancelled = src.cancelled;
         try d.applyFrom(&dst, s, allocator, null, .vignette, .calibration);
         try original.encode(&dst, view.rect, output);
+        if (alpha) |a| {
+            const r = view.rect;
+            for (0..r.height) |j| {
+                const y = r.y + j - a.origin[1];
+                rgb.applyAlpha(output[j * r.width ..][0..r.width], a.rows(y, y + 1)[r.x - a.origin[0] ..][0..r.width]);
+            }
+        }
     }
 };
 
@@ -438,7 +449,6 @@ pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const r
     };
     src.draw(.{ width, height }, s, region, output) catch |err| return switch (err) {
         error.Cancelled => 9,
-        error.Transparency => 3,
         else => 7,
     };
     return 0;
@@ -446,13 +456,16 @@ pub export fn sg_native_region(camera: ?*const raw.Prepared, settings: ?*const r
 
 test "adjacent native sections reproduce a turned RGB export with detail and grain" {
     var prng = std.Random.DefaultPrng.init(128);
-    inline for ([_]Size{ .{ 173, 97 }, .{ 57, 41 } }, 0..) |size, i| {
+    inline for ([_]Size{ .{ 173, 97 }, .{ 57, 41 }, .{ 119, 83 } }, 0..) |size, i| {
         const w, const h = size;
         var source: [w * h]Pixel = undefined;
         for (&source) |*pixel| {
             for (pixel[0..3]) |*code| code.* = prng.random().int(u16);
             pixel[3] = 65535;
         }
+        if (i == 2) for (source[0 .. w * 30]) |*pixel| {
+            for (pixel) |*code| code.* /= 2;
+        };
         const split = (h + 1) / 2;
         var full: [w * h]Pixel = undefined;
         var tile: [split * w]Pixel = undefined;

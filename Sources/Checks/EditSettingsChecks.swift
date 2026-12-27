@@ -420,8 +420,8 @@ extension Checks {
             var photo = try await engine.ingest(url)
             if MTLCreateSystemDefaultDevice() != nil {
                 let frame = try await engine.canvas(photo, revision: 0)
-                try expect(frame.nativeSize == nil && frame.width == 2048,
-                           "Transparent \(type.identifier) offers only the available preview pixels")
+                try expect(frame.nativeSize == CGSize(width: width, height: height) && frame.width == 2048,
+                           "Transparent \(type.identifier) offers the original at 100%")
             }
             for (label, change) in [("no edits", { _ in }), ("a turn and a crop", { $0.turns = 1; $0.crop = .square })] as [(String, (inout Edits) -> Void)] {
                 photo.edits = Edits()
@@ -450,6 +450,13 @@ extension Checks {
             }
             photo.edits = Edits()
             photo.edits.exposure = -2
+            let rect = CGRect(x: 1460, y: 800, width: 160, height: 160)
+            guard let patch = try await engine.nativeImage(photo, rect: rect),
+                  let reference = try await draw(url, on: engine, edits: photo.edits, edge: 0).cropping(to: rect) else {
+                throw Failure("Missing full-size transparent section")
+            }
+            try expect(try gap(patch, reference).worst <= 1,
+                       "\(url.lastPathComponent) shows the same translucent edge at 100% as the edited TIFF")
             let tile = try await engine.thumbnail(photo).image
             let whole = try await engine.preview(photo, edge: 2048)
             try expect(try difference(tile, whole, scaled: true).size < 2,

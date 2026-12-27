@@ -572,9 +572,8 @@ extension EngineQueue {
             }
         }
         try Task.checkCancellation()
-        if result == 3 { return nil }
         guard result == 0 else { throw Failure("Could not draw the full-size detail (\(result)).") }
-        return try Imaging.wrapCameraRGB16(pixels, width: box.width, height: box.height, proPhoto: true)
+        return try Imaging.wrapCameraRGB16(pixels, width: box.width, height: box.height, proPhoto: true, alpha: camera == nil)
     }
 }
 

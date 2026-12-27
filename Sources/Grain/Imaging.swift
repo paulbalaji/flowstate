@@ -37,6 +37,8 @@ extension Photo {
         return failedAt != revision
     }
 
+    var mayHaveAlpha: Bool { ["PNG", "TIF", "TIFF"].contains(format) }
+
     package func needsRawPreview(edge: Int) -> Bool {
         isRaw && (edge == 2048 || edge == 512)
     }
@@ -107,7 +109,7 @@ package actor Imaging {
             // export stages. Never retry a failed live edit with different pixels.
             let picture = try load(photo, edge: 2048)
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
-                                   source: picture.source)
+                                   source: picture.source, nativeSize: livePicture == nil ? nil : nativeSize(photo))
         }
         lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
         return frame
@@ -540,12 +542,11 @@ package actor Imaging {
                 let frame = try EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
                 return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
             }
-            let mayHaveAlpha = ["PNG", "TIF", "TIFF"].contains(photo.format)
-            if edge == 2048 || edge == 512 || (edge == 640 && mayHaveAlpha && edits != Edits()) {
+            if edge == 2048 || edge == 512 || (edge == 640 && photo.mayHaveAlpha && edits != Edits()) {
                 if let picture = try picturePreview(photo) {
                     let frame = try develop(picture, edits: edits, edge: edge, nativeEdge: max(photo.width, photo.height),
                                             geometryOnly: geometryOnly)
-                    return try mayHaveAlpha ? Self.onWhite(frame) : frame
+                    return try photo.mayHaveAlpha ? Self.onWhite(frame) : frame
                 }
                 cacheable = false
             }
@@ -717,6 +718,8 @@ extension Imaging {
         guard let image = try await nativeImage(photo, rect: rect) else { return nil }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
-        return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: image))
+        let displayed = try photo.mayHaveAlpha
+            ? Self.onWhite(context.convert(image, format: .RGBA8, space: Self.rgb)) : image
+        return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: displayed))
     }
 }

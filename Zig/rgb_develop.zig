@@ -70,20 +70,23 @@ fn render(picture: *stages.Picture, input: []const Pixel, output: []Pixel, profi
     defer allocator.free(values);
     var alpha = picture.*;
     alpha.pixels = values;
-    associate(picture, &alpha, input);
+    associate(picture, &alpha, input, picture.width);
     const geometry = @import("geometry.zig");
     try geometry.apply(picture, develop, allocator);
     try geometry.apply(&alpha, develop, allocator);
     unassociate(picture, &alpha);
     try stages.applyFrom(picture, develop, allocator, null, .vignette, .calibration);
     try stages.parallel(picture, output, encodeRows);
-    applyAlpha(output, alpha);
+    applyAlpha(output, alpha.rows(0, alpha.height));
 }
 
-fn associate(picture: *stages.Picture, alpha: *stages.Picture, input: []const Pixel) void {
-    for (alpha.rows(0, alpha.height), picture.rows(0, picture.height), input) |*a, *rgb, pixel| {
-        a.* = @splat(@as(f32, @floatFromInt(pixel[3])) / 65535);
-        for (rgb) |*v| v.* *= a[0];
+fn associate(picture: *stages.Picture, alpha: *stages.Picture, input: []const Pixel, stride: usize) void {
+    for (0..picture.height) |y| {
+        const row = input[y * stride ..][0..picture.width];
+        for (alpha.rows(y, y + 1), picture.rows(y, y + 1), row) |*a, *rgb, pixel| {
+            a.* = @splat(@as(f32, @floatFromInt(pixel[3])) / 65535);
+            for (rgb) |*v| v.* *= a[0];
+        }
     }
 }
 
@@ -94,11 +97,41 @@ fn unassociate(picture: *stages.Picture, alpha: *stages.Picture) void {
     }
 }
 
-fn applyAlpha(output: []Pixel, alpha: stages.Picture) void {
-    for (output, alpha.rows(0, alpha.height)) |*pixel, a| {
+pub fn applyAlpha(output: []Pixel, alpha: []const [3]f32) void {
+    for (output, alpha) |*pixel, a| {
         for (pixel[0..3]) |*c| c.* = @intFromFloat(@round(@as(f32, @floatFromInt(c.*)) * a[0]));
         pixel[3] = @intFromFloat(@round(65535 * a[0]));
     }
+}
+
+// Bands and native sections share the export alpha treatment. The caller
+// owns the projected alpha plane until it has applied the final grain.
+pub fn project(source: *stages.Picture, dest: *stages.Picture, input: []const Pixel, plan: @import("geometry.zig").Plan, scratch: std.mem.Allocator) !?stages.Picture {
+    const geometry = @import("geometry.zig");
+    const moved = dest.pixels.ptr != source.pixels.ptr;
+    const transparent = for (input) |p| {
+        if (p[3] != 65535) break true;
+    } else false;
+    if (!transparent) {
+        if (moved) try geometry.project(source.*, dest, plan);
+        return null;
+    }
+    var alpha = dest.*;
+    alpha.pixels = try scratch.alloc(f32, dest.pixels.len);
+    errdefer scratch.free(alpha.pixels);
+    // A section borrows the original. The band reader starts at the first row.
+    const stride = if (source.canvas) |size| size[0] else source.width;
+    const offset = if (source.canvas != null) source.origin[1] * stride + source.origin[0] else 0;
+    if (moved) {
+        var mask = source.*;
+        mask.pixels = try scratch.alloc(f32, source.pixels.len);
+        defer scratch.free(mask.pixels);
+        associate(source, &mask, input[offset..], stride);
+        try geometry.project(mask, &alpha, plan);
+        try geometry.project(source.*, dest, plan);
+    } else associate(source, &alpha, input[offset..], stride);
+    unassociate(dest, &alpha);
+    return alpha;
 }
 
 // The native colour conversion supplies consecutive ProPhoto rows from
@@ -141,21 +174,9 @@ pub export fn sg_rgb_reduce(context: ?*const anyopaque, read: ?Reader, w: usize,
             .full_long_edge = edge,
             .pixels = scratch.alloc(f32, output.len * 3) catch return 5,
         };
-        var alpha = dest;
-        const transparent = for (pixels) |p| {
-            if (p[3] != 65535) break true;
-        } else false;
-        if (transparent) {
-            var mask = source;
-            mask.pixels = scratch.alloc(f32, source.pixels.len) catch return 5;
-            alpha.pixels = scratch.alloc(f32, dest.pixels.len) catch return 5;
-            associate(&source, &mask, pixels);
-            geometry.project(mask, &alpha, plan) catch return 7;
-        }
-        geometry.project(source, &dest, plan) catch return 7;
-        if (transparent) unassociate(&dest, &alpha);
+        const alpha = project(&source, &dest, pixels, plan, scratch) catch return 5;
         stages.parallel(&dest, output, encodeRows) catch return 7;
-        if (transparent) applyAlpha(output, alpha);
+        if (alpha) |a| applyAlpha(output, a.rows(0, a.height));
     }
     return 0;
 }
