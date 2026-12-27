@@ -727,6 +727,20 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
     guard lib.job == nil, lib.error == nil, lib.photos.map(\.url) == [files[2]],
           try lib.catalogue.load().map(\.url) == [files[2]] else { throw Failure("Duplicate rows after Copy retry") }
+    // The transfer plan predates restoration of this edited destination.
+    var restored = lib.photos[0]
+    restored.rating = 5
+    try lib.catalogue.save([restored])
+    let stale = try Library(catalogue: lib.catalogue, loaded: [])
+    defer { stale.stopMonitoring() }
+    stale.ingest([files[0]], destination: out, photographer: "")
+    let deadline = Date(timeIntervalSinceNow: 10)
+    while stale.job != nil, Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    guard stale.job == nil, stale.photos.isEmpty,
+          stale.error?.components(separatedBy: " · ").last == "Another catalogue entry already uses this destination.",
+          try lib.catalogue.load().map(\.rating) == [5] else {
+        throw Failure("Copy replaced a restored photo")
+    }
 }
 
 @MainActor private func checkCopyFamilies(_ root: URL) throws {

@@ -586,12 +586,13 @@ fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) E
     try self.commit();
 }
 
-pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize) i32 {
+pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8) i32 {
     if (sg_catalogue_begin_photos(self) != 0) return -1;
     defer self.rollback();
     const prior = self.prepare(
         \\SELECT CASE WHEN rendering IS NULL THEN record
-        \\  ELSE json_set(record,'$.rendering',json(rendering)) END FROM photos WHERE path=?
+        \\  ELSE json_set(record,'$.rendering',json(rendering)) END,
+        \\  json_extract(record,'$.digest'),json_type(record,'$.pending')='object' FROM photos WHERE path=?
     ) catch return -1;
     defer _ = c.sqlite3_finalize(prior);
     var arena = std.heap.ArenaAllocator.init(alloc);
@@ -625,6 +626,13 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
             c.SQLITE_ROW => {
                 const old = c.sqlite3_column_text(prior, 0);
                 if (old == null) return status(self.sqliteFail());
+                // Admission runs under the same write lock as the insert. Add
+                // alone can complete its own provisional record, identified by UUID.
+                if (pending) |expected| {
+                    const digest = c.sqlite3_column_text(prior, 1);
+                    if (digest == null or c.sqlite3_column_int(prior, 2) == 0 or !std.mem.eql(u8, std.mem.span(digest), std.mem.span(expected)))
+                        return status(self.fail("Another catalogue entry already uses this destination."));
+                }
                 _ = arena.reset(.retain_capacity);
                 record = mergeRecord(arena.allocator(), std.mem.span(old), record, defaults[0..size]) catch return status(self.fail("Cannot update this photo record."));
             },

@@ -1231,7 +1231,7 @@ final class Library {
                     throw Failure("The photo changed during import.")
                 }
                 let photo = details.restoringChanges(from: photos[i])
-                try catalogue.save([photo])
+                try catalogue.admit(photo, completing: pending)
                 if current == photo.id { endPreview() }
                 photos[i] = photo
                 if draft?.id == photo.id, let pending = draft { draft = details.restoringChanges(from: pending) }
@@ -1334,9 +1334,18 @@ final class Library {
                     let photo = try await batch.open(item) { [self] photo in
                         try await discovery?.validateAddition(file)
                         try Task.checkCancellation()
-                        try catalogue.save([photo])
+                        // Between grid refreshes the newest copies are not indexed yet.
+                        if let existing = model.find(photo.id) ?? photos[model.count...].firstIndex(where: { $0.id == photo.id }) {
+                            guard photos[existing].digest == photo.digest else {
+                                throw Failure("Another catalogue entry already uses this destination.")
+                            }
+                            return false
+                        }
+                        try catalogue.admit(photo)
                         photos.append(photo)
+                        return true
                     }
+                    guard let photo else { continue }
                     if first == nil { first = photo }
                     incoming?.added.append(file)
                     added.insert(photo.url)

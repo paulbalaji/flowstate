@@ -263,6 +263,6 @@ extension Checks {
 extension ImportBatch {
     func add(_ file: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
         guard let original = try transfer(file, flush: flush) else { return nil }
-        return try await open(original) { _ in }
+        return try await open(original) { _ in true }
     }
 }

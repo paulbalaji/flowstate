@@ -631,13 +631,13 @@ package actor ImportBatch {
         return Original(source: url, url: target, digest: digest, stamp: stamp)
     }
 
-    package func open(_ item: Original, publish: @MainActor @Sendable (Photo) async throws -> Void) async throws -> Photo {
+    package func open(_ item: Original, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
         try Task.checkCancellation()
         let photo = try await engine.read(item.url, digest: item.digest, photographer: photographer)
         guard try FileStamp(item.url) == item.stamp else { throw Failure("The file changed during import.") }
         try Task.checkCancellation()
-        try await publish(photo)
+        let added = try await publish(photo)
         known[photo.id] = photo.digest
-        return photo
+        return added ? photo : nil
     }
 }

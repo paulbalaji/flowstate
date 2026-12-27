@@ -508,7 +508,15 @@ package final class Catalogue {
         try check(sg_catalogue_restore(db, removal.rows, String(decoding: targets, as: UTF8.self)))
     }
 
+    package func admit(_ photo: Photo, completing pending: Photo? = nil) throws {
+        try save([photo], discardingPending: false, admission: pending?.digest ?? "")
+    }
+
     package func save(_ photos: [Photo], discardingPending: Bool = false) throws {
+        try save(photos, discardingPending: discardingPending, admission: nil)
+    }
+
+    private func save(_ photos: [Photo], discardingPending: Bool, admission pending: String?) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         for photo in photos {
@@ -530,7 +538,7 @@ package final class Catalogue {
             data.append(0)
         }
         let defaults = Array(try encoder.encode(Edits.neutralGroups))
-        try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count))
+        try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending))
     }
 
     @discardableResult
