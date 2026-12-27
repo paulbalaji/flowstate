@@ -1,119 +1,146 @@
+/* Neutral greys only, nothing near white. Colour comes from the photographs. */
 :root {
-  color-scheme: light;
-  --ink: #20211f;
-  --rule: #d3d0c8;
-  --paper: #f6f4ef;
-  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  color: var(--ink);
-  background: var(--paper);
+  color-scheme: dark;
+  --ground: #0e0e0e;
+  --line: #2b2b2b;
+  --text: #a3a3a3;
+  --bright: #cfcfcf;
+  --gutter: clamp(1.125rem, 2.5vw, 2.25rem);
+  --gap: clamp(3.25rem, 6vw, 5.5rem);
+  font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  color: var(--text);
+  background: var(--ground);
 }
-
 * { box-sizing: border-box }
-body { width: min(91%, 94rem); margin: auto }
-a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: .25em }
-a:hover { color: #a3411e }
-header, nav, .brand, footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-header, footer { min-height: clamp(3.5rem, 8.5svh, 5.5rem); font-size: .925rem }
-header { border-bottom: 1px solid var(--rule) }
-.brand { gap: .5em; font-size: 1.25rem; letter-spacing: -.045em }
-nav { gap: clamp(1rem, 3vw, 2.5rem); font-weight: 500 }
-nav a, .button { text-decoration: none }
-.hero {
-  display: grid;
-  grid-template-columns: 32% minmax(0, 1fr);
-  gap: 4%;
-  align-items: center;
-  padding: clamp(1.25rem, 5svh, 4rem) 0;
-  border-bottom: 1px solid var(--rule);
-}
-.eyebrow {
-  font: 500 .72rem/1.4 "SFMono-Regular", Menlo, monospace;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-.eyebrow { color: #5a5953; margin: 0 0 clamp(1rem, 2.75svh, 2rem) }
-.light { background: #df682d; width: 8px; height: 8px; display: inline-block; border-radius: 50%; margin-right: .5em }
-h1, h2 { font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif; font-weight: 400 }
-h1 { font-size: clamp(2.75rem, min(5.5vw, 10svh), 5.7rem); letter-spacing: -.064em; line-height: .91; margin: 0 }
-h1 em { color: #a84421 }
-.intro { max-width: 37ch; margin-top: clamp(1rem, 3.4svh, 2.4rem); font-size: clamp(1rem, 1.3vw, 1.26rem); letter-spacing: -.02em }
-.intro p { margin: 0 0 clamp(1rem, 3.4svh, 2rem) }
-.button { display: inline-flex; align-items: center; gap: 1.25rem; background: var(--ink); color: white; padding: .85em 1.4em; border-radius: 2rem; font-weight: 500; font-size: 1rem }
-.button span { color: #ffb27b }
-.button:hover { background: #413a33; color: white }
+body { max-width: 90rem; margin: auto; padding: 0 var(--gutter); -webkit-font-smoothing: antialiased }
+h1, h2, h3, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; border: 0 }
+ul, ol { list-style: none }
+h1, h2, h3, strong, dt { color: var(--bright); font-weight: 600 }
+h2 { font-size: 1.375rem; line-height: 1.25; letter-spacing: -.012em }
+h3 { font-size: 1rem }
+a { color: var(--bright); text-decoration: underline 1px #6b6b6b; text-underline-offset: .22em }
+a:hover { text-decoration-color: currentColor }
+:focus-visible { outline: 2px solid var(--bright); outline-offset: 3px }
+img { display: block; width: 100%; height: auto }
 
-figure, fieldset { margin: 0; padding: 0; border: 0; min-width: 0 }
-.screens { width: min(100%, 114svh); justify-self: end }
-.screens img { display: block; width: 100%; height: auto; border-radius: 7px; box-shadow: 0 8px 24px #25180720 }
-#develop:checked ~ .library, #library:checked ~ .develop,
-#develop:checked ~ .switch .library, #library:checked ~ .switch .develop { display: none }
-.switch { display: flex; gap: 1.4rem; align-items: center; padding-top: .55rem; font-size: .9rem; color: #65625c }
-.switch label { cursor: pointer; padding: .55rem 0; border-bottom: 2px solid transparent }
-.switch a { margin-left: auto; text-decoration: none }
-.switch label:hover, .switch a:hover { color: #a3411e }
-#develop:checked ~ .switch [for=develop],
-#library:checked ~ .switch [for=library] { border-color: #b14c26; color: var(--ink); font-weight: 600 }
-#develop:focus-visible ~ .switch [for=develop],
-#library:focus-visible ~ .switch [for=library] { outline: 2px solid currentColor; outline-offset: 2px }
+header, footer { display: flex; justify-content: space-between; align-items: center; gap: .5rem 1rem }
+header { height: 3.5rem }
+header strong { display: flex; align-items: center; gap: .5rem }
+header img { width: 1.75rem }
+nav { display: flex; gap: clamp(1rem, 2.5vw, 2rem) }
+nav a { color: var(--text); text-decoration: none; padding: .5rem 0 }
+nav a:hover { color: var(--bright) }
 
-legend, input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+.intro { display: grid; grid-template-columns: 1.15fr 1fr; gap: 1.5rem var(--gutter); align-items: end; padding: clamp(1.5rem, 6vh, 4rem) 0 clamp(1.5rem, 4vh, 2.5rem) }
+h1 { font-size: clamp(1.75rem, 3.1vw, 2.75rem); line-height: 1.14; letter-spacing: -.022em; max-width: 17em; text-wrap: balance }
+.intro p { max-width: 34rem }
+.get { display: flex; align-items: center; gap: 1rem; margin-top: 1.125rem; font-size: .875rem; line-height: 1.4 }
+.button { white-space: nowrap; background: #383838; color: var(--bright); font-size: 1rem; font-weight: 600; text-decoration: none; padding: .625rem 1.25rem; border-radius: 4px }
+.button:hover { background: #454545 }
 
-.workflow, #roadmap, #build { display: grid; gap: clamp(1.5rem, 4vw, 5rem); padding: clamp(2rem, min(5vw, 7svh), 5rem) 0; border-bottom: 1px solid var(--rule) }
-.workflow { grid-template-columns: repeat(3, minmax(0, 1fr)) }
-h2 { line-height: 1.1; letter-spacing: -.04em; font-size: clamp(1.8rem, 2.5vw, 2.5rem); margin: .85rem 0 }
-.workflow p, #build p { color: #55534e; line-height: 1.6; margin: .8rem 0 0; max-width: 48ch }
-#roadmap, #build { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) }
-#roadmap dl { margin: 0 }
-#roadmap dt { margin: 0 0 .6rem; color: #a84421 }
-#roadmap dd { margin: 0; color: #55534e; line-height: 1.6 }
-#roadmap dd + dd { margin-top: .6rem }
-#roadmap dd + dt { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--rule) }
-#roadmap a:not(:hover) { color: var(--ink) }
-#build { align-items: center }
-#roadmap h2, #build h2 { margin-top: 0; font-size: clamp(2rem, 3.6vw, 3.6rem) }
-pre { margin: 0; padding: clamp(1rem, 2vw, 2rem); border-radius: 8px; background: #eae7df; font: clamp(.75rem, 1.05vw, .9rem)/1.85 Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
-footer { color: #565551 }
-footer .brand { font-size: 1rem }
+/* Radio buttons choose which picture shows. They stay in the keyboard order. */
+legend, .pick input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.pick input { bottom: 1.5rem; scroll-margin-block: 2rem }
+.photo input { grid-row: 2 }
+.pick { min-width: 0; position: relative }
+.bar { display: flex; gap: 1.5rem; font-size: .9375rem }
+.bar label { padding: .75rem 0; cursor: pointer }
+.bar label:hover, .bar a:hover { color: var(--bright) }
+.bar a { margin-left: auto; padding: .75rem 0; color: var(--text) }
+input:nth-of-type(1):checked ~ .bar label:nth-of-type(1),
+input:nth-of-type(2):checked ~ .bar label:nth-of-type(2),
+input:nth-of-type(3):checked ~ .bar label:nth-of-type(3) { color: var(--bright); text-decoration: underline 1px; text-underline-offset: .45em }
+input:nth-of-type(1):focus-visible ~ .bar label:nth-of-type(1),
+input:nth-of-type(2):focus-visible ~ .bar label:nth-of-type(2),
+input:nth-of-type(3):focus-visible ~ .bar label:nth-of-type(3) { outline: 2px solid var(--bright); outline-offset: 2px }
+input:nth-of-type(1):not(:checked) ~ * .one, input:nth-of-type(1):not(:checked) ~ .one,
+input:nth-of-type(2):not(:checked) ~ * .two, input:nth-of-type(2):not(:checked) ~ .two,
+input:nth-of-type(3):not(:checked) ~ * .three, input:nth-of-type(3):not(:checked) ~ .three { display: none }
+.app > a { display: block; outline-offset: 0 }
+.app > a img { outline: 1px solid var(--line) }
 
-@media (max-width: 62rem) {
-  .hero { grid-template-columns: minmax(0, 1fr); gap: clamp(1.25rem, 3svh, 2rem); padding: 3svh 0 }
-  .copy { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 4% }
-  h1 { font-size: clamp(2.65rem, min(8vw, 10svh), 5rem) }
-  .intro { margin: 0; max-width: none }
-  .intro p { margin-bottom: 1rem }
-  .screens { justify-self: center; width: min(100%, 82svh) }
-  .workflow { gap: 1.25rem }
-  .workflow p { max-width: none }
-  #build { grid-template-columns: minmax(0, 1fr); gap: 1.25rem }
-  #build p { max-width: 64ch }
+
+/* The settings sit where Develop has them: on the right, names against values. */
+.photo { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 0 var(--gutter); margin-top: var(--gap) }
+.settings { display: flex; flex-direction: column; justify-content: space-between }
+.settings > p:last-child { padding: .75rem 0; font-size: .875rem }
+.settings dl > div { display: flex; justify-content: space-between; padding: .375rem 0; border-bottom: 1px solid var(--line) }
+.settings dt { font-weight: 400; color: var(--text) }
+.settings dd { color: var(--bright); font-variant-numeric: tabular-nums }
+.photo .bar { grid-column: 1 }
+
+section { padding-top: var(--gap) }
+
+.keys, .limits, #install { display: grid; gap: 1.5rem var(--gutter); grid-template-columns: 1fr 3fr }
+.limits ul { display: grid; gap: 1.5rem calc(var(--gutter) * 1.5); grid-template-columns: 1fr 1fr }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem var(--gutter) }
+.cards dl > div { display: grid; grid-template-columns: 5.25rem 1fr; padding: .2rem 0 }
+.cards dt { font-weight: 400 }
+.keys p { margin-top: .5rem }
+kbd { font: inherit; color: var(--bright) }
+
+#roadmap .head { display: grid; grid-template-columns: 1fr 2.25fr .75fr; gap: .5rem var(--gutter); align-items: baseline; margin-bottom: 1.5rem }
+.strip { display: grid; grid-template-columns: repeat(24, 1fr) }
+.strip > li { grid-column: span var(--span) }
+.band { position: relative; overflow: hidden; height: clamp(14rem, 33vw, 30rem) }
+/* Every band holds the whole picture, moved so that together they show it once. */
+.band img { position: absolute; top: 0; left: calc(-100% * var(--from) / var(--span)); width: calc(2400% / var(--span)); height: 100%; max-width: none; object-fit: cover; object-position: 50% 35% }
+.strip h3, .strip ul { padding-right: var(--gutter) }
+.strip h3 { margin: 1rem 0 .625rem; font-size: 1.375rem; letter-spacing: -.012em }
+.when { display: block; color: var(--text); font-size: .9375rem; font-weight: 400; letter-spacing: 0 }
+.strip ul { font-size: .9375rem; line-height: 1.4 }
+.strip a { color: inherit }
+.strip a:hover { color: var(--bright) }
+.strip ul li { padding: .4rem 0; position: relative }
+.frame { display: none }
+.strip ul strong { display: block }
+.more { display: flex; white-space: nowrap; justify-content: flex-end; gap: 1.5rem; font-size: .9375rem }
+
+.limits strong { display: block }
+.limits li { max-width: 31rem }
+#install { grid-template-columns: 1fr 1.35fr 1.65fr }
+#install ol { list-style: decimal; padding-left: 1.1rem }
+#install li + li { margin-top: .5rem }
+pre { margin: 1rem 0 0; font: .8125rem/1.7 ui-monospace, Menlo, monospace; color: var(--bright); white-space: pre-wrap; overflow-wrap: anywhere }
+footer { flex-wrap: wrap; margin-top: var(--gap); padding: 1.25rem 0 2rem; border-top: 1px solid var(--line); font-size: .875rem }
+
+/* Below this width the strip has no room, so every feature gets its own frame. */
+@media (max-width: 60rem) {
+  .more { justify-content: flex-start }
+  .keys, .limits, #install, #roadmap .head, .intro { grid-template-columns: minmax(0, 1fr) }
+  .band, #roadmap .head span { display: none }
+  .strip { grid-template-columns: minmax(0, 1fr); gap: 2.25rem }
+  .strip > li { grid-column: auto }
+  .strip h3 { display: flex; align-items: baseline; gap: .75rem; margin: 0 0 .75rem; padding: 0 }
+  .strip ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem .5rem; padding: 0 }
+  .strip .later ul { gap: .5rem }
+  .later li:first-child, .later li:last-child { grid-column: 1 / -1 }
+  .strip ul li { padding: 0 }
+  .strip ul strong { margin-top: .5rem }
+  .strip ul p { padding-right: .5rem }
+  .frame { display: block; position: relative; aspect-ratio: 3 / 2; overflow: hidden }
+  .frame img { width: 100%; height: 100%; object-fit: cover }
+  .wide { grid-column: 1 / -1 }
+  .wide .frame { aspect-ratio: 3.05 }
+  .building .frame { filter: brightness(.62) }
+  .next .frame { filter: brightness(.4) }
+  .later ul li { border: 1px solid var(--line); padding: .625rem .75rem }
+  /* A tile with one link is a target all over. */
+  .later li > a:only-child::after { content: ""; position: absolute; inset: 0 }
 }
-@media (max-width: 44rem) {
-  .workflow, #roadmap { grid-template-columns: minmax(0, 1fr); gap: 1.25rem }
-  .eyebrow { font-size: .65rem; margin-bottom: .85rem }
-  .workflow h2 { margin: .35rem 0 }
-  .workflow p { margin-top: .4rem }
-  footer { flex-wrap: wrap; gap: .75rem; padding: 1rem 0 }
-}
-@media (max-width: 34rem) {
-  .copy { grid-template-columns: minmax(0, 1fr); gap: 1.25rem }
-  h1 { font-size: clamp(2.6rem, min(13vw, 8svh), 4rem) }
-  .screens { width: 100% }
-  header, footer { font-size: .8rem }
-  .brand, footer .brand { font-size: 1rem }
-  .brand img { width: 24px; height: 24px }
-  .switch { font-size: .82rem; gap: 1rem; padding-top: .25rem }
-  nav { gap: .75rem }
-  .button { padding: .65rem 1.1rem; font-size: .9rem }
-}
-@media (max-width: 34rem) and (max-height: 46rem) {
-  .hero { padding: .75rem 0; gap: .75rem }
-  .copy { gap: .75rem }
-  .intro p { margin-bottom: .75rem; line-height: 1.4 }
-  .eyebrow { margin-bottom: .6rem }
-  h1 { font-size: clamp(2.5rem, 7svh, 3.25rem) }
-  .screens { max-width: 76svh }
+@media (max-width: 40rem) {
+  :root { --gap: 2.5rem }
+  .intro { padding: 1.25rem 0 }
+  /* Shortcuts and build commands need a Mac. Their links stay. */
+  .cards, pre { display: none }
+  .strip { gap: 2rem }
+  .strip ul { row-gap: 1rem }
+  .photo { grid-template-columns: minmax(0, 1fr) }
+  .photo .settings { order: 1 }
+  .settings dl { columns: 2; column-gap: var(--gutter) }
+  .settings dl > div { break-inside: avoid }
+  .get br { display: none }
+  .get { flex-wrap: wrap }
+  .get span { flex: 1 1 10rem }
+  .limits ul { grid-template-columns: minmax(0, 1fr) }
 }
