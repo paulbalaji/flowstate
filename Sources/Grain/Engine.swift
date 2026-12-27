@@ -146,9 +146,9 @@ package actor EngineQueue {
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
-    // A reduced 60 MP frame holds 17 MB. The full one holds about 450 MB and is
-    // dropped as soon as it has been reduced.
-    package static let limit = 8
+    // A reduced 60 MP frame holds about 136 MB once it has edits. The full one
+    // holds about 600 MB and is dropped as soon as it has been reduced.
+    package static let limit = 6
 
     package nonisolated func frame(_ digest: String) -> EngineFrame? {
         cache.withLock { cache in
@@ -239,9 +239,21 @@ extension Imaging {
         photo.edits.profile.usesEngine ? engine.failure(photo.digest) : nil
     }
 
-    // Whether a photo with an Apple RAW profile can change to an Adobe one.
+    // Whether to show the Adobe profiles for a photo with an Apple RAW one.
     package nonisolated func offersEngine(_ photo: Photo) -> Bool {
         lightroom != nil && photo.offersEngine && !engine.unsupported(photo.digest)
+    }
+
+    // Whether each original can use one, by photo. Offline ones have no answer.
+    // An actor method would wait behind the previews.
+    package nonisolated func askOriginals(_ photos: [Photo]) async -> [String: Bool] {
+        var answers = [String: Bool]()
+        for photo in photos {
+            guard let stamp = try? FileStamp(photo.url), !stamp.placeholder,
+                  let data = try? Data(contentsOf: photo.url, options: .alwaysMapped) else { continue }
+            answers[photo.id] = data.withUnsafeBytes { sg_raw_profile_name($0.bindMemory(to: UInt8.self).baseAddress, $0.count) != nil }
+        }
+        return answers
     }
 
     // Whether previews of this photo carry the Adobe profile it asks for.
@@ -329,6 +341,19 @@ extension Imaging {
         return result
     }
 
+    // Drops the picture this photo showed before, unless a virtual copy shows it too.
+    private func claim(_ file: URL, for photo: Photo) {
+        guard let old = customProxies.updateValue(file, forKey: photo.id), !customProxies.values.contains(old) else { return }
+        try? FileManager.default.removeItem(at: old)
+    }
+
+    // Virtual copies with the same values share a picture written for one of them.
+    package func shareProxy(_ photo: Photo) {
+        guard photo.edits.profile.usesEngine, !customProxies.isEmpty, let file = engineProxy(photo),
+              customProxies.values.contains(file) else { return }
+        claim(file, for: photo)
+    }
+
     // Thumbnails and offline previews start from a saved picture at 0 EV, like
     // the Apple RAW ones. Nil means neither it nor a prepared frame exists.
     // Keep only the latest one of this session for each photo.
@@ -342,9 +367,8 @@ extension Imaging {
         if proxy == nil, let frame = engine.frame(photo.digest) {
             let neutral = Self.baked(edits)
             let data = try jpeg(develop(frame, edits: neutral, edge: 2048), quality: 0.94)
-            try? data.write(to: file, options: .atomic)
-            if neutral.white != nil || neutral.colour != nil, let old = customProxies.updateValue(file, forKey: photo.id), old != file {
-                try? FileManager.default.removeItem(at: old)
+            if (try? data.write(to: file, options: .atomic)) != nil, neutral.white != nil || neutral.colour != nil {
+                claim(file, for: photo)
             }
             proxy = saved(CGImageSourceCreateWithData(data as CFData, nil))
         }
