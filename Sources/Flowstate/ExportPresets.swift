@@ -3,6 +3,7 @@ import Grain
 
 struct ExportPresets: View {
     let settings: ExportOptions?
+    @Binding var managing: Bool
     let apply: (ExportOptions) -> Void
     @AppStorage("exportPresets") private var stored = Data("[]".utf8)
     @ViewState private var selected: String?
@@ -24,8 +25,10 @@ struct ExportPresets: View {
                         editing = nil
                         problem = nil
                     }), options: [nil] + presets.map { Optional($0.name) }) { key in
-                        guard let key else { return "Default settings" }
-                        return key
+                        guard let key else {
+                            return selected == nil && settings != ExportOptions() ? "Custom settings" : "Default settings"
+                        }
+                        return key == current?.name && settings != current?.settings ? key + " (edited)" : key
                     }
                     if let editing {
                         if editing != .delete {
@@ -50,11 +53,13 @@ struct ExportPresets: View {
                 Text("Could not read the saved export presets.")
             }
         }
+        .onChange(of: editing) { managing = editing != nil }
     }
 
     private func save(_ presets: [ExportPreset], _ action: Action?) {
         do {
             let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if (action == .save || action == .rename) && title.isEmpty { return }
             let target = action == .delete ? nil : (action == nil ? selected : title)
             let updated = try ExportPreset.change(presets, original: action == .save ? nil : selected,
                                                   name: target, settings: action == .save || action == nil ? settings : nil)

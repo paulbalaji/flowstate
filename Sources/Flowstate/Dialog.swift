@@ -198,6 +198,7 @@ private struct ExportPanel: View {
     @AppStorage("openExportsInJPEGmini") private var rememberJPEGmini = false
     @ViewState private var jpegminiAvailable = false
     @ViewState private var checking: Task<Void, Never>?
+    @ViewState private var managingPresets = false
     @ViewState private var confirmation: DeliveryBatch?
 
     private var renaming: Bool { !options.prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -244,7 +245,7 @@ private struct ExportPanel: View {
         let plan = preview
         VStack(alignment: .leading, spacing: 8) {
             Text("Export selection").font(.system(size: 16, weight: .medium))
-            ExportPresets(settings: plan.options) { saved in
+            ExportPresets(settings: plan.options, managing: $managingPresets) { saved in
                 options = saved
                 start = String(saved.startNumber)
                 limitSize = saved.maxJPEGBytes != nil
@@ -313,7 +314,7 @@ private struct ExportPanel: View {
                     }
                 }
                 .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
-                .disabled(destination == nil || plan.options == nil)
+                .disabled(destination == nil || plan.options == nil || managingPresets)
             }
         }
         .padding(14)

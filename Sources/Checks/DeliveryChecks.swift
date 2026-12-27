@@ -1,10 +1,30 @@
+import CryptoKit
 import Foundation
 import Grain
 import ImageIO
 
 extension Checks {
     static func deliveryCredit(_ source: Photo, engine: Imaging, folder: URL) async throws {
-        var photo = source
+        let tagged = folder.appending(path: "location.jpg")
+        guard let input = CGImageSourceCreateWithURL(source.url as CFURL, nil),
+              let pixels = CGImageSourceCreateImageAtIndex(input, 0, nil),
+              let writer = CGImageDestinationCreateWithURL(tagged as CFURL, "public.jpeg" as CFString, 1, nil) else {
+            throw Failure("Cannot prepare location fixture.")
+        }
+        let metadata: [CFString: Any] = [
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 45, kCGImagePropertyGPSLatitudeRef: "N",
+                                            kCGImagePropertyGPSLongitude: 30, kCGImagePropertyGPSLongitudeRef: "E"],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifBodySerialNumber: "Secret123"],
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test Camera"]
+        ]
+        CGImageDestinationAddImage(writer, pixels, metadata as CFDictionary)
+        guard CGImageDestinationFinalize(writer), let file = CGImageSourceCreateWithURL(tagged as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
+              props[kCGImagePropertyGPSDictionary] != nil,
+              (props[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifBodySerialNumber] as? String == "Secret123"
+        else { throw Failure("Missing GPS or serial number in the test original.") }
+        var photo = try await engine.ingest(tagged)
+        photo.edits = source.edits
         photo.photographer = "François"
         photo.copyright = "© North Press"
         photo.editKeywords("Coast, Water, coast", replacing: [])
@@ -45,6 +65,8 @@ extension Checks {
                       let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any] else {
                     throw Failure("Missing \(format) export. \(report.failed)")
                 }
+                let digest = SHA256.hash(data: try Data(contentsOf: file))
+                try expect(report.fingerprints[file] == Data(digest), "fingerprint matches the finished \(format) file")
                 let iptc = properties[kCGImagePropertyIPTCDictionary] as? [CFString: Any]
                 let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
                 let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]

@@ -53,8 +53,13 @@ struct CreditFields: View {
     private func field(_ label: String, _ value: Binding<String?>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
-            TextField(value.wrappedValue == nil ? "Multiple values · leave unchanged" : "Leave blank to remove",
-                      text: Binding(get: { value.wrappedValue ?? "" }, set: { value.wrappedValue = $0 }))
+            HStack {
+                TextField(value.wrappedValue == nil ? "Multiple values · leave unchanged" : "Leave blank to remove",
+                          text: Binding(get: { value.wrappedValue ?? "" }, set: { value.wrappedValue = $0 }))
+                if value.wrappedValue == nil {
+                    Button("Clear all") { value.wrappedValue = "" }
+                }
+            }
         }
     }
 }

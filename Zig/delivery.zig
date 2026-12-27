@@ -172,37 +172,41 @@ pub export fn sg_delivery_number(stem: [*:0]const u8, number: usize, out: [*]u8,
 
 // Preserve the complete settings object without a second schema or
 // converting sequence numbers through floating point.
-const ExportSettings = std.json.Value;
-const ExportPreset = struct { name: []const u8, settings: ExportSettings };
+const Value = std.json.Value;
+const ExportPreset = struct { name: Value, settings: Value };
 const PresetChange = struct {
     presets: []const ExportPreset,
-    original: ?[]const u8 = null,
-    name: ?[]const u8 = null,
-    settings: ?ExportSettings = null,
+    original: ?Value = null,
+    name: ?Value = null,
+    settings: ?Value = null,
 };
+
+fn presetName(value: Value) ![]const u8 {
+    if (value != .string or value.string.len == 0) return error.Missing;
+    return value.string;
+}
 
 // A save carries settings, a rename carries just the new name, and a
 // deletion carries only the original name. Reject collisions before writing.
 fn applyPreset(allocator: std.mem.Allocator, change: PresetChange) ![]const ExportPreset {
     const result = try allocator.alloc(ExportPreset, change.presets.len + 1);
     var used: usize = 0;
-    var previous: ?ExportSettings = null;
-    const name = if (change.name) |n| std.mem.trim(u8, n, " \r\t\n") else "";
+    var previous: ?Value = null;
+    const original = if (change.original) |n| try presetName(n) else "";
+    const name = if (change.name) |n| try presetName(n) else "";
     for (change.presets) |preset| {
-        if (change.original) |original| {
-            if (std.mem.eql(u8, preset.name, original)) {
-                previous = preset.settings;
-                continue;
-            }
+        const saved = try presetName(preset.name);
+        if (std.mem.eql(u8, saved, original)) {
+            previous = preset.settings;
+            continue;
         }
-        if (std.ascii.eqlIgnoreCase(name, preset.name)) return error.Duplicate;
+        if (std.ascii.eqlIgnoreCase(name, saved)) return error.Duplicate;
         result[used] = preset;
         used += 1;
     }
     if (change.original != null and previous == null) return error.Missing;
-    if (change.name != null) {
-        if (name.len == 0) return error.Missing;
-        result[used] = .{ .name = name, .settings = change.settings orelse previous orelse return error.Missing };
+    if (change.name) |title| {
+        result[used] = .{ .name = title, .settings = change.settings orelse previous orelse return error.Missing };
         used += 1;
     }
     return result[0..used];
