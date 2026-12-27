@@ -97,6 +97,7 @@ final class Library {
         guard let current, current != lastDevelopID else { return }
         previousDevelopID = lastDevelopID
         lastDevelopID = current
+        if let active { learnOrientation(of: [active]) }
     }
 
     private(set) var workspace = sg_workspace_init() { didSet { heldPanel = nil; endPreview() } }
@@ -159,6 +160,7 @@ final class Library {
             if opened.insert(current).inserted, action == .develop { opening = current }
         }
         workspace = next
+        if cropTool, let active { learnOrientation(of: autoSync ? selection : [active]) }
         if keepingCandidate && !develop && !loupe {
             keepingCandidate = false
             refresh()
@@ -378,7 +380,10 @@ final class Library {
         if holdingKeys { keyboard.drag?.cancelled = true } else { keyboard.drag = nil }
         guard !drag.cancelled else { return }
         draft = nil
-        if cropTool { pendingCrop = drag.crop }
+        if cropTool {
+            crop.cancelDrag()
+            pendingCrop = drag.crop
+        }
         before = drag.before
     }
 
@@ -465,8 +470,11 @@ final class Library {
     var sheet: Sheet? {
         didSet {
             subsetAction = nil
-            // Export, Copy and the others work with the crop on screen.
-            if sheet != nil { keepCrop() }
+            // Export, Copy and the others work with the crop on screen, so they wait for one that cannot be saved.
+            if sheet != nil, !keepCrop() {
+                sheet = nil
+                return
+            }
             sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? try? catalogue.revision() : nil
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {
@@ -1020,30 +1028,98 @@ final class Library {
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
                from source: Photo? = nil, copying: Photo? = nil, confirmation: String = "") {
         if let source, !canEdit(source) { reportSkipped(1); return }
+        // A drive may have reconnected while Sync was open. Keep the
+        // white balances the dialogue promised to leave alone.
+        let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
+        let origin = source ?? copying
+        let editable = model.positions(targets).map { photos[$0] }.filter(canEdit)
+        // A crop has to fit each photo, so it matters which way up they are.
+        let fits = edits.framing != nil && (source.map { $0.edits.framing != edits.framing } ?? groups.contains(.crop))
+        let unread = fits ? ([origin].compactMap(\.self) + editable).filter(\.needsOrientation) : []
+        guard !unread.isEmpty, !editable.isEmpty else {
+            place(edits, raw: raw, to: targets, groups: groups, from: source, previous: source?.edits, cropOf: origin,
+                  preserving: pending, confirmation: confirmation)
+            return
+        }
+        // The photo on screen has its crop already and never waits for the others.
+        if let source { updateEdits([source.id]) { $0.edits = edits } }
+        let others = source.map { targets.subtracting([$0.id]) } ?? targets
+        guard !others.isEmpty else { return }
+        let reading = "Reading \(photoCountLabel(unread.count))…"
+        if job == nil { status = reading }
+        learnOrientation(of: unread) { [self] found in
+            if status == reading { status = "Ready" }
+            var origin = origin
+            if let url = origin?.url, let answer = found[url] { origin?.takeOrientation(from: answer) }
+            let silent = origin?.needsOrientation == true ? others : others.filter { id in
+                model.find(id).map { photos[$0].needsOrientation } ?? true
+            }
+            place(edits, raw: raw, to: others.subtracting(silent), groups: groups, previous: source?.edits, cropOf: origin,
+                  preserving: pending, skipping: silent.count, confirmation: confirmation)
+        }
+    }
+
+    private func place(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup>, from source: Photo? = nil,
+                       previous: Edits?, cropOf origin: Photo?, preserving pending: Set<Photo.ID>, skipping: Int = 0, confirmation: String) {
         let all = model.positions(targets)
         let slots = all.filter { canEdit(photos[$0]) }
-        guard !slots.isEmpty else { reportSkipped(all.count); return }
+        let left = all.count - slots.count + skipping
+        guard !slots.isEmpty else { reportSkipped(left); return }
         do {
             let recipients = slots.filter { photos[$0].id != source?.id }
-            // A drive may have reconnected while Sync was open. Keep the
-            // white balances the dialogue promised to leave alone.
-            let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
             let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
-                                                       groups: groups, previous: source?.edits, preservingBalance: pending,
-                                                       cropOf: source ?? copying)
+                                                       groups: groups, previous: previous, preservingBalance: pending,
+                                                       cropOf: origin)
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             updateEdits(Set(replacements.keys)) { photo in
                 if let value = replacements[photo.id] { photo.edits = value }
             }
-            var message = job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
+            var message = job == nil && !searchPending && left == 0 && targets.count == slots.count ? confirmation : ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
                     : "White Balance skipped for \(photoCountLabel(skipped))."
             }
-            reportSkipped(all.count - slots.count, after: message)
+            reportSkipped(left, after: message)
         } catch { self.error = error.localizedDescription }
+    }
+
+    /// How long a drive may take over each answer.
+    @ObservationIgnored var headerWait = Duration.seconds(10)
+
+    /// Asks the originals which way up they are without holding up the window. A drive that never
+    /// answers holds back only its own photos.
+    private func learnOrientation(of items: [Photo], then: (([URL: Photo]) -> Void)? = nil) {
+        let files = Dictionary(items.filter(\.needsOrientation).map { ($0.url, $0) }) { first, _ in first }
+        guard !files.isEmpty else { return }
+        let (answers, reader) = AsyncStream.makeStream(of: Photo?.self)
+        for drive in Dictionary(grouping: files.values, by: { $0.url.pathComponents.prefix(3) }).values {
+            DispatchQueue.global(qos: .userInitiated).async {
+                for item in drive { reader.yield(autoreleasepool { item.oriented() }) }
+            }
+        }
+        Task {
+            var found = [URL: Photo](), answer = answers.makeAsyncIterator()
+            for _ in files {
+                let limit = Task { [headerWait] in
+                    try await Task.sleep(for: headerWait)
+                    reader.finish()
+                }
+                guard let photo = await answer.next() else { break }
+                limit.cancel()
+                if let photo { found[photo.url] = photo }
+            }
+            if !found.isEmpty {
+                var next = photos
+                for i in next.indices {
+                    if let photo = found[next[i].url], photo.digest == next[i].digest { next[i].takeOrientation(from: photo) }
+                }
+                photos = next
+                if let url = copied?.source.url, let photo = found[url] { copied?.source.takeOrientation(from: photo) }
+            }
+            then?(found)
+        }
     }
 
     func resetBasic(_ group: BasicGroup) {

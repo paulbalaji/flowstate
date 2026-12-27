@@ -18,7 +18,6 @@ final class CropSession {
     private var start: CropFrame?
     /// Upright sizes of the photos opened so far.
     private var sizes = [String: CGSize]()
-    @ObservationIgnored private var headers = [String: CGSize]()
 
     init(library: Library) { self.library = library }
 
@@ -41,9 +40,8 @@ final class CropSession {
 
     private var size: CGSize? {
         guard let library, library.cropTool, let photo = library.active else { return nil }
-        let upright = sizes[photo.digest] ?? headers[photo.digest] ?? photo.uprightSize
-        headers[photo.digest] = upright
-        guard upright.width > 0, upright.height > 0 else { return nil }
+        // Until the picture or the original says which way up it is, there is no frame.
+        guard let upright = sizes[photo.digest] ?? (photo.needsOrientation ? nil : photo.uprightSize), upright.width > 0, upright.height > 0 else { return nil }
         return library.cropEdits.turns % 2 == 0 ? upright : CGSize(width: upright.height, height: upright.width)
     }
 
