@@ -1715,11 +1715,12 @@ final class Library {
                         return true
                     }
                     guard generation == jobGeneration else { return }
-                    guard let photo else { continue }
+                    // Two reviewed sources can recover the same checked copy
+                    // before the batch has reached the catalogue.
+                    guard let photo, added.insert(photo.url).inserted else { continue }
                     if reviewing { reviewed.append(photo); continue }
                     if first == nil { first = photo }
                     incoming?.added.append(file)
-                    added.insert(photo.url)
                     if added.count == 1 || added.count % 25 == 0 { index() }
                 } catch is CancellationError { break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
@@ -1744,7 +1745,6 @@ final class Library {
                     index()
                     let ids = try model.identities(reviewed.map(\.id))
                     registerUndo(catalogueChange: true) { try $0.removeVersions(ids, review: true) }
-                    added.formUnion(reviewed.map(\.url))
                 }
                 if folder == nil {
                     status = ImportReceipt(added: added.count, skipped: completed - added.count - failures.count,

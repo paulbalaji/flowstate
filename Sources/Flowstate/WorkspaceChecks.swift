@@ -980,6 +980,25 @@ private enum Interruption { case cancel, abandon, move }
     guard try db.load().map(\.url) == Array(files.prefix(3)), lib.photos.map(\.photographer) == ["", "A", "A"] else {
         throw Failure(lib.error ?? "Redo lost the reviewed originals or credit")
     }
+    // A retry can recover one checked destination for two matching sources.
+    let destination = root.resolvingSymlinksInPath().appending(path: "Recovered", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+    let twin = folder.appending(path: "4.jpg"), copy = destination.appending(path: "4.jpg")
+    for url in [twin, copy] { try bytes[3].write(to: url) }
+    lib.monitor?.resume()
+    try waitFor("Duplicate originals did not reach review") {
+        !lib.scanningFolders && Set(lib.newPhotos) == Set([files[3], twin])
+    }
+    lib.ingest(lib.newPhotos, destination: destination, photographer: "B", reviewing: true)
+    try waitFor("Reviewed Copy") { lib.job == nil }
+    guard lib.error == nil, lib.photos.map(\.url) == Array(files.prefix(3)) + [copy], undo.canUndo else {
+        throw Failure(lib.error ?? "Reviewed Copy did not recover exactly one photo")
+    }
+    undo.undo()
+    guard try db.load().map(\.url) == Array(files.prefix(3)),
+          try [files[3], twin, copy].allSatisfy({ try Data(contentsOf: $0) == bytes[3] }) else {
+        throw Failure("Undo of reviewed Copy changed a file or an earlier import")
+    }
 }
 
 @MainActor private func checkImportDestinations(_ root: URL) throws {
