@@ -2063,9 +2063,11 @@ func checkMixedDeliveries(_ root: URL) throws {
     typealias Mouse = (NSEvent.EventType, Double, Double) throws -> Void
     func stage(_ view: some View, _ spot: @escaping (CGSize) -> CGPoint, _ body: (Mouse) throws -> Void) throws {
         state.finished = 0; state.returned = 0
-        let host = NSHostingView(rootView: AnyView(view.frame(width: width).environment(lib)
-            .environment(\.finishEdit) { state.finished += 1 }.environment(\.focusPhoto) { state.returned += 1 }))
-        let size = host.fittingSize
+        let panel = view.frame(width: width).environment(lib)
+            .environment(\.finishEdit) { state.finished += 1 }.environment(\.focusPhoto) { state.returned += 1 }
+        let size = NSHostingView(rootView: panel).fittingSize
+        // As in the app. On macOS 26 the curve gets no mouse events outside a scroll view.
+        let host = NSHostingView(rootView: ScrollView { panel }.scrollIndicators(.never))
         let window = PointerWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless,
                                    backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
