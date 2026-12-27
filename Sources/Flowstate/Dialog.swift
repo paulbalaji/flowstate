@@ -201,6 +201,13 @@ private struct ExportPanel: View {
     @ViewState private var managingPresets = false
     @ViewState private var confirmation: DeliveryBatch?
 
+    private var defaults: ExportOptions {
+        var settings = ExportOptions()
+        settings.includeCredit = lib.selection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
+        settings.jpegmini = jpegminiAvailable && rememberJPEGmini
+        return settings
+    }
+
     private var renaming: Bool { !options.prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var includesJPEG: Bool { options.format.includesJPEG }
     private var resizes: Bool { includesJPEG || options.format == .tiff }
@@ -234,7 +241,7 @@ private struct ExportPanel: View {
         do {
             let names = try export.plan(lib.selection).flatMap(\.filenames)
             guard let first = names.first else { return ("No matching outputs", nil) }
-            let label = names.count == 1 ? first : "\(names.count) files  ·  " + names.prefix(2).joined(separator: ", ")
+            let label = export.format == .both ? names.prefix(2).joined(separator: ", ") : first
             return (label, export)
         } catch {
             return (error.localizedDescription, nil)
@@ -248,7 +255,7 @@ private struct ExportPanel: View {
         VStack(alignment: .leading, spacing: Style.groupGap) {
             HStack(spacing: Style.margin) {
                 Text("Export").font(.system(size: Style.title, weight: .medium))
-                ExportPresets(settings: plan.options, managing: $managingPresets) { saved in
+                ExportPresets(settings: plan.options, defaults: defaults, managing: $managingPresets) { saved in
                     options = saved
                     start = String(saved.startNumber)
                     limitSize = saved.maxJPEGBytes != nil
@@ -270,7 +277,7 @@ private struct ExportPanel: View {
                     }
                     section("File naming") {
                         row("Prefix") {
-                            TextField("Leave blank to keep original names", text: $options.prefix)
+                            TextField("", text: $options.prefix, prompt: Text("Keep original names").foregroundColor(.quietInk))
                                 .accessibilityLabel("Filename prefix")
                         }
                         if renaming {
@@ -337,7 +344,7 @@ private struct ExportPanel: View {
         }
         .onAppear {
             jpegminiAvailable = JPEGmini.application != nil
-            options.jpegmini = jpegminiAvailable && rememberJPEGmini
+            options = defaults
         }
     }
 
@@ -450,7 +457,7 @@ private struct ExportPanel: View {
                     DisclosureMark(open: open)
                 }
                 .padding(.horizontal, Style.edge).frame(height: Style.headerHeight)
-                .background(Color.control).contentShape(Rectangle())
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {

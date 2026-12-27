@@ -52,6 +52,15 @@ extension Checks {
         } catch let failure as Failure where failure.errorDescription == "An export preset already has that name." {
             try expect(try ExportPreset.change(privateSet, original: "Web").isEmpty, "delete just the chosen preset")
         }
+        let cafe = try ExportPreset.change([], name: "Café", settings: settings)
+        for duplicate in ["Cafe\u{301}", "CAFÉ", "cAfE\u{301}"] {
+            do {
+                _ = try ExportPreset.change(cafe, name: duplicate, settings: presets[0].settings)
+                throw Failure("Accepted a duplicate preset with different privacy settings.")
+            } catch let failure as Failure where failure.errorDescription == "An export preset already has that name." {}
+        }
+        let unique = try ExportPreset.change(cafe, name: "Cafe", settings: presets[0].settings)
+        try expect(unique.count == 2, "preset names distinguish accents but reject case and composition duplicates")
         for format in [ExportFormat.jpeg, .tiff] {
             for include in [false, true] {
                 var options = ExportOptions()

@@ -3,6 +3,7 @@ import Grain
 
 struct ExportPresets: View {
     let settings: ExportOptions?
+    let defaults: ExportOptions
     @Binding var managing: Bool
     let apply: (ExportOptions) -> Void
     @AppStorage("exportPresets") private var stored = Data("[]".utf8)
@@ -20,12 +21,12 @@ struct ExportPresets: View {
                 HStack {
                     StudioPicker("Export preset", selection: Binding(get: { selected }, set: { key in
                         selected = key
-                        apply(presets.first { $0.name == key }?.settings ?? ExportOptions())
+                        apply(presets.first { $0.name == key }?.settings ?? defaults)
                         editing = nil
                         problem = nil
                     }), options: [nil] + presets.map { Optional($0.name) }) { key in
                         guard let key else {
-                            return selected == nil && settings != ExportOptions() ? "Custom settings" : "Default settings"
+                            return selected == nil && settings != defaults ? "Custom settings" : "Default settings"
                         }
                         return key == current?.name && settings != current?.settings ? key + " (edited)" : key
                     }

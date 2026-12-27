@@ -1003,6 +1003,21 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     lib.undo = undo
     lib.selected = [first.id, second.id]
     var edit = CreditEdit(lib.selection)
+    edit.add("Lakeside")
+    guard Photo.keywords(edit.keywords) == ["Lake", "Lakeside"] else { throw Failure("Suggestion replaced Lake") }
+    edit.type("Lake, Mo, Lakeside", selection: NSRange(location: 8, length: 0), suggestions: ["Lake", "Mountains"])
+    edit.add("Mountains")
+    guard Photo.keywords(edit.keywords) == ["Lake", "Mountains", "Lakeside"] else { throw Failure("Wrong keyword completed") }
+    edit.type("Lake, Mountains, Lakeside, Ca", selection: NSRange(location: 29, length: 0), suggestions: [])
+    edit.moveCaret(NSRange(location: 4, length: 0))
+    edit.add("Canoe")
+    let added = lib.selection.map { photo in
+        var copy = photo
+        edit.apply(to: &copy)
+        return copy.keywords
+    }
+    let common = ["Lake", "Mountains", "Lakeside", "Ca", "Canoe"]
+    guard added == [["Ice"] + common, ["Boat"] + common] else { throw Failure("Suggestion replaced a finished keyword") }
     edit.keywords = "Coast"
     edit.copyright = "North Press"
     lib.change(nil, edit.apply)

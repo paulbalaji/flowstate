@@ -186,21 +186,47 @@ fn presetName(value: Value) ![]const u8 {
     return value.string;
 }
 
+// Keep the displayed spelling. Use the system Unicode tables to compare
+// NFC names without case, independent of the language of the current Mac.
+const CFString = *opaque {};
+extern fn CFStringCreateMutable(?*const anyopaque, isize) ?CFString;
+extern fn CFStringAppendCString(CFString, [*:0]const u8, u32) void;
+extern fn CFStringNormalize(CFString, isize) void;
+extern fn CFStringCompare(CFString, CFString, usize) isize;
+extern fn CFRelease(CFString) void;
+
+fn normalName(a: std.mem.Allocator, text: []const u8) !CFString {
+    if (std.mem.indexOfScalar(u8, text, 0) != null) return error.Missing;
+    const utf8 = try a.dupeZ(u8, text);
+    const name = CFStringCreateMutable(null, 0) orelse return error.OutOfMemory;
+    CFStringAppendCString(name, utf8, 0x08000100); // kCFStringEncodingUTF8
+    CFStringNormalize(name, 2); // kCFStringNormalizationFormC
+    return name;
+}
+
+fn sameName(lhs: CFString, rhs: CFString) bool {
+    return CFStringCompare(lhs, rhs, 1) == 0; // kCFCompareCaseInsensitive
+}
+
 // A save carries settings, a rename carries just the new name, and a
 // deletion carries only the original name. Reject collisions before writing.
 fn applyPreset(allocator: std.mem.Allocator, change: PresetChange) ![]const ExportPreset {
     const result = try allocator.alloc(ExportPreset, change.presets.len + 1);
     var used: usize = 0;
     var previous: ?Value = null;
-    const original = if (change.original) |n| try presetName(n) else "";
-    const name = if (change.name) |n| try presetName(n) else "";
+    const original = try normalName(allocator, if (change.original) |n| try presetName(n) else "");
+    defer CFRelease(original);
+    const name = try normalName(allocator, if (change.name) |n| try presetName(n) else "");
+    defer CFRelease(name);
     for (change.presets) |preset| {
-        const saved = try presetName(preset.name);
-        if (std.mem.eql(u8, saved, original)) {
+        const saved = try normalName(allocator, try presetName(preset.name));
+        defer CFRelease(saved);
+        if (sameName(saved, original)) {
+            if (previous != null) return error.Duplicate;
             previous = preset.settings;
             continue;
         }
-        if (std.ascii.eqlIgnoreCase(name, saved)) return error.Duplicate;
+        if (sameName(name, saved)) return error.Duplicate;
         result[used] = preset;
         used += 1;
     }
