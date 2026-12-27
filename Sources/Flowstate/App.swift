@@ -216,6 +216,7 @@ struct Workspace: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .background(Color.well)
+        .environment(\.focusPhoto, focusPhoto)
         .background(WorkspaceKeys(presenting: lib.presenting, handle: handle))
         .onAppear { lib.undo = undo }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
@@ -246,6 +247,13 @@ struct Workspace: View {
             }
         }
         .onChange(of: lib.presenting) { browsing = !lib.presenting }
+        .onChange(of: lib.current) { focusPhoto() }
+    }
+
+    private func focusPhoto() {
+        guard !lib.presenting else { return }
+        tabbing = false
+        browsing = true
     }
 
     private func workspace(_ layout: WorkspaceLayout, size: CGSize) -> some View {
@@ -270,7 +278,7 @@ struct Workspace: View {
                                 Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
                             }
                         }
-                        .simultaneousGesture(TapGesture().onEnded { tabbing = false; browsing = true })
+                        .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
                         .onAppear { browsing = true }
                         .onChange(of: lib.develop) { browsing = true }
                         .onChange(of: lib.scope) { browsing = true }
@@ -651,9 +659,14 @@ struct Workspace: View {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
         }
-        if event.keyCode == 48, !event.modifierFlags.contains(.option) {
+        // SwiftUI can keep Tab on the canvas. Use AppKit's key loop, which
+        // skips hidden and disabled controls and honours Keyboard navigation.
+        if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
+           let window = event.window {
             tabbing = true
-            return false
+            if event.modifierFlags.contains(.shift) { window.selectPreviousKeyView(nil) }
+            else { window.selectNextKeyView(nil) }
+            return true
         }
         guard !lib.presenting, let input = WorkspaceShortcut.input(event),
               let key = WorkspaceShortcut.resolve(input, modifiers: event.modifierFlags,
@@ -661,7 +674,7 @@ struct Workspace: View {
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
         if case .navigate = key, sliderFocused == true { return false }
-        if key == .space && !browsing { return false }
+        if key == .space && !browsing && sliderFocused != true { return false }
         tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }
         if key == .ingest {

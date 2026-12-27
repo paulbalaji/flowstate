@@ -14,11 +14,15 @@ struct Wordmark: View {
 }
 
 struct About: View {
+    private static let photograph = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg").flatMap { NSImage(contentsOf: $0) }
+
     var body: some View {
         VStack(spacing: 0) {
-            Image("howe-ridge").resizable().scaledToFill()
-                .frame(width: 460, height: 270).clipped()
-                .accessibilityLabel("Sunrise over Howe Ridge")
+            if let photograph = Self.photograph {
+                Image(nsImage: photograph).resizable().scaledToFill()
+                    .frame(width: 460, height: 270).clipped()
+                    .accessibilityLabel("Sunrise over Howe Ridge")
+            }
             HStack(spacing: 12) {
                 Wordmark(height: 16)
                 if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {

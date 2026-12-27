@@ -239,7 +239,7 @@ private struct ExportPanel: View {
             }
         }
         do {
-            let names = try export.plan(lib.selection).flatMap(\.filenames)
+            let names = try export.filenames(lib.selection)
             guard let first = names.first else { return ("Nothing to export in this format", nil) }
             let label = names.count == 1 ? first : "\(names.count) files  ·  " + names.prefix(2).joined(separator: ", ")
             return (label, export)

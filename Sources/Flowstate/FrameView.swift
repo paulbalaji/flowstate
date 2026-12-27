@@ -25,9 +25,8 @@ struct EngineNote: View {
                 case .ready: EmptyView()
                 }
             }
-            .font(.system(size: 11)).foregroundStyle(Color(white: 0.86))
-            .padding(.horizontal, 7).padding(.vertical, 4)
-            .background(.black.opacity(0.65)).padding(8)
+            .font(.system(size: Style.small)).foregroundStyle(Color.active)
+            .padding(.horizontal, 3).photoPlate().padding(8)
         }
     }
 }
@@ -37,6 +36,7 @@ struct FrameView: View {
     let photo: Photo
     let edge: Int
     var originalRevision = 0
+    var photoOpacity = 1.0
     var before = false
     var clipping = false
     var openingIn: Library?
@@ -47,6 +47,10 @@ struct FrameView: View {
     @ViewState private var rendered: (request: Request, image: CGImage, outdated: Bool, revision: Int, profiled: Bool)?
     @ViewState private var failure: (request: Request, revision: Int, reason: String)?
     @ViewState private var loading: Request?
+
+    static var profileBadge: some View {
+        Image(systemName: "camera.filters").font(.system(size: 9)).foregroundStyle(Color.warning).photoPlate(3)
+    }
 
     private struct Request: Equatable {
         let path, digest: String
@@ -103,7 +107,7 @@ struct FrameView: View {
         // Attach the render task to a stable parent, not the changing children.
         ZStack {
             if let image {
-                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                Image(decorative: image, scale: 1).resizable().scaledToFit().opacity(photoOpacity)
                     .modifier(FirstOpening(library: openingIn, id: photo.id))
                     .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
                     .overlay { if clipping { ClippingOverlay(image: image) } }
@@ -138,8 +142,7 @@ struct FrameView: View {
                     }
             }
             if edge == 640, error == nil, rendered?.request == request, rendered?.profiled == false {
-                Image(systemName: "camera.filters").font(.system(size: 9)).foregroundStyle(.orange)
-                    .padding(3).background(.black.opacity(0.65))
+                Self.profileBadge
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .help("Open this photo in Develop to see \(photo.edits.profile.title).")
             }

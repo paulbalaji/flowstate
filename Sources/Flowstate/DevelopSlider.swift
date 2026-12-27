@@ -13,6 +13,10 @@ extension FocusedValues {
     }
 }
 
+private struct FocusPhotoKey: EnvironmentKey {
+    static let defaultValue: @MainActor () -> Void = {}
+}
+
 private struct FinishEditKey: EnvironmentKey {
     static let defaultValue: @MainActor () -> Void = {}
 }
@@ -30,6 +34,11 @@ extension Color {
 }
 
 extension EnvironmentValues {
+    var focusPhoto: @MainActor () -> Void {
+        get { self[FocusPhotoKey.self] }
+        set { self[FocusPhotoKey.self] = newValue }
+    }
+
     var finishEdit: @MainActor () -> Void {
         get { self[FinishEditKey.self] }
         set { self[FinishEditKey.self] = newValue }
@@ -60,6 +69,7 @@ struct DevelopSlider: View {
     @Environment(\.isEnabled) private var enabled
     // Shown in place of a value that is not known yet. The slider waits.
     private let placeholder: String?
+    @Environment(\.focusPhoto) private var focusPhoto
     @Environment(\.finishEdit) private var finishEdit
     @Environment(\.targetAdjustment) private var targetAdjustment
     @Environment(\.activeAdjustment) private var activeAdjustment
@@ -106,7 +116,6 @@ struct DevelopSlider: View {
     }
 
     private func reset() {
-        focused = true
         if resetValue() { finishEdit() }
     }
 
@@ -210,14 +219,15 @@ struct DevelopSlider: View {
                                        x: event.location.x, width: width, fine: NSEvent.modifierFlags.contains(.shift)) {
                 value = next
             }
-            if drag.active { focused = true }
         }.onEnded { _ in
             switch drag.end(scrub: width == nil) {
-            case .commit: finishEdit()
+            case .commit:
+                finishEdit()
+                focusPhoto()
             case .edit:
                 focused = true
                 editing = true
-            case .idle: break
+            case .idle: focusPhoto()
             }
         }
     }

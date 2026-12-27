@@ -14,7 +14,6 @@ package struct Delivery: Sendable {
     }
 
     fileprivate var outputs = [Output]()
-    fileprivate var pairedRaw: Photo?
     fileprivate var missingRaw: String?
     package var photoIDs: [String] { outputs.map(\.source.id) }
     package var filenames: [String] { outputs.map(\.name) }
@@ -103,8 +102,19 @@ extension Photo {
 }
 
 extension ExportOptions {
-    // Pair only selected siblings. Never pull an unselected file into a delivery.
+    // Preview names without opening originals to check crop orientation.
+    package func filenames(_ selection: [Photo]) throws -> [String] {
+        try plan(selection) { _, jpeg in jpeg }.flatMap(\.filenames)
+    }
+
     package func plan(_ selection: [Photo]) throws -> [Delivery] {
+        try plan(selection) { raw, jpeg in
+            raw.hasDeliveryEdits && !jpeg.hasDeliveryEdits ? raw : jpeg
+        }
+    }
+
+    // Pair only selected siblings. Never pull an unselected file into a delivery.
+    private func plan(_ selection: [Photo], renderSource: (Photo, Photo) -> Photo) throws -> [Delivery] {
         let siblings = Dictionary(grouping: selection) { $0.url.deletingPathExtension() }
         var seen = Set<String>()
         var used = Set<String>()
@@ -119,8 +129,7 @@ extension ExportOptions {
                negative.camera.isEmpty || jpeg.camera.isEmpty || negative.camera == jpeg.camera,
                negative.capture.isEmpty || jpeg.capture.isEmpty || negative.capture == jpeg.capture {
                 raw = negative
-                render = jpeg
-                if format != .raw { item.pairedRaw = negative }
+                if format != .raw { render = renderSource(negative, jpeg) }
                 seen.insert(negative.id)
                 seen.insert(jpeg.id)
             }
@@ -151,6 +160,11 @@ extension ExportOptions {
 }
 
 extension Imaging {
+    // Resolve the source once, off the main thread, for both progress and rendering.
+    package func planDelivery(_ selection: [Photo], options: ExportOptions) throws -> [Delivery] {
+        try options.plan(selection)
+    }
+
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions) throws -> DeliveryReport {
         try Task.checkCancellation()
         var report = DeliveryReport()
@@ -166,12 +180,7 @@ extension Imaging {
                 if output.original {
                     try Self.copyVerified(output.source.url, to: destination, expected: output.source.digest)
                 } else {
-                    // Resolving an exact-fit crop may read EXIF. Keep it off the export panel.
-                    var source = output.source
-                    if let raw = item.pairedRaw, raw.hasDeliveryEdits, !source.hasDeliveryEdits {
-                        source = raw
-                    }
-                    try writeJPEG(source, to: destination, options: options)
+                    try writeJPEG(output.source, to: destination, options: options)
                     report.renderedJPEG = RenderedJPEG(destination)
                 }
                 report.written.append(destination)

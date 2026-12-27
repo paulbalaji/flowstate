@@ -281,18 +281,22 @@ extension Checks {
         jpeg.edits.colour?.blending = 65
         var edited = raw
         edited.edits.exposure = 1
-        func rendered(_ selection: [Photo], prefix: String) async throws -> Data {
+        func rendered(_ selection: [Photo], prefix: String, expectedID: String? = nil) async throws -> Data {
             var settings = options
             settings.prefix = prefix
             let items = try settings.plan(selection)
             guard items.count == 1 else { throw Failure("Expected a paired delivery.") }
             let report = try await engine.deliver(items[0], folder: folder, options: settings)
+            if let expectedID {
+                try expect(items[0].photoIDs == [expectedID] && report.writtenIDs == [expectedID],
+                           "filmstrip progress follows the paired render source")
+            }
             guard let output = report.renderedJPEG else { throw Failure("Expected a rendered JPEG.") }
             return try Data(contentsOf: output.verifiedURL())
         }
         let neutral = try await rendered([raw], prefix: "neutral")
         let direct = try await rendered([edited], prefix: "direct")
-        let paired = try await rendered([jpeg, edited], prefix: "paired")
+        let paired = try await rendered([jpeg, edited], prefix: "paired", expectedID: edited.id)
         let unchanged = try await rendered([jpeg], prefix: "unchanged")
         try expect(paired == direct && paired != unchanged && paired != neutral,
                    "paired delivery matches the edited RAW instead of the neutral RAW or JPEG")
@@ -322,7 +326,7 @@ extension Checks {
         for (label, edits) in [("square", square), ("framed", framed), ("rotated", rotated)] {
             jpeg.edits = edits
             let expected = try await rendered([jpeg], prefix: label)
-            let result = try await rendered([jpeg, edited], prefix: label + "pair")
+            let result = try await rendered([jpeg, edited], prefix: label + "pair", expectedID: jpeg.id)
             try expect(result == expected && result != direct, "paired delivery preserves the \(label) JPEG")
         }
 

@@ -3,6 +3,7 @@ import CryptoKit
 import Grain
 import GrainZig
 import SwiftUI
+import SQLite3
 
 // Exercise the packaged executable and its native bridges without opening
 // the user's projects, restoring windows or starting the import observers.
@@ -42,6 +43,8 @@ import SwiftUI
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        try checkImportConflicts(root)
+        print("PASS all import conflicts reported and originals preserved")
         try checkBasicReset(root)
         print("PASS Basic group resets, Auto Sync, Undo and Redo")
         try checkOriginalTIFFSelection(root)
@@ -73,8 +76,11 @@ import SwiftUI
         print(try checkSidebarButtons() ? "PASS heading buttons and chevrons in the left panel reachable by VoiceOver" : "SKIP sidebar accessibility · no macOS GUI session")
         try checkTally(root)
         print("PASS slider drawing for untouched, slightly moved, coloured and disabled sliders")
-        try checkContrast()
-        print("PASS text contrast on every surface, also with Increase Contrast")
+        try checkContrast(root)
+        print("PASS text contrast on every surface, including the filmstrip during export, also with Increase Contrast")
+        try checkProfilePlates(root)
+        print("PASS profile notice and badge use the photo plate")
+        print(try checkSliderKeys(root) ? "PASS slider focus, Space and culling without stray edits" : "SKIP slider keys · no macOS GUI session")
         try checkPanelPreview()
         try checkImportMode()
         print("PASS panel eyes that always change the photo, and none where nothing would")
@@ -389,7 +395,7 @@ private func checkImportMode() throws {
     return labels
 }
 
-@MainActor private func checkContrast() throws {
+@MainActor private func checkContrast(_ root: URL) throws {
     func luminance(_ colour: Color) -> Double {
         let resolved = colour.resolve(in: EnvironmentValues())
         return 0.2126 * Double(resolved.linearRed) + 0.7152 * Double(resolved.linearGreen) + 0.0722 * Double(resolved.linearBlue)
@@ -404,6 +410,7 @@ private func checkImportMode() throws {
     guard ratio(.active, .panel) < 13, luminance(.activeFill) < luminance(.active) else { throw Failure("Interface greys too bright") }
     for increased in [false, true] {
         contrast.increased = increased
+        try checkFilmstrip(root, ratio: ratio)
         let pairs: [(Color, [Color])] = [
             (.quietInk, [.well, .panel, .control]),
             (.restInk, [.well, .panel, .control, .controlHover, .selected]),
@@ -500,6 +507,51 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     ]
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+}
+
+@MainActor private func checkImportConflicts(_ root: URL) throws {
+    let folder = root.appending(path: "Copies")
+    let catalogue = try Catalogue(at: folder)
+    let files = (1...7).map { root.appending(path: "conflict-\($0).jpg") }
+    let originals = try files.map { file in
+        let target = folder.appending(path: file.lastPathComponent)
+        try Data([1]).write(to: file)
+        try Data([2]).write(to: target)
+        return try workspacePhoto(target, bytes: Data([2]))
+    }
+    try catalogue.save(originals)
+    let lib = try Library(catalogue: catalogue)
+    func runImport() {
+        lib.ingest(files, destination: folder, photographer: "")
+        let end = Date(timeIntervalSinceNow: 10)
+        while lib.job != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    }
+    let failures = files.map { "\($0.path) · Another catalogue entry already uses this destination." }
+    runImport()
+    guard lib.job == nil, lib.status.contains("7 failed"),
+          lib.error?.components(separatedBy: "\n") == [lib.status] + failures,
+          try originals.allSatisfy({ try Data(contentsOf: $0.url) == Data([2]) }) else {
+        throw Failure("Import hid a conflict or changed an existing copy")
+    }
+    lib.cancelPresentation()
+    disconnectAfterFirst(lib, name: files[0].lastPathComponent)
+    runImport()
+    guard lib.job == nil, lib.status.contains("1 failed"), lib.status.contains("Cancelled"),
+          lib.error?.components(separatedBy: "\n") == ["Card disconnected.", lib.status, failures[0]] else {
+        throw Failure("Card removal lost the first import conflict")
+    }
+}
+
+// Observation fires just before progress advances to the next file.
+@MainActor private func disconnectAfterFirst(_ lib: Library, name: String) {
+    _ = withObservationTracking { lib.status } onChange: {
+        MainActor.assumeIsolated {
+            if lib.status.hasSuffix(name) {
+                lib.job?.cancel()
+                lib.error = "Card disconnected."
+            } else { disconnectAfterFirst(lib, name: name) }
+        }
+    }
 }
 
 @MainActor private func checkCrop(_ root: URL) throws {
@@ -894,6 +946,32 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
     undo.undo()
     guard lib.photos.map(\.edits) == after else { throw Failure("One undo must restore both photos") }
+    lib.send(.grid)
+    lib.send(.loupe)
+    undo.beginUndoGrouping()
+    lib.commit(first, Edits(), reset: true)
+    undo.endUndoGrouping()
+    guard !lib.autoSync, try catalogue.load().map(\.edits) == [Edits(), after[1]] else {
+        throw Failure("Reset outside Develop changed a second photo")
+    }
+    let resetPhotos = lib.photos.map(\.edits)
+    var writer: OpaquePointer?
+    defer { sqlite3_close(writer) }
+    guard sqlite3_open(root.appending(path: "Basic/Catalogue.sqlite").path, &writer) == SQLITE_OK else {
+        throw Failure("Cannot open test writer")
+    }
+    for redo in [false, true] {
+        guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock test catalogue") }
+        let before = lib.photos.map(\.edits)
+        if redo { undo.redo() } else { undo.undo() }
+        guard lib.error == "database is locked", lib.photos.map(\.edits) == before,
+              sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Locked edit changed photos") }
+        lib.cancelPresentation()
+        if redo { undo.redo() } else { undo.undo() }
+        guard lib.error == nil, try catalogue.load().map(\.edits) == (redo ? resetPhotos : after) else {
+            throw Failure("Failed Undo or Redo lost its retry")
+        }
+    }
 }
 
 @MainActor private func checkMixers(_ root: URL) throws {
@@ -1379,5 +1457,108 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     }
     guard next.scope == .all, next.includeSubfolders, next.folderRows.isEmpty, next.selected.isEmpty else {
         throw Failure("Folder browser state escaped the project")
+    }
+}
+
+/// Use the real workspace key monitor and key loop. This window never takes focus from another app.
+@MainActor private func checkSliderKeys(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    _ = NSApplication.shared
+    let catalogue = try Catalogue(at: root.appending(path: "SliderKeys"))
+    let photos = try (0...2).map { try workspacePhoto(root.appending(path: "slider-\($0).jpg"), bytes: Data([UInt8($0)])) }
+    try catalogue.save(photos)
+    let lib = try Library(catalogue: catalogue)
+    lib.send(.develop)
+    let host = NSHostingView(rootView: Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade)))
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless,
+                               backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderBack(nil)
+    defer { window.close() }
+    host.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+    window.recalculateKeyViewLoop()
+    func monitor(_ view: NSView) -> WorkspaceKeys.KeyView? {
+        if let keys = view as? WorkspaceKeys.KeyView { return keys }
+        for child in view.subviews {
+            if let keys = monitor(child) { return keys }
+        }
+        return nil
+    }
+    guard let keys = monitor(host) else { throw Failure("No workspace key monitor") }
+    func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
+        if window.firstResponder is NSTextView || keys.handle?(event) != true { window.sendEvent(event) }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
+    let arrow: NSEvent.ModifierFlags = [.numericPad, .function]
+    let original = lib.photos.map(\.edits)
+    // Keyboard navigation can include buttons. Find an adjustable control by its effect.
+    for _ in 0..<32 {
+        try press(48, "\t")
+        try press(126, "\u{f700}", arrow)
+        if lib.photos.map(\.edits) != original { break }
+    }
+    guard lib.current == photos[0].id, lib.photos.map(\.edits) != original else { throw Failure("Tab did not reach a slider") }
+    try press(49, " ")
+    guard lib.workspace.zoom else { throw Failure("Space did not zoom with a focused slider") }
+    let edited = lib.photos.map(\.edits)
+    try press(35, "P", .shift)
+    try press(124, "\u{f703}", arrow)
+    guard lib.photos[0].flag == .pick, lib.current == photos[2].id, lib.photos.map(\.edits) == edited else {
+        throw Failure("Arrow edited another photo after Shift-P")
+    }
+    return true
+}
+
+/// Sample both ends of the caption, including the frame number which has its own ink.
+@MainActor private func checkFilmstrip(_ root: URL, ratio: (Color, Color) -> Double) throws {
+    var photo = try workspacePhoto(root.appending(path: "rated.jpg"), bytes: Data())
+    photo.rating = 5
+    let viewer = Imaging(previews: root)
+    for (current, selected, surface) in [(true, true, Color.mount), (false, true, .selected), (false, false, .well)] {
+        for waiting in [false, true] {
+            let cell = FilmstripCell(engine: viewer, photo: photo, issue: nil, number: 88, current: current, selected: selected,
+                                     side: 100, originalRevision: 0, waiting: waiting)
+            let renderer = ImageRenderer(content: cell.background(Color.well))
+            renderer.scale = 3
+            guard let image = renderer.cgImage else { throw Failure("No filmstrip image") }
+            let pixels = NSBitmapImageRep(cgImage: image)
+            let half = image.width / 2
+            caption: for start in [0, half] {
+                for y in (image.height - Int(18 * renderer.scale))..<image.height {
+                    for x in start..<(start + half) {
+                        if let ink = pixels.colorAt(x: x, y: y), ratio(Color(nsColor: ink), surface) >= 4.5 { continue caption }
+                    }
+                }
+                throw Failure("Filmstrip text contrast below 4.5 to 1")
+            }
+        }
+    }
+}
+
+/// Compare with the shared plate under the Mac's actual Reduce Transparency setting.
+@MainActor private func checkProfilePlates(_ root: URL) throws {
+    func opacity(_ content: some View, inset: Int = 0) throws -> CGFloat {
+        guard let image = ImageRenderer(content: content).cgImage,
+              image.width > inset, image.height > inset,
+              let corner = NSBitmapImageRep(cgImage: image).colorAt(x: inset, y: inset) else { throw Failure("No profile plate") }
+        return corner.alphaComponent
+    }
+    let catalogue = try Catalogue(at: root.appending(path: "ProfilePlate"))
+    var photo = try workspacePhoto(root.appending(path: "offline.dng"), bytes: Data())
+    photo.edits.profile = .adobeColor
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue)
+    lib.send(.develop)
+    let load = Task { await lib.prepareEngine() }
+    defer { load.cancel() }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+    let plate = try opacity(Color.clear.frame(width: 8, height: 8).photoPlate())
+    guard try opacity(EngineNote(lib: lib), inset: 9) == plate, try opacity(FrameView.profileBadge) == plate else {
+        throw Failure("Profile notice or badge ignores the photo plate")
     }
 }
