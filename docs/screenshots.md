@@ -17,6 +17,13 @@ The [National Park Service](https://www.nps.gov/glac/learn/photosmultimedia/phot
 | [Howe Ridge](https://www.flickr.com/photos/glaciernps/25711252203/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3APastel_Sunrise_over_Howe_Ridge_%2825711252203%29.jpg) |
 | [Many Glacier](https://www.flickr.com/photos/glaciernps/19431136310/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3AMany_Glacier_Valley_Sunrise_%2819431136310%29.jpg) |
 
+Two more photographs appear only on the Features page. They are not in the sample download.
+
+| Sample | Credit | Source |
+|---|---|---|
+| [Chief Mountain](https://www.flickr.com/photos/glaciernps/48490364537/) | National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3ASpring_Sunset_over_Glacier_National_Park_%2848490364537%29.jpg) |
+| [Sun Point](https://www.flickr.com/photos/glaciernps/54005563175/) | Sophia Britto, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3ASun_Point_and_St_Mary_Lake_%2854005563175%29.jpg) |
+
 The About window uses the same public domain Howe Ridge photograph, credited to Jacob W. Frank, National Park Service.
 
 ## Refresh both surfaces
@@ -61,6 +68,27 @@ done
 sips -s format jpeg -s formatOptions 55 --resampleWidth 1600 "$sample" --out website/photos/golden-valley-1600.jpg
 ```
 
+## Features pictures
+
+The Features page uses `website/photos/` too. Before and After are exports from the same photo with flowstate 0.5.0, at 1800 × 1200 (Heal 1500 × 1000).
+
+| File | Sample | How to remake it |
+|---|---|---|
+| `masks-before`, `masks-after` | Chief Mountain | One linear gradient from 10% to 62% of the height with Exposure −1.20 and Contrast +20. Another from 90% up to 55% with Exposure +1.60, Shadows +50 and Temp +14. |
+| `heal-before`, `heal-after` | Grinnell | Click eleven stones on the ice at the right with Heal and keep the source it chooses. Export at full size and take 1500 × 1000 at (3862, 1882). |
+| `glow-before`, `glow-after` | Sun Point | Halation, Amount 100, Range 60, Spread 80 |
+
+The other pictures show the workspace at 1080 × 720 points, captured offscreen at 2160 × 1440. The capture tool only draws the two README views, so these need scenes of their own. Keep local folder names out of them.
+
+| File | Workspace | Phone crop |
+|---|---|---|
+| `compare` | Compare with Golden Valley, Fifty Mountain, Many Glacier and Mount Wilbur | 1080 × 1350 at (0, 78) |
+| `grain` | Golden Valley at 100% in Develop. Grain is Speckled, Amount 45, Size 25, Roughness 50. The left panel and filmstrip are hidden. | 1040 × 1300 at (1120, 72) |
+| `presets` | Many Glacier in Develop with four saved presets and Black and White applied. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
+| `lightroom` | Library after importing a made-up Lightroom catalogue with eleven samples and one virtual copy. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
+
+Save the phone crops 1040 pixels wide as `-tall.avif`. Use `sips` as above at quality 55 for AVIF, and 70 at 1000 pixels wide for JPEG.
+
 ## Roadmap pictures
 
 In `website/releases/index.html`, put the newest release first and give it the `released` class for the red mark. The home page repeats that release. In `website/roadmap/index.html`, keep `id="next"` on the first upcoming release. Show one change per version at 12∶5, with the same framing on phones and laptops. Use a working build for upcoming tools and replace the picture if the tool changes before release.
@@ -80,7 +108,7 @@ Save each crop as a PNG outside the site, then use `sips` as above, at quality 6
 
 ## Preview and publish the website
 
-[flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`: the home page, Releases, Roadmap and Install. The header and footer are written out in all four pages, so change them together. At a release, move the version from Roadmap to Releases and update it on the home page and under Install. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
+[flowstate.rocks](https://flowstate.rocks/) serves only the static files in `website/`: the home page, Features, Releases, Roadmap and Install. The header and footer are written out in all five pages, so change them together. At a release, move the version from Roadmap to Releases and update it on the home page and under Install. Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
 
 ## Link preview
 
