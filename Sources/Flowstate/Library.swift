@@ -347,7 +347,11 @@ final class Library {
         switch choice {
         case .profile(let profile): photo.edits.profile = profile
         case .grain(let type): photo.edits.grainType = type
-        case .preset(let preset): preset.apply(to: &photo)
+        case .preset(let preset):
+            let own = photo.edits
+            preset.apply(to: &photo)
+            // A crop fits only a photo that is known the right way up.
+            if photo.needsOrientation, preset.saved?.cropSize != nil { photo.edits.apply(own, groups: [.crop]) }
         }
         trial = photo
     }

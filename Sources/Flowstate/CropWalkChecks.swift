@@ -210,7 +210,12 @@ import SQLite3
               lib.status == skipped else { throw Failure("Auto Sync with a silent drive: \(lib.status)") }
         let synced = lib.photos.map(\.edits)
         lib.autoSync = false
+        lib.beginPreset()
+        _ = lib.savePreset(name: "Bright", folder: "Studio", groups: [.crop, .contrast], replacing: nil)
         lib.select(slow)
+        if let preset = lib.personal.presets.first { lib.preview(.preset(preset)) }
+        guard let shown = lib.previewEdits(for: lib.photos[1]), shown.framing == nil else { throw Failure("A preset shows its crop on a photo it would skip") }
+        lib.endPreview()
         lib.status = "Ready"
         lib.paste()
         turn()
