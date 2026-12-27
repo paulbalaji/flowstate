@@ -153,7 +153,7 @@ Press ⌘' to make a virtual copy. It shares the original file and has its own e
 
 ### Find the edit behind an export (unreleased)
 
-Drop a JPEG or TIFF on the window or choose **File → Find Original…**. A single exact match opens in Develop and shows the export date, even after a rename. If the edit has changed, compare the export on the left with the current edit on the right. Choose **Save Snapshot** to keep the exported edit or **Create Virtual Copy** to work on it separately. Neither replaces the current edit. Apply a saved snapshot from **Snapshots** in Develop.
+Drop a JPEG or TIFF on the window or choose **File → Find Exported Edit…**. A single exact match opens in Develop and shows the export date, even after a rename. If several edits match, flowstate selects the one with the same filename first. If the edit has changed, compare the export on the left with the current edit on the right. Choose **Save Snapshot** to keep the exported edit or **Create Virtual Copy** to work on it separately. Neither replaces the current edit. Apply a saved snapshot from **Snapshots** in Develop.
 
 Resized, recompressed or slightly cropped pictures can give several possible matches. Click a thumbnail or use the arrow keys to compare each one with your file. Press Return to open the selected photo or Escape to close. Older exports without a record can only suggest an original by picture, with no export date or saved edit. The search stays on your Mac and never changes the file.
 
@@ -183,7 +183,7 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 ## Save your own presets
 
-In the unreleased build, edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, crop and rotation. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
+In the unreleased build, edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, crop and rotation. Save Preset lists any changes left out. Choose **Include** or **Include changes** to tick them all. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
 
 Your folders appear above Lightroom’s. Click the arrow to see what will change. Click the name to apply it to this photo, or to the selection with Auto Sync on. ⌘Z undoes the whole change. Control-click a preset you made to rename it, move it, update it from the current photo or move it to the Trash.
 

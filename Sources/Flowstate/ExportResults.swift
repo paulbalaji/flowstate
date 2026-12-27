@@ -5,14 +5,9 @@ struct ExportResults: View {
     let lib: Library
     let summary: Library.ExportSummary
 
-    private var title: String {
-        if summary.cancelled { return "Export cancelled" }
-        return summary.groups.isEmpty ? "Export complete" : "Export incomplete"
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Style.groupGap) {
-            Text(title).font(.system(size: Style.title, weight: .medium))
+            Text(summary.title).font(.system(size: Style.title, weight: .medium))
             Text(summary.counts).font(.figures(Style.body))
             Text(summary.folder.path).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head)
                 .foregroundStyle(Color.quietInk).help(summary.folder.path)

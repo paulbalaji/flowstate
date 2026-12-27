@@ -190,7 +190,9 @@ struct Inspector: View {
                     Image(systemName: star <= photo.rating ? "star.fill" : "star")
                         .foregroundStyle(star <= photo.rating ? Color.active : .restInk)
                 }
-                .accessibilityLabel("Rate \(star) stars")
+                .accessibilityLabel(star == 1 ? "Rate 1 star" : "Rate \(star) stars")
+                .accessibilityAddTraits(photo.rating == star ? .isSelected : [])
+                .accessibilityHint(photo.rating == star ? "Clear rating" : "")
             }
             Spacer()
             Button { lib.mark { $0.flag = photo.flag == .pick ? .none : .pick } } label: {

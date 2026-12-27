@@ -189,7 +189,7 @@ struct ProjectActions: View {
                 else { library.monitor?.request(verifyAll: true) }
             }.disabled(library.photos.isEmpty)
         }
-        Button("Find Original…") { projects.library?.chooseExport() }
+        Button("Find Exported Edit…") { projects.library?.chooseExport() }
             .disabled(projects.library?.cropTool != false)
         Button("Locate Original…") {
             if let library = projects.library, let photo = library.active { library.locateOriginal(photo) }

@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Choose **Second copy** in Import to check two destinations independently against the card. The report tells you which copy failed.
-- Drop an exported photo on the window or choose File → Find Original to find the original and save the exported edit as a snapshot or virtual copy. Use the arrow keys to compare possible matches. The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
+- Drop an exported photo on the window or choose File → Find Exported Edit to open the original and save the exported edit as a snapshot or virtual copy. If several exports match, flowstate selects the one with the same filename first. Use the arrow keys to compare possible matches. The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
 - Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N creates a collection from the selection. New Project moves to ⌥⌘N.
 - Preview presets, profiles and grain types on the photo and in Navigator before you click. In Presets, use ↑ and ↓ to preview, Return to apply or Escape to go back.
 - Press ⇧⌘N in Develop or use the + beside Presets to save chosen settings as a preset. Organise presets in folders and reuse them in any catalogue. Undo restores the previous settings if you replace a preset. Choose Rotate (Transform) separately from Crop & 90° Turns when saving, copying or syncing.
@@ -23,6 +23,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The grid shows how many photos are selected, even when only one is selected. The Export button calls out a single selection among several photos. Copy, Paste and Sync confirm what they did.
+- Save Preset lists changes left out of your preset. Include them in one click. Saving your first preset keeps the presets you were browsing in view.
+- Import and Export make it clearer how to use the current folder. An empty catalogue no longer numbers blank spaces or offers photo navigation.
 - On RAW photos, Highlights and Shadows adapt to the range of light in the scene. Whites and Blacks use the full photo, even after cropping.
 - Grid and the filmstrip mark camera previews until your RAW colours are ready. Loupe, Compare and Develop can show a saved preview when a drive is offline.
 - **Add** lists photos straight away. You can rate and edit while the details load, without copying originals. If you stop Add or disconnect a card, photos you rated or edited keep their place. Reopen the catalogue or reconnect the card to finish adding them.
@@ -44,6 +47,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Develop reports persistent display failures and marks transparent PNG and TIFF photos as previews when full-size detail is unavailable.
+- The grid toolbar fits the smallest window. In narrow windows, open Shooting Statistics from the Library menu.
+- When every file is skipped, Export says nothing was exported.
+- VoiceOver identifies selected grid photos, star ratings and snapshot actions. Saving a snapshot shows when you are editing a virtual copy.
 - If you move to another photo while importing, the next flag or rating stays on the photo you chose.
 - An interrupted catalogue update leaves the previous catalogue intact. Retrying reuses the backup if it still matches.
 - Offline RAW photos keep their saved previews and earlier edits across successive catalogue updates.

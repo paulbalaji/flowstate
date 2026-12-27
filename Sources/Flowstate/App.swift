@@ -490,8 +490,12 @@ struct Workspace: View {
                 } else {
                     Button { lib.sheet = .ingest } label: { Text("Import…").frame(maxWidth: .infinity) }
                         .disabled(lib.job != nil).help("Import (⇧⌘I)")
-                    Button { lib.sheet = .export } label: { Text("Export…").frame(maxWidth: .infinity) }
-                        .disabled(lib.current == nil || lib.job != nil).help("Export (⇧⌘E)")
+                    let singleSelection = lib.selected.count == 1 && lib.visible.count > 1
+                    Button { lib.sheet = .export } label: {
+                        Text(singleSelection ? "Export 1 photo…" : "Export…")
+                            .frame(minWidth: singleSelection ? 102 : nil, maxWidth: .infinity)
+                    }
+                    .disabled(lib.current == nil || lib.job != nil).help("Export (⇧⌘E)")
                 }
             }.buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).frame(height: 41)
         }.frame(width: layout.left).background(Color.panel).clipped()
@@ -507,7 +511,7 @@ struct Workspace: View {
                 else if lib.before { lib.send(.before) }
                 else if state.zoom != 0 { lib.zoom(0) }
             } label: { Glyph(.photo) }
-                .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe")
+                .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe").disabled(lib.current == nil)
             if !lib.develop {
                 Button("Compare") { lib.send(.comparePhotos) }
                     .buttonStyle(ToolButtonStyle(word: true, width: 62)).help("Compare photos (C)")
@@ -534,12 +538,14 @@ struct Workspace: View {
                 if !layout.compactToolbar { Text("Sort").foregroundStyle(Color.quietInk).padding(.leading, 6) }
                 StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
                     .frame(width: 122)
-                Button { lib.sheet = .statistics } label: { Image(systemName: "chart.bar.xaxis").font(.system(size: 13)) }
-                    .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting statistics")
-                Spacer()
+                if !layout.compactToolbar {
+                    Button { lib.sheet = .statistics } label: { Image(systemName: "chart.bar.xaxis").font(.system(size: 13)) }
+                        .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting statistics")
+                }
+                Spacer(minLength: 0)
                 DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
                             neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true)
-                    .frame(width: layout.thumbnailRail).help("Thumbnail size")
+                    .frame(minWidth: 40, maxWidth: layout.thumbnailRail).help("Thumbnail size")
             }
             Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel")
             Button { lib.send(.inspector) } label: { Glyph(.rightPanel) }.help("Right panel (F8)").accessibilityLabel("Right panel")
@@ -561,11 +567,13 @@ struct Workspace: View {
         HStack(spacing: 6) {
             HStack(spacing: 0) {
                 Button { lib.step(-1) } label: { Image(systemName: "chevron.left") }.help("Previous photo (←)").accessibilityLabel("Previous photo")
+                    .disabled(lib.neighbor(-1) == nil)
                 Button { lib.step(1) } label: { Image(systemName: "chevron.right") }.help("Next photo (→)").accessibilityLabel("Next photo")
+                    .disabled(lib.neighbor(1) == nil)
             }.font(.system(size: Style.small, weight: .medium)).buttonStyle(ToolButtonStyle(width: 22)).padding(.leading, -8)
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
-            Text(photoCountLabel(lib.visible.count) + (lib.selected.count > 1 ? ", \(lib.selected.count) selected" : ""))
+            Text(photoCountLabel(lib.visible.count) + (lib.visible.count > 1 ? ", \(lib.selected.count) selected" : ""))
                 .font(.figures(Style.body)).layoutPriority(1).padding(.trailing, 9)
             if let photo = lib.active {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
@@ -788,6 +796,11 @@ struct Workspace: View {
         }
         .padding(.horizontal, 6).padding(.top, 5)
         .background(current ? Color.mount : selected ? .selected : .clear)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.frameDescription(issue: lib.issue(for: item), export: lib.exporting[item.id]))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAction { lib.select(item) }
     }
 
     private func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View) -> some View {

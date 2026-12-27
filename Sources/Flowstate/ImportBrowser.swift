@@ -39,10 +39,10 @@ struct ImportBrowser: View {
                 HStack(spacing: 6) {
                     Text(folder.lastPathComponent).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    Text("Use").foregroundStyle(Color.restInk)
+                    Text("Use folder").fixedSize()
                 }
             }
-            .buttonStyle(SidebarRowStyle(selected: true)).padding(.horizontal, Style.edge)
+            .buttonStyle(SidebarRowStyle(notice: true)).padding(.horizontal, Style.edge)
             .accessibilityLabel("Select current \(title.lowercased()) folder, \(folder.path)")
             .help(folder.path)
 

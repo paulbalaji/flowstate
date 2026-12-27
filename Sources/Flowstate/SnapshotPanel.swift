@@ -16,13 +16,14 @@ struct SnapshotPanel: View {
                     Menu {
                         Button("Rename…") { lib.beginSnapshot(snapshot) }
                         Button("Delete", role: .destructive) { lib.deleteSnapshot(snapshot) }
-                    } label: { Image(systemName: "ellipsis") }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    } label: {
+                        Image(systemName: "ellipsis").accessibilityLabel("Rename or delete snapshot \(snapshot.name)")
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 }.disabled(!lib.canVersion)
             }
         } actions: { _ in
             Button { lib.beginSnapshot() } label: { Image(systemName: "plus") }
-                .buttonStyle(ToolButtonStyle()).help("New Snapshot (⌘N)").disabled(!lib.canVersion)
+                .buttonStyle(ToolButtonStyle()).accessibilityLabel("New snapshot").help("New Snapshot (⌘N)").disabled(!lib.canVersion)
         }
     }
 }
