@@ -89,6 +89,7 @@ final class Library {
     var sampling: Bool { workspace.sampling }
     var clipping: Bool { workspace.clipping }
     var compare: Bool { workspace.compare }
+    var comparison: Compare?
     var autoSync: Bool {
         get { workspace.auto_sync }
         set { workspace.auto_sync = newValue }
@@ -104,6 +105,14 @@ final class Library {
 
     @discardableResult
     func send(_ action: WorkspaceShortcut) -> Bool {
+        if let comparison { return comparison.send(action, in: self) }
+        if action == .comparePhotos {
+            guard let session = Compare(self) else { return false }
+            send(.grid)
+            comparison = session
+            session.focus(1, in: self)
+            return true
+        }
         if cropTool {
             switch action {
             case .escape: cancelCrop(); return true
@@ -375,7 +384,7 @@ final class Library {
         let issue: OriginalIssue?
     }
     var engineRequest: EngineRequest? {
-        guard develop || loupe, let photo = active, photo.edits.profile.usesEngine else { return nil }
+        guard comparison == nil, develop || loupe, let photo = active, photo.edits.profile.usesEngine else { return nil }
         return EngineRequest(photo: photo.id, digest: photo.digest, issue: issue(for: photo))
     }
     // Nil while preparing.
@@ -449,7 +458,10 @@ final class Library {
     /// Photos in each place on the left, before any filter. Folders count themselves.
     private(set) var tally = [Scope: Int]()
     var credits = [String]()
-    var active: Photo? { visible.first { $0.id == current } }
+    var active: Photo? {
+        if let comparison { return photos[comparison.active] }
+        return visible.first { $0.id == current }
+    }
     var selection: [Photo] { visible.filter { selected.contains($0.id) } }
 
     init(catalogue: Catalogue) throws {
@@ -574,6 +586,7 @@ final class Library {
         case .rating: visible.sort { $0.rating > $1.rating }
         case .time: visible.sort { $0.displayCapture < $1.displayCapture }
         }
+        guard comparison == nil else { return }
         selected.formIntersection(visible.lazy.map(\.id))
         reconcileAnchor()
     }

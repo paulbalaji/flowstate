@@ -48,6 +48,8 @@ pub const Action = enum(u8) {
     match_total_exposures = 43,
     swap_crop_aspect = 44,
     accept_crop = 45,
+    compare_photos = 46,
+    label = 47,
     _,
 };
 
@@ -123,6 +125,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
     if (input.option and (key == '\t' or key == 0x19)) return .{ .action = .panels, .shift = shift };
     if (input.option) return .{};
     switch (key) {
+        '6'...'9' => return .{ .action = .label, .value = @intCast(key - '0'), .shift = shift },
         '0'...'5' => return .{ .action = .rate, .value = @intCast(key - '0'), .shift = shift },
         'p' => return .{ .action = .flag, .value = 1, .shift = shift },
         'x' => {
@@ -145,6 +148,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
         0xf70b => .inspector,
         ' ' => .space,
         't' => .toolbar,
+        'c' => if (input.develop) .none else .compare_photos,
         'g' => .grid,
         'e' => .loupe,
         'd' => .develop,
@@ -219,7 +223,7 @@ test "ratings, flags, selection, panels and lighting direction" {
         for (0..6) |stars| {
             try expectKey(@intCast('0' + stars), input, .{ .action = .rate, .value = @intCast(stars), .shift = shift });
         }
-        try expectKey('6', input, .{});
+        try expectKey('6', input, .{ .action = .label, .value = 6, .shift = shift });
         for ("pXu", [_]i8{ 1, -1, 0 }) |key, value| {
             try expectKey(key, input, .{ .action = .flag, .value = value, .shift = shift });
             try expectKey(key, .{ .shift = shift, .option = true }, .{});

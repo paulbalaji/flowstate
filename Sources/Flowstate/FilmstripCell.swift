@@ -77,7 +77,7 @@ struct FilmstripCell: View {
         let adjusted = photo.developed
         let flag = photo.flag == .pick ? "Picked" : photo.flag == .reject ? "Rejected" : ""
         let crop = imported ? "Imported crop" : cropped ? "Cropped" : ""
-        let details = [photo.name, issue?.badgeTitle ?? "", photo.virtualCopy == nil ? "" : "Virtual copy", flag,
+        let details = [photo.name, issue?.badgeTitle ?? "", photo.virtualCopy == nil ? "" : "Virtual copy", flag, photo.colourLabel.map { String(describing: $0) + " label" } ?? "",
                        rating > 0 ? "\(rating) of 5 stars" : "", crop, adjusted ? "Developed" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
 
@@ -123,6 +123,7 @@ struct FilmstripCell: View {
         HStack(spacing: gap) {
             // The number only finds the frame. The rating is a judgement, so it reads first.
             if shown { Text(verbatim: String(number)).font(.figures(size)).foregroundStyle(current ? Color.active : selected ? .ink : .quietInk) }
+            if let label = photo.colourLabel { ColourMark(label: label) }
             if photo.flag != .none { FlagMark(flag: photo.flag, size: size - 1) }
             Spacer(minLength: gap - 1)
             if cropped { Glyph(.crop, size: size) }

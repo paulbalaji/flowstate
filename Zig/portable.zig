@@ -12,6 +12,7 @@ comptime {
     _ = @import("slider.zig");
     _ = @import("workspace.zig");
     _ = @import("selection.zig");
+    _ = @import("compare.zig");
     _ = @import("capture.zig");
     _ = @import("recovery.zig");
     _ = @import("folders.zig");

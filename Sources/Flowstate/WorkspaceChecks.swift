@@ -43,6 +43,8 @@ import SQLite3
         guard !library.develop, !library.sampling, !library.compare,
               sg_mark_selection(library.workspace), !library.send(.copy) else { throw Failure("Grid") }
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
+        try checkCompare(root)
+        print("PASS Compare candidates, burst selection, marks, advance, Swap and Undo after reordering")
         try checkImportConflicts(root)
         print("PASS all import conflicts reported and originals preserved")
         try checkBasicReset(root)

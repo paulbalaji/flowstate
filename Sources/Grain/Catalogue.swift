@@ -114,6 +114,10 @@ package struct Edits: Codable, Hashable, Sendable {
     package init() {}
 }
 
+package enum ColourLabel: Int, Codable, Sendable {
+    case red = 6, yellow, green, blue
+}
+
 package enum Flag: String, Codable, Sendable {
     case none, pick, reject
 }
@@ -156,6 +160,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     package internal(set) var rendering: Rendering?
     package var flag = Flag.none
     package var rating = 0
+    package var colourLabel: ColourLabel?
     package var photographer = ""
     package var albums = Set<String>()
     package var name: String { url.lastPathComponent }
