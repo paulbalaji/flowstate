@@ -162,8 +162,9 @@ struct DevelopSlider: View {
                 .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }
                 .frame(width: row.label_width + 8, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
                 .padding(.leading, -8)
+                // Now, not after the wait for a second click. By then Tab may have moved on.
+                .simultaneousGesture(TapGesture().onEnded { focused = true })
                 .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-                    focused = true
                     switch gesture {
                     case .first: reset()
                     case .second: targetAdjustment(title, $value, scale.range, scale.digits)

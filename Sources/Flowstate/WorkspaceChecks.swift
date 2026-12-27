@@ -2386,7 +2386,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         let frame = try place(slider), name = CGPoint(x: frame.minX + 40, y: frame.midY)
         try mouse(.leftMouseDown, name)
         try mouse(.leftMouseUp, name)
-        // A single click waits for a possible second one.
+        // Tab may follow at once, long before the time for a second click is over.
         try waitFor("A click on the name of slider \(slider) at \(name) does not focus it") {
             lib.keyboard.asked == nil && lib.keyboard.panelRows()?.focused == slider
         }
