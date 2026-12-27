@@ -258,6 +258,7 @@ extension Checks {
             try expect(matches(mean, holes ? .holes : stack == 3 ? .maximum : stack == 2 ? .sharpened : .ordinary), "\(label) export matches its Develop preview")
         }
 
+        try await sharedPictures(photo, engine: engine)
         try await checkDamaged(photo, engine: engine, folder: folder)
         return engine.engine.frame(photo.digest)
     }
@@ -306,6 +307,34 @@ extension Checks {
         finishing.sharpen = 40
         finishing.amount = -15
         edits.finishing = finishing
+    }
+
+    // Virtual copies with the same white balance share one saved picture.
+    private static func sharedPictures(_ photo: Photo, engine: Imaging) async throws {
+        let files = FileManager.default, name = photo.camera
+        var master = photo
+        master.edits = Edits()
+        master.edits.profile = .adobeColor
+        var copy = master
+        copy.virtualCopy = "copy"
+        func show(_ photo: inout Photo, _ temperature: Double) async throws -> String {
+            photo.edits.white = WhiteBalance(temperature, 5)
+            _ = try await engine.preview(photo, edge: 640)
+            return engine.engineProxy(photo)?.path ?? ""
+        }
+        let shared = try await show(&master, 4100)
+        _ = try await show(&copy, 4100)
+        let own = try await show(&master, 5100)
+        try expect(files.fileExists(atPath: shared) && files.fileExists(atPath: own), "\(name) keeps a saved picture that a virtual copy uses")
+        _ = try await show(&copy, 4200)
+        try expect(!files.fileExists(atPath: shared), "\(name) removes a saved picture that no photo uses")
+        // A folder in the way makes the next write fail.
+        master.edits.white = WhiteBalance(6100, 5)
+        guard let blocked = engine.engineProxy(master) else { throw Failure("FAIL \(name) preview names") }
+        try files.createDirectory(at: blocked, withIntermediateDirectories: false)
+        _ = try await show(&master, 6100)
+        try expect(files.fileExists(atPath: own), "\(name) keeps the last saved picture if the next cannot be written")
+        try files.removeItem(at: blocked)
     }
 
     // How far an export may be from its preview, in codes of 255.
