@@ -360,8 +360,7 @@ package actor Imaging {
     }
 
     // The saved picture with these exact edits. Only for an original that can't be read.
-    private func finishedPreview(_ photo: Photo, edits: Edits, edge: Int) throws -> Preview? {
-        guard edits != Edits() else { return nil }
+    private func finishedPreview(_ photo: Photo, edge: Int) throws -> Preview? {
         let key = try finishedKey(photo)
         if let file = file(key), let image = Self.read(file, edge: edge) { return Preview(image) }
         return older(key, edge: edge).map { Preview($0, source: .outdated) }
@@ -369,9 +368,25 @@ package actor Imaging {
 
     // Earlier RAW imports were saved by lens correction, or by their
     // white balance and B&W mix. Never borrow another copy’s finished edits.
-    private func previousRAW(_ photo: Photo, edge: Int) -> CGImage? {
-        guard let rendering = photo.rendering, let latest = rendering.earlier,
-              let previous = latest.version < 3 ? latest : rendering.history?.last(where: { $0.version < 3 }) else { return nil }
+    private func previousRAW(_ photo: Photo, edge: Int, original: Bool) -> CGImage? {
+        guard let rendering = photo.rendering, let latest = rendering.earlier else { return nil }
+        if latest.version >= 3 {
+            // Import saved the As Shot picture even if this copy was edited later.
+            var prior = photo
+            prior.rendering?.version = latest.version
+            if let url = engineProxy(prior), let image = Self.read(url, edge: edge) { return image }
+            // Paste can change the settings before the audit finds the original offline.
+            if !original, latest.edits != photo.edits, latest.edits != Edits() {
+                prior.edits = latest.edits
+                if let saved = try? finishedPreview(prior, edge: edge) { return saved.image }
+            }
+            if photo.edits != Edits() {
+                prior.edits = Edits()
+                if let url = engineProxy(prior), let image = Self.read(url, edge: edge) { return image }
+                if let saved = try? finishedPreview(prior, edge: edge) { return saved.image }
+            }
+        }
+        guard let previous = latest.version < 3 ? latest : rendering.history?.last(where: { $0.version < 3 }) else { return nil }
         let pictures = previous.edits.lens ? ["1", "edge-1", "optics", "zr-2"] : ["0", "edge-0", "q3-0", "1", "edge-1", "optics", "zr-2"]
         if !previous.relativeBalance, let profile = previous.profile,
            let image = older(Self.key(photo, Self.balanceKey(Self.baked(previous.edits))), edge: edge, profile: profile) {
@@ -383,14 +398,12 @@ package actor Imaging {
         return nil
     }
 
-    package nonisolated func canEdit(_ photo: Photo) -> Bool {
-        guard engineFailure(photo) == nil, !photo.pendingBalance,
-              !unreadable.withLock({ $0.contains(photo.id) }) else { return false }
-        // A preview from the previous decoder alone cannot prove the file opens.
-        guard photo.isRaw, photo.rendering?.earlier != nil, !showsProfile(photo) else { return true }
-        var original = photo
-        original.edits = Edits()
-        return showsProfile(original)
+    package nonisolated func canEdit(_ photo: Photo, issue: OriginalIssue?) -> Bool {
+        // Until the audit reports a problem, an upgraded RAW can take catalogue
+        // edits without waiting for its original or its first thumbnail.
+        if photo.isRaw, photo.rendering?.earlier != nil, issue != nil { return false }
+        return engineFailure(photo) == nil && !photo.pendingBalance &&
+            !unreadable.withLock { $0.contains(photo.id) }
     }
 
     package func load(_ photo: Photo, edge: Int, original: Bool = false, geometryOnly: Bool = false) throws -> Preview {
@@ -403,8 +416,11 @@ package actor Imaging {
                 unreadable.withLock { _ = $0.insert(photo.id) }
                 // The new decoder can refuse an online original the old app could read.
                 // Keep its last picture for browsing only, never for editing or export.
-                if photo.isRaw, !geometryOnly, let saved = previousRAW(photo, edge: edge) {
-                    return Preview(saved, source: .outdated)
+                if photo.isRaw, !geometryOnly {
+                    var requested = photo
+                    if original { requested.edits = requested.initialEdits }
+                    if let saved = try? finishedPreview(requested, edge: edge) { return Preview(saved.image, source: .outdated) }
+                    if let saved = previousRAW(requested, edge: edge, original: original) { return Preview(saved, source: .outdated) }
                 }
                 // Add may have saved only the embedded thumbnail. It cannot
                 // stand in for edited pixels, metering or a failed online decode.
@@ -461,11 +477,11 @@ package actor Imaging {
                 if !photo.pendingBalance, let image = try engineProxyPreview(photo, edge: edge, geometryOnly: geometryOnly) { return image }
                 // A proxy with a different white or mix can only stand in until preparation finishes.
                 cacheable = false
-                if !geometryOnly, let saved = try finishedPreview(photo, edits: edits, edge: edge) {
+                if !geometryOnly, let saved = try finishedPreview(photo, edge: edge) {
                     outdated = saved.outdated
                     return saved.image
                 }
-                if ((try? FileStamp(photo.url))?.placeholder ?? true), let image = previousRAW(photo, edge: edge) {
+                if ((try? FileStamp(photo.url))?.placeholder ?? true), let image = previousRAW(photo, edge: edge, original: original) {
                     outdated = true
                     return image
                 }
@@ -554,7 +570,7 @@ package actor Imaging {
         } else {
             // A corrupt proxy is a cache miss too. Only use older
             // proxies while disconnected, and never keep them after reconnect.
-            if !geometryOnly, let saved = try finishedPreview(photo, edits: edits, edge: edge) {
+            if !geometryOnly, let saved = try finishedPreview(photo, edge: edge) {
                 (outdated, cacheable) = (saved.outdated, false)
                 return saved.image
             }

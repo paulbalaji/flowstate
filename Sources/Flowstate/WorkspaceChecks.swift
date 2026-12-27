@@ -6,6 +6,7 @@ import Grain
 import GrainZig
 import SwiftUI
 import SQLite3
+import os
 
 // Keep the main actor running while background work publishes its result.
 // Send each action once and fail if the expected state never arrives.
@@ -61,6 +62,9 @@ import SQLite3
         for seed: UInt64 in [449, 6] { try checkSequence(root, seed: seed, jpeg: workspaceJPEG()) }
         print("PASS seeded catalogue edits, Undo, imports and export receipts")
         try checkVersions(root)
+        try checkProjectPosition(root)
+        try checkReopenedRAW(root)
+        print("PASS reopen the selected copy, keep removed or hidden photos out of Develop")
         try checkRestoration(root)
         try checkFindOriginal(root)
         print("PASS recover a renamed export as a snapshot or virtual copy without replacing the current edit")
@@ -117,11 +121,19 @@ import SQLite3
             do { print((try body() ? "PASS " : "SKIP ") + name) }
             catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
         }
+        check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
+        check("Compare import targets") { try checkCompareImport(root) }
+        check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
+        check("Undo after abandoning a stalled Add") { try checkInterruptedMarks(root, .abandon) }
+        check("Locate Original after interrupted Add") { try checkInterruptedMarks(root, .move) }
         check("Grain Type, Auto Sync, Undo, crop pixels and reset") { try checkGrain(root) }
         check("presets for this photo, the selection and Auto Sync, and Undo") { try checkPresetReach(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
+        check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
+        check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
+        check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
         check("marks for photos an export did not write") { try checkExportMarks(root) }
         check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
         check("small targets reach into the empty space around them") { try checkTargets() }
@@ -576,7 +588,9 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         try workspacePhoto(root.appending(path: "untouched-\(index).\(camera.1)"), bytes: Data([UInt8(3 + index)]),
                            camera: camera.0, version: 2)
     }
-    try db.save([negative, original, copy, lens] + untouched)
+    let online = try workspacePhoto(root.appending(path: "unseen.dng"), bytes: Data([11]), version: 3)
+    try Data([11]).write(to: online.url)
+    try db.save([negative, original, copy, lens] + untouched + [online])
     let lib = try Library(catalogue: db)
     guard let upgrade = lib.upgrade, upgrade.count == 10, upgrade.changedRAW.count == 7,
           upgrade.rawReview.count == 2, FileManager.default.fileExists(atPath: upgrade.backup.path)
@@ -585,6 +599,15 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard Set(lib.visible.map(\.id)) == Set([negative.id, copy.id, lens.id] + untouched.map(\.id)) else { throw Failure("Incorrect update selection") }
     lib.scope = .rawReview
     guard Set(lib.visible.map(\.id)) == [negative.id, lens.id] else { throw Failure("Wrong camera review") }
+    lib.scope = .all
+    var settings = Edits()
+    settings.exposure = 2
+    lib.showOriginalIssues([negative.url: .offline])
+    lib.apply(settings, raw: true, to: [negative.id, lens.id, online.id], groups: [.exposure])
+    guard try db.load().last?.edits.exposure == 2, lib.photos[0].edits.exposure == 1,
+          lib.photos[3].edits == lens.edits, lib.status.contains(photoCountLabel(2)) else {
+        throw Failure("Paste missed a connected RAW before its first thumbnail or changed an offline RAW")
+    }
     lib.scope = .updated
     lib.select(negative)
     lib.commit(negative, Edits(), reset: true)
@@ -675,12 +698,25 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
                 // Open a separate copy of the saved project, as after a crash.
                 let copy = root.appending(path: UUID().uuidString)
                 let saved = try Catalogue(at: copy)
-                try saved.save(interrupted.photos.filter(\.hasPendingEdits))
-                let reopened = try Library(catalogue: saved)
+                let savedFirst = try workspacePhoto(files[0], bytes: Data(contentsOf: files[0]))
+                try saved.save([savedFirst] + interrupted.photos.filter(\.hasPendingEdits))
+                let prior = try Library(catalogue: saved)
+                prior.job?.cancel()
+                prior.select(item)
+                prior.send(.develop)
+                prior.savePosition()
+                let reopened = try Library(catalogue: Catalogue(at: copy))
                 defer { reopened.stopMonitoring() }
-                while reopened.job != nil, Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001)) }
-                guard let recovered = try saved.load().first, recovered.rating == 5, recovered.digest == hash,
-                      !recovered.needsDetails else { throw Failure("Add did not finish a saved edit after reopening") }
+                guard reopened.job != nil, reopened.develop, reopened.active?.id == item.id,
+                      reopened.active?.needsDetails == true else { throw Failure("Missing pending selection on reopen") }
+                reopened.select(savedFirst)
+                try waitFor("Add did not finish after reopening") { reopened.job == nil }
+                guard reopened.current == savedFirst.id, reopened.selected == [savedFirst.id],
+                      reopened.cull(.rate(3, advance: false)), try saved.load().map(\.rating) == [3, 5],
+                      let recovered = try saved.load().last, recovered.digest == hash, !recovered.needsDetails else {
+                    throw Failure("Finishing Add lost a saved rating or changed the restored selection")
+                }
+                print("PASS finishing Add preserves the next selection while the restored photo loads")
             }
             if undoFirst {
                 history.undo()
@@ -696,7 +732,9 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
               unfinished.map(\.url) == (undoFirst ? [] : [last]) else {
             throw Failure("Cancelling Add lost a saved photo or kept an untouched placeholder")
         }
-        if !undoFirst {
+        if undoFirst {
+            guard !history.canRedo else { throw Failure("Redo kept a discarded photo") }
+        } else {
             guard unfinished.first?.rating == 5 else { throw Failure("Cancelling Add lost a rating") }
             interrupted.resumeAdding(from: folder)
             let end = Date(timeIntervalSinceNow: 12)
@@ -740,6 +778,100 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     }
 }
 
+@MainActor private func checkCompareImport(_ root: URL) throws -> Bool {
+    let files = (1...3).map { root.appending(path: "References/frame-\($0).jpg") }
+    let folder = root.appending(path: "CompareCopy")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    for destination in [nil, folder] {
+        let db = try Catalogue(at: root.appending(path: UUID().uuidString))
+        var frames = try files.prefix(2).map { try workspacePhoto($0, bytes: Data(contentsOf: $0)) }
+        frames[0].edits.exposure = 1
+        try db.save(frames)
+        let lib = try Library(catalogue: db)
+        defer { lib.stopMonitoring() }
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.exposure])
+        guard lib.send(.comparePhotos), let pair = lib.comparison else { throw Failure("Missing comparison") }
+        lib.ingest([files[2]], destination: destination, photographer: "")
+        try waitFor("Import did not finish in Compare") { lib.job == nil }
+        lib.paste()
+        lib.sheet = .export
+        guard lib.error == nil, lib.comparison === pair, lib.active?.id == frames[1].id,
+              lib.sheetTargets == [frames[1].id], try db.load().map(\.edits.exposure) == [1, 1, 0] else {
+            throw Failure("Compare pasted or exported a different photo after import")
+        }
+        lib.sheet = nil
+        if destination == nil {
+            let broken = root.appending(path: "unreadable.jpg")
+            try Data([1]).write(to: broken)
+            lib.filter = SavedFilter(name: "", stars: 0, exact: true)
+            lib.change { $0.rating = 2 }
+            lib.ingest([broken], destination: nil, photographer: "")
+            try waitFor("Failed Add did not end") { lib.job == nil }
+            guard lib.error != nil, lib.photos.count == 3, lib.comparison === pair, lib.selection.map(\.id) == [frames[1].id] else {
+                throw Failure("Discarding an unreadable import lost the filtered candidate")
+            }
+            lib.cancelPresentation()
+            lib.send(.loupe)
+            guard lib.loupe, lib.active?.id == frames[1].id else { throw Failure("Loupe lost the candidate") }
+            lib.send(.grid)
+            guard lib.active?.id == frames[0].id else { throw Failure("Grid kept a hidden selection") }
+        }
+    }
+    return true
+}
+
+private enum Interruption { case cancel, abandon, move }
+
+@MainActor private func checkInterruptedMarks(_ root: URL, _ interruption: Interruption) throws -> Bool {
+    let db = try Catalogue(at: root.appending(path: UUID().uuidString))
+    let first = try workspacePhoto(root.appending(path: "prior.jpg"), bytes: Data([1]))
+    try db.save([first])
+    let lib = try Library(catalogue: db)
+    defer { lib.stopMonitoring() }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    func rate(_ ids: Set<Photo.ID>, _ stars: Int) {
+        undo.beginUndoGrouping()
+        lib.change(ids) { $0.rating = stars }
+        undo.endUndoGrouping()
+    }
+    rate([first.id], 1)
+    let files = (1...30).map { root.appending(path: "References/frame-\($0).jpg") }
+    let last = files[29], moved = root.appending(path: last.lastPathComponent)
+    lib.ingest(files, destination: nil, photographer: "")
+    let end = Date(timeIntervalSinceNow: 10)
+    while lib.photos.count == 1, lib.job != nil, Date() < end {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
+    }
+    guard let pending = lib.photos.last, pending.needsDetails else { throw Failure("Expected an unfinished photo") }
+    rate([first.id, pending.id], 5)
+    if interruption == .move {
+        try FileManager.default.moveItem(at: last, to: moved)
+        defer { try? FileManager.default.moveItem(at: moved, to: last) }
+        try waitFor("Add did not report the missing file") { lib.job == nil }
+        guard let live = lib.photos.last, live.id == pending.id, live.needsDetails, live.rating == 5,
+              let saved = try db.load().last, saved.id == live.id else { throw Failure("Lost an unfinished rating") }
+        _ = try VerifiedMove.verify([(saved, moved)])
+        _ = try VerifiedMove.verify([(live, moved)])
+    } else {
+        rate([pending.id], 0)
+        if interruption == .abandon { lib.abandonJob() }
+        else { lib.job?.cancel() }
+        try waitFor("Add did not stop") { lib.job == nil }
+        guard !lib.photos.contains(where: { $0.id == pending.id }) else { throw Failure("Kept a discarded photo") }
+        undo.undo()
+        guard lib.error == nil, lib.photos.first?.rating == 1 else { throw Failure(lib.error ?? "Undo missed a mixed rating") }
+        undo.undo()
+        guard !undo.canUndo, lib.photos.first?.rating == 0 else { throw Failure("Undo missed the earlier rating") }
+        undo.redo()
+        undo.redo()
+        guard !undo.canRedo, lib.photos.first?.rating == 5 else { throw Failure("Redo missed the surviving rating") }
+    }
+    return true
+}
+
 @MainActor private func checkImportCulling(_ root: URL) throws {
     // An import can finish between two keystrokes. Keep rating the same burst.
     let files = (1...3).map { root.appending(path: "References/frame-\($0).jpg") }
@@ -780,7 +912,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     var restored = lib.photos[0]
     restored.rating = 5
     try lib.catalogue.save([restored])
-    let stale = try Library(catalogue: lib.catalogue, loaded: [])
+    let stale = Library(catalogue: lib.catalogue, loaded: [], folders: [], filters: [])
     defer { stale.stopMonitoring() }
     stale.ingest([files[0]], destination: out, photographer: "")
     let deadline = Date(timeIntervalSinceNow: 10)
@@ -2535,6 +2667,245 @@ private func checkImportSafety() throws -> Bool {
                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let jpeg = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }
     return jpeg
+}
+
+@MainActor private func checkExportDestination(_ root: URL, replace: Bool) throws -> Bool {
+    let manager = FileManager.default
+    let folder = root.appending(path: replace ? "Retained" : "Redirected")
+    try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+    let jpeg = try workspaceJPEG()
+    let photo = try workspacePhoto(root.appending(path: folder.lastPathComponent + ".jpg"), bytes: jpeg, width: 24, height: 16)
+    try jpeg.write(to: photo.url)
+    let catalogue = try Catalogue(at: root.appending(path: UUID().uuidString))
+    try catalogue.save([photo])
+    let lib = try Library(catalogue: catalogue)
+    var options = ExportOptions()
+    if replace {
+        options.conflict = .replace
+        try Data([42]).write(to: folder.appending(path: photo.name))
+    }
+    var result: Result<DeliveryBatch, Error>?
+    Task {
+        do {
+            result = .success(try await lib.worker.prepareExport([photo], catalogue: [photo], folder: folder, options: options) { _ in
+                throw POSIXError(.ENOTSUP)
+            })
+        } catch { result = .failure(error) }
+    }
+    try waitFor("No export plan") { result != nil }
+    guard let batch = try result?.get() else { throw Failure("No export plan") }
+    if !replace {
+        try manager.moveItem(at: folder, to: root.appending(path: "Moved"))
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+    }
+    lib.export(batch)
+    if replace {
+        lib.confirmReplacement()
+        try waitFor("Replacement did not end") { lib.job == nil }
+        let retained = folder.appending(path: "Retained-2.jpg")
+        guard try Data(contentsOf: retained) == Data([42]),
+              lib.exportSummary?.details.contains(where: { $0.contains(retained.lastPathComponent) }) == true else {
+            throw Failure("Missing retained filename")
+        }
+    } else {
+        for attempt in 1...2 {
+            try waitFor("Export did not end") { lib.job == nil }
+            guard try manager.contentsOfDirectory(atPath: folder.path).isEmpty,
+                  lib.exportSummary?.groups.first?.reason == "The destination changed during export." else {
+                throw Failure("Redirected export on attempt \(attempt)")
+            }
+            if attempt == 1 { lib.retryExport() }
+        }
+    }
+    return true
+}
+
+@MainActor private func checkReopenedRAW(_ root: URL) throws {
+    let file = root.appending(path: "Offline.flowstate")
+    let old = try Catalogue.project(file, cache: root, create: true, rendering: 3)
+    let first = try workspacePhoto(root.appending(path: "other.jpg"), bytes: Data([42]), version: 3)
+    var raw = try workspacePhoto(root.appending(path: "absent.dng"), bytes: Data([43]), version: 3)
+    raw.edits.basic = BasicEdits()
+    raw.edits.basic?.shadows = 40
+    raw.snapshots = [.init(name: "Original edit", edits: raw.edits)]
+    try old.save([first, raw])
+    let picture = PreviewKey.picture(edits: try PreviewKey.json(raw.edits), defaults: try PreviewKey.json(PreviewKey.defaults))
+    guard let name = PreviewKey(digest: raw.digest, version: 3, decoder: "raw", picture: picture).file else {
+        throw Failure("Missing saved RAW key")
+    }
+    try workspaceJPEG().write(to: old.previews.appending(path: name))
+    func reopen() throws -> Library { try Library(catalogue: Catalogue.project(file, cache: root)) }
+    let upgraded = try reopen()
+    upgraded.showUpdated()
+    guard upgraded.current == raw.id, upgraded.visible.count == 1 else { throw Failure("Wrong upgrade selection") }
+    let undo = UndoManager()
+    upgraded.undo = undo
+    undo.groupsByEvent = false
+    undo.beginUndoGrouping()
+    upgraded.askToRemove()
+    upgraded.confirmRemoval()
+    undo.endUndoGrouping()
+    guard try upgraded.catalogue.load().map(\.id) == [first.id] else { throw Failure("Removal failed after upgrade") }
+    undo.undo()
+    guard upgraded.current == raw.id, upgraded.visible.map(\.id) == [raw.id],
+          let saved = try upgraded.catalogue.load().last, saved.id == raw.id, saved.edits == raw.edits,
+          saved.rendering?.earlier?.version == 3, saved.snapshots?.first?.id == raw.snapshots?.first?.id else {
+        throw Failure("Undo lost the upgraded photo, its snapshot or its place in After update")
+    }
+    print("PASS Undo restores the removed 0.3.0 photo and its earlier edit after upgrade")
+
+    upgraded.scope = .all
+    upgraded.send(.develop)
+    upgraded.savePosition()
+    let lib = try reopen()
+    lib.showOriginalIssues([raw.url: .offline])
+    guard lib.develop, lib.selected == [raw.id], let active = lib.active, active.id == raw.id else {
+        throw Failure("Reopening missed the offline RAW")
+    }
+    var result: Result<Imaging.Preview, Error>?
+    Task {
+        do { result = .success(try await lib.viewer.load(active, edge: 2048)) }
+        catch { result = .failure(error) }
+    }
+    try waitFor("Offline preview did not load") { result != nil }
+    guard let preview = try result?.get(), preview.outdated, preview.image.width == 24, preview.image.height == 16 else {
+        throw Failure("Lost the earlier RAW preview after reopening")
+    }
+    print("PASS Develop reopens the offline RAW with its saved 0.3.0 preview")
+}
+
+@MainActor private func checkStalledReopen(_ root: URL) throws -> Bool {
+    // Hold the catalogue read at SQLite, without a real stalled volume.
+    let folder = root.appending(path: "Delayed")
+    let db = try Catalogue(at: folder)
+    let photos = try (1...2).map { try workspacePhoto(folder.appending(path: "\($0).jpg"), bytes: Data([UInt8($0)])) }
+    try db.save(photos)
+    let last = try Library(catalogue: db)
+    last.select(photos[1])
+    last.send(.develop)
+    last.savePosition()
+    let previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", folder.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer {
+        if let previous { setenv("FLOWSTATE_HOME", previous, 1) }
+        else { unsetenv("FLOWSTATE_HOME") }
+    }
+    let current = try Library(catalogue: Catalogue(at: root.appending(path: "Current")))
+    let projects = Projects(library: current)
+    var writer: OpaquePointer?
+    defer { sqlite3_close(writer) }
+    guard sqlite3_open(folder.appending(path: "Catalogue.sqlite").path, &writer) == SQLITE_OK,
+          sqlite3_exec(writer, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot hold project open") }
+    projects.open(nil)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    guard projects.opening else { throw Failure("Blocked project read held the window") }
+    projects.stopOpening()
+    guard !projects.busy, projects.library === current, sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else {
+        throw Failure("Stopping a blocked open replaced the current project")
+    }
+    projects.open(nil)
+    try waitFor("Reopen did not finish after the drive returned") { !projects.opening }
+    guard let lib = projects.library, lib.develop, lib.current == photos[1].id,
+          lib.cull(.rate(5, advance: false)), try db.load().map(\.rating) == [0, 5] else {
+        throw Failure("Retry lost Develop or rated the wrong photo")
+    }
+    return true
+}
+
+@MainActor private func checkStalledExport(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Blocked")
+    let catalogue = try Catalogue(at: folder)
+    let jpeg = try workspaceJPEG()
+    let photos = try ["first", "next"].map { name in
+        let file = root.appending(path: name + ".jpg")
+        try jpeg.write(to: file)
+        return try workspacePhoto(file, bytes: jpeg, width: 24, height: 16)
+    }
+    // No audit result yet. A file probe would incorrectly skip these originals.
+    let raws = try (0..<200).map { index in
+        try workspacePhoto(folder.appending(path: "\(index).dng"), bytes: Data([UInt8(index)]), version: 3)
+    }
+    try catalogue.save(photos + raws)
+    let lib = try Library(catalogue: catalogue)
+    lib.cancelPresentation()
+    let first = folder.appending(path: photos[0].name)
+    try Data([1]).write(to: first)
+    let release = DispatchSemaphore(value: 0)
+    defer { release.signal() }
+    let delay = OSAllocatedUnfairLock<Duration?>(initialState: nil)
+    Task {
+        var options = ExportOptions()
+        options.conflict = .replace
+        do {
+            let batch = try await lib.worker.prepareExport(photos, catalogue: photos, folder: folder, options: options) { previous in
+                let start = ContinuousClock.now
+                DispatchQueue.main.async { delay.withLock { $0 = start.duration(to: .now) } }
+                guard release.wait(timeout: .now() + 5) == .success else { throw Failure("Blocked window") }
+                try FileManager.default.removeItem(at: previous)
+            }
+            lib.export(batch)
+            lib.confirmReplacement()
+        } catch { lib.error = error.localizedDescription }
+    }
+    try waitFor("Replacement did not start") { delay.withLock { $0 != nil } || lib.error != nil }
+    guard let delay = delay.withLock({ $0 }), delay < .milliseconds(50) else { throw Failure("Window blocked while replacing a file") }
+    let undo = UndoManager()
+    lib.undo = undo
+    undo.groupsByEvent = false
+    undo.beginUndoGrouping()
+    lib.change([photos[0].id]) { $0.edits.exposure = 2 }
+    undo.endUndoGrouping()
+    undo.undo()
+    guard lib.photos[0].edits == photos[0].edits else { throw Failure("Undo blocked by replacement") }
+    undo.beginUndoGrouping()
+    lib.change([photos[0].id]) { $0.edits.exposure = 1 }
+    undo.endUndoGrouping()
+    guard try Catalogue(at: folder).load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
+        throw Failure("Edit blocked by replacement")
+    }
+    lib.select(lib.photos[0])
+    lib.beginSettings(.copySettings)
+    lib.confirmSettings([.exposure])
+    lib.select(raws[0])
+    lib.selected = Set(raws.map(\.id))
+    let paste = ContinuousClock.now
+    var response: Duration?
+    DispatchQueue.main.async { response = paste.duration(to: .now) }
+    undo.beginUndoGrouping()
+    lib.paste()
+    undo.endUndoGrouping()
+    try waitFor("Paste blocked the window") { response != nil }
+    guard let response, response < .milliseconds(50) else { throw Failure("Paste waited for the drive") }
+    print("Main actor response during Paste on 200 RAWs: \(response)")
+    let saved = try catalogue.load().filter(\.isRaw)
+    guard saved.count == 200, saved.allSatisfy({ $0.rendering?.earlier?.version == 3 && $0.edits.exposure == 1 }) else {
+        throw Failure("Paste missed upgraded RAWs while the drive was blocked")
+    }
+    guard let job = lib.job else { throw Failure("Missing export job") }
+    let start = ContinuousClock.now
+    lib.stopJob()
+    guard start.duration(to: .now) < .milliseconds(50) else { throw Failure("Stop waited for the drive") }
+    let previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", root.appending(path: "BlockedSwitch").path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer {
+        if let previous { setenv("FLOWSTATE_HOME", previous, 1) }
+        else { unsetenv("FLOWSTATE_HOME") }
+    }
+    let projects = Projects(library: lib)
+    try waitFor("Cannot switch projects while the drive is blocked") { !projects.busy }
+    projects.open(nil)
+    try waitFor("Cannot close the old project") { !projects.opening }
+    guard projects.library !== lib, lib.exportSummary == nil else { throw Failure("Unverified export reported") }
+    var drained = false
+    Task { await job.value; drained = true }
+    release.signal()
+    try waitFor("Replacement did not finish") { drained }
+    guard lib.exportSummary == nil, (try? catalogue.exports(of: first)) == nil,
+          !FileManager.default.fileExists(atPath: folder.appending(path: photos[1].name).path),
+          try catalogue.load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
+        throw Failure("Cancelled export wrote another file or lost a newer edit")
+    }
+    return true
 }
 
 @MainActor private func checkExportMarks(_ root: URL) throws -> Bool {

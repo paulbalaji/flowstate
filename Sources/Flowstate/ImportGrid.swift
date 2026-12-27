@@ -81,11 +81,9 @@ final class ImportSelection {
     }
 
     // File discovery never writes a catalogue or builds developed previews.
-    private nonisolated static let scanner = Imaging(previews: .temporaryDirectory)
-
     private nonisolated static func discover(_ roots: [URL]) async throws -> [URL] {
         try Task.checkCancellation()
-        return try await scanner.files(in: roots)
+        return try await Imaging(previews: .temporaryDirectory).files(in: roots)
     }
 }
 

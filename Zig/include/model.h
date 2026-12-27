@@ -49,7 +49,9 @@ uint8_t *sg_edit_preset(const uint8_t *request, size_t len, const uint8_t *file,
 typedef struct sg_inverse sg_inverse;
 sg_inverse *sg_inverse_create(const sg_model *model, const size_t *slots, size_t count, const uint8_t *data, size_t length);
 void sg_inverse_destroy(sg_inverse *action);
-// Borrows the snapshots from action. Resolves every identity or returns NULL.
+// Retire sorted catalogue slots. Returns true when the action is empty.
+bool sg_inverse_discard(const sg_model *model, sg_inverse *action, const size_t *slots, size_t count);
+// Borrows the snapshots. Retired slots are SIZE_MAX. Other missing identities fail.
 const uint8_t *sg_inverse_resolve(const sg_model *model, const sg_inverse *action, size_t *slots, size_t count, size_t *length);
 void sg_history_push(sg_model *model, size_t slot, const uint8_t *data, size_t length);
 uint8_t *sg_history(const sg_model *model, size_t slot, size_t *length);

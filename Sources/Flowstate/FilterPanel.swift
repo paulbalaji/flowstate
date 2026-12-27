@@ -36,6 +36,15 @@ struct FilterPanel: View {
         }
     }
 
+    var activeTitle: String {
+        if let name = lib.smartCollection?.name { return "Filtered · " + name }
+        var parts = ["Filtered", rating, lib.filter.search, lib.filter.credit]
+        for field in MetadataField.allCases where lib.metadata.ranges[field] != nil {
+            parts.append(field.rawValue + " " + summary(field))
+        }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     private struct RatingFilter: Hashable { let stars: Int, exact: Bool }
 
     private static let ratings = [RatingFilter(stars: 0, exact: false)] + (1...5).map { RatingFilter(stars: $0, exact: false) } +

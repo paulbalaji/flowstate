@@ -27,11 +27,21 @@ package enum ExportSpace: String, CaseIterable, Codable, Sendable {
 }
 
 package struct Delivery: Sendable {
+    enum PreviousFile: Sendable {
+        case trashed, kept(String)
+        var note: String {
+            switch self {
+            case .trashed: "Previous file is in the Trash."
+            case .kept(let name): "Previous file kept as \(name)."
+            }
+        }
+    }
+
     fileprivate struct Output: Sendable {
         var source: Photo
         var name: String
         let kind: Kind
-        var replacing: (@Sendable (URL, FileStamp, Int32, (URL) throws -> Bool) throws -> String)?
+        var replacing: (@Sendable (URL, FileStamp, Int32, Catalogue.Journal?) async throws -> PreviousFile)?
         var previous: (stamp: FileStamp, digest: String)?
         var skip: String?
         var problem: String?
@@ -66,13 +76,13 @@ package struct RenderedJPEG: Sendable {
 
 extension Imaging {
     // Once the old file has moved, finish or restore it even on cancellation.
-    package static func publishOrRestore(_ staged: URL, to destination: URL, backup: URL,
+    package static func publishOrRestore(_ staged: URL, to destination: URL, backup: URL, in directory: Int32,
                                          verify: () throws -> Void) throws {
         do {
             try verify()
-            try publishExclusive(staged.path, to: destination.path)
+            try publishExclusive(staged.lastPathComponent, to: destination.lastPathComponent, in: directory)
         } catch {
-            do { try publishExclusive(backup.path, to: destination.path) }
+            do { try publishExclusive(backup.lastPathComponent, to: destination.lastPathComponent, in: directory) }
             catch {
                 throw Failure("Could not restore the previous file. Check \(backup.lastPathComponent) and \(staged.lastPathComponent).")
             }
@@ -82,43 +92,52 @@ extension Imaging {
 }
 
 private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stamp: FileStamp, fd: Int32,
-                     reserved: Set<String>, original: (URL) throws -> Bool, trash: (URL) throws -> Void) throws -> String {
+                     parent: DestinationDirectory, reserved: Set<String>, journal: Catalogue.Journal?, trash: (URL) throws -> Void) async throws -> Delivery.PreviousFile {
+    let directory = parent.fileDescriptor
     let stem = url.deletingPathExtension().lastPathComponent
     var number = 2
     let previous = try FolderDiscovery.openLocal(url)
     defer { try? previous.close() }
     let oldFD = previous.fileDescriptor
-    func checkConfirmed() throws {
+    func checkConfirmed() async throws {
+        if try await journal?.isOriginal(url) == true { throw Failure("Original photo protected.") }
         var info = stat()
+        try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
         guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
               try FileStamp(url) == confirmed else { throw Failure("File changed since confirmation.") }
     }
-    func moveAside(_ source: URL) throws -> URL {
+    func moveAside(_ source: URL) async throws -> URL {
         while true {
             let name = try numbered(stem, number) + "." + url.pathExtension
             number += 1
             if reserved.contains(name.lowercased()) { continue }
             let destination = url.deletingLastPathComponent().appending(path: name)
-            if try original(destination) { continue }
-            if source == url { try checkConfirmed() }
-            do { try Imaging.publishExclusive(source.path, to: destination.path) }
+            if try await journal?.isOriginal(destination) == true { continue }
+            if source == url { try await checkConfirmed() }
+            else {
+                try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
+                guard try FileStamp(source) == stamp else { throw Failure("File changed during export.") }
+            }
+            try Task.checkCancellation()
+            do { try Imaging.publishExclusive(source.lastPathComponent, to: name, in: directory) }
             catch POSIXError.EEXIST { continue }
             return destination
         }
     }
 
     // A crash between moves leaves two complete, numbered photos.
-    let staged = try moveAside(temporary)
+    let staged = try await moveAside(temporary)
     var backup = staged
     do {
         guard let ready = try FileStamp(staged), stamp.matchesMovedFile(ready, descriptor: fd) else {
             throw Failure("File changed during export.")
         }
-        try checkConfirmed()
-        if renamex_np(staged.path, url.path, UInt32(RENAME_SWAP)) != 0 {
+        try await checkConfirmed()
+        try Task.checkCancellation()
+        if renameatx_np(directory, staged.lastPathComponent, directory, url.lastPathComponent, UInt32(RENAME_SWAP)) != 0 {
             guard errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-            backup = try moveAside(url)
-            try Imaging.publishOrRestore(staged, to: url, backup: backup) {
+            backup = try await moveAside(url)
+            try Imaging.publishOrRestore(staged, to: url, backup: backup, in: directory) {
                 guard let old = try FileStamp(backup), confirmed.matchesMovedFile(old, descriptor: oldFD),
                       try FileStamp(staged) == ready else { throw Failure("File changed during replacement.") }
             }
@@ -127,7 +146,7 @@ private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stam
         // If another writer prevented restoration, keep both numbered files.
         let restored = (try? FileStamp(url)).map { confirmed.matchesMovedFile($0, descriptor: oldFD) } == true
         if backup == staged || restored, let pending = try? FileStamp(staged), stamp.matchesMovedFile(pending, descriptor: fd) {
-            unlink(staged.path)
+            unlinkat(directory, staged.lastPathComponent, 0)
         }
         throw error
     }
@@ -137,9 +156,10 @@ private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stam
         throw Failure("File changed during replacement. Check \(name).")
     }
     do {
+        try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
         try trash(backup)
-        return "Previous file is in the Trash."
-    } catch { return "Previous file kept as \(name)." }
+        return .trashed
+    } catch { return .kept(name) }
 }
 
 private extension FileStamp {
@@ -156,6 +176,7 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var renderedJPEG: RenderedJPEG?
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var replaced = [URL: String]()
+    package fileprivate(set) var retainedPrevious = false
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var recordFailures = [String]()
     package struct Missing: Sendable {
@@ -172,6 +193,7 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var fingerprints = [URL: Data]()
 
     fileprivate mutating func finish(_ data: Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
+                                        parent: DestinationDirectory,
                                         journal: Catalogue.Journal?) async throws {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         let digest = Data(SHA256.hash(data: data))
@@ -179,15 +201,17 @@ package struct DeliveryReport: Sendable {
         if output.kind == .original && expected != output.source.digest { throw Failure.changedOriginal }
         try Task.checkCancellation()
         let temporary = url.deletingLastPathComponent().appending(path: ".\(UUID())")
-        let fd = open(temporary.path, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
+        let directory = parent.fileDescriptor
+        try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
+        let fd = openat(directory, temporary.lastPathComponent, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var info = stat()
         defer {
             var current = stat()
-            if fstat(fd, &info) == 0, lstat(temporary.path, &current) == 0,
+            if fstat(fd, &info) == 0, fstatat(directory, temporary.lastPathComponent, &current, AT_SYMLINK_NOFOLLOW) == 0,
                current.st_ino == info.st_ino, current.st_dev == info.st_dev {
-                unlink(temporary.path)
+                unlinkat(directory, temporary.lastPathComponent, 0)
             }
             try? file.close()
         }
@@ -203,28 +227,35 @@ package struct DeliveryReport: Sendable {
             guard try FileStamp(url) == previous.stamp,
                   try previous.stamp.verifiedDigest(url) == previous.digest else { throw Failure("File changed since confirmation.") }
         }
-        @Sendable func publish(original: (URL) throws -> Bool) throws -> (FileStamp, String?) {
+        func publish() async throws -> (FileStamp, Delivery.PreviousFile?) {
             try Task.checkCancellation()
-            guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
-            guard try !original(url) else { throw Failure("Original photo protected.") }
-            let previous = try output.replacing?(temporary, stamp, fd, original)
-            if previous == nil { try Imaging.publishExclusive(temporary.path, to: url.path) }
+            let previous = try await output.replacing?(temporary, stamp, fd, journal)
+            if previous == nil {
+                if try await journal?.isOriginal(url) == true { throw Failure("Original photo protected.") }
+                guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
+                try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
+                try Task.checkCancellation()
+                try Imaging.publishExclusive(temporary.lastPathComponent, to: output.name, in: directory)
+            }
+            try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
             guard let published = try FileStamp(url), stamp.matchesMovedFile(published, descriptor: fd) else {
-                throw Failure("File changed after export." + (previous.map { " " + $0 } ?? ""))
+                throw Failure("File changed after export." + (previous.map { " " + $0.note } ?? ""))
             }
             return (published, previous)
         }
-        let result: (FileStamp, String?)
+        let (published, previous) = try await publish()
+        // A failed receipt must never put an already published file back in Retry.
         if let journal {
-            let receipt = try await journal.finish(output.source, options: options, digest: digest,
-                filename: url.lastPathComponent, bytes: data.count, picture: picture, publish: publish)
-            result = receipt.publication
-            if let warning = receipt.warning { recordFailures.append(warning) }
-        } else {
-            result = try publish { _ in false }
+            do {
+                try await journal.record(output.source, options: options, digest: digest,
+                                         filename: url.lastPathComponent, bytes: data.count, picture: picture)
+            } catch {
+                recordFailures.append("\(url.lastPathComponent) · File exported, but its record could not be saved. \(error.localizedDescription)")
+            }
         }
-        replaced[url] = result.1
-        if output.kind == .jpeg { renderedJPEG = RenderedJPEG(url, stamp: result.0) }
+        if case .kept = previous { retainedPrevious = true }
+        replaced[url] = previous?.note
+        if output.kind == .jpeg { renderedJPEG = RenderedJPEG(url, stamp: published) }
         fingerprints[url] = digest
         written.append(url)
     }
@@ -347,6 +378,7 @@ extension ExportOptions {
 package struct DeliveryBatch: Sendable {
     fileprivate var plans: [Delivery]
     fileprivate let location: WriteLocation
+    fileprivate let parent: DestinationDirectory
     package var folder: URL { location.folder }
     package let options: ExportOptions
 
@@ -370,7 +402,7 @@ package struct DeliveryBatch: Sendable {
                 return output
             })
         }
-        return remaining.isEmpty ? nil : DeliveryBatch(plans: remaining, location: location, options: options)
+        return remaining.isEmpty ? nil : DeliveryBatch(plans: remaining, location: location, parent: parent, options: options)
     }
 
     package var replacements: [String] {
@@ -397,20 +429,21 @@ private func numbered(_ stem: String, _ number: Int) throws -> String {
 }
 
 extension Imaging {
-    package func prepareExport(_ selection: [Photo], catalogue: [Photo],
-                               repeating previous: DeliveryBatch.Previous) throws -> DeliveryBatch? {
+    @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo],
+                               repeating previous: DeliveryBatch.Previous) async throws -> DeliveryBatch? {
         let location = previous.location
         let folder = URL(fileURLWithPath: location.folder.path, isDirectory: true)
         guard !location.disconnected, folder.resolvingSymlinksInPath().path == folder.path,
               (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
-        return try prepareExport(selection, catalogue: catalogue, folder: folder, options: previous.options)
+        return try await prepareExport(selection, catalogue: catalogue, folder: folder, options: previous.options)
     }
 
     // Snapshot existing files before the single confirmation. Never extend
     // permission to another file which appears while a batch is running.
-    package func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions,
-                               trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) throws -> DeliveryBatch {
+    @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions,
+                               trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) async throws -> DeliveryBatch {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
+        let parent = try DestinationDirectory(folder)
         let location = WriteLocation(folder)
         var plans = try options.plan(selection)
         var protected = Set<String>(), originals = Set<FileStamp.Identity>()
@@ -463,7 +496,7 @@ extension Imaging {
                             continue
                         }
                         // A same-size rewrite can share both timestamps on a card.
-                        // Hash outside the catalogue transaction on coarse clocks.
+                        // Hash the previous file on coarse clocks.
                         if stamp.nanos % 1_000_000 == 0 && stamp.changeNanos % 1_000_000 == 0 {
                             guard let digest = try? stamp.verifiedDigest(url) else {
                                 try Task.checkCancellation()
@@ -473,8 +506,8 @@ extension Imaging {
                             }
                             output.previous = (stamp, digest)
                         }
-                        output.replacing = { [reserved] temporary, finished, fd, original in
-                            try replace(url, confirmed: stamp, with: temporary, stamp: finished, fd: fd, reserved: reserved, original: original, trash: trash)
+                        output.replacing = { [reserved] temporary, finished, fd, journal in
+                            try await replace(url, confirmed: stamp, with: temporary, stamp: finished, fd: fd, parent: parent, reserved: reserved, journal: journal, trash: trash)
                         }
                     default: break
                     }
@@ -485,16 +518,17 @@ extension Imaging {
                 break
             }
         }
-        return DeliveryBatch(plans: plans, location: location, options: options)
+        return DeliveryBatch(plans: plans, location: location, parent: parent, options: options)
     }
 
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions,
                          journal: Catalogue.Journal? = nil) async throws -> DeliveryReport {
         try Task.checkCancellation()
-        return try await deliver(item, location: WriteLocation(folder), options: options, journal: journal)
+        let parent = try DestinationDirectory(folder)
+        return try await deliver(item, location: WriteLocation(folder), parent: parent, options: options, journal: journal)
     }
 
-    private func deliver(_ item: Delivery, location: WriteLocation, options: ExportOptions,
+    private func deliver(_ item: Delivery, location: WriteLocation, parent: DestinationDirectory, options: ExportOptions,
                          journal: Catalogue.Journal?) async throws -> DeliveryReport {
         var report = DeliveryReport()
         if let name = item.missingRaw { report.skipped.append("\(name) · No RAW selected.") }
@@ -508,15 +542,18 @@ extension Imaging {
                 report.skipped.append("\(output.name) · \(skip)")
                 continue
             }
+            await journal?.started(output.name)
             do {
                 try Task.checkCancellation()
+                try parent.checkDirectory(location.folder, during: "export")
                 if output.replacing == nil, FileManager.default.fileExists(atPath: destination.path) {
                     report.skipped.append("\(output.name) · Already exists.")
+                    await journal?.finished(output.name)
                     continue
                 }
                 let (data, picture) = try render(output, options: options)
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }
-                try await report.finish(data, picture: picture, at: destination, output: output, options: options, journal: journal)
+                try await report.finish(data, picture: picture, at: destination, output: output, options: options, parent: parent, journal: journal)
             } catch is CancellationError {
                 report.missing.append(.init(output: output, reason: nil))
             } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
@@ -524,6 +561,7 @@ extension Imaging {
             } catch {
                 report.missing.append(.init(output: output, reason: location.exportFailure(error)))
             }
+            await journal?.finished(output.name)
         }
         return report
     }
@@ -558,7 +596,7 @@ extension Imaging {
             func submit(_ worker: Imaging) {
                 guard let i = queue.next() else { return }
                 group.addTask(priority: .utility) {
-                    let result = try await worker.deliver(batch.plans[i], location: batch.location, options: options, journal: journal)
+                    let result = try await worker.deliver(batch.plans[i], location: batch.location, parent: batch.parent, options: options, journal: journal)
                     return (i, worker, result)
                 }
             }

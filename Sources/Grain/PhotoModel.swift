@@ -211,6 +211,10 @@ extension PhotoModel {
         return Inverse(action: action, restoresEdits: restoresEdits)
     }
 
+    package func discard(_ slots: [Int], from inverse: Inverse) -> Bool {
+        sg_inverse_discard(model, inverse.action, slots, slots.count)
+    }
+
     package func resolve(_ inverse: Inverse, in photos: [Photo]) throws -> ([Int], [Photo]) {
         var slots = [Int](repeating: 0, count: inverse.restoresEdits.count)
         var length = 0
@@ -218,13 +222,16 @@ extension PhotoModel {
             throw Failure("A photo is no longer in this project.")
         }
         let values = try JSONDecoder().decode([Photo].self, from: Data(bytes: data, count: length))
-        return (slots, slots.indices.map { index in
-            let current = photos[slots[index]]
+        var records = [Photo]()
+        for (index, slot) in slots.enumerated() where slot >= 0 {
+            let current = photos[slot]
             var restored = current.restoringChanges(from: values[index])
             // A drive can reconnect and resolve As Shot between a rating and its undo.
             if !inverse.restoresEdits[index] { restored.edits = current.edits }
-            return restored
-        })
+            records.append(restored)
+        }
+        slots.removeAll { $0 < 0 }
+        return (slots, records)
     }
 
     package func remember(_ edits: Edits, at slot: Int) {
