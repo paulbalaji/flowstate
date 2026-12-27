@@ -137,6 +137,10 @@ import os
         try checkHeal(root)
         print("PASS Heal drag cancellation, current edits, rotation, Undo, Redo and reopening")
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
+        check("Copy, step and Export Again finish strokes without a preview") {
+            try checkImmediateStroke(root)
+            return true
+        }
         check("Brush and Subject survive snapshots, export recovery and presets in another catalogue") {
             try checkSavedMasks(root)
             return true

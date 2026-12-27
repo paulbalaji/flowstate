@@ -18,8 +18,10 @@ private actor Painter {
         return (image, colour.flatMap { brush.overlay(edge: 768, colour: $0) }, brush.guide)
     }
 
-    func lift() throws -> (Photo, Int, Int) {
-        (try brush.lift(), brush.mask, brush.part)
+    func finish(_ points: [CGPoint], size: CGSize, start: BrushTip?, erase: Bool) throws {
+        if let start { try brush.down(start, erase: erase) }
+        for point in points { try brush.input(point, in: size) }
+        _ = try brush.lift()
     }
 }
 
@@ -48,8 +50,9 @@ final class BrushTool {
         var start: BrushTip?
         let erase: Bool
         let size: CGSize
-        var released = false
-        init(_ tip: BrushTip, erase: Bool, size: CGSize) {
+        let recorder: BrushSession
+        init(_ recorder: BrushSession, tip: BrushTip, erase: Bool, size: CGSize) {
+            self.recorder = recorder
             start = tip
             self.erase = erase
             self.size = size
@@ -102,52 +105,78 @@ final class BrushTool {
         guard let target, !drawing, !session.newer, session.frame != nil else { return false }
         if erase { guard case .paint = target else { return false } }
         if !matches(session.photo) { arm(target, in: session) }
-        guard painter != nil else { return false }
-        stroke = Stroke(tip, erase: erase, size: size)
-        move(point, session: session)
-        return true
+        guard painter != nil, let source, let frame = session.host?.repairSize(source) else { return false }
+        do {
+            let recorder = try BrushSession(recording: source, width: frame.width,
+                                            height: frame.height, target: target)
+            try recorder.down(tip, erase: erase)
+            stroke = Stroke(recorder, tip: tip, erase: erase, size: size)
+            move(point, session: session)
+            return drawing
+        } catch {
+            session.host?.status = error.localizedDescription
+            return false
+        }
+    }
+
+    // Commit the path now, even if its first preview is still being decoded.
+    // The preview actor can then catch up and reuse its canvas for the next stroke.
+    func finish(in session: MaskSession) {
+        guard let stroke, let painter else { return }
+        self.stroke = nil
+        drawingTask = nil
+        overlay = nil
+        frame = nil
+        do {
+            let recorder = stroke.recorder
+            let photo = try recorder.lift()
+            if photo.edits != source?.edits {
+                session.saveStroke(photo, mask: recorder.mask, part: recorder.part)
+                source = photo
+                guard matches(session.photo) else { discard(); return }
+                target = .paint(recorder.mask, recorder.part)
+            }
+            self.painter = Task { [points = stroke.points, size = stroke.size, start = stroke.start, erase = stroke.erase] in
+                let worker = try await painter.value
+                try Task.checkCancellation()
+                try await worker.finish(points, size: size, start: start, erase: erase)
+                return worker
+            }
+        } catch {
+            discard()
+            session.host?.status = error.localizedDescription
+        }
     }
 
     func move(_ point: CGPoint?, session: MaskSession) {
-        guard let stroke, !stroke.released, let painter else { return }
-        if let point { stroke.points.append(point) } else { stroke.released = true }
+        guard let stroke, let painter else { return }
+        guard let point else { finish(in: session); return }
+        do { try stroke.recorder.input(point, in: stroke.size) }
+        catch {
+            discard()
+            session.host?.status = error.localizedDescription
+            return
+        }
+        stroke.points.append(point)
         guard drawingTask == nil else { return }
         drawingTask = Task { [weak session] in
-            guard let session, !Task.isCancelled else { return }
-            defer { if !Task.isCancelled { drawingTask = nil } }
+            guard let session else { return }
+            defer { if self.stroke === stroke { drawingTask = nil } }
             do {
                 let worker = try await painter.value
-                while !Task.isCancelled, matches(session.photo) {
-                    if !stroke.points.isEmpty {
-                        let points = stroke.points, start = stroke.start
-                        stroke.points = []
-                        stroke.start = nil
-                        let adjusted = session.selected.map { $0.enabled && $0.amount != 0 && $0.values.contains { $0 != 0 } } ?? false
-                        let result = try await worker.draw(points, size: stroke.size, start: start, erase: stroke.erase,
-                            edge: session.host?.brushEdge ?? 2048, adjusted: adjusted && !session.newBrush,
-                            colour: session.overlayShown ? session.colour.rgb + [0.5] : nil)
-                        guard !Task.isCancelled, matches(session.photo) else { break }
-                        (frame, overlay, session.guide) = result
-                        continue
-                    }
-                    guard stroke.released else { return }
-                    let (photo, mask, part) = try await worker.lift()
-                    guard !Task.isCancelled, matches(session.photo) else { break }
-                    if photo.edits != source?.edits {
-                        session.saveStroke(photo, mask: mask, part: part)
-                        source = photo
-                        guard matches(session.photo) else { break }
-                        target = .paint(mask, part)
-                    }
-                    self.stroke = nil
-                    overlay = nil
-                    frame = nil
-                    return
+                while self.stroke === stroke, !stroke.points.isEmpty {
+                    let points = stroke.points, start = stroke.start
+                    stroke.points = []
+                    stroke.start = nil
+                    let adjusted = session.selected.map { $0.enabled && $0.amount != 0 && $0.values.contains { $0 != 0 } } ?? false
+                    let result = try await worker.draw(points, size: stroke.size, start: start, erase: stroke.erase,
+                        edge: session.host?.brushEdge ?? 2048, adjusted: adjusted && !session.newBrush,
+                        colour: session.overlayShown ? session.colour.rgb + [0.5] : nil)
+                    guard self.stroke === stroke else { return }
+                    (frame, overlay, session.guide) = result
                 }
-                if !Task.isCancelled { discard() }
             } catch {
-                guard !Task.isCancelled else { return }
-                discard()
+                guard self.stroke === stroke else { return }
                 session.host?.status = error.localizedDescription
             }
         }

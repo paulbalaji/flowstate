@@ -66,7 +66,7 @@ struct Flowstate: App {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                         .modifier(CardMonitor(lib: library))
                         .onAppear { library.loadPresets() }
-                        .onDisappear { if !projects.opening { library.savePosition() } }
+                        .onDisappear { if !projects.opening, library.keepTool() { library.savePosition() } }
                         .id(ObjectIdentifier(library))
                 }
                 else { ContentUnavailableView("Catalogue unavailable", systemImage: "externaldrive.badge.xmark",

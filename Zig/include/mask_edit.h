@@ -90,6 +90,7 @@ bool sg_brush_guided(const sg_brush_book *);
 sg_brush_node *sg_brush_parent(const struct sg_masks *, const sg_brush_book *, size_t mask, size_t part);
 sg_brush_drag *sg_brush_open(uint32_t w, uint32_t h, const uint8_t *rgba, sg_brush_node *parent);
 void sg_brush_close(sg_brush_drag *);
+sg_brush_drag *sg_brush_recorder(void);
 bool sg_brush_down(sg_brush_drag *, sg_brush_settings);
 int32_t sg_brush_input(sg_brush_drag *, const sg_mask_view *, sg_mask_point, float pressure);
 int32_t sg_brush_lift(sg_brush_drag *, sg_brush_node *parent, sg_brush_node **out);

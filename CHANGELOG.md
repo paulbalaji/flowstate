@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.
 - Snapshots and recovered exports keep painted and Subject masks. Personal presets carry them between catalogues. If a mask is missing, its name appears and the other adjustments still apply.
 
 - Older catalogues remember which way up a photo goes once Develop or Export has checked the original.

@@ -100,7 +100,14 @@ package final class BrushSession {
     package private(set) var mask = 0
     package private(set) var part = 0
 
-    fileprivate init(_ photo: Photo, guide: BrushGuide, target: BrushTarget) throws {
+    private let recording: Bool
+
+    package convenience init(recording photo: Photo, width: Int, height: Int, target: BrushTarget) throws {
+        try self.init(photo, guide: BrushGuide(width: width, height: height, rgba: nil), target: target, recording: true)
+    }
+
+    fileprivate init(_ photo: Photo, guide: BrushGuide, target: BrushTarget, recording: Bool = false) throws {
+        self.recording = recording
         self.photo = photo
         self.guide = guide
         self.target = target
@@ -114,7 +121,7 @@ package final class BrushSession {
             }
             parent = head
         }
-        guard let opened = sg_brush_open(UInt32(guide.width), UInt32(guide.height), guide.rgba, parent) else {
+        guard let opened = recording ? sg_brush_recorder() : sg_brush_open(UInt32(guide.width), UInt32(guide.height), guide.rgba, parent) else {
             throw Failure("Could not prepare this brush.")
         }
         drag = opened
@@ -152,7 +159,7 @@ package final class BrushSession {
         // the other brushes just once for this selection.
         if let prepared { active = prepared; return }
         let set = try changed(nil)
-        try guide.bind(set.handle, book: photo.edits.masks?.book, live: drag)
+        if !recording { try guide.bind(set.handle, book: photo.edits.masks?.book, live: drag) }
         prepared = set
         active = set
     }

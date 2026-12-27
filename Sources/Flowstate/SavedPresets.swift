@@ -37,7 +37,7 @@ final class PersonalPresets {
 
 extension Library {
     func beginPreset(_ original: Preset? = nil, rename: Bool = false) {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, rename || active != nil,
+        guard !presenting, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, rename || active != nil,
               original == nil || original?.saved != nil else { return }
         editingPreset = original
         sheet = rename ? .renamePreset : .savePreset

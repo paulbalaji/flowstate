@@ -106,7 +106,9 @@ pub const Node = struct {
 };
 
 pub const Drag = struct {
-    canvas: b.Canvas,
+    // The event thread records only the settings and original points. A
+    // preview can paint the same samples independently, even after a lift.
+    canvas: ?b.Canvas,
     dirty: b.Region = .{},
     serial: u32 = 0,
     settings: Settings = undefined,
@@ -115,7 +117,7 @@ pub const Drag = struct {
     last: Point = undefined,
 
     pub fn begin(self: *Drag, s: Settings) !void {
-        if (!s.valid() or (s.follow != 0 and self.canvas.guide == null)) return invalid;
+        if (!s.valid() or (s.follow != 0 and self.canvas != null and self.canvas.?.guide == null)) return invalid;
         self.settings = s;
         self.serial += 1;
         self.run = null;
@@ -124,7 +126,8 @@ pub const Drag = struct {
     }
 
     pub fn input(self: *Drag, view: handles.View, pos: handles.P, pressure: f32) !void {
-        if (view.width != self.canvas.width or view.height != self.canvas.height or self.bytes.items.len < 16 or
+        if (self.canvas) |canvas| if (view.width != canvas.width or view.height != canvas.height) return invalid;
+        if (self.bytes.items.len < 16 or
             !b.unit(pressure) or !(@abs(pos.x) <= 1e12 and @abs(pos.y) <= 1e12)) return invalid;
         var upright = view;
         upright.orientation = 1;
@@ -152,14 +155,16 @@ pub const Drag = struct {
         const run = self.bytes.items[self.run.?..];
         std.mem.writeInt(u32, run[0..4], @intCast((run.len - 4) / 12), .little);
         const pair = [_]Point{ self.last, point };
-        try self.canvas.paint(self.serial, self.settings, if (first) pair[1..] else &pair, first);
-        try self.canvas.submit();
+        if (self.canvas) |canvas| {
+            try canvas.paint(self.serial, self.settings, if (first) pair[1..] else &pair, first);
+            try canvas.submit();
+        }
         self.last = point;
     }
 
     pub fn deinit(self: *Drag) void {
         self.bytes.deinit(alloc);
-        self.canvas.deinit();
+        if (self.canvas) |canvas| canvas.deinit();
     }
 };
 
@@ -346,17 +351,23 @@ pub export fn sg_brush_guided(book: *const Book) bool {
     return false;
 }
 
+pub export fn sg_brush_recorder() ?*Drag {
+    const drag = alloc.create(Drag) catch return null;
+    drag.* = .{ .canvas = null };
+    return drag;
+}
+
 pub export fn sg_brush_open(w: u32, h: u32, guide: ?[*]const [4]u8, parent: ?*Node) ?*Drag {
     const drag = alloc.create(Drag) catch return null;
     drag.* = .{ .canvas = b.Canvas.init(w, h, guide) catch {
         alloc.destroy(drag);
         return null;
     } };
-    if (parent) |node| drag.serial = node.replay(drag.canvas) catch {
+    if (parent) |node| drag.serial = node.replay(drag.canvas.?) catch {
         sg_brush_close(drag);
         return null;
     };
-    drag.canvas.dirty = &drag.dirty;
+    drag.canvas.?.dirty = &drag.dirty;
     return drag;
 }
 pub export fn sg_brush_close(drag: *Drag) void {
@@ -413,7 +424,9 @@ fn missingData(book: *const Book, parts: []const m.Component) bool {
 pub export fn sg_brush_bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, guide: ?[*]const [4]u8, live: ?*Drag) bool {
     if (set.brushes.count() != 0 or set.frame.width != 0) return false;
     const a = set.owner.allocator();
-    if (live) |drag| set.brushes.put(a, pending, &drag.canvas) catch return false;
+    if (live) |drag| {
+        if (drag.canvas) |*canvas| set.brushes.put(a, pending, canvas) catch return false else return false;
+    }
     const roots = book orelse return true;
     if (roots.missing) {
         // Disable the entire dependent layer before inversion or subtraction.

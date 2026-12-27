@@ -150,3 +150,47 @@ private let drawingSize = CGSize(width: 480, height: 320)
         throw Failure("Missing masks blocked the rest of a preset")
     }
 }
+
+@MainActor func checkImmediateStroke(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Immediate"))
+    let undo = UndoManager()
+    lib.undo = undo
+    try paint(lib, release: false)
+    lib.beginSettings(.copySettings)
+    guard let painted = lib.sheetSource?.edits.masks else { throw Failure("Copy lost the unfinished stroke") }
+    lib.cancelPresentation()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.025))
+    undo.undo()
+    guard lib.active?.edits.masks == nil else { throw Failure("Undo lost the stroke boundary") }
+    undo.redo()
+    guard lib.active?.edits.masks == painted else { throw Failure("Redo lost the stroke") }
+    let session = lib.masks
+    guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }) else { throw Failure("No Exposure") }
+    session.slide(exposure.id, 2)
+    session.finishSlider()
+    let folder = root.appending(path: "Immediate exports")
+    let first = try deliver(lib, to: folder)
+    session.select(mask: session.items[0].id)
+    session.resumeBrush()
+    guard session.brush.begin(CGPoint(x: 80, y: 230), in: drawingSize, erase: false, session: session) else {
+        throw Failure("Could not extend the stroke")
+    }
+    session.brush.move(CGPoint(x: 380, y: 230), session: session)
+    session.brush.move(nil, session: session)
+    lib.exportAgain()
+    try waitFor("Export Again") { lib.job == nil }
+    if lib.presenting { lib.cancelPresentation() }
+    guard let second = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        .first(where: { $0.pathExtension == "jpg" && $0 != first }) else { throw Failure("No second export: \(lib.error ?? lib.exportNotice ?? lib.status)") }
+    func pixels(_ file: URL) throws -> Data {
+        guard let image = NSBitmapImageRep(data: try Data(contentsOf: file)), let bytes = image.bitmapData else {
+            throw Failure("No image in export")
+        }
+        return Data(bytes: bytes, count: image.pixelsHigh * image.bytesPerRow)
+    }
+    guard try pixels(first) != pixels(second) else { throw Failure("The export missed the second stroke") }
+    let before = lib.active?.edits
+    try paint(lib)
+    lib.step(1)
+    guard lib.current == lib.photos[1].id, try lib.catalogue.load()[0].edits != before else { throw Failure("Step lost the stroke") }
+}

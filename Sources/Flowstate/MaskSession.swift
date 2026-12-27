@@ -8,6 +8,7 @@ import SwiftUI
     var viewer: Imaging { get }
     var status: String { get set }
     var brushEdge: Int { get }
+    func repairSize(_ photo: Photo) -> (width: Int, height: Int)
     /// Show masks without saving them.
     func stage(masks: MaskRecord?)
     /// Save what is shown, as one Undo step.
@@ -74,7 +75,7 @@ final class MaskSession {
     private var partID: String?
     private(set) var pending: Pending?
     private var drag: Drag?
-    private var sliding = false
+    private(set) var sliding = false
     /// Lines step aside while a slider moves and come back with the pointer.
     private(set) var quiet = false
     private var pinned = false
@@ -409,6 +410,12 @@ final class MaskSession {
             choose(result.mask, result.part)
         }
         (shaped, quiet) = (true, false)
+    }
+
+    func finish() {
+        brush.finish(in: self)
+        release()
+        if sliding { finishSlider() }
     }
 
     func release() {

@@ -161,7 +161,7 @@ final class Library {
         if masking, masks.handle(action) { return true }
         var next = workspace
         guard sg_workspace_send(&next, action.command) else { return false }
-        if cropTool && !next.crop || healing && !next.healing {
+        if cropTool && !next.crop || healing && !next.healing || masking && !next.masking {
             guard keepTool() else { return true }
             next = workspace
             _ = sg_workspace_send(&next, action.command)
@@ -246,8 +246,12 @@ final class Library {
     /// Saves what the open tool did so far. Only Escape and Cancel throw a crop away. False if it could not be saved.
     @discardableResult
     func keepTool() -> Bool {
-        guard toolOpen else { return true }
+        guard toolOpen || masking && (masks.dragging || masks.sliding) else { return true }
         guard WorkspaceKeys.finishEntry() else { return false }
+        if masking {
+            masks.finish()
+            return error == nil
+        }
         if healing {
             if let drag = heal.drag { drag.release() } else { heal.finish(self) }
             return error == nil
@@ -514,7 +518,7 @@ final class Library {
     var sheet: Sheet? {
         didSet {
             subsetAction = nil
-            // Export, Copy and the others work with the crop or repair on screen, so they wait for one that cannot be saved.
+            // Capture the selection only after committing the active tool.
             if sheet != nil, !keepTool() {
                 sheet = nil
                 return
@@ -1022,8 +1026,10 @@ final class Library {
         }
         let retained = model.positions(selected, visible: true)
         if retained.count != selected.count, finishTyping() { refresh(); return }
-        // The mark that filters the photo out leaves its unfinished repair with it.
-        if retained.count != selected.count, heal.drag != nil || heal.staged != nil, keepTool() { refresh(); return }
+        // Finish on the old selection before a filter removes the active photo.
+        if retained.count != selected.count, heal.drag != nil || heal.staged != nil || masking && (masks.dragging || masks.sliding) {
+            guard keepTool() else { return }
+        }
         if retained.count != selected.count { selected = Set(retained.map { visible[$0].id }) }
         reconcileAnchor()
     }
@@ -1366,7 +1372,7 @@ final class Library {
     }
 
     func syncImmediately() {
-        guard !presenting, canSync, WorkspaceKeys.finishEntry(), draft == nil, keepTool(), let active else { return }
+        guard !presenting, canSync, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, let active else { return }
         let groups = active.copyGroups
         guard !groups.isEmpty else { status = "No changed settings to sync"; return }
         syncSettings(from: active, groups: groups)
@@ -1379,7 +1385,7 @@ final class Library {
     }
 
     func beginSettings(_ action: Sheet) {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, active != nil,
+        guard !presenting, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, active != nil,
               action == .copySettings || (action == .syncSettings && canSync) else { return }
         sheet = action
     }
@@ -1407,7 +1413,7 @@ final class Library {
     }
 
     func paste() {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, canPaste, keepTool(), let copied, let current else { return }
+        guard !presenting, WorkspaceKeys.finishEntry(), canPaste, keepTool(), draft == nil, let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
         let targets = batch ? selected : [current]
         apply(copied.source.edits, raw: copied.source.isRaw, to: targets, groups: copied.groups, copying: copied.source,
@@ -1415,8 +1421,8 @@ final class Library {
     }
 
     func applyPrevious() {
-        guard develop, !presenting, WorkspaceKeys.finishEntry(), draft == nil, let current, selected == [current],
-              let previousPhoto, keepTool() else { return }
+        guard develop, !presenting, WorkspaceKeys.finishEntry(), keepTool(), draft == nil, let current, selected == [current],
+              let previousPhoto else { return }
         apply(previousPhoto.edits, raw: previousPhoto.isRaw, to: [current], groups: Set(EditGroup.allCases), copying: previousPhoto)
     }
 
@@ -2103,7 +2109,7 @@ final class Library {
     }
 
     func exportAgain() {
-        guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), draft == nil, keepTool() else { return }
+        guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), keepTool(), draft == nil else { return }
         guard let previous = previousExport else {
             exportNotice = "No previous export. Choose a folder."
             sheet = .export
@@ -2288,10 +2294,13 @@ struct ImportReceipt {
 }
 
 extension Library {
-    var canVersion: Bool { comparison == nil && active?.needsDetails == false && !presenting && draft == nil && !toolOpen && job == nil }
+    var canVersion: Bool {
+        let finishing = healing || masking && (masks.dragging || masks.sliding)
+        return comparison == nil && active?.needsDetails == false && !presenting && (draft == nil || finishing) && !cropTool && job == nil
+    }
 
     func createCopy(edits: Edits? = nil) {
-        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }
+        guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active else { return }
         var copy = photo.copyVersion()
         if let edits { copy.edits = edits }
         do {
@@ -2306,7 +2315,7 @@ extension Library {
     }
 
     func askToRemove() {
-        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }
+        guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active else { return }
         sheet = .removePhoto
         sheetSelection = photo.virtualCopy == nil ? photos.filter { PathKey($0.url.path) == photo.id } : [photo]
     }
@@ -2391,7 +2400,7 @@ extension Library {
     }
 
     func beginSnapshot(_ snapshot: Photo.Snapshot? = nil) {
-        guard develop, canVersion, WorkspaceKeys.finishEntry() else { return }
+        guard develop, canVersion, WorkspaceKeys.finishEntry(), keepTool() else { return }
         editingSnapshot = snapshot
         sheet = .snapshot
     }
@@ -2431,7 +2440,7 @@ extension Library {
     }
 
     func applySnapshot(_ snapshot: Photo.Snapshot) {
-        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active,
+        guard canVersion, WorkspaceKeys.finishEntry(), keepTool(), let photo = active,
               photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true else { return }
         // A snapshot belongs to one version, even with Auto Sync on.
         updateEdits([photo.id]) { $0.edits = snapshot.edits }
