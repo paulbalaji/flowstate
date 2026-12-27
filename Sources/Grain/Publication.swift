@@ -1,7 +1,20 @@
 import Darwin
 import Foundation
 
-extension FileHandle {
+// Import and export hold the chosen folder across confirmation and retries.
+// Dismissing a dialogue can release the last reference on the main thread.
+final class DestinationDirectory: Sendable {
+    let handle: FileHandle
+    var fileDescriptor: Int32 { handle.fileDescriptor }
+
+    init(_ folder: URL) throws { handle = try FolderDiscovery.openLocal(folder, directory: true) }
+
+    deinit {
+        if Thread.isMainThread {
+            DispatchQueue.global(qos: .utility).async { [handle] in try? handle.close() }
+        }
+    }
+
     @discardableResult
     func checkDirectory(_ folder: URL, during operation: String) throws -> dev_t {
         var opened = stat(), current = stat()

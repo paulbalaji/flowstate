@@ -58,7 +58,10 @@ struct Flowstate: App {
                 if MTLCreateSystemDefaultDevice() == nil {
                     ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
                 } else if projects.opening {
-                    ProgressView("Opening catalogue…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack {
+                        ProgressView("Opening catalogue…")
+                        Button("Stop", action: projects.stopOpening)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let library {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                         .modifier(CardMonitor(lib: library))
@@ -69,6 +72,7 @@ struct Flowstate: App {
                                                description: Text(projects.startupError ?? "")) }
             }
             .onOpenURL { projects.open($0) }
+            .onDisappear { projects.stopOpening() }
             .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
             .preferredColorScheme(.dark).tint(.quietInk).focusEffectDisabled()
             .onAppear {

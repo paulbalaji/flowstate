@@ -50,6 +50,7 @@ import Grain
     try catalogue.saveTrackedFolders([prior])
     let watches = try Library(catalogue: catalogue)
     watches.trackFolder(added)
+    try waitFor("Tracking did not finish") { watches.job == nil }
     watches.stopMonitoring()
     let roots = try catalogue.trackedFolders()
     guard roots.count == 2, roots[0].path.utf8.elementsEqual(prior.path.utf8),

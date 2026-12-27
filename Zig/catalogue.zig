@@ -143,13 +143,25 @@ const Catalogue = struct {
                 try self.commit();
             } else {
                 if (create) try self.exec(if (project) project_schema else photos_schema);
-                try self.exec(settings_schema);
-                try addExports(self);
-                if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
+                try self.completeSchema();
                 if (!existing) try self.commit();
             }
         }
         self.version = try self.dataVersion();
+    }
+
+    fn completeSchema(self: *Catalogue) Error!void {
+        try self.exec(settings_schema);
+        try addExports(self);
+        if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
+    }
+
+    fn resumeSchema(self: *Catalogue) Error!void {
+        try self.exec("BEGIN IMMEDIATE");
+        self.writing = .schema;
+        errdefer self.rollback();
+        try self.checkCurrent();
+        try self.completeSchema();
     }
 
     fn checkCurrent(self: *Catalogue) Error!void {
@@ -242,6 +254,10 @@ pub export fn sg_catalogue_open(path: [*:0]const u8, project: bool, create: bool
     self.* = .{ .newest = newest };
     out.* = self;
     return status(self.connect(path, project, create));
+}
+
+pub export fn sg_catalogue_resume_schema(self: *Catalogue) i32 {
+    return status(self.resumeSchema());
 }
 
 pub export fn sg_catalogue_pending(self: *const Catalogue) bool {
@@ -405,6 +421,10 @@ fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
         \\INSERT INTO photos(path,record,rendering,rowid) VALUES(?1,?2,json_extract(?2,'$.rendering'),?3)
         \\ON CONFLICT(path) DO UPDATE SET record=excluded.record, rendering=excluded.rendering
     ));
+}
+
+pub export fn sg_catalogue_changes(self: *Catalogue) i64 {
+    return c.sqlite3_total_changes64(self.db);
 }
 
 // Never upsert a move. A collision or a missing source invalidates the entire

@@ -10,7 +10,7 @@ import os
 
 // Keep the main actor running while background work publishes its result.
 // Send each action once and fail if the expected state never arrives.
-@MainActor private func waitFor(_ failure: String, _ ready: () -> Bool) throws {
+@MainActor func waitFor(_ failure: String, _ ready: () -> Bool) throws {
     let deadline = ContinuousClock.now + .seconds(10)
     while !ready() {
         guard ContinuousClock.now < deadline else { throw Failure(failure) }
@@ -2591,9 +2591,15 @@ private func checkImportSafety() throws -> Bool {
     let start = ContinuousClock.now
     lib.stopJob()
     guard start.duration(to: .now) < .milliseconds(50) else { throw Failure("Stop waited for the drive") }
+    let previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+    guard setenv("FLOWSTATE_HOME", root.appending(path: "BlockedSwitch").path, 1) == 0 else { throw Failure("Cannot isolate project") }
+    defer {
+        if let previous { setenv("FLOWSTATE_HOME", previous, 1) }
+        else { unsetenv("FLOWSTATE_HOME") }
+    }
     let projects = Projects(library: lib)
     try waitFor("Cannot switch projects while the drive is blocked") { !projects.busy }
-    projects.open(root.appending(path: "New.flowstate"), create: true)
+    projects.open(nil)
     try waitFor("Cannot close the old project") { !projects.opening }
     guard projects.library !== lib, lib.exportSummary == nil else { throw Failure("Unverified export reported") }
     var drained = false

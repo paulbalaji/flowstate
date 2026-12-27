@@ -92,7 +92,7 @@ extension Imaging {
 }
 
 private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stamp: FileStamp, fd: Int32,
-                     parent: FileHandle, reserved: Set<String>, trash: (URL) throws -> Void) throws -> Delivery.PreviousFile {
+                     parent: DestinationDirectory, reserved: Set<String>, trash: (URL) throws -> Void) throws -> Delivery.PreviousFile {
     let directory = parent.fileDescriptor
     let stem = url.deletingPathExtension().lastPathComponent
     var number = 2
@@ -112,6 +112,7 @@ private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stam
             if reserved.contains(name.lowercased()) { continue }
             let destination = url.deletingLastPathComponent().appending(path: name)
             if source == url { try checkConfirmed() }
+            try Task.checkCancellation()
             do { try Imaging.publishExclusive(source.lastPathComponent, to: name, in: directory) }
             catch POSIXError.EEXIST { continue }
             return destination
@@ -126,6 +127,7 @@ private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stam
             throw Failure("File changed during export.")
         }
         try checkConfirmed()
+        try Task.checkCancellation()
         if renameatx_np(directory, staged.lastPathComponent, directory, url.lastPathComponent, UInt32(RENAME_SWAP)) != 0 {
             guard errno == ENOTSUP || errno == EOPNOTSUPP else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             backup = try moveAside(url)
@@ -185,7 +187,7 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var fingerprints = [URL: Data]()
 
     fileprivate mutating func finish(_ data: Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
-                                        parent: FileHandle,
+                                        parent: DestinationDirectory,
                                         journal: Catalogue.Journal?) async throws {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         let digest = Data(SHA256.hash(data: data))
@@ -222,8 +224,8 @@ package struct DeliveryReport: Sendable {
         @Sendable func publish() throws -> (FileStamp, Delivery.PreviousFile?) {
             try Task.checkCancellation()
             guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
-            try Task.checkCancellation()
             try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
+            try Task.checkCancellation()
             let previous = try output.replacing?(temporary, stamp, fd)
             if previous == nil { try Imaging.publishExclusive(temporary.lastPathComponent, to: output.name, in: directory) }
             try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
@@ -374,7 +376,7 @@ extension ExportOptions {
 package struct DeliveryBatch: Sendable {
     fileprivate var plans: [Delivery]
     fileprivate let location: WriteLocation
-    fileprivate let parent: FileHandle
+    fileprivate let parent: DestinationDirectory
     package var folder: URL { location.folder }
     package let options: ExportOptions
 
@@ -425,21 +427,21 @@ private func numbered(_ stem: String, _ number: Int) throws -> String {
 }
 
 extension Imaging {
-    package func prepareExport(_ selection: [Photo], catalogue: [Photo],
-                               repeating previous: DeliveryBatch.Previous) throws -> DeliveryBatch? {
+    @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo],
+                               repeating previous: DeliveryBatch.Previous) async throws -> DeliveryBatch? {
         let location = previous.location
         let folder = URL(fileURLWithPath: location.folder.path, isDirectory: true)
         guard !location.disconnected, folder.resolvingSymlinksInPath().path == folder.path,
               (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
-        return try prepareExport(selection, catalogue: catalogue, folder: folder, options: previous.options)
+        return try await prepareExport(selection, catalogue: catalogue, folder: folder, options: previous.options)
     }
 
     // Snapshot existing files before the single confirmation. Never extend
     // permission to another file which appears while a batch is running.
-    package func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions,
-                               trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) throws -> DeliveryBatch {
+    @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions,
+                               trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) async throws -> DeliveryBatch {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
-        let parent = try FolderDiscovery.openLocal(folder, directory: true)
+        let parent = try DestinationDirectory(folder)
         let location = WriteLocation(folder)
         var plans = try options.plan(selection)
         var protected = Set<String>(), originals = Set<FileStamp.Identity>()
@@ -520,11 +522,11 @@ extension Imaging {
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions,
                          journal: Catalogue.Journal? = nil) async throws -> DeliveryReport {
         try Task.checkCancellation()
-        let parent = try FolderDiscovery.openLocal(folder, directory: true)
+        let parent = try DestinationDirectory(folder)
         return try await deliver(item, location: WriteLocation(folder), parent: parent, options: options, journal: journal)
     }
 
-    private func deliver(_ item: Delivery, location: WriteLocation, parent: FileHandle, options: ExportOptions,
+    private func deliver(_ item: Delivery, location: WriteLocation, parent: DestinationDirectory, options: ExportOptions,
                          journal: Catalogue.Journal?) async throws -> DeliveryReport {
         var report = DeliveryReport()
         if let name = item.missingRaw { report.skipped.append("\(name) · No RAW selected.") }
@@ -538,11 +540,13 @@ extension Imaging {
                 report.skipped.append("\(output.name) · \(skip)")
                 continue
             }
+            await journal?.started(output.name)
             do {
                 try Task.checkCancellation()
                 try parent.checkDirectory(location.folder, during: "export")
                 if output.replacing == nil, FileManager.default.fileExists(atPath: destination.path) {
                     report.skipped.append("\(output.name) · Already exists.")
+                    await journal?.finished(output.name)
                     continue
                 }
                 let (data, picture) = try render(output, options: options)
@@ -555,6 +559,7 @@ extension Imaging {
             } catch {
                 report.missing.append(.init(output: output, reason: location.exportFailure(error)))
             }
+            await journal?.finished(output.name)
         }
         return report
     }

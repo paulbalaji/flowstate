@@ -4,6 +4,7 @@ import Grain
 struct CardMonitor: ViewModifier {
     let lib: Library
     @ViewState private var offers = [URL]()
+    @ViewState private var probes = [URL: Task<Void, Never>]()
     private let notifications = NSWorkspace.shared.notificationCenter
 
     func body(content: Content) -> some View {
@@ -24,7 +25,12 @@ struct CardMonitor: ViewModifier {
                 }
             }
             .onAppear { lib.startMonitoring() }
-            .onDisappear { lib.abandonJob(); lib.stopMonitoring() }
+            .onDisappear {
+                for task in probes.values { task.cancel() }
+                probes.removeAll()
+                lib.abandonJob()
+                lib.stopMonitoring()
+            }
             .onChange(of: lib.canUpdateOriginals) { lib.monitor?.resume() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 lib.monitor?.request()
@@ -32,14 +38,20 @@ struct CardMonitor: ViewModifier {
             .onReceive(notifications.publisher(for: NSWorkspace.didMountNotification)) { event in
                 lib.monitor?.watchFolders()
                 lib.monitor?.request()
-                guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
-                      let card = CardImport.volume(containing: volume), !offers.contains(card),
-                      !lib.importCards.contains(card) else { return }
-                offers.append(card)
+                guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+                probes[volume]?.cancel()
+                probes[volume] = Task {
+                    let card = await CardImport.mountedCard(volume)
+                    guard !Task.isCancelled else { return }
+                    probes[volume] = nil
+                    guard let card, !offers.contains(card), !lib.importCards.contains(card) else { return }
+                    offers.append(card)
+                }
             }
             .onReceive(notifications.publisher(for: NSWorkspace.didUnmountNotification)) { event in
                 lib.monitor?.request()
                 guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+                probes.removeValue(forKey: volume)?.cancel()
                 func removed(_ card: URL) -> Bool { card.path.utf8.elementsEqual(volume.path.utf8) }
                 offers.removeAll(where: removed)
                 guard lib.importCards.contains(where: removed) || lib.offeredCard.map(removed) == true else { return }

@@ -6,12 +6,17 @@ import SwiftUI
 @MainActor @Observable
 final class PersonalPresets {
     static let shared = PersonalPresets(root: Projects.home.appending(path: "Presets"))
-    let store: PresetStore
+    private let root: URL
+    var store: PresetStore {
+        PresetStore(root: root) { [weak self] message in self?.retained.append(message) }
+    }
+    private var retained = [String]()
     private(set) var presets = [Preset]()
-    private(set) var failures = [String]()
+    private var unreadable = [String]()
+    var failures: [String] { unreadable + retained }
     private var scan: Task<Void, Never>?
 
-    init(root: URL) { store = PresetStore(root: root) }
+    init(root: URL) { self.root = root }
 
     func reload() {
         scan?.cancel()
@@ -19,7 +24,7 @@ final class PersonalPresets {
             let result = await Task.detached(priority: .userInitiated) { [store] in store.scan() }.value
             guard !Task.isCancelled else { return }
             presets = result.presets
-            failures = result.failures
+            unreadable = result.failures
         }
     }
 

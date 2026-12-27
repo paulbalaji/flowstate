@@ -29,7 +29,11 @@ package struct PresetStore: Sendable {
     }
 
     private let root: URL
-    package init(root: URL) { self.root = root.standardizedFileURL }
+    private let retained: @MainActor @Sendable (String) -> Void
+    package init(root: URL, retained: @escaping @MainActor @Sendable (String) -> Void = { _ in }) {
+        self.root = root.standardizedFileURL
+        self.retained = retained
+    }
 
     private struct Request: Encodable {
         let defaults = Edits.neutralGroups
@@ -132,7 +136,7 @@ package struct PresetStore: Sendable {
             let result = try decode(url, bytes)
             try bytes.write(to: url, options: .atomic)
             if let replacing, let original {
-                do { try FileManager.default.trashItem(at: replacing.id, resultingItemURL: nil) }
+                do { try moveToTrash(replacing) }
                 catch {
                     try original.saved?.bytes.write(to: url, options: .atomic)
                     throw error
@@ -142,10 +146,23 @@ package struct PresetStore: Sendable {
         }
     }
 
+    // Vacate the local name under the preset lock so Undo can restore it
+    // immediately. Trash must never see a newer preset at the original path.
+    private func moveToTrash(_ preset: Preset) throws {
+        let removed = root.appending(path: "Removed", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: removed, withIntermediateDirectories: true)
+        let file = removed.appending(path: UUID().uuidString + ".fspreset", directoryHint: .notDirectory)
+        try Imaging.publishExclusive(preset.id.path, to: file.path)
+        Task.detached(priority: .utility) {
+            do { try FileManager.default.trashItem(at: file, resultingItemURL: nil) }
+            catch { await retained("Could not move “\(preset.name)” to the Trash. Kept at \(file.path).") }
+        }
+    }
+
     package func trash(_ preset: Preset) throws {
         try writing {
             try verify(preset)
-            try FileManager.default.trashItem(at: preset.id, resultingItemURL: nil)
+            try moveToTrash(preset)
         }
     }
 

@@ -26,7 +26,8 @@ extension Library {
     let discovery: FolderDiscovery
     private var folderTask: Task<Void, Never>?
     private var pendingDiscovery = false
-    private var events: FolderEvents?
+    private let events = FolderEvents()
+    private var watch: Task<Void, Never>?
     private var task: Task<Void, Never>?
     private var pending = false
     private var force = false
@@ -41,13 +42,18 @@ extension Library {
     func watchFolders() {
         guard let library else { return }
         let folders = Set(library.photos.lazy.map { $0.url.deletingLastPathComponent() })
-        events = FolderEvents(folders: folders, trees: library.trackedFolders) { [weak self] in self?.request() }
+        watch?.cancel()
+        watch = Task { [weak self, events, trees = library.trackedFolders] in
+            await events.watch(folders: folders, trees: trees) { [weak self] in self?.request() }
+        }
     }
 
     func stop() {
-        events?.stop()
+        watch?.cancel()
+        Task { [events] in await events.stop() }
         cancelDiscovery()
         cancel()
+        library = nil
     }
 
     func cancel() {
