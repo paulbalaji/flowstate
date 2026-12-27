@@ -97,6 +97,8 @@ import os
         }
         try checkImportCulling(root)
         print("PASS Add and Copy keep the next rating on the chosen photo")
+        try checkTrackedImport(root)
+        print("PASS Track Folder waits for review, rejects a changed file and undoes a batch without touching originals")
         try checkImportDestinations(root)
         print("PASS a new photographer uses the shoot folder and a returning one keeps their own destination")
         try checkCopyRetry(root)
@@ -928,6 +930,55 @@ private enum Interruption { case cancel, abandon, move }
         let saved = try db.load()
         guard lib.job == nil, lib.error == nil, saved.first?.flag == .pick,
               saved.map(\.rating) == [0, 5, 0] else { throw Failure("Import redirected a rating to another photo") }
+    }
+}
+
+@MainActor private func checkTrackedImport(_ root: URL) throws {
+    let folder = root.resolvingSymlinksInPath().appending(path: "Tracked shoot", directoryHint: .isDirectory)
+    let day = folder.appending(path: "Day", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+    let files = (1...4).map { day.appending(path: "\($0).jpg") }
+    let bytes = try (1...4).map { try Data(contentsOf: root.appending(path: "References/frame-\($0).jpg")) }
+    try bytes[0].write(to: files[0])
+    let db = try Catalogue(at: root.appending(path: "Tracked project"))
+    let lib = try Library(catalogue: db)
+    defer { lib.stopMonitoring() }
+    let undo = UndoManager()
+    lib.undo = undo
+    lib.ingest([files[0]], destination: nil, photographer: "", tracking: folder)
+    try waitFor("Initial folder Add") { lib.job == nil }
+    guard try db.trackedFolders() == [folder], lib.trackingIncludes(day), lib.photos.count == 1 else {
+        throw Failure(lib.error ?? "Add lost the tracked folder")
+    }
+    for i in 1...3 { try bytes[i].write(to: files[i]) }
+    func waitForReview() throws {
+        lib.monitor?.resume()
+        try waitFor("New files did not reach review") { !lib.scanningFolders && lib.newPhotos.count == 3 }
+        guard Set(lib.newPhotos) == Set(files.dropFirst()), lib.photos.map(\.url) == [files[0]] else {
+            throw Failure("New files bypassed review or an earlier photo was removed")
+        }
+    }
+    try waitForReview()
+    lib.reviewNewPhotos()
+    let selected = lib.reviewAdditions
+    lib.sheet = nil
+    try bytes[3].prefix(20).write(to: files[3], options: .atomic)
+    lib.ingest(selected, destination: nil, photographer: "A", reviewing: true)
+    try waitFor("Reviewed Add") { lib.job == nil }
+    guard let error = lib.error, error.hasSuffix("File changed or is incomplete. Scan the folder again."),
+          try db.load().map(\.url) == Array(files.prefix(3)), undo.canUndo else {
+        throw Failure(lib.error ?? "An incomplete original was accepted")
+    }
+    lib.cancelPresentation()
+    try bytes[3].write(to: files[3], options: .atomic)
+    undo.undo()
+    try waitForReview()
+    guard try db.load().map(\.url) == [files[0]], try files.map({ try Data(contentsOf: $0) }) == bytes else {
+        throw Failure("Undo changed original files or left part of the batch in the catalogue")
+    }
+    undo.redo()
+    guard try db.load().map(\.url) == Array(files.prefix(3)), lib.photos.map(\.photographer) == ["", "A", "A"] else {
+        throw Failure(lib.error ?? "Redo lost the reviewed originals or credit")
     }
 }
 

@@ -1531,7 +1531,7 @@ final class Library {
         return failures
     }
 
-    private func addReferences(_ files: [URL], batch: ImportBatch, discovery: FolderDiscovery?,
+    private func addReferences(_ files: [URL], batch: ImportBatch,
                                follow: () -> Bool) async throws {
         var queue = JobQueue(count: files.count)
         let generation = jobGeneration
@@ -1559,7 +1559,6 @@ final class Library {
             workingFile = file.lastPathComponent
             status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
             do {
-                try await discovery?.validateAddition(file)
                 try Task.checkCancellation()
                 guard let pending = model.find(PathKey(file.path)).map({ photos[$0] }), let stamp = pending.pendingStamp else {
                     guard try await batch.transfer(file) == nil else { throw Failure("The file became available after scanning. Add it again.") }
@@ -1567,7 +1566,6 @@ final class Library {
                     continue
                 }
                 let details = try await viewer.reference(pending)
-                try await discovery?.validateAddition(file)
                 try Task.checkCancellation()
                 guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == stamp else {
                     throw Failure("The photo changed during import.")
@@ -1635,8 +1633,8 @@ final class Library {
             try Task.checkCancellation()
             incoming = ([], folder != nil)
             defer { if generation == jobGeneration { incoming = nil } }
-            guard folder != nil else {
-                try await addReferences(files, batch: batch, discovery: discovery, follow: follow)
+            if folder == nil && !reviewing {
+                try await addReferences(files, batch: batch, follow: follow)
                 if let tracking, generation == jobGeneration, !Task.isCancelled, error == nil, !trackingIncludes(tracking) {
                     includeTrackedFolder(tracking)
                 }
@@ -1668,20 +1666,27 @@ final class Library {
                     }
                 }
             }
-            // Finish the entire transfer before opening even the first photo.
-            // From this point on only the checked copies need to be available.
+            // Finish the entire transfer before opening even the first copy.
+            // A tracked Add also needs fully opened originals before any row
+            // can be rated. Publish a review together as one undoable change.
+            var reviewed = [Photo]()
             var ready = [ImportBatch.Original]()
             for planned in plan.items {
                 if Task.isCancelled { break }
                 let file = planned.url
                 workingFile = file.lastPathComponent
-                status = "Copying \(completed + 1) of \(plan.items.count)  ·  \(file.lastPathComponent)"
+                let verb = folder == nil ? "Checking" : "Copying"
+                status = "\(verb) \(completed + 1) of \(plan.items.count)  ·  \(file.lastPathComponent)"
                 do {
                     try Task.checkCancellation()
-                    try await discovery?.validateAddition(file)
-                    let result = try await batch.copy(planned, second: backup)
-                    if let item = result.item, !planned.sidecar { ready.append(item) }
-                    failures.append(contentsOf: result.failures)
+                    if !planned.sidecar { try await discovery?.validateAddition(file) }
+                    if folder == nil {
+                        if let item = try await batch.transfer(file) { ready.append(item) }
+                    } else {
+                        let result = try await batch.copy(planned, second: backup)
+                        if let item = result.item, !planned.sidecar { ready.append(item) }
+                        failures.append(contentsOf: result.failures)
+                    }
                 } catch is CancellationError { break }
                 catch { failures.append("\(file.path) · \(error.localizedDescription)") }
                 completed += 1
@@ -1703,12 +1708,15 @@ final class Library {
                             }
                             return false
                         }
-                        try catalogue.admit(photo)
-                        photos.append(photo)
+                        if !reviewing {
+                            try catalogue.admit(photo)
+                            photos.append(photo)
+                        }
                         return true
                     }
                     guard generation == jobGeneration else { return }
                     guard let photo else { continue }
+                    if reviewing { reviewed.append(photo); continue }
                     if first == nil { first = photo }
                     incoming?.added.append(file)
                     added.insert(photo.url)
@@ -1720,6 +1728,31 @@ final class Library {
             let notAdded = failures.count - transferFailures
             workingFile = nil
             var changed = await batch.recheck()
+            if let discovery {
+                try Task.checkCancellation()
+                let invalid = Set(changed)
+                reviewed.removeAll { invalid.contains($0.url) }
+                if folder == nil { try await discovery.recheck(reviewed.map(\.url)) }
+                try Task.checkCancellation()
+                guard generation == jobGeneration, discovery === monitor?.discovery else {
+                    throw Failure("Tracked folders changed. Review new photos again.")
+                }
+                if let initial = reviewed.first {
+                    try catalogue.save(reviewed, admission: "")
+                    photos.append(contentsOf: reviewed)
+                    first = initial
+                    index()
+                    let ids = try model.identities(reviewed.map(\.id))
+                    registerUndo(catalogueChange: true) { try $0.removeVersions(ids, review: true) }
+                    added.formUnion(reviewed.map(\.url))
+                }
+                if folder == nil {
+                    status = ImportReceipt(added: added.count, skipped: completed - added.count - failures.count,
+                                           failed: failures.count, folder: nil, cancelled: false).text
+                    if !failures.isEmpty { error = ([status] + failures).joined(separator: "\n") }
+                    return
+                }
+            }
             added.subtract(changed)
             if let backup { changed += await backup.recheck() }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
@@ -1991,7 +2024,7 @@ extension Library {
         catch { self.error = error.localizedDescription }
     }
 
-    private func removeVersions(_ ids: [UInt64]) throws {
+    private func removeVersions(_ ids: [UInt64], review: Bool = false) throws {
         let slots = ids.compactMap(model.slot)
         guard slots.count == ids.count, !slots.isEmpty else { throw Failure("The selection changed. Try again.") }
         let removed = slots.map { photos[$0] }
@@ -2015,7 +2048,13 @@ extension Library {
         registerUndo(catalogueChange: true) { library in
             var records = removed
             var existing = library.model.find(parentKey)
-            if let parent {
+            if review {
+                // A review contains independent originals, never one family to
+                // reunite with a matching reimport.
+                guard records.allSatisfy({ library.model.find($0.id) == nil }) else {
+                    throw Failure("A reviewed photo has already been imported again.")
+                }
+            } else if let parent {
                 guard let slot = library.model.slot(parent) ?? existing,
                       library.model.slot(parent) == slot || library.photos[slot].digest == first.digest else {
                     throw Failure("The original for this virtual copy is missing or has changed.")
@@ -2058,7 +2097,7 @@ extension Library {
             }
             if library.model.find(records[0].id, visible: true) != nil { library.select(records[0]) }
             library.monitor?.request()
-            library.registerUndo(catalogueChange: true) { try $0.removeVersions(ids) }
+            library.registerUndo(catalogueChange: true) { try $0.removeVersions(ids, review: review) }
         }
     }
 

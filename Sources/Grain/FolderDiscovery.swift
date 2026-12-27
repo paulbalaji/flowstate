@@ -182,6 +182,16 @@ package actor FolderDiscovery {
                              offline: offline, settling: settling)
     }
 
+    // Reading a large batch can outlast a pause in the first file’s copy.
+    package func recheck(_ files: [URL]) throws {
+        for file in files {
+            try Task.checkCancellation()
+            guard reviewed.contains(file), let stamp = previous[file], try FileStamp(file) == stamp else {
+                throw Failure("File changed or is incomplete. Scan the folder again.")
+            }
+        }
+    }
+
     package func validateAddition(_ url: URL) throws {
         try Task.checkCancellation()
         let changed = Failure("File changed or is incomplete. Scan the folder again.")

@@ -10,6 +10,17 @@ struct CardMonitor: ViewModifier {
     private func resumeImport() {
         while lib.canUpdateOriginals, let volume = mounted.popFirst() { lib.resumeAdding(from: volume) }
     }
+    // The same mount path may now belong to a different drive. Discard
+    // pending reviews and cached file stamps, but keep the watch itself.
+    private func refreshFolders(on volume: URL) {
+        if lib.trackedFolders.contains(where: { $0.pathComponents.starts(with: volume.pathComponents) }) {
+            lib.startMonitoring()
+        } else {
+            lib.monitor?.watchFolders()
+            lib.monitor?.request()
+        }
+    }
+
     @ViewState private var probes = [URL: Task<Void, Never>]()
     private let notifications = NSWorkspace.shared.notificationCenter
 
@@ -43,9 +54,8 @@ struct CardMonitor: ViewModifier {
                 lib.monitor?.request()
             }
             .onReceive(notifications.publisher(for: NSWorkspace.didMountNotification)) { event in
-                lib.monitor?.watchFolders()
-                lib.monitor?.request()
                 guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+                refreshFolders(on: volume)
                 mounted.insert(volume)
                 resumeImport()
                 probes[volume]?.cancel()
@@ -58,8 +68,8 @@ struct CardMonitor: ViewModifier {
                 }
             }
             .onReceive(notifications.publisher(for: NSWorkspace.didUnmountNotification)) { event in
-                lib.monitor?.request()
                 guard let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+                refreshFolders(on: volume)
                 probes.removeValue(forKey: volume)?.cancel()
                 func removed(_ card: URL) -> Bool { card.path.utf8.elementsEqual(volume.path.utf8) }
                 mounted.remove(volume)

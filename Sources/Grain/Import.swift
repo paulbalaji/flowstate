@@ -538,6 +538,11 @@ package actor ImportBatch {
 
     package func plan(_ files: [URL], second: ImportBatch? = nil) throws -> (items: [File], failures: [String]) {
         var failures = [String]()
+        // A reviewed Add opens just the selected originals in place. Only
+        // Copy needs to plan names and include sidecars.
+        if destination == nil {
+            return (files.map { File(url: $0, name: $0.lastPathComponent, backupName: nil, exact: false, companions: []) }, [])
+        }
         let groups = try Self.families(files, failures: &failures)
         let primary = try destination.map { try names(groups, in: $0) }
         let backup = try second?.destination.map { try names(groups, in: $0) }
