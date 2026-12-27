@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Sliders respond faster in Develop. The photo, Navigator, histogram and clipping warnings share the same preview.
+- Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
 - Develop, previews and export use the same profiles. Older edits can look different. RAW support is limited to [these cameras and file types](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras).
 - Lens corrections are automatic.
 - The eyedropper sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
@@ -28,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Removed
 
 - **File → Export Unedited TIFF**. Use **TIFF** in the Export dialog, which keeps your edits. The unedited iPhone ProRAW TIFF has no replacement.
+- Adobe profiles in Develop and the need for Lightroom Classic. Choose Colour or Monochrome instead.
 
 ### Fixed
 

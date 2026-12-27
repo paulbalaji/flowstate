@@ -43,7 +43,9 @@ struct PresetPanel: View {
                         lib.before = false
                         lib.change { preset.apply(to: &$0) }
                     }.disabled(preset.supported.isEmpty || lib.current == nil)
-                    let applied = preset.supported.filter { $0 != "ConvertToGrayscale" || preset.adaptedProfile == nil }
+                    let applied = preset.supported.filter {
+                        preset.adaptedControls[$0] == nil && ($0 != "ConvertToGrayscale" || preset.adaptedProfile == nil)
+                    }
                     if !applied.isEmpty {
                         Text("Settings · " + applied.joined(separator: ", ")).foregroundStyle(.secondary)
                     }

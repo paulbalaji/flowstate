@@ -176,6 +176,7 @@ const Preset = struct {
     raw: Raw = .{},
     edits: d.Settings = .{},
     unavailable: ?[*:0]const u8 = null,
+    adapted: bool = false,
     keys: [2]std.ArrayList([*:0]const u8) = .{ .empty, .empty },
 
     fn record(self: *Preset, key: Str, applied: bool) !void {
@@ -240,6 +241,21 @@ const Preset = struct {
         }
     }
 
+    // Strength estimated from paired exports of public photos. Fold it into
+    // the ordinary sliders once, so a later edit can replace it completely.
+    fn adapt(self: *Preset, name: Str, amount: f32) void {
+        if (amount == 0) return;
+        const edits = &self.edits;
+        if (edits.black_and_white and std.ascii.eqlIgnoreCase(name, "B&W 03")) {
+            edits.contrast = @min(100, edits.contrast + 40 * amount);
+            edits.grey_mix[4] = @max(-100, edits.grey_mix[4] - 50 * amount);
+            edits.grey_mix[5] = @max(-100, edits.grey_mix[5] - 15 * amount);
+        } else if (!edits.black_and_white and std.ascii.eqlIgnoreCase(name, "Modern 01")) {
+            edits.saturation = @min(100, edits.saturation + 16 * amount);
+        } else return;
+        self.adapted = true;
+    }
+
     fn parse(self: *Preset, input: Str) !void {
         var temp = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer temp.deinit();
@@ -278,6 +294,12 @@ const Preset = struct {
         if (mapped.replaced) self.unavailable = try self.arena.allocator().dupeSentinel(u8, request.original(), 0);
         try self.fields(root, standalone, scratch);
         if (has_profile) try self.record("Look", true);
+        const name = if (request.name.len != 0) request.name else request.profile;
+        if (name.len != 0) {
+            const strength = if (has_profile) wrapper.child("Amount") else null;
+            const amount = if (strength) |n| scalar(n, 0, 2) catch 0 else 1;
+            self.adapt(name, @floatCast(amount));
+        }
         if (self.keys[0].items.len + self.keys[1].items.len == 0) return invalid;
         const a, const b, const c = self.edits.splits;
         const l, const t, const r, const bottom = self.edits.crop;
@@ -308,6 +330,10 @@ pub export fn sg_preset_read(bytes: ?[*]const u8, len: usize, out: ?*?*Preset) c
 
 pub export fn sg_preset_settings(preset: *const Preset) *const Raw {
     return &preset.raw;
+}
+
+pub export fn sg_preset_adapted(preset: *const Preset) ?*const d.Settings {
+    return if (preset.adapted) &preset.edits else null;
 }
 
 pub export fn sg_preset_profile(preset: *const Preset) profiles.Selection {
@@ -448,4 +474,23 @@ test "inset channel knots hold the ends without bending the straight segment" {
     try std.testing.expectEqual(@as(f32, 0), rgb[2]);
     try std.testing.expectApproxEqAbs(@as(f32, @floatCast(transfer.decode(0.25))), rgb[5], 1e-5);
     try std.testing.expectEqual(@as(f32, 1), rgb[8]);
+}
+
+test "creative strengths combine with explicit sliders and leave unrelated treatments alone" {
+    const colour = try fixture(start ++ "c:Saturation=\"95\"><c:Look><r:Description c:Name=\"Modern 01\" c:Amount=\"0.5\"/></c:Look>" ++ end);
+    defer sg_preset_release(colour);
+    try std.testing.expectEqual(100, sg_preset_adapted(colour).?.saturation);
+
+    const mono = try fixture(start ++ "c:GrayMixerBlue=\"15\" c:GrayMixerAqua=\"-16\"><c:Look><r:Description c:Name=\"B&amp;W 03\"/></c:Look>" ++ end);
+    defer sg_preset_release(mono);
+    const sliders = sg_preset_adapted(mono).?;
+    try std.testing.expect(sliders.black_and_white and sliders.contrast == 40 and sliders.grey_mix[4] == -66 and sliders.grey_mix[5] == 0);
+
+    for ([_]Str{ "c:Name=\"Modern 01\" c:Amount=\"0\"", "c:Name=\"Modern 08\"", "c:Name=\"Modern 09\"" }) |attrs| {
+        const bytes = try std.mem.concat(std.testing.allocator, u8, &.{ start, "c:Saturation=\"-5\"><c:Look><r:Description ", attrs, "/></c:Look>", end });
+        defer std.testing.allocator.free(bytes);
+        const other = try fixture(bytes);
+        defer sg_preset_release(other);
+        try std.testing.expect(sg_preset_adapted(other) == null and other.edits.saturation == -5);
+    }
 }
