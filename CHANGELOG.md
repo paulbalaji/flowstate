@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Drop an exported photo on the window or choose File → Find Original to find the original and save its exported edit as a snapshot or virtual copy. Use the arrow keys to compare possible matches with your file.
+- The catalogue keeps a private record of each finished export, including the photo, edits and export settings. Opening an older catalogue saves a backup before the update.
+- Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N still creates a project.
+- Save, reuse and manage export presets.
+- Skip, number or confirm replacement of existing exports. Check the results for the whole batch and open the folder in Finder.
+- Set and search credit, copyright and keywords for a selection. Suggestions keep finished keywords. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
+
 - Support for full-size Canon EOS R6 Mark III C-RAW, uncompressed Sony α7 IV and iPhone 18 Pro ProRAW with JPEG XL compression.
 - **Colour** and **Monochrome** for every photo, with no Lightroom installation needed. Imported presets show the adapted profile and skipped settings.
 - Temp in Kelvin and Tint for RAW photos.
@@ -18,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Hold the eye on a Develop panel to see the photo without that panel. Only panels that change the photo have one.
 
 ### Changed
+
+- Small JPEGs export faster in batches.
 
 - Tab and Shift-Tab move between controls. Use the arrows to adjust a focused slider. Hold Option with Tab or Shift-Tab to hide the side panels or all panels.
 - An empty library shows where the first photos will go. Photos waiting for export dim in the filmstrip and carry an arrow until written. A photo that failed, or was still waiting when you cancelled, keeps a **Not exported** mark until the next export.
@@ -61,6 +70,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- If an export fails or you cancel it, review every missing file by reason, select the photos in Library or try just those files again.
+- When a disk is full, disconnected or read-only, flowstate tells you where the save failed and how to fix it. Ratings and edits keep their last saved values.
+- You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives. You can also replace existing exports on those drives and on Mac OS Extended drives.
+- Removing a photo clears its copies, snapshots and export history. Undo restores them in order, even after you import the same photo again.
+- Replacing an export keeps the previous file in place until the new one is ready and the catalogue can save its details.
+- Export keeps missing originals’ filenames free, checks files again before replacement and ignores unavailable originals elsewhere.
+- Stopping an export still lists the files written and replaced. Large RAW and JPEG pairs export one at a time when only the RAW has edits.
+- Replacing an export keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
+- Export numbers saved presets with matching names and prevents new duplicates.
+- Background searches no longer redirect credit, collection, capture time, export or Find Originals actions to different photos.
+
 - Presets that ask for automatic white balance no longer copy Temp and Tint from the original photo. Press ⇧⌘U to set white balance for the current photo.
 - A preset with sharpening and noise reduction at zero no longer switches a paired JPEG export to the RAW.
 - Export keeps virtual copies separate from the original RAW and JPEG pair.
@@ -73,7 +93,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - More Nikon ZR, Sony α7 IV and Ricoh GR III photos open, including those with missing lens corrections. Lens Corrections shows which corrections were applied.
 - iPhone Bayer photos keep their shading corrections when an optional lens correction is unavailable.
 - High Efficiency Nikon files and Canon multiple exposures now say why they cannot open.
-- You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives.
+- You can now export photos, copy them from a card and back up your catalogue to exFAT and FAT32 drives. You can also replace existing exports on those drives and on Mac OS Extended drives.
 - Sync and Paste skip white balance if an older RAW adjustment still needs its offline original.
 - Sync and Paste keep each photo’s white balance when copying between RAW and finished photos. Other settings still transfer.
 - A black and white profile imported on its own can now switch a photo to Monochrome.

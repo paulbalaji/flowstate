@@ -1,0 +1,201 @@
+import CryptoKit
+import Foundation
+import Grain
+import ImageIO
+
+extension Checks {
+    static func deliveryCredit(_ source: Photo, engine: Imaging, folder: URL) async throws {
+        let tagged = folder.appending(path: "location.jpg")
+        guard let input = CGImageSourceCreateWithURL(source.url as CFURL, nil),
+              let pixels = CGImageSourceCreateImageAtIndex(input, 0, nil),
+              let writer = CGImageDestinationCreateWithURL(tagged as CFURL, "public.jpeg" as CFString, 1, nil) else {
+            throw Failure("Cannot prepare location fixture.")
+        }
+        let metadata: [CFString: Any] = [
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 45, kCGImagePropertyGPSLatitudeRef: "N",
+                                            kCGImagePropertyGPSLongitude: 30, kCGImagePropertyGPSLongitudeRef: "E"],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifBodySerialNumber: "Secret123"],
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "Test Camera"]
+        ]
+        CGImageDestinationAddImage(writer, pixels, metadata as CFDictionary)
+        guard CGImageDestinationFinalize(writer), let file = CGImageSourceCreateWithURL(tagged as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
+              props[kCGImagePropertyGPSDictionary] != nil,
+              (props[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifBodySerialNumber] as? String == "Secret123"
+        else { throw Failure("Missing GPS or serial number in the test original.") }
+        var photo = try await engine.ingest(tagged)
+        photo.edits = source.edits
+        photo.photographer = "François"
+        photo.copyright = "© North Press"
+        photo.editKeywords("Coast, Water, coast", replacing: [])
+        let catalogue = try Catalogue(at: folder.appending(path: "Credits"))
+        try catalogue.save([photo])
+        guard let saved = try catalogue.load().first else { throw Failure("Lost credited photo.") }
+        try expect(saved.matches("press François water") && saved.keywords == ["Coast", "Water"],
+                   "catalogue preserves searchable credit, copyright and keywords")
+        var settings = ExportOptions()
+        settings.includeCredit = true
+        settings.maxJPEGBytes = 200_000
+        settings.longEdge = 777
+        settings.conflict = .number
+        settings.prefix = "Proof"
+        let presets = try ExportPreset.change([], name: "Proofs", settings: settings)
+        let renamed = try ExportPreset.change(presets, original: "Proofs", name: "Web")
+        let reloaded = try JSONDecoder().decode([ExportPreset].self, from: JSONEncoder().encode(renamed))
+        try expect(reloaded.first?.settings == settings, "rename and reload keep size, naming and privacy choices")
+        settings.includeCredit = false
+        let privateSet = try ExportPreset.change(reloaded, original: "Web", name: "Web", settings: settings)
+        try expect(privateSet.first?.settings == settings, "update a saved preset to omit attribution")
+        do {
+            _ = try ExportPreset.change(privateSet, name: "web", settings: presets[0].settings)
+            throw Failure("Overwrote a saved preset.")
+        } catch let failure as Failure where failure.errorDescription == "An export preset already has that name." {
+            try expect(try ExportPreset.change(privateSet, original: "Web").isEmpty, "delete just the chosen preset")
+        }
+        let cafe = try ExportPreset.change([], name: "Café", settings: settings)
+        for duplicate in ["Cafe\u{301}", "CAFÉ", "cAfE\u{301}"] {
+            do {
+                _ = try ExportPreset.change(cafe, name: duplicate, settings: presets[0].settings)
+                throw Failure("Accepted a duplicate preset with different privacy settings.")
+            } catch let failure as Failure where failure.errorDescription == "An export preset already has that name." {}
+        }
+        let unique = try ExportPreset.change(cafe, name: "Cafe", settings: presets[0].settings)
+        try expect(unique.count == 2, "preset names distinguish accents but reject case and composition duplicates")
+        let duplicates = cafe + (try ExportPreset.change([], name: "CAFE\u{301}", settings: presets[0].settings))
+            + (try ExportPreset.change([], name: "Café 2", settings: settings)) + cafe
+        let loaded = try ExportPreset.load(JSONEncoder().encode(duplicates))
+        let remaining = try ExportPreset.change(loaded, original: "Café 3")
+        try expect(loaded.count == 4 && loaded.first { $0.name == "CAFÉ 3" }?.settings.includeCredit == true &&
+                   remaining.map(\.name) == ["Café", "Café 2", "Café 4"] && remaining.allSatisfy { !$0.settings.includeCredit },
+                   "numbering equivalent preset names preserves each privacy choice")
+        for format in [ExportFormat.jpeg, .tiff] {
+            for include in [false, true] {
+                var options = ExportOptions()
+                options.format = format
+                options.includeCredit = include
+                options.prefix = include ? "credited" : "private"
+                options.maxJPEGBytes = 200_000
+                let report = try await engine.deliver(options.plan([saved])[0], folder: folder, options: options)
+                guard let file = report.written.first,
+                      let image = CGImageSourceCreateWithURL(file as CFURL, nil),
+                      let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any] else {
+                    throw Failure("Missing \(format) export. \(report.failed)")
+                }
+                let digest = SHA256.hash(data: try Data(contentsOf: file))
+                try expect(report.fingerprints[file] == Data(digest), "fingerprint matches the finished \(format) file")
+                let iptc = properties[kCGImagePropertyIPTCDictionary] as? [CFString: Any]
+                let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+                let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+                let tags = CGImageSourceCopyMetadataAtIndex(image, 0, nil)
+                let packet = tags.flatMap { CGImageMetadataCreateXMPData($0, nil) }
+                    .map { String(decoding: $0 as Data, as: UTF8.self) } ?? ""
+                try expect(iptc?[kCGImagePropertyIPTCCredit] as? String == (include ? photo.photographer : nil)
+                           && iptc?[kCGImagePropertyIPTCCopyrightNotice] as? String == (include ? photo.copyright : nil)
+                           && iptc?[kCGImagePropertyIPTCKeywords] as? [String] == (include ? photo.keywords : nil)
+                           && properties[kCGImagePropertyGPSDictionary] == nil && exif?[kCGImagePropertyExifBodySerialNumber] == nil
+                           && tiff?[kCGImagePropertyTIFFModel] == nil && !packet.contains("camera-raw-settings")
+                           && !packet.contains("SerialNumber") && !packet.contains("GPSLatitude"),
+                           "\(format) includes only requested catalogue fields (credit enabled \(include))")
+            }
+        }
+    }
+
+    static func conflictChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
+        let files = FileManager.default
+        let root = folder.appending(path: "conflicts")
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        let existing = root.appending(path: "Job-0001.jpg")
+        let old = Data("previous".utf8)
+        var options = ExportOptions()
+        options.prefix = "Job"
+        options.conflict = .replace
+        func prepare(_ others: [Photo] = [], _ directory: URL? = nil) async throws -> DeliveryBatch {
+            try await engine.prepareExport([source], catalogue: others, folder: directory ?? root, options: options)
+        }
+        let original = try Data(contentsOf: source.url)
+        for hard in [false, true] {
+            if hard { try files.linkItem(at: source.url, to: existing) }
+            else { try files.createSymbolicLink(at: existing, withDestinationURL: source.url) }
+            let guarded = try await prepare()
+            let reports = try await engine.export(guarded)
+            let reason = hard ? "Original photo protected." : "Cannot replace links or folders."
+            try expect(try guarded.replacements.isEmpty && reports[0].skipped == ["Job-0001.jpg · " + reason]
+                       && Data(contentsOf: source.url) == original, "protected original through a \(hard ? "hard" : "symbolic") link")
+            try files.removeItem(at: existing)
+        }
+        try files.copyItem(at: source.url, to: existing)
+        let other = try await engine.ingest(existing)
+        let alias = folder.appending(path: "linked-folder")
+        try files.createSymbolicLink(at: alias, withDestinationURL: root)
+        options.prefix = "job"
+        let protected = try await prepare([other], alias)
+        let guarded = try await engine.export(protected)
+        try expect(try protected.replacements.isEmpty && guarded[0].skipped == ["job-0001.jpg · Original photo protected."]
+                   && Data(contentsOf: existing) == original, "unselected catalogue photo protected across folder alias and case")
+        options.prefix = "Job"
+        try files.removeItem(at: existing)
+        for policy in [ExportConflict.skip, .number] {
+            options.conflict = policy
+            let report = try await engine.export(prepare([other]))[0]
+            try expect(!files.fileExists(atPath: existing.path) && (policy == .skip
+                       ? report.skipped == ["Job-0001.jpg · Original photo protected."]
+                       : report.written.first?.lastPathComponent == "Job-0001-2.jpg"), "reserve missing original for \(policy)")
+            for file in report.written { try files.removeItem(at: file) }
+        }
+        options.conflict = .replace
+        try files.createDirectory(at: existing, withIntermediateDirectories: false)
+        let unrelated = try await engine.export(prepare([other], folder))[0]
+        try expect(unrelated.written.count == 1, "an inaccessible original elsewhere cannot block an export")
+        try files.removeItem(at: existing)
+        try old.write(to: existing)
+        let replacement = try await prepare()
+        try expect(replacement.replacements == ["Job-0001.jpg"], "ordinary output needs confirmation")
+        try Data([9]).write(to: existing, options: .atomic)
+        let stale = try await engine.export(replacement)
+        try expect(try stale[0].failed == ["Job-0001.jpg · File changed since confirmation."]
+                   && Data(contentsOf: existing) == Data([9]), "confirmation cannot replace a later arrival")
+        guard let retry = replacement.retry(stale) else { throw Failure("Missing failed replacement") }
+        let refused = try await engine.export(retry)
+        try expect(try refused[0].failed == stale[0].failed && Data(contentsOf: existing) == Data([9]),
+                   "retry cannot replace a file that appeared after confirmation")
+        let saved = root.appending(path: "previous")
+        let clash = try await engine.prepareExport([source], catalogue: [], folder: root, options: options) { url in
+            try FileManager.default.moveItem(at: url, to: saved)
+            // The new file must already be present when the previous one goes to Trash.
+            guard try Data(contentsOf: existing).count > 500 else { throw Failure("Empty destination") }
+            try old.write(to: existing, options: .atomic)
+        }
+        let blocked = try await engine.export(clash)[0]
+        try expect(try blocked.written.isEmpty && blocked.failed.first?.contains("Previous file is in the Trash.") == true &&
+                   Data(contentsOf: existing) == old && Data(contentsOf: saved) == Data([9]),
+                   "replacement never vacates the destination and detects later changes")
+        let second = root.appending(path: "next.jpg")
+        try original.write(to: second)
+        let next = try await engine.ingest(second)
+        let batch = try await engine.prepareExport([source, next], catalogue: [], folder: root, options: options) { _ in
+            throw POSIXError(.ENOTSUP)
+        }
+        let stopped = try await Task {
+            try await engine.export(batch) { _, _, _ in withUnsafeCurrentTask { $0?.cancel() } }
+        }.value
+        let backup = root.appending(path: "Job-0001-2.jpg")
+        try expect(try stopped.flatMap(\.written).map(\.lastPathComponent) == ["Job-0001.jpg"] &&
+                   stopped[0].replaced.values.first?.contains(backup.lastPathComponent) == true &&
+                   Data(contentsOf: backup) == old && Data(contentsOf: existing).count > 500 &&
+                   !files.fileExists(atPath: root.appending(path: "Job-0002.jpg").path),
+                   "stopping a batch reports the completed replacement and leaves the next file alone")
+        guard let remaining = batch.retry(stopped) else { throw Failure("Lost unfinished export") }
+        let finished = try await engine.export(remaining)
+        try expect(try stopped.flatMap(\.missing).map(\.source.id) == [next.id] &&
+                   finished.flatMap(\.written).map(\.lastPathComponent) == ["Job-0002.jpg"] &&
+                   remaining.retry(finished) == nil && Data(contentsOf: backup) == old,
+                   "retry keeps the interrupted sequence and leaves the completed replacement alone")
+        options.conflict = .number
+        let numbered = try await engine.export(prepare())
+        try expect(numbered[0].written.first?.lastPathComponent == "Job-0001-3.jpg", "numbering preserves existing files")
+        options.conflict = .replace
+        options.prefix = ""
+        let same = try await prepare([], source.url.deletingLastPathComponent())
+        try expect(same.replacements.isEmpty, "same-folder export cannot replace its own source")
+    }
+}

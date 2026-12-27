@@ -34,7 +34,7 @@ const Record = extern struct {
     shutter: f64,
     rating: i64,
     flag: u8,
-    copy: bool,
+    master_length: usize,
     updated: bool = false,
 };
 
@@ -65,6 +65,8 @@ const Photo = struct {
     row: Record,
     offline: bool = false,
     visible: usize = absent,
+    sibling: usize = absent,
+    search_slot: usize = absent,
 
     fn text(self: Photo, field: Span) Text {
         return field.read(self.data.ptr);
@@ -98,7 +100,7 @@ const Photo = struct {
         switch (q.scope) {
             1 => if (r.flag != 1) return false,
             2 => if (r.flag != 2) return false,
-            3 => if (r.copy or (m.digests.get(p.text(r.digest)) orelse 0) < 2) return false,
+            3 => if (r.master_length != 0 or (m.digests.get(p.text(r.digest)) orelse 0) < 2) return false,
             4 => if (!p.offline) return false,
             5 => {
                 const path = p.text(r.folder);
@@ -132,10 +134,11 @@ const Model = struct {
     ids: std.AutoHashMapUnmanaged(u64, usize) = .empty,
     digests: std.StringHashMapUnmanaged(usize) = .empty,
     next: u64 = 1,
+    copies: usize = 0,
     recent: std.AutoHashMapUnmanaged(u64, Recent) = .empty,
 
-    fn update(m: *Model, bytes: [*]const u8, records: []const Record, slots: []const usize) !void {
-        for (records, slots) |input, slot| {
+    fn update(m: *Model, bytes: [*]const u8, records: []const Record, slots: []const usize, restoring: ?[*]const u64) !void {
+        for (records, slots, 0..) |input, slot, i| {
             var r = input;
             const start = r.key.start;
             const data = try alloc.dupe(u8, bytes[start .. r.capture.start + r.capture.length]);
@@ -144,10 +147,10 @@ const Model = struct {
                 if (T == Span) @field(r, name).start -= start;
             }
             var p = Photo{ .row = r, .data = data, .id = m.next };
-            if (slot == m.photos.items.len) {
-                m.next += 1;
+            if (restoring != null or slot == m.photos.items.len) {
+                if (restoring) |ids| p.id = ids[i] else m.next += 1;
                 try m.ids.put(alloc, p.id, slot);
-                if (!r.copy) {
+                if (r.master_length == 0) {
                     const digest = p.text(r.digest);
                     const entry = try m.digests.getOrPut(alloc, digest);
                     if (!entry.found_existing) {
@@ -155,8 +158,8 @@ const Model = struct {
                         entry.value_ptr.* = 0;
                     }
                     entry.value_ptr.* += 1;
-                }
-                try m.photos.append(alloc, p);
+                } else m.copies += 1;
+                try m.photos.insert(alloc, slot, p);
             } else {
                 const old = m.photos.items[slot];
                 p.id = old.id;
@@ -166,6 +169,12 @@ const Model = struct {
                 m.photos.items[slot] = p;
             }
             try m.keys.put(alloc, p.text(r.key), slot);
+        }
+        if (restoring != null) {
+            for (m.photos.items[slots[0]..], slots[0]..) |p, slot| {
+                m.keys.getPtr(p.text(p.row.key)).?.* = slot;
+                m.ids.getPtr(p.id).?.* = slot;
+            }
         }
     }
 };
@@ -188,9 +197,50 @@ export fn sg_model_destroy(m: *Model) void {
     m.digests.deinit(alloc);
     alloc.destroy(m);
 }
-export fn sg_model_update(m: *Model, bytes: [*]const u8, records: [*]const Record, slots: [*]const usize, count: usize) void {
-    m.update(bytes, records[0..count], slots[0..count]) catch @panic("out of memory");
+export fn sg_model_update(m: *Model, bytes: [*]const u8, records: [*]const Record, slots: [*]const usize, count: usize, restoring: ?[*]const u64) void {
+    m.update(bytes, records[0..count], slots[0..count], restoring) catch @panic("out of memory");
 }
+// Compact in catalogue order. Surviving photos keep their session IDs, so
+// earlier undo actions and edits still resolve after another photo is removed.
+export fn sg_model_remove(m: *Model, slots: [*]const usize, count: usize) void {
+    var removed: usize = 0;
+    for (m.photos.items, 0..) |photo, i| {
+        const key = photo.text(photo.row.key);
+        if (removed < count and i == slots[removed]) {
+            _ = m.keys.remove(key);
+            _ = m.ids.remove(photo.id);
+            if (photo.row.master_length == 0) {
+                const digest = photo.text(photo.row.digest);
+                const n = m.digests.getPtr(digest).?;
+                n.* -= 1;
+                if (n.* == 0) alloc.free(m.digests.fetchRemove(digest).?.key);
+            } else m.copies -= 1;
+            if (m.recent.getPtr(photo.id)) |entry| {
+                entry.deinit();
+                _ = m.recent.remove(photo.id);
+            }
+            alloc.free(photo.data);
+            removed += 1;
+        } else if (removed > 0) {
+            m.photos.items[i - removed] = photo;
+            m.keys.getPtr(key).?.* = i - removed;
+            m.ids.getPtr(photo.id).?.* = i - removed;
+        }
+    }
+    std.debug.assert(removed == count);
+    m.photos.items.len -= removed;
+}
+
+// Keep offsets into the first search snapshot stable across compaction.
+// Changed and restored rows carry their own text, even during indexing.
+export fn sg_model_begin_search(m: *Model) void {
+    for (m.photos.items, 0..) |*p, i| p.search_slot = i;
+}
+
+export fn sg_model_slot(m: *const Model, id: u64) usize {
+    return m.ids.get(id) orelse absent;
+}
+
 export fn sg_model_offline(m: *Model, slots: [*]const usize, count: usize) void {
     for (m.photos.items) |*p| p.offline = false;
     for (slots[0..count]) |slot| m.photos.items[slot].offline = true;
@@ -235,6 +285,38 @@ const Sort = struct {
     }
 };
 
+// The grid and filmstrip share this projection. Sort the originals, then
+// splice visible copies beside them. A copy can pass a filter on its own.
+fn groupCopies(m: *Model, slots: []usize) !void {
+    if (m.copies == 0) return;
+    const ordered = try alloc.dupe(usize, slots);
+    defer alloc.free(ordered);
+    const photos = m.photos.items;
+    var i = ordered.len;
+    while (i > 0) {
+        i -= 1;
+        const p = &photos[ordered[i]];
+        const length = p.row.master_length;
+        if (length == 0) continue;
+        const key = p.text(p.row.key);
+        const parent = m.keys.get(key[key.len - length ..]) orelse continue;
+        if (photos[parent].visible == absent) continue;
+        p.sibling = photos[parent].sibling;
+        photos[parent].sibling = ordered[i];
+        ordered[i] = absent;
+    }
+    var n: usize = 0;
+    for (ordered) |head| {
+        var slot = head;
+        while (slot != absent) : (slot = photos[slot].sibling) {
+            slots[n] = slot;
+            photos[slot].visible = n;
+            n += 1;
+        }
+    }
+    std.debug.assert(n == slots.len);
+}
+
 export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]const Constraint, count: usize, slots: [*]usize, facet: i32, frequencies: [*]usize, search: [*]const u8, offsets: [*]const usize, indexed: usize) usize {
     var texts: std.StringHashMapUnmanaged(usize) = .empty;
     var numbers: std.AutoHashMapUnmanaged(u64, usize) = .empty;
@@ -242,8 +324,12 @@ export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]con
     defer numbers.deinit(alloc);
     var n: usize = 0;
     for (m.photos.items, 0..) |*p, i| {
-        if (facet < 0) p.visible = absent;
-        const snapshot = if (q.words.length != 0 and i < indexed) search[offsets[i]..offsets[i + 1]] else "";
+        if (facet < 0) {
+            p.visible = absent;
+            p.sibling = absent;
+        }
+        const j = p.search_slot;
+        const snapshot = if (q.words.length != 0 and j < indexed) search[offsets[j]..offsets[j + 1]] else "";
         if (!p.matches(m, q, bytes, ranges[0..count], facet, snapshot)) continue;
         if (facet >= 0) {
             const value = p.value(@intCast(facet));
@@ -265,6 +351,7 @@ export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]con
     if (facet < 0) {
         if (q.ordering != 0) std.mem.sort(usize, slots[0..n], Sort{ .photos = m.photos.items, .order = q.ordering }, Sort.less);
         for (slots[0..n], 0..) |slot, i| m.photos.items[slot].visible = i;
+        groupCopies(m, slots[0..n]) catch @panic("out of memory");
     }
     return n;
 }

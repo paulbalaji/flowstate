@@ -18,7 +18,7 @@ typedef struct sg_catalogue_rows sg_catalogue_rows;
 // Strings passed in are NUL-terminated UTF-8 and are not retained.
 
 // Always sets *out. On failure *out is either NULL (out of memory) or a handle
-// good only for sg_catalogue_error and sg_catalogue_close; the caller must
+// good only for error reporting and sg_catalogue_close; the caller must
 // close it. create = false never creates a file and requires a writable project.
 // Fails without writing if any photo has a rendering version above newest.
 int32_t sg_catalogue_open(const char *path, bool project, bool create, int64_t newest,
@@ -38,6 +38,8 @@ int32_t sg_catalogue_backup(const char *source, bool project, const char *tempor
 // Describes the most recent failure. Valid until the next failure or close;
 // rollback leaves it intact. Never NULL, including for a NULL catalogue.
 const char *sg_catalogue_error(const sg_catalogue *catalogue);
+// System cause captured before rollback, or zero if unavailable.
+int sg_catalogue_errno(const sg_catalogue *catalogue);
 
 // Return NULL on failure. The caller closes the rows exactly once.
 sg_catalogue_rows *sg_catalogue_query_photos(sg_catalogue *catalogue);
@@ -52,6 +54,8 @@ bool sg_catalogue_pending(const sg_catalogue *catalogue);
 // Alternating NUL-terminated keys and JSON records. Free every returned page.
 uint8_t *sg_catalogue_page(sg_catalogue *catalogue, sg_catalogue_rows *rows, size_t *length, bool *done);
 void sg_bytes_free(uint8_t *bytes, size_t length);
+uint8_t *sg_catalogue_remove(sg_catalogue *catalogue, const char *keys, size_t count, size_t *length);
+int32_t sg_catalogue_restore(sg_catalogue *catalogue, const char *saved, const char *targets);
 int32_t sg_catalogue_save(sg_catalogue *catalogue, const uint8_t *data, size_t length,
                           const uint8_t *defaults, size_t size);
 void sg_catalogue_rows_close(sg_catalogue_rows *rows);
@@ -62,6 +66,11 @@ int32_t sg_catalogue_save_tracked_folders(sg_catalogue *catalogue, const char *r
 // Begin takes the write lock and rejects changes made by other connections.
 // A failed begin or commit has already rolled back. After a failed put, or to
 // abandon a write, call rollback; it does nothing when no write is active.
+int32_t sg_catalogue_begin_export(sg_catalogue *catalogue, const char *key, const char *photo, const char *edits,
+                                  const char *settings, int64_t rendering, const uint8_t digest[32]);
+void sg_picture(const uint8_t grey[32400], uint8_t result[724]);
+bool sg_picture_matches(const uint8_t query[724], const uint8_t photo[400]);
+sg_catalogue_rows *sg_catalogue_exports(sg_catalogue *catalogue, const char *hex, const uint8_t query[724]);
 int32_t sg_catalogue_begin_relink(sg_catalogue *catalogue);
 int32_t sg_catalogue_relink_photo(sg_catalogue *catalogue, const char *old_path,
                                   const char *new_path, const char *url);

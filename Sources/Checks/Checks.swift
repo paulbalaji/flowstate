@@ -80,7 +80,6 @@ import UniformTypeIdentifiers
         try await filterChecks(photo, engine: engine)
         try await projectChecks(photo, root: root)
         try await backupChecks(root: root)
-        try await publicationChecks(photo, engine: engine, root: root)
         try await presetChecks(photo, engine: engine)
         try await curveChecks(engine: engine)
         try await colourChecks(engine: engine)
@@ -202,7 +201,7 @@ import UniformTypeIdentifiers
 
     // Use opaque bytes under RAW extensions to exercise copying without claiming a RAW decode.
     static func checkDelivery(engine: Imaging, jpeg: Photo, plain: Photo, folder: URL, other: URL) async throws {
-        func standIn(_ source: Photo, at url: URL) throws -> Photo {
+        func standIn(_ source: Photo, at url: URL, size: (Int, Int)? = nil) throws -> Photo {
             try FileManager.default.copyItem(at: source.url, to: url)
             let data = try JSONEncoder().encode(source)
             guard var fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -210,12 +209,29 @@ import UniformTypeIdentifiers
             }
             fields["correctable"] = true
             fields["url"] = url.absoluteString
+            if let size { fields["width"] = size.0; fields["height"] = size.1 }
             return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         }
 
         let dng = try standIn(jpeg, at: jpeg.url.deletingPathExtension().appendingPathExtension("DNG"))
         let cr3 = try standIn(plain, at: other.appending(path: "sample.CR3"))
+        var large = try standIn(plain, at: plain.url.deletingPathExtension().appendingPathExtension("DNG"), size: (9520, 6336))
+        var small = plain
+        small.edits = Edits()
+        large.edits.exposure = 1
+        var proofs = ExportOptions()
+        proofs.longEdge = 2048
+        let heavy = try await engine.prepareExport([small, large, jpeg], catalogue: [], folder: folder, options: proofs)
+        small.edits.exposure = 1
+        let light = try await engine.prepareExport([large, small, jpeg], catalogue: [], folder: folder, options: proofs)
+        try expect(heavy.count == 2 && heavy.workers == 1 && light.workers == 2,
+                   "a 60 MP pair limits concurrency only when rendering its edited RAW")
         try await checkJPEGSize(engine: engine, jpeg: jpeg, dng: dng, folder: folder)
+        try await conflictChecks(jpeg, engine: engine, folder: folder)
+        try await volumeChecks(jpeg, engine: engine)
+        try await receiptChecks(jpeg, raw: dng, engine: engine, folder: folder)
+        try await lookupChecks(folder)
+        try await deliveryCredit(jpeg, engine: engine, folder: folder)
         try await checkResizeBorders(engine: engine, flat: plain, folder: folder)
         var options = ExportOptions()
         options.format = .raw
@@ -324,7 +340,7 @@ import UniformTypeIdentifiers
         paired.prefix = "sharpened"
         let sharpened = try paired.plan([negative, renderedSibling])
         let active = try await engine.deliver(sharpened[0], folder: folder, options: paired)
-        try expect(active.failed.first?.hasSuffix("Original changed since import. Export skipped.") == true &&
+        try expect(active.failed.first?.hasSuffix("Original changed since import. Locate the original file in Library.") == true &&
                    active.written.isEmpty, "active sharpening selects the edited RAW")
         renderedSibling.edits.colour?.grading["Shadows"]?.saturation = 20
         paired.prefix = "graded"
@@ -377,11 +393,19 @@ import UniformTypeIdentifiers
         let monoPair = try paired.plan([renderedSibling, negative])
         let mono = try await engine.deliver(monoPair[0], folder: folder, options: paired)
         try expect(mono.failed.count == 1 && mono.written.isEmpty, "dormant B&W Mix on JPEG keeps the Monochrome RAW")
-        let changed = try options.plan([jpeg, dng])
-        let partial = try await engine.deliver(changed[0], folder: folder, options: options)
+        let changed = try await engine.prepareExport([jpeg, dng], catalogue: [], folder: folder, options: options)
+        let partial = try await engine.export(changed)[0]
         try expect(try partial.renderedJPEG?.verifiedURL() == partial.written.first && partial.written.count == 1 && partial.failed.count == 1 &&
                    !FileManager.default.fileExists(atPath: folder.appending(path: "changed-0001.DNG").path),
                    "changed RAW fails independently without publishing bad bytes")
+        guard let retry = changed.retry([partial]) else { throw Failure("Lost RAW from partial pair") }
+        try FileManager.default.removeItem(at: dng.url)
+        try FileManager.default.copyItem(at: jpeg.url, to: dng.url)
+        let recovered = try await engine.export(retry)[0]
+        try expect(try recovered.written.map(\.lastPathComponent) == ["changed-0001.DNG"] &&
+                   recovered.skipped.isEmpty && recovered.failed.isEmpty &&
+                   Data(contentsOf: recovered.written[0]) == Data(contentsOf: jpeg.url),
+                   "retry delivers just the missing RAW without revisiting its finished JPEG")
         try FileManager.default.removeItem(at: cr3.url)
         options.prefix = "missing"
         let missing = try await engine.deliver(options.plan([cr3])[0], folder: folder, options: options)

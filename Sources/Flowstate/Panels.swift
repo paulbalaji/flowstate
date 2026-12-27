@@ -130,8 +130,10 @@ struct Inspector: View {
                         Button { lib.sheet = .credit } label: {
                             Text(photo.photographer.isEmpty ? "Set photographer…" : photo.photographer)
                                 .lineLimit(1).truncationMode(.middle)
-                        }.buttonStyle(ValueButtonStyle()).help(photo.photographer.isEmpty ? "Edit photographer for selection" : "Edit photographer · \(photo.photographer)")
+                        }.buttonStyle(ValueButtonStyle()).help("Edit credit, copyright and keywords for the selection")
                     }
+                    detail("Copyright", photo.copyright ?? "")
+                    detail("Keywords", photo.keywords.joined(separator: ", "))
                     let folder = photo.url.deletingLastPathComponent().path
                     HStack(spacing: 7) {
                         field("Folder")

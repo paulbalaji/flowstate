@@ -1,0 +1,72 @@
+import Foundation
+import GrainZig
+import os
+
+// Remember the volume while it is mounted. After ejection even the same
+// path may refer to a folder on the startup disk.
+struct WriteLocation: Sendable {
+    let folder: URL
+    private let volume: URL?
+    private let name: String
+    private let uuid: String?
+
+    init(_ folder: URL) {
+        self.folder = folder
+        let values = try? folder.resourceValues(forKeys: [.volumeNameKey, .volumeURLKey, .volumeUUIDStringKey])
+        uuid = values?.volumeUUIDString
+        let path = folder.pathComponents
+        let external = path.count >= 3 && path[1] == "Volumes" ? URL(filePath: "/Volumes/" + path[2]) : nil
+        volume = values?.volume ?? external
+        name = values?.volumeName ?? external?.lastPathComponent ?? folder.lastPathComponent
+    }
+
+    // Ejecting a drive can leave a writable mount folder on another disk.
+    // Fetch fresh values, since the URL caches its original volume.
+    var disconnected: Bool {
+        guard let volume, volume.path != "/" else { return false }
+        let disk = try? URL(fileURLWithPath: volume.path).resourceValues(forKeys: [.isVolumeKey, .volumeUUIDStringKey])
+        return disk?.isVolume != true || (uuid != nil && disk?.volumeUUIDString != uuid)
+    }
+
+    func catalogueFailure(_ db: OpaquePointer?) -> Failure {
+        let message = String(cString: sg_catalogue_error(db))
+        let code = sg_catalogue_errno(db)
+        return Failure(reason(code, underlying: message, catalogue: true) ?? message)
+    }
+
+    func exportFailure(_ error: Error) -> String {
+        // A catalogue failure already refers to its own volume.
+        if error is Failure { return error.localizedDescription }
+        let native = error as NSError
+        let cause = native.userInfo[NSUnderlyingErrorKey] as? NSError ?? native
+        var code = cause.domain == NSPOSIXErrorDomain ? Int32(cause.code) : 0
+        if let cocoa = error as? CocoaError {
+            switch cocoa.code {
+            case .fileWriteOutOfSpace: code = ENOSPC
+            case .fileWriteNoPermission: code = EACCES
+            case .fileWriteVolumeReadOnly: code = EROFS
+            default: break
+            }
+        }
+        return reason(code, underlying: native.description, catalogue: false) ?? error.localizedDescription
+    }
+
+    private func reason(_ code: Int32, underlying: String, catalogue: Bool) -> String? {
+        let problem: String
+        // SQLite may omit errno for a failed journal open.
+        var space = statfs()
+        if code == ENODEV || disconnected {
+            problem = "“\(name)” is disconnected. Reconnect it and try again."
+        } else if code == ENOSPC || code == EDQUOT || (catalogue && statfs(folder.path, &space) == 0 && space.f_bavail == 0) {
+            problem = "“\(name)” is full. Free up space and try again."
+        } else if code == EACCES || code == EPERM || code == EROFS {
+            problem = "Can’t write to “\(folder.lastPathComponent)” on “\(name)”. Check write permissions or choose another folder."
+        } else {
+            return nil
+        }
+        Logger(subsystem: "com.paulbalaji.flowstate", category: "Storage")
+            .error("Write to \(folder.path) failed (errno \(code)): \(underlying)")
+        return problem + (catalogue ? " Your previous edits are safe. No partial changes were saved." :
+                                      " Originals are safe. No partial file was exported.")
+    }
+}

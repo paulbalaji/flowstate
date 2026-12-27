@@ -6,7 +6,7 @@ import Foundation
 package struct Rendering: Codable, Hashable, Sendable {
     // The only version this build draws. Raising it moves every photo when its
     // catalogue opens. See Catalogue.loadUpdated. Older builds then refuse to open it.
-    package static let current = 3
+    package static let current = 4
 
     package struct Earlier: Codable, Hashable, Sendable {
         package let version: Int

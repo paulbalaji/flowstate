@@ -26,14 +26,17 @@ const Catalogue = struct {
     writer: ?*c.sqlite3_stmt = null,
     version: c_int = 0,
     newest: i64,
+    next_photo: i64 = 0,
     writing: enum { none, normal, relink } = .none,
     message: [*c]const u8 = "",
     owned: [*c]u8 = null,
+    system_error: c_int = 0,
 
     fn fail(self: *Catalogue, text: [*:0]const u8) Error {
         c.sqlite3_free(@ptrCast(self.owned));
         self.owned = null;
         self.message = text;
+        self.system_error = 0;
         return error.Catalogue;
     }
 
@@ -42,6 +45,12 @@ const Catalogue = struct {
         const text = c.sqlite3_mprintf("%s", c.sqlite3_errmsg(self.db));
         if (text == null) return self.fail("out of memory");
         c.sqlite3_free(@ptrCast(self.owned));
+        self.system_error = switch (c.sqlite3_errcode(self.db) & 255) {
+            c.SQLITE_FULL => @backingInt(std.c.E.NOSPC),
+            c.SQLITE_READONLY => @backingInt(std.c.E.ROFS),
+            c.SQLITE_CANTOPEN, c.SQLITE_IOERR => c.sqlite3_system_errno(self.db),
+            else => 0,
+        };
         self.owned = text;
         self.message = text;
         return error.Catalogue;
@@ -99,7 +108,13 @@ const Catalogue = struct {
     fn connect(self: *Catalogue, path: [*:0]const u8, project: bool, create: bool) Error!void {
         const creation: c_int = if (create) c.SQLITE_OPEN_CREATE else 0;
         const flags = @as(c_int, c.SQLITE_OPEN_READWRITE) | creation;
-        if (c.sqlite3_open_v2(path, &self.db, flags, null) != c.SQLITE_OK) return self.fail(open_failure);
+        if (c.sqlite3_open_v2(path, &self.db, flags, null) != c.SQLITE_OK) {
+            const failure = self.fail(open_failure);
+            if (self.db != null) self.system_error = c.sqlite3_system_errno(self.db);
+            return failure;
+        }
+        if (c.sqlite3_create_function(self.db, "picture_matches", 2, c.SQLITE_UTF8 | c.SQLITE_DIRECTONLY, null, matchesPicture, null, null) != c.SQLITE_OK)
+            return self.sqliteFail();
         // Two instances can open the same catalogue at once. Saves still fail straight away.
         _ = c.sqlite3_busy_timeout(self.db, 5000);
         defer _ = c.sqlite3_busy_timeout(self.db, 0);
@@ -110,7 +125,7 @@ const Catalogue = struct {
         // the native decoder has validated the entire snapshot, including settings.
         const existing = scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='photos'", "1");
         if (!existing or !try self.hasRendering() or
-            !scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('saved_filters','catalogue_metadata')", "2"))
+            !scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('saved_filters','catalogue_metadata','exports','export_values')", "4"))
         {
             if (c.sqlite3_db_readonly(self.db, "main") != 0)
                 return self.fail("This catalogue is read-only. Make it writable to open it.");
@@ -119,6 +134,7 @@ const Catalogue = struct {
             errdefer self.rollback();
             if (create) try self.exec(if (project) project_schema else photos_schema);
             try self.exec(settings_schema);
+            try addExports(self);
             if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
             if (!existing) try self.commit();
         }
@@ -294,6 +310,10 @@ pub export fn sg_catalogue_error(catalogue: ?*const Catalogue) [*c]const u8 {
     return self.message;
 }
 
+pub export fn sg_catalogue_errno(catalogue: ?*const Catalogue) c_int {
+    return if (catalogue) |self| self.system_error else 0;
+}
+
 pub export fn sg_catalogue_query_photos(self: *Catalogue) ?*Rows {
     // A newer build can update the catalogue after it opens here. One statement
     // sees one snapshot, so check the version again with the photos.
@@ -333,7 +353,7 @@ pub export fn sg_catalogue_rows_close(rows: ?*Rows) void {
 
 fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
     return status(self.begin(
-        \\INSERT INTO photos(path,record,rendering) VALUES(?1,?2,json_extract(?2,'$.rendering'))
+        \\INSERT INTO photos(path,record,rendering,rowid) VALUES(?1,?2,json_extract(?2,'$.rendering'),?3)
         \\ON CONFLICT(path) DO UPDATE SET record=excluded.record, rendering=excluded.rendering
     ));
 }
@@ -376,6 +396,11 @@ pub export fn sg_catalogue_begin_filters(self: *Catalogue) i32 {
 }
 
 fn sg_catalogue_put_photo(self: *Catalogue, path: [*:0]const u8, record: [*:0]const u8) i32 {
+    // Leave holes for Undo even when we removed the last row before importing.
+    if (self.next_photo != 0) {
+        if (c.sqlite3_bind_int64(self.writer, 3, self.next_photo) != c.SQLITE_OK) return status(self.sqliteFail());
+        self.next_photo += 1;
+    }
     return status(self.put(&.{ path, record }));
 }
 
@@ -455,7 +480,7 @@ fn preserve(a: std.mem.Allocator, old: Json, new: *Json, parent: []const u8, def
                 changed = true;
             }
         } else if (!listed(parent, "mixer grading primaries grayMixer") and
-            !listed(key, "focus virtualCopy exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer"))
+            !listed(key, "focus virtualCopy snapshots creditKeywords copyright exif correctedCapture requiresLensWarp nefWarpChecked rendering earlier serial focalLength aperture iso shutter tint white vibrance framing sensorOrientation grayMixer"))
         {
             try new.object.put(a, key, prior);
             changed = true;
@@ -472,6 +497,92 @@ fn mergeRecord(a: std.mem.Allocator, prior: []const u8, record: [:0]const u8, de
     if (old != .object or new != .object or neutral != .object) return error.InvalidRecord;
     if (!try preserve(a, old, &new, "photo", neutral)) return record;
     return a.dupeSentinel(u8, try std.json.Stringify.valueAlloc(a, new, .{}), 0);
+}
+
+fn write(self: *Catalogue, sql: [*:0]const u8, args: []const [*:0]const u8) Error!void {
+    self.finishWriter();
+    self.writer = try self.prepare(sql);
+    try self.put(args);
+}
+
+// Only Undo holds the deleted rows. Keep the exact stored records, including
+// unknown fields, and the original rowids for import and delivery order.
+pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: usize, length: *usize) ?[*]u8 {
+    self.begin(
+        \\SELECT json_group_array(json_object('id',p.rowid,'record',p.record,'rendering',p.rendering,
+        \\ 'exports',(SELECT json_group_array(json_array(x.id,hex(x.fingerprint),a.value,e.value,s.value,x.rendering,x.finished))
+        \\ FROM exports x JOIN export_values a ON a.id=x.photo JOIN export_values e ON e.id=x.edits
+        \\ JOIN export_values s ON s.id=x.settings WHERE x.owner=p.rowid))),
+        \\ (SELECT max(rowid) FROM photos)
+        \\FROM json_each(?) k CROSS JOIN photos p WHERE p.path=k.value
+    ) catch return null;
+    defer self.rollback();
+    const row = self.writer.?;
+    if (c.sqlite3_bind_text(row, 1, keys, -1, null) != c.SQLITE_OK or c.sqlite3_step(row) != c.SQLITE_ROW) {
+        _ = status(self.sqliteFail());
+        return null;
+    }
+    self.next_photo = @max(self.next_photo, c.sqlite3_column_int64(row, 1) + 1);
+    const data = c.sqlite3_column_text(row, 0);
+    if (data == null) {
+        _ = status(self.sqliteFail());
+        return null;
+    }
+    const saved = alloc.dupe(u8, std.mem.span(data)) catch {
+        _ = status(self.fail("Cannot save the removed photos for Undo."));
+        return null;
+    };
+    removeRows(self, keys, count) catch {
+        alloc.free(saved);
+        return null;
+    };
+    length.* = saved.len;
+    return saved.ptr;
+}
+
+fn removeRows(self: *Catalogue, keys: [*:0]const u8, count: usize) Error!void {
+    try self.exec("PRAGMA secure_delete=ON");
+    try write(self, "DELETE FROM exports WHERE owner IN (SELECT rowid FROM photos WHERE path IN (SELECT value FROM json_each(?)))", &.{keys});
+    if (c.sqlite3_changes(self.db) != 0) try self.exec(
+        \\DELETE FROM export_values WHERE id NOT IN
+        \\ (SELECT photo FROM exports UNION SELECT edits FROM exports UNION SELECT settings FROM exports)
+    );
+    try write(self, "DELETE FROM photos WHERE path IN (SELECT value FROM json_each(?))", &.{keys});
+    if (c.sqlite3_changes64(self.db) != count) return self.fail("The selection changed. Try again.");
+    try self.commit();
+}
+
+pub export fn sg_catalogue_restore(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) i32 {
+    defer self.rollback();
+    return status(restoreRows(self, saved, targets));
+}
+
+fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8) Error!void {
+    // A matching reimport can already have deliveries of its own.
+    try self.begin(
+        \\UPDATE exports SET owner=json_extract(?1,'$[0].id')
+        \\WHERE owner=(SELECT rowid FROM photos WHERE path=json_extract(?2,'$[0][0]'))
+    );
+    try self.put(&.{ saved, targets });
+    try write(self,
+        \\INSERT INTO photos(rowid,path,record,rendering)
+        \\SELECT r.value->>'id', t.value->>0, json_replace(r.value->>'record','$.url',t.value->>1), r.value->>'rendering'
+        \\FROM json_each(?1) r JOIN json_each(?2) t ON t.key=r.key WHERE true
+        \\ON CONFLICT(path) DO UPDATE SET rowid=excluded.rowid,record=excluded.record,rendering=excluded.rendering
+    , &.{ saved, targets });
+    const deliveries = " FROM json_each(?) r, json_each(r.value,'$.exports') x ";
+    try write(self,
+        \\INSERT OR IGNORE INTO export_values(value)
+        \\SELECT v.value
+    ++ deliveries ++ ", json_each(x.value) v WHERE v.key BETWEEN 2 AND 4", &.{saved});
+    try write(self,
+        \\INSERT INTO exports
+        \\SELECT x.value->>0, r.value->>'id', unhex(x.value->>1), p.id,e.id,s.id,x.value->>5,x.value->>6
+    ++ deliveries ++
+        \\JOIN export_values p ON p.value=x.value->>2 JOIN export_values e ON e.value=x.value->>3
+        \\JOIN export_values s ON s.value=x.value->>4
+    , &.{saved});
+    try self.commit();
 }
 
 pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize) i32 {
@@ -507,6 +618,91 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
         if (sg_catalogue_put_photo(self, key.ptr, record.ptr) != 0) return -1;
     }
     return status(self.commit());
+}
+
+// Canonical JSON values (photo, edits and settings) are shared across exports.
+fn addExports(self: *Catalogue) Error!void {
+    try self.exec(
+        \\CREATE TABLE IF NOT EXISTS export_values(id INTEGER PRIMARY KEY, value TEXT NOT NULL UNIQUE);
+        \\CREATE TABLE IF NOT EXISTS exports(
+        \\ id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL,
+        \\ fingerprint BLOB NOT NULL, photo INTEGER NOT NULL, edits INTEGER NOT NULL,
+        \\ settings INTEGER NOT NULL, rendering INTEGER NOT NULL, finished INTEGER NOT NULL);
+        \\CREATE INDEX IF NOT EXISTS export_owner ON exports(owner);
+        \\CREATE INDEX IF NOT EXISTS export_fingerprint ON exports(fingerprint);
+    );
+}
+
+// The native host publishes the checked temporary file between begin and
+// commit. A failed publication rolls back the record and any new values.
+pub export fn sg_catalogue_begin_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
+    self.begin("INSERT INTO export_values(value) VALUES(?),(?),(?) ON CONFLICT(value) DO NOTHING") catch return -1;
+    recordExport(self, key, photo, edits, settings, rendering, digest) catch {
+        self.rollback();
+        return -1;
+    };
+    return 0;
+}
+
+fn recordExport(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) Error!void {
+    try self.put(&.{ photo, edits, settings });
+    const row = try self.prepare(
+        \\INSERT INTO exports SELECT NULL,original.rowid,?1, p.id, e.id, s.id, ?2, unixepoch()
+        \\FROM export_values p, export_values e, export_values s, photos original
+        \\WHERE p.value=?3 AND e.value=?4 AND s.value=?5 AND original.path=?6
+    );
+    defer _ = c.sqlite3_finalize(row);
+    if (c.sqlite3_bind_blob(row, 1, digest, 32, null) != c.SQLITE_OK or
+        c.sqlite3_bind_int64(row, 2, rendering) != c.SQLITE_OK) return self.sqliteFail();
+    for ([_][*:0]const u8{ photo, edits, settings, key }, 3..) |value, i| {
+        if (c.sqlite3_bind_text(row, @intCast(i), value, -1, null) != c.SQLITE_OK) return self.sqliteFail();
+    }
+    if (c.sqlite3_step(row) != c.SQLITE_DONE) return self.sqliteFail();
+    if (c.sqlite3_changes(self.db) != 1) return self.fail("Cannot save this export.");
+}
+
+const picture = @import("picture.zig");
+
+fn matchesPicture(context: ?*c.sqlite3_context, _: c_int, args: [*c]?*c.sqlite3_value) callconv(.c) void {
+    c.sqlite3_result_int(context, 0);
+    if (c.sqlite3_value_bytes(args[0]) != @sizeOf(picture.Query)) return;
+    const query: *const picture.Query = @ptrCast(c.sqlite3_value_blob(args[0]) orelse return);
+    const encoded = c.sqlite3_value_text(args[1]);
+    if (encoded == null) return;
+    var cells: picture.Signature = undefined;
+    const decoder = std.base64.standard.Decoder;
+    const text = std.mem.span(encoded);
+    if ((decoder.calcSizeForSlice(text) catch return) != cells.len) return;
+    decoder.decode(&cells, text) catch return;
+    if (picture.sg_picture_matches(query, &cells)) c.sqlite3_result_int(context, 1);
+}
+
+pub export fn sg_catalogue_exports(self: *Catalogue, hex: ?[*:0]const u8, query: ?*const picture.Query) ?*Rows {
+    var digest: [32]u8 = undefined;
+    const needle: []const u8 = if (hex) |key| std.fmt.hexToBytes(&digest, std.mem.span(key)) catch return null else query orelse return null;
+    const select =
+        \\SELECT json_object('owner',original.path,'photo',json(p.value),'edits',json(e.value),'settings',json(s.value),
+        \\                   'rendering',x.rendering,'finished',x.finished)
+        \\FROM exports x JOIN export_values p ON x.photo=p.id JOIN export_values e ON x.edits=e.id
+        \\JOIN export_values s ON x.settings=s.id JOIN photos original ON original.rowid=x.owner
+    ;
+    const order = " ORDER BY x.rowid DESC";
+    const rows = self.prepare(if (hex != null) select ++ " WHERE x.fingerprint=?" ++ order else select ++
+        " WHERE picture_matches(?,json_extract(p.value,'$.picture'))" ++ order) catch return null;
+    // The cursor outlives the Swift buffer.
+    const size: c_int = @intCast(needle.len);
+    const copy = c.sqlite3_malloc(size) orelse {
+        _ = status(self.fail("Cannot query exports."));
+        _ = c.sqlite3_finalize(rows);
+        return null;
+    };
+    @memcpy(@as([*]u8, @ptrCast(copy))[0..needle.len], needle);
+    if (c.sqlite3_bind_blob(rows, 1, copy, size, c.sqlite3_free) != c.SQLITE_OK) {
+        _ = status(self.sqliteFail());
+        _ = c.sqlite3_finalize(rows);
+        return null;
+    }
+    return rows;
 }
 
 const testing = std.testing;

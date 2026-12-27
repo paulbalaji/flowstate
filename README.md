@@ -113,6 +113,8 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 
 ### Name, size and post-process exports
 
+In the unreleased build, save export settings as a preset. For existing filenames, skip, add a number or confirm replacement. The summary shows which files finished. Under Metadata, click Credit to set the photographer, copyright and keywords for a selection. You can include them in JPEGs and TIFFs.
+
 - Exports render from the original, so highlights and colour can differ from the preview.
 - Set a prefix and starting number, or keep the original names. Existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged.
@@ -120,6 +122,17 @@ Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You ch
 - JPEGs are sRGB. JPEGs and TIFFs leave out the camera’s EXIF and your Develop settings. RAWs are exact copies, including any location or edits already inside them.
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - With JPEGmini Pro installed, you can open finished JPEGs there. The app remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
+
+**In development for 0.4.0** · If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings.
+### Keep another edit (unreleased)
+
+Press ⌘' to make a virtual copy. It shares the original file and has its own edits. In Develop, press ⌘N to save a named snapshot. Choose it in Snapshots to apply it, then use ⌘Z to go back. Removing a photo from the catalogue also removes its copies, snapshots and export records. Undo restores them.
+
+### Find the edit behind an export (unreleased)
+
+Drop a JPEG or TIFF on the window or choose **File → Find Original…**. A single exact match opens in Develop and shows the export date, even after a rename. If the edit has changed, compare the export on the left with the current edit on the right. Choose **Save Snapshot** to keep the exported edit or **Create Virtual Copy** to work on it separately. Neither replaces the current edit. Apply a saved snapshot from **Snapshots** in Develop.
+
+Resized, recompressed or slightly cropped pictures can give several possible matches. Click a thumbnail or use the arrow keys to compare each one with your file. Press Return to open the selected photo or Escape to close. Older exports without a record can only suggest an original by picture, with no export date or saved edit. The search stays on your Mac and never changes the file.
 
 ## Projects and backups
 
@@ -160,8 +173,8 @@ Use your own three paths. Keep the project outside the originals and the catalog
 **[0.2.0](CHANGELOG.md#020---2026-12-27) is out.** In that release, the two Adobe profiles for [supported RAW files](#required-raw-cameras) need Lightroom Classic. Previews and JPEGs keep the profile and your edits. Temp and Tint use Lightroom’s values with either profile. Offline photos show a warning when the saved preview is out of date.
 
 - **0.3.0 planned** · A [new interface](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys. Bring JPEGs closer to what you see in Develop at high ISO, especially in noisy shadows. Use [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic.
-- **0.4.0 planned** · Support [every ISO on all seven cameras](https://github.com/paulbalaji/flowstate/issues/126) and use the GPU to update the photo faster as you drag a slider. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [types of film grain](https://github.com/paulbalaji/flowstate/issues/128).
-- **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). Other plans include [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124).
+- **0.4.0 planned** · Save snapshots, virtual copies and export presets. [Find the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124). Support [every ISO on all seven cameras](https://github.com/paulbalaji/flowstate/issues/126) and use the GPU to update the photo faster as you drag a slider. Add [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [gradient masks](https://github.com/paulbalaji/flowstate/issues/52) and [types of film grain](https://github.com/paulbalaji/flowstate/issues/128).
+- **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) is also planned.
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
 

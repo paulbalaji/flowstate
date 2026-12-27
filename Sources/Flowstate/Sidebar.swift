@@ -17,6 +17,7 @@ struct Sidebar: View {
                 VStack(spacing: Style.groupGap) {
                     if lib.develop {
                         PresetPanel(lib: lib)
+                        SnapshotPanel(lib: lib)
                         EditHistory(lib: lib)
                         CollectionPanel(lib: lib)
                     } else {

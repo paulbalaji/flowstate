@@ -6,8 +6,11 @@ import Metal
 import os
 import UniformTypeIdentifiers
 
-package struct ExportOptions: Sendable {
+package struct ExportOptions: Sendable, Codable, Equatable {
+    package var conflict = ExportConflict.skip
+    package var jpegmini = false
     package var format = ExportFormat.jpeg
+    package var includeCredit = false
     package var longEdge = 0
     // TIFF only. JPEGs are always sRGB.
     package var space = ExportSpace.proPhoto
@@ -62,6 +65,17 @@ package actor Imaging {
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
     private nonisolated let unreadable = OSAllocatedUnfairLock(initialState: Set<Photo.ID>())
+    private var savedPictures = [String: Data]()
+
+    // Before import stored signatures, a saved preview was all we had.
+    func savedPicture(_ photo: Photo) -> Data? {
+        if let found = savedPictures[photo.digest] { return found }
+        guard let image = try? preview(photo, edge: 512, original: true),
+              let picture = Picture(image) else { return nil }
+        let signature = picture.signature
+        savedPictures[photo.digest] = signature
+        return signature
+    }
     // Share finished pixels across SwiftUI views, including when zoom or a
     // workspace switch recreates the view. Never hold the lock during rendering.
     private struct Frame: Sendable {
@@ -81,6 +95,12 @@ package actor Imaging {
         } else {
             context = CIContext(options: [.cacheIntermediates: false])
         }
+    }
+
+    init(exportingWith worker: Imaging) {
+        context = worker.context
+        previews = worker.previews
+        memory = worker.memory
     }
 
     static func key(_ photo: Photo, _ picture: String) -> PreviewKey {
@@ -163,10 +183,10 @@ package actor Imaging {
             try Task.checkCancellation()
             return nil
         }
-        guard digest == photo.digest else { throw Failure("Original changed since import. Preview skipped.") }
+        guard digest == photo.digest else { throw Failure.changedOriginal }
         let frame = try decodePicture(photo.url, edge: 2048)
         // The file can be swapped after it was hashed.
-        guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import. Preview skipped.") }
+        guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
         activePicture = (digest, stamp, photo.url, frame)
         return frame
     }
@@ -214,19 +234,21 @@ package actor Imaging {
         return flat
     }
 
-    func jpeg(_ image: CGImage, quality: Double) throws -> Data {
+    func jpeg(_ image: CGImage, quality: Double, credit: Photo? = nil) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
             throw Failure("Cannot write the image.")
         }
         // Encode rendered pixels only. Never pass through source EXIF or Develop XMP.
-        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        var properties = credit?.deliveryProperties ?? [:]
+        properties[kCGImageDestinationLossyCompressionQuality] = quality
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw Failure("Cannot save the image.") }
         return data as Data
     }
 
-    private func exportJPEG(_ image: CGImage, options: ExportOptions) throws -> Data {
-        guard let limit = options.maxJPEGBytes else { return try jpeg(image, quality: options.quality) }
+    func exportJPEG(_ image: CGImage, options: ExportOptions, credit: Photo?) throws -> Data {
+        guard let limit = options.maxJPEGBytes else { return try jpeg(image, quality: options.quality, credit: credit) }
         var search = sg_jpeg_search()
         var quality = sg_jpeg_begin(&search, options.quality)
         guard limit > 0, quality > 0 else { throw Failure("Invalid JPEG size or quality.") }
@@ -234,7 +256,7 @@ package actor Imaging {
         // Reuse the rendered pixels. Drain ImageIO temporaries between attempts on large frames.
         while quality > 0 {
             try Task.checkCancellation()
-            let candidate = try autoreleasepool { try jpeg(image, quality: quality) }
+            let candidate = try autoreleasepool { try jpeg(image, quality: quality, credit: credit) }
             let fits = candidate.count <= limit
             if fits { best = candidate }
             quality = sg_jpeg_next(&search, fits)
@@ -327,7 +349,7 @@ package actor Imaging {
             if let frame = engine.frame(photo.digest) {
                 photo.resolveBalance(frame.asShotWhite)
             } else if let stamp = try? FileStamp(photo.url), !stamp.placeholder {
-                let frame = try EngineFrame(Self.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
+                let frame = try EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
                 photo.resolveBalance(frame.asShotWhite)
                 return (try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly), false)
             }
@@ -371,7 +393,7 @@ package actor Imaging {
                     return try develop(CIImage(cgImage: proxy), edits: remaining, edge: edge,
                                        nativeEdge: max(photo.width, photo.height), geometryOnly: geometryOnly)
                 }
-                let frame = try EngineFrame(Self.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
+                let frame = try EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
                 return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
             }
             if edge == 2048 || edge == 512 {
@@ -399,7 +421,7 @@ package actor Imaging {
     private func makeProxy(_ photo: Photo, lens: Bool, edge: Int, stamp: FileStamp) throws -> CGImage {
         // A reinserted card can reuse the path. Never cache its frame under another original's digest.
         guard try Self.digest(photo.url) == photo.digest else {
-            throw Failure("Original changed since import. Preview skipped.")
+            throw Failure.changedOriginal
         }
         let decoded = try decodePicture(photo.url, edge: 2048)
         try Task.checkCancellation()
@@ -411,7 +433,7 @@ package actor Imaging {
               let thumbnail = Self.thumbnail(proxy, edge: edge) else { return frame }
         let key = neutralKey(photo, lens: lens)
         // The file can be swapped after it was hashed.
-        guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import. Preview skipped.") }
+        guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
         guard let file = file(key), (try? data.write(to: file, options: .atomic)) != nil else { return thumbnail }
         return thumbnail
     }
@@ -462,11 +484,11 @@ package actor Imaging {
         }
         let stamp = try FileStamp(photo.url)
         guard try Self.digest(photo.url) == photo.digest else {
-            throw Failure("Original changed since import. Export skipped.")
+            throw Failure.changedOriginal
         }
         let full = try decodePicture(photo.url, edge: 0)
         let image = try develop(full, edits: photo.edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
-        guard try FileStamp(photo.url) == stamp else { throw Failure("Original changed since import. Export skipped.") }
+        guard try FileStamp(photo.url) == stamp else { throw Failure.changedOriginal }
         return image
     }
 
@@ -494,26 +516,24 @@ package actor Imaging {
         }
     }
 
-    func writeJPEG(_ photo: Photo, to destination: URL, options: ExportOptions) throws {
-        try autoreleasepool {
-            let result = try exportFrame(photo, edge: options.longEdge, format: .RGBA8)
-            try writeRenderedJPEG(result, to: destination, options: options)
+    func exportTIFF(_ image: CGImage, credit: Photo?) throws -> Data {
+        let data = NSMutableData()
+        guard let writer = CGImageDestinationCreateWithData(data, UTType.tiff.identifier as CFString, 1, nil) else {
+            throw Failure("Cannot write the image.")
         }
+        CGImageDestinationAddImage(writer, image, credit?.deliveryProperties as CFDictionary?)
+        guard CGImageDestinationFinalize(writer) else { throw Failure("Cannot save the image.") }
+        return data as Data
     }
 
     package func writeRenderedTIFF(_ image: CGImage, to destination: URL) throws {
-        try Self.publish(to: destination) { temporary in
-            guard let writer = CGImageDestinationCreateWithURL(temporary as CFURL, UTType.tiff.identifier as CFString, 1, nil) else {
-                throw Failure("Cannot write the image.")
-            }
-            CGImageDestinationAddImage(writer, image, nil)
-            guard CGImageDestinationFinalize(writer) else { throw Failure("Cannot save the image.") }
-        }
+        let data = try exportTIFF(image, credit: nil)
+        try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
     }
 
-    package func writeRenderedJPEG(_ image: CGImage, to destination: URL, options: ExportOptions) throws {
+    package func writeRenderedJPEG(_ image: CGImage, to destination: URL, options: ExportOptions, credit: Photo? = nil) throws {
         try Task.checkCancellation()
-        let data = try exportJPEG(image, options: options)
+        let data = try exportJPEG(image, options: options, credit: options.includeCredit ? credit : nil)
         try Self.publish(to: destination) { try data.write(to: $0, options: .withoutOverwriting) }
     }
 }

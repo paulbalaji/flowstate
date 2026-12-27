@@ -39,7 +39,7 @@ enum Ordering: String, CaseIterable {
 
 enum Sheet: String, Identifiable {
     case ingest, export, album, credit, time, rename, statistics, findOriginals
-    case copySettings, syncSettings, smart
+    case copySettings, syncSettings, smart, snapshot, removePhoto
     var id: String { rawValue }
 }
 
@@ -187,7 +187,6 @@ final class Library {
     var subsetAction: SettingsSubsets.Action?
     private(set) var copyGroups = EditGroup.standard
     private(set) var copied: (edits: Edits, groups: Set<EditGroup>, raw: Bool)?
-    private var pendingSettings: (source: Photo.ID, edits: Edits, selection: Set<Photo.ID>)?
     func history(_ key: Photo.ID) -> [Edits]? {
         _ = photos
         return model.history(key)
@@ -273,7 +272,8 @@ final class Library {
         if let draft, draft.id == item.id { return draft }
         return item
     }
-    var presenting: Bool { sheet != nil || error != nil || upgrade != nil }
+    var originalSearch: OriginalSearch?
+    var presenting: Bool { upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil }
 
     func cancelPresentation() {
         if error != nil {
@@ -281,7 +281,9 @@ final class Library {
             // UndoManager has finished moving each failed group to the other stack.
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
             while undo?.undoActionName == "Retry Redo" { undo?.undo() }
-        } else if subsetAction != nil { subsetAction = nil }
+        } else if exportSummary != nil { exportSummary = nil }
+        else if originalSearch != nil { originalSearch = nil }
+        else if subsetAction != nil { subsetAction = nil }
         else if upgrade != nil { showUpdated() }
         else { sheet = nil }
     }
@@ -291,11 +293,15 @@ final class Library {
     private(set) var sheetSource: Photo?
     var sheetTargets: Set<Photo.ID> { Set(sheetSelection.map(\.id)) }
 
+    private(set) var editingSnapshot: Photo.Snapshot?
     var sheet: Sheet? {
         didSet {
             subsetAction = nil
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {
+            case .snapshot, .removePhoto:
+                sheetSource = active
+                sheetSelection = active.map { [$0] } ?? []
             case .album, .credit, .time, .export, .findOriginals, .copySettings, .syncSettings:
                 sheetSelection = selection
                 sheetSource = active
@@ -303,7 +309,6 @@ final class Library {
                 sheetSelection = []
                 sheetSource = nil
             }
-            if sheet != .copySettings && sheet != .syncSettings { pendingSettings = nil }
             if sheet != .ingest { reviewAdditions = [] }
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
         }
@@ -343,9 +348,9 @@ final class Library {
 
     // The original audit runs at open and when drives return. Never decode on the UI thread.
     func resolveBalances() async throws {
-        for (digest, slots) in pendingBalances {
+        for digest in pendingBalances.keys {
             try Task.checkCancellation()
-            guard let slot = slots.first(where: { issue(for: photos[$0]) == nil }) else { continue }
+            guard let slot = pendingBalances[digest]?.first(where: { issue(for: photos[$0]) == nil }) else { continue }
             if try await viewer.prepareEngine(photos[slot]) == .ready {
                 try Task.checkCancellation()
                 try resolveBalances(for: digest)
@@ -371,10 +376,15 @@ final class Library {
         originalRevision &+= 1
         guard issues != originalIssues else { return }
         originalIssues = issues
+        indexAvailability()
+        if scope == .unavailable { refresh() }
+    }
+
+    private func indexAvailability() {
+        let issues = originalIssues
         let missing = photos.indices.filter { issues[photos[$0].url] != nil }
         model.offline(missing.filter { $0 < model.count })
         unavailableCount = missing.count
-        if scope == .unavailable { refresh() }
     }
 
     // Reading the revision updates the sliders when a photo finishes loading.
@@ -469,10 +479,11 @@ final class Library {
             refresh()
             guard searchPending, !searchStarted else { return }
             searchStarted = true
+            model.beginSearch()
             let snapshot = photos
             Task { [weak self] in
                 let search = await Task.detached(priority: .userInitiated) { PhotoSearch(snapshot) }.value
-                guard let self else { return }
+                guard let self, model.search == nil else { return }
                 model.search = search
                 if !filter.search.isEmpty { refresh() }
             }
@@ -506,10 +517,9 @@ final class Library {
         let loaded = try catalogue.loadUpdated()
         viewer = Imaging(previews: catalogue.previews)
         if let change = catalogue.upgrade {
-            model.updated = change.slots
+            model.updated = IndexSet(change.slots)
             upgrade = (change.slots.count, change.backup)
         }
-        pendingBalances = Dictionary(grouping: loaded.indices.filter { loaded[$0].pendingBalance }) { loaded[$0].digest }
         worker = Imaging(previews: catalogue.previews)
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
@@ -533,12 +543,16 @@ final class Library {
         }
     }
 
-    func index(moved: Bool = false, changed: [Int] = []) {
+    func index(moved: Bool = false, changed: [Int] = [], restoring: [UInt64]? = nil) {
         let rebuild = moved || folders.indexedCount != photos.count
-        if rebuild { folders.update(photos, moved: moved) }
-        model.update(photos, at: changed, searchable: searchStarted, folder: folders.folder)
+        if rebuild {
+            folders.update(photos, moved: moved)
+            pendingBalances = Dictionary(grouping: photos.indices.filter { photos[$0].pendingBalance }) { photos[$0].digest }
+        }
+        model.update(photos, at: changed, searchable: searchStarted, restoring: restoring, folder: folders.folder)
         model.update(photos, at: Array(model.count..<photos.count), searchable: searchStarted, folder: folders.folder)
         if rebuild {
+            if changed.isEmpty || restoring != nil, !originalIssues.isEmpty { indexAvailability() }
             if let path = selectedFolder { folders.reveal(path) }
             folderRows = folders.rows(recursive: includeSubfolders)
             if moved, let path = selectedFolder {
@@ -854,16 +868,15 @@ final class Library {
     }
 
     func beginSettings(_ action: Sheet) {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let active,
+        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, active != nil,
               action == .copySettings || (action == .syncSettings && canSync) else { return }
-        pendingSettings = (active.id, active.edits, selected)
         sheet = action
     }
 
     func confirmSettings(_ groups: Set<EditGroup>) {
-        guard let pendingSettings, !groups.isEmpty, error == nil else { return }
-        guard draft == nil, let active, active.id == pendingSettings.source,
-              active.edits == pendingSettings.edits, selected == pendingSettings.selection else {
+        guard sheet == .copySettings || sheet == .syncSettings, let sheetSource, !groups.isEmpty, error == nil else { return }
+        guard draft == nil, let active, active.id == sheetSource.id,
+              active.edits == sheetSource.edits, selected == sheetTargets else {
             sheet = nil
             error = "The selection or source settings changed. Review the selection and try again."
             return
@@ -917,12 +930,17 @@ final class Library {
         } else { saveChanges(at: indices, changed) }
     }
 
-    private func saveChanges(at indices: [Int], _ changed: [Photo], retry: PhotoModel.Inverse? = nil) {
+    private func saveChanges(at indices: [Int], _ changed: [Photo]) {
         guard !indices.isEmpty else { return }
         do {
             let inverse = try undo.map { _ in try model.inverse(photos, slots: indices) }
             try catalogue.save(changed)
-            if let inverse { registerUndo(inverse) }
+            if let inverse {
+                registerUndo { library in
+                    let (slots, records) = try library.model.resolve(inverse, in: library.photos)
+                    library.saveChanges(at: slots, records)
+                }
+            }
             for (i, p) in zip(indices, changed) {
                 if photos[i].edits != p.edits, p.id == current {
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -940,26 +958,25 @@ final class Library {
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
             index(changed: indices)
         } catch {
-            self.error = error.localizedDescription
-            guard let retry, let undo, undo.isUndoing || undo.isRedoing else { return }
-            // Moving this group back only restores the retry, without writing any photos.
-            undo.registerUndo(withTarget: self) { library in
-                MainActor.assumeIsolated {
-                    library.registerUndo(retry)
-                    library.undo?.setActionName("")
-                }
-            }
-            undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
+            status = "Ready"
+            self.error = "Changes weren’t saved. " + error.localizedDescription
         }
     }
 
-    private func registerUndo(_ inverse: PhotoModel.Inverse) {
+    private func registerUndo(_ action: @escaping @MainActor (Library) throws -> Void) {
         undo?.registerUndo(withTarget: self) { library in
             MainActor.assumeIsolated {
-                do {
-                    let (slots, records) = try library.model.resolve(inverse, in: library.photos)
-                    library.saveChanges(at: slots, records, retry: inverse)
-                } catch { library.error = error.localizedDescription }
+                do { try action(library) }
+                catch { library.error = error.localizedDescription }
+                guard library.error != nil, let undo = library.undo else { return }
+                // Dismissing the error moves the failed group back without writing.
+                undo.registerUndo(withTarget: library) { target in
+                    MainActor.assumeIsolated {
+                        target.registerUndo(action)
+                        target.undo?.setActionName("")
+                    }
+                }
+                undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
             }
         }
     }
@@ -1043,8 +1060,8 @@ final class Library {
                 status = ImportReceipt(folder: destination, cancelled: true).text
                 return
             }
-            let queue = try JobQueue(files.map(\.absoluteString))
             incoming = ([], destination != nil)
+            var queue = JobQueue(count: files.count)
             var failures = [String]()
             var first: Photo?
             defer {
@@ -1059,8 +1076,8 @@ final class Library {
                     startMonitoring()
                 }
             }
-            while let key = queue.next() {
-                guard let file = URL(string: key) else { throw Failure("Invalid import source.") }
+            while let slot = queue.next() {
+                let file = files[slot]
                 status = "Importing \(queue.progress.completed + 1) of \(queue.progress.total)  ·  \(file.lastPathComponent)"
                 do {
                     try await discovery?.validateAddition(file)
@@ -1087,38 +1104,75 @@ final class Library {
         }
     }
 
-    func export(to folder: URL, options: ExportOptions, openInJPEGmini: Bool = false) {
-        let items = selection
+    struct ExportSummary {
+        let cancelled: Bool
+        let folder: URL
+        let counts: String
+        let groups: [(reason: String, items: [DeliveryReport.Missing])]
+        let details: [String]
+        let retry: DeliveryBatch?
+        let openInJPEGmini: Bool
+    }
+    var exportSummary: ExportSummary?
+
+    func retryExport() {
+        guard job == nil, let summary = exportSummary, let retry = summary.retry else { return }
+        exportSummary = nil
+        export(retry, openInJPEGmini: summary.openInJPEGmini)
+    }
+
+    func showMissingExports() {
+        guard let summary = exportSummary else { return }
+        let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } })
+        exportSummary = nil
+        var slots = model.positions(ids, visible: true)
+        if slots.count != ids.count {
+            recall(SavedFilter(name: ""))
+            slots = model.positions(ids, visible: true)
+        }
+        guard let first = slots.first else { return }
+        send(.grid)
+        select(visible[first])
+        selected = Set(slots.map { visible[$0].id })
+    }
+
+    func export(_ batch: DeliveryBatch, openInJPEGmini: Bool) {
         run { [self] in
-            let plans = try await worker.planDelivery(items, options: options)
-            exporting = Dictionary(plans.flatMap(\.photoIDs).map { ($0, .waiting) }) { first, _ in first }
-            // Cancelled or stopped before its turn.
+            exporting = Dictionary(batch.photoIDs.map { ($0, .waiting) }) { first, _ in first }
             defer { exporting = exporting.mapValues { _ in .unfinished } }
-            var written = 0, skippedCount = 0, failed = 0
-            var skipped = [String](), failures = [String]()
-            var rendered = [RenderedJPEG]()
-            for (index, plan) in plans.enumerated() {
-                try Task.checkCancellation()
-                status = "Exporting \(index + 1) of \(plans.count)"
-                let report = try await worker.deliver(plan, folder: folder, options: options)
-                for id in plan.photoIDs { exporting[id] = report.failedIDs.contains(id) ? .unfinished : nil }
-                if openInJPEGmini, let jpeg = report.renderedJPEG { rendered.append(jpeg) }
-                written += report.written.count
-                skippedCount += report.skipped.count
-                failed += report.failed.count
-                skipped += report.skipped.prefix(8 - skipped.count)
-                failures += report.failed.prefix(8 - failures.count)
+            status = "Exporting 0 of \(batch.count)"
+            let results = try await worker.export(batch, journal: Catalogue.Journal(catalogue)) { [self] finished, ids, failed in
+                if !Task.isCancelled {
+                    for id in ids { exporting[id] = failed.contains(id) ? .unfinished : nil }
+                }
+                status = "Exporting \(finished) of \(batch.count)"
             }
-            status = "\(written) exported  ·  \(skippedCount) skipped  ·  \(failed) failed"
-            if !rendered.isEmpty {
-                try Task.checkCancellation()
+            let written = results.reduce(0) { $0 + $1.written.count }
+            let skipped = results.flatMap(\.skipped)
+            let missing = results.flatMap(\.missing)
+            let stopped = missing.count { $0.reason == nil }
+            let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
+            var details = skipped
+            status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(missing.count - stopped) failed"
+            if stopped > 0 { status += "  ·  \(stopped) unfinished" }
+            let rendered = results.compactMap(\.renderedJPEG)
+            if openInJPEGmini && !rendered.isEmpty && !Task.isCancelled {
                 do {
                     try await JPEGmini.open(rendered)
                     status += "  ·  Sent \(rendered.count) to JPEGmini"
-                } catch is CancellationError { throw CancellationError() }
-                catch { failures.insert("JPEGmini handoff failed. \(error.localizedDescription)", at: 0) }
+                } catch is CancellationError { }
+                catch { details.insert("JPEGmini handoff failed. \(error.localizedDescription)", at: 0) }
             }
-            if !failures.isEmpty || !skipped.isEmpty { error = (failures + skipped).prefix(8).joined(separator: "\n") }
+            if Task.isCancelled { status = "Cancelled  ·  " + status }
+            for report in results {
+                for url in report.written {
+                    if let previous = report.replaced[url] { details.append("Replaced · " + url.lastPathComponent + " · " + previous) }
+                    else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
+                }
+            }
+            exportSummary = ExportSummary(cancelled: Task.isCancelled, folder: batch.folder, counts: status,
+                                          groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
+                                          details: details, retry: batch.retry(results), openInJPEGmini: openInJPEGmini)
         }
     }
 
@@ -1171,5 +1225,152 @@ struct ImportReceipt {
         let photos = photoCountLabel(count)
         return label + (progress.copied ? " \(photos) copied so far. Reconnect the card to copy the rest."
             : " \(photos) added so far. The files are still on the card, so flowstate can’t open them until you reconnect it.")
+    }
+}
+
+extension Library {
+    var canVersion: Bool { active != nil && !presenting && draft == nil && !cropTool && job == nil }
+
+    func createCopy(edits: Edits? = nil) {
+        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }
+        var copy = photo.copyVersion()
+        if let edits { copy.edits = edits }
+        do {
+            try catalogue.save([copy])
+            photos.append(copy)
+            index()
+            if scope == .duplicates { scope = .all }
+            if model.find(copy.id, visible: true) != nil { select(copy) }
+            let ids = try model.identities([copy.id])
+            registerUndo { try $0.removeVersions(ids) }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func askToRemove() {
+        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active else { return }
+        sheet = .removePhoto
+        sheetSelection = photo.virtualCopy == nil ? photos.filter { PathKey($0.url.path) == photo.id } : [photo]
+    }
+
+    func confirmRemoval() {
+        guard sheet == .removePhoto else { return }
+        let items = sheetSelection
+        sheet = nil
+        do { try removeVersions(model.identities(items.map(\.id))) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    private func removeVersions(_ ids: [UInt64]) throws {
+        let slots = ids.compactMap(model.slot)
+        guard slots.count == ids.count, !slots.isEmpty else { throw Failure("The selection changed. Try again.") }
+        let removed = slots.map { photos[$0] }
+        let first = removed[0]
+        let parentKey = PathKey(first.url.path)
+        let copyOnly = removed.count == 1 && first.virtualCopy != nil
+        let parent = copyOnly ? try model.identities([parentKey]).first : nil
+        let saved = try catalogue.remove(removed)
+        let survivors = photos.count - removed.count
+        let updated = model.updated.intersection(IndexSet(slots))
+        model.remove(slots)
+        for slot in slots.reversed() { photos.remove(at: slot) }
+        if copyOnly, selected.contains(first.id) {
+            current = parentKey
+            selected.insert(parentKey)
+        }
+        index(moved: true)
+        monitor?.request()
+        registerUndo { library in
+            var records = removed
+            var existing = library.model.find(parentKey)
+            if let parent {
+                guard let slot = library.model.slot(parent) ?? existing,
+                      library.photos[slot].digest == first.digest else {
+                    throw Failure("The original for this virtual copy is missing or has changed.")
+                }
+                records[0] = first.rejoining(library.photos[slot])
+            } else {
+                // A renamed reimport is a match only among newly added originals.
+                // Never take over a duplicate that was already in the project.
+                if existing.map({ library.photos[$0].digest }) != first.digest {
+                    let matches = library.photos.indices.dropFirst(survivors).filter {
+                        library.photos[$0].virtualCopy == nil && library.photos[$0].digest == first.digest
+                    }
+                    if matches.count == 1 { existing = matches.first }
+                }
+                if let existing {
+                    guard existing >= survivors, library.photos[existing].digest == first.digest else {
+                        throw Failure("A different photo now uses this filename. Move it before trying Undo again.")
+                    }
+                    records = removed.map { $0.rejoining(library.photos[existing]) }
+                }
+            }
+            guard records.allSatisfy({ $0.virtualCopy == nil || library.model.find($0.id) == nil }) else {
+                throw Failure("This virtual copy is already in the catalogue.")
+            }
+            try library.catalogue.restore(saved, as: records)
+            if !copyOnly, let existing {
+                library.model.remove([existing])
+                library.photos.remove(at: existing)
+            }
+            for (slot, photo) in zip(slots, records) {
+                library.photos.insert(photo, at: slot)
+                library.model.updated.shift(startingAt: slot, by: 1)
+            }
+            library.model.updated.formUnion(updated)
+            library.index(moved: true, changed: slots, restoring: ids)
+            if library.model.find(records[0].id, visible: true) != nil { library.select(records[0]) }
+            library.monitor?.request()
+            library.registerUndo { try $0.removeVersions(ids) }
+        }
+    }
+
+    func beginSnapshot(_ snapshot: Photo.Snapshot? = nil) {
+        guard develop, canVersion, WorkspaceKeys.finishEntry() else { return }
+        editingSnapshot = snapshot
+        sheet = .snapshot
+    }
+
+    var snapshotName: String {
+        if let editingSnapshot { return editingSnapshot.name }
+        let taken = Set(sheetSource?.snapshots?.map(\.name) ?? [])
+        var n = taken.count + 1
+        while taken.contains("Snapshot \(n)") { n += 1 }
+        return "Snapshot \(n)"
+    }
+
+    func saveSnapshot(_ name: String) {
+        guard sheet == .snapshot, let source = sheetSource else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed.isEmpty ? snapshotName : trimmed
+        let editing = editingSnapshot
+        sheet = nil
+        change([source.id]) { photo in
+            if let editing {
+                guard let i = photo.snapshots?.firstIndex(where: { $0.id == editing.id }) else { return }
+                photo.snapshots?[i].name = title
+            } else {
+                var saved = photo.snapshots ?? []
+                saved.append(.init(name: title, edits: source.edits))
+                photo.snapshots = saved
+            }
+        }
+    }
+
+    func deleteSnapshot(_ snapshot: Photo.Snapshot) {
+        guard canVersion, let current else { return }
+        change([current]) { photo in
+            photo.snapshots?.removeAll { $0.id == snapshot.id }
+            if photo.snapshots?.isEmpty == true { photo.snapshots = nil }
+        }
+    }
+
+    func applySnapshot(_ snapshot: Photo.Snapshot) {
+        guard canVersion, WorkspaceKeys.finishEntry(), var photo = active,
+              let i = model.find(photo.id), photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true,
+              photo.edits != snapshot.edits else { return }
+        // A saved state belongs to one version, even with Auto Sync on or the original offline.
+        before = false
+        photo.edits = snapshot.edits
+        saveChanges(at: [i], [photo])
     }
 }

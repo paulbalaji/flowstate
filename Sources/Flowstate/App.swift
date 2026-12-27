@@ -210,6 +210,13 @@ struct Workspace: View {
         .background(Color.well)
         .environment(\.focusPhoto, focusPhoto)
         .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, handle: handle))
+        .dropDestination(for: URL.self) { urls, _ in
+            guard !projects.busy, urls.count == 1, let url = urls.first else { return false }
+            return lib.findOriginal(url)
+        }
+        .studioOverlay(presented: lib.originalSearch != nil, cancel: lib.cancelPresentation) {
+            if let search = lib.originalSearch { FindOriginal(lib: lib, search: search) }
+        }
         .onAppear { lib.undo = undo }
         .task(id: lib.engineRequest) { await lib.prepareEngine() }
         .onDisappear { secondary.panel?.close() }
@@ -239,6 +246,11 @@ struct Workspace: View {
                     default: Dialog(lib: lib, sheet: sheet)
                     }
                 }.id(sheet)
+            }
+        }
+        .studioOverlay(presented: lib.exportSummary != nil, cancel: lib.cancelPresentation) {
+            if let summary = lib.exportSummary {
+                ExportResults(lib: lib, summary: summary)
             }
         }
         .studioOverlay(presented: lib.error != nil, cancel: lib.cancelPresentation) {
@@ -665,6 +677,12 @@ struct Workspace: View {
         .onTapGesture { lib.select(item, modifiers: NSEvent.modifierFlags) }
         .draggable(CollectionItem(id: item.id, url: item.url))
         .contextMenu {
+            Button("Create Virtual Copy") { lib.select(item); lib.createCopy() }.disabled(!lib.canVersion)
+            Button(item.virtualCopy == nil ? "Remove Photo from Catalogue…" : "Remove Virtual Copy…") {
+                lib.select(item)
+                lib.askToRemove()
+            }.disabled(!lib.canVersion)
+            Divider()
             Button("Adjust Capture Time…") { if !lib.selected.contains(item.id) { lib.select(item) }; lib.sheet = .time }
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
             Button("Locate Original…") { lib.locateOriginal(item) }.disabled(projects.busy)

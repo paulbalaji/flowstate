@@ -5,10 +5,10 @@ import Foundation
 extension Imaging {
     static let originalLimit = 256 << 20
 
-    static func verifiedOriginal(_ photo: Photo, for purpose: String = "Export") throws -> Data {
+    static func verifiedOriginal(_ photo: Photo) throws -> Data {
         let raw = try readCameraFile(photo.url, limit: originalLimit)
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-        guard digest == photo.digest else { throw Failure("Original changed since import. \(purpose) skipped.") }
+        guard digest == photo.digest else { throw Failure.changedOriginal }
         try Task.checkCancellation()
         return raw
     }

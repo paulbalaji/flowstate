@@ -134,7 +134,18 @@ final class Projects {
 struct ProjectActions: View {
     let projects: Projects
     var body: some View {
-        Button("New Project…") { projects.choose(create: true) }.keyboardShortcut("n")
+        if let library = projects.library, library.develop {
+            Button("New Snapshot…") { library.beginSnapshot() }.keyboardShortcut("n").disabled(!library.canVersion)
+            Button("New Project…") { projects.choose(create: true) }
+        } else {
+            Button("New Project…") { projects.choose(create: true) }.keyboardShortcut("n")
+        }
+        if let library = projects.library {
+            Button("Create Virtual Copy") { library.createCopy() }.keyboardShortcut("'").disabled(!library.canVersion)
+            Button(library.active?.virtualCopy == nil ? "Remove Photo from Catalogue…" : "Remove Virtual Copy…") {
+                library.askToRemove()
+            }.disabled(!library.canVersion)
+        }
         Button("Open Project…") { projects.choose(create: false) }.keyboardShortcut("o")
         Menu("Open Recent") {
             ForEach(projects.recent, id: \.self) { file in
@@ -155,6 +166,8 @@ struct ProjectActions: View {
                 else { library.monitor?.request(verifyAll: true) }
             }.disabled(library.photos.isEmpty)
         }
+        Button("Find Original…") { projects.library?.chooseExport() }
+            .disabled(projects.library?.cropTool != false)
         Button("Locate Original…") {
             if let library = projects.library, let photo = library.active { library.locateOriginal(photo) }
         }.disabled(projects.library?.current == nil)

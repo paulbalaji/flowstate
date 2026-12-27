@@ -126,7 +126,7 @@ extension Checks {
 
         let old = folder.appending(path: "Older.flowstate")
         try bytes.write(to: old)
-        try modifyBackup(old, "DROP TABLE saved_filters; DROP TABLE catalogue_metadata")
+        try modifyBackup(old, "DROP TABLE saved_filters; DROP TABLE catalogue_metadata; DROP TABLE exports; DROP TABLE export_values")
         let legacy = try Data(contentsOf: old)
         try await Catalogue.restore(from: old, to: target)
         let migrated = try Catalogue.project(target, cache: cache)
@@ -138,6 +138,11 @@ extension Checks {
                    "a restored older project can save tracked folders")
         try expect(try Catalogue.project(old, cache: cache).trackedFolders().isEmpty,
                    "an older project can also open directly without tracked folders")
+
+        let backups = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("Older before v\(Rendering.current) ") }
+        try expect(try backups.count == 1 && Catalogue.project(backups[0], cache: cache).load().map(\.edits) ==
+                   [master.edits, copy.edits], "adding export records keeps a recoverable copy of the previous catalogue")
 
         try manager.moveItem(at: snapshot, to: folder.appending(path: "Moved.flowstate"))
         try manager.copyItem(at: backup, to: snapshot)

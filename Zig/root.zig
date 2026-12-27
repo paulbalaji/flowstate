@@ -13,6 +13,7 @@ comptime {
     _ = @import("raw_meter.zig");
     _ = @import("preview.zig");
     _ = @import("preset.zig");
+    _ = @import("export_presets.zig");
     _ = @import("r6_render.zig");
 }
 

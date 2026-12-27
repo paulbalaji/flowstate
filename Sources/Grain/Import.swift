@@ -103,20 +103,24 @@ extension Imaging {
         try flush(directory)
     }
 
-    package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") throws -> Photo {
+    package func ingest(_ input: URL, copyTo folder: URL? = nil, photographer: String = "") async throws -> Photo {
         let hash = try Self.digest(input)
-        return try read(input, digest: hash, copyTo: folder, photographer: photographer)
+        return try await read(input, digest: hash, copyTo: folder, photographer: photographer)
     }
 
-    func read(_ input: URL, digest: String, copyTo folder: URL?, photographer: String) throws -> Photo {
+    func read(_ input: URL, digest: String, copyTo folder: URL?, photographer: String) async throws -> Photo {
         // A batch may reuse the same executor thread for many files. Drain ImageIO
         // and Vision's temporary objects before starting the next original.
-        try autoreleasepool {
+        let (imported, picture) = try autoreleasepool {
             try readSource(input, digest: digest, copyTo: folder, photographer: photographer)
         }
+        var photo = imported
+        photo.picture = await picture.value
+        return photo
     }
 
-    private func readSource(_ input: URL, digest: String, copyTo folder: URL?, photographer: String) throws -> Photo {
+    private func readSource(_ input: URL, digest: String, copyTo folder: URL?,
+                            photographer: String) throws -> (Photo, Task<Data?, Never>) {
         try Task.checkCancellation()
         guard let source = CGImageSourceCreateWithURL(input as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
@@ -175,6 +179,7 @@ extension Imaging {
             image = try thumbnail(decodePicture(input, edge: 2048), edge: 2048)
         }
         let sample = try thumbnail(CIImage(cgImage: image), edge: 512)
+        let picture = Task.detached { Picture(sample)?.signature }
         let tags = Self.classify(sample)
         let camera = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? image.width
@@ -203,7 +208,7 @@ extension Imaging {
         let credit = photographer.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = (tiff[kCGImagePropertyTIFFArtist] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         photo.photographer = credit.isEmpty ? artist ?? "" : credit
-        return photo
+        return (photo, picture)
     }
 
     static func classify(_ image: CGImage) -> [String] {

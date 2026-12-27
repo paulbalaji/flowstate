@@ -120,3 +120,58 @@ test "JPEG search ignores invalid ceilings and uninitialised calls" {
     try std.testing.expectEqual(0, sg_jpeg_next(null, true));
     try std.testing.expectEqual(0, sg_jpeg_next(&search, false));
 }
+
+// Catalogue keywords are flat. One field edits the shared set, leaving
+// individual photos' other keywords intact in a mixed selection.
+pub export fn sg_delivery_keywords(existing: [*:0]const u8, shared: [*:0]const u8, edited: [*:0]const u8, out: [*]u8) usize {
+    var used: usize = 0;
+    for ([_][]const u8{ std.mem.span(existing), std.mem.span(edited) }, 0..) |list, index| {
+        var parts = std.mem.splitScalar(u8, list, ',');
+        while (parts.next()) |part| {
+            const word = std.mem.trim(u8, part, " \t\n\r");
+            if (word.len == 0 or (index == 0 and containsKeyword(std.mem.span(shared), word)) or
+                containsKeyword(out[0..used], word)) continue;
+            if (used != 0) {
+                out[used] = ',';
+                used += 1;
+            }
+            @memcpy(out[used..][0..word.len], word);
+            used += word.len;
+        }
+    }
+    return used;
+}
+
+fn containsKeyword(list: []const u8, word: []const u8) bool {
+    var parts = std.mem.splitScalar(u8, list, ',');
+    while (parts.next()) |part| {
+        if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, part, " \t\n\r"), word)) return true;
+    }
+    return false;
+}
+
+test "editing shared keywords drops only the removed shared terms" {
+    var buf: [100]u8 = undefined;
+    const len = sg_delivery_keywords("Lake,Blue,Sky", "Lake,Sky", " lake, BLUE,,Ice ", &buf);
+    try std.testing.expectEqualStrings("Blue,lake,Ice", buf[0..len]);
+}
+
+// The host supplies filesystem facts. Only an ordinary, single-link file
+// outside the catalogue may be replaced, and only after confirmation.
+pub export fn sg_delivery_conflict(number: bool, replace: bool, exists: bool, original: bool, single_file: bool) c_int {
+    if (!exists and !original) return 0;
+    if (number) return 1;
+    if (original) return 2;
+    if (!replace) return 3;
+    return if (single_file) 4 else 5;
+}
+
+pub export fn sg_delivery_number(stem: [*:0]const u8, number: usize, out: [*]u8, capacity: usize) usize {
+    return (std.fmt.bufPrint(out[0..capacity], "{s}-{d}", .{ std.mem.span(stem), number }) catch return 0).len;
+}
+
+// A full RAW render can already occupy most of the export memory budget.
+// Overlap only smaller JPEG deliveries, never two large renders or TIFFs.
+pub export fn sg_delivery_workers(jpeg: bool, edge: usize, pixels: usize) usize {
+    return if (jpeg and edge > 0 and edge <= 3000 and pixels <= 37_000_000) 2 else 1;
+}

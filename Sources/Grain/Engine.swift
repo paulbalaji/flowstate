@@ -150,7 +150,7 @@ package actor EngineQueue {
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return .offline }
         do {
             let frame = try autoreleasepool {
-                try EngineFrame(Imaging.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
+                try EngineFrame(Imaging.verifiedOriginal(photo)).reduced(edge: 2048)
             }
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
@@ -328,7 +328,7 @@ extension Imaging {
                 guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0,
                       let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
-                frame = try EngineFrame(Self.verifiedOriginal(photo, for: "Preview")).reduced(edge: 2048)
+                frame = try EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
             }
             let neutral = Self.baked(edits)
             let data = try jpeg(develop(frame, edits: neutral, edge: 2048), quality: 0.94)

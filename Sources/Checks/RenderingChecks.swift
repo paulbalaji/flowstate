@@ -18,6 +18,35 @@ extension Checks {
         try nameChecks()
         try await secondVersionChecks(folder)
         try await treatmentChecks(folder)
+        try await upgradeChecks(folder)
+    }
+
+    private static func upgradeChecks(_ folder: URL) async throws {
+        let manager = FileManager.default
+        let source = folder.appending(path: "versions.jpg")
+        try fixture(at: source, stripes: false)
+        let photos = edited(try await Imaging(previews: folder).ingest(source))
+        try manager.removeItem(at: source)
+        for version in [2, 3] {
+            let name = "Offline-\(version)"
+            let file = folder.appending(path: name + ".flowstate")
+            try Catalogue.project(file, cache: folder, create: true).save(photos)
+            try run(file, """
+                DROP TABLE exports;
+                DROP TABLE export_values;
+                UPDATE photos SET rendering='{"version":\(version)}', record=json_remove(record,'$.picture');
+                """)
+            let opened = try Catalogue.project(file, cache: folder)
+            let updated = try opened.loadUpdated()
+            let reopened = try Catalogue.project(file, cache: folder).loadUpdated()
+            let backups = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.hasPrefix(name + " before ") }
+            guard backups.count == 1, let backup = backups.first else { throw Failure("Expected a single backup for \(name)") }
+            let prior = try text(backup, "SELECT count(*) FROM photos WHERE json_extract(rendering,'$.version')=\(version)")
+            try expect(prior == "2" && updated.map(\.id) == photos.map(\.id) && reopened.map(\.edits) == photos.map(\.edits) &&
+                       reopened.allSatisfy { $0.renderingVersion == Rendering.current && $0.rendering?.earlier?.version == version },
+                       "v\(version) preserves the offline original and its virtual copy through backup, upgrade and reopen")
+        }
     }
 
     private static func treatmentChecks(_ folder: URL) async throws {
@@ -63,7 +92,7 @@ extension Checks {
         let offline = try await Imaging(previews: project.previews).load(reopened[0], edge: 640)
         try expect(offline.outdated && offline.image.width > 0, "an offline RAW can still show its earlier import")
         let copiesOnDisk = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v3 ") }) else {
+        guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v\(Rendering.current) ") }) else {
             throw Failure("Missing backup before the treatment update")
         }
         let saved = try Catalogue.project(backup, cache: folder, rendering: 2).load()

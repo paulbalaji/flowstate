@@ -3,6 +3,7 @@ import GrainZig
 import os
 
 package struct Failure: LocalizedError {
+    static let changedOriginal = Failure("Original changed since import. Locate the original file in Library.")
     package let errorDescription: String?
     package init(_ message: String) { errorDescription = message }
 }
@@ -149,6 +150,34 @@ package struct Photo: Identifiable, Codable, Sendable {
     // Versions share source bytes and preview storage, but edit independently.
     // An absolute path always starts with /, so a version cannot shadow a master.
     package var virtualCopy: String?
+    package struct Snapshot: Codable, Identifiable, Sendable {
+        package let id: UUID
+        package var name: String
+        package let edits: Edits
+
+        package init(name: String, edits: Edits) {
+            self.id = UUID()
+            self.name = name
+            self.edits = edits
+        }
+    }
+    package var snapshots: [Snapshot]?
+    var picture: Data?
+
+    package func copyVersion() -> Photo {
+        var copy = self
+        copy.virtualCopy = UUID().uuidString
+        copy.snapshots = nil
+        return copy
+    }
+
+    package func rejoining(_ original: Photo) -> Photo {
+        precondition(original.virtualCopy == nil && original.digest == digest)
+        var copy = self
+        copy.url = original.url
+        return copy
+    }
+
     package var id: PathKey { PathKey(catalogueKey) }
     var catalogueKey: String {
         guard let virtualCopy else { return url.path }
@@ -172,6 +201,8 @@ package struct Photo: Identifiable, Codable, Sendable {
     package var flag = Flag.none
     package var rating = 0
     package var photographer = ""
+    package var copyright: String?
+    var creditKeywords: [String]?
     package var albums = Set<String>()
     package var name: String { url.lastPathComponent }
     package var format: String { url.pathExtension.uppercased() }
@@ -213,12 +244,14 @@ package struct RelinkIndex {
 // Zig/catalogue.zig owns the connection, schema and transactions.
 package final class Catalogue {
     private let db: OpaquePointer
+    private let location: WriteLocation
     var atOriginalPath: Bool { sg_catalogue_at_path(db) }
     package let previews: URL
 
     let file: URL
     package let projectURL: URL?
     private let rendering: Int
+    private var schemaBackup: URL?
     package private(set) var upgrade: (slots: Set<Int>, backup: URL)?
 
     package convenience init(at root: URL) throws {
@@ -247,22 +280,24 @@ package final class Catalogue {
         // Projects share these previews. PreviewKey names each file.
         previews = cache.appending(path: "Previews")
         try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
+        location = WriteLocation(file.deletingLastPathComponent())
         var handle: OpaquePointer?
         guard sg_catalogue_open(file.path, project, create, Int64(rendering), &handle) == 0, let handle else {
             // A failed open still hands over its message and must be closed. deinit does not run here.
             defer { sg_catalogue_close(handle) }
-            throw Failure(String(cString: sg_catalogue_error(handle)))
+            throw location.catalogueFailure(handle)
         }
         db = handle
         if sg_catalogue_pending(db) {
             try verifyBackupRecords()
+            schemaBackup = try backupBeforeUpdate(to: rendering)
             try check(sg_catalogue_commit(db))
         }
     }
 
     deinit { sg_catalogue_close(db) }
 
-    private func failure() -> Failure { Failure(String(cString: sg_catalogue_error(db))) }
+    private func failure() -> Failure { location.catalogueFailure(db) }
 
     private func check(_ status: Int32) throws {
         guard status == 0 else { throw failure() }
@@ -286,6 +321,7 @@ package final class Catalogue {
     // Keep the unmapped treatment in the snapshot. Two of the old profiles
     // now decode to Monochrome but used different white balance controls.
     package func loadUpdated() throws -> [Photo] {
+        defer { schemaBackup = nil }
         upgrade = nil
         var photos = [Photo](), changes = [Photo]()
         var affected = Set<Int>()
@@ -308,7 +344,7 @@ package final class Catalogue {
             photos.append(photo)
         }
         if !changes.isEmpty {
-            let backup = try backupBeforeUpdate(to: rendering)
+            let backup = try schemaBackup ?? backupBeforeUpdate(to: rendering)
             try save(changes)
             if !affected.isEmpty { upgrade = (affected, backup) }
         }
@@ -383,6 +419,23 @@ package final class Catalogue {
         defer { try? FileManager.default.removeItem(at: temporary) }
         try Task.checkCancellation()
         try FileManager.default.moveItem(at: temporary, to: url)
+    }
+
+    package struct Removal {
+        fileprivate let rows: String
+    }
+
+    package func remove(_ photos: [Photo]) throws -> Removal {
+        let keys = try JSONEncoder().encode(photos.map(\.catalogueKey))
+        var length = 0
+        guard let rows = sg_catalogue_remove(db, String(decoding: keys, as: UTF8.self), photos.count, &length) else { throw failure() }
+        defer { sg_bytes_free(rows, length) }
+        return Removal(rows: String(decoding: UnsafeBufferPointer(start: rows, count: length), as: UTF8.self))
+    }
+
+    package func restore(_ removal: Removal, as photos: [Photo]) throws {
+        let targets = try JSONEncoder().encode(photos.map { [$0.catalogueKey, $0.url.absoluteString] })
+        try check(sg_catalogue_restore(db, removal.rows, String(decoding: targets, as: UTF8.self)))
     }
 
     package func save(_ photos: [Photo]) throws {
@@ -532,5 +585,74 @@ package final class Catalogue {
                 throw Failure("Tracked folders must be local file URLs.")
             }
         }
+    }
+}
+
+// A fingerprint can match several exports, including identical copies.
+// Keep the identity and edit at delivery, even if the original later moves.
+package struct ExportRecord: Decodable, Sendable {
+    package struct Source: Codable, Sendable {
+        package let url: URL
+        package let virtualCopy: String?
+        package let digest: String
+        package let filename: String
+        package let bytes: Int
+        let picture: Data?
+    }
+    let owner: String
+    package let photo: Source
+    package let edits: Edits
+    package let settings: ExportOptions
+    package let rendering: Int
+    package let finished: Int64
+}
+
+extension Catalogue {
+    // Only the workspace owns the live connection. Hold its transaction for
+    // the final rename and stamp check, never for rendering or hashing.
+    @MainActor package final class Journal {
+        let catalogue: Catalogue
+        package init(_ catalogue: Catalogue) { self.catalogue = catalogue }
+
+        func finish(_ source: Photo, options: ExportOptions, digest: Data,
+                    filename: String, bytes: Int, picture: Data?,
+                    publish: @Sendable () throws -> (FileStamp, String?)) throws -> (FileStamp, String?) {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            func json(_ value: some Encodable) throws -> String {
+                String(decoding: try encoder.encode(value), as: UTF8.self)
+            }
+            let photo = ExportRecord.Source(url: source.url, virtualCopy: source.virtualCopy, digest: source.digest,
+                                            filename: filename, bytes: bytes, picture: picture)
+            let db = catalogue.db
+            try digest.withUnsafeBytes { raw in
+                try catalogue.check(sg_catalogue_begin_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
+                                                             Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress))
+            }
+            defer { sg_catalogue_rollback(db) }
+            let result = try publish()
+            do { try catalogue.check(sg_catalogue_commit(db)) }
+            catch { throw Failure("File exported, but its record could not be saved. \(error.localizedDescription)") }
+            return result
+        }
+    }
+
+    package func exports(of url: URL) throws -> [ExportRecord] {
+        guard let stamp = try FileStamp(url) else { throw Failure("Cannot find this file.") }
+        let results = try records(digest: stamp.verifiedDigest(url))
+        guard !results.isEmpty else { throw Failure("This file is not from this catalogue.") }
+        return results
+    }
+
+    func records(digest: String? = nil, picture: Picture? = nil) throws -> [ExportRecord] {
+        let cells = picture?.cells ?? []
+        let cursor = cells.withUnsafeBufferPointer { sg_catalogue_exports(db, digest, $0.baseAddress) }
+        guard let rows = cursor else { throw failure() }
+        defer { sg_catalogue_rows_close(rows) }
+        var results = [ExportRecord]()
+        while let bytes = try next(rows) {
+            results.append(try JSONDecoder().decode(ExportRecord.self, from: bytes))
+        }
+        return results
     }
 }

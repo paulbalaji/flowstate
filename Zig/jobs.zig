@@ -1,10 +1,10 @@
-// A queue owns immutable source identities, never indices into a live selection.
-// The native executor takes one item and acknowledges it after publication.
 const std = @import("std");
 const alloc = std.heap.c_allocator;
 
 const Progress = extern struct {
-    total: usize = 0,
+    total: usize,
+    workers: usize,
+    pending: usize = 0,
     completed: usize = 0,
     written: usize = 0,
     skipped: usize = 0,
@@ -12,63 +12,39 @@ const Progress = extern struct {
     refresh: bool = false,
 };
 
-const Queue = struct {
-    data: []u8,
-    cursor: usize = 0,
-    pending: bool = false,
-    progress: Progress,
-};
-
-export fn sg_queue_create(data: [*]const u8, size: usize) ?*Queue {
-    const bytes = data[0..size];
-    if (size > 0 and bytes[size - 1] != 0) return null;
-    const q = alloc.create(Queue) catch return null;
-    q.* = .{
-        .data = alloc.dupe(u8, bytes) catch {
-            alloc.destroy(q);
-            return null;
-        },
-        .progress = .{ .total = std.mem.countScalar(u8, bytes, 0) },
-    };
-    return q;
+// A slot always indexes the immutable batch, never the live selection.
+// One owner admits work and acknowledges each result in completion order.
+export fn sg_queue_next(q: *Progress) isize {
+    if (q.pending >= q.workers or q.completed + q.pending == q.total) return -1;
+    const slot = q.completed + q.pending;
+    q.pending += 1;
+    return @intCast(slot);
 }
 
-export fn sg_queue_destroy(q: *Queue) void {
-    alloc.free(q.data);
-    alloc.destroy(q);
-}
-
-export fn sg_queue_next(q: *Queue) ?[*:0]const u8 {
-    if (q.pending or q.cursor == q.data.len) return null;
-    const key: [*:0]const u8 = @ptrCast(q.data.ptr + q.cursor);
-    q.cursor += std.mem.len(key) + 1;
-    q.pending = true;
-    return key;
-}
-
-export fn sg_queue_finish(q: *Queue, written: usize, skipped: usize, failed: usize) Progress {
-    std.debug.assert(q.pending);
-    q.pending = false;
-    const p = &q.progress;
+export fn sg_queue_finish(p: *Progress, written: usize, skipped: usize, failed: usize) void {
+    std.debug.assert(p.pending != 0);
+    p.pending -= 1;
     p.completed += 1;
     p.written += written;
     p.skipped += skipped;
     p.failed += failed;
     p.refresh = written != 0 and (p.written == 1 or p.written % 25 == 0);
-    return p.*;
 }
 
-test "a failed import leaves the next source runnable and does not count as a saved photo" {
-    const keys = "first\x00second\x00";
-    const q = sg_queue_create(keys, keys.len).?;
-    defer sg_queue_destroy(q);
-    try std.testing.expectEqualStrings("first", std.mem.span(sg_queue_next(q).?));
-    try std.testing.expect(sg_queue_next(q) == null);
-    _ = sg_queue_finish(q, 0, 0, 1);
-    try std.testing.expectEqualStrings("second", std.mem.span(sg_queue_next(q).?));
-    const result = sg_queue_finish(q, 1, 0, 0);
-    try std.testing.expect(result.written == 1 and result.failed == 1 and result.refresh and result.completed == result.total);
-    try std.testing.expect(sg_queue_next(q) == null);
+test "failed imports and overlapping exports never repeat or drop a batch slot" {
+    for (1..3) |workers| {
+        var q = Progress{ .total = 3, .workers = workers };
+        for (0..workers) |i| try std.testing.expect(sg_queue_next(&q) == i);
+        try std.testing.expectEqual(-1, sg_queue_next(&q));
+        sg_queue_finish(&q, 0, 0, 1);
+        try std.testing.expect(sg_queue_next(&q) == workers);
+        sg_queue_finish(&q, 1, 0, 0);
+        try std.testing.expect(q.refresh);
+        if (workers == 1) try std.testing.expectEqual(2, sg_queue_next(&q));
+        sg_queue_finish(&q, 0, 1, 0);
+        try std.testing.expectEqual(-1, sg_queue_next(&q));
+        try std.testing.expect(q.written == 1 and q.failed == 1 and q.skipped == 1 and q.completed == q.total);
+    }
 }
 
 // Pair only the two selected siblings. The first selected item determines

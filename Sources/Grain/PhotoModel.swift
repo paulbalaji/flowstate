@@ -46,7 +46,7 @@ struct Fields {
 
     mutating func search(_ p: Photo) -> sg_span {
         let fields = [p.name, p.camera, p.lens, p.displayCapture, p.settings, p.photographer,
-                      p.exif?.serial ?? ""] + p.tags + p.albums
+                      p.copyright ?? "", p.exif?.serial ?? ""] + p.tags + p.albums + p.keywords
         return put(fields.joined(separator: "\0").folding(options: .caseInsensitive, locale: .current))
     }
 
@@ -70,7 +70,7 @@ struct Fields {
         r.shutter = exif.shutter ?? 0
         r.rating = Int64(p.rating)
         r.flag = p.flag == .pick ? 1 : p.flag == .reject ? 2 : 0
-        r.copy = p.virtualCopy != nil
+        r.master_length = p.virtualCopy == nil ? 0 : p.url.path.utf8.count
         return r
     }
 
@@ -92,10 +92,11 @@ package final class PhotoModel {
     package init() {}
     deinit { sg_model_destroy(model) }
 
+    package func beginSearch() { sg_model_begin_search(model) }
     package var search: PhotoSearch?
-    package var updated = Set<Int>()
+    package var updated = IndexSet()
     package func update(_ photos: [Photo], at slots: [Int], searchable: Bool = false,
-                        folder: (Int) -> String = { _ in "" }) {
+                        restoring: [UInt64]? = nil, folder: (Int) -> String = { _ in "" }) {
         guard !slots.isEmpty else { return }
         var fields = Fields()
         let rows = slots.map {
@@ -103,8 +104,23 @@ package final class PhotoModel {
             row.updated = updated.contains($0)
             return row
         }
-        sg_model_update(model, fields.bytes, rows, slots, rows.count)
-        count = max(count, (slots.max() ?? -1) + 1)
+        precondition(restoring == nil || restoring?.count == rows.count)
+        sg_model_update(model, fields.bytes, rows, slots, rows.count, restoring)
+        count = restoring == nil ? max(count, slots.max()! + 1) : count + slots.count
+    }
+
+    package func remove(_ slots: [Int]) {
+        for slot in slots.reversed() {
+            updated.remove(slot)
+            updated.shift(startingAt: slot + 1, by: -1)
+        }
+        sg_model_remove(model, slots, slots.count)
+        count -= slots.count
+    }
+
+    package func slot(_ id: UInt64) -> Int? {
+        let slot = sg_model_slot(model, id)
+        return slot < 0 ? nil : slot
     }
 
     package func offline(_ slots: [Int]) {

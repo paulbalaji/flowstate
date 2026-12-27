@@ -23,13 +23,13 @@ extension Catalogue {
         let base = file.deletingPathExtension().lastPathComponent
         let name = "\(base) before v\(version) \(UUID().uuidString).flowstate"
         let destination = file.deletingLastPathComponent().appending(path: name)
-        try Self.snapshot(from: file, project: projectURL != nil, to: destination, identity: identity)
+        try Self.snapshot(from: file, project: projectURL != nil, to: destination, identity: identity, verified: true)
         return destination
     }
 
     // Use a separate SQLite reader. The open catalogue stays on its own actor.
     private static func snapshot(from source: URL, project: Bool, to destination: URL,
-                                 identity: FileStamp.Identity? = nil) throws {
+                                 identity: FileStamp.Identity? = nil, verified: Bool = false) throws {
         try Task.checkCancellation()
         guard source.isFileURL, destination.isFileURL, destination.pathExtension.lowercased() == "flowstate" else {
             throw Failure("Choose a new .flowstate project file.")
@@ -54,7 +54,7 @@ extension Catalogue {
         try Task.checkCancellation()
         // SQLite integrity does not imply readable edits. Decode the staged
         // records without rewriting them, preserving unknown fields.
-        try Catalogue.project(copy, cache: stage).verifyBackupRecords()
+        if !verified { try Catalogue.project(copy, cache: stage).verifyBackupRecords() }
         try Task.checkCancellation()
         try publishProject(copy, to: destination)
     }

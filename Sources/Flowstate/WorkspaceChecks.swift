@@ -45,6 +45,13 @@ import SQLite3
         print("PASS packaged Zig workspace, macOS shortcuts and temporary SQLite catalogue")
         try checkUpdatedPhotos(root)
         print("PASS upgrade review lists only changed edits and protects unreadable originals")
+        try checkVersions(root)
+        try checkRestoration(root)
+        try checkFindOriginal(root)
+        print("PASS recover a renamed export as a snapshot or virtual copy without replacing the current edit")
+        print("PASS offline copies, snapshots, filtering, batch edits, pairing, removal and Undo")
+        try checkCredits(root)
+        print("PASS mixed credit and keyword edits, catalogue save and Undo")
         try checkPendingSearch(root)
         print("PASS Select All and rating during first search and refresh")
         try checkMixedDeliveries(root)
@@ -996,11 +1003,27 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard sqlite3_open(root.appending(path: "Basic/Catalogue.sqlite").path, &writer) == SQLITE_OK else {
         throw Failure("Cannot open test writer")
     }
+    // Neither a failed rating nor the transient slider preview should
+    // survive a rejected save or create a step ahead of the last real edit.
+    guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK,
+          let saved = lib.active else { throw Failure("Cannot stage a failed save") }
+    lib.mark { $0.rating = 5 }
+    guard lib.error == "Changes weren’t saved. database is locked", lib.active?.rating == saved.rating,
+          saved.rating != 5 else { throw Failure("Rejected rating remained visible") }
+    lib.cancelPresentation()
+    var draft = saved
+    draft.edits.exposure = 2
+    lib.draft = draft
+    lib.commit(saved, draft.edits)
+    guard lib.error == "Changes weren’t saved. database is locked", let current = lib.active,
+          lib.previewPhoto(current).edits == saved.edits, lib.photos.map(\.edits) == resetPhotos,
+          sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Rejected edit remained visible") }
+    lib.cancelPresentation()
     for redo in [false, true] {
         guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock test catalogue") }
         let before = lib.photos.map(\.edits)
         if redo { undo.redo() } else { undo.undo() }
-        guard lib.error == "database is locked", lib.photos.map(\.edits) == before,
+        guard lib.error == "Changes weren’t saved. database is locked", lib.photos.map(\.edits) == before,
               sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Locked edit changed photos") }
         lib.cancelPresentation()
         if redo { undo.redo() } else { undo.undo() }
@@ -1765,7 +1788,14 @@ func checkMixedDeliveries(_ root: URL) throws {
     try mouse(.leftMouseUp, search)
     _ = try editor("Search did not start")
     try press(7, "x")
-    guard lib.current == photos[1].id, lib.filter.search == "x" else { throw Failure("Search did not exclude the active photo") }
+    // The first query builds its index off the main thread.
+    let deadline = Date(timeIntervalSinceNow: 5)
+    while lib.filter.search == "x", lib.current == nil, Date() < deadline {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    guard lib.current == photos[1].id, lib.filter.search == "x" else {
+        throw Failure("Search for ‘\(lib.filter.search)’ showed \(lib.visible.map(\.name)) with \(lib.active?.name ?? "no selection")")
+    }
     let match = lib.active
     try press(35, "p")
     try press(23, "5")
@@ -1998,11 +2028,22 @@ private func checkImportSafety() throws -> Bool {
         guard lib.job == nil else { throw Failure("Export did not end") }
         lib.error = nil
     }
+    func start(_ library: Library, _ options: ExportOptions) throws {
+        var result: Result<DeliveryBatch, Error>?
+        Task {
+            do { result = .success(try await library.worker.prepareExport(library.selection, catalogue: library.photos, folder: folder, options: options)) }
+            catch { result = .failure(error) }
+        }
+        for _ in 0..<200 where result == nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        guard let result else { throw Failure("Export preparation did not end") }
+        library.export(try result.get(), openInJPEGmini: false)
+    }
     lib.selected = Set(photos.map(\.id))
-    lib.export(to: folder, options: ExportOptions())
+    try start(lib, ExportOptions())
     try finish()
     guard lib.exporting == [photos[1].id: .unfinished] else { throw Failure("After a failure \(lib.exporting)") }
-    lib.export(to: folder, options: ExportOptions())
+    lib.cancelPresentation()
+    try start(lib, ExportOptions())
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
     for _ in 0..<200 where lib.exporting.count < 2 && lib.job != nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.0005)) }
     lib.job?.cancel()
@@ -2016,7 +2057,7 @@ private func checkImportSafety() throws -> Bool {
     both.selected = [raw.id]
     var options = ExportOptions()
     options.format = .both
-    both.export(to: folder, options: options)
+    try start(both, options)
     for _ in 0..<200 where both.job != nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
     guard FileManager.default.fileExists(atPath: folder.appending(path: "three.dng").path), both.exporting == [raw.id: .unfinished] else {
         throw Failure("A RAW copy hides the JPEG that failed: \(both.exporting) \(both.status)")
@@ -2148,4 +2189,47 @@ private struct PanelHost: View {
         }
         settle()
     }
+}
+
+@MainActor private func checkCredits(_ root: URL) throws {
+    let catalogue = try Catalogue(at: root.appending(path: "Credit"))
+    var first = try workspacePhoto(root.appending(path: "a.jpg"), bytes: Data([1]))
+    var second = try workspacePhoto(root.appending(path: "b.jpg"), bytes: Data([2]))
+    first.photographer = "Alex"
+    second.photographer = "Sam"
+    first.editKeywords("Lake,Ice", replacing: [])
+    second.editKeywords("Lake,Boat", replacing: [])
+    try catalogue.save([first, second])
+    let lib = try Library(catalogue: catalogue)
+    let undo = UndoManager()
+    lib.undo = undo
+    lib.selected = [first.id, second.id]
+    lib.sheet = .credit
+    var edit = CreditEdit(lib.sheetSelection)
+    edit.add("Lakeside")
+    guard Photo.keywords(edit.keywords) == ["Lake", "Lakeside"] else { throw Failure("Suggestion replaced Lake") }
+    edit.type("Lake, Mo, Lakeside", selection: NSRange(location: 8, length: 0), suggestions: ["Lake", "Mountains"])
+    edit.add("Mountains")
+    guard Photo.keywords(edit.keywords) == ["Lake", "Mountains", "Lakeside"] else { throw Failure("Wrong keyword completed") }
+    edit.type("Lake, Mountains, Lakeside, Ca", selection: NSRange(location: 29, length: 0), suggestions: [])
+    edit.moveCaret(NSRange(location: 4, length: 0))
+    edit.add("Canoe")
+    let added = lib.selection.map { photo in
+        var copy = photo
+        edit.apply(to: &copy)
+        return copy.keywords
+    }
+    let common = ["Lake", "Mountains", "Lakeside", "Ca", "Canoe"]
+    guard added == [["Ice"] + common, ["Boat"] + common] else { throw Failure("Suggestion replaced a finished keyword") }
+    edit.keywords = "Coast"
+    edit.copyright = "North Press"
+    lib.select(second)
+    lib.change(lib.sheetTargets, edit.apply)
+    lib.sheet = nil
+    let saved = try catalogue.load()
+    guard saved.map(\.photographer) == ["Alex", "Sam"], saved.allSatisfy({ $0.matches("Press Coast") }),
+          saved.map(\.keywords) == [["Ice", "Coast"], ["Boat", "Coast"]] else { throw Failure("Lost individual attribution") }
+    undo.undo()
+    guard try catalogue.load().map(\.keywords) == [first.keywords, second.keywords],
+          lib.photos.allSatisfy({ $0.copyright == nil }) else { throw Failure("Undo lost photo details") }
 }
