@@ -68,6 +68,31 @@ extension Checks {
         try manager.copyItem(at: a, to: renamed)
         try manager.copyItem(at: a, to: again.appending(path: renamed.lastPathComponent))
         let resume = try await ImportBatch(engine: engine, destination: again, photographer: "Alex", library: recovered.load())
+        for batch in [resume, retry] {
+            for failDirectory in [false, true] {
+                do {
+                    _ = try await batch.add(a) { fd in
+                        var info = stat()
+                        guard fstat(fd, &info) == 0 else { throw Failure("Invalid retry descriptor") }
+                        if (info.st_mode & S_IFMT == S_IFDIR) == failDirectory { throw POSIXError(.EIO) }
+                        try Imaging.flush(fd)
+                    }
+                    throw Failure("Retry accepted a copy after a failed flush")
+                } catch POSIXError.EIO {}
+            }
+        }
+        for batch in [resume, retry] {
+            do {
+                _ = try await batch.add(a) { fd in
+                    try Imaging.flush(fd)
+                    try bytesB.write(to: a, options: .atomic)
+                }
+                throw Failure("Retry accepted a replaced source")
+            } catch let error as Failure {
+                try expect(error.errorDescription == "The original changed during import.", "recheck card before accepting a duplicate")
+            }
+            try bytesA.write(to: a, options: .atomic)
+        }
         guard let missing = try await resume.add(a) else { throw Failure("Retry skipped an uncatalogued card copy.") }
         try expect(try missing.url == photo.url && missing.digest == photo.digest && missing.photographer == "Alex" &&
                    Data(contentsOf: a) == bytesA && Data(contentsOf: missing.url) == bytesA,
@@ -99,24 +124,42 @@ extension Checks {
         try manager.createDirectory(at: linked, withIntermediateDirectories: false)
         try manager.linkItem(at: a, to: linked.appending(path: a.lastPathComponent))
         let alias = try await ImportBatch(engine: engine, destination: linked, photographer: "Alex", library: [])
-        try expect(try await alias.add(a) == nil, "a hard link to the card is not a recovered copy")
+        do {
+            _ = try await alias.add(a)
+            throw Failure("A hard link counted as an independent card copy.")
+        } catch POSIXError.EEXIST {}
 
         let failed = shoot.appending(path: "Failed.jpg")
         let previous = Set(try manager.contentsOfDirectory(atPath: shoot.path))
         do {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest) { _, temp in
+            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { _, temp in
                 try bytesA.prefix(100).write(to: temp)
                 throw CocoaError(.fileWriteOutOfSpace)
-            }
+            })
             throw Failure("Disk-full simulation should fail.")
         } catch CocoaError.fileWriteOutOfSpace {}
         try expect(try Set(manager.contentsOfDirectory(atPath: shoot.path)) == previous,
                    "out-of-space failure leaves no partial files")
+        for failDirectory in [false, true] {
+            do {
+                try Imaging.copyVerified(a, to: failed, expected: photo.digest, flush: { fd in
+                    var info = stat()
+                    guard fstat(fd, &info) == 0 else { throw Failure("Invalid flush descriptor") }
+                    let directory = info.st_mode & S_IFMT == S_IFDIR
+                    guard manager.fileExists(atPath: failed.path) == directory else { throw Failure("Copy published out of order") }
+                    if directory == failDirectory { throw POSIXError(.EIO) }
+                    try Imaging.flush(fd)
+                })
+                throw Failure("Copy succeeded despite a failed flush")
+            } catch POSIXError.EIO {}
+            try expect(manager.fileExists(atPath: failed.path) == failDirectory, "flush failure reported at publication boundary")
+            if failDirectory { try manager.removeItem(at: failed) }
+        }
         let cancelled = Task {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest) { source, temp in
+            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { source, temp in
                 try FileManager.default.copyItem(at: source, to: temp)
                 withUnsafeCurrentTask { $0?.cancel() }
-            }
+            })
         }
         do {
             try await cancelled.value
@@ -127,10 +170,10 @@ extension Checks {
                    "cancelled transfer cleans up staging and leaves cards intact")
 
         try await expectError("another writer can claim the destination while a copy is staged") {
-            try Imaging.copyVerified(a, to: failed, expected: photo.digest) { source, temporary in
+            try Imaging.copyVerified(a, to: failed, expected: photo.digest, copy: { source, temporary in
                 try manager.copyItem(at: source, to: temporary)
                 try bytesB.write(to: failed, options: .withoutOverwriting)
-            }
+            })
         }
         try expect(try Data(contentsOf: failed) == bytesB &&
                    Set(manager.contentsOfDirectory(atPath: shoot.path)) == previous.union([failed.lastPathComponent]),

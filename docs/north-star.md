@@ -2,7 +2,9 @@
 
 flowstate, the new name of Silvergrain from 0.2.0, takes a shoot from card to delivered photos with the tools you reach for every week, and nothing else. It starts from honest colour, reacts at once and exports what you saw.
 
-It replaces Lightroom Classic for people who like photographs more than panels. Matching Classic feature by feature is not the goal.
+It replaces Lightroom Classic for people who like photographs more than panels. Matching Classic feature by feature is not the goal. **Being better than Lightroom at everything flowstate does is.**
+
+Better means you can see it or feel it: faster to react, a nicer picture side by side, fewer steps, or fewer surprises between Develop and the export. We compare with Lightroom on the same photos and say where it still wins. Where we differ and people prefer ours, we keep ours.
 
 ## Five questions for every feature
 

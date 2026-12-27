@@ -201,6 +201,7 @@ package struct RelinkIndex {
 // Zig/catalogue.zig owns the connection, schema and transactions.
 package final class Catalogue {
     private let db: OpaquePointer
+    var atOriginalPath: Bool { sg_catalogue_at_path(db) }
     package let previews: URL
 
     let file: URL
@@ -221,7 +222,7 @@ package final class Catalogue {
             let temporary = file.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: temporary) }
             _ = try Catalogue(file: temporary, cache: cache, project: true, create: true, rendering: rendering)
-            try FileManager.default.moveItem(at: temporary, to: file)
+            try publishProject(temporary, to: file)
         }
         return try Catalogue(file: file, cache: cache, project: true, create: false, rendering: rendering)
     }
