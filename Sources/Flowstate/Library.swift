@@ -968,7 +968,7 @@ final class Library {
     func export(_ batch: DeliveryBatch, openInJPEGmini: Bool) {
         run { [self] in
             status = "Exporting 0 of \(batch.count)"
-            let results = try await worker.export(batch) { [self] finished in
+            let results = try await worker.export(batch, journal: Catalogue.Journal(catalogue)) { [self] finished in
                 status = "Exporting \(finished) of \(batch.count)"
             }
             let written = results.reduce(0) { $0 + $1.written.count }

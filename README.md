@@ -132,6 +132,7 @@ Select photos and click the pencil beside **Credit** under **Metadata**. Set the
 - Exports render from the original, so highlights and colour can differ from the preview.
 - Choose **Save as…** to name your export settings. Pick a preset to reuse, update, rename or delete it. Presets with the same name get a number so you can still choose each one. Always choose the destination separately.
 - Set a prefix and starting number, or keep the original names. For existing files, **Skip** is the default. **Add a number** keeps both versions and gives paired files the same suffix. **Replace after asking** shows one confirmation per batch. flowstate checks the new file before moving the previous one to the Trash. If the Trash is unavailable, the previous file gets a number in the same folder. The report tells you where to find it. Originals in the catalogue, links and folders are protected.
+- The catalogue records which photo or virtual copy you exported, its edits, the settings, the time and a fingerprint of the finished file. Nothing extra goes into the file. Changes afterwards, including compression by another app, change the fingerprint. [Finding a photo from its export](https://github.com/paulbalaji/flowstate/issues/124) in the app is planned.
 - Check the counts and reasons for skipped or failed files. If you stop the batch, the report lists files already written and marks replacements. **Show in Finder** opens the destination.
 - Set the long edge. Smaller photos are not enlarged.
 - Set a size limit in KB. flowstate lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
@@ -143,7 +144,7 @@ Select photos and click the pencil beside **Credit** under **Metadata**. Set the
 
 Work in the default catalogue or make a separate `.flowstate` project with ⌘N in Library. Edits save as you work, only in the catalogue. If something else changes an open project, saving stops until you reopen it. The app never writes sidecars or changes your originals.
 
-**File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. A catalogue that a newer flowstate has updated won’t open in this version, so back up before you update.
+Before updating an older catalogue for export records, flowstate saves a backup beside it. **File → Back Up Catalogue…** saves edits, ratings, collections, snapshots and export records, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers. A catalogue that a newer flowstate has updated won’t open in this version, so back up before you update.
 
 ### Track a shoot folder
 

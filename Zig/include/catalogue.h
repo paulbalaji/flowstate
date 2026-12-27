@@ -63,6 +63,9 @@ int32_t sg_catalogue_save_tracked_folders(sg_catalogue *catalogue, const char *r
 // Begin takes the write lock and rejects changes made by other connections.
 // A failed begin or commit has already rolled back. After a failed put, or to
 // abandon a write, call rollback; it does nothing when no write is active.
+int32_t sg_catalogue_begin_export(sg_catalogue *catalogue, const char *photo, const char *edits,
+                                  const char *settings, int64_t rendering, const uint8_t digest[32]);
+sg_catalogue_rows *sg_catalogue_exports(sg_catalogue *catalogue, const char *hex);
 int32_t sg_catalogue_begin_relink(sg_catalogue *catalogue);
 int32_t sg_catalogue_relink_photo(sg_catalogue *catalogue, const char *old_path,
                                   const char *new_path, const char *url);

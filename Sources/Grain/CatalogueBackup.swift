@@ -14,9 +14,22 @@ extension Catalogue {
         try await snapshot(from: source, project: true, to: destination)
     }
 
+    // The schema transaction holds the writer lock. A second reader sees
+    // the previous committed catalogue, whose records we have just decoded.
+    func backUpBeforeUpdate() throws {
+        let base = file.deletingPathExtension().lastPathComponent
+        let backup = file.deletingLastPathComponent().appending(path: "\(base) Backup \(UUID()).flowstate")
+        try Self.copyCatalogue(from: file, project: projectURL != nil, to: backup, verified: true)
+    }
+
     // Use a separate SQLite reader. The open catalogue stays on its own actor.
     private static func snapshot(from source: URL, project: Bool, to destination: URL,
                                  identity: FileStamp.Identity? = nil) async throws {
+        try copyCatalogue(from: source, project: project, to: destination, identity: identity, verified: false)
+    }
+
+    private static func copyCatalogue(from source: URL, project: Bool, to destination: URL,
+                                      identity: FileStamp.Identity? = nil, verified: Bool) throws {
         try Task.checkCancellation()
         guard source.isFileURL, destination.isFileURL, destination.pathExtension.lowercased() == "flowstate" else {
             throw Failure("Choose a new .flowstate project file.")
@@ -41,7 +54,7 @@ extension Catalogue {
         try Task.checkCancellation()
         // SQLite integrity does not imply readable edits. Decode the staged
         // records without rewriting them, preserving unknown fields.
-        try Catalogue.project(copy, cache: stage).verifyBackupRecords()
+        if !verified { try Catalogue.project(copy, cache: stage).verifyBackupRecords() }
         try Task.checkCancellation()
         try publishProject(copy, to: destination)
     }

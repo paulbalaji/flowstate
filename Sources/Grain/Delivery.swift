@@ -108,7 +108,8 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var failed = [String]()
     package fileprivate(set) var fingerprints = [URL: Data]()
 
-    fileprivate mutating func finish(_ data: Data, at url: URL, output: Delivery.Output) throws {
+    fileprivate mutating func finish(_ data: Data, at url: URL, output: Delivery.Output, options: ExportOptions,
+                                        journal: Catalogue.Journal?) async throws {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         let digest = Data(SHA256.hash(data: data))
         let expected = digest.map { String(format: "%02x", $0) }.joined()
@@ -137,12 +138,21 @@ package struct DeliveryReport: Sendable {
         // Once the old file moves, finish publishing even if Stop was pressed.
         try Task.checkCancellation()
         replaced[url] = try output.replacing?()
-        do {
+        @Sendable func publish() throws -> FileStamp {
             guard try FileStamp(temporary) == stamp else { throw Failure("File changed during export.") }
             try Imaging.publishExclusive(temporary, to: url)
             guard let published = try FileStamp(url), published.identity == stamp.identity,
                   published.size == stamp.size, published.seconds == stamp.seconds, published.nanos == stamp.nanos else {
                 throw Failure("File changed after export.")
+            }
+            return published
+        }
+        do {
+            let published: FileStamp
+            if let journal {
+                published = try await journal.finish(output.source, options: options, digest: digest, publish: publish)
+            } else {
+                published = try publish()
             }
             if output.kind == .jpeg { renderedJPEG = RenderedJPEG(url, stamp: published) }
         } catch {
@@ -357,7 +367,8 @@ extension Imaging {
         return DeliveryBatch(plans: plans, folder: folder, options: options)
     }
 
-    package func deliver(_ item: Delivery, folder: URL, options: ExportOptions) throws -> DeliveryReport {
+    package func deliver(_ item: Delivery, folder: URL, options: ExportOptions,
+                         journal: Catalogue.Journal? = nil) async throws -> DeliveryReport {
         try Task.checkCancellation()
         var item = item
         item.resolvePair()
@@ -380,7 +391,7 @@ extension Imaging {
                     continue
                 }
                 let data = try render(output, options: options)
-                try report.finish(data, at: destination, output: output)
+                try await report.finish(data, at: destination, output: output, options: options, journal: journal)
             } catch is CancellationError { break }
             catch { report.failed.append("\(output.name) · \(error.localizedDescription)") }
         }
@@ -414,7 +425,7 @@ extension Imaging {
 extension Imaging {
     // Each Imaging actor serialises its own decoder. Submit one more item
     // only when that actor has released the previous render.
-    package nonisolated func export(_ batch: DeliveryBatch,
+    package nonisolated func export(_ batch: DeliveryBatch, journal: Catalogue.Journal? = nil,
                                     progress: @MainActor @Sendable (Int) -> Void = { _ in }) async throws -> [DeliveryReport] {
         let options = batch.options
         let workers = batch.workers
@@ -425,7 +436,7 @@ extension Imaging {
                 guard let i = queue.next() else { return }
                 group.addTask {
                     do {
-                        return (i, worker, try await worker.deliver(batch.plans[i], folder: batch.folder, options: options))
+                        return (i, worker, try await worker.deliver(batch.plans[i], folder: batch.folder, options: options, journal: journal))
                     } catch is CancellationError {
                         // Cancelled before this worker started. Drain its siblings.
                         return (i, worker, DeliveryReport())

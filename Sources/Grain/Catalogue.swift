@@ -297,6 +297,7 @@ package final class Catalogue {
         db = handle
         if sg_catalogue_pending(db) {
             try verifyBackupRecords()
+            try backUpBeforeUpdate()
             try check(sg_catalogue_commit(db))
         }
     }
@@ -558,5 +559,62 @@ package final class Catalogue {
                 throw Failure("Tracked folders must be local file URLs.")
             }
         }
+    }
+}
+
+// A fingerprint can match several exports, including identical copies.
+// Keep the identity and edit at delivery, even if the original later moves.
+package struct ExportRecord: Decodable, Sendable {
+    package struct Source: Codable, Sendable {
+        package let url: URL
+        package let virtualCopy: String?
+        package let digest: String
+    }
+    package let photo: Source
+    package let edits: Edits
+    package let settings: ExportOptions
+    package let rendering: Int
+    package let finished: Int64
+}
+
+extension Catalogue {
+    // Only the workspace owns the live connection. Hold its transaction for
+    // the final rename and stamp check, never for rendering or hashing.
+    @MainActor package final class Journal {
+        let catalogue: Catalogue
+        package init(_ catalogue: Catalogue) { self.catalogue = catalogue }
+
+        func finish(_ source: Photo, options: ExportOptions, digest: Data,
+                    publish: @Sendable () throws -> FileStamp) throws -> FileStamp {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            func json(_ value: some Encodable) throws -> String {
+                String(decoding: try encoder.encode(value), as: UTF8.self)
+            }
+            let photo = ExportRecord.Source(url: source.url, virtualCopy: source.virtualCopy, digest: source.digest)
+            let db = catalogue.db
+            try digest.withUnsafeBytes { raw in
+                try catalogue.check(sg_catalogue_begin_export(db, json(photo), json(source.edits), json(options),
+                                                             Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress))
+            }
+            defer { sg_catalogue_rollback(db) }
+            let stamp = try publish()
+            do { try catalogue.check(sg_catalogue_commit(db)) }
+            catch { throw Failure("File exported, but its record could not be saved. \(error.localizedDescription)") }
+            return stamp
+        }
+    }
+
+    package func exports(of url: URL) throws -> [ExportRecord] {
+        guard let stamp = try FileStamp(url) else { throw Failure("Cannot find this file.") }
+        let fingerprint = try stamp.verifiedDigest(url)
+        guard let rows = sg_catalogue_exports(db, fingerprint) else { throw failure() }
+        defer { sg_catalogue_rows_close(rows) }
+        var results = [ExportRecord]()
+        while let bytes = try next(rows) {
+            results.append(try JSONDecoder().decode(ExportRecord.self, from: bytes))
+        }
+        guard !results.isEmpty else { throw Failure("This file is not from this catalogue.") }
+        return results
     }
 }

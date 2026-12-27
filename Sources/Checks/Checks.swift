@@ -229,6 +229,7 @@ import UniformTypeIdentifiers
                    "a 60 MP pair limits concurrency only when rendering its edited RAW")
         try await checkJPEGSize(engine: engine, jpeg: jpeg, dng: dng, folder: folder)
         try await conflictChecks(jpeg, engine: engine, folder: folder)
+        try await receiptChecks(jpeg, raw: dng, engine: engine, folder: folder)
         try await deliveryCredit(jpeg, engine: engine, folder: folder)
         try await checkResizeBorders(engine: engine, flat: plain, folder: folder)
         var options = ExportOptions()

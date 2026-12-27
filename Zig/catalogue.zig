@@ -110,7 +110,7 @@ const Catalogue = struct {
         // the native decoder has validated the entire snapshot, including settings.
         const existing = scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='photos'", "1");
         if (!existing or !try self.hasRendering() or
-            !scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('saved_filters','catalogue_metadata')", "2"))
+            !scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('saved_filters','catalogue_metadata','exports','export_values')", "4"))
         {
             if (c.sqlite3_db_readonly(self.db, "main") != 0)
                 return self.fail("This catalogue is read-only. Make it writable to open it.");
@@ -119,6 +119,7 @@ const Catalogue = struct {
             errdefer self.rollback();
             if (create) try self.exec(if (project) project_schema else photos_schema);
             try self.exec(settings_schema);
+            try addExports(self);
             if (!try self.hasRendering()) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
             if (!existing) try self.commit();
         }
@@ -517,6 +518,70 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
         if (sg_catalogue_put_photo(self, key.ptr, record.ptr) != 0) return -1;
     }
     return status(self.commit());
+}
+
+// Keep historical source identities even after a photo leaves the catalogue.
+// Canonical JSON values (photo, edits and settings) are shared across exports.
+fn addExports(self: *Catalogue) Error!void {
+    try self.exec(
+        \\CREATE TABLE IF NOT EXISTS export_values(id INTEGER PRIMARY KEY, value TEXT NOT NULL UNIQUE);
+        \\CREATE TABLE IF NOT EXISTS exports(
+        \\ fingerprint BLOB NOT NULL, photo INTEGER NOT NULL, edits INTEGER NOT NULL,
+        \\ settings INTEGER NOT NULL, rendering INTEGER NOT NULL, finished INTEGER NOT NULL);
+        \\CREATE INDEX IF NOT EXISTS export_fingerprint ON exports(fingerprint);
+    );
+}
+
+// The native host publishes the checked temporary file between begin and
+// commit. A failed publication rolls back the record and any new values.
+pub export fn sg_catalogue_begin_export(self: *Catalogue, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) i32 {
+    self.begin("INSERT INTO export_values(value) VALUES(?),(?),(?) ON CONFLICT(value) DO NOTHING") catch return -1;
+    recordExport(self, photo, edits, settings, rendering, digest) catch {
+        self.rollback();
+        return -1;
+    };
+    return 0;
+}
+
+fn recordExport(self: *Catalogue, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) Error!void {
+    try self.put(&.{ photo, edits, settings });
+    const row = try self.prepare(
+        \\INSERT INTO exports SELECT ?1, p.id, e.id, s.id, ?2, unixepoch()
+        \\FROM export_values p, export_values e, export_values s
+        \\WHERE p.value=?3 AND e.value=?4 AND s.value=?5
+    );
+    defer _ = c.sqlite3_finalize(row);
+    if (c.sqlite3_bind_blob(row, 1, digest, 32, null) != c.SQLITE_OK or
+        c.sqlite3_bind_int64(row, 2, rendering) != c.SQLITE_OK) return self.sqliteFail();
+    for ([_][*:0]const u8{ photo, edits, settings }, 3..) |value, i| {
+        if (c.sqlite3_bind_text(row, @intCast(i), value, -1, null) != c.SQLITE_OK) return self.sqliteFail();
+    }
+    if (c.sqlite3_step(row) != c.SQLITE_DONE) return self.sqliteFail();
+    if (c.sqlite3_changes(self.db) != 1) return self.fail("Cannot save this export.");
+}
+
+pub export fn sg_catalogue_exports(self: *Catalogue, hex: [*:0]const u8) ?*Rows {
+    var digest: [32]u8 = undefined;
+    _ = std.fmt.hexToBytes(&digest, std.mem.span(hex)) catch return null;
+    const rows = self.prepare(
+        \\SELECT json_object('photo',json(p.value),'edits',json(e.value),'settings',json(s.value),
+        \\                   'rendering',x.rendering,'finished',x.finished)
+        \\FROM exports x JOIN export_values p ON x.photo=p.id JOIN export_values e ON x.edits=e.id
+        \\JOIN export_values s ON x.settings=s.id WHERE x.fingerprint=? ORDER BY x.rowid DESC
+    ) catch return null;
+    // The cursor outlives the Swift buffer.
+    const copy = c.sqlite3_malloc(32) orelse {
+        _ = status(self.fail("Cannot query exports."));
+        _ = c.sqlite3_finalize(rows);
+        return null;
+    };
+    @memcpy(@as([*]u8, @ptrCast(copy))[0..32], &digest);
+    if (c.sqlite3_bind_blob(rows, 1, copy, 32, c.sqlite3_free) != c.SQLITE_OK) {
+        _ = status(self.sqliteFail());
+        _ = c.sqlite3_finalize(rows);
+        return null;
+    }
+    return rows;
 }
 
 const testing = std.testing;
