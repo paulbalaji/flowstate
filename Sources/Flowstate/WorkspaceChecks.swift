@@ -12,6 +12,17 @@ import SwiftUI
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
+        func saved() -> NSDictionary {
+            CFPreferencesCopyMultiple(nil, "com.paulbalaji.flowstate" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        }
+        guard keepSettings(in: root) else { throw Failure("Cannot keep the settings of a test run apart") }
+        let before = saved()
+        UserDefaults.standard.set(5, forKey: "canvasShade")
+        UserDefaults.standard.synchronize()
+        guard NSDictionary(contentsOf: root.appending(path: "Settings.plist"))?["canvasShade"] as? Int == 5, saved() == before else {
+            throw Failure("A test run saves its settings in the user's")
+        }
+        print("PASS a test run keeps its settings in its own folder")
         let library = try Library(catalogue: Catalogue(at: root))
         func key(_ input: String) throws {
             guard let action = WorkspaceShortcut.resolve(input, develop: library.develop,
@@ -685,7 +696,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
 
 @MainActor private func checkSettings(_ root: URL) throws {
     let project = root.appending(path: "Settings.flowstate")
-    let suite = UUID().uuidString
+    let suite = root.appending(path: "Subsets").path
     guard let defaults = UserDefaults(suiteName: suite) else { throw Failure("Temporary subset preferences") }
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(["Legacy": ["whiteBalance", "unknownField"], "Malformed": 42], forKey: SettingsSubsets.key)

@@ -20,6 +20,8 @@ def main():
     parser.add_argument("project", type=Path)
     parser.add_argument("--inspect", action="store_true", help="Check matches without decoding or creating a project")
     args = parser.parse_args()
+    if "SILVERGRAIN_HOME" in os.environ and "FLOWSTATE_HOME" not in os.environ:  # old name
+        parser.error("Use FLOWSTATE_HOME instead of SILVERGRAIN_HOME.")  # old name
     os.umask(0o077)
     project = args.project.resolve()
     report = project.with_suffix(".report.json")
