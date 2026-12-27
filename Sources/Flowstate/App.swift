@@ -231,8 +231,7 @@ struct Workspace: View {
 
     func moduleBar(height: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Image(systemName: "camera.aperture").font(.system(size: 23)).foregroundStyle(Color(white: 0.78))
-            Text("flowstate").font(.system(size: 16, weight: .medium)).padding(.leading, 8)
+            Text("flowstate").font(.system(size: 16, weight: .medium))
             Divider().frame(height: 15).padding(.horizontal, 12)
             Menu {
                 ProjectActions(projects: projects)
