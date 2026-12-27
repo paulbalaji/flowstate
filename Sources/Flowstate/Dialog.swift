@@ -238,10 +238,12 @@ private struct ExportPanel: View {
     @ViewState private var jpegminiAvailable = false
     @ViewState private var checking: Task<Void, Never>?
     @ViewState private var managingPresets = false
+    @ViewState private var sample: Result<ExportOptions.Example, Error>?
+    @ViewState private var includeCredit = false
 
     private var defaults: ExportOptions {
         var settings = ExportOptions()
-        settings.includeCredit = lib.sheetSelection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
+        settings.includeCredit = includeCredit
         settings.jpegmini = rememberJPEGmini
         return settings
     }
@@ -277,9 +279,10 @@ private struct ExportPanel: View {
             }
         }
         do {
-            let names = try export.filenames(lib.sheetSelection)
+            guard let example = try sample?.get(), example.format == export.format else { return ("Preparing filenames…", nil) }
+            let names = try example.filenames(export)
             guard let first = names.first else { return ("Nothing to export in this format", nil) }
-            let label = names.count == 1 ? first : "\(names.count) files  ·  " + names.prefix(2).joined(separator: ", ")
+            let label = example.count == 1 ? first : "\(example.count) files  ·  " + names.joined(separator: ", ")
             return (label, export)
         } catch {
             return (error.localizedDescription, nil)
@@ -369,8 +372,17 @@ private struct ExportPanel: View {
             let available = await JPEGmini.application() != nil
             if !Task.isCancelled { jpegminiAvailable = available }
         }
+        .task(id: options.format) {
+            do {
+                let result = try await options.example(lib.sheetSelection)
+                if !Task.isCancelled { sample = .success(result) }
+            } catch {
+                if !Task.isCancelled { sample = .failure(error) }
+            }
+        }
         .onDisappear { checking?.cancel() }
         .onAppear {
+            includeCredit = lib.sheetSelection.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
             if lib.exportNotice != nil, let previous = lib.previousExport { apply(previous.options) }
             else { options = defaults }
         }

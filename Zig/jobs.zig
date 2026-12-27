@@ -93,6 +93,12 @@ const Batch = extern struct {
     first: i64,
     padded: bool,
     jpeg: bool,
+    both: bool,
+};
+
+const Counts = extern struct {
+    groups: usize = 0,
+    files: usize = 0,
 };
 
 const Delivery = struct {
@@ -106,11 +112,12 @@ fn compatible(x: Text, y: Text) bool {
     return x.len == 0 or y.len == 0 or std.mem.eql(u8, x, y);
 }
 
-fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch) ![]u8 {
+fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch, example: ?*Counts) ![]u8 {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const a = arena.allocator();
     const prefix = batch.prefix.read(bytes);
+    if (example) |counts| counts.* = .{};
     const Family = struct { count: usize = 0, raw: ?Source = null, jpeg: ?Source = null };
     var families: std.StringHashMapUnmanaged(Family) = .empty;
     for (photos, 0..) |input, slot| {
@@ -141,6 +148,16 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch) ![]u8 {
                 try seen.put(a, raw.id, {});
                 try seen.put(a, jpeg.id, {});
             }
+        }
+        // Later siblings still affect pairing and the last valid sequence number.
+        // Only the first two output groups need stems for the dialogue.
+        if (example) |counts| {
+            if (!batch.jpeg and item.raw == null) continue;
+            counts.groups += 1;
+            const shown = counts.files;
+            counts.files += if (batch.both and item.raw != null) @as(usize, 2) else 1;
+            if (shown >= 2) continue;
+            if (shown == 1 and batch.both) item.raw = null;
         }
         if (batch.jpeg or item.raw != null) {
             if (prefix.len != 0) {
@@ -174,8 +191,8 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch) ![]u8 {
     return std.json.Stringify.valueAlloc(alloc, result.items, .{});
 }
 
-export fn sg_delivery_plan(data: [*]const u8, photos: [*]const Input, count: usize, batch: Batch, size: *usize) ?[*]u8 {
-    const output = plan(data, photos[0..count], batch) catch |err| {
+export fn sg_delivery_plan(data: [*]const u8, photos: [*]const Input, count: usize, batch: Batch, example: ?*Counts, size: *usize) ?[*]u8 {
+    const output = plan(data, photos[0..count], batch, example) catch |err| {
         size.* = if (err == error.Sequence) 1 else 0;
         return null;
     };

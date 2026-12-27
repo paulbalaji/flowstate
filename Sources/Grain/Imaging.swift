@@ -30,13 +30,6 @@ package struct ExportOptions: Sendable, Codable, Equatable {
 extension Photo {
     package func retryPreviewOnReconnect(edge: Int, original: Bool = false) -> Bool { isRaw }
 
-    // A normally stable thumbnail can fail if both the proxy and the original
-    // are unavailable. Retry once per audit without invalidating other cells.
-    package func retryFailedThumbnail(edge: Int, failedAt: Int?, revision: Int) -> Bool {
-        guard isRaw, edge == 640, let failedAt else { return false }
-        return failedAt != revision
-    }
-
     package func needsRawPreview(edge: Int) -> Bool {
         isRaw && (edge == 2048 || edge == 512)
     }

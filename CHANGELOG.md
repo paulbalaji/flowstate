@@ -10,13 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Reopen a project on this Mac at the same photo in Library or Develop, with your folder or collection, filters, sort order and place in the grid. If the photo is gone or hidden, the grid opens at a nearby photo.
 - Choose **Second copy** in Import to check two destinations independently against the card. The report tells you which copy failed.
-- Drop an exported photo on the window or choose File → Find Exported Edit to open the original and save the exported edit as a snapshot or virtual copy. If several exports match, flowstate selects the one with the same filename first. Use the arrow keys to compare possible matches. The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
+- Drop an exported photo on the window or choose File → Find Exported Edit to open the original and save the exported edit as a snapshot or virtual copy. If several exports match, flowstate selects the one with the same filename first. Use the arrow keys to compare possible matches. The catalogue stores export details privately.
 - Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N creates a collection from the selection. New Project moves to ⌥⌘N.
 - Preview presets, profiles and grain types on the photo and in Navigator before you click. In Presets, use ↑ and ↓ to preview, Return to apply or Escape to go back.
 - Press ⇧⌘N in Develop or use the + beside Presets to save chosen settings as a preset. Organise presets in folders and reuse them in any catalogue. Undo restores the previous settings if you replace a preset. Choose Rotate (Transform) separately from Crop & 90° Turns when saving, copying or syncing.
 - Save export settings as presets. **Export Again** (⌥⇧⌘E) uses the previous folder and settings for the current selection. Successful exports offer **Show in Finder** without a dialogue.
 - Skip, number or confirm replacement of existing exports. Replace asks each time and keeps the previous file in the Trash or, if unavailable, beside the new file with a number.
-- After a failed or cancelled export, see what was written, replaced or skipped. If a catalogue record could not be saved, the finished file stays out of retries. Select the missing photos in Library or try just those files again.
+- After a failure or cancellation, see counts and retry missing files. A finished file stays out of retries even if the catalogue could not save its details.
 - Set and search credit, copyright and keywords for a selection. JPEGs and TIFFs include these details by default if a selected photo has a credit or copyright.
 - Choose Standard, Speckled, Coarse, Soft Colour or Night Colour in Grain. The two colour types stay neutral in Monochrome.
 - Check focus at 100% or 200% in Loupe and Develop. Click to zoom, drag to pan and keep the same area in view as you step through photos.
@@ -47,6 +47,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Clearing a shared keyword such as Café removes it from every selected photo, however the accent was typed.
+- Stop Tracking and Locate Folder act on the chosen folder even when two names look identical.
+- **Before** keeps showing the original on both displays while you browse presets, profiles and grain types.
+- Typing a filename prefix in Export stays responsive with thousands of photos selected.
 - Develop reports persistent display failures and marks transparent PNG and TIFF photos as previews when full-size detail is unavailable.
 - The grid toolbar fits the smallest window. In narrow windows, open Shooting Statistics from the Library menu.
 - When every file is skipped, Export says nothing was exported.

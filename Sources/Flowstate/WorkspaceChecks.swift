@@ -556,13 +556,14 @@ private var hasSession: Bool { CGSessionCopyCurrentDictionary() != nil }
 }
 
 func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1, height: Int = 1,
-                    iso: Double? = nil, version: Int = Rendering.current) throws -> Photo {
+                    iso: Double? = nil, version: Int = Rendering.current, keywords: [String]? = nil) throws -> Photo {
     var record: [String: Any] = [
         "url": url.absoluteString, "digest": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
         "width": width, "height": height, "camera": camera, "lens": "", "capture": "2026:04:20 05:12:09", "settings": "",
         "tags": [], "correctable": false, "flag": "none", "rating": 0, "photographer": "",
         "albums": ["Set"], "rendering": ["version": version], "edits": try JSONSerialization.jsonObject(with: JSONEncoder().encode(Edits()))
     ]
+    record["creditKeywords"] = keywords
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
 }
@@ -1064,7 +1065,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     let decomposed = URL(string: home.absoluteString + "/A%CC%8A.jpg")!
     var first = try workspacePhoto(composed, bytes: Data([1]))
     var source = try workspacePhoto(home.appending(path: "active.jpg"), bytes: Data([2]))
-    let hidden = try workspacePhoto(decomposed, bytes: Data([3]))
+    var hidden = try workspacePhoto(decomposed, bytes: Data([3]))
+    first.albums = ["Café"]
+    hidden.albums = ["Cafe\u{301}"]
     first.rating = 5
     source.rating = 5
     try catalogue.save([first, source, hidden])
@@ -1072,6 +1075,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     let undo = UndoManager()
     undo.groupsByEvent = false
     lib.undo = undo
+    lib.scope = .album("Café")
+    guard lib.visible.map(\.id) == [first.id, hidden.id] else { throw Failure("Missing collection member") }
+    lib.scope = .all
     lib.filter.stars = 5
     lib.select(first)
     lib.select(source, modifiers: .command)
@@ -1093,18 +1099,18 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.select(first)
     lib.select(hidden, modifiers: .command)
     guard lib.selection.map(\.digest) == [first.digest, hidden.digest], lib.active?.digest == hidden.digest,
-          try ExportOptions().plan(lib.selection).count == 2 else {
+          try ExportOptions().plan(lib.selection).flatMap(\.filenames) == ["Å.jpg", "Å-2.jpg"] else {
         throw Failure("Equivalent filenames lost a selection or export")
     }
     undo.beginUndoGrouping()
-    lib.change([first.id]) { $0.albums.remove("Set") }
+    lib.change([first.id]) { $0.albums.remove("Cafe\u{301}") }
     undo.endUndoGrouping()
     undo.undo()
     // Redo changes the collection before the first search can publish.
     lib.filter.search = "active"
-    lib.filter.search = "Å Set"
+    lib.filter.search = "Å Café"
     undo.redo()
-    guard try catalogue.load().map({ $0.albums.contains("Set") }) == [false, true, true] else {
+    guard try catalogue.load().map({ $0.albums.contains("Café") }) == [false, false, true] else {
         throw Failure("Removed the wrong collection member")
     }
     try waitFor("Search did not finish") { !lib.visible.isEmpty }
@@ -2526,6 +2532,12 @@ func checkMixedDeliveries(_ root: URL) throws {
             lib.select(photos[0])
             lib.selected = Set(photos[0...1].map(\.id))
             lib.autoSync = sync
+            lib.send(.before)
+            for choice in [Library.Choice.preset(preset), .profile(.mono), .grain(.coarse)] {
+                lib.preview(choice)
+                guard lib.before, lib.previewEdits(for: photos[0]) == nil else { throw Failure("Preview replaced Before") }
+            }
+            lib.send(.before)
             lib.preview(.preset(preset))
             guard lib.previewEdits(for: photos[0])?.exposure == 1, lib.previewEdits(for: photos[1]) == nil,
                   lib.previewPhoto(photos[0]).edits.exposure == 0, lib.active?.edits.exposure == 0, !undo.canUndo else {
@@ -2892,11 +2904,15 @@ private func checkImportSafety() throws -> Bool {
     projects.open(nil)
     try waitFor("Cannot close the old project") { !projects.opening }
     guard projects.library !== lib, lib.exportSummary == nil else { throw Failure("Unverified export reported") }
-    var drained = false
-    Task { await job.value; drained = true }
+    var search: Result<OriginalSearch, Error>?
+    Task {
+        await job.value
+        do { search = .success(try await Catalogue.Journal(catalogue).findOriginal(first, in: photos, engine: lib.viewer)) }
+        catch { search = .failure(error) }
+    }
     release.signal()
-    try waitFor("Replacement did not finish") { drained }
-    guard lib.exportSummary == nil, (try? catalogue.exports(of: first)) == nil,
+    try waitFor("Replacement did not finish") { search != nil }
+    guard lib.exportSummary == nil, try search?.get().matches.contains(where: { $0.exact }) == false,
           !FileManager.default.fileExists(atPath: folder.appending(path: photos[1].name).path),
           try catalogue.load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
         throw Failure("Cancelled export wrote another file or lost a newer edit")
@@ -3203,6 +3219,16 @@ private struct PanelHost: View {
     let catalogue = try Catalogue(at: root.appending(path: "Credit"))
     var first = try workspacePhoto(root.appending(path: "a.jpg"), bytes: Data([1]))
     var second = try workspacePhoto(root.appending(path: "b.jpg"), bytes: Data([2]))
+    // Read two spellings from old records, including a duplicate on one photo.
+    var a = try workspacePhoto(first.url, bytes: Data([1]), keywords: ["Café", "Cafe\u{301}"])
+    var b = try workspacePhoto(second.url, bytes: Data([2]), keywords: ["Cafe\u{301}", "Cafe"])
+    var clear = CreditEdit([a, b])
+    clear.keywords = ""
+    clear.apply(to: &a)
+    clear.apply(to: &b)
+    guard clear.shared == ["Café"], a.keywords.isEmpty, b.keywords == ["Cafe"] else {
+        throw Failure("Clearing a shared keyword kept an equivalent spelling or removed a different word")
+    }
     var keywords = CreditEdit([first])
     keywords.add("Proof")
     first.photographer = "Alex"

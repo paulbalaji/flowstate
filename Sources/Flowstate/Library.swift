@@ -273,7 +273,7 @@ final class Library {
     }
 
     private func show(_ choice: Choice) {
-        guard develop, !cropTool, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
+        guard develop, !before, !cropTool, !presenting, draft == nil, keyboard.drag == nil, heldPanel == nil,
               var photo = active, canEdit(photo) else { return }
         switch choice {
         case .profile(let profile): photo.edits.profile = profile
