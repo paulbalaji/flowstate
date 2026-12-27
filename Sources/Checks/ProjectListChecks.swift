@@ -118,8 +118,8 @@ extension Checks {
     }
 
     /// Reading another project leaves its folder exactly as it was, whatever state it is in.
-    static func projectReadChecks(_ sample: Photo, root: URL) throws {
-        let folder = root.appending(path: "Read Only"), cache = root.appending(path: "Read Only Cache")
+    static func projectReadChecks(_ sample: Photo, root: URL) async throws {
+        let manager = FileManager.default, folder = root.appending(path: "Read Only"), cache = root.appending(path: "Read Only Cache")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appending(path: "Other.flowstate")
         var second = sample.copyVersion()
@@ -137,6 +137,9 @@ extension Checks {
         let plain = try state()
         let photos = try Catalogue.read(file, cache: cache)
         try expect(try photos.map(\.id) == [sample.id, second.id] && photos[1].rating == 4 && state() == plain, "reading a project that isn't open changes nothing")
+        let record = ProjectRecord(file), copy = root.appending(path: "Read Only Backup.flowstate")
+        try await Catalogue.backup(record, at: file, to: copy)
+        try expect(try state() == plain && manager.fileExists(atPath: copy.path), "backing up a project that isn't open changes nothing")
 
         // A log that holds photos the file doesn't have yet, then one without its log.
         var db: OpaquePointer?
@@ -159,7 +162,8 @@ extension Checks {
         sqlite3_close(db)
         try Data("recovery".utf8).write(to: journal)
         let crashed = try state()
-        try expect(try (try? Catalogue.read(file, cache: cache)) == nil && state() == crashed, "a project that needs recovery is left alone")
+        let recovered: ()? = try? await Catalogue.backup(record, at: file, to: root.appending(path: "Read Only Crashed.flowstate"))
+        try expect(try (try? Catalogue.read(file, cache: cache)) == nil && recovered == nil && state() == crashed, "a project that needs recovery is left alone, also by Back Up")
         try FileManager.default.removeItem(at: folder)
     }
 

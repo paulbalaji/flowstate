@@ -83,7 +83,7 @@ import UniformTypeIdentifiers
         try await filterChecks(photo, engine: engine)
         try await projectChecks(photo, root: root)
         try await projectListChecks(photo, root: root)
-        try projectReadChecks(photo, root: root)
+        try await projectReadChecks(photo, root: root)
         try projectPictureChecks(photo, root: root)
         try await backupChecks(root: root)
         try await presetChecks(photo, engine: engine)
