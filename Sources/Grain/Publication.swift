@@ -18,6 +18,14 @@ final class DestinationDirectory: Sendable {
         return fd < 0 ? nil : FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
+    // Ejecting a drive leaves this handle dead even after the same drive returns.
+    // A folder that was only moved or swapped keeps its handle and still fails the check below.
+    func reconnected(at location: WriteLocation) -> DestinationDirectory {
+        var info = stat()
+        guard fstat(fileDescriptor, &info) != 0, location.reconnected else { return self }
+        return (try? DestinationDirectory(location.folder, ejectable: true)) ?? self
+    }
+
     deinit {
         if Thread.isMainThread {
             DispatchQueue.global(qos: .utility).async { [handle] in try? handle.close() }

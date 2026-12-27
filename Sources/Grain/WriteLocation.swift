@@ -28,6 +28,9 @@ struct WriteLocation: Codable, Sendable {
         return disk?.isVolume != true || (uuid != nil && disk?.volumeUUIDString != uuid)
     }
 
+    // Without an identifier, another drive could be using the same path.
+    var reconnected: Bool { uuid != nil && !disconnected }
+
     func catalogueFailure(_ db: OpaquePointer?) -> Failure {
         let message = String(cString: sg_catalogue_error(db))
         let code = sg_catalogue_errno(db)

@@ -540,6 +540,7 @@ extension Imaging {
             await journal?.started(output.name)
             do {
                 try Task.checkCancellation()
+                guard !location.disconnected else { throw POSIXError(.ENODEV) }
                 try parent.checkDirectory(location.folder, during: "export")
                 if output.replacing == nil, FileManager.default.fileExists(atPath: destination.path) {
                     report.skipped.append("\(output.name) · Already exists.")
@@ -586,7 +587,8 @@ extension Imaging {
                                     progress: @MainActor @Sendable (Int, [Photo.ID], Set<Photo.ID>) -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
         let options = batch.options
         let workers = batch.workers(memory: memory)
-        let hold = batch.parent.hold()
+        let parent = batch.parent.reconnected(at: batch.location)
+        let hold = parent.hold()
         defer { try? hold?.close() }
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
             var results = [DeliveryReport](repeating: DeliveryReport(), count: batch.count)
@@ -594,7 +596,7 @@ extension Imaging {
             func submit(_ worker: Imaging) {
                 guard let i = queue.next() else { return }
                 group.addTask(priority: .utility) {
-                    let result = try await worker.deliver(batch.plans[i], location: batch.location, parent: batch.parent, options: options, journal: journal)
+                    let result = try await worker.deliver(batch.plans[i], location: batch.location, parent: parent, options: options, journal: journal)
                     return (i, worker, result)
                 }
             }

@@ -54,7 +54,6 @@ extension Checks {
                 throw failure
             }
             try disk("detach", volume.path)
-            try manager.removeItem(at: image)
             guard let pending else { throw Failure("Missing eject fixture") }
             let stopped = try await engine.export(pending)[0]
             let file = volume.appending(path: "Pending-0001.jpg")
@@ -62,6 +61,15 @@ extension Checks {
             try expect(stopped.written.isEmpty && !manager.fileExists(atPath: file.path) &&
                        stopped.failed == ["Pending-0001.jpg · “FSTEST” is disconnected. Reconnect it and try again. Originals are safe. No partial file was exported."],
                        "\(format) never delivers into a bare mount folder after ejection \(stopped.failed)")
+            try disk("attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
+            let again = pending.retry([stopped])
+            let resumed: DeliveryReport?
+            if let again { resumed = try await engine.export(again)[0] } else { resumed = nil }
+            let arrived = manager.fileExists(atPath: file.path)
+            try disk("detach", volume.path)
+            try manager.removeItem(at: image)
+            try expect(resumed?.failed == [] && arrived,
+                       "\(format) carries on after the same drive reconnects \(resumed?.failed ?? [])")
         }
         print("Export and replacement checks across all four file systems took \(deliveryTime)")
     }
