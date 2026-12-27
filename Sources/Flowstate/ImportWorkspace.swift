@@ -251,6 +251,7 @@ struct ImportWorkspace: View {
             roots = []
             message = "Drive disconnected. Choose another source."
         }
+        .onChange(of: copy && second != nil, initial: true) { selection.secondCopy = copy && second != nil }
         .onDisappear { probing?.cancel(); selection.cancel() }
         .task(id: saved) {
             guard let saved else { return }
@@ -311,7 +312,7 @@ struct ImportWorkspace: View {
             message = "Choose a photo folder inside this location."
             return
         }
-        selection.scan(roots, folderCount: folderCount, catalogue: lib.photos)
+        selection.scan(roots, folderCount: folderCount, in: lib)
     }
 
     private func chooseFiles() {
@@ -337,7 +338,7 @@ struct ImportWorkspace: View {
         guard !copy || destination != nil && shortage == nil else { return }
         lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? second : nil,
                    subfolder: subfolder,
-                   omitted: selection.files.count - selection.selectedCount,
+                   listed: selection.files, safe: selection.safe,
                    photographer: credit, reviewing: reviewing, saved: saved, tracking: track && !copy ? trackable : nil)
         lib.sheet = nil
     }

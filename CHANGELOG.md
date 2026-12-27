@@ -14,14 +14,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
-- Photos that are already in the catalogue are marked in Import and start without a tick. **Select them** ticks them all.
+- Photos that are already in the catalogue are marked in Import and start without a tick, as long as the original and its XMP file on your drive haven’t changed. **Select them** ticks them all. With a second copy, every photo is ticked and checked again.
 - Shift-click in Import ticks or unticks every photo from the last one you clicked.
 - Eject a card from the list of sources in Import.
 - Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again, and counts them while it checks them.
 - Quitting while photos are being added asks first, as it does while they are being copied.
 - Import counts the photos while it scans a folder, and says how many were already there after a copy.
 - When an import stops or photos fail, you see one line for each reason instead of one for each photo.
-- Once every copy has been checked, Import says that you can take the card out. The import then goes on without it.
+- Once every copy has been checked, Import says that you can take the card out, and how many photos weren’t copied. The import then goes on without the card.
+- Each XMP file is copied right after its photo. If you stop, a photo without its XMP file counts as not copied.
 - Previews take up less space. An edit replaces the preview it drew before instead of leaving it on disk.
 
 ### Fixed

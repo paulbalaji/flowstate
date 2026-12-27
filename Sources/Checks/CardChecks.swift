@@ -87,6 +87,23 @@ extension Checks {
                        && !manager.fileExists(atPath: refused.path) && Data(contentsOf: accepted) == Data([1]),
                        "only the drive with the verified photo receives the sidecar")
         }
+        let two = first.appending(path: "IMG_1002.jpg"), folder = shoot.appending(path: "Safety")
+        try bytesB.write(to: two)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+        let copying = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: [])
+        let order = try await copying.plan([a, two])
+        try expect(order.items.map(\.url) == [a, xmp, two], "an XMP file is copied right after its photo")
+        var safety = CardSafety([a], plan: order), steps = [safety.left(of: [a, two])]
+        for item in order.items {
+            guard try await copying.copy(item, second: nil).failures.isEmpty else { throw Failure("Copy failed") }
+            safety.copied(item)
+            steps.append(safety.left(of: [a, two]))
+        }
+        try expect(steps == [2, 2, 1, 0], "a photo needs its card until its XMP file has been copied")
+        try Data([2]).write(to: folder.appending(path: "IMG_1001.XMP"), options: .atomic)
+        safety.lost(await copying.sources(of: await copying.recheck()))
+        try expect(safety.safe == [two], "a photo needs its card again if the copy of its XMP file changes")
+        try manager.removeItem(at: two)
         try manager.removeItem(at: xmp)
 
         let swapped = shoot.appending(path: "Swapped"), otherFolder = shoot.appending(path: "Other")
@@ -132,14 +149,19 @@ extension Checks {
                        "the volume decides which spelling belongs to a RAW and JPEG pair")
         }
 
-        // Before a whole file is read, only a photo without any doubt counts as imported.
+        // Before a whole file is read, only a photo without any doubt no longer needs the card.
+        let evidence = root.appending(path: "Evidence")
+        try manager.createDirectory(at: evidence, withIntermediateDirectories: false)
         func imported(_ files: [URL], _ photos: [Photo]) async throws -> Set<URL> {
-            try await Imaging.imported(files, in: photos, onCard: { $0.path.hasPrefix(cardA.path) }) { _, _ in }
+            _ = try await OriginalAudit(cache: evidence).review(photos)
+            return try await CardSafety.imported(files, in: photos, audit: OriginalAudit(cache: evidence),
+                                                 onCard: { $0.path.hasPrefix(cardA.path) }) { _, _ in }
         }
         let stranger = first.appending(path: "new.jpg")
         try manager.copyItem(at: a, to: stranger)
+        let unread = try await CardSafety.imported([a], in: [photo], audit: OriginalAudit(cache: evidence)) { _, _ in }
         let back = try await imported([a, stranger], [photo]), added = try await imported([photo.url], [photo])
-        try expect(try await imported([a], []).isEmpty && back == [a] && added == [photo.url],
+        try expect(try await imported([a], []).isEmpty && unread.isEmpty && back == [a] && added == [photo.url],
                    "a card that comes back shows which photos are in the catalogue")
         let same = try Data(contentsOf: a)
         try (same + Data([0])).write(to: a)
@@ -154,6 +176,13 @@ extension Checks {
         let place = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
         let left = try await engine.reference(place.list([a])[0])
         try expect(try await imported([a], [left]).isEmpty, "a photo that is still only on the card counts as new")
+
+        // A RAW and its JPEG need the card until both are in the catalogue.
+        let partner = first.appending(path: "IMG_1001.png")
+        try Data([1]).write(to: partner)
+        let pairAlone = try await imported([a], [photo]), pairMissing = try await imported([a, partner], [photo])
+        try expect(pairAlone == [a] && pairMissing.isEmpty, "a photo waits for the other format of the same shot")
+        try manager.removeItem(at: partner)
 
         let offline = root.appending(path: "Offline")
         try manager.moveItem(at: cardA, to: offline)

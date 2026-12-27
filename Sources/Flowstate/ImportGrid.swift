@@ -8,9 +8,21 @@ final class ImportSelection {
     private(set) var scanning = false
     private(set) var error: String?
     private(set) var folderCount = 0
-    /// Photos that are already in the catalogue. They start without a tick.
-    private(set) var known = Set<URL>()
-    private(set) var knownSelected = false
+    /// Photos that no longer need their card. They are marked and start without a tick.
+    private(set) var safe = Set<URL>()
+    private(set) var safeSelected = false
+    private var imported = Set<URL>()
+    /// Nothing says whether an earlier import made a second copy, so every photo has to be checked for one.
+    var secondCopy = false {
+        didSet { if secondCopy != oldValue { mark() } }
+    }
+
+    private func mark() {
+        select(imported, secondCopy)
+        safe = secondCopy ? [] : imported
+        safeSelected = false
+    }
+
     /// How far a scan is: the files it has found, then what it says about them.
     private(set) var found = 0
     private(set) var progress: String?
@@ -71,14 +83,14 @@ final class ImportSelection {
         (exceptions, exceptionBytes) = (changed, bytes)
     }
 
-    func selectKnown(_ enabled: Bool) {
-        select(known, enabled)
-        knownSelected = enabled
+    func selectSafe(_ enabled: Bool) {
+        select(safe, enabled)
+        safeSelected = enabled
     }
 
     func selectAll(_ enabled: Bool) {
         included = enabled
-        knownSelected = enabled
+        safeSelected = enabled
         exceptions.removeAll()
         anchor = nil
         exceptionBytes = 0
@@ -96,7 +108,8 @@ final class ImportSelection {
     func reset(folderCount: Int = 0) {
         cancel()
         files = []
-        known = []
+        safe = []
+        imported = []
         progress = nil
         found = 0
         totalBytes = nil
@@ -115,27 +128,29 @@ final class ImportSelection {
         files = additions.filter { seen.insert($0).inserted }
     }
 
-    func scan(_ roots: [URL], folderCount: Int, catalogue photos: [Photo]) {
+    func scan(_ roots: [URL], folderCount: Int, in lib: Library) {
         reset(folderCount: folderCount)
         guard roots.allSatisfy(\.isFileURL) else {
             error = "Choose local files or folders."
             return
         }
         scanning = true
-        let listing = listing
+        let listing = listing, photos = lib.photos
+        // Apart from the audit under way, which can take minutes.
+        let audit = OriginalAudit(cache: lib.catalogue.previews, project: lib.catalogue.projectURL)
         task = Task { [weak self] in
             do {
                 let found = try await Self.discover(roots) { count in
                     Task { @MainActor in if let self, self.listing == listing { self.found = count } }
                 }
-                let known = try await Imaging.imported(found, in: photos) { checked, total in
+                let imported = try await CardSafety.imported(found, in: photos, audit: audit) { checked, total in
                     guard !Task.isCancelled else { return }
                     self?.progress = "Comparing \(checked.formatted()) of \(total.formatted()) with the catalogue…"
                 }
                 try Task.checkCancellation()
                 self?.files = found
-                self?.known = known
-                self?.selectKnown(false)
+                self?.imported = imported
+                self?.mark()
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.error = error.localizedDescription
@@ -205,13 +220,13 @@ struct ImportGrid: View {
                 }
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
             }
-            if !selection.known.isEmpty {
-                let count = selection.known.count, selected = selection.knownSelected
+            if !selection.safe.isEmpty {
+                let count = selection.safe.count, selected = selection.safeSelected
                 HStack(spacing: 6) {
                     Text("\(count) \(count == 1 ? "photo is" : "photos are") already in the catalogue")
                         .font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1)
                     Spacer(minLength: 0)
-                    Button(selected ? "Deselect them" : "Select them") { selection.selectKnown(!selected) }
+                    Button(selected ? "Deselect them" : "Select them") { selection.selectSafe(!selected) }
                         .accessibilityLabel(selected ? "Deselect photos already in the catalogue" : "Select photos already in the catalogue")
                 }
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
@@ -251,7 +266,7 @@ private struct ImportTile: View {
     @ViewState private var failed = false
 
     var body: some View {
-        let checked = selection.isSelected(url), known = selection.known.contains(url)
+        let checked = selection.isSelected(url), safe = selection.safe.contains(url)
         Button { selection.click(url, range: NSApp.currentEvent?.modifierFlags.contains(.shift) == true) } label: {
             VStack(spacing: 0) {
                 Color.clear.aspectRatio(1.5, contentMode: .fit)
@@ -269,10 +284,10 @@ private struct ImportTile: View {
                     Image(systemName: checked ? "checkmark.square" : "square").font(.system(size: 13))
                     VStack(alignment: .leading, spacing: 0) {
                         ViewThatFits(in: .vertical) {
-                            if !known { Text(url.lastPathComponent).fixedSize(horizontal: false, vertical: true) }
+                            if !safe { Text(url.lastPathComponent).fixedSize(horizontal: false, vertical: true) }
                             Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                         }.font(.fileName(Style.body))
-                        if known { Text("In catalogue").font(.system(size: Style.small)).lineLimit(1) }
+                        if safe { Text("In catalogue").font(.system(size: Style.small)).lineLimit(1) }
                     }.frame(maxHeight: 30)
                     Spacer(minLength: 0)
                 }.foregroundStyle(checked ? Color.active : .restInk).frame(height: 36)
@@ -281,7 +296,7 @@ private struct ImportTile: View {
             .background(checked ? Color.selected : .clear).contentShape(Rectangle())
         }
         .buttonStyle(BareButtonStyle()).accessibilityLabel(url.lastPathComponent)
-        .accessibilityAddTraits(checked ? .isSelected : []).accessibilityValue(known ? "In catalogue" : "")
+        .accessibilityAddTraits(checked ? .isSelected : []).accessibilityValue(safe ? "In catalogue" : "")
         .help(failed ? "Preview unavailable · \(url.path)" : url.path)
         .task(id: url) {
             let preview = await selection.previews.thumbnail(url)

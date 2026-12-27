@@ -261,6 +261,7 @@ import os
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app") { try checkAppMenu(root) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
+        check("Nobody is told that a photo is off the card before everything that belongs to it is") { try checkCardSafety(root) }
         check("The Lens panel never describes another photo") { try checkLensText(root) }
         check("the window opens at the next start, also after it was closed and with macOS set to keep windows") { try checkReopening(root) }
         check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
@@ -1632,6 +1633,98 @@ let menuCheck = "--check-menu"
     guard opened < files.count, other.error == nil, other.photos.count == files.count + 1 else {
         throw Failure("Taking the card out stopped the import at \(other.photos.count) photos: \(other.error ?? other.status)")
     }
+}
+
+@MainActor private func checkCardSafety(_ root: URL) throws -> Bool {
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Card safety", directoryHint: .isDirectory)
+    let card = base.appending(path: "DCIM", directoryHint: .isDirectory), shoot = base.appending(path: "Shoot", directoryHint: .isDirectory)
+    for folder in [card, shoot] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+    /// A photo with a capture time and an XMP file.
+    func shot(_ name: String, _ n: Int) throws -> URL {
+        let url = card.appending(path: name + ".jpg")
+        guard let source = try CGImageSourceCreateWithData(workspaceJPEG() as CFData, nil),
+              let target = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else { throw Failure("No photo") }
+        let date = String(format: "2026:01:12 09:%02d:%02d", n / 60, n % 60)
+        CGImageDestinationAddImageFromSource(target, source, 0, [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: date]] as CFDictionary)
+        guard CGImageDestinationFinalize(target) else { throw Failure("No photo") }
+        try Data(name.utf8).write(to: card.appending(path: name + ".xmp"))
+        return url
+    }
+    let few = try ["a", "b", "c"].enumerated().map { try shot($1, $0) }
+    let lib = try Library(catalogue: Catalogue(at: base.appending(path: "Project")))
+    defer { lib.stopMonitoring() }
+    func copy(_ files: [URL], to name: String) throws {
+        lib.ingest(files, destination: shoot, subfolder: name, photographer: name)
+        try waitFor("The copy did not finish") { lib.job == nil }
+        lib.monitor?.resume()
+        try waitFor("The originals were not checked") { !lib.checkingOriginals }
+        guard lib.error == nil else { throw Failure("Copy: \(lib.error ?? "")") }
+    }
+    /// What Import leaves without a tick when the card comes back.
+    func unticked(secondCopy: Bool = false) throws -> [String] {
+        let grid = ImportSelection()
+        grid.secondCopy = secondCopy
+        grid.scan(few, folderCount: 1, in: lib)
+        try waitFor("The scan did not finish") { !grid.scanning }
+        return grid.files.filter { !grid.isSelected($0) }.map(\.lastPathComponent)
+    }
+    func expect(_ names: [String], _ what: String, secondCopy: Bool = false) throws {
+        let found = try unticked(secondCopy: secondCopy)
+        guard found == names else { throw Failure("\(what): Import leaves \(found) without a tick") }
+    }
+    try copy(few, to: "Ann")
+    let out = shoot.appending(path: "Ann")
+    var wrong = [String]()
+    func note(_ work: () throws -> Void) { do { try work() } catch { wrong.append(error.localizedDescription) } }
+    note { try expect(["a.jpg", "b.jpg", "c.jpg"], "All copied") }
+    note { try expect([], "A second copy that nobody has checked", secondCopy: true) }
+
+    try manager.removeItem(at: out.appending(path: "a.xmp"))
+    note { try expect(["b.jpg", "c.jpg"], "An XMP file is missing") }
+    try copy([few[0]], to: "Ann")
+    note { try expect(["a.jpg", "b.jpg", "c.jpg"], "The XMP file is back") }
+
+    // Another file of the same size takes the place of a copy.
+    let local = out.appending(path: "b.jpg"), original = try Data(contentsOf: local)
+    try Data(repeating: 7, count: original.count).write(to: local, options: .atomic)
+    note { try expect(["a.jpg", "c.jpg"], "A copy was replaced") }
+
+    // Stop while photos and XMP files are being copied.
+    let many = try (1...60).map { try shot("\($0)", $0 + 100) }
+    let half = shoot.appending(path: "Half")
+    lib.ingest(many, destination: shoot, subfolder: "Half", photographer: "Half")
+    func whole() -> Int {
+        let names = Set((try? manager.contentsOfDirectory(atPath: half.path)) ?? [])
+        return names.count { $0.hasSuffix(".jpg") && names.contains(($0 as NSString).deletingPathExtension + ".xmp") }
+    }
+    try waitFor("No XMP file was copied") { whole() > 0 }
+    lib.job?.cancel()
+    try waitFor("The copy did not stop") { lib.job == nil }
+    let missing = 60 - whole()
+    note {
+        guard missing > 0, lib.error?.contains("\(photoCountLabel(missing)) not copied yet") == true else {
+            throw Failure("Stop leaves \(missing) photos without their XMP files and says \(lib.error ?? lib.status)")
+        }
+    }
+    lib.error = nil
+
+    // One copy is replaced while the others are still being made, and one photo has no tick.
+    for file in many { try manager.removeItem(at: file.deletingPathExtension().appendingPathExtension("xmp")) }
+    lib.ingest(many, destination: shoot, subfolder: "Full", listed: many + [few[0]], photographer: "Full")
+    let full = shoot.appending(path: "Full")
+    try waitFor("The copy did not start") { ((try? manager.contentsOfDirectory(atPath: full.path)) ?? []).contains("3.jpg") }
+    try Data(repeating: 7, count: original.count).write(to: full.appending(path: "1.jpg"), options: .atomic)
+    lib.importCards = [card]
+    try waitFor("Import does not say that the card can go: \(lib.status)") { lib.status.hasSuffix("You can take the card out") }
+    note {
+        guard lib.status.contains("2 photos weren’t copied") else { throw Failure("Two photos are only on the card, and Import says \(lib.status)") }
+    }
+    try waitFor("The copy did not finish") { lib.job == nil }
+    note {
+        guard lib.error?.contains("changed or disappeared") == true else { throw Failure("A replaced copy: \(lib.error ?? lib.status)") }
+    }
+    guard wrong.isEmpty else { throw Failure(wrong.joined(separator: " | ")) }
+    return true
 }
 
 @MainActor private func checkImportDestinations(_ root: URL) throws {

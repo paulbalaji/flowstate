@@ -2019,7 +2019,7 @@ final class Library {
         }
     }
 
-    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, omitted: Int = 0,
+    func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, listed: [URL]? = nil, safe: Set<URL> = [],
                 photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil,
                 tracking: URL? = nil) {
         let discovery = reviewing ? monitor?.discovery : nil
@@ -2070,6 +2070,8 @@ final class Library {
             }
             try Task.checkCancellation()
             var completed = 0
+            let listed = listed ?? files
+            var safety = CardSafety(safe, plan: plan)
             var added = Set<URL>()
             var failures = plan.failures
             var first: Photo?
@@ -2105,6 +2107,7 @@ final class Library {
                     } else {
                         let result = try await batch.copy(planned, second: backup)
                         if let item = result.item, !planned.sidecar { ready.append(item) }
+                        if result.failures.isEmpty { safety.copied(planned) }
                         failures.append(contentsOf: result.failures)
                     }
                 } catch is CancellationError { break }
@@ -2112,16 +2115,25 @@ final class Library {
                 completed += 1
             }
             let transferFailures = failures.count
-            // From here on only the checked copies are read.
-            let cardDone = folder != nil && failures.isEmpty && !Task.isCancelled && !importCards.isEmpty
-            if folder != nil { importCards.removeAll() }
+            // From here on only the copies are read, so check them once more before anyone takes the card out.
+            var cardNote: String?
+            if folder != nil {
+                let onCard = !importCards.isEmpty
+                importCards.removeAll()
+                for drive in [batch, backup].compactMap({ $0 }) { safety.lost(await drive.sources(of: await drive.recheck())) }
+                guard generation == jobGeneration else { return }
+                if onCard, !Task.isCancelled {
+                    let left = safety.left(of: listed)
+                    cardNote = (left == 0 ? "" : "\(photoCountLabel(left)) \(left == 1 ? "wasn’t" : "weren’t") copied. ") + "You can take the card out"
+                }
+            }
             for (i, item) in ready.enumerated() {
                 if Task.isCancelled { waiting = ready.count - i; break }
                 let file = item.source
                 // A review only counts once the whole batch is in the catalogue.
                 if !reviewing { unfinished?.left = ready.count - i }
                 workingFile = file.lastPathComponent
-                status = "Opening \(i+1) of \(ready.count)  ·  " + (cardDone ? "You can take the card out" : file.lastPathComponent)
+                status = "Opening \(i+1) of \(ready.count)  ·  " + (cardNote ?? file.lastPathComponent)
                 do {
                     let photo = try await batch.open(item) { [self] photo in
                         if folder == nil { try await discovery?.validateAddition(file) }
@@ -2154,6 +2166,7 @@ final class Library {
             let notAdded = failures.count - transferFailures
             workingFile = nil
             var changed = await batch.recheck()
+            safety.lost(await batch.sources(of: changed))
             if let discovery {
                 let invalid = Set(changed)
                 reviewed.removeAll { invalid.contains($0.url) }
@@ -2178,17 +2191,21 @@ final class Library {
                 }
             }
             added.subtract(changed)
-            if let backup { changed += await backup.recheck() }
+            if let backup {
+                let lost = await backup.recheck()
+                safety.lost(await backup.sources(of: lost))
+                changed += lost
+            }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let failed = transferFailures + changed.count
-            let unchecked = plan.items.dropFirst(completed).count { !$0.sidecar }
+            let left = safety.left(of: files)
             let total = await batch.copiedPhotos, copied = max(await batch.newPhotos, await backup?.newPhotos ?? 0)
             guard generation == jobGeneration else { return }
-            let qualifier = omitted == 0 ? "" : "selected "
+            let qualifier = listed.count == files.count ? "" : "selected "
             let drives = backup == nil ? "" : (separate ? " on both drives" : " in both folders")
             let checks = failed == 1 ? "1 failed check" : "\(failed) failed checks"
-            if Task.isCancelled || unchecked > 0 {
-                status = unchecked == 0 ? "Cancelled." : "Cancelled. \(photoCountLabel(unchecked)) not copied yet."
+            if Task.isCancelled || completed < plan.items.count {
+                status = left == 0 ? "Cancelled." : "Cancelled. \(photoCountLabel(left)) not copied yet."
                 if failed > 0 { status += " \(checks)." }
                 if waiting > 0 { status += " \(photoCountLabel(waiting)) copied but not added. Import again to add \(waiting == 1 ? "it" : "them")." }
             } else if failed > 0 {
@@ -2198,7 +2215,8 @@ final class Library {
                 let subject = total == 1 ? "1 \(qualifier)photo is" : "All \(total) \(qualifier)photos are"
                 var details = [String]()
                 if copied > 0, copied < total { details.append("\(total - copied) \(total - copied == 1 ? "was" : "were") already there") }
-                if omitted > 0 { details.append("\(omitted) left unselected") }
+                let unticked = safety.left(of: listed)
+                if unticked > 0 { details.append("\(unticked) left unselected") }
                 if notAdded > 0 { details.append("\(notAdded) could not be added") }
                 let note = details.isEmpty ? "" : ", \(details.joined(separator: ", "))"
                 status = "\(subject) \(copied == 0 && total > 0 ? "already there and checked again" : "copied and checked")\(drives)\(note)."
@@ -2207,7 +2225,7 @@ final class Library {
                 }
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
-            if unchecked > 0 || !failures.isEmpty || error != nil {
+            if left > 0 || !failures.isEmpty || error != nil {
                 error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
             }
         }
