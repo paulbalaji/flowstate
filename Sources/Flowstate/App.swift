@@ -908,8 +908,11 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        // Nothing here keeps ⌘Q from the menu. What is held is saved as the app quits.
-        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" { return false }
+        // The question before quitting can take the release and then keep the app open. Any other release can get
+        // lost too, and the next key finds the button up. Nothing here keeps ⌘Q from the menu.
+        let quits = event.modifierFlags.contains(.command) && event.characters(byApplyingModifiers: .command) == "q"
+        if lib.keyboard.drag != nil, quits || !lib.keyboard.buttonDown() { lib.releaseSlider() }
+        if quits { return false }
         if lib.presenting, event.keyCode == 53 {
             if !event.isARepeat { lib.cancelPresentation() }
             return true

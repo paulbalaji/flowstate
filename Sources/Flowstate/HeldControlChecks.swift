@@ -5,6 +5,8 @@ import SwiftUI
 /// How a drag can end while the button is still down.
 private enum Ending: String, CaseIterable {
     case release, sync, escape, undo, focus, photo, drive, quit, copy, dialogue
+    /// The button comes up without a word to the window: after Quit and Keep Exporting, or for any other reason.
+    case stay, lost
     /// The rule for every control. The others call the drag off.
     var keeps: Bool { ![.escape, .undo, .focus].contains(self) }
 }
@@ -336,6 +338,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
                 return view is CropPointerView || view is HealInput.SpotView || view is MaskMarksView
             }
         }
+        let silent = ending == .stay || ending == .lost
         trail.step = "after the press"
         try window.send(.leftMouseDown, at: control.from)
         // What a tool is set to stays, so the next drag goes to the other side.
@@ -373,13 +376,39 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             lib.beginSettings(.copySettings)
             lib.confirmSettings(Set(EditGroup.allCases))
         case .dialogue: lib.sheet = .export
+        case .stay:
+            var export: CheckedContinuation<Void, Never>?
+            lib.run { await withCheckedContinuation { export = $0 } }
+            try waitFor("No export") { export != nil }
+            lib.unfinished = UnfinishedWork(left: 1, total: 1)
+            let quitting = Quitting()
+            quitting.projects = projects
+            quitting.ask = { _ in
+                window.loseRelease()
+                return false
+            }
+            var asked = false
+            try key(12, "q", .command) { asked = quitting.applicationShouldTerminate(NSApp) == .terminateCancel }
+            export?.resume()
+            try waitFor("The export did not end") { lib.job == nil }
+            guard asked else { throw Failure("Quit does not ask about the export") }
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        case .lost: window.loseRelease()
         }
-        if ending != .release, ending != .sync {
+        if silent {
+            // The next key already does what it says, as an Undo step of its own.
+            trail.step = "a rating after it"
+            let rating = lib.photos[0].rating
+            try key(20, "3")
+            guard lib.photos[0].rating == 3, rating != 3 else { throw Failure("the photo's keys do nothing") }
+            try undoKey()
+            guard lib.photos[0].rating == rating else { throw Failure("Undo of the rating") }
+        } else if ending != .release, ending != .sync {
             try update()
             try window.send(.leftMouseDragged, at: CGPoint(x: end.x + 6, y: end.y + 2))
         }
         trail.step = "after the button came up"
-        try window.send(.leftMouseUp, at: end)
+        if !silent { try window.send(.leftMouseUp, at: end) }
         try update()
         if ending == .drive {
             let now = lib.photos.map(\.edits)
@@ -498,7 +527,11 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
                     if found != "tool" { try undoKey() }
                     try edit()
                 }
-                for ending in Ending.allCases where ![.sync, .escape].contains(ending) { _ = try attempt(ending) }
+                for ending in Ending.allCases where ![.sync, .escape].contains(ending) {
+                    // The tools on the photo keep what is drawn whatever comes next.
+                    if ending == .stay || ending == .lost, controls.first(where: { $0.name == name })?.panel != true { continue }
+                    _ = try attempt(ending)
+                }
             }
         }
         print("  \(scene.name): \(cells - earlier.0) endings in \(earlier.1.duration(to: .now).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1))))")

@@ -187,7 +187,7 @@ final class HoldView: PointerView {
         // A number typed elsewhere belongs to the edit before this one.
         area.lib.finishTyping()
         let start = convert(event.locationInWindow, from: nil)
-        (token, press) = (area.lib.beginSlider(), Press(start: start, point: start, fine: false))
+        (token, press) = (area.lib.beginSlider { [weak self] in self?.release() }, Press(start: start, point: start, fine: false))
         point()
         move(event)
     }
@@ -195,11 +195,15 @@ final class HoldView: PointerView {
     override func mouseDragged(with event: NSEvent) { move(event) }
 
     override func mouseUp(with event: NSEvent) {
+        press?.point = convert(event.locationInWindow, from: nil)
+        release(clicks: event.clickCount)
+    }
+
+    private func release(clicks: Int = 1) {
         guard let area, var press else { return }
         let before = still, owned = area.lib.ownsDrag(token)
-        press.point = convert(event.locationInWindow, from: nil)
         still = hypot(press.translation.width, press.translation.height) < 4
-        press.double = before && still && event.clickCount == 2
+        press.double = before && still && clicks == 2
         if owned {
             area.lib.keyboard.drag = nil
             area.hold.ended(press)

@@ -635,6 +635,8 @@ private func checkImportMode() throws {
 final class PointerWindow: NSWindow {
     var key = true
     var mouse = CGPoint(x: -10, y: -10)
+    /// What macOS says about the button, whether or not the release arrived.
+    private var buttonDown = false
     override var isKeyWindow: Bool { key }
     override var mouseLocationOutsideOfEventStream: NSPoint { mouse }
 
@@ -650,9 +652,14 @@ final class PointerWindow: NSWindow {
         return unsafeBitCast(method_getImplementation(method), to: Question.self)(NSApplication.self, name)
     }
 
+    /// The button comes up while something else has the mouse, such as an alert, and this window never hears of it.
+    func loseRelease() { (buttonDown, dropsKeys) = (false, false) }
+
     /// Gives a key to the key monitor. False leaves it to the menu or the window. Every check has to come through
-    /// here, so that none can rely on a key that never arrives in the app.
+    /// here, so that none can rely on a key that never arrives in the app. The key goes straight to the monitor's
+    /// handler, so whether macOS 27 really delivers it can only be seen by hand in the app.
     func handles(_ event: NSEvent, in lib: Library) throws -> Bool {
+        lib.keyboard.buttonDown = { [weak self] in self?.buttonDown == true }
         guard !dropsKeys else { throw Failure("macOS drops key \(event.keyCode) while this drag is held") }
         return lib.keyboard.view?.handle?(event) == true
     }
@@ -670,7 +677,7 @@ final class PointerWindow: NSWindow {
             throw Failure("The mouse event got lost")
         }
         sendEvent(event)
-        if type == .leftMouseDown { dropsKeys = Self.appKitDropsKeys() } else if type == .leftMouseUp { dropsKeys = false }
+        if type == .leftMouseDown { (buttonDown, dropsKeys) = (true, Self.appKitDropsKeys()) } else if type == .leftMouseUp { loseRelease() }
     }
 
     func click(_ point: CGPoint, count: Int = 1) throws {
@@ -3151,7 +3158,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         }
     }
 
-    // ⌘Q goes on to the menu, and what is held is saved as the app quits.
+    // ⌘Q goes on to the menu, and what is held is saved first, since the app may stay open.
     func quits() throws -> Bool {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12)
@@ -3164,7 +3171,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     try mouse(.leftMouseDown, thumb)
     try mouse(.leftMouseDragged, moved)
     guard let held = lib.draft?.edits, held != unheld[0] else { throw Failure("No draft before quitting") }
-    guard try quits(), lib.draft?.edits == held else { throw Failure("⌘Q does not reach the menu with the slider still held") }
+    guard try quits(), lib.draft == nil, lib.photos[0].edits == held else { throw Failure("⌘Q does not save the held slider and go on to the menu") }
     NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
     try mouse(.leftMouseUp, end)
     guard lib.photos[0].edits == held, try catalogue.load()[0].edits == held else { throw Failure("Quitting lost the held slider") }
