@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_SELECTION_H
-#define SILVERGRAIN_SELECTION_H
+#ifndef FLOWSTATE_SELECTION_H
+#define FLOWSTATE_SELECTION_H
 
 #include <stdbool.h>
 #include <stdint.h>

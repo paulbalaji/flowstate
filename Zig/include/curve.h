@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_CURVE_H
-#define SILVERGRAIN_CURVE_H
+#ifndef FLOWSTATE_CURVE_H
+#define FLOWSTATE_CURVE_H
 
 #include <stdint.h>
 #include <stddef.h>

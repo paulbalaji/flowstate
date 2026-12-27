@@ -3,13 +3,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private extension UTType {
-    static let silvergrain = UTType(exportedAs: "com.paulbalaji.silvergrain.project", conformingTo: .data)
+    static let flowstate = UTType(exportedAs: "com.paulbalaji.flowstate.project", conformingTo: .data)
 }
 
 @MainActor @Observable
 final class Projects {
-    private let root = ProcessInfo.processInfo.environment["SILVERGRAIN_HOME"].map { URL(fileURLWithPath: $0) }
-        ?? URL.applicationSupportDirectory.appending(path: "Silvergrain")
+    private let root = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"].map { URL(fileURLWithPath: $0) }
+        ?? URL.applicationSupportDirectory.appending(path: "flowstate")
     private(set) var library: Library?
     private(set) var startupError: String?
     private var restoring = false
@@ -18,7 +18,7 @@ final class Projects {
     var title: String { current?.deletingPathExtension().lastPathComponent ?? "Default catalogue" }
     var recent: [URL] {
         NSDocumentController.shared.recentDocumentURLs.filter {
-            $0.pathExtension.lowercased() == "silvergrain" && $0 != current
+            $0.pathExtension.lowercased() == "flowstate" && $0 != current
         }
     }
 
@@ -52,9 +52,9 @@ final class Projects {
     func choose(create: Bool) {
         let panel: NSSavePanel = create ? NSSavePanel() : NSOpenPanel()
         panel.title = create ? "New Project" : "Open Project"
-        panel.allowedContentTypes = [.silvergrain]
+        panel.allowedContentTypes = [.flowstate]
         if create {
-            panel.nameFieldStringValue = "Untitled.silvergrain"
+            panel.nameFieldStringValue = "Untitled.flowstate"
             panel.message = "Choose a new file. Edits and collections are saved automatically. Originals stay in place."
         }
         if panel.runModal() == .OK, let file = panel.url { open(file, create: create) }
@@ -64,8 +64,8 @@ final class Projects {
         guard let library, !busy else { return }
         let panel = NSSavePanel()
         panel.title = "Back Up Catalogue"
-        panel.allowedContentTypes = [.silvergrain]
-        panel.nameFieldStringValue = title + " Backup.silvergrain"
+        panel.allowedContentTypes = [.flowstate]
+        panel.nameFieldStringValue = title + " Backup.flowstate"
         panel.message = "Save a private copy of the catalogue, including edits and file paths. Back up originals separately. Choose a new name."
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         library.run {
@@ -79,13 +79,13 @@ final class Projects {
         guard !busy else { return }
         let source = NSOpenPanel()
         source.title = "Restore Catalogue"
-        source.allowedContentTypes = [.silvergrain]
-        source.message = "Choose a backup. Silvergrain will restore it as a separate project."
+        source.allowedContentTypes = [.flowstate]
+        source.message = "Choose a backup. flowstate will restore it as a separate project."
         guard source.runModal() == .OK, let backup = source.url else { return }
         let output = NSSavePanel()
         output.title = "Save Restored Project"
-        output.nameFieldStringValue = backup.deletingPathExtension().lastPathComponent + " Restored.silvergrain"
-        output.allowedContentTypes = [.silvergrain]
+        output.nameFieldStringValue = backup.deletingPathExtension().lastPathComponent + " Restored.flowstate"
+        output.allowedContentTypes = [.flowstate]
         output.message = "Choose a new name. The backup and existing projects stay in place."
         guard output.runModal() == .OK, let file = output.url else { return }
 
@@ -114,7 +114,7 @@ final class Projects {
         guard let library, !busy else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = title + ".silvergrain.json"
+        panel.nameFieldStringValue = title + ".flowstate.json"
         panel.title = "Export Catalogue Metadata"
         panel.message = "Includes all photos, file paths, EXIF details, tags and edits. Keep this file private. Choose a new filename."
         guard panel.runModal() == .OK, let url = panel.url else { return }

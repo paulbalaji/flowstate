@@ -1,4 +1,4 @@
-"""Native-resolution tone diagnostics for registered Silvergrain synthetic charts."""
+"""Native-resolution tone diagnostics for registered flowstate synthetic charts."""
 from io import BytesIO
 
 import numpy as np

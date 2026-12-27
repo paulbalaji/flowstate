@@ -10,7 +10,7 @@ struct CollectionItem: Codable, Transferable {
     let url: URL
 
     static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(for: Self.self, contentType: UTType(exportedAs: "com.paulbalaji.silvergrain.item", conformingTo: .data))
+        CodableRepresentation(for: Self.self, contentType: UTType(exportedAs: "com.paulbalaji.flowstate.item", conformingTo: .data))
             .visibility(.ownProcess)
         ProxyRepresentation(exporting: { (item: Self) in item.url }, importing: { (url: URL) in Self(id: url.path, url: url) })
     }

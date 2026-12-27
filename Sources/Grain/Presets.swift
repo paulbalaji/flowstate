@@ -129,7 +129,7 @@ package struct Preset: Identifiable, Sendable {
     private static let profileFields = ["CameraProfile", "CameraProfileDigest", "ProfileName", "Look"]
 
     // An explicit XMP zero disables a RAW decoder stage. Positive values
-    // use Silvergrain's finishing filters even on reduced RAWs.
+    // use flowstate's finishing filters even on reduced RAWs.
     package func support(on photo: Photo) -> (supported: [String], unsupported: [String]) {
         guard photo.isRaw, id.pathExtension.lowercased() == "xmp",
               controls["Sharpness"] == 0 || controls["LuminanceSmoothing"] == 0 || controls["ColorNoiseReduction"] == 0
@@ -175,7 +175,7 @@ package struct Preset: Identifiable, Sendable {
         package let nativeLook: String
     }
 
-    // The effective Silvergrain look is separate from camera and creative profiles.
+    // The effective flowstate look is separate from camera and creative profiles.
     // For example, a monochrome hint can render even when its Look is unsupported.
     package func profileReport(after edits: Edits) -> ProfileReport {
         let requested = Self.profileFields.filter { supported.contains($0) || unsupported.contains($0) }
@@ -374,7 +374,7 @@ package struct Preset: Identifiable, Sendable {
         // correction toggle. Even an identical display name cannot select one.
         let requested = ignored.contains("CameraProfile") ? nil : fields["CameraProfile"]
         for key in Self.profileFields where fields[key] != nil { ignored.insert(key) }
-        let treatment = settings[Self.grayscale] == 1 ? "Silvergrain will approximate the monochrome treatment." :
+        let treatment = settings[Self.grayscale] == 1 ? "flowstate will approximate the monochrome treatment." :
             "Only supported settings will be applied."
         if ignored.contains("CameraProfile") || ignored.contains("CameraProfileDigest") {
             let name = (requested ?? "").prefix(120).split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -390,7 +390,7 @@ package struct Preset: Identifiable, Sendable {
         let asShot = fields["WhiteBalance"] == "As Shot" && !ignored.contains("WhiteBalance")
         for (key, text) in fields where !ignored.contains(key) && key != "WhiteBalance" && key != Self.grayscale {
             if asShot && (key == "Temperature" || key == "Tint") { continue }
-            // Silvergrain only uses manual B&W Mix values.
+            // flowstate only uses manual B&W Mix values.
             if key == "AutoGrayscaleMix", ["false", "0"].contains(text.lowercased()) { continue }
             guard let value = Double(text), value.isFinite else { ignored.insert(key); continue }
             switch key {
