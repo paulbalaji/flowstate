@@ -50,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Add now flags incomplete progressive JPEGs before you try to export them.
 - Replace checks for new links to originals before overwriting and stops if it cannot read a folder of originals.
 - Rating photos during export no longer stalls replacement of existing files in large catalogues.
 - Remove and Find Originals ask you to check again if the catalogue changes before you confirm. You can remove a virtual copy left without its original.
