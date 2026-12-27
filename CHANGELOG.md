@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Develop keeps the thumbnail visible while a photo opens, shows the last edit after a drag or Undo, and waits for the right photo before you can crop or sample white balance.
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
 - A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.

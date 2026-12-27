@@ -53,7 +53,9 @@ struct Flowstate: App {
         let size = initialSize
         Window("flowstate", id: "main") {
             Group {
-                if let library {
+                if MTLCreateSystemDefaultDevice() == nil {
+                    ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
+                } else if let library {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                         .modifier(CardMonitor(lib: library))
                         .onAppear { library.loadPresets() }
@@ -270,7 +272,7 @@ struct Workspace: View {
                 }.font(.caption).buttonStyle(.plain).padding(.horizontal, 10).frame(height: 29)
                 DraftContent {
                     FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
-                              originalRevision: lib.revision(for: photo), before: lib.before)
+                              originalRevision: lib.revision(for: photo), before: lib.before, scrubbing: lib.drafting)
                 }
                     .padding(8).frame(maxWidth: .infinity).frame(height: layout.navigator)
                     .background(Color(white: 0.15)).border(.black.opacity(0.7)).padding(.horizontal, 6)
@@ -460,7 +462,7 @@ struct Workspace: View {
                         }
                         let frame = FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
                                               originalRevision: lib.revision(for: photo), before: lib.before && !lib.compare,
-                                              clipping: lib.clipping,
+                                              clipping: lib.clipping, scrubbing: lib.drafting,
                                               cropEditor: lib.cropTool ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil)
                         Group {

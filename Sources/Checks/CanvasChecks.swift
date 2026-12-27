@@ -59,9 +59,11 @@ extension Checks {
             }
             for clipping in [false, true] {
                 guard let command = frame.draw(to: target, clipping: clipping) else { throw Failure("Canvas draw failed") }
-                command.commit()
-                await command.completed()
-                guard command.status == .completed else { throw Failure("Canvas command failed") }
+                let status = await withCheckedContinuation { continuation in
+                    command.addCompletedHandler { continuation.resume(returning: $0.status) }
+                    command.commit()
+                }
+                guard status == .completed else { throw Failure("Canvas command failed") }
                 var bytes = [UInt8](repeating: 0, count: expected.count)
                 target.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
                 if !clipping {

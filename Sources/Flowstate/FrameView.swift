@@ -39,6 +39,7 @@ struct FrameView: View {
     var originalRevision = 0
     var before = false
     var clipping = false
+    var scrubbing = false
     var cropEditor: Library?
     var sampling: ((CGPoint) -> Void)?
     private struct Source: Hashable {
@@ -61,7 +62,7 @@ struct FrameView: View {
                 return copy
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
-                         cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048)
+                         cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048, scrubbing: scrubbing)
                 .id(source)
         }
     }
@@ -75,6 +76,8 @@ private struct DevelopPhoto: View {
     let cropEditor: Library?
     let sampling: ((CGPoint) -> Void)?
     let main: Bool
+    let scrubbing: Bool
+    @ViewState private var shown: Edits?
     @ViewState private var size: CGSize?
     @ViewState private var outdated = false
     @ViewState private var failure: String?
@@ -84,11 +87,13 @@ private struct DevelopPhoto: View {
         let broken = engine.engineFailure(photo)
         ZStack {
             if broken == nil {
-                PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main) { result in
+                PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
+                            scrubbing: scrubbing, prepared: { dimensions in
+                    if size != dimensions { size = dimensions }
+                }) { result in
                     switch result {
                     case .success(let frame):
-                        let dimensions = CGSize(width: frame.width, height: frame.height)
-                        if size != dimensions { size = dimensions }
+                        if shown != photo.edits { shown = photo.edits }
                         if outdated != frame.outdated { outdated = frame.outdated }
                         if failure != nil { failure = nil }
                     case .failure(let error): failure = error.localizedDescription
@@ -97,7 +102,7 @@ private struct DevelopPhoto: View {
                 .aspectRatio(size.map { $0.width / $0.height } ?? 1, contentMode: .fit)
                 .opacity(failure == nil ? 1 : 0)
                 .overlay {
-                    if let size, failure == nil {
+                    if let size, failure == nil, shown == photo.edits {
                         if let cropEditor, cropEditor.cropEdits.framing == nil {
                             CropGuide(lib: cropEditor, image: size, id: photo.id)
                         } else if let sampling {
@@ -113,14 +118,18 @@ private struct DevelopPhoto: View {
             if let reason = broken ?? failure {
                 Label("Preview unavailable", systemImage: "exclamationmark.triangle")
                     .padding(4).background(.black.opacity(0.65)).help(reason)
-            } else if size == nil {
-                Color.clear.overlay { if loading { ProgressView().controlSize(.small) } }
-                    .task {
-                        do {
-                            try await Task.sleep(for: .milliseconds(180))
-                            loading = true
-                        } catch { }
-                    }
+            } else if shown == nil {
+                if let thumbnail = engine.cachedPreview(photo, edge: 640) {
+                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
+                } else {
+                    Color.clear.overlay { if loading { ProgressView().controlSize(.small) } }
+                        .task {
+                            do {
+                                try await Task.sleep(for: .milliseconds(180))
+                                loading = true
+                            } catch { }
+                        }
+                }
             } else if outdated {
                 Label("Preview out of date", systemImage: "clock.arrow.circlepath")
                     .font(.system(size: 11)).foregroundStyle(.orange)
