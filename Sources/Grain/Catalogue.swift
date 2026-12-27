@@ -288,7 +288,7 @@ package final class Catalogue {
     package func loadUpdated() throws -> [Photo] {
         upgrade = nil
         var photos = [Photo](), changes = [Photo]()
-        var affected = Set<Int>()
+        var affected = Set<Int>(), formerPairs = Set<PathKey>()
         try readPhotos { original, record in
             var photo = original
             if photo.renderingVersion < rendering {
@@ -296,6 +296,14 @@ package final class Catalogue {
                 if photo.renderingVersion < 3 && rendering >= 3 {
                     let fields = try JSONSerialization.jsonObject(with: record) as? [String: Any]
                     let edits = fields?["edits"] as? [String: Any]
+                    // A zero amount once let users turn off the decoder's default.
+                    // Keep this evidence in the upgrade review, never in new edits.
+                    if photo.isRaw, let detail = edits?["finishing"] as? [String: Any],
+                       ["disableRawSharpening", "disableRawLuminanceNoiseReduction", "disableRawColorNoiseReduction"]
+                        .contains(where: { detail[$0] as? Bool == true }) {
+                        affected.insert(photos.count)
+                        if photo.virtualCopy == nil { formerPairs.insert(PathKey(photo.url.deletingPathExtension().path)) }
+                    }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
@@ -308,6 +316,12 @@ package final class Catalogue {
             photos.append(photo)
         }
         if !changes.isEmpty {
+            if !formerPairs.isEmpty {
+                for (slot, item) in photos.enumerated() where item.virtualCopy == nil && item.isJPEG &&
+                    formerPairs.contains(PathKey(item.url.deletingPathExtension().path)) {
+                    affected.insert(slot)
+                }
+            }
             let backup = try backupBeforeUpdate(to: rendering)
             try save(changes)
             if !affected.isEmpty { upgrade = (affected, backup) }

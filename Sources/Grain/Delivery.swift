@@ -116,7 +116,7 @@ extension Photo {
         return properties[kCGImagePropertyOrientation] as? Int ?? 1
     }
 
-    fileprivate var isJPEG: Bool { ["JPG", "JPEG"].contains(format) }
+    var isJPEG: Bool { ["JPG", "JPEG"].contains(format) }
 }
 
 extension ExportOptions {
