@@ -103,7 +103,8 @@ extension Checks {
           INSERT INTO AgLibraryFile VALUES(4,2,'extra','jpg');
           INSERT INTO Adobe_images VALUES(4,'D',4,NULL,3,0,NULL,'',50,50,'AB');
           """)
-        let fresh = try Catalogue(at: root.appending(path: "With edits"))
+        let output = root.appending(path: ".classic-export")
+        let fresh = try Catalogue(at: output)
         let complete = try await fresh.reviewClassic(source, existing: [])
         try await fresh.importClassic(complete) { _ in }
         let online = try fresh.load()[0]
@@ -112,7 +113,7 @@ extension Checks {
         let finished = original.restoringChanges(from: online)
         var options = ExportOptions()
         options.prefix = "classic"
-        let export = try await engine.deliver(options.plan([finished])[0], folder: root, options: options)
+        let export = try await engine.deliver(options.plan([finished])[0], folder: output, options: options)
         guard let rendered = export.written.first else { throw Failure("Missing Classic export.") }
         let result = try await engine.ingest(rendered)
         try expect(online.edits.exposure == -1 && finished.classicNote == complete.photos[0].classicNote &&
