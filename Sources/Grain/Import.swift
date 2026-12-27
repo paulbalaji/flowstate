@@ -380,10 +380,12 @@ package actor ImportBatch {
             photo.edits = photo.initialEdits
             // An edit may be saved after the drive has gone away. Collect
             // matching evidence here, on the import actor, while it is local.
-            let capture = autoreleasepool { Photo.captureTime(at: url) }
+            let metadata = autoreleasepool { Photo.importMetadata(at: url) }
+            // Undo needs the credit from before the first edit, even after verification.
+            let initial = credit.isEmpty ? metadata?.artist ?? "" : credit
             guard (try? FileStamp(url)) == stamp else { continue }
-            photo.pending = Photo.Pending(stamp: stamp, credit: credit, capture: capture)
-            photo.photographer = credit
+            photo.pending = Photo.Pending(stamp: stamp, credit: initial, capture: metadata?.capture)
+            photo.photographer = initial
             photo.rendering = Rendering()
             result.append(photo)
         }

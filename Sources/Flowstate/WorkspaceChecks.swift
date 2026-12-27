@@ -71,8 +71,16 @@ import os
         print("PASS offline copies, snapshots, filtering, batch edits, pairing, removal and Undo")
         try checkCredits(root)
         print("PASS mixed credit and keyword edits, catalogue save and Undo")
-        try checkReferenceEdits(root)
-        print("PASS pending edits survive Add, Undo and Redo, previews end on verification")
+        // Each of these says what it found, so one run shows every failure.
+        var failures = 0
+        func check(_ name: String, _ body: () throws -> Bool) {
+            do { print((try body() ? "PASS " : "SKIP ") + name) }
+            catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
+        }
+        check("pending edits survive Add, Undo and Redo, previews end on verification") {
+            try checkReferenceEdits(root)
+            return true
+        }
         try checkImportCulling(root)
         print("PASS Add and Copy keep the next rating on the chosen photo")
         try checkCopyRetry(root)
@@ -115,12 +123,6 @@ import os
         try checkFolders(root: root)
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
-        // Each of these says what it found, so one run shows every failure.
-        var failures = 0
-        func check(_ name: String, _ body: () throws -> Bool) {
-            do { print((try body() ? "PASS " : "SKIP ") + name) }
-            catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
-        }
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
@@ -132,6 +134,7 @@ import os
         check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
         check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
         check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
+        check("Retry protects a restored original across filename case") { try checkRestoredReplacement(root) }
         check("Replace reports a retained previous file") { try checkExportDestination(root, replace: true) }
         check("Paste on 200 upgraded RAWs and Stop during a blocked replacement") { try checkStalledExport(root) }
         check("marks for photos an export did not write") { try checkExportMarks(root) }
@@ -650,6 +653,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             lib.change {
                 $0.rating = 4
                 $0.edits.exposure = 1.25
+                $0.photographer = "Assistant"
                 $0.copyright = "Studio"
                 $0.editKeywords("Proof", replacing: [])
             }
@@ -664,7 +668,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard edited, lib.job == nil, lib.current == PathKey(last.path), saved.count == files.count,
           let photo = saved.first(where: { $0.id == PathKey(last.path) }), photo.digest == hash, !photo.needsDetails,
           photo.width == 64, photo.rating == 4, photo.edits.exposure == 1.25,
-          photo.copyright == "Studio", photo.keywords == ["Proof"],
+          photo.photographer == "Assistant", photo.copyright == "Studio", photo.keywords == ["Proof"],
           try FileManager.default.contentsOfDirectory(atPath: folder.path).count == files.count,
           try Data(contentsOf: last) == original else { throw Failure("Add lost a pending photo or its edits") }
     guard saved.map(\.url) == files else { throw Failure("An early rating changed export order after reopening") }
@@ -673,8 +677,11 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     guard lib.active?.rating == 0, lib.active?.keywords == [], lib.active?.copyright == nil, lib.active?.digest == hash, lib.active?.width == 64 else {
         throw Failure("Undo replaced the verified identity with the provisional one")
     }
+    let savedCredit = try catalogue.load().last?.photographer
+    let creditUndone = lib.active?.photographer == "" && savedCredit == ""
     undo.redo()
-    guard lib.active?.rating == 4, lib.active?.keywords == ["Proof"], lib.active?.digest == hash else { throw Failure("Redo lost the verified edit") }
+    guard lib.active?.rating == 4, lib.active?.photographer == "Assistant", lib.active?.keywords == ["Proof"],
+          lib.active?.digest == hash else { throw Failure("Redo lost the verified edit") }
     for undoFirst in [false, true] {
         let project = root.appending(path: UUID().uuidString)
         let interrupted = try Library(catalogue: Catalogue(at: project))
@@ -747,6 +754,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
             guard try interrupted.catalogue.load().last?.rating == 0 else { throw Failure("Lost Undo after reconnection") }
         }
     }
+    guard creditUndone else { throw Failure("Undo kept the credit assigned during Add") }
     if let path = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_CARD"] {
         let card = URL(fileURLWithPath: path)
         guard let dcim = CardImport.cameraFolder(on: card) else { throw Failure("Missing test DCIM") }
@@ -2667,6 +2675,56 @@ private func checkImportSafety() throws -> Bool {
                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let jpeg = bitmap.representation(using: .jpeg, properties: [:]) else { throw Failure("No JPEG") }
     return jpeg
+}
+
+@MainActor private func checkRestoredReplacement(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Retry after Undo")
+    let db = try Catalogue(at: folder)
+    let jpeg = try workspaceJPEG()
+    let camera = try workspacePhoto(folder.appending(path: "Print-0001.JPG"), bytes: jpeg)
+    try jpeg.write(to: camera.url)
+    let destination = folder.appending(path: "Print-0001.jpg")
+    guard FileManager.default.fileExists(atPath: destination.path) else { return false }
+    var source = try workspacePhoto(root.appending(path: "source-for-retry.jpg"), bytes: jpeg + [1])
+    source.edits.exposure = 1
+    try db.save([camera, source])
+    let lib = try Library(catalogue: db)
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    lib.select(camera)
+    undo.beginUndoGrouping()
+    lib.askToRemove()
+    lib.confirmRemoval()
+    undo.endUndoGrouping()
+    var options = ExportOptions()
+    options.conflict = .replace
+    options.prefix = "Print"
+    var result: Result<DeliveryBatch, Error>?
+    Task {
+        do {
+            result = .success(try await lib.worker.prepareExport([source], catalogue: lib.photos, folder: folder, options: options) { _ in
+                throw POSIXError(.ENOTSUP)
+            })
+        } catch { result = .failure(error) }
+    }
+    try waitFor("No replacement plan") { result != nil }
+    guard let batch = try result?.get(), batch.replacements == [destination.lastPathComponent] else { throw Failure("Missing replacement") }
+    lib.export(batch)
+    lib.confirmReplacement()
+    try waitFor("First export did not end") { lib.job == nil }
+    guard lib.exportSummary?.retry != nil else { throw Failure("Missing retry for offline source") }
+    try (jpeg + [1]).write(to: source.url)
+    undo.undo()
+    guard try db.load().contains(where: { $0.id == camera.id }) else { throw Failure("Undo did not restore the original") }
+    lib.retryExport()
+    lib.confirmReplacement()
+    try waitFor("Retry did not end") { lib.job == nil }
+    guard try Data(contentsOf: camera.url) == jpeg else {
+        throw Failure("Retry replaced a restored .JPG original through the .jpg export name")
+    }
+    guard lib.exportSummary?.groups.first?.reason == "Original photo protected." else { throw Failure("Unexpected retry result") }
+    return true
 }
 
 @MainActor private func checkExportDestination(_ root: URL, replace: Bool) throws -> Bool {

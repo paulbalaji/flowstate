@@ -91,6 +91,36 @@ extension Imaging {
     }
 }
 
+// Use the same comparison for planning and for the live catalogue at publication.
+struct OriginalFiles: Sendable {
+    let folder: URL
+    let replacing: Bool
+    var names = Set<String>()
+    var identities = Set<FileStamp.Identity>()
+
+    static func fold(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    func contains(_ name: String, identity: FileStamp.Identity?) -> Bool {
+        names.contains(Self.fold(name)) || identity.map(identities.contains) == true
+    }
+
+    init(_ urls: [URL], in folder: URL, replacing: Bool) throws {
+        self.folder = folder
+        self.replacing = replacing
+        let directory = Self.fold(folder.path)
+        for url in urls {
+            try Task.checkCancellation()
+            let path = url.standardizedFileURL.resolvingSymlinksInPath()
+            if Self.fold(path.deletingLastPathComponent().path) == directory {
+                names.insert(Self.fold(path.lastPathComponent))
+            }
+            if replacing, let stamp = try? FileStamp(url) { identities.insert(stamp.identity) }
+        }
+    }
+}
+
 private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stamp: FileStamp, fd: Int32,
                      parent: DestinationDirectory, reserved: Set<String>, journal: Catalogue.Journal?, trash: (URL) throws -> Void) async throws -> Delivery.PreviousFile {
     let directory = parent.fileDescriptor
@@ -100,7 +130,7 @@ private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stam
     defer { try? previous.close() }
     let oldFD = previous.fileDescriptor
     func checkConfirmed() async throws {
-        if try await journal?.isOriginal(url) == true { throw Failure("Original photo protected.") }
+        if try await journal?.isOriginal(url, replacing: confirmed.identity) == true { throw Failure("Original photo protected.") }
         var info = stat()
         try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
         guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
@@ -110,9 +140,9 @@ private func replace(_ url: URL, confirmed: FileStamp, with temporary: URL, stam
         while true {
             let name = try numbered(stem, number) + "." + url.pathExtension
             number += 1
-            if reserved.contains(name.lowercased()) { continue }
+            if reserved.contains(OriginalFiles.fold(name)) { continue }
             let destination = url.deletingLastPathComponent().appending(path: name)
-            if try await journal?.isOriginal(destination) == true { continue }
+            if try await journal?.isOriginal(destination, recovery: true) == true { continue }
             if source == url { try await checkConfirmed() }
             else {
                 try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
@@ -446,16 +476,8 @@ extension Imaging {
         let parent = try DestinationDirectory(folder)
         let location = WriteLocation(folder)
         var plans = try options.plan(selection)
-        var protected = Set<String>(), originals = Set<FileStamp.Identity>()
-        for photo in catalogue + selection {
-            try Task.checkCancellation()
-            let path = photo.url.standardizedFileURL.resolvingSymlinksInPath()
-            if path.deletingLastPathComponent().path.lowercased() == folder.path.lowercased() {
-                protected.insert(path.lastPathComponent.lowercased())
-            }
-            if options.conflict == .replace, let stamp = try? FileStamp(path) { originals.insert(stamp.identity) }
-        }
-        var reserved = protected.union(plans.flatMap(\.filenames).map { $0.lowercased() })
+        let originals = try OriginalFiles((catalogue + selection).map(\.url), in: folder, replacing: options.conflict == .replace)
+        var reserved = originals.names.union(plans.flatMap(\.filenames).map(OriginalFiles.fold))
         for i in plans.indices {
             try Task.checkCancellation()
             let outputs = plans[i].outputs
@@ -473,15 +495,14 @@ extension Imaging {
                     let exists = lstat(url.path, &info) == 0
                     let code = errno
                     output.name = name
-                    if !exists && code != ENOENT && !protected.contains(name.lowercased()) {
+                    let original = originals.contains(name, identity: exists ? .init(device: info.st_dev, inode: info.st_ino) : nil)
+                    if !exists && code != ENOENT && !original {
                         output.problem = location.exportFailure(POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO))
                         resolved.append(output)
                         continue
                     }
                     let linked = info.st_nlink != 1 || info.st_mode & S_IFMT != S_IFREG
-                    let original = protected.contains(name.lowercased()) ||
-                        (exists && originals.contains(.init(device: info.st_dev, inode: info.st_ino)))
-                    let occupied = exists || (suffix > 1 && reserved.contains(name.lowercased()))
+                    let occupied = exists || (suffix > 1 && reserved.contains(OriginalFiles.fold(name)))
                     switch Int(sg_delivery_conflict(options.conflict == .number, options.conflict == .replace,
                                                     occupied, original, !linked)) {
                     case SG_NUMBER: suffix += 1; continue retry
@@ -514,7 +535,7 @@ extension Imaging {
                     resolved.append(output)
                 }
                 plans[i].outputs = resolved
-                if suffix > 1 { for output in resolved { reserved.insert(output.name.lowercased()) } }
+                if suffix > 1 { for output in resolved { reserved.insert(OriginalFiles.fold(output.name)) } }
                 break
             }
         }

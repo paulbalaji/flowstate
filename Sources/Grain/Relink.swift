@@ -59,17 +59,19 @@ extension Photo {
         return CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
     }
 
-    static func captureTime(at url: URL) -> String? {
+    static func importMetadata(at url: URL) -> (capture: String, artist: String)? {
         guard let properties = properties(at: url) else { return nil }
         let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
-        return exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? ""
+        let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        let artist = (tiff?[kCGImagePropertyTIFFArtist] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (exif?[kCGImagePropertyExifDateTimeOriginal] as? String ?? "", artist ?? "")
     }
 
     // Only an interrupted Add lacks a fingerprint. Without an EXIF date,
     // require the original modification time too. The user confirms the match.
     func pendingMatch(_ file: URL, _ stamp: FileStamp) -> Bool {
         guard let pending, name == file.lastPathComponent, stamp.size == pending.stamp.size,
-              !stamp.placeholder, let date = pending.capture, date == Self.captureTime(at: file) else { return false }
+              !stamp.placeholder, let date = pending.capture, date == Self.importMetadata(at: file)?.capture else { return false }
         return !date.isEmpty || (stamp.seconds == pending.stamp.seconds && stamp.nanos == pending.stamp.nanos)
     }
 }
