@@ -190,8 +190,12 @@
       event.preventDefault()
       move(by)
     })
+    // A link to a slide jumps there, also on reload. Only later moves glide.
+    const linked = slides.find(slide => '#' + slide.id === location.hash)
+    if (linked) track.scrollLeft = start(linked)
     step.hidden = false
     mark()
+    addEventListener('load', () => requestAnimationFrame(() => track.classList.add('loaded')))
   </script>
 </body>
 </html>

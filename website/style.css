@@ -178,6 +178,7 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .more { display: flex; white-space: nowrap; gap: 1.5rem; grid-area: 1 / 2 / span 2 }
 .releases > li { display: grid; grid-template-columns: 1fr 1.2fr 1.6fr; gap: 1rem var(--gutter); padding: 1.75rem 0; border-top: 1px solid var(--line); scroll-margin-top: 1rem }
 .releases > li > ul { grid-column: 3 }
+.releases > li > h2 + ul { grid-column: 2 / -1 }
 .releases :is(h2, h3) { font: var(--big); letter-spacing: -.04em; line-height: 1 }
 .releases :is(h2, h3) a { text-decoration: none }
 .releases :is(h2, h3) a:hover { text-decoration: underline 2px }
@@ -208,7 +209,7 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 @media (prefers-reduced-motion: no-preference) {
   .view picture { transition: clip-path .7s cubic-bezier(.4, 0, .1, 1), visibility 0s .7s }
   input:nth-of-type(1):checked ~ .view .one, input:nth-of-type(2):checked ~ .view .two, input:nth-of-type(3):checked ~ .view .three { transition-delay: 0s }
-  .slides { scroll-behavior: smooth }
+  .slides.loaded { scroll-behavior: smooth }
   .panel i { transition: --at .7s cubic-bezier(.4, 0, .1, 1) }
 }
 
