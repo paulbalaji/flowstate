@@ -86,6 +86,23 @@ enum CropChecks {
         } } }
         try Checks.expect(same, "older fixed shapes keep every pixel as free crops")
 
+        // The tool draws the frame on the photo after Transform. The result has to match it.
+        for turns in 0..<4 {
+            var whole = Edits(), finishing = FinishingEdits()
+            (finishing.vertical, finishing.horizontal, finishing.rotation, finishing.scale, finishing.offsetX, finishing.offsetY) = (30, -20, 3, 110, 8, -6)
+            (whole.turns, whole.finishing) = (turns, finishing)
+            var cropped = whole
+            let size = shown(turns), box = CGRect(x: size.width * 0.2, y: size.height * 0.15, width: size.width * 0.5, height: size.height * 0.6)
+            var frame = CropFrame(photo: size).resized([.left, .top], by: CGSize(width: box.minX, height: box.minY), locked: false, minimum: 20)
+            frame = frame.resized([.right, .bottom], by: CGSize(width: box.maxX - size.width, height: box.maxY - size.height), locked: false, minimum: 20)
+            cropped.setCrop(frame)
+            guard let expected = try await engine.render(input, edits: whole, edge: 0).cropping(to: box) else { throw Failure("No crop with Transform.") }
+            let image = try await engine.render(input, edits: cropped, edge: 0)
+            let apart = image.width == expected.width && image.height == expected.height
+                ? zip(bytes(image), bytes(expected)).map { abs(Int($0) - Int($1)) }.max()! : 255
+            try Checks.expect(apart <= 1, "Transform moves the photo, never the crop, after \(turns) turns (\(apart) levels apart)")
+        }
+
         let folder = root.appending(path: "Crops"), out = root.appending(path: "Cropped")
         for url in [folder, out] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
         var landscape: Photo?

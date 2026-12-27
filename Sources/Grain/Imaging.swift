@@ -326,16 +326,13 @@ package actor Imaging {
         try Self.planned(sg_render_plan(&settings, &steps))
         let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
         let orientation = orientations[Int(steps.quarter_turns)]
-        var image: CIImage
+        // Every crop comes after Transform, as in Lightroom.
+        var image = source.oriented(orientation)
+        if let finishing = edits.finishing { image = finishing.projection(finishing.optics(image)) }
         if let framing = edits.framing {
-            let corrected = edits.finishing?.optics(source) ?? source
-            image = Self.framed(corrected, framing).oriented(orientation)
-        } else {
-            image = source.oriented(orientation)
-            if let finishing = edits.finishing { image = finishing.optics(image) }
-        }
-        if let finishing = edits.finishing { image = finishing.projection(image) }
-        if edits.framing == nil, let ratio = edits.crop.ratio {
+            // Its edges are stored for the photo before quarter turns.
+            image = Self.framed(image.oriented(orientations[(4 - Int(steps.quarter_turns)) % 4]), framing).oriented(orientation)
+        } else if let ratio = edits.crop.ratio {
             var extent = Self.extent(image), crop = sg_render_rect()
             try Self.planned(sg_render_crop(&extent, ratio, edits.centerX, edits.centerY, &crop))
             image = image.cropped(to: CGRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height))
