@@ -521,9 +521,10 @@ final class Library {
             // Let quick steps through the filmstrip pass without starting work.
             try await Task.sleep(for: .milliseconds(200))
             let state = try await viewer.prepareEngine(photo)
+            try Task.checkCancellation()
+            guard engineRequest == request else { return }
             if state == .ready { try resolveBalances(for: photo.digest) }
-            if engineState?.request == request { engineState = (request, state) }
-            // Replace provisional frames, even if another photo is on the stage now.
+            engineState = (request, state)
             originalRevision &+= 1
         } catch is CancellationError { return }
         catch { self.error = error.localizedDescription }

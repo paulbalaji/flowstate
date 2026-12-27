@@ -292,6 +292,7 @@ package actor EngineQueue {
             let frame = try autoreleasepool {
                 try native(photo).reduced(edge: 2048)
             }
+            try Task.checkCancellation()
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
                 cache.failures[photo.digest] = nil
@@ -301,6 +302,7 @@ package actor EngineQueue {
             return .ready
         } catch is CancellationError { throw CancellationError() }
         catch {
+            try Task.checkCancellation()
             cache.withLock {
                 $0.failures[photo.digest] = error.localizedDescription
                 if error is UnsupportedByEngine { $0.unsupported.insert(photo.digest) }
