@@ -69,6 +69,7 @@ input:nth-of-type(1):not(:checked) ~ :not(.view) .one, input:nth-of-type(1):not(
 input:nth-of-type(2):not(:checked) ~ :not(.view) .two, input:nth-of-type(2):not(:checked) ~ .two,
 input:nth-of-type(3):not(:checked) ~ :not(.view) .three { display: none }
 
+.app h2 + p { max-width: 44rem; margin: 1rem 0 1.25rem }
 .app .bar { margin-bottom: .5rem }
 .app > a { display: block; cursor: zoom-in; outline: 1px solid var(--line) }
 .app > a:hover { outline-color: #555 }
@@ -83,6 +84,7 @@ kbd { font: inherit }
 @media (min-width: 80rem) {
   .cards { position: relative; display: grid; grid-template: repeat(5, minmax(0, 1fr)) / repeat(58, minmax(0, 1fr)); aspect-ratio: 58 / 20; margin: 2.25rem -.225% 0; background: url(keyboard.svg) 0 0 / 100% 100%; font-size: clamp(.6875rem, .86vw, .875rem); line-height: 1.28; letter-spacing: -.01em }
   .cards dl > div { grid-area: var(--y) / calc(var(--x) + 1) / auto / span 4; position: relative; padding: 12% 6% 0 11% }
+  .cards .tab { grid-column-end: span 6; padding: 8% 4% 0 7.33% }
   .cards dt { color: var(--bright); font-size: 1.5em; font-weight: 600; line-height: 1.2 }
   .cards .chord { align-self: end; position: static; padding: 0 0 11% 11% }
   .cards .chord > * { display: inline }
@@ -198,7 +200,6 @@ footer { flex-wrap: wrap; margin-top: var(--gap); padding-block: 1.25rem 2rem; f
   .frame img { height: 100%; object-fit: cover }
   .wide { grid-column: 1 / -1 }
   .wide .frame { aspect-ratio: 2.56; margin-inline: calc(var(--side) * -1) }
-  .building .frame { filter: brightness(.62) }
   .next .frame { filter: brightness(.4) }
   .later ul li { border: 1px solid var(--line); padding: .625rem .75rem }
   /* A tile with one link is a target all over. */
