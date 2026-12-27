@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Cull, mask, heal, add glow and grain, use your Lightroom presets and move your catalogue. Each shown on a real photo.">
+  <meta name="description" content="Compare photos at 100%, see what masks, Heal and Glow change, and check which Lightroom presets and edits you can bring across.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/">
   <meta property="og:title" content="Features · flowstate">
-  <meta property="og:description" content="Cull, mask, heal, add glow and grain, use your Lightroom presets and move your catalogue. Each shown on a real photo.">
+  <meta property="og:description" content="Compare photos at 100%, see what masks, Heal and Glow change, and check which Lightroom presets and edits you can bring across.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A mountain in Glacier National Park at sunrise above the flowstate name and mark">
+  <meta property="og:image:alt" content="Sunrise in Glacier National Park above the flowstate name and logo">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>Features · flowstate</title>
@@ -56,12 +56,12 @@
           <picture>
             <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/compare-tall.avif">
             <source type="image/avif" srcset="/photos/compare.avif">
-            <img src="/photos/compare.jpg" fetchpriority="high" width="2160" height="1440" alt="Compare: four mountain photographs in two rows, with stars and flags under some of them and the second one selected">
+            <img src="/photos/compare.jpg" fetchpriority="high" width="2160" height="1440" alt="Four mountain photos in Compare with flags and star ratings. The second photo is selected">
           </picture>
           <div class="panel">
             <h2 id="culling-title">Compare photos side by side</h2>
-            <p>Select two to six photos and press C, then P to pick one or 1 to 5 to rate it.</p>
-            <p><a href="/features/compare/">More about Compare</a></p>
+            <p>Select two to six photos and press C. Press P to pick the sharpest or 1 to 5 to rate it.</p>
+            <p><a href="/features/compare/">Compare at 100%</a></p>
           </div>
         </section>
         <section class="slide pick" id="masks" role="radiogroup" aria-labelledby="masks-title">
@@ -69,16 +69,16 @@
           <input id="masks-after" name="masks-version" type="radio" checked>
           <div class="view">
             <picture class="one"><source type="image/avif" srcset="/photos/masks-before.avif"><img src="/photos/masks-before.jpg" loading="lazy" width="1800" height="1200" alt="Snowy mountains under a bright sky, with dark hills in front"></picture>
-            <picture class="two"><source type="image/avif" srcset="/photos/masks-after.avif"><img src="/photos/masks-after.jpg" loading="lazy" width="1800" height="1200" alt="The same mountains with a darker sky and detail in the hills"></picture>
+            <picture class="two"><source type="image/avif" srcset="/photos/masks-after.avif"><img src="/photos/masks-after.jpg" loading="lazy" width="1800" height="1200" alt="A darker sky above the snowy peaks and more detail in the hills"></picture>
           </div>
           <div class="panel">
             <h2 id="masks-title">Edit part of a photo</h2>
-            <p>One gradient darkens this sky and another lightens the hills, or you can paint a mask yourself.</p>
+            <p>Two gradients let you darken the sky and lighten the hills independently.</p>
             <p class="bar">
               <label for="masks-before">Before</label>
               <label for="masks-after">After</label>
             </p>
-            <p><a href="/features/masks/">More about masks</a></p>
+            <p><a href="/features/masks/">How to draw a mask</a></p>
           </div>
         </section>
         <section class="slide pick" id="heal" role="radiogroup" aria-labelledby="heal-title">
@@ -86,16 +86,16 @@
           <input id="heal-after" name="heal-version" type="radio" checked>
           <div class="view">
             <picture class="one"><source type="image/avif" srcset="/photos/heal-before.avif"><img src="/photos/heal-before.jpg" loading="lazy" width="1800" height="1200" alt="Glacier ice with dark stones scattered on it"></picture>
-            <picture class="two"><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" loading="lazy" width="1800" height="1200" alt="The same ice without the larger stones"></picture>
+            <picture class="two"><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" loading="lazy" width="1800" height="1200" alt="Fine grit remains on the ice where the larger stones have gone"></picture>
           </div>
           <div class="panel">
             <h2 id="heal-title">Remove small spots</h2>
-            <p>Click a spot to cover it from a clean part of the photo, as here with stones on the ice.</p>
+            <p>Eleven clicks removed eleven stones from the ice. Heal chose where to copy from each time.</p>
             <p class="bar">
               <label for="heal-before">Before</label>
               <label for="heal-after">After</label>
             </p>
-            <p><a href="/features/heal/">More about Heal</a></p>
+            <p><a href="/features/heal/">When to use Heal or Clone</a></p>
           </div>
         </section>
         <section class="slide pick" id="glow" role="radiogroup" aria-labelledby="glow-title">
@@ -103,51 +103,51 @@
           <input id="glow-after" name="glow-version" type="radio" checked>
           <div class="view">
             <picture class="one"><source type="image/avif" srcset="/photos/glow-before.avif"><img src="/photos/glow-before.jpg" loading="lazy" width="1800" height="1200" alt="The sun behind a mountain above a lake"></picture>
-            <picture class="two"><source type="image/avif" srcset="/photos/glow-after.avif"><img src="/photos/glow-after.jpg" loading="lazy" width="1800" height="1200" alt="The same view with a soft red edge around the sun and its reflection"></picture>
+            <picture class="two"><source type="image/avif" srcset="/photos/glow-after.avif"><img src="/photos/glow-after.jpg" loading="lazy" width="1800" height="1200" alt="A soft red glow around the sun and its reflection in the lake"></picture>
           </div>
           <div class="panel">
             <h2 id="glow-title">Add a glow</h2>
-            <p>Halation, one of five styles, puts a soft red edge on the sun and its reflection here.</p>
+            <p>Halation gives the sun and its reflection a soft red edge.</p>
             <p class="bar">
               <label for="glow-before">Before</label>
               <label for="glow-after">After</label>
             </p>
-            <p><a href="/features/glow/">More about Glow</a></p>
+            <p><a href="/features/glow/">Compare all five styles</a></p>
           </div>
         </section>
         <section class="slide" id="grain" aria-labelledby="grain-title">
           <picture>
             <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/grain-tall.avif">
             <source type="image/avif" srcset="/photos/grain.avif">
-            <img src="/photos/grain.jpg" loading="lazy" width="2160" height="1440" alt="Develop at 100%: speckled grain on a sunlit cliff, with the Grain sliders on the right">
+            <img src="/photos/grain.jpg" loading="lazy" width="2160" height="1440" alt="Speckled grain on a sunlit cliff at 100% in Develop, with the Grain sliders on the right">
           </picture>
           <div class="panel">
-            <h2 id="grain-title">Choose a grain</h2>
+            <h2 id="grain-title">Add film grain</h2>
             <p>Pick Standard, Speckled, Coarse or Night Colour, then set the amount, size and roughness.</p>
-            <p><a href="/features/grain/">More about grain</a></p>
+            <p><a href="/features/grain/">Compare the four types</a></p>
           </div>
         </section>
         <section class="slide" id="presets" aria-labelledby="presets-title">
           <picture>
             <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/presets-tall.avif">
             <source type="image/avif" srcset="/photos/presets.avif">
-            <img src="/photos/presets.jpg" loading="lazy" width="2160" height="1440" alt="Develop: a cliff in black and white, with the Black and White preset selected on the left">
+            <img src="/photos/presets.jpg" loading="lazy" width="2160" height="1440" alt="A cliff in monochrome with the Black and White preset selected in Develop">
           </picture>
           <div class="panel">
             <h2 id="presets-title">Use your Lightroom presets</h2>
-            <p>Point at a preset to preview it on your photo, click to apply it, or save your own.</p>
-            <p><a href="/features/presets/">More about presets</a></p>
+            <p>Hover over a preset to preview it on your photo. Click to apply it.</p>
+            <p><a href="/features/presets/">Save your own presets</a></p>
           </div>
         </section>
         <section class="slide" id="lightroom" aria-labelledby="lightroom-title">
           <picture>
             <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/lightroom-tall.avif">
             <source type="image/avif" srcset="/photos/lightroom.avif">
-            <img src="/photos/lightroom.jpg" loading="lazy" width="2160" height="1440" alt="Library after an import: twelve photographs with stars and flags, their folders and a collection on the left">
+            <img src="/photos/lightroom.jpg" loading="lazy" width="2160" height="1440" alt="Twelve photos with stars and flags in Library. Folders and a collection appear on the left">
           </picture>
           <div class="panel">
             <h2 id="lightroom-title">Move from Lightroom Classic</h2>
-            <p>Import folders, stars, flags, collections and supported edits while your originals stay where they are.</p>
+            <p>Review folders, stars, flags, collections and supported edits before you import. The originals stay put.</p>
             <p><a href="/features/lightroom-import/">What comes across</a></p>
           </div>
         </section>
@@ -156,14 +156,14 @@
     <section class="facts" id="more" aria-labelledby="more-title">
       <h2 id="more-title">Also in flowstate</h2>
       <ul>
-        <li><strong><a href="/features/import/">Import a shoot</a></strong> Leave photos where they are, or copy them from a card with a check on every file.</li>
+        <li><strong><a href="/features/import/">Import a shoot</a></strong> Add photos in place or copy them from a card. flowstate checks each copy.</li>
         <li><strong><a href="/features/crop/">Crop and straighten</a></strong> Drag any edge, or draw along the horizon.</li>
         <li><strong><a href="/features/transform/">Straighten buildings</a></strong> Set leaning walls upright with Auto or your own guides.</li>
-        <li><strong><a href="/features/profiles/">Colour and Monochrome</a></strong> Two profiles, one key to switch.</li>
-        <li><strong><a href="/features/find-exported-edit/">Find the edit behind an export</a></strong> Drop a JPEG on the window to get its settings back.</li>
-        <li><strong><a href="/features/projects/">Projects and backups</a></strong> Keep each shoot in a file of its own.</li>
+        <li><strong><a href="/features/profiles/">Colour and Monochrome</a></strong> Press V to switch profiles.</li>
+        <li><strong><a href="/features/find-exported-edit/">Find the edit behind an export</a></strong> Drop a JPEG you exported from this catalogue on the window.</li>
+        <li><strong><a href="/features/projects/">Projects and backups</a></strong> Keep each shoot’s edits in a separate file.</li>
         <li><strong><a href="/features/raw/">RAW files from seven cameras</a></strong> Check whether yours is one of them.</li>
-        <li><strong><a href="/shortcuts/">Shortcuts</a></strong> Most keys are the ones you know from Lightroom Classic.</li>
+        <li><strong><a href="/shortcuts/">Shortcuts</a></strong> See which keys differ from Lightroom Classic.</li>
       </ul>
     </section>
     <script>
@@ -209,8 +209,8 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Darken a sky, lift the foreground or select the subject. Each mask has its own sliders and stays in place when you crop.">
+  <meta name="description" content="Use a gradient, a brush or Subject to adjust one area of a photo. Check how masks behave when you crop, sync or import Lightroom edits.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/masks/">
   <meta property="og:title" content="Edit part of a photo with masks · flowstate">
-  <meta property="og:description" content="Darken a sky, lift the foreground or select the subject. Each mask has its own sliders and stays in place when you crop.">
+  <meta property="og:description" content="Use a gradient, a brush or Subject to adjust one area of a photo. Check how masks behave when you crop, sync or import Lightroom edits.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/photos/masks-after.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -49,7 +49,7 @@
       <input id="hills-two" name="hills" type="radio" checked>
       <div class="view">
         <picture class="one"><source type="image/avif" srcset="/photos/masks-before.avif"><img src="/photos/masks-before.jpg" fetchpriority="high" width="1800" height="1200" alt="Snowy mountains under a bright sky, with dark hills in front"></picture>
-        <picture class="two"><source type="image/avif" srcset="/photos/masks-after.avif"><img src="/photos/masks-after.jpg" fetchpriority="high" width="1800" height="1200" alt="The same mountains with a darker sky and detail in the hills"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/masks-after.avif"><img src="/photos/masks-after.jpg" fetchpriority="high" width="1800" height="1200" alt="A darker sky above the snowy peaks and more detail in the hills"></picture>
       </div>
       <div class="panel">
         <h2 id="hills-title">Two gradients</h2>
@@ -57,7 +57,7 @@
           <label for="hills-one">Before</label>
           <label for="hills-two">After</label>
         </p>
-        <p>One fades down from the sky, lowers Exposure by 1.2 stops and adds a little contrast. The other comes up from the hills, raises Exposure by 1.6 stops and makes the shadows lighter and warmer.</p>
+        <p>The sky gradient cuts Exposure by 1.2 stops and adds contrast. The gradient over the hills raises Exposure by 1.6 stops, lifts the shadows and warms them.</p>
         <p class="note">Chief Mountain, exported in 0.5.0</p>
       </div>
     </section>
@@ -65,22 +65,22 @@
     <section class="facts" id="ways" aria-labelledby="ways-title">
       <h2 id="ways-title">Four ways to select</h2>
       <ul>
-        <li><strong>Linear gradient</strong> Press M and drag. The effect fades out along the way, which suits a sky or a foreground.</li>
+        <li><strong>Linear gradient</strong> Press M and drag across the sky or foreground. The adjustment fades along the line you draw.</li>
         <li><strong>Radial gradient</strong> Press ⇧M and drag out an oval, for example around a face or a patch of light.</li>
         <li><strong>Brush</strong> Paint the area yourself and hold Option to erase. Follow edges stops at a clear boundary such as a skyline. Leave it off for hair and fine leaves.</li>
-        <li><strong>Subject</strong> One click selects what stands in front. Your Mac works this out by itself, nothing is uploaded.</li>
+        <li><strong>Subject</strong> Click once to select the foreground. Your Mac makes the selection without uploading the photo.</li>
       </ul>
     </section>
 
     <figure>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/masks-subject-tall.avif"><source type="image/avif" srcset="/photos/masks-subject.avif"><img src="/photos/masks-subject.jpg" loading="lazy" width="2160" height="1440" alt="Masking in Develop: a red overlay covers the selected subject, with the mask list on the photo and its sliders on the right"></picture>
-      <figcaption>One click on Subject found the lodge. It also caught a few irises in front, which a brush set to Subtract would clear.</figcaption>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/masks-subject-tall.avif"><source type="image/avif" srcset="/photos/masks-subject.avif"><img src="/photos/masks-subject.jpg" loading="lazy" width="2160" height="1440" alt="A red overlay marks the lodge and a few irises in front of it. The mask sliders are on the right"></picture>
+      <figcaption>Subject picked up a few irises along with the lodge. To leave the flowers out, choose Subtract and brush over them.</figcaption>
     </figure>
 
     <section class="prose" id="combine" aria-labelledby="combine-title">
       <h2 id="combine-title">Combine selections</h2>
       <div>
-        <p>A mask can hold several selections. Add one, subtract one, or keep only the part where two overlap. If Subject catches too much, subtract the extra with a brush. To change everything except the subject, invert the mask.</p>
+        <p>Add a selection to a mask, subtract one or keep just the overlap. Invert the mask to edit everything outside it.</p>
         <p>Each mask has white balance, tone, Texture, Clarity, Dehaze, Saturation, Sharpness and Noise. Amount turns all of them up or down together.</p>
       </div>
     </section>
@@ -103,9 +103,9 @@
     <section class="facts" id="rest" aria-labelledby="rest-title">
       <h2 id="rest-title">With the rest of your edits</h2>
       <ul>
-        <li><strong>Crop and Transform</strong> A mask stays on its place in the photo when you crop, turn or straighten.</li>
+        <li><strong>Crop and Transform</strong> A mask stays over the same area when you crop, turn or straighten.</li>
         <li><strong>Copy and Sync</strong> Masking starts unticked, because a mask drawn for one photo rarely fits the next. Tick it and the masks are added to those already there.</li>
-        <li><strong>Subject is skipped</strong> If the photo you copy from uses Subject, Sync and Paste leave its masks out. Each photo needs a selection of its own.</li>
+        <li><strong>Photos with Subject</strong> If the photo you copy from uses Subject, Sync and Paste leave its masks out. Each photo needs a selection of its own.</li>
         <li><strong>Presets</strong> Your own presets can carry masks. From Lightroom presets, linear and radial gradients apply, and the preset names the masks it can’t use.</li>
       </ul>
     </section>
@@ -113,8 +113,8 @@
     <section class="prose" id="limits" aria-labelledby="limits-title">
       <h2 id="limits-title">Where it falls short</h2>
       <div>
-        <p>You can’t select by brightness or colour yet, or pick out the sky or a person. Subject has trouble with fine hair, spokes and glass, so check its edge with the overlay on.</p>
-        <p>We’ve compared masks in Develop and in the export on JPEGs and other finished photos. RAW files still need the same round, so look at one export before you send a whole batch.</p>
+        <p>You can’t yet select by brightness or colour, or automatically isolate the sky or a person. Check the overlay around fine hair, spokes and glass. Subject can miss those edges.</p>
+        <p>We’ve compared masks in Develop with exports on JPEGs and other finished photos. We still need to do that for RAW files. Check one RAW export before sending a batch.</p>
         <p>Masks from a Lightroom Classic catalogue stay in Lightroom.</p>
       </div>
     </section>
@@ -124,14 +124,14 @@
       <ul>
         <li><strong><a href="/features/heal/">Heal small spots</a></strong> Cover dust and small marks.</li>
         <li><strong><a href="/features/glow/">Glow</a></strong> Let bright light spill over its edge.</li>
-        <li><strong><a href="/features/presets/">Presets</a></strong> Save a look and use it again.</li>
+        <li><strong><a href="/features/presets/">Presets</a></strong> Choose which settings to reuse.</li>
       </ul>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

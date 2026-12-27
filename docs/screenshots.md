@@ -1,6 +1,6 @@
 # Workspace screenshots
 
-The [National Park Service](https://www.nps.gov/glac/learn/photosmultimedia/photogallery.htm) makes these Glacier National Park photographs available in the public domain. flowstate shows a demonstration project with fictional filenames, collections, ratings and edits. The first photograph appears in Develop.
+The [National Park Service](https://www.nps.gov/glac/learn/photosmultimedia/photogallery.htm) publishes these Glacier National Park photographs in the public domain. The screenshots show a sample project with invented filenames, collections, ratings and edits. Develop shows Golden Valley.
 
 | Sample | Credit | Source |
 |---|---|---|
@@ -17,7 +17,7 @@ The [National Park Service](https://www.nps.gov/glac/learn/photosmultimedia/phot
 | [Howe Ridge](https://www.flickr.com/photos/glaciernps/25711252203/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3APastel_Sunrise_over_Howe_Ridge_%2825711252203%29.jpg) |
 | [Many Glacier](https://www.flickr.com/photos/glaciernps/19431136310/) | Jacob W. Frank, National Park Service | [Commons](https://commons.wikimedia.org/wiki/File%3AMany_Glacier_Valley_Sunrise_%2819431136310%29.jpg) |
 
-These photographs appear only on the website. They are not in the sample download.
+The following photos appear only on the website. The sample download excludes them.
 
 | Sample | Credit | Source |
 |---|---|---|
@@ -87,7 +87,7 @@ The other pictures show the workspace at 1080 × 720 points, captured offscreen 
 |---|---|---|
 | `compare` | Compare with Golden Valley, Fifty Mountain, Many Glacier and Mount Wilbur | 1080 × 1350 at (0, 78) |
 | `grain` | Golden Valley at 100% in Develop. Grain is Speckled, Amount 45, Size 25, Roughness 50. The left panel and filmstrip are hidden. | 1040 × 1300 at (1120, 72) |
-| `presets` | Many Glacier in Develop with four saved presets and Black and White applied. All presets and folders in it, Landscape too, are made up. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
+| `presets` | Many Glacier in Develop with four saved presets and Black and White applied. The presets and folders, including Landscape and Glacier, are examples created for the screenshot. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
 | `lightroom` | Library after importing a made-up Lightroom catalogue with eleven samples and one virtual copy. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
 | `heal-tool` | Grinnell at 100% in Develop with Heal open, centred on (84%, 65.5%), after the eleven clicks above. The first repair is selected. The left panel and filmstrip are hidden. | 944 × 1180 at (380, 104) |
 
@@ -118,7 +118,7 @@ These show the workspace, captured offscreen like the pictures above.
 | `capture-time` | Adjust capture time on three photos in Library | 1500 × 1000 at (100, 300). Phone 1040 × 640 at (560, 470) |
 | `lightroom-review` | The review for the made-up Lightroom catalogue, before Import | 1560 × 900 at (300, 270) |
 
-Three posts use tighter crops of the same captures, with only the dialogue left.
+The blog uses tighter crops of these captures to show just the dialogue.
 
 | File | From | Crop |
 |---|---|---|
@@ -171,7 +171,7 @@ CI runs it with `--check`. It fails if:
 - a small picture would be stretched
 - the text has a dash as punctuation, two full stops in a row, a word that says nothing or a mention of who asked for something
 
-The check can’t tell whether a sentence is true. Start with what the reader gets, give the reason and say where it stops. Check every claim against the app, the changelog or a test, and leave out what you can’t back. Say about Lightroom only what [the coverage list](lightroom-coverage.md) or our own measurements show.
+Check the facts separately. Lead with what the photographer can do, explain why and give the limits. Check every claim against the app, the changelog or a test, and leave out what you can’t back. Say about Lightroom only what [the coverage list](lightroom-coverage.md) or our own measurements show.
 
 Inside `<main>`, use the layout that fits the text: `steps` for things done in order, `prose` for reasons and limits, `beside` for one point next to a picture (`beside small` if the picture is under 1,000 pixels wide), `facts` only for a list of equal things, `strip` for the same photo in several versions and `shortcuts` for keys. Leave out any part a page doesn’t need. A page that would say less than half of [Heal](../website/features/heal/index.html) belongs on the page next to it.
 

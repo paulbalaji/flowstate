@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Planned for flowstate, without a release date: blur the background after the shot. What works in development, what still breaks and what’s decided.">
+  <meta name="description" content="Lens Blur is on hold. In development it works well on people and hair, but cables can break up and backlit leaves can gain a false outline.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/lens-blur/">
   <meta property="og:title" content="Lens Blur · flowstate">
-  <meta property="og:description" content="Planned for flowstate, without a release date: blur the background after the shot. What works in development, what still breaks and what’s decided.">
+  <meta property="og:description" content="Lens Blur is on hold. In development it works well on people and hair, but cables can break up and backlit leaves can gain a false outline.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A mountain in Glacier National Park at sunrise above the flowstate name and mark">
+  <meta property="og:image:alt" content="Sunrise in Glacier National Park above the flowstate name and logo">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>Lens Blur · flowstate</title>
@@ -42,19 +42,19 @@
         <h1 id="title">Blur the background later</h1>
       </div>
       <div>
-        <p>Lens Blur would let you choose what’s in focus after the shot. We’re holding it back, because the results aren’t good enough. People and hair work well in development, but cables and backlit leaves still break up.</p>
+        <p>Lens Blur would let you choose what’s in focus after the shot. It works well on people and hair in development. A cable against the sky can still come out in pieces, so we’re holding it back.</p>
       </div>
     </section>
 
     <figure>
       <img src="/photos/blur-sketch.svg" width="824" height="250" alt="A drawing of a person in sharp outline in front of blurred lights, each a pentagon with rounded corners">
-      <figcaption>A sketch, not a result. Every blurred light has the same shape, with five rounded sides.</figcaption>
+      <figcaption>Sketch of the proposed blur. Each light has five rounded sides.</figcaption>
     </figure>
 
     <section class="prose" aria-labelledby="holding-title">
       <h2 id="holding-title">What’s holding it up</h2>
       <div>
-        <p>Fine lines. A pylon or a cable in front of the sky can come out in pieces, and leaves with light behind them can get a false outline.</p>
+        <p>The same problem affects pylons. Backlit leaves can also pick up a false outline.</p>
         <p>Hair, fur, grass and the spokes of a wheel have to survive as well. Lens Blur stays out of the app until these are better.</p>
       </div>
     </section>
@@ -62,30 +62,30 @@
     <section class="prose" aria-labelledby="controls-title">
       <h2 id="controls-title">A focus point and an amount</h2>
       <div>
-        <p>If the subject is clear, flowstate focuses on it. If it isn’t, you click. Amount sets how strong the blur is.</p>
-        <p>There is one shape, with five rounded blades, and there are no other lens settings. One good default beats an option.</p>
+        <p>The plan is to focus on the subject automatically when it’s clear. Otherwise you’d click to set focus. Amount would control the blur in either case.</p>
+        <p>We’ve settled on one shape with five rounded blades. There are no other lens settings to choose.</p>
       </div>
     </section>
 
     <section class="prose" aria-labelledby="depth-title">
       <h2 id="depth-title">When it gets the distance wrong</h2>
       <div>
-        <p>flowstate has to work out what’s near and what’s far from a single photo. You’d be able to look at that depth in Develop and correct it by hand. The corrections are saved with your edit.</p>
+        <p>flowstate has to judge distance from a single photo. You’d be able to see the estimated depth in Develop, correct mistakes by hand and save those corrections with the edit.</p>
         <p>All of this runs on your Mac. Develop and the export have to show the same blur, and a full-size export has to stay fast.</p>
       </div>
     </section>
 
     <section class="prose" aria-labelledby="presets-title">
-      <h2 id="presets-title">Edits you bring along</h2>
+      <h2 id="presets-title">Lightroom edits</h2>
       <div>
-        <p>If imported settings include an amount for Lens Blur, flowstate should use it. Until then, it leaves Lens Blur out when you import a Lightroom catalogue.</p>
+        <p>Catalogue import currently skips Lens Blur. The plan is to use the amount saved with imported settings.</p>
       </div>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

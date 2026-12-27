@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Press R, drag any edge or corner, turn the photo or draw along the horizon to level it.">
+  <meta name="description" content="Press R to crop, drag outside the frame to rotate or draw along the horizon to level the photo. Press Esc to cancel.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/crop/">
-  <meta property="og:title" content="Crop freely and straighten a photo · flowstate">
-  <meta property="og:description" content="Press R, drag any edge or corner, turn the photo or draw along the horizon to level it.">
+  <meta property="og:title" content="Crop and straighten a photo · flowstate">
+  <meta property="og:description" content="Press R to crop, drag outside the frame to rotate or draw along the horizon to level the photo. Press Esc to cancel.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/photos/crop-tool.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -16,7 +16,7 @@
   <meta property="og:image:alt" content="The crop tool in Develop on a photo turned by 3.5 degrees">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
-  <title>Crop freely and straighten a photo · flowstate</title>
+  <title>Crop and straighten a photo · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/features/crop/">
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
@@ -41,16 +41,16 @@
         <p class="when now"><a href="/blog/0-4-0/">New crop tool in 0.4.0</a></p>
         <h1 id="title">Crop and straighten</h1>
       </div>
-      <p>Press R and drag any edge. If the horizon tilts, draw along it and the photo turns level.</p>
+      <p>Press R to crop. Drag an edge to change the frame, or hold ⌘ and draw along a tilted horizon to level it.</p>
     </section>
 
     <figure>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/crop-tool-tall.avif"><source type="image/avif" srcset="/photos/crop-tool.avif"><img src="/photos/crop-tool.jpg" fetchpriority="high" width="2160" height="1440" alt="The crop tool on Fifty Mountain: a bright frame with a grid over the turned photo, and Aspect and Angle on the right"></picture>
-      <figcaption>The photo is turned by 3.5°. What lies outside the frame is dimmed, not deleted.</figcaption>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/crop-tool-tall.avif"><source type="image/avif" srcset="/photos/crop-tool.avif"><img src="/photos/crop-tool.jpg" fetchpriority="high" width="2160" height="1440" alt="A crop grid over Fifty Mountain with Aspect and Angle on the right"></picture>
+      <figcaption>Fifty Mountain rotated by 3.5°. The dimmed area stays in the original.</figcaption>
     </figure>
 
     <section class="facts" id="use" aria-labelledby="use-title">
-      <h2 id="use-title">On the photo</h2>
+      <h2 id="use-title">Move the frame or the photo</h2>
       <ul>
         <li><strong>Drag an edge or a corner</strong> to change the frame.</li>
         <li><strong>Drag inside</strong> to move the photo behind it.</li>
@@ -62,10 +62,10 @@
     </section>
 
     <section class="prose" id="shape" aria-labelledby="shape-title">
-      <h2 id="shape-title">Keep the shape, or don’t</h2>
+      <h2 id="shape-title">Lock the aspect ratio</h2>
       <div>
-        <p>Aspect offers the original shape, 1:1, 4:5, 2:3 and 16:9. The lock keeps the shape while you drag. Hold Shift to do the opposite for one drag. X turns the frame from landscape to portrait.</p>
-        <p>You can’t type in a shape of your own. Unlock the frame and drag it instead.</p>
+        <p>Choose Original, 1:1, 4:5, 2:3 or 16:9 under Aspect. Lock the ratio to keep it as you drag. Shift reverses the lock for one drag. Press X to swap landscape and portrait.</p>
+        <p>For a custom ratio, unlock the frame and drag. You can’t type in a ratio.</p>
       </div>
     </section>
 
@@ -84,9 +84,9 @@
     </section>
 
     <section class="prose" id="rest" aria-labelledby="rest-title">
-      <h2 id="rest-title">Going on without Return</h2>
+      <h2 id="rest-title">When is the crop saved?</h2>
       <div>
-        <p>If you go to another photo or tool, or quit, the crop stays. Only Esc throws it away. Export uses the crop you see, even if you haven’t pressed Return.</p>
+        <p>Switching tools, moving to another photo or quitting keeps the crop. Export uses the frame on screen even before you press Return. Press Esc to cancel.</p>
         <p>Copy, Sync and Save Preset leave the crop unticked, since the next photo usually needs a different one. Crops and angles from Lightroom open in the same tool, so you can carry on from there.</p>
       </div>
     </section>
@@ -95,15 +95,15 @@
       <h2 id="more-title">Read next</h2>
       <ul>
         <li><strong><a href="/features/transform/">Straighten buildings</a></strong> For walls that lean.</li>
-        <li><strong><a href="/features/grain/">Film grain</a></strong> Stays the same size when you crop.</li>
+        <li><strong><a href="/features/grain/">Film grain</a></strong> Keep grain consistent at a given export size.</li>
         <li><strong><a href="/shortcuts/">All shortcuts</a></strong> Every key in Library and Develop.</li>
       </ul>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

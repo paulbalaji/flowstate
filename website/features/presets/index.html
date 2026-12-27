@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Preview a preset on your photo, see what it changes and what it skips, and save your own with just the settings you want.">
+  <meta name="description" content="Preview Lightroom presets on your photo and check which settings apply. Save your own presets for use across projects.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/presets/">
   <meta property="og:title" content="Use Lightroom presets or save your own · flowstate">
-  <meta property="og:description" content="Preview a preset on your photo, see what it changes and what it skips, and save your own with just the settings you want.">
+  <meta property="og:description" content="Preview Lightroom presets on your photo and check which settings apply. Save your own presets for use across projects.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/photos/presets.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -41,38 +41,38 @@
         <p class="when now"><a href="/blog/0-1-0/">Since 0.1.0</a>, your own <a href="/blog/0-4-0/">since 0.4.0</a></p>
         <h1 id="title">Presets</h1>
       </div>
-      <p>Point at a preset and your photo shows it. Click to use it. flowstate finds the ones you have in Lightroom, and you can save your own.</p>
+      <p>Hover over a preset to preview it on your photo. flowstate finds your installed Lightroom presets and lets you save your own.</p>
     </section>
 
     <figure>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/presets-tall.avif"><source type="image/avif" srcset="/photos/presets.avif"><img src="/photos/presets.jpg" fetchpriority="high" width="2160" height="1440" alt="Develop: a cliff in black and white, with the Black and White preset selected on the left"></picture>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/presets-tall.avif"><source type="image/avif" srcset="/photos/presets.avif"><img src="/photos/presets.jpg" fetchpriority="high" width="2160" height="1440" alt="A cliff in monochrome with the Black and White preset selected in Develop"></picture>
       <figcaption>Four saved presets. Black and White is applied to Many Glacier.</figcaption>
     </figure>
 
     <section class="prose" id="use" aria-labelledby="use-title">
       <h2 id="use-title">What a click changes</h2>
       <div>
-        <p>A click changes the photo in front of you. With Auto Sync on, it changes the whole selection. You can also Control-click a preset to apply it to every selected photo. Either way, one Undo takes it back.</p>
-        <p>There’s no strength slider for a preset. It moves the normal sliders, so change those if the look is too much.</p>
+        <p>Click to apply a preset to the current photo. If Auto Sync is on, that click changes every selected photo. Control-click to apply it to the selection without turning on Auto Sync. One Undo reverses the batch.</p>
+        <p>If a preset adds too much contrast, adjust Contrast in Develop. Presets move the usual sliders and have no separate strength control.</p>
       </div>
     </section>
 
     <section class="beside" id="own" aria-labelledby="own-title">
       <div>
         <h2 id="own-title">Save your own</h2>
-        <p>Press ⇧⌘N. The settings you’ve changed are ticked, except white balance, Exposure, masks and the crop. Those usually belong to one photo. A line at the bottom names what you’ve left out, and Include ticks it.</p>
+        <p>Press ⇧⌘N. Changed settings start ticked except White Balance, Exposure, Masking, crop and rotation. Those usually vary by photo. Check the list of omissions at the bottom and click Include to add them.</p>
         <p>Settings you leave unticked stay as they are on the next photo. Heal is never part of a preset.</p>
         <p>Your presets work in every project. To change one later, Control-click it.</p>
       </div>
-      <picture><source type="image/avif" srcset="/photos/save-preset.avif"><img src="/photos/save-preset.jpg" loading="lazy" width="1500" height="1050" alt="Save Preset: Contrast, Shadows and Clarity are ticked, and a note says that Exposure changed but isn’t included"></picture>
+      <picture><source type="image/avif" srcset="/photos/save-preset.avif"><img src="/photos/save-preset.jpg" loading="lazy" width="1500" height="1050" alt="Save Preset includes Contrast, Shadows and Clarity. A note says the preset omits the change to Exposure"></picture>
     </section>
 
     <section class="prose" id="lightroom" aria-labelledby="lightroom-title">
       <h2 id="lightroom-title">Presets from Lightroom</h2>
       <div>
         <p>flowstate finds your installed presets, both XMP and the older .lrtemplate files. Add others with <strong>+</strong>. The files stay as they are.</p>
-        <p>Click the arrow beside a preset before you rely on it. It lists what changes, what was adapted and what’s skipped. Black and white profiles become Monochrome and all others become Colour. Linear and radial gradients apply, other masks and automatic B&amp;W mixes don’t.</p>
-        <p>Expect a similar look, not the same one. flowstate has its own profiles, and slider strengths still differ in places.</p>
+        <p>Click the arrow beside a preset to see what flowstate applies, adapts or skips. Black and white profiles become Monochrome. All others become Colour. Linear and radial gradients transfer. Other masks and automatic B&amp;W mixes don’t.</p>
+        <p>The same preset can give a different result in Lightroom. flowstate uses its own profiles and some sliders differ in strength.</p>
       </div>
     </section>
 
@@ -87,10 +87,10 @@
     </section>
 
     <section class="prose" id="next" aria-labelledby="next-title">
-      <h2 id="next-title">Planned: try one on a whole shoot</h2>
+      <h2 id="next-title">Preview a whole selection</h2>
       <div>
-        <p>A preset that suits the first photo can ruin the tenth. Today you find out after applying it. In 0.6.0 you should see it on every selected photo in Grid before anything is saved. Click a photo to leave it out, then apply the preset to the rest in one step.</p>
-        <p>This is built and we’re testing it. It isn’t in the app yet and can still change.</p>
+        <p>A preset that suits the first photo can ruin the tenth. At the moment you find out after applying it. We’re testing a change for 0.6.0 that previews the preset on every selected photo in Grid.</p>
+        <p>You’d click to leave individual photos out, then apply the preset to the rest in one step. This may change before release.</p>
       </div>
     </section>
 
@@ -105,8 +105,8 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

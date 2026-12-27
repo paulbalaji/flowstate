@@ -16,7 +16,7 @@ SITE, HUB = "https://flowstate.rocks", "https://github.com/paulbalaji/flowstate"
 MENU = [("/features/", "Features"), ("/blog/", "Blog"), ("/releases/", "Releases"), ("/roadmap/", "Roadmap"), ("/install/", "Install")]
 README = (ROOT.parent / "README.md").read_text()
 MENU_ITEMS = tuple(name for file in (ROOT.parent / "Sources" / "Flowstate").glob("*.swift") for name in re.findall(r'"([^"\\]+…)"', file.read_text()))
-PREVIEW = ("/preview.jpg", "A mountain in Glacier National Park at sunrise above the flowstate name and mark")
+PREVIEW = ("/preview.jpg", "Sunrise in Glacier National Park above the flowstate name and logo")
 # Words that praise without saying anything.
 FILLER = re.compile(r"\b(leverag\w+|seamless\w*|robust\w*|holistic\w*|comprehensive\w*|effortless\w*|powerful\w*|best practices?|tl;dr)\b", re.I)
 # Give the reason itself, not who asked for it.
@@ -93,8 +93,8 @@ class Page:
   {self.main}
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="{HUB}/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="{HUB}/issues/new">Report a problem or suggest something</a> <a href="{HUB}">GitHub</a> <a href="{HUB}/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="{HUB}/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="{HUB}/issues/new">Report a problem or suggest a feature</a> <a href="{HUB}">GitHub</a> <a href="{HUB}/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

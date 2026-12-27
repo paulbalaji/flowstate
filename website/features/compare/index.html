@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Select two to six photos and press C to check focus at 100%, pan them together and rate the best one.">
+  <meta name="description" content="Select two to six photos in Library and press C. Zoom to 100% and pan them together to check focus.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/compare/">
   <meta property="og:title" content="Compare photos side by side · flowstate">
-  <meta property="og:description" content="Select two to six photos and press C to check focus at 100%, pan them together and rate the best one.">
+  <meta property="og:description" content="Select two to six photos in Library and press C. Zoom to 100% and pan them together to check focus.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/photos/compare.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1000">
   <meta property="og:image:height" content="666">
-  <meta property="og:image:alt" content="Four mountain photographs side by side in Compare, with stars and flags under some of them">
+  <meta property="og:image:alt" content="Four mountain photos with flags and star ratings in Compare">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>Compare photos side by side · flowstate</title>
@@ -41,20 +41,20 @@
         <p class="when now"><a href="/blog/0-4-0/">Since 0.4.0</a></p>
         <h1 id="title">Compare photos</h1>
       </div>
-      <p>Several frames of the same moment, and one of them is sharp. Select two to six photos in Library and press C to find it.</p>
+      <p>If several frames look sharp at first glance, compare the same detail at 100%. You can zoom and pan up to six photos together.</p>
     </section>
 
     <figure>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/compare-tall.avif"><source type="image/avif" srcset="/photos/compare.avif"><img src="/photos/compare.jpg" fetchpriority="high" width="2160" height="1440" alt="Compare: four mountain photographs in two rows, with stars and flags under some of them and the second one selected"></picture>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/compare-tall.avif"><source type="image/avif" srcset="/photos/compare.avif"><img src="/photos/compare.jpg" fetchpriority="high" width="2160" height="1440" alt="Four mountain photos in Compare with flags and star ratings. The second photo is selected"></picture>
       <figcaption>Four photos at Fit. Stars and flags go to the one with the outline.</figcaption>
     </figure>
 
     <section class="steps" id="use" aria-labelledby="use-title">
-      <h2 id="use-title">Find the sharp one</h2>
+      <h2 id="use-title">Check focus</h2>
       <ol>
         <li>Select two to six photos in Grid and press C. If you select just one, its neighbour comes along.</li>
         <li>Press Z for 100%, where one photo pixel fills one screen pixel. Wait until the loading label has gone before you judge focus.</li>
-        <li>Drag to pan all of them together. If one frame sits differently, press K, move that photo into line and press K again. It keeps its offset from then on.</li>
+        <li>Drag to pan all the photos together. If the subject moved, press K, line up that photo and press K again. The photos now pan together from those positions.</li>
         <li>Move the outline with ↑ and ↓. Then P picks that photo, X rejects it and 1 to 5 rate it. The others stay as they are.</li>
         <li>Step through more candidates with ← and →. When one beats the first photo, press Return to swap the two.</li>
       </ol>
@@ -62,11 +62,11 @@
 
     <section class="beside" id="hundred" aria-labelledby="hundred-title">
       <div>
-        <h2 id="hundred-title">Fit hides soft focus</h2>
-        <p>A photo that looks sharp at Fit can still be soft at 100%. That’s why Compare zooms every photo at once and pans them together.</p>
-        <p>If a drive is away, reconnect it first. 100% needs the original.</p>
+        <h2 id="hundred-title">Why zoom in?</h2>
+        <p>At Fit, a slightly soft frame can pass for a sharp one. At 100% you can compare the detail pixel for pixel.</p>
+        <p>You need the original for 100%. Reconnect the drive if it’s offline.</p>
       </div>
-      <picture><source type="image/avif" srcset="/photos/compare-100.avif"><img src="/photos/compare-100.jpg" loading="lazy" width="2160" height="1440" alt="Compare at 100%: a rock face at Golden Valley next to Fifty Mountain, a meadow below a wooded slope"></picture>
+      <picture><source type="image/avif" srcset="/photos/compare-100.avif"><img src="/photos/compare-100.jpg" loading="lazy" width="2160" height="1440" alt="A rock face at Golden Valley beside a meadow at Fifty Mountain, both at 100% in Compare"></picture>
     </section>
 
     <section class="facts" id="keys" aria-labelledby="keys-title">
@@ -84,19 +84,19 @@
     </section>
 
     <section class="prose" id="loupe" aria-labelledby="loupe-title">
-      <h2 id="loupe-title">Loupe for the rest</h2>
+      <h2 id="loupe-title">Go through the shoot in Loupe</h2>
       <div>
-        <p>Compare is for frames that look alike. For everything else, press E for Loupe and go through the shoot photo by photo. Since 0.5.0, Loupe prepares the next two photos and the one before while you look at the current one.</p>
-        <p>On a RAW you haven’t edited, the label <strong>Camera preview</strong> can appear. You’re then seeing the camera’s own picture and colours, not flowstate’s.</p>
-        <p>You don’t have to wait for a large import. While Add is still reading, you can already compare the photos that have finished.</p>
+        <p>Press E to see one photo at a time. Since 0.5.0, Loupe prepares the next two photos and the previous one while you browse.</p>
+        <p>On an unedited RAW, <strong>Camera preview</strong> means you’re seeing the camera’s own picture and colours.</p>
+        <p>During an import with Add, you can compare photos as soon as they’re ready.</p>
       </div>
     </section>
 
     <section class="prose" id="limits" aria-labelledby="limits-title">
-      <h2 id="limits-title">You decide</h2>
+      <h2 id="limits-title">No sharpness score</h2>
       <div>
-        <p>flowstate doesn’t rank frames or mark the sharpest one. There was a sharpness score, and we removed it in 0.3.0.</p>
-        <p>Bursts aren’t grouped yet either. <a href="/features/stacks/">Stacks</a> are planned for 0.6.0. To compare two edits of the same photo, use Y in Develop.</p>
+        <p>We removed the sharpness score in 0.3.0. flowstate doesn’t rank frames or mark the sharpest one.</p>
+        <p>You still have to select the frames of a burst yourself. <a href="/features/stacks/">Stacks</a> are planned for 0.6.0. To compare two edits of the same photo, use Y in Develop.</p>
       </div>
     </section>
 
@@ -111,8 +111,8 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

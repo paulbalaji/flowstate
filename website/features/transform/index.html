@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Set leaning walls upright with Auto, or draw guides along the edges that should be straight. The crop trims the empty corners.">
+  <meta name="description" content="Use Auto to straighten leaning walls or draw two to four guides in Transform. Check the corners before you export.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/transform/">
   <meta property="og:title" content="Straighten buildings · flowstate">
-  <meta property="og:description" content="Set leaning walls upright with Auto, or draw guides along the edges that should be straight. The crop trims the empty corners.">
+  <meta property="og:description" content="Use Auto to straighten leaning walls or draw two to four guides in Transform. Check the corners before you export.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/photos/lodge-after.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -41,7 +41,7 @@
         <p class="when now"><a href="/blog/0-5-0/">Auto and guides since 0.5.0</a></p>
         <h1 id="title">Straighten buildings</h1>
       </div>
-      <p>Tilt the camera to fit a building in, and its walls lean. Transform sets them upright again and trims the corners that come up empty.</p>
+      <p>Point the camera up at a building and its walls lean in. Transform straightens them and crops away the empty corners.</p>
     </section>
 
     <section class="pick photo" role="radiogroup" aria-labelledby="lodge-title">
@@ -52,13 +52,13 @@
         <picture class="two"><source type="image/avif" srcset="/photos/lodge-after.avif"><img src="/photos/lodge-after.jpg" fetchpriority="high" width="1800" height="1200" alt="The same lodge with its walls and lamp post upright"></picture>
       </div>
       <div class="panel">
-        <h2 id="lodge-title">Two lines were enough</h2>
+        <h2 id="lodge-title">When Auto finds no lines</h2>
         <p class="bar">
           <label for="lodge-one">Before</label>
           <label for="lodge-two">After</label>
         </p>
-        <p>Auto found no clear lines in this photo, so we drew two guides ourselves: one along the lamp post, one at the far end of the building.</p>
-        <p>The price is a tighter frame. Here the crop takes the tip of the roof with it.</p>
+        <p>Auto couldn’t find clear edges on this lodge. We drew one guide along the lamp post and another at the far end of the building.</p>
+        <p>Check the roof. The tighter crop cuts off the tip.</p>
         <p class="note">Lake McDonald Lodge by Jacob W. Frank, National Park Service. Exported in 0.5.0</p>
       </div>
     </section>
@@ -67,28 +67,28 @@
       <h2 id="use-title">Auto first, then guides</h2>
       <ol>
         <li>Open Transform in Develop and click Auto. It looks for the upright edges of a building. If it finds none, it says so and the photo stays as it was.</li>
-        <li>Then click Guides… and draw along two to four edges, at most two upright and two level. Choose long edges that are far apart. Two short lines next to each other can’t be used.</li>
-        <li>Click Apply. If the building now looks too stiff, take some of it back with Vertical and Horizontal.</li>
+        <li>If Auto misses, click Guides… and mark two to four edges. Use at most two vertical and two horizontal guides. Choose long edges well apart. Two short lines close together won’t work.</li>
+        <li>Click Apply. If the correction looks too strong, ease it back with Vertical and Horizontal.</li>
       </ol>
     </section>
 
     <figure>
-      <picture><source type="image/avif" srcset="/photos/guides.avif"><img src="/photos/guides.jpg" loading="lazy" width="2100" height="1370" alt="Guides: a photo of the lodge with one line along the lamp post and another at the far end of the building"></picture>
-      <figcaption>The two guides for the photo above.</figcaption>
+      <picture><source type="image/avif" srcset="/photos/guides.avif"><img src="/photos/guides.jpg" loading="lazy" width="2100" height="1370" alt="Two guides on the lodge photo, one along the lamp post and one at the far end of the building"></picture>
+      <figcaption>The guides span most of the width of the photo.</figcaption>
     </figure>
 
     <section class="prose" id="rest" aria-labelledby="rest-title">
-      <h2 id="rest-title">With the rest of your edits</h2>
+      <h2 id="rest-title">Copying a correction</h2>
       <div>
         <p>Your crop, masks and repairs stay in place when you straighten afterwards. Copy and Sync include Transform once you’ve changed it, so untick it for photos taken from another spot.</p>
-        <p>From Lightroom, an Upright correction comes across when its result was saved with the photo. Otherwise it’s listed as left out.</p>
+        <p>When you import from Lightroom, flowstate applies an Upright correction if its result was saved with the photo. Otherwise the review lists it as skipped.</p>
       </div>
     </section>
 
     <section class="prose" id="limits" aria-labelledby="limits-title">
       <h2 id="limits-title">What Auto can’t do</h2>
       <div>
-        <p>Auto needs a building. It won’t level a tilted horizon at sea. <a href="/features/crop/">Straighten in the crop tool</a> does that: draw along the horizon.</p>
+        <p>Auto needs upright building edges. To level a horizon at sea, choose <a href="/features/crop/">Straighten in the crop tool</a> and draw along the horizon.</p>
       </div>
     </section>
 
@@ -102,8 +102,8 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

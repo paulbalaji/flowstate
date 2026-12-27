@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Edit parts of a photo with masks, heal small spots and add a glow. Bring photos, ratings and supported edits from Lightroom Classic. Your originals stay untouched.">
+  <meta name="description" content="Sort a shoot, edit RAW photos from seven cameras and export JPEGs or TIFFs on your Mac. Import ratings and supported edits from Lightroom Classic.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/">
   <meta property="og:title" content="flowstate · Sort and edit RAW photos on your Mac">
-  <meta property="og:description" content="Edit parts of a photo with masks, heal small spots and add a glow. Bring photos, ratings and supported edits from Lightroom Classic. Your originals stay untouched.">
+  <meta property="og:description" content="Sort a shoot, edit RAW photos from seven cameras and export JPEGs or TIFFs on your Mac. Import ratings and supported edits from Lightroom Classic.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A mountain in Glacier National Park at sunrise above the flowstate name and mark">
+  <meta property="og:image:alt" content="Sunrise in Glacier National Park above the flowstate name and logo">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>flowstate · Sort and edit RAW photos on your Mac</title>
@@ -46,7 +46,7 @@
     <section class="intro" aria-labelledby="title">
       <h1 id="title">Sort and edit RAW photos on your Mac</h1>
       <div>
-        <p>Edit parts of a photo with masks, heal small spots and add a glow. Bring photos, ratings and supported edits from Lightroom Classic. Your originals stay untouched.</p>
+        <p>Compare frames at 100% and edit just the sky or the whole photo. Your originals stay untouched. RAW support is limited to seven cameras.</p>
         <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.5.0/flowstate-0.5.0.zip">Download 0.5.0</a> <span>Early preview, free and open source. <br>Apple Silicon, macOS 14 or later. <a href="/install/">How to install</a></span></p>
       </div>
     </section>
@@ -54,7 +54,7 @@
     <fieldset class="pick app">
       <legend>Workspace</legend>
       <h2>Library and Develop</h2>
-      <p>In Library, press P to pick a photo or 1 to 5 to rate it. In Develop, preview a preset on your photo, try a different grain or keep a second version as a virtual copy.</p>
+      <p>Press P to pick a photo in Library or 1 to 5 to rate it. In Develop, preview a preset or try a different grain. Make a virtual copy to keep both edits.</p>
       <input id="develop" name="workspace" type="radio" checked>
       <input id="library" name="workspace" type="radio">
       <p class="bar">
@@ -67,14 +67,14 @@
         <picture>
           <source type="image/avif" srcset="/screenshots/develop-1320.avif 1320w, /screenshots/develop.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
           <img src="/screenshots/develop-1320.jpg" width="2640" height="1660" loading="lazy"
-               alt="Develop: a sunlit cliff at Glacier National Park, with the histogram and tone sliders on the right and a filmstrip of twelve photographs below">
+               alt="A sunlit cliff in Develop with the histogram and tone sliders on the right and twelve photos in the filmstrip">
         </picture>
       </a>
       <a class="two" href="/screenshots/library.jpg" aria-label="Library, full size">
         <picture>
           <source type="image/avif" srcset="/screenshots/library-1320.avif 1320w, /screenshots/library.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
           <img src="/screenshots/library-1320.jpg" width="2640" height="1660" loading="lazy"
-               alt="Library: twelve photographs in a grid with flags and star ratings, a folder for each day on the left and camera details on the right">
+               alt="Twelve photos in Library with flags and star ratings. Folders are grouped by day on the left, with camera details on the right">
         </picture>
       </a>
     </fieldset>
@@ -82,7 +82,7 @@
     <section class="keys" aria-labelledby="keys-title">
       <div class="head">
         <h2 id="keys-title">Lightroom Classic shortcuts</h2>
-        <p class="more"><a href="/lightroom/">Coming from Lightroom</a> <a href="/shortcuts/">All shortcuts</a></p>
+        <p class="more"><a href="/lightroom/">Coming from Lightroom Classic</a> <a href="/shortcuts/">All shortcuts</a></p>
       </div>
       <div class="cards">
         <dl>
@@ -122,11 +122,11 @@
       <input id="mono" name="version" type="radio">
       <div class="view">
         <picture class="one"><source type="image/avif" srcset="/photos/grinnell-original.avif"><img src="/photos/grinnell-original.jpg" loading="lazy" width="1800" height="1200" alt="Ice at Grinnell Glacier, before any edits"></picture>
-        <picture class="two"><source type="image/avif" srcset="/photos/grinnell-edited.avif"><img src="/photos/grinnell-edited.jpg" loading="lazy" width="1800" height="1200" alt="The same photograph with bluer ice, warmer light and more depth"></picture>
-        <picture class="three"><source type="image/avif" srcset="/photos/grinnell-mono.avif"><img src="/photos/grinnell-mono.jpg" loading="lazy" width="1800" height="1200" alt="The same photograph in black and white with the blue ice darkened"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/grinnell-edited.avif"><img src="/photos/grinnell-edited.jpg" loading="lazy" width="1800" height="1200" alt="Bluer ice in warmer light at Grinnell Glacier"></picture>
+        <picture class="three"><source type="image/avif" srcset="/photos/grinnell-mono.avif"><img src="/photos/grinnell-mono.jpg" loading="lazy" width="1800" height="1200" alt="Grinnell Glacier in black and white with the blue ice darkened"></picture>
       </div>
       <div class="panel">
-        <h2 id="photo-title">One photograph, three versions</h2>
+        <h2 id="photo-title">One photo, three versions</h2>
         <p class="bar">
           <label for="original">Original</label>
           <label for="edited">Edited</label>
@@ -159,14 +159,14 @@
           <h3><a href="/blog/0-5-0/">0.5.0</a> <span class="when">Latest, 27 December 2026</span></h3>
           <picture><source type="image/avif" srcset="/photos/gradient.avif"><img src="/photos/gradient.jpg" loading="lazy" width="1320" height="550" alt="A red linear gradient mask fades from the sky towards the shore of Oldman Lake"></picture>
           <ul>
-            <li><strong><a href="/features/masks/">Masks</a></strong> Draw gradients, paint with a brush or select the subject in one click.</li>
+            <li><strong><a href="/features/masks/">Masks</a></strong> Draw a gradient, brush over an area or click to select the subject.</li>
             <li><strong><a href="/features/heal/">Heal</a></strong> Press Q in Develop to heal or clone small spots.</li>
-            <li><strong><a href="/features/glow/">Glow</a></strong> Soften bright light. Choose from five styles and combine them.</li>
+            <li><strong><a href="/features/glow/">Glow</a></strong> Combine up to five styles to soften bright light.</li>
             <li><strong><a href="/features/transform/">Transform</a></strong> Straighten buildings with Auto or draw guides along walls and windows.</li>
-            <li><strong><a href="/features/compare/#loupe">Faster culling</a></strong> flowstate prepares nearby photos in Loupe as you browse.</li>
+            <li><strong><a href="/features/compare/#loupe">Faster culling</a></strong> Loupe prepares the next two photos and the previous one as you browse.</li>
             <li><strong><a href="/features/lightroom-import/">Lightroom Classic catalogues</a></strong> Review photos, ratings and supported edits before importing. Undo in one step.</li>
             <li><strong><a href="/features/import/#time">Capture time</a></strong> JPEGs and TIFFs keep the time shown in Library, including corrections.</li>
-            <li><strong><a href="/features/raw/">Leica Q3 and EOS R6 Mark III</a></strong> Open a few RAWs that 0.4.0 refused.</li>
+            <li><strong><a href="/features/raw/">Leica Q3 and EOS R6 Mark III</a></strong> A few RAWs that 0.4.0 rejected by mistake now open.</li>
           </ul>
         </li>
       </ol>
@@ -174,8 +174,8 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

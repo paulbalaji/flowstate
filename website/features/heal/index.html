@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Cover dust and small marks from a clean part of the photo. How to use Heal and Clone in flowstate, and where they fall short.">
+  <meta name="description" content="Press Q in Develop to remove dust and small marks. Heal blends the repair into the surrounding colour and light. Clone copies a patch exactly.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/heal/">
   <meta property="og:title" content="Heal and clone small spots · flowstate">
-  <meta property="og:description" content="Cover dust and small marks from a clean part of the photo. How to use Heal and Clone in flowstate, and where they fall short.">
+  <meta property="og:description" content="Press Q in Develop to remove dust and small marks. Heal blends the repair into the surrounding colour and light. Clone copies a patch exactly.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/photos/heal-after.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1000">
   <meta property="og:image:height" content="666">
-  <meta property="og:image:alt" content="Glacier ice after eleven stones were healed in flowstate">
+  <meta property="og:image:alt" content="Glacier ice after removing eleven stones with Heal">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>Heal and clone small spots · flowstate</title>
@@ -41,7 +41,7 @@
         <p class="when now"><a href="/blog/0-5-0/">Since 0.5.0</a></p>
         <h1 id="title">Heal small spots</h1>
       </div>
-      <p>Cover sensor dust, a mark on a wall or a stone on the ice with a clean part of the same photo. Press Q in Develop and click the spot.</p>
+      <p>Press Q in Develop and click a dust spot. flowstate finds a clean patch in the same photo to cover it. You can move the patch if it’s a poor match.</p>
     </section>
 
     <section class="pick photo" role="radiogroup" aria-labelledby="stones-title">
@@ -49,7 +49,7 @@
       <input id="stones-two" name="stones" type="radio" checked>
       <div class="view">
         <picture class="one"><source type="image/avif" srcset="/photos/heal-before.avif"><img src="/photos/heal-before.jpg" fetchpriority="high" width="1500" height="1000" alt="Glacier ice with dark stones scattered on it"></picture>
-        <picture class="two"><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" fetchpriority="high" width="1500" height="1000" alt="The same ice without the larger stones"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" fetchpriority="high" width="1500" height="1000" alt="Fine grit remains on the ice where the larger stones have gone"></picture>
       </div>
       <div class="panel">
         <h2 id="stones-title">Eleven stones, eleven clicks</h2>
@@ -57,7 +57,7 @@
           <label for="stones-one">Before</label>
           <label for="stones-two">After</label>
         </p>
-        <p>flowstate chose where to copy from each time. The finer grit is still there, because we left it.</p>
+        <p>Heal picked a patch of ice for each stone. We left the finer grit alone.</p>
         <p class="note">Part of Grinnell Glacier, exported in 0.5.0</p>
       </div>
     </section>
@@ -65,16 +65,16 @@
     <section class="steps" id="use" aria-labelledby="use-title">
       <h2 id="use-title">Cover a spot</h2>
       <ol>
-        <li>Press Q and click the spot, or paint along a scratch or a hair. flowstate looks for a clean place in the photo and covers the mark from there.</li>
+        <li>Press Q and click a spot, or paint a short stroke along a scratch or hair.</li>
         <li>If the repair looks wrong, drag either of its circles. Feather softens the edge and Opacity lets some of the original through.</li>
-        <li>Choose Heal or Clone. Heal keeps the texture it copies and matches the light and colour around the spot. Clone copies the place as it is.</li>
-        <li>Turn on Show Spots to look for dust you’ve missed. The photo becomes black and white detail, and Threshold brings out fainter marks.</li>
+        <li>Use Heal to copy texture and match the light and colour around the spot. Choose Clone to copy the patch exactly.</li>
+        <li>Turn on Show Spots for a black and white view that makes dust easier to see. Adjust Threshold to bring out faint marks.</li>
       </ol>
     </section>
 
     <figure>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/heal-tool-tall.avif"><source type="image/avif" srcset="/photos/heal-tool.avif"><img src="/photos/heal-tool.jpg" loading="lazy" width="2160" height="1440" alt="Heal in Develop at 100%: two circles joined by a line on the ice, small rings on ten more repairs, and Size, Feather and Opacity on the right"></picture>
-      <figcaption>A selected repair has two circles. The one with the ring in the middle covers the spot, the other is where the copy comes from. Drag the dot on its edge to change the size.</figcaption>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/heal-tool-tall.avif"><source type="image/avif" srcset="/photos/heal-tool.avif"><img src="/photos/heal-tool.jpg" loading="lazy" width="2160" height="1440" alt="Two circles joined by a line mark the selected repair on the ice at 100%. Smaller rings mark ten other repairs"></picture>
+      <figcaption>The circle with a ring in the middle covers the spot. The other marks the source. Drag the dot on the edge to resize the repair.</figcaption>
     </figure>
 
     <section class="facts" id="keys" aria-labelledby="keys-title">
@@ -93,18 +93,18 @@
       <h2 id="rest-title">With the rest of your edits</h2>
       <ul>
         <li><strong>Order</strong> Repairs come before every other setting. If you change Exposure later, the repair still fits.</li>
-        <li><strong>Crop and Transform</strong> A repair stays on its place in the photo when you crop, turn or straighten.</li>
-        <li><strong>Copy and Sync</strong> Heal starts unticked. Tick it when the same dust sits on a whole series. Existing repairs aren’t replaced.</li>
+        <li><strong>Crop and Transform</strong> The repair stays over the spot when you crop, turn or straighten.</li>
+        <li><strong>Copy and Sync</strong> Heal starts unticked. Tick it if a dust spot appears in the same place across a shoot. Existing repairs aren’t replaced.</li>
         <li><strong>Auto Sync and presets</strong> Both leave repairs alone.</li>
       </ul>
     </section>
 
     <section class="prose" id="limits" aria-labelledby="limits-title">
-      <h2 id="limits-title">Where it falls short</h2>
+      <h2 id="limits-title">How large a spot?</h2>
       <div>
-        <p>Heal is for small marks. Each repair has to fit inside 1% of the photo, so a person or a sign is too large. <a href="/features/remove-objects/">Removing larger objects</a> is planned for 0.6.0.</p>
+        <p>Each repair has to fit inside 1% of the photo. A person or a sign is usually too large. <a href="/features/remove-objects/">Removing larger objects</a> is planned for 0.6.0.</p>
         <p>It works best on even surfaces. A spot on a roofline or a cable can leave a trace, and a long stroke can show in a dense starry sky, so use short ones there.</p>
-        <p>Show Spots makes dust visible, but it doesn’t suggest what to remove. You choose.</p>
+        <p>Show Spots highlights detail. You choose which marks to remove.</p>
       </div>
     </section>
 
@@ -119,8 +119,8 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>

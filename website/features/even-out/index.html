@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Planned for flowstate 0.7.0: pick one photo you like and match the brightness and white balance of the rest of the shoot to it.">
+  <meta name="description" content="Planned for flowstate 0.7.0. Choose a reference photo and match brightness and white balance across the shoot, even when the light changed.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/even-out/">
   <meta property="og:title" content="Even out a shoot · flowstate">
-  <meta property="og:description" content="Planned for flowstate 0.7.0: pick one photo you like and match the brightness and white balance of the rest of the shoot to it.">
+  <meta property="og:description" content="Planned for flowstate 0.7.0. Choose a reference photo and match brightness and white balance across the shoot, even when the light changed.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A mountain in Glacier National Park at sunrise above the flowstate name and mark">
+  <meta property="og:image:alt" content="Sunrise in Glacier National Park above the flowstate name and logo">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#0e0e0e">
   <title>Even out a shoot · flowstate</title>
@@ -42,27 +42,27 @@
         <h1 id="title">Even out a shoot</h1>
       </div>
       <div>
-        <p>Pick one photo you like, and the rest of the shoot matches its brightness and white balance. That’s the idea, even when some photos came from another camera. The plan can change.</p>
+        <p>If a cloud passes over the sun halfway through a shoot, the camera settings alone can’t tell you how much darker it got. The idea is to match brightness and white balance to a photo you choose, even across cameras.</p>
       </div>
     </section>
 
     <figure>
       <img src="/photos/even-sketch.svg" width="824" height="232" alt="Two rows of five drawn landscapes. In the first, four differ in brightness and one is a night scene. In the second, the four match the first photo and the night scene is still dark">
-      <figcaption>A sketch, not a result. The first photo is the one you picked. The night scene stays dark.</figcaption>
+      <figcaption>Sketch of the proposed match. The first photo sets the brightness for the daylight shots. The night scene stays dark.</figcaption>
     </figure>
 
     <section class="prose" aria-labelledby="now-title">
       <h2 id="now-title">What Match Total Exposures can’t see</h2>
       <div>
-        <p>⌥⇧⌘M already evens out a sequence. It works from the aperture, shutter speed and ISO, so it corrects the difference when you changed a setting.</p>
-        <p>It doesn’t look at the picture. If a cloud covered the sun, or a second camera sees the same light differently, the numbers don’t show it. Sync doesn’t help either, because it gives every photo the same values.</p>
+        <p>Match Total Exposures (⌥⇧⌘M) already compensates for changes in aperture, shutter speed and ISO.</p>
+        <p>It can’t see a change in the light or how two cameras record the same scene. Sync gives every photo the same settings, so it can’t correct those differences either.</p>
       </div>
     </section>
 
     <section class="prose" aria-labelledby="stay-title">
-      <h2 id="stay-title">Not everything should match</h2>
+      <h2 id="stay-title">When to skip a photo</h2>
       <div>
-        <p>A sunset should stay warm and a dark room should stay dark. So the match has to come from the picture, and it has to notice when a photo is different on purpose.</p>
+        <p>A sunset should stay warm and a dark room should stay dark. That means comparing the pictures and recognising when a difference is deliberate.</p>
         <p>If flowstate can’t match a photo, it should say so and leave it alone. A wrong match is worse than none. We’ll test it on whole shoots with changing light.</p>
       </div>
     </section>
@@ -70,16 +70,16 @@
     <section class="steps" aria-labelledby="steps-title">
       <h2 id="steps-title">How it should work</h2>
       <ol>
-        <li>Choose the photo the others should follow.</li>
-        <li>See every change before it’s applied, and leave out the photos you don’t want to touch.</li>
+        <li>Pick a reference photo.</li>
+        <li>Review the proposed changes and leave out any photos you want to keep as they are.</li>
         <li>Apply it to the rest. One Undo takes it all back.</li>
       </ol>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest something</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
   </footer>
 </body>
 </html>
