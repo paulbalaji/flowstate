@@ -2,6 +2,7 @@ import AppKit
 import CoreImage
 import Grain
 import Flowstate
+import Metal
 import SwiftUI
 
 // Render the real SwiftUI workspace in an isolated window. Never capture the
@@ -19,6 +20,11 @@ enum Screenshots {
     // cacheDisplay omits CAMetalLayer contents. Composite those same textures
     // into the offscreen bitmap only in this tool. No screen recording needed.
     private static func includePhotos(_ view: NSView, in bitmap: NSBitmapImageRep) throws {
+        // Virtual CI hosts can still check the workspace layout.
+        guard MTLCreateSystemDefaultDevice() != nil else {
+            print("SKIP photo composition without a Metal device")
+            return
+        }
         guard let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext,
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw Failure("No photo context.") }
         let ci = CIContext()
