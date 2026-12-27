@@ -40,6 +40,8 @@ const Guide = struct {
     gain: RGB,
     shot: RGB,
     read: RGB,
+    /// Photons per code.
+    rate: RGB,
 
     // Deep blue lamps have next to no luminance in some camera matrices.
     // Dividing by it, or scaling with it, would turn them black.
@@ -316,7 +318,7 @@ const Guide = struct {
             var expected = zero;
             inline for (0..3) |c| {
                 const ratio = @as(V, @splat(left[c])) + @as(V, @splat(step[c])) * x;
-                const rate: V = @splat(1 / @max(1e-9, self.shot[c]));
+                const rate: V = @splat(self.rate[c]);
                 spread += @as(V, @splat(self.weights[c] * self.weights[c])) * (@as(V, @splat(self.shot[c])) * values[c] + @as(V, @splat(self.read[c])));
                 ratios += ratio * ratio;
                 count += values[c] * rate;
@@ -377,6 +379,7 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
     const pixels = try allocator.alloc(Pixel, source.len);
     var clips: [3]noise.Clip = undefined;
     for (&clips, scaled.a, scaled.b, scaled.lift) |*clip, a, b, lift| clip.* = .init(a, b, lift);
+    const read: RGB = @floatCast(@as(@Vector(3, f64), scaled.b));
     const guide = Guide{
         .source = source,
         .pixels = pixels,
@@ -398,7 +401,10 @@ pub fn filter(allocator: std.mem.Allocator, source: []const Pixel, w: usize, mod
         .neutral = white / all(light),
         .gain = all(light) / white,
         .shot = shot,
-        .read = @floatCast(@as(@Vector(3, f64), scaled.b)),
+        .read = read,
+        // Where the fit finds no shot noise, a sixteenth of white with
+        // read noise alone still says how far to trust the channel.
+        .rate = all(1) / @max(all(1e-9), @max(shot, read / all(4096))),
     };
     const n = @min(48, rows);
     strips(&guide, rows, n, Guide.means);
@@ -580,5 +586,18 @@ test "a violet lamp keeps its light through colour noise reduction at low and hi
         };
         // It used to end at zero in every channel.
         for (mean, clean) |m, c| try std.testing.expect(m > 0.98 * c and m < 1.02 * c);
+    }
+}
+
+test "a channel without shot noise does not pull a steady blue lamp along" {
+    const w = 128;
+    var original: [w * w]Pixel = undefined;
+    for (&original, 0..) |*p, i| p.* = .{ if ((i % w / side + i / w / side) % 2 == 0) 3300 else 2700, 2000, 24000 };
+    const model = noise.Model{ .a = .{ 0, 0.0012, 0.0012 }, .b = .{ 300.0 * 300.0 / (65535.0 * 65535.0), 80.0 * 80.0 / (65535.0 * 65535.0), 80.0 * 80.0 / (65535.0 * 65535.0) } };
+    for ([_]f32{ 25, 100 }) |amount| {
+        const pixels = (try filter(std.testing.allocator, &original, w, model, .{ 0.62, 0.9, -0.38 }, .{ 0.5, 1, 0.625 }, 6400, &.{ .chroma = amount })).?;
+        defer std.testing.allocator.free(pixels);
+        // It used to follow red, from 21600 to 26400.
+        for (pixels) |p| try std.testing.expectApproxEqRel(24000, @as(f64, @floatFromInt(p[2])), 0.035);
     }
 }

@@ -367,12 +367,12 @@ pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model
     if (w < 64 or raw.len / w < 64 or white <= black) return null;
     const h = raw.len / w;
     const scale = 1 / @as(f64, @floatFromInt(white - black));
-    // A black level of zero, or a camera that cuts off at black itself.
-    var clipped = true;
-    var model = Model{ .a = undefined, .b = undefined };
+    var patches: [4 * grid * grid]Patch = undefined;
+    var ends: [4]usize = @splat(0);
+    var below: usize = 0;
+    var level: usize = 0;
     for (0..3) |c| {
-        var patches: [2 * grid * grid]Patch = undefined;
-        var n: usize = 0;
+        var n = ends[c];
         for (0..if (c == 1) 2 else 1) |site| {
             const y0 = if (c == 1) site else c / 2;
             const x0 = if (c == 1) 1 - site else c / 2;
@@ -382,6 +382,8 @@ pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model
                     const left = 2 * ((2 * column + 1) * (w - 34) / (4 * grid)) + x0;
                     var total: u64 = 0;
                     var squares: u64 = 0;
+                    var under: usize = 0;
+                    var at: usize = 0;
                     for (0..8) |j| {
                         const upper = raw[(top + 4 * j) * w + left ..][0..31];
                         const lower = raw[(top + 4 * j + 2) * w + left ..][0..31];
@@ -389,7 +391,10 @@ pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model
                             const k = 4 * i;
                             const values = [4]i64{ upper[k], upper[k + 2], lower[k], lower[k + 2] };
                             if (std.mem.max(i64, &values) >= white) continue :next;
-                            if (std.mem.min(i64, &values) < black) clipped = false;
+                            for (values) |v| {
+                                under += @intFromBool(v < black);
+                                at += @intFromBool(v == black);
+                            }
                             total += @intCast(values[0] + values[1] + values[2] + values[3]);
                             const detail = values[0] - values[1] - values[2] + values[3];
                             squares += @intCast(detail * detail);
@@ -397,12 +402,21 @@ pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model
                     }
                     const signal = (@as(f64, @floatFromInt(total)) / 256 - @as(f64, @floatFromInt(black))) * scale;
                     if (signal >= 0.7) continue;
+                    below += under;
+                    level += at;
                     patches[n] = .{ .signal = @max(0, signal), .variance = @as(f64, @floatFromInt(squares)) * scale * scale / 256 };
                     n += 1;
                 }
             }
         }
-        const line = Patch.line(patches[0..n], clipped) orelse return null;
+        ends[c + 1] = n;
+    }
+    // A black level of zero, or a camera that cuts off at black itself.
+    // Every sample it cut then sits at black. A dead one may lie below.
+    const clipped = below <= level;
+    var model = Model{ .a = undefined, .b = undefined };
+    for (0..3) |c| {
+        const line = Patch.line(patches[ends[c]..ends[c + 1]], clipped) orelse return null;
         model.a[c] = line[0];
         model.b[c] = line[1];
     }
@@ -575,4 +589,22 @@ test "a mosaic cut off at black still gives its read noise" {
         for (model.variance(@splat(signal)), truth.variance(@splat(signal))) |v, expected|
             try std.testing.expectApproxEqRel(expected, v, 0.2);
     }
+}
+
+test "one dead green pixel does not hide that blue was cut off at black" {
+    const w = 1536;
+    const raw = try std.testing.allocator.alloc(u16, w * w);
+    defer std.testing.allocator.free(raw);
+    var gen = std.Random.DefaultPrng.init(371);
+    const read = 0.002;
+    for (raw, 0..) |*v, i| {
+        const c = i % w % 2 + i / w % 2;
+        const signal: f64 = if (c == 2) 0 else 0.1;
+        v.* = @intFromFloat(@round(512 + 14488 * @max(0, signal + read * gen.random().floatNorm(f64))));
+    }
+    const whole = estimateMosaic(raw, w, 512, 15000).?;
+    for (0..w / 2) |y| raw[2 * y * w + 2 * (y % 64) + 1] = 0;
+    const model = estimateMosaic(raw, w, 512, 15000).?;
+    // It used to come out at 0.00117.
+    for ([_]Model{ whole, model }) |m| try std.testing.expectApproxEqRel(read, @sqrt(m.b[2]), 0.05);
 }
