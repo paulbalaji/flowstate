@@ -10,7 +10,7 @@ extension Edits {
     ]
 
     // The curve points live only for the call. Edge 0 keeps the original size.
-    func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false,
+    package func withEngineSettings<T>(edge: Int, geometryOnly: Bool = false, raw: Bool = false,
                                _ body: (UnsafePointer<sg_develop_settings>) throws -> T) rethrows -> T {
         var settings = sg_develop_settings()
         sg_develop_defaults(&settings)

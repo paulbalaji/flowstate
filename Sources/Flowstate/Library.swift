@@ -476,7 +476,7 @@ final class Library {
         didSet {
             subsetAction = nil
             // Export, Copy and the others work with the crop on screen.
-            if sheet != nil { keepCrop() }
+            if sheet != nil { keepTool() }
             sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? try? catalogue.revision() : nil
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {
@@ -1148,7 +1148,7 @@ final class Library {
     }
 
     func syncImmediately() {
-        guard !presenting, canSync, WorkspaceKeys.finishEntry(), draft == nil, keepCrop(), let active else { return }
+        guard !presenting, canSync, WorkspaceKeys.finishEntry(), draft == nil, keepTool(), let active else { return }
         syncSettings(from: active, groups: copyGroups)
     }
 
@@ -1730,7 +1730,7 @@ final class Library {
     }
 
     func exportAgain() {
-        guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), draft == nil, keepCrop() else { return }
+        guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), draft == nil, keepTool() else { return }
         guard let previous = previousExport else {
             exportNotice = "No previous export. Choose a folder."
             sheet = .export
