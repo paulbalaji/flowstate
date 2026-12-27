@@ -32,10 +32,12 @@ struct SettingsPicker: View {
                 subsetMenu.disabled(lib.subsetAction != nil)
             }
             .lineLimit(1).padding(.horizontal, Style.margin).padding(.vertical, 9)
-            if syncing, groups.contains(.whiteBalance), let source = lib.active {
-                let skipped = lib.selection.filter { $0.isRaw != source.isRaw }.count
+            if syncing, groups.contains(.whiteBalance), let source = lib.sheetSource {
+                let skipped = lib.sheetSelection.filter {
+                    $0.id != source.id && (source.pendingBalance || $0.pendingBalance || $0.isRaw != source.isRaw)
+                }.count
                 if skipped > 0 {
-                    Text("White Balance will skip \(skipped) \(source.isRaw ? "finished" : "RAW") photo\(skipped == 1 ? "" : "s").")
+                    Text("White Balance will skip \(photoCountLabel(skipped)).")
                         .foregroundStyle(.secondary).padding(.bottom, 8)
                 }
             }

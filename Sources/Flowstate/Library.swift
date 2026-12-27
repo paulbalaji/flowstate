@@ -723,12 +723,11 @@ final class Library {
             updateEdits(Set(replacements.keys)) { photo in
                 if let value = replacements[photo.id] { photo.edits = value }
             }
-            let kind = raw ? "finished" : "RAW"
             var message = ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
-                    : "White Balance skipped for \(skipped) \(kind) photo\(skipped == 1 ? "" : "s")."
+                    : "White Balance skipped for \(photoCountLabel(skipped))."
             }
             reportSkipped(all.count - slots.count, after: message)
         } catch { self.error = error.localizedDescription }
