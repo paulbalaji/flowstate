@@ -14,11 +14,12 @@ import os
     // A suspended process can miss an entire deadline between turns. Charge
     // at most one second per turn, as for the blocked replacement below.
     var remaining = Duration.seconds(30)
-    var previous = ContinuousClock.now
+    var previous = ContinuousClock.now, turns = 0
     while try !ready() {
+        turns += 1
         let now = ContinuousClock.now
         remaining -= min(previous.duration(to: now), .seconds(1))
-        guard remaining > .zero else { throw Failure("Timed out after 30 s: \(failure)") }
+        guard remaining > .zero else { throw Failure("Timed out after 30 s and \(turns) turns: \(failure)") }
         previous = now
         // Return on the first input source, including a completed main queue task.
         RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
@@ -26,7 +27,7 @@ import os
 }
 
 // For negative assertions, let the queued callback run before checking its effect.
-@MainActor private func nextTurn(_ failure: String) throws {
+@MainActor func nextTurn(_ failure: String) throws {
     var reached = false
     DispatchQueue.main.async { reached = true }
     try waitFor(failure) { reached }
@@ -35,7 +36,9 @@ import os
 // Exercise the packaged executable and its native bridges without opening
 // the user's projects, restoring windows or starting the import observers.
 @_cdecl("sg_macos_check")
-@MainActor public func checkMacHost() -> Int32 {
+@MainActor public func checkMacHost(controls: Bool) -> Int32 {
+    reportCrashesHere()
+    setvbuf(stdout, nil, _IOLBF, 0) // A log shows each line at its own time, also when a check gets stuck.
     do {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -51,6 +54,10 @@ import os
             throw Failure("A test run saves its settings in the user's")
         }
         print("PASS a test run keeps its settings in its own folder")
+        if controls {
+            print(try checkHeldControls(root))
+            return 0
+        }
         let library = try Library(catalogue: Catalogue(at: root))
         func key(_ input: String) throws {
             guard let action = WorkspaceShortcut.resolve(input, develop: library.develop,
@@ -142,13 +149,21 @@ import os
                 return true
             }
         }
-        if try checkGlow(root) { print("PASS Glow rows select, hide, delete and undo one step at a time") }
-        print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
-        for offline in [true, false] {
-            check(offline ? "Disconnect keeps the held edit" : "Undo a command separately from the held edit") {
-                try checkHeldEdits(root, offline: offline)
+        if hasSession {
+            check("a double-click opens a photo from the grid") {
+                try checkGridClicks(root)
                 return true
             }
+            check("a double-click resets a glow") {
+                try checkGlowClicks(root)
+                return true
+            }
+        }
+        if try checkGlow(root) { print("PASS Glow rows select, hide, delete and undo one step at a time") }
+        print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
+        check("Undo a command separately from the held edit") {
+            try checkHeldEdits(root)
+            return true
         }
         check("A glow slider with Auto Sync leaves the other glows alone") {
             try checkSyncedGlow(root)
@@ -158,12 +173,8 @@ import os
             try checkLateSubject(root)
             return true
         }
-        check("A cancelled slider leaves nothing behind in any tool") {
-            try checkCancelledSliders(root)
-            return true
-        }
-        check("Undo while holding a mask and a late adjustment during a drag") {
-            try checkDragUndo(root)
+        check("A change that arrives during a drag outlives it") {
+            try checkLateChange(root)
             return true
         }
         check("Copy, step and Export Again finish strokes without a preview") {
@@ -621,14 +632,18 @@ private func checkImportMode() throws {
     guard ratio(.restInk, .panel) > usable, usable >= 6, usable > 2.5 * inactive else { throw Failure("Increase Contrast or disabled text") }
 }
 
-private final class PointerWindow: NSWindow {
+final class PointerWindow: NSWindow {
     var key = true
     var mouse = CGPoint(x: -10, y: -10)
+    /// What macOS says about the button, whether or not the release arrived.
+    private var buttonDown = false
     override var isKeyWindow: Bool { key }
     override var mouseLocationOutsideOfEventStream: NSPoint { mouse }
 
-    /// While SwiftUI follows a drag, macOS 27 drops every key before a key monitor or the menu can see it.
-    /// AppKit knows from the press on. It forgets with the first movement sent from here, but not in the app.
+    /// While SwiftUI follows a drag, or could still see a tap, macOS 27 drops every key before a key monitor or
+    /// the menu can see it. AppKit is asked right after the press and the answer holds for the whole drag, so each
+    /// key counts as one that comes straight after the press. AppKit itself forgets with the first movement sent
+    /// from here, but not in the app.
     private(set) var dropsKeys = false
     private static func appKitDropsKeys() -> Bool {
         let name = NSSelectorFromString("_isSuppressingKeyEquivalentsDueToActiveGestureRecognizers")
@@ -637,9 +652,14 @@ private final class PointerWindow: NSWindow {
         return unsafeBitCast(method_getImplementation(method), to: Question.self)(NSApplication.self, name)
     }
 
+    /// The button comes up while something else has the mouse, such as an alert, and this window never hears of it.
+    func loseRelease() { (buttonDown, dropsKeys) = (false, false) }
+
     /// Gives a key to the key monitor. False leaves it to the menu or the window. Every check has to come through
-    /// here, so that none can rely on a key that never arrives in the app.
+    /// here, so that none can rely on a key that never arrives in the app. The key goes straight to the monitor's
+    /// handler, so whether macOS 27 really delivers it can only be seen by hand in the app.
     func handles(_ event: NSEvent, in lib: Library) throws -> Bool {
+        lib.keyboard.buttonDown = { [weak self] in self?.buttonDown == true }
         guard !dropsKeys else { throw Failure("macOS drops key \(event.keyCode) while this drag is held") }
         return lib.keyboard.view?.handle?(event) == true
     }
@@ -657,7 +677,7 @@ private final class PointerWindow: NSWindow {
             throw Failure("The mouse event got lost")
         }
         sendEvent(event)
-        if type == .leftMouseDown { dropsKeys = Self.appKitDropsKeys() } else if type == .leftMouseUp { dropsKeys = false }
+        if type == .leftMouseDown { (buttonDown, dropsKeys) = (true, Self.appKitDropsKeys()) } else if type == .leftMouseUp { loseRelease() }
     }
 
     func click(_ point: CGPoint, count: Int = 1) throws {
@@ -1653,6 +1673,48 @@ func checkMixedDeliveries(_ root: URL) throws {
     undo.undo()
     guard try catalogue.load().first?.edits == photo.edits else { throw Failure("Undo after hiding and deleting a glow") }
     return true
+}
+
+/// A single click acts at once, also where a second one means something else.
+@MainActor private func checkGridClicks(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Grid clicks"))
+    lib.send(.grid)
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
+    let spoken = try SpokenView(Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade)), in: window)
+    window.orderBack(nil)
+    defer { spoken.close() }
+    let photo = lib.photos[1]
+    try waitFor("No photo in the grid") { spoken.frame(photo.name).width > 0 }
+    let tile = window.convertFromScreen(spoken.frame(photo.name)), place = CGPoint(x: tile.midX, y: tile.midY)
+    try window.click(place)
+    guard lib.current == photo.id, !lib.loupe else { throw Failure("A click at \(place) does not select the photo at once") }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
+    guard !lib.loupe else { throw Failure("One click opened Loupe") }
+    for count in 1...2 { try window.click(place, count: count) }
+    guard lib.current == photo.id, lib.loupe else { throw Failure("A double-click at \(place) does not open Loupe") }
+}
+
+@MainActor private func checkGlowClicks(_ root: URL) throws {
+    let lib = try localLibrary(root.appending(path: "Glow clicks"))
+    var list = sg_glow_list()
+    for style in [1, 3] as [UInt32] { _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), style) }
+    (list.entries.0.range, list.entries.1.range) = (70, 80)
+    let glows = GlowList(list)
+    lib.change { $0.edits.glow = glows }
+    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 300, height: 1600), styleMask: .borderless, backing: .buffered, defer: false)
+    let panel = try SpokenView(PanelHost(lib: lib).environment(lib), in: window)
+    window.orderBack(nil)
+    defer { panel.close() }
+    try waitFor("Glow rows") { panel.contains("Delete Motion") }
+    let row = window.convertFromScreen(panel.frame("Motion")), place = CGPoint(x: row.midX, y: row.midY)
+    try window.click(place)
+    guard lib.selectedGlow == 3, lib.photos[0].edits.glow == glows else { throw Failure("A click at \(place) does not choose Motion alone") }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
+    guard lib.photos[0].edits.glow == glows else { throw Failure("One click reset Motion") }
+    for count in 1...2 { try window.click(place, count: count) }
+    guard let after = lib.photos[0].edits.glow?.value, after.entries.0.range == 70, after.entries.1.range == 50, after.entries.1.amount == 0 else {
+        throw Failure("A double-click at \(place) does not reset Motion alone: \(lib.photos[0].edits.glow?.glows ?? [])")
+    }
 }
 
 @MainActor private func checkGlowTarget(_ root: URL) throws {
@@ -2720,6 +2782,17 @@ func checkMixedDeliveries(_ root: URL) throws {
     try check("Curve handle", curve, handles) { [state.curves.shadowSplit, state.curves.midtoneSplit, state.curves.highlightSplit] }
     try check("Colour wheel", grade, wheel) { [state.wheel.hue, state.wheel.saturation] }
     try clicks("Colour wheel", grade, wheel) { state.wheel != ColourControl() }
+    // A click beside a point picks it and leaves it where it is.
+    lib.panels.curve = .composite
+    try stage(curve, plot) { mouse in
+        try mouse(.leftMouseDown, 0, 0, 1)
+        try mouse(.leftMouseUp, 0, 0, 1)
+        let placed = state.curves
+        try mouse(.leftMouseDown, 4, 3, 1)
+        try mouse(.leftMouseUp, 4, 3, 1)
+        guard placed != CurveEdits(), state.curves == placed else { throw Failure("A click moves a point on the curve") }
+    }
+    lib.panels.curve = .region
     let slider = DevelopRail("Exposure", value: Binding(get: { state.exposure }, set: { state.exposure = $0 }), range: -5...5, digits: 2)
     try clicks("Slider", slider, { CGPoint(x: $0.width / 2, y: $0.height / 2) }) { state.exposure != 0 }
     return true
@@ -3020,12 +3093,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard let draft = lib.draft, draft.id == photos[0].id, draft.edits.exposure != edited[0].exposure else {
         throw Failure("Exposure drag did not start")
     }
-    let version = ProcessInfo.processInfo.operatingSystemVersion
-    print("NOTE macOS \(version.majorVersion).\(version.minorVersion) \(window.dropsKeys ? "drops" : "delivers") keys while a slider is held")
-    if !window.dropsKeys {
-        try press(124, "\u{f703}", arrow)
-        try press(23, "5")
-    }
+    try press(124, "\u{f703}", arrow)
+    try press(23, "5")
     if lib.current != photos[0].id || lib.draft?.edits != draft.edits || lib.photos.contains(where: { $0.rating != 0 }) {
         failures.append("Photo keys interrupted the drag")
     }
@@ -3075,15 +3144,6 @@ func checkMixedDeliveries(_ root: URL) throws {
         try mouse(.leftMouseDown, thumb)
         try mouse(.leftMouseDragged, moved)
         guard let preview = lib.draft, preview.edits != before[0] else { throw Failure("No draft before \(name)") }
-        if window.dropsKeys, ["Escape", "Undo"].contains(name) {
-            // The limit in the README: the key does nothing, and after the release ⌘Z takes back the whole drag.
-            try mouse(.leftMouseUp, end)
-            guard lib.photos[0].edits != before[0] else { throw Failure("A held slider was not saved") }
-            try press(6, "z", .command)
-            lib.undo?.undo()
-            guard lib.photos.map(\.edits) == before else { throw Failure("⌘Z after the release does not take back the drag") }
-            continue
-        }
         try interrupt()
         try waitFor("Drag did not cancel after \(name)") { lib.draft == nil }
         try mouse(.leftMouseDragged, end)
@@ -3098,7 +3158,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         }
     }
 
-    // ⌘Q goes on to the menu, and what is held is saved by then. The menu bar ends the drag before the app quits.
+    // ⌘Q goes on to the menu, and what is held is saved first, since the app may stay open.
     func quits() throws -> Bool {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12)
@@ -3111,56 +3171,12 @@ func checkMixedDeliveries(_ root: URL) throws {
     try mouse(.leftMouseDown, thumb)
     try mouse(.leftMouseDragged, moved)
     guard let held = lib.draft?.edits, held != unheld[0] else { throw Failure("No draft before quitting") }
-    if !window.dropsKeys {
-        guard try quits(), try catalogue.load()[0].edits == held else { throw Failure("⌘Q reaches the menu before the held slider is saved") }
-        lib.cancelSlider()
-    }
+    guard try quits(), lib.draft == nil, lib.photos[0].edits == held else { throw Failure("⌘Q does not save the held slider and go on to the menu") }
     NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
     try mouse(.leftMouseUp, end)
     guard lib.photos[0].edits == held, try catalogue.load()[0].edits == held else { throw Failure("Quitting lost the held slider") }
     lib.commit(lib.photos[0], unheld[0])
 
-    // In Crop and Masking the pointer holds the drag. The same key takes back that drag and no step before it.
-    let undo = UndoManager(), windowUndo = lib.undo
-    undo.groupsByEvent = false
-    lib.undo = undo
-    func undoes(repeating: Bool = false) throws -> Bool {
-        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: repeating, keyCode: 6)
-        else { throw Failure("No key event") }
-        return try !window.handles(event, in: lib)
-    }
-    let whole = CGSize(width: 24, height: 16)
-    lib.select(photos[0])
-    lib.send(.crop)
-    lib.crop.learn(lib.photos[0], shown: whole, turns: 0)
-    let turns: (Double) -> Void = { lib.crop.press(.turn); lib.crop.pull(by: .zero, swept: $0, shift: false, minimum: 1) }
-    let shapes: [(String, () throws -> Void, () -> Void, () -> Edits?)] = [
-        ("Crop", { turns(lib.cropEdits.framing == nil ? 5 : 9) }, { lib.crop.release() }, { lib.cropEdits }),
-        ("Masking", {
-            lib.send(.gradient(radial: false))
-            lib.masks.learnFrame(of: lib.photos[0], portrait: false)
-            guard lib.masks.press(at: CGPoint(x: 80, y: 20), in: CGSize(width: 240, height: 160)) else { throw Failure("No gradient") }
-            lib.masks.pull(to: CGPoint(x: 90, y: 120), in: CGSize(width: 240, height: 160), shift: false)
-        }, { lib.masks.release() }, { lib.active?.edits })
-    ]
-    for (name, drag, release, edits) in shapes {
-        let start = edits()
-        undo.beginUndoGrouping()
-        try drag()
-        release()
-        undo.endUndoGrouping()
-        let first = edits()
-        try drag()
-        guard first != start, lib.holdingDrag else { throw Failure("No second drag in \(name)") }
-        guard try !undoes(), !lib.holdingDrag, edits() == first, try !undoes(repeating: true) else { throw Failure("Undo went past the held drag in \(name)") }
-        release()
-        guard edits() == first, try undoes() else { throw Failure("Undo stays blocked after the drag in \(name)") }
-        undo.undo()
-        guard edits() == start else { throw Failure("Undo after a cancelled drag in \(name)") }
-        lib.send(name == "Crop" ? .crop : .mask)
-    }
-    lib.undo = windowUndo
     lib.autoSync = false
     try update()
 
@@ -4250,9 +4266,19 @@ private struct PanelHost: View {
 }
 
 /// Holds a view in a window that is never shown, so VoiceOver's own calls can be made on it.
+/// Counts how often its content is laid out.
+private final class CountedHost<Content: View>: NSHostingView<Content> {
+    var layouts = 0
+    override func layout() {
+        layouts += 1
+        super.layout()
+    }
+}
+
 @MainActor final class SpokenView {
     private let window: NSWindow
     let host: NSView
+    let layouts: () -> Int
 
     convenience init(_ view: some View, size: CGSize) throws {
         try self.init(view, in: NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless, backing: .buffered, defer: false))
@@ -4260,7 +4286,8 @@ private struct PanelHost: View {
 
     init(_ view: some View, in window: NSWindow) throws {
         _ = NSApplication.shared
-        host = NSHostingView(rootView: view)
+        let counted = CountedHost(rootView: view)
+        (host, layouts) = (counted, { counted.layouts })
         self.window = window
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -4273,7 +4300,7 @@ private struct PanelHost: View {
     func close() { window.close() }
 
     // SwiftUI's elements answer these calls without declaring the protocol.
-    private func all() -> [NSObject] {
+    func all() -> [NSObject] {
         host.layoutSubtreeIfNeeded()
         var found = [NSObject]()
         func collect(_ element: NSObject) {
@@ -4284,11 +4311,11 @@ private struct PanelHost: View {
         return found
     }
 
-    private func read(_ element: NSObject, _ name: String) -> Any? {
+    func read(_ element: NSObject, _ name: String) -> Any? {
         element.responds(to: Selector((name))) ? element.value(forKey: name) : nil
     }
 
-    private func label(_ element: NSObject) -> String { read(element, "accessibilityLabel") as? String ?? "" }
+    func label(_ element: NSObject) -> String { read(element, "accessibilityLabel") as? String ?? "" }
 
     var labels: [String] { all().map(label).filter { !$0.isEmpty } }
     /// Plain text is a value, not a label.

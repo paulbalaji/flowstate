@@ -21,6 +21,7 @@ struct WorkspaceKeys: NSViewRepresentable {
     @MainActor final class Focus {
         weak var view: KeyView?
         var drag: Library.SliderDrag?
+        var buttonDown = { NSEvent.pressedMouseButtons & 1 != 0 }
         /// The slider number being typed.
         weak var entry: EntryField?
         /// Keyboard navigation in System Settings, which Control-F7 also changes.

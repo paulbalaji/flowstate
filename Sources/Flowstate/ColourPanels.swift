@@ -164,7 +164,7 @@ struct GradeWheel: View {
     let showRail: Bool
     @Binding var control: ColourControl
     @Environment(\.finishEdit) private var finishEdit
-    @GestureState private var pressed = false
+    @Environment(\.focusPhoto) private var focusPhoto
 
     private func wheelSlider(_ name: String, _ amount: Binding<Double>, maximum: Double) -> some View {
         Slider(value: Binding(get: { amount.wrappedValue }, set: {
@@ -209,17 +209,19 @@ struct GradeWheel: View {
                     }
                 }
             }
-            .contentShape(Circle())
-            .photoDrag($pressed) { drag in
-                let x = drag.location.x - radius
-                let y = radius - drag.location.y
+            .hold(.crosshair, dragging: .closedHand, round: true,
+                  help: "\(label) · Hue \(Int(control.hue))° · Saturation \(Int(control.saturation)) · Double-click to reset") { press in
+                let x = press.point.x - radius
+                let y = radius - press.point.y
                 var updated = control
                 updated.saturation = min(100, hypot(x, y) / radius * 100).rounded()
                 updated.hue = (atan2(y, x) * 180 / .pi + 360).rounded().truncatingRemainder(dividingBy: 360)
                 control = updated
-            } doubleClick: { control = ColourControl() }
-            .pointer(.crosshair, dragging: pressed ? .closedHand : nil, round: true)
-            .help("\(label) · Hue \(Int(control.hue))° · Saturation \(Int(control.saturation)) · Double-click to reset")
+            } ended: { press in
+                if press.double { control = ColourControl() }
+                finishEdit()
+                focusPhoto()
+            }
             .padding(.vertical, 8)
             if showRail {
                 DevelopRail("Luminance", value: $control.luminance, range: -100...100)

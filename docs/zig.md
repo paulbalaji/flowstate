@@ -79,10 +79,14 @@ codesign --verify --strict .build/flowstate.app
 scratch=$(mktemp -d) || exit 1
 FLOWSTATE_HOME="$scratch" FLOWSTATE_BACKGROUND=1 \
   .build/flowstate.app/Contents/MacOS/flowstate --check-workspace
+FLOWSTATE_HOME="$scratch" FLOWSTATE_BACKGROUND=1 \
+  .build/flowstate.app/Contents/MacOS/flowstate --check-controls
 Scripts/zig.sh bench
 ```
 
 Remove the temporary directory after the check. The packaged check opens a temporary catalogue and checks the macOS command bridge. It also draws the sliders off screen and samples their pixels. Check the actual Develop window after changing a control. Sampled pixels alone cannot verify that it is visible there.
+
+`--check-controls` takes about a minute. It drags every slider the panels show, the curve, a wheel and the tools on the photo, then ends each drag with a release, Escape, Undo, another app, another photo, a lost drive, quitting, Copy, a dialogue or a release that never arrives. Keys go straight to the app’s key handler, so check by hand in the app that macOS 27 delivers them during a drag. It finds the sliders itself, so a new one needs no check of its own for these. A new drag on the photo belongs in its list of tools.
 
 On an idle Mac, run `Scripts/check-response.sh` after packaging. It runs the workspace check and enforces the 50 ms response limit for Replace, Paste on 200 RAWs and Stop with a stalled drive. The ordinary workspace check verifies the same actions and their saved results under load without judging speed.
 

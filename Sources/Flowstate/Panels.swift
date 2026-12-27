@@ -29,7 +29,13 @@ extension EnvironmentValues {
 }
 
 struct Inspector: View {
-    @ViewState private var panelWidth: CGFloat = 0
+    /// The room of a permanent scroll bar, as with a mouse. The panels leave it free also while there is no bar.
+    /// The curve and the close-up are as high as they are wide. When the panels followed the width a bar left them,
+    /// it made everything fit, went away and was needed again, forever. Bars that fade away take no room.
+    @ViewState private var bar = Self.barRoom
+    private static var barRoom: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+    }
     @Bindable var lib: Library
     let photo: Photo
 
@@ -45,10 +51,13 @@ struct Inspector: View {
         GeometryReader { geometry in
             inspector(size: geometry.size)
         }.clipped()
+        // A mouse was plugged in, or the setting changed.
+        .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in bar = Self.barRoom }
     }
 
     private func inspector(size: CGSize) -> some View {
-        let layout = WorkspaceLayout.Inspector(size: size, panelWidth: panelWidth)
+        let width = max(0, size.width - bar)
+        let layout = WorkspaceLayout.Inspector(size: size, panelWidth: width)
         return VStack(spacing: 0) {
             DraftContent { histogram(layout) }
             if lib.develop {
@@ -78,7 +87,7 @@ struct Inspector: View {
                 }
                 if !lib.toolOpen { facts(layout) }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
+                .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
             }
             if lib.develop {
                 HStack(spacing: 5) {

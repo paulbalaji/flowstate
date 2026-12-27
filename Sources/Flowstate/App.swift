@@ -438,6 +438,8 @@ struct Workspace: View {
                 if layout.left > 0 { leftPanel(layout).focusSection() }
                 VStack(spacing: 0) {
                     ZStack {
+                        // Under a tool, for a click beside its marks.
+                        Color.clear.contentShape(Rectangle()).onTapGesture { focusPhoto() }
                         if lib.photos.isEmpty {
                             VStack(spacing: 12) {
                                 Text("No photos yet").font(.system(size: Style.title, weight: .medium)).foregroundStyle(Color.ink)
@@ -455,7 +457,8 @@ struct Workspace: View {
                                 Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
                             }
                         }
-                        .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
+                        // A tool on the photo does this itself. As long as a tap is possible, macOS 27 drops every key.
+                        .simultaneousGesture(TapGesture().onEnded { focusPhoto() }, including: lib.toolOpen || lib.masking ? .subviews : .all)
                         .onAppear { photoTakesKeys() }
                         .onChange(of: browsing) { if browsing { lib.keyboard.arrived() } }
                         .onChange(of: lib.develop) { focusPhoto() }
@@ -905,12 +908,11 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        // Nothing here keeps ⌘Q from the menu. A held slider is saved first, since the menu bar lights up
-        // before the app quits, and that ends the drag as if it had been called off.
-        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" {
-            if lib.keyboard.drag != nil { _ = lib.keepTool() }
-            return false
-        }
+        // The question before quitting can take the release and then keep the app open. Any other release can get
+        // lost too, and the next key finds the button up. Nothing here keeps ⌘Q from the menu.
+        let quits = event.modifierFlags.contains(.command) && event.characters(byApplyingModifiers: .command) == "q"
+        if lib.keyboard.drag != nil, quits || !lib.keyboard.buttonDown() { lib.releaseSlider() }
+        if quits { return false }
         if lib.presenting, event.keyCode == 53 {
             if !event.isARepeat { lib.cancelPresentation() }
             return true

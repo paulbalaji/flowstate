@@ -217,6 +217,8 @@ final class Library {
         pendingCrop = edits
         before = false
         guard !leaving else { return }
+        let alone = startUndoStep()
+        defer { if alone { endUndoStep() } }
         undo?.registerUndo(withTarget: steps) { [weak self] steps in
             MainActor.assumeIsolated {
                 guard let self, self.cropSteps === steps, self.cropTool else { return }
@@ -432,17 +434,27 @@ final class Library {
         let id = UUID()
         let before: Bool
         let crop: Edits?
-        let repair: sg_repair
+        let repair: sg_repair, threshold: Double
         let brush: (size: Double, feather: Double, flow: Double)
         var cancelled = false
+        /// Ends it like letting go of the button, for a release that never arrives.
+        let release: @MainActor () -> Void
     }
 
-    func beginSlider() -> UUID {
+    func beginSlider(release: @escaping @MainActor () -> Void = {}) -> UUID {
         endPreview()
-        let drag = SliderDrag(before: before, crop: pendingCrop, repair: heal.brush,
-                              brush: (masks.brush.size, masks.brush.feather, masks.brush.flow))
+        let drag = SliderDrag(before: before, crop: pendingCrop, repair: heal.brush, threshold: heal.threshold,
+                              brush: (masks.brush.size, masks.brush.feather, masks.brush.flow), release: release)
         keyboard.drag = drag
         return drag.id
+    }
+
+    /// Whatever the same event does next is an Undo step of its own.
+    func releaseSlider() {
+        let previous = ownUndoStep
+        ownUndoStep = true
+        defer { ownUndoStep = previous }
+        keyboard.drag?.release()
     }
 
     /// A number typed into a slider belongs to the photo, or with Auto Sync the photos, it was typed for.
@@ -466,7 +478,7 @@ final class Library {
         guard !drag.cancelled else { return }
         draft = nil
         masks.cancelSlider()
-        heal.brush = drag.repair
+        (heal.brush, heal.threshold) = (drag.repair, drag.threshold)
         (masks.brush.size, masks.brush.feather, masks.brush.flow) = drag.brush
         if cropTool {
             crop.cancelDrag()
@@ -1680,20 +1692,24 @@ final class Library {
         for action in pendingUndo.allObjects { undo?.removeAllActions(withTarget: action) }
     }
 
+    /// True if what is registered next is a step of its own, whatever else the same event does.
+    private func startUndoStep() -> Bool {
+        guard ownUndoStep, let undo, undo.groupsByEvent, undo.groupingLevel == 0 else { return false }
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        return true
+    }
+
+    private func endUndoStep() {
+        undo?.endUndoGrouping()
+        undo?.groupsByEvent = true
+    }
+
     func registerUndo(catalogueChange: Bool = false, pending: PhotoModel.Inverse? = nil,
                       _ action: @escaping @MainActor (Library) throws -> Void) {
         let target: AnyObject = pending ?? self
-        let alone = ownUndoStep && undo?.groupsByEvent == true && undo?.groupingLevel == 0
-        if alone {
-            undo?.groupsByEvent = false
-            undo?.beginUndoGrouping()
-        }
-        defer {
-            if alone {
-                undo?.endUndoGrouping()
-                undo?.groupsByEvent = true
-            }
-        }
+        let alone = startUndoStep()
+        defer { if alone { endUndoStep() } }
         undo?.registerUndo(withTarget: target) { [weak self] target in
             MainActor.assumeIsolated {
                 guard let library = self else { return }

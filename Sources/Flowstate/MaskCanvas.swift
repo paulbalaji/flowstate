@@ -93,9 +93,10 @@ struct MaskThumbnail: View {
 private struct MaskMarks: NSViewRepresentable {
     let session: MaskSession
     let scene: MaskMarksView.Scene
+    @Environment(\.focusPhoto) private var focusPhoto
 
     func makeNSView(context: Context) -> MaskMarksView { MaskMarksView(session: session) }
-    func updateNSView(_ view: MaskMarksView, context: Context) { view.scene = scene }
+    func updateNSView(_ view: MaskMarksView, context: Context) { (view.scene, view.focusPhoto) = (scene, focusPhoto) }
 }
 
 /// Draws the lines and passes the pointer on. Clicks beside a mark go through to the photo.
@@ -111,6 +112,7 @@ final class MaskMarksView: NSView {
     }
 
     private let session: MaskSession
+    var focusPhoto: () -> Void = {}
     var scene = Scene() {
         didSet {
             guard scene != oldValue else { return }
@@ -145,6 +147,8 @@ final class MaskMarksView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard WorkspaceKeys.finishEntry() else { return }
+        focusPhoto()
         let point = convert(event.locationInWindow, from: nil)
         if scene.tip != nil {
             painting = session.brush.begin(point, in: bounds.size, erase: event.modifierFlags.contains(.option), session: session)
