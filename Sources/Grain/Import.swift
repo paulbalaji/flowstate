@@ -209,7 +209,9 @@ extension Imaging {
         }
         let image: CGImage
         if bytes != nil {
-            _ = try Self.checkedJPEG(source, subsample: 8)
+            if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
+                _ = try Self.checkedJPEG(source, subsample: 8)
+            }
             guard let embedded = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,

@@ -253,8 +253,7 @@ package actor Imaging {
 
     // Thumbnail creation can succeed even if the scan ends early. Add
     // validates at one eighth size. Develop keeps the validated pixels.
-    static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -> CGImage? {
-        guard CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString else { return nil }
+    static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -> CGImage {
         let options = [kCGImageSourceShouldCacheImmediately: true, kCGImageSourceSubsampleFactor: subsample] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
               CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
@@ -268,12 +267,16 @@ package actor Imaging {
         guard !Self.raw.contains(url.pathExtension.lowercased()),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw failed }
         try Task.checkCancellation()
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        if let width = properties?[kCGImagePropertyPixelWidth] as? Int, let height = properties?[kCGImagePropertyPixelHeight] as? Int {
+        if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
+            // Reading properties on the decoding source can make ImageIO
+            // report a truncated full-size scan as complete.
+            guard let header = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(header, 0, nil) as? [CFString: Any],
+                  let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                  let height = properties[kCGImagePropertyPixelHeight] as? Int else { throw failed }
             try Self.checkMemory(width, height, memory: memory)
-        }
-        if let image = try Self.checkedJPEG(source, subsample: 1) {
-            return CIImage(cgImage: image).oriented(forExifOrientation: properties?[kCGImagePropertyOrientation] as? Int32 ?? 1)
+            let image = try Self.checkedJPEG(source, subsample: 1)
+            return CIImage(cgImage: image).oriented(forExifOrientation: properties[kCGImagePropertyOrientation] as? Int32 ?? 1)
         }
         guard let image = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { throw failed }
         return image
