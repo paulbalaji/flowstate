@@ -42,7 +42,7 @@ def _kernel():
                        ct.c_size_t, ct.c_size_t, np.ctypeslib.ndpointer(np.float64, ndim=3, flags="C_CONTIGUOUS,WRITEABLE"),
                        np.ctypeslib.ndpointer(np.float64, shape=(8,), flags="C_CONTIGUOUS,WRITEABLE"),
                        ct.c_bool, ct.POINTER(ct.c_double), ct.c_uint8, ct.c_double, ct.c_char_p, *look_args,
-                       ct.c_uint16, ct.c_bool]
+                       ct.c_uint32, ct.c_bool]
     smooth.argtypes = [np.ctypeslib.ndpointer(np.uint16, ndim=3, flags="C_CONTIGUOUS"), ct.c_size_t,
                        np.ctypeslib.ndpointer(np.uint16, ndim=3, flags="C_CONTIGUOUS,WRITEABLE"),
                        ct.c_size_t, ct.c_size_t, ct.c_size_t,
