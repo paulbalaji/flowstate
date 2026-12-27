@@ -837,7 +837,13 @@ final class Library {
         run { [self] in
             status = "Preparing import…"
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
-            let batch = try await ImportBatch(engine: worker, destination: destination, photographer: photographer, library: photos)
+            let batch: ImportBatch
+            do {
+                batch = try await ImportBatch(engine: worker, destination: destination, photographer: photographer, library: photos)
+            } catch is CancellationError {
+                status = "Cancelled  ·  0 imported  ·  0 skipped  ·  0 failed"
+                return
+            }
             var added = 0, skipped = 0
             var failures = [String]()
             var first: Photo?
@@ -851,7 +857,7 @@ final class Library {
                 }
             }
             for (i, file) in files.enumerated() {
-                try Task.checkCancellation()
+                if Task.isCancelled { break }
                 status = "Importing \(i+1) of \(files.count)  ·  \(file.lastPathComponent)"
                 do {
                     try await discovery?.validateAddition(file)
@@ -863,11 +869,14 @@ final class Library {
                     if first == nil { first = photo }
                     added += 1
                     if added == 1 || added % 25 == 0 { index() }
-                } catch is CancellationError { throw CancellationError() }
-                catch { failures.append("\(file.lastPathComponent) · \(error.localizedDescription)") }
+                } catch is CancellationError { break }
+                catch { failures.append("\(file.path) · \(error.localizedDescription)") }
             }
-            status = "\(added) imported  ·  \(skipped) skipped  ·  \(failures.count) failed"
-            if !failures.isEmpty { error = failures.joined(separator: "\n") }
+            let counts = "\(added) imported  ·  \(skipped) skipped  ·  \(failures.count) failed"
+            status = Task.isCancelled ? "Cancelled  ·  " + counts : counts
+            if !failures.isEmpty || error != nil {
+                error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
+            }
         }
     }
 
