@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The crop menu lists each shape once: Original, 1:1, 4:5, 2:3, 16:9 and Custom. Press X to switch between landscape and portrait.
 - An unfinished crop is kept when you go to another photo, tool or project, or quit. Only Escape and Cancel discard it. Export, Copy and Sync use the crop on screen.
+- At 100%, a cropped, turned or transformed RAW photo now stays sharp while you drag Exposure, white balance, curves, colour, Texture, Sharpening, lens, Transform or vignette sliders. With Highlights, Shadows, Clarity, Dehaze, noise reduction or grain in use, most of these still show a softer picture until you let go, with or without a crop.
 - A crop now stays in place when you use Transform, as in Lightroom. Photos that have both an angled or imported crop and Transform settings will look different.
 - Auto tells you when the photo is already balanced. Empty folder lists disappear and counts use the singular for one item.
 - Copy and Sync now start with just the settings you changed on this photo. Tick Masking or Crop & Rotation to include local edits or framing.

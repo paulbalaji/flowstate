@@ -44,6 +44,8 @@ const Geometry = extern struct {
     cols: u32,
     rows: u32,
     turns: u32,
+    source: [4]u32,
+    place: [2]u32,
     step: [2]f32,
     origin: [2]f32,
     size: [2]f32,
@@ -494,6 +496,7 @@ const Source = extern struct {
 
 pub const Preview = struct {
     metal: *Metal,
+    input: [*]f32 = undefined,
     output: [*]Pixel,
     tables: *Tables,
     width: usize,
@@ -506,6 +509,11 @@ pub const Preview = struct {
     grain_key: ?FieldKey = null,
     spatial_slot: u32 = 4,
     edits: restart.Cache = .{},
+    // Only for a section of the original: the part of the edited photo on
+    // screen, and the part of the photo in the input.
+    rect: ?region.Rect = null,
+    source: region.Rect = .{ .width = 0, .height = 0 },
+    capacity: usize = 0,
 
     fn camera(t: *Tables, frame: *const raw.Prepared, options: raw.Settings) !void {
         if (!options.valid()) return error.InvalidSettings;
@@ -656,6 +664,38 @@ pub const Preview = struct {
         return dst;
     }
 
+    // source is the part of the photo in the input, rect the part of the edited photo to draw.
+    fn project(plan: *Plan, g: geometry.Plan, canvas: [2]usize, source: region.Rect, rect: region.Rect, input: u32) void {
+        const p = g.projection;
+        var transform = Geometry{
+            .width = @intCast(canvas[0]),
+            .height = @intCast(canvas[1]),
+            .cols = @intCast(rect.width),
+            .rows = @intCast(g.height),
+            .turns = g.turns % 4,
+            .source = .{ @intCast(source.x), @intCast(source.y), @intCast(source.width), @intCast(source.height) },
+            .place = .{ @intCast(rect.x), @intCast(rect.y) },
+            .step = pair(g.step),
+            .origin = pair(g.origin),
+            .size = pair(g.size),
+            .centre = pair(p.centre),
+            .offset = pair(p.offset),
+            .scale = pair(p.scale),
+            .rotation = .{ @floatCast(p.cosine), @floatCast(p.sine) },
+            .across = pair(g.across),
+            .down = pair(g.down),
+            .distortion = @floatCast(g.distortion),
+            .inverse_radius = @floatCast(g.inv_radius),
+            .inverse = undefined,
+        };
+        for (&transform.inverse, p.inverse) |*row, r| {
+            for (row, r) |*v, value| v.* = @floatCast(value);
+        }
+        plan.sizes[9] = rect.width * rect.height * 12;
+        const flags: u32 = @as(u32, @intFromBool(!p.identity)) | (@as(u32, @intFromBool(g.distortion != 0)) << 1);
+        plan.add("geometry", flags, rect.width, rect.height, .{ input, 9, 0, 0 }, transform);
+    }
+
     fn finish(self: *Preview, plan: *Plan, s: d.Settings, src: u32, first: restart.Stage) !void {
         const w = self.width;
         const h = self.height;
@@ -668,31 +708,7 @@ pub const Preview = struct {
         if (moved) {
             plan.sizes[9] = area * 12;
             if (!reuse) {
-                const p = g.projection;
-                var transform = Geometry{
-                    .width = @intCast(w),
-                    .height = @intCast(h),
-                    .cols = @intCast(g.width),
-                    .rows = @intCast(g.height),
-                    .turns = g.turns % 4,
-                    .step = pair(g.step),
-                    .origin = pair(g.origin),
-                    .size = pair(g.size),
-                    .centre = pair(p.centre),
-                    .offset = pair(p.offset),
-                    .scale = pair(p.scale),
-                    .rotation = .{ @floatCast(p.cosine), @floatCast(p.sine) },
-                    .across = pair(g.across),
-                    .down = pair(g.down),
-                    .distortion = @floatCast(g.distortion),
-                    .inverse_radius = @floatCast(g.inv_radius),
-                    .inverse = undefined,
-                };
-                for (&transform.inverse, p.inverse) |*row, r| {
-                    for (row, r) |*v, value| v.* = @floatCast(value);
-                }
-                const flags: u32 = @as(u32, @intFromBool(!p.identity)) | (@as(u32, @intFromBool(g.distortion != 0)) << 1);
-                plan.add("geometry", flags, g.width, g.height, .{ input, 9, 0, 0 }, transform);
+                project(plan, g, .{ w, h }, .{ .width = w, .height = h }, .{ .width = g.width, .height = g.height }, input);
                 if (plan.dirty) |r| {
                     // Scale the affected footprint plus the bilinear neighbours.
                     var native = s;
@@ -800,6 +816,7 @@ pub const Preview = struct {
         if (!(@abs(options.exposure_ev) <= 5)) return error.InvalidAmount;
         var s = if (options.develop) |settings| settings.* else d.Settings{};
         if (options.monochrome) s.black_and_white = true;
+        if (self.rect) |rect| return self.section(rect, options, s, seconds, target);
         var plan = Plan{};
         const w = self.width;
         const h = self.height;
@@ -841,6 +858,67 @@ pub const Preview = struct {
         self.edits.stage = .grain;
         self.previous = camera_settings;
     }
+
+    // Nothing here is kept between two frames. Every stage left on works on a neighbourhood at most.
+    fn section(self: *Preview, rect: region.Rect, options: raw.Settings, s: d.Settings, seconds: *f64, target: ?*anyopaque) !void {
+        const frame = self.frame.?;
+        const canvas = [2]usize{ frame.width, frame.height };
+        if (!sg_preview_local(&s)) return error.Invalidated;
+        const g = try geometry.Plan.init(canvas[0], canvas[1], s);
+        if (s.edge != 0 or rect.x +| rect.width > g.width or rect.y +| rect.height > g.height) return error.InvalidPicture;
+        const moved = !geometry.unchanged(canvas[0], canvas[1], s);
+        var plan = Plan{};
+        if (colourOnly(canvas[0], canvas[1], s)) {
+            if (!std.meta.eql(self.source, rect)) try self.load(rect, rect);
+            try self.colour(&plan, options, s, 1, true);
+            return self.submit(&plan, seconds, target);
+        }
+        const need = (if (moved) rect.reach(g, canvas) else rect).expanded(canvas, region.support(s));
+        // Leave room for the next steps of a slider that moves the photo.
+        if (!self.source.holds(need)) try self.load(if (moved) need.expanded(canvas, 64) else need, rect);
+        plan.sizes[4] = self.width * self.height * 12;
+        try self.colour(&plan, options, s, 4, false);
+        var input = lens(&plan, s, try plan.spatial(self.width, self.height, self.edge, s), self.source, canvas, false);
+        if (moved) {
+            project(&plan, g, canvas, self.source, rect, input);
+            input = 9;
+        }
+        try self.deliver(&plan, s, input, g, rect, if (moved) 0 else (rect.y - self.source.y) * self.width + rect.x - self.source.x);
+        return self.submit(&plan, seconds, target);
+    }
+
+    fn load(self: *Preview, source: region.Rect, rect: region.Rect) !void {
+        const count = @max(source.width * source.height, rect.width * rect.height);
+        if (count > 16_000_000) return error.OutOfMemory;
+        if (count > self.capacity) {
+            // Grow once, not at every step of the same drag.
+            const room = count + count / 4;
+            const metal = sg_metal_prepare(room * 12, @sizeOf(Tables), null, 0, null, &self.input, &self.output, &self.tables) orelse return error.Metal;
+            sg_metal_release(self.metal);
+            self.metal = metal;
+            self.capacity = room;
+            self.tables.delivery = delivery_codes;
+        }
+        self.source = source;
+        self.width = source.width;
+        self.height = source.height;
+        self.edge = @max(source.width, source.height);
+        const Rows = struct {
+            frame: *const raw.Prepared,
+            source: region.Rect,
+            out: [*]f32,
+            fn run(job: @This(), begin: usize, end: usize) void {
+                for (begin..end) |y| {
+                    for (0..job.source.width) |x| {
+                        const pixel = job.frame.colour.storage[job.frame.sensorIndex(x + job.source.x, y + job.source.y)];
+                        const dest = job.out[3 * (y * job.source.width + x) ..][0..3];
+                        inline for (pixel, dest) |v, *c| c.* = @floatFromInt(v);
+                    }
+                }
+            }
+        };
+        d.strips(Rows{ .frame = self.frame.?, .source = source, .out = self.input }, source.height, @min(8, source.height), Rows.run);
+    }
 };
 
 fn colourOnly(w: usize, h: usize, s: d.Settings) bool {
@@ -848,10 +926,11 @@ fn colourOnly(w: usize, h: usize, s: d.Settings) bool {
         s.sharpen == 0 and s.lens_amount == 0 and s.vignette == 0 and s.grain == 0 and geometry.unchanged(w, h, s);
 }
 
-// Direct camera samples can use the same fused colour pass at any position.
-// A scene key, pyramid or neighbourhood must never be measured on a section.
-pub export fn sg_preview_local(w: usize, h: usize, s: *const d.Settings) bool {
-    return s.masks == null and s.highlights == 0 and s.shadows == 0 and colourOnly(w, h, s.*);
+// A section can start from the camera's samples when no control needs the
+// whole photo. A scene key, pyramid, noise floor or surround must never be
+// measured on a section, and grain reaches past it.
+pub export fn sg_preview_local(s: *const d.Settings) bool {
+    return s.masks == null and s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and s.grain == 0;
 }
 
 // Metal borrows full pages from the decoder. Reduced frames contain
@@ -935,20 +1014,15 @@ pub fn deliverNative(pic: *d.Picture, rect: region.Rect, output: [*]Pixel) !void
     }
 }
 
-pub export fn sg_preview_region(frame: *const raw.Prepared, rect: @import("region.zig").Rect) ?*Preview {
-    if (frame.reduced or frame.colour.storage.len < frame.width * frame.height or
-        rect.x +| rect.width > frame.width or rect.y +| rect.height > frame.height) return null;
+pub export fn sg_preview_region(frame: *const raw.Prepared, rect: region.Rect) ?*Preview {
+    if (frame.reduced or frame.colour.storage.len < frame.width * frame.height or rect.width == 0 or rect.height == 0) return null;
     var input: [*]f32 = undefined;
-    const preview = sg_preview_prepare(rect.width, rect.height, @max(rect.width, rect.height), null, &input) orelse return null;
-    preview.frame = frame;
-    for (0..rect.height) |y| {
-        for (0..rect.width) |x| {
-            const pixel = frame.colour.storage[frame.sensorIndex(x + rect.x, y + rect.y)];
-            const dest = input[3 * (y * rect.width + x) ..][0..3];
-            inline for (pixel, dest) |v, *c| c.* = @floatFromInt(v);
-        }
-    }
-    return preview;
+    const p = sg_preview_prepare(1, 1, 1, null, &input) orelse return null;
+    p.frame = frame;
+    p.rect = rect;
+    p.capacity = 1;
+    p.input = input;
+    return p;
 }
 
 pub fn guided(frame: *const raw.Prepared, source: region.Rect, memory: []u8) ?*Preview {

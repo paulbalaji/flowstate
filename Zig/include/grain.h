@@ -237,8 +237,9 @@ bool sg_guides_complete(sg_guides *guides, const sg_raw_settings *raw);
 bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, void *target);
 bool sg_guides_render(sg_guides *guides, const sg_raw_settings *raw, uint16_t *output);
 void sg_guides_release(sg_guides *guides);
-// A live section borrows the original for the lifetime of the preview.
-bool sg_preview_local(size_t width, size_t height, const sg_develop_settings *edits);
+// A live section borrows the original for the lifetime of the preview. rect is
+// in the edited photo, and the edits can turn, crop and transform it.
+bool sg_preview_local(const sg_develop_settings *edits);
 sg_preview *sg_preview_region(const sg_raw_frame *frame, sg_region rect);
 
 // Decode opaque ProPhoto samples once into the prepared input. False for

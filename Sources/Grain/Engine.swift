@@ -275,12 +275,9 @@ package actor EngineQueue {
     // thread-safe context and immutable pipelines of the visible frame.
     package func dragDetail(_ photo: Photo, rect: CGRect, over base: CanvasFrame) throws -> CanvasFrame? {
         guard let original, original.digest == photo.digest, original.frame.colour == photo.edits.rawColour, max(rect.width, rect.height) <= 4096 else { return nil }
+        if section?.rect != rect { section = (rect, try PicturePreview(original.frame, region: rect)) }
         let image: CIImage
-        if try photo.edits.withEngineSettings(edge: 0, raw: true, { sg_preview_local(original.frame.width, original.frame.height, $0) }) {
-            if section?.rect != rect {
-                section = (rect, try PicturePreview(original.frame, region: rect))
-            }
-            guard let live = try section?.preview.render(photo.edits, edge: 0, device: base.texture.device) else { return nil }
+        if let live = try section?.preview.section(photo.edits, device: base.texture.device) {
             image = live
         } else if let guides, guides.rect == rect,
                   let live = try guides.texture(photo.edits, device: base.texture.device) {

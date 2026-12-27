@@ -1330,7 +1330,7 @@ kernel void shade(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(
 }
 
 struct Geometry {
-    uint width, height, cols, rows, turns;
+    uint width, height, cols, rows, turns, source[4], place[2];
     packed_float2 step, origin, size, centre, offset, scale, rotation, across, down;
     float distortion, inverseRadius;
     RGB inverse[3];
@@ -1374,8 +1374,9 @@ float3 sampleFrame(device const RGB *src, float2 point, constant Geometry &p) {
         if (any(abs(q - size * .5f) > size * .5f)) return 0;
     }
     q = clamp(q - .5f, float2(0), size - 1);
-    uint2 a = uint2(q);
-    return bilinear(src, uint2(p.width, p.height), a, q - float2(a));
+    uint2 a = uint2(q), corner = uint2(p.source[0], p.source[1]), room = uint2(p.source[2], p.source[3]);
+    float2 f = q - float2(a);
+    return bilinear(src, room, clamp(a, corner, corner + room - 1) - corner, f);
 }
 kernel void geometry(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
                      constant Geometry &p [[buffer(5)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
@@ -1384,7 +1385,7 @@ kernel void geometry(device const RGB *src [[buffer(0)]], device RGB *dst [[buff
     float2 footprint = p.step;
     uint2 n = uint2(ceil(min(footprint, size) * .5f));
     float2 step = footprint / float2(n);
-    float left = float(pos.x) * footprint.x, top = size.y - float(p.rows - pos.y) * footprint.y;
+    float left = float(pos.x + p.place[0]) * footprint.x, top = size.y - float(p.rows - pos.y - p.place[1]) * footprint.y;
     float3 sum = 0;
     for (uint y = 0; y < n.y; ++y)
         for (uint x = 0; x < n.x; ++x) {

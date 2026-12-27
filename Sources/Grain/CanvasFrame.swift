@@ -190,6 +190,18 @@ final class PicturePreview {
 
     deinit { sg_preview_release(handle) }
 
+    // The part on screen at 100%, wherever crop and Transform have moved it.
+    // Nil when the edits need the whole photo.
+    func section(_ edits: Edits, device: MTLDevice) throws -> CIImage? {
+        guard let camera else { return nil }
+        var settings = camera.settings(edits)
+        return try edits.withEngineSettings(edge: 0, raw: true) { develop in
+            guard sg_preview_local(develop) else { return nil }
+            settings.develop = develop
+            return try Self.image(device, width: width, height: height) { sg_preview_texture(handle, &settings, $0) }
+        }
+    }
+
     func render(_ edits: Edits, edge: Int, device: MTLDevice, prepared: MaskSet? = nil,
                 reuse: UnsafeMutablePointer<sg_brush_region>? = nil) throws -> CIImage {
         try edits.withEngineSettings(edge: edge, raw: camera != nil, prepared: prepared) { develop in
