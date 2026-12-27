@@ -6,7 +6,7 @@
 
 ## Current RAW comparison path
 
-The shared path for profile TIFFs, matched JPEGs and RenderPairs is
+The shared path for Develop with an Adobe profile, profile TIFFs and RenderPairs is
 `sg_raw_prepare`, optional `sg_raw_reduce`, `sg_raw_render`, then
 `sg_raw_release`. The input selects lens correction, interpolation and
 import detail. The render selects the camera profile, colour or monochrome

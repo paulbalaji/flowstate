@@ -1,6 +1,6 @@
 # RAW profiles and lens corrections
 
-Silvergrain uses Core Image for RAW development unless a photo has an [Adobe profile](../README.md#use-an-adobe-profile-in-develop). Matched JPEGs, unedited profile TIFFs and Adobe profiles in Develop use a [shared RAW path](reference-rendering.md#current-raw-comparison-path). The offline replay commands in the experiments below are historical. A preset can describe several distinct operations. Treating them as one switch loses information.
+Silvergrain uses Core Image for RAW development unless a photo has an [Adobe profile](../README.md#use-an-adobe-profile-in-develop). Unedited profile TIFFs and Adobe profiles in Develop use a [shared RAW path](reference-rendering.md#current-raw-comparison-path). The offline replay commands in the experiments below are historical. A preset can describe several distinct operations. Treating them as one switch loses information.
 
 | Stage | What Silvergrain does |
 | --- | --- |
