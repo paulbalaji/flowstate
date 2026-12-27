@@ -341,7 +341,10 @@ package final class PhotoSurface: NSView {
             redraw()
         }
     }
-    @objc private func visibilityChanged(_ notification: Notification) { redraw() }
+    @objc private func visibilityChanged(_ notification: Notification) {
+        retries = 0
+        redraw()
+    }
 
     package override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); redraw() }
     package override func setFrameSize(_ newSize: NSSize) {
@@ -413,17 +416,19 @@ package final class PhotoSurface: NSView {
     private func retry(_ draw: Int, error: Error? = nil) {
         guard submission == draw, presented < draw, ready != nil else { return }
         let batch = generation.withLock { $0 }
-        // A drawable can be temporarily unavailable. A rejected command
-        // will not improve by resubmitting the same work.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+        // macOS drops frames while a display wakes or a window comes back. Keep
+        // the finished picture and try again, less often the longer it takes.
+        // A rejected command will not improve by resubmitting the same work.
+        let pause: Double = retries < 2 ? 0.02 : min(5, 0.05 * Double(1 << min(retries, 8)))
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in
             guard let self, submission == draw, presented < draw, generation.withLock({ $0 == batch }),
                   let ready, ready.request.picture.edits == edits else { return }
-            if error == nil, retries < 2 {
+            guard let error else {
                 retries += 1
                 redraw()
                 return
             }
-            if let error { Logger().error("Presentation failed: \(error.localizedDescription)") }
+            Logger().error("Presentation failed: \(error.localizedDescription)")
             generation.withLock { $0 += 1 }
             self.ready = nil
             cancelRefinement()
