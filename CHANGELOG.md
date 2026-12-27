@@ -10,9 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Ricoh GR III and iPhone 18 Pro DNGs open after Lightroom or another app saves ratings, keywords or copyright details in the photo.
-- Canon EOS 5D Mark IV CR2s and supported Canon DNG conversions open after another app rewrites their metadata or replaces a preview.
-- Nikon ZR photos open in portrait orientation and respect rotations saved by other apps.
+- You can import Ricoh GR III DNGs and iPhone 18 Pro ProRAW photos after Lightroom or another app has saved ratings, keywords or copyright details in them.
+- You can import Canon EOS 5D Mark IV CR2s and supported Canon DNG conversions after another app has rewritten their metadata or replaced a preview.
+- Nikon ZR photos marked as portrait no longer fail to open. flowstate follows the orientation saved in the file, including rotations made in other apps. This was checked on rotated copies of landscape photos, not yet on a portrait photo straight from the camera.
 - Retrying an import can recover a complete copy when the destination drive rounds the file’s modification time.
 - On macOS 15, a click on a slider’s number could send what you typed to the photo as a star rating. The number now always gets it.
 
