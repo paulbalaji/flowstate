@@ -145,6 +145,11 @@ import SwiftUI
                   "Lens Corrections", "Transform", "Effects"]
     guard edits.lens, titles.allSatisfy({ withoutPanel($0, edits, correctable: false) == edits }) else { throw Failure("Panel eye on an untouched photo") }
     guard !withoutPanel("Lens Corrections", edits, correctable: true).lens else { throw Failure("Lens Corrections preview") }
+    var adobe = edits
+    adobe.profile = .adobeColor
+    adobe.white = WhiteBalance(4000, 12)
+    guard withoutPanel("Lens Corrections", adobe, correctable: true) == adobe,
+          withoutPanel("Basic", adobe, correctable: true) == Edits() else { throw Failure("Adobe profile panel preview") }
     edits.lens = false
     guard withoutPanel("Lens Corrections", edits, correctable: true) == edits else { throw Failure("Lens Corrections eye while switched off") }
     edits.finishing = FinishingEdits()

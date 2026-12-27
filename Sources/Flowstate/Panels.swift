@@ -913,7 +913,7 @@ func withoutPanel(_ title: String, _ current: Edits, correctable: Bool) -> Edits
         edits.finishing?.luminance = 0
         edits.finishing?.chroma = 0
     case "Lens Corrections":
-        if correctable { edits.lens = false }
+        if correctable && !edits.profile.usesEngine { edits.lens = false }
         edits.finishing?.distortion = 0
         edits.finishing?.lensAmount = 0
     case "Transform":
