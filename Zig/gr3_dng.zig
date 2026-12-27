@@ -91,8 +91,8 @@ pub fn cameraProfile(data: []const u8) !@import("dcp.zig").Profile {
 }
 
 // Read EXIF for import defaults or Monochrome contrast after validating the layout.
-pub fn importIso(data: []const u8) !u16 {
-    return dng.importIso(try rootIfd(data));
+pub fn importIso(data: []const u8) !u32 {
+    return dng.sensitivity(try rootIfd(data));
 }
 
 pub fn parse(data: []const u8) !Input {
@@ -310,7 +310,7 @@ test "GR III declines embedded XMP and unsupported minimum reader versions" {
 }
 
 test "GR III only requires a valid EXIF ISO for import" {
-    var data: [678]u8 = @splat(0);
+    var data: [702]u8 = @splat(0);
     data[0..660].* = fixture();
     _ = try parse(&data);
     try std.testing.expectError(error.MissingTag, importIso(&data));
@@ -327,6 +327,12 @@ test "GR III only requires a valid EXIF ISO for import" {
         try std.testing.expectError(error.UnsupportedDng, importIso(&data));
         _ = try parse(&data);
     }
+    data[660] = 2;
+    dng.field(&data, 674, .little, 34866, 4, 1, 102400);
+    try std.testing.expectEqual(102400, try importIso(&data));
+    data[660] = 3;
+    dng.field(&data, 686, .little, 34867, 4, 1, 80000);
+    try std.testing.expectEqual(80000, try importIso(&data));
     dng.field(&data, 662, .little, 34855, 3, 2, 100);
     try std.testing.expectError(error.InvalidDirectory, importIso(&data));
     _ = try parse(&data);
