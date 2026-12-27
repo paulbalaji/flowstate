@@ -130,3 +130,100 @@ test "NoiseProfile distinguishes three planes, a shared pair and malformed metad
         try std.testing.expectError(error.UnsupportedDng, fromDng(raw));
     }
 }
+
+const Patch = struct {
+    signal: f64,
+    variance: f64,
+
+    fn bySignal(_: void, a: Patch, b: Patch) bool {
+        return a.signal < b.signal;
+    }
+
+    fn byVariance(_: void, a: Patch, b: Patch) bool {
+        return a.variance < b.variance;
+    }
+
+    fn flat(group: []Patch) Patch {
+        const middle = group[group.len / 2].signal;
+        std.mem.sortUnstable(Patch, group, {}, byVariance);
+        // 64 independent diagonal coefficients per block. Correct for
+        // picking the 30th percentile of chi-squared(64) / 64.
+        return .{ .signal = middle, .variance = group[3 * group.len / 10].variance / 0.901 };
+    }
+};
+
+/// For an uncalibrated RGGB sensor, estimate once before interpolation.
+/// Sample same-colour 2x2 squares in a grid of 32x32 patches. Diagonal
+/// differences cancel constant colour and linear gradients. Compare the
+/// quieter patches in two brightness bands, rejecting black and clipping.
+pub fn estimate(raw: []const u16, w: usize, black: u16, white: u16) ?Model {
+    const side = 32;
+    if (w < side or raw.len / w < side or white <= black) return null;
+    const h = raw.len / w;
+    const scale = 1 / @as(f64, @floatFromInt(white - black));
+    var model: Model = undefined;
+    for (0..3) |c| {
+        var samples: [side * side]Patch = undefined;
+        var n: usize = 0;
+        for (0..side) |row| {
+            const top = 2 * ((2 * row + 1) * (h - side) / (4 * side)) + c / 2;
+            next: for (0..side) |column| {
+                const left = 2 * ((2 * column + 1) * (w - side) / (4 * side)) + @min(1, c);
+                var sum: f64 = 0;
+                var ss: f64 = 0;
+                for (0..8) |j| {
+                    for (0..8) |i| {
+                        const k = (top + 4 * j) * w + left + 4 * i;
+                        const a: f64 = @floatFromInt(raw[k]);
+                        const b: f64 = @floatFromInt(raw[k + 2]);
+                        const d: f64 = @floatFromInt(raw[k + 2 * w]);
+                        const e: f64 = @floatFromInt(raw[k + 2 * w + 2]);
+                        if (@max(a, b, d, e) >= @as(f64, @floatFromInt(white))) continue :next;
+                        sum += a + b + d + e;
+                        const detail = a - b - d + e;
+                        ss += detail * detail;
+                    }
+                }
+                const signal = (sum / 256 - @as(f64, @floatFromInt(black))) * scale;
+                if (signal <= 0 or signal >= 0.7) continue;
+                samples[n] = .{ .signal = signal, .variance = ss * scale * scale / 256 };
+                n += 1;
+            }
+        }
+        if (n < 32) return null;
+        std.mem.sortUnstable(Patch, samples[0..n], {}, Patch.bySignal);
+        const dark = Patch.flat(samples[0 .. n / 2]);
+        const bright = Patch.flat(samples[n / 2 .. n]);
+        const range = bright.signal - dark.signal;
+        const slope = if (range > 0.005) (bright.variance - dark.variance) / range else 0;
+        model.a[c] = std.math.clamp(slope, 0, bright.variance / bright.signal);
+        model.b[c] = @max(0, dark.variance - dark.signal * model.a[c]);
+    }
+    return model;
+}
+
+test "flat sensor patches recover three noise levels across a clipped border and strong edges" {
+    const w = 1024;
+    const raw = try std.testing.allocator.alloc(u16, w * w);
+    defer std.testing.allocator.free(raw);
+    var gen = std.Random.DefaultPrng.init(3417);
+    const random = gen.random();
+    for (raw, 0..) |*v, i| {
+        const x = i % w;
+        const y = i / w;
+        const signal: f64 = if (x < w / 2) 1024 else 4096;
+        const c: f64 = @floatFromInt(1 + x % 2 + y % 2);
+        const edge: f64 = if (y < 128 and (x / 2 + y / 2) % 2 == 0) 3000 else 0;
+        const noise = random.floatNorm(f64) * @sqrt(signal) * c;
+        v.* = if (x < 64) 16383 else @intFromFloat(@round(1008 + signal + edge + noise));
+    }
+    const m = estimate(raw, w, 1008, 16383).?;
+    const span = 16383.0 - 1008.0;
+    for ([_]f64{ 1024, 4096 }) |signal| {
+        const variance = m.variance(@splat(signal / span));
+        for (variance, [_]f64{ 1, 4, 9 }) |v, k|
+            try std.testing.expectApproxEqRel(signal * k, v * span * span, 0.17);
+    }
+    @memset(raw, 16383);
+    try std.testing.expect(estimate(raw, w, 1008, 16383) == null);
+}

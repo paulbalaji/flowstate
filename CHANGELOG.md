@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Lossless Nikon ZR files can open up to ISO 4000.
 - More high ISO photos open from the Ricoh GR III and Canon EOS R6 Mark III, including GR III DNGs at ISO 51200 and R6 Mark III RAW files at ISO 12800.
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
 - A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.

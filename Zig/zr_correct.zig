@@ -37,12 +37,12 @@ pub export fn sg_zr_profile_supported(bytes: [*]const u8, len: usize, imported: 
 }
 
 pub fn supportsProfile(iso: u16, imported: bool, shading: bool) bool {
-    return if (imported) iso == 100 and shading else iso >= 100 and iso <= 400;
+    return if (imported) iso == 100 and shading else iso >= 100 and iso <= 4000;
 }
 
 test "ZR profile range is independent of the ISO 100 import calibration" {
-    for ([_]u16{ 0, 99, 100, 101, 200, 320, 400, 401 }) |iso| {
-        try std.testing.expectEqual(iso >= 100 and iso <= 400, supportsProfile(iso, false, false));
+    for ([_]u16{ 0, 99, 100, 101, 200, 320, 400, 401, 1600, 4000, 4001 }) |iso| {
+        try std.testing.expectEqual(iso >= 100 and iso <= 4000, supportsProfile(iso, false, false));
         try std.testing.expectEqual(iso == 100, supportsProfile(iso, true, true));
         try std.testing.expect(!supportsProfile(iso, true, false));
     }
@@ -136,13 +136,13 @@ test "ZR preflight accepts only the lossless strip and compression record" {
     }
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: frame.DirectionMode) ![]Camera {
+pub fn cameraFrame(allocator: std.mem.Allocator, input: Metadata, directions: frame.DirectionMode, noise: ?*?@import("raw_noise.zig").Model) ![]Camera {
     const raw = input.raw;
     const compression = try losslessRecord(input);
     const offset = dng.word(try raw.read(273, 4, 1), .little);
     const size = dng.word(try raw.read(279, 4, 1), .little);
     const payload = try dng.region(raw.data, offset, size);
-    const full = try frame.cameraFrame(allocator, input.area, payload, compression, input.neutral, directions);
+    const full = try frame.cameraFrame(allocator, input.area, payload, compression, input.neutral, directions, noise);
     defer allocator.free(full);
     return corrected(allocator, input.area, full, input.lens, input.vignette, .lossless);
 }

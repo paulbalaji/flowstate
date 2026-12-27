@@ -121,10 +121,11 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []const u16, w: usize, pixels:
     }
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode) ![]Camera {
+pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode, noise: ?*?@import("raw_noise.zig").Model) ![]Camera {
     const raw = try allocator.alloc(u16, area.w * area.h);
     defer allocator.free(raw);
     try decode(area, payload, compression, raw);
+    if (noise) |model| model.* = @import("raw_noise.zig").estimate(raw, area.w, 1008, 16383);
     return fromMosaic(allocator, area, raw, neutral, directions);
 }
 

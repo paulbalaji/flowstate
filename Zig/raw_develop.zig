@@ -117,7 +117,7 @@ fn alternate(frame: *const Prepared, mono: bool, standard: bool) !?Plane {
     if (frame.model == .canon5d4 or frame.model == .r6) return null;
     if (frame.model == .zr) {
         if (frame.raw.len == 0 or (!standard and !(mono and frame.iso != 100))) return null;
-        return .{ .storage = try zr.cameraFrame(allocator, try zr.parse(frame.raw), if (mono) .shared else .local) };
+        return .{ .storage = try zr.cameraFrame(allocator, try zr.parse(frame.raw), if (mono) .shared else .local, null) };
     }
     const high_iso_standard = standard and frame.model == .q3 and bayer.isoStrength(frame.iso) > 0;
     if (frame.raw.len == 0 or !(mono or high_iso_standard)) return null;
@@ -305,7 +305,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .iso = iso,
         };
         const directions = sdr.zrLosslessDirections(iso, true);
-        frame.colour.storage = zr.cameraFrame(allocator, input, directions) catch return 5;
+        frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise) catch return 5;
         if (options.imported) {
             frame.colour.floor = 0.5 * (sdr.estimateBlack(allocator, frame.pixels(frame.colour), frame.width, input.neutral) catch return 6);
             return 0;
