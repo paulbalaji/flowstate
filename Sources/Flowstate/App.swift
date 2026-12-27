@@ -87,7 +87,12 @@ struct Flowstate: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About flowstate") { openWindow(id: "about") }
             }
-            if let library, let wait = library.catalogueWait, !library.editingText,
+            if library?.sheet == .classicImport {
+                CommandGroup(replacing: .undoRedo) {
+                    Button("Undo") {}.keyboardShortcut("z").disabled(true)
+                    Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
+                }
+            } else if let library, let wait = library.catalogueWait, !library.editingText,
                library.waitsForCatalogue(redo: false) || library.waitsForCatalogue(redo: true) {
                 CommandGroup(replacing: .undoRedo) {
                     ForEach([false, true], id: \.self) { redo in
@@ -105,6 +110,8 @@ struct Flowstate: App {
                 ProjectActions(projects: projects).disabled(projects.busy)
                 Divider()
                 Button("Import…") { library?.sheet = .ingest }.keyboardShortcut("i")
+                    .disabled(projects.busy || library == nil)
+                Button("Import Lightroom Catalogue…") { projects.chooseClassic() }
                     .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
@@ -336,6 +343,7 @@ struct Workspace: View {
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
                         SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.copyGroups)
+                    case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: Array(lib.visible), scope: lib.scope.title, dismiss: lib.cancelPresentation)

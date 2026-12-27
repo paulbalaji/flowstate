@@ -39,7 +39,7 @@ enum Ordering: String, CaseIterable {
 }
 
 enum Sheet: String, Identifiable {
-    case ingest, export, album, credit, time, rename, statistics, findOriginals
+    case ingest, classicImport, export, album, credit, time, rename, statistics, findOriginals
     case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto
     var id: String { rawValue }
 }
@@ -368,6 +368,9 @@ final class Library {
         if let draft, draft.id == item.id { return draft }
         return item
     }
+    var classicPlan: ClassicImport?
+    var classicDone = false
+    var classicProgress = 0
     var originalSearch: OriginalSearch?
     var presenting: Bool { upgrade != nil || originalSearch != nil || sheet != nil || error != nil || exportSummary != nil || replacement != nil }
 
@@ -382,6 +385,7 @@ final class Library {
         else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
         else if upgrade != nil { upgrade = nil }
+        else if sheet == .classicImport { closeClassic() }
         else { sheet = nil }
     }
 
@@ -640,8 +644,7 @@ final class Library {
         savedFilters = try catalogue.savedFilters()
         photos = loaded
         index()
-        // Only edited, unfinished references survive an interrupted Add.
-        // Resume their checked read before the original audit starts.
+        // Resume unfinished Add and Classic references before the original audit.
         resumeAdding()
         #if TIMING
         WindowTiming.current = { [unowned self] in current?.value }
@@ -1155,7 +1158,7 @@ final class Library {
         panel.title = "Locate Original"
         panel.prompt = "Reconnect"
         panel.message = photo.needsDetails
-            ? "Confirm the file for “\(photo.name)”. Import stopped early, so check the name, size and capture time."
+            ? "Confirm the file for “\(photo.name)”. Check the name, dimensions and capture time."
             : "Choose the original file for “\(photo.name)”. Reconnecting verifies the file and updates all virtual copies."
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -1241,15 +1244,21 @@ final class Library {
             status = "Adding \(queue.progress.completed+1) of \(files.count)  ·  \(file.lastPathComponent)"
             do {
                 try await discovery?.validateAddition(file)
-                guard let pending = model.find(PathKey(file.path)).map({ photos[$0] }), let stamp = pending.pendingStamp else {
+                guard let pending = model.find(PathKey(file.path)).map({ photos[$0] }), pending.needsDetails else {
                     guard try await batch.transfer(file) == nil else { throw Failure("The file became available after scanning. Add it again.") }
+                    queue.finish(skipped: 1)
+                    continue
+                }
+                // An offline Classic reference has no stamp until the drive returns.
+                guard let stamp = await batch.referenceStamp(pending) else {
                     queue.finish(skipped: 1)
                     continue
                 }
                 let details = try await viewer.reference(pending)
                 try await discovery?.validateAddition(file)
                 try Task.checkCancellation()
-                guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == stamp else {
+                guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
+                      pending.pendingStamp != nil || (try? FileStamp(file)) == stamp else {
                     throw Failure("The photo changed during import.")
                 }
                 let photo = details.restoringChanges(from: photos[i])
@@ -1278,7 +1287,7 @@ final class Library {
         index(moved: !discard.isEmpty)
         var issues = originalIssues
         for file in files {
-            if let i = model.find(PathKey(file.path)), photos[i].needsDetails { issues[file] = .unfinished }
+            if let i = model.find(PathKey(file.path)), photos[i].needsDetails { issues[file] = photos[i].pendingStamp == nil ? .offline : .unfinished }
             else if receipts[file] != nil { issues[file] = nil }
         }
         if issues != originalIssues { showOriginalIssues(issues) }
@@ -1755,5 +1764,101 @@ extension Library {
         before = false
         photo.edits = snapshot.edits
         saveChanges(at: [i], [photo])
+    }
+}
+
+extension Library {
+    private struct BeforeImport {
+        let scope: Scope
+        let filter: SavedFilter
+        let selected: Set<Photo.ID>
+        let current: Photo.ID?
+    }
+
+    func reviewClassic(_ url: URL) {
+        guard job == nil, !presenting, WorkspaceKeys.finishEntry() else { return }
+        classicPlan = nil
+        classicDone = false
+        classicProgress = 0
+        sheet = .classicImport
+        run(wait: "Finish reading the catalogue first") { [self] in
+            do {
+                let plan = try await catalogue.reviewClassic(url, existing: photos)
+                try Task.checkCancellation()
+                classicPlan = plan
+            } catch {
+                sheet = nil
+                throw error
+            }
+        }
+    }
+
+    func importClassic() {
+        guard let plan = classicPlan, !plan.photos.isEmpty, !classicDone, sheet == .classicImport else { return }
+        run(wait: "Finish importing first") { [self] in
+            do {
+                try await catalogue.importClassic(plan) { classicProgress = $0 }
+            } catch {
+                classicPlan = nil
+                sheet = nil
+                throw error
+            }
+            let before = BeforeImport(scope: scope, filter: filter, selected: selected, current: current)
+            photos.append(contentsOf: plan.photos)
+            index()
+            let ids = try model.identities(plan.photos.map(\.id))
+            registerUndo(catalogueChange: true) { try $0.undoClassic(ids, before: before) }
+            classicDone = true
+            status = photoCountLabel(ids.count, verb: "Imported")
+        }
+    }
+
+    func closeClassic(undoImport: Bool = false) {
+        if let job { job.cancel(); return }
+        let first = classicPlan?.photos.first
+        classicPlan = nil
+        sheet = nil
+        guard classicDone, let first else { return }
+        classicDone = false
+        if undoImport {
+            undo?.undo()
+        } else {
+            comparison = nil
+            send(.grid)
+            clearFilters()
+            scope = .all
+            select(first)
+            startMonitoring()
+            resumeAdding()
+        }
+    }
+
+    private func undoClassic(_ ids: [UInt64], before: BeforeImport) throws {
+        let slots = ids.compactMap(model.slot)
+        guard slots.count == ids.count, let start = slots.first, slots.elementsEqual(start..<(start + ids.count)) else { throw Failure("The imported photos changed. Try again.") }
+        let records = slots.map { photos[$0] }
+        let saved = try catalogue.remove(records, undoClassic: true)
+        model.remove(slots)
+        photos.removeSubrange(start..<(start + ids.count))
+        index(moved: true)
+        scope = before.scope
+        filter = before.filter
+        selected = before.selected
+        current = before.current
+        refresh()
+        startMonitoring()
+        status = "Import undone"
+        registerUndo(catalogueChange: true) { library in
+            guard slots[0] <= library.photos.count, records.allSatisfy({ library.model.find($0.id) == nil }) else {
+                throw Failure("A photo is already in this catalogue.")
+            }
+            try library.catalogue.restore(saved, as: records)
+            // The whole import occupied one range. Later Add jobs may follow it.
+            library.photos.insert(contentsOf: records, at: slots[0])
+            library.index(moved: true, changed: slots, restoring: ids)
+            library.registerUndo(catalogueChange: true) { try $0.undoClassic(ids, before: before) }
+            library.startMonitoring()
+            library.resumeAdding()
+        }
     }
 }

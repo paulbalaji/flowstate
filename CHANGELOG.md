@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place and edits stay in Lightroom. Undo the whole import in one step.
 - Choose **Second copy** in Import to check two destinations independently against the card. The report tells you which copy failed.
 - Drop an exported photo on the window or choose File → Find Exported Edit to open the original and save the exported edit as a snapshot or virtual copy. If several exports match, flowstate selects the one with the same filename first. Use the arrow keys to compare possible matches. The catalogue keeps a private record of each finished export, including the photo, edits and export settings.
 - Create virtual copies with ⌘' and save named snapshots with ⌘N in Develop. In Library, ⌘N creates a collection from the selection. New Project moves to ⌥⌘N.

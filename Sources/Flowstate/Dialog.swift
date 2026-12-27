@@ -54,7 +54,7 @@ struct Dialog: View {
 
     var title: String {
         switch sheet {
-        case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: ""
+        case .ingest, .classicImport, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: ""
         case .smart: "New smart collection"
         case .snapshot: lib.editingSnapshot == nil ? "New snapshot" : "Rename snapshot"
         case .removePhoto: lib.sheetSource?.virtualCopy == nil ? "Remove photo from catalogue?" : "Remove virtual copy?"
@@ -147,7 +147,7 @@ struct Dialog: View {
     private var fields: some View {
         VStack(alignment: .leading, spacing: Style.groupGap) {
             switch sheet {
-            case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: EmptyView()
+            case .ingest, .classicImport, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: EmptyView()
             case .snapshot:
                 StudioField("Snapshot name", text: $name).onAppear { name = lib.snapshotName }
             case .removePhoto:
@@ -198,7 +198,7 @@ struct Dialog: View {
 
     private func valid(_ plan: TimePlan?) -> Bool {
         switch sheet {
-        case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: false
+        case .ingest, .classicImport, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: false
         case .time: plan != nil
         case .smart: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !smartNameTaken
         case .rename: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !lib.albums.contains(name.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -211,7 +211,7 @@ struct Dialog: View {
         defer { lib.sheet = nil }
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch sheet {
-        case .ingest, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: break
+        case .ingest, .classicImport, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: break
         case .smart: lib.saveFilter(named: value)
         case .snapshot: lib.saveSnapshot(value)
         case .removePhoto: lib.confirmRemoval()
