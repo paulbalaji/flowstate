@@ -112,6 +112,12 @@ package final class EngineFrame: @unchecked Sendable {
         try whole.filtered(edits.rawColour).reduced(edge: 2048).repaired(edits.repairs)
     }
 
+    // The frame for Loupe's file. Noisy photos are reduced after developing,
+    // as Fit does in Develop once it settles.
+    func forLoupe(_ edits: Edits) throws -> EngineFrame {
+        needsFit ? try applying(edits) : try preview(edits)
+    }
+
     func repaired(_ record: RepairRecord?) throws -> EngineFrame {
         guard let record else { return self }
         var frame: OpaquePointer?
@@ -518,7 +524,18 @@ extension Imaging {
         return key(photo, saved.profile.rawValue + "_" + balanceKey(saved) + exposure + curve)
     }
 
-    package nonisolated func engineProxy(_ photo: Photo) -> URL? { try? file(Self.engineKey(photo)) }
+    // The saved picture to draw from. A noisy photo may only have the grid's so far.
+    package nonisolated func engineProxy(_ photo: Photo) -> URL? {
+        guard let key = try? Self.engineKey(photo), !Self.exists(file(key)),
+              let quick = quickProxy(photo), Self.exists(quick) else { return loupeProxy(photo) }
+        return quick
+    }
+
+    private nonisolated func loupeProxy(_ photo: Photo) -> URL? { try? savedFile(Self.engineKey(photo), of: photo) }
+
+    private nonisolated func quickProxy(_ photo: Photo) -> URL? {
+        (try? Self.engineKey(photo)).flatMap { file(Self.key(photo, "quick_" + $0.picture)) }
+    }
 
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
         try await engine.prepare(photo)
@@ -637,17 +654,29 @@ extension Imaging {
         }
     }
 
+    // Before and After asks for the unedited picture too, so that one replaces nothing.
+    nonisolated func show(_ file: URL, for photo: Photo, new: Bool = false) {
+        var before = photo
+        before.edits = photo.initialEdits
+        guard let key = try? Self.engineKey(photo), let unedited = try? Self.engineKey(before), key != unedited else { return }
+        // Add shows a photo before it saves the unedited picture, and Stop can prevent
+        // that. Undo on a lost drive needs it, so until then nothing goes.
+        let safe = Self.exists(engineProxy(before)) || Self.exists(beforeLamps(unedited))
+        saved.show(file, for: photo, new: new, replacing: safe)
+    }
+
     // A batch edit may reach the grid before a photo has opened in Develop.
     func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
-        guard let file = engineProxy(photo) else { return nil }
-        let edits = photo.edits
+        guard let own = loupeProxy(photo), let ready = engineProxy(photo) else { return nil }
+        let edits = photo.edits, loupe = edge == 2048
         func saved(_ source: CGImageSource?) -> CGImage? {
             source.flatMap { Self.thumbnail($0, edge: edits.needsDetail ? 2048 : edge) }
         }
-        var proxy = saved(CGImageSourceCreateWithURL(file as CFURL, nil))
+        var proxy = saved(CGImageSourceCreateWithURL((loupe ? own : ready) as CFURL, nil))
+        if proxy != nil { show(loupe ? own : ready, for: photo) }
         if proxy == nil {
-            let frame: EngineFrame
-            if let prepared = engine.frame(photo) {
+            let frame: EngineFrame, prepared = engine.frame(photo)
+            if let prepared {
                 frame = prepared
             } else {
                 // A grid cell has no pending Develop frame to replace an As Shot stand-in.
@@ -655,14 +684,19 @@ extension Imaging {
                 guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0 || edits.repairs != nil,
                       let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
-                frame = try EngineFrame(Self.verifiedOriginal(photo)).preview(photo.edits)
+                let camera = try EngineFrame(Self.verifiedOriginal(photo))
+                frame = try loupe ? camera.forLoupe(edits) : camera.preview(edits)
             }
             let neutral = Self.baked(edits)
             let rendered = try develop(frame, edits: neutral, edge: 2048)
             let data = try jpeg(rendered, quality: 0.94)
-            // Another project, including one on an offline drive, can still
-            // reference a previous picture. Only replace this exact key.
-            try? data.write(to: file, options: .atomic)
+            // Reducing a noisy RAW first takes less than half the time and is good
+            // enough for the grid. Loupe only borrows that picture while offline.
+            let exact = !frame.needsFit || (loupe && prepared == nil)
+            if let file = exact ? own : edits != photo.initialEdits ? quickProxy(photo) : nil,
+               (try? self.saved.write(data, to: file)) != nil {
+                show(file, for: photo, new: true)
+            }
             if edge == 640, !geometryOnly, edits == photo.initialEdits,
                let small = try? saveThumbnail(rendered, for: photo),
                let image = saved(CGImageSourceCreateWithData(small as CFData, nil)) { return image }
