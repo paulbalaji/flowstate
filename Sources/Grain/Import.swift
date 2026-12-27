@@ -104,7 +104,8 @@ extension Imaging {
     @discardableResult
     package static func copyVerified(_ source: URL, to destination: URL, expected: String, in handle: FileHandle? = nil,
                                      flush: (Int32) throws -> Void = Imaging.flush,
-                                     copy: ((FileHandle) throws -> Void)? = nil) throws -> FileStamp {
+                                     copy: ((FileHandle) throws -> Void)? = nil,
+                                     beforePublish: () throws -> Void = {}) throws -> FileStamp {
         try Task.checkCancellation()
         let folder = destination.deletingLastPathComponent()
         let parent = try handle ?? FolderDiscovery.openLocal(folder, directory: true)
@@ -133,6 +134,7 @@ extension Imaging {
         let changed = Failure("The destination changed during import.")
         guard try FileStamp(descriptor: fd) == verified, try FileStamp(temporary) == verified else { throw changed }
         try Task.checkCancellation()
+        try beforePublish()
         try publishExclusive(temporary.lastPathComponent, to: destination.lastPathComponent, in: directory)
         published = true
         try flush(directory)
@@ -375,6 +377,7 @@ package actor ImportBatch {
         let name: String
         let backupName: String?
         let exact: Bool
+        let companions: [String]
         package var sidecar: Bool { url.pathExtension.lowercased() == "xmp" }
     }
 
@@ -508,10 +511,12 @@ package actor ImportBatch {
         let backup = try second?.destination.map { try names(groups, in: $0) }
         var items = [URL: File](), companions = [File]()
         for (index, group) in groups.enumerated() {
+            let originals = group.map(\.pathExtension).filter { $0.lowercased() != "xmp" }
             for file in group {
                 let ext = "." + file.pathExtension
                 let item = File(url: file, name: primary.map { $0[index] + ext } ?? file.lastPathComponent,
-                                backupName: backup.map { $0[index] + ext }, exact: group.count > 1)
+                                backupName: backup.map { $0[index] + ext }, exact: group.count > 1,
+                                companions: file.pathExtension.lowercased() == "xmp" ? originals : [])
                 if item.sidecar { companions.append(item) }
                 else { items[file] = item }
             }
@@ -541,7 +546,7 @@ package actor ImportBatch {
             try Task.checkCancellation()
             do {
                 let name = drive === self ? file.name : file.backupName ?? file.name
-                let item = try await drive.transfer(file.url, source: stamp, digest: digest, name: name, exact: file.exact)
+                let item = try await drive.transfer(file.url, source: stamp, digest: digest, name: name, exact: file.exact, companions: file.companions)
                 if drive === self, let item, queued.insert(item.stamp.identity).inserted { primary = item }
             } catch is CancellationError { throw CancellationError() }
             catch {
@@ -558,7 +563,7 @@ package actor ImportBatch {
         return try transfer(url, source: stamp, digest: stamp.verifiedDigest(url), name: url.lastPathComponent, exact: false, flush: flush)
     }
 
-    private func transfer(_ url: URL, source: FileStamp, digest: String, name: String, exact: Bool,
+    private func transfer(_ url: URL, source: FileStamp, digest: String, name: String, exact: Bool, companions: [String] = [],
                           flush: @Sendable (Int32) throws -> Void = Imaging.flush) throws -> Original? {
         if let unavailable { throw Failure(unavailable) }
         if let expected = known[PathKey(url.path)] {
@@ -619,7 +624,16 @@ package actor ImportBatch {
             }
         }
         if destination != nil, recovery == nil {
-            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory, flush: flush)
+            let stamp = try Imaging.copyVerified(url, to: target, expected: digest, in: directory, flush: flush, beforePublish: {
+                // Each drive has its own receipts. A JPEG cannot vouch for a
+                // competing RAW with the same stem, even on a successful retry.
+                for ext in companions {
+                    let original = target.deletingPathExtension().appendingPathExtension(ext)
+                    guard let checked = receipts[original], try FileStamp(original) == checked else {
+                        throw Failure("The matching original was not verified.")
+                    }
+                }
+            })
             receipts[target] = stamp
             verified[digest, default: []].append((target, stamp))
         }

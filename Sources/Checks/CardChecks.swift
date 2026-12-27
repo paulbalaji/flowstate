@@ -63,6 +63,8 @@ extension Checks {
 
         // Simulate a competing writer on either destination after the plan
         // was made. The other copy must still finish.
+        let xmp = a.deletingPathExtension().appendingPathExtension("XMP")
+        try Data([1]).write(to: xmp)
         for failPrimary in [false, true] {
             let dirs = (0...1).map { _ in shoot.appending(path: UUID().uuidString) }
             for dir in dirs { try manager.createDirectory(at: dir, withIntermediateDirectories: false) }
@@ -78,7 +80,14 @@ extension Checks {
             try expect(try result.failures == ["\(a.path) · \(label) \(conflict.deletingLastPathComponent().path) · \(reason)"]
                        && Data(contentsOf: conflict) == bytesB && Data(contentsOf: good) == bytesA,
                        "a failed drive reports the conflict without blocking the other copy")
+            let sidecar = try await primary.copy(planned.items[1], second: backup)
+            let refused = conflict.deletingPathExtension().appendingPathExtension("XMP")
+            let accepted = good.deletingPathExtension().appendingPathExtension("XMP")
+            try expect(try sidecar.failures == ["\(xmp.path) · \(label) \(refused.deletingLastPathComponent().path) · The matching original was not verified."]
+                       && !manager.fileExists(atPath: refused.path) && Data(contentsOf: accepted) == Data([1]),
+                       "only the drive with the verified photo receives the sidecar")
         }
+        try manager.removeItem(at: xmp)
 
         let swapped = shoot.appending(path: "Swapped"), otherFolder = shoot.appending(path: "Other")
         for folder in [swapped, otherFolder] { try manager.createDirectory(at: folder, withIntermediateDirectories: false) }
