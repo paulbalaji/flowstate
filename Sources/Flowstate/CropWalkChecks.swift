@@ -189,8 +189,9 @@ import SQLite3
         let (lib, undo, photos) = try open("silent", unread: [1]), slow = photos[1]
         guard lib.photos[1].needsOrientation, mkfifo(slow.url.path, 0o600) == 0 else { throw Failure("No silent drive") }
         // Whoever still waits is let go after a while, so this check can fail but never hang.
-        func letGo() {
-            let end = Darwin.open(slow.url.path, O_RDWR | O_NONBLOCK)
+        let pipe = slow.url.path
+        @Sendable func letGo() {
+            let end = Darwin.open(pipe, O_RDWR | O_NONBLOCK)
             usleep(50_000)
             close(end)
         }

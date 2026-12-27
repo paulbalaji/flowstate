@@ -79,6 +79,7 @@ struct DevelopSlider: View {
     @ViewState private var drag = SliderScale.Drag()
     @GestureState private var pressed = false
     @ViewState private var clicks = DoubleClick()
+    @ViewState private var nameClicks = DoubleClick()
     @ViewState private var editing = false
     @ViewState private var hovering = false
     @ViewState private var hoveringValue = false
@@ -162,13 +163,11 @@ struct DevelopSlider: View {
                 .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }
                 .frame(width: row.label_width + 8, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
                 .padding(.leading, -8)
-                // Now, not after the wait for a second click. By then Tab may have moved on.
-                .simultaneousGesture(TapGesture().onEnded { focused = true })
-                .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-                    switch gesture {
-                    case .first: reset()
-                    case .second: targetAdjustment(title, $value, scale.range, scale.digits)
-                    }
+                // One gesture that acts at once. By the end of the wait for a second click Tab may have moved
+                // on, and next to another tap macOS 15 did not report that wait at all.
+                .simultaneousGesture(TapGesture().onEnded {
+                    focused = true
+                    if nameClicks.ends(at: .now) { reset() } else { targetAdjustment(title, $value, scale.range, scale.digits) }
                 })
                 .accessibilityHidden(true)
                 .help("Click to target \(title) for + and −. Double-click to reset.")
@@ -372,8 +371,12 @@ private struct DoubleClick {
 
     mutating func ends(_ press: DragGesture.Value) -> Bool {
         guard hypot(press.translation.width, press.translation.height) < 4 else { last = nil; return false }
-        if let last, press.time.timeIntervalSince(last) < NSEvent.doubleClickInterval { self.last = nil; return true }
-        last = press.time
+        return ends(at: press.time)
+    }
+
+    mutating func ends(at time: Date) -> Bool {
+        if let last, time.timeIntervalSince(last) < NSEvent.doubleClickInterval { self.last = nil; return true }
+        last = time
         return false
     }
 }
