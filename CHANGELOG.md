@@ -27,7 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Highlights and Shadows keep flat areas even beside strong edges. Large Shadows lifts preserve more contrast in dark areas.
 - Texture, sharpening and noise reduction have revised strengths. Dehaze preserves more detail in dark branches against bright skies and adds less haze to strong colours at negative settings.
 - Positive Clarity brings out detail without shifting the brightness of a plain grey image.
-- Lowering Vibrance keeps more colour in vivid areas, even at −100. Vibrance now acts before the Colour Mixer and curves.
+- Raising Vibrance adds colour more gently at low settings and builds up towards +100. Lowering it keeps more colour in vivid areas, even at −100. Vibrance now acts before the Colour Mixer and curves.
 - The Colour Mixer targets yellows and neighbouring colours more precisely.
 
 ### Removed
