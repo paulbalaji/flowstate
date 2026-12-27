@@ -86,7 +86,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 
 ### Build
 
-To build it yourself you also need Swift 6, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
+To build it yourself you also need Swift 6.2 or newer, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
 git clone https://github.com/paulbalaji/flowstate.git
@@ -158,16 +158,14 @@ python3 Scripts/mirror.py "$catalogue" "$originals" "$project"
 
 Use your own three paths. Keep the project outside the originals and the catalogue’s folder. `--inspect` only checks for matches. After importing, read `Shoot.report.json` beside the project for failures and skipped settings. Keep both private. [What transfers](docs/lightroom-coverage.md#catalogue-import).
 
-## Not done yet
+## Roadmap
 
-**In progress** [One renderer for Develop, previews and export](https://github.com/paulbalaji/flowstate/issues/74). JPEG, HEIC, PNG and TIFF photos and RAW files with an Adobe profile use it. Other RAW files still use Apple RAW. Our own colour profiles will eventually remove the need for Lightroom Classic.
+**[0.2.0](CHANGELOG.md#020---2026-12-27) is out.** Choose Adobe Color or Adobe Monochrome in Develop on [supported RAW files](#required-raw-cameras) with Lightroom Classic installed. Previews and JPEGs keep the profile and your edits. Temp and Tint use Lightroom’s values with either profile. Offline photos show a warning when the saved preview is out of date.
 
-Also open:
-
-- Wider ISO, compression and lens coverage on the seven cameras.
-- [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22), and [free crop and a straighten tool](https://github.com/paulbalaji/flowstate/issues/51).
-- [Compare](https://github.com/paulbalaji/flowstate/issues/46), [colour labels](https://github.com/paulbalaji/flowstate/issues/47) and [snapshots and virtual copies](https://github.com/paulbalaji/flowstate/issues/50).
-- [Export presets, output sharpening and watermarks](https://github.com/paulbalaji/flowstate/issues/55).
+- **0.2.1 planned** · Bring JPEGs closer to what you see in Develop at high ISO, especially in noisy shadows. Use [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic.
+- **0.2.2 or 0.3.0 planned** · Support [every ISO on all seven cameras](https://github.com/paulbalaji/flowstate/issues/126).
+- **0.3.0 planned** · Use the GPU to update the photo faster as you drag a slider.
+- **Later** · Once every ISO works, [try reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127). Other plans include [masks](https://github.com/paulbalaji/flowstate/issues/52), [free crop and straighten](https://github.com/paulbalaji/flowstate/issues/51), [healing](https://github.com/paulbalaji/flowstate/issues/22), [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [finding the edit behind an exported photo](https://github.com/paulbalaji/flowstate/issues/124).
 
 Not planned: tethering, merging HDR and panoramas, face search, maps, print, books, slideshows and web galleries. The [north star](docs/north-star.md) says why.
 
