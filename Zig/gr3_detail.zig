@@ -3,7 +3,7 @@
 const std = @import("std");
 const Vec = @Vector(3, f64);
 
-pub fn supported(iso: u16, black: u16, white: u16) bool {
+pub fn supported(iso: u32, black: u16, white: u16) bool {
     return iso == 500 and ((black == 256 and white == 15867) or
         (black == 512 and white == 15355));
 }

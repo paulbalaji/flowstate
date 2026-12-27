@@ -26,7 +26,7 @@ fn spread(x: Vec, y: Vec, z: Vec, w: Vec, l: f64) f64 {
 
 // Bound the calibration to the tested range. The gap above the separate
 // low-ISO detail pass has no measured response.
-pub fn supported(iso: u16) bool {
+pub fn supported(iso: u32) bool {
     return iso >= 3200 and iso <= 12500;
 }
 
@@ -120,7 +120,7 @@ fn restore(est: []const Lab, w: usize, i: usize, initial: Vec, radius: usize, ga
     return out;
 }
 
-pub fn filter(allocator: std.mem.Allocator, table: *const [65536]f64, src: []const Pixel, w: usize, offset: usize, dst: [][4]u16, iso: u16, neutral: [3]f64) !void {
+pub fn filter(allocator: std.mem.Allocator, table: *const [65536]f64, src: []const Pixel, w: usize, offset: usize, dst: [][4]u16, iso: u32, neutral: [3]f64) !void {
     std.debug.assert(supported(iso));
     // Normalise noise to ISO 8000. Increasing the blue gain for white
     // balance amplifies shadow colour errors, particularly in warm light.

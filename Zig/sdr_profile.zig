@@ -263,7 +263,7 @@ pub const Render = struct {
     q3_detail_pass: bool = false,
     q3_weights: ?RGB = null,
     texture: ?import_texture.Mode = null,
-    import_iso: u16 = 0,
+    import_iso: u32 = 0,
     scale: f64 = 1,
     canon_bias: f64 = 0,
     canon_mono_pass: bool = false,
@@ -980,7 +980,7 @@ fn heShadowPixel(rgb: RGB, lab: RGB, stops: f64, noise: f64) RGB {
 
 // Measure the lower tail on the same grid as estimateFloor, in rendered
 // L* rather than raw codes. Controlled Color has no import noise pass.
-fn heShadows(allocator: std.mem.Allocator, frame: [][4]u16, width: usize, import_iso: ?u16) !void {
+fn heShadows(allocator: std.mem.Allocator, frame: [][4]u16, width: usize, import_iso: ?u32) !void {
     const height = frame.len / width;
     if (width <= 8 or height <= 8) return;
     const cols = 1 + (width - 9) / 17;
@@ -1094,7 +1094,7 @@ test "HE star controlled Color shadows taper with a black floor and retain endpo
 
 pub const zr_baseline = 0.25;
 
-pub fn zrLosslessDirections(iso: u16, has_look: bool) bayer.DirectionMode {
+pub fn zrLosslessDirections(iso: u32, has_look: bool) bayer.DirectionMode {
     return if (iso == 100 and has_look) .shared else .local;
 }
 
@@ -1105,12 +1105,12 @@ test "ZR lossless shares green directions only for ISO 100 with a Look" {
         try std.testing.expectEqual(.local, zrLosslessDirections(iso, true));
 }
 
-pub fn zrLookMode(iso: u16, plus: bool) @import("dcp_map.zig").LookMode {
+pub fn zrLookMode(iso: u32, plus: bool) @import("dcp_map.zig").LookMode {
     if (iso != 100) return .standard;
     return if (plus) .zr_plus_one else .zr;
 }
 
-pub fn finishZrMono(rgba: [][4]u16, width: usize, iso: u16) c_int {
+pub fn finishZrMono(rgba: [][4]u16, width: usize, iso: u32) c_int {
     if (zr.supportsProfile(iso, false, false))
         @import("mono_texture.zig").finish(std.heap.page_allocator, rgba, width, .zr) catch return 7;
     return 0;
@@ -1268,7 +1268,7 @@ test "GR III preflight only requires a valid ISO for import" {
     try std.testing.expect(!sg_gr3_profile_supported(&data, data.len - 1, false));
 }
 
-pub fn gr3Shoulder(neutral: RGB, ramp: f64, treatment: Treatment, iso: u16, perturbed: bool) !?headroom.PatchShoulder {
+pub fn gr3Shoulder(neutral: RGB, ramp: f64, treatment: Treatment, iso: u32, perturbed: bool) !?headroom.PatchShoulder {
     if (treatment == .imported) {
         // Keep higher sensitivities on the directional path, including
         // both ISO 500 modes with their paired black estimate.
@@ -1300,12 +1300,12 @@ test "GR III shares the calibrated shoulder across colour exposures and preserve
     try std.testing.expectError(error.UnsupportedGain, gr3Shoulder(wb, 0.74, .prophoto, 0, true));
 }
 
-pub fn gr3Whites(iso: u16, black: u16, white: u16, neutral: RGB, ramp: f64) !?headroom.PatchShoulder {
+pub fn gr3Whites(iso: u32, black: u16, white: u16, neutral: RGB, ramp: f64) !?headroom.PatchShoulder {
     if (iso != 200 or ramp <= 1 or black != 64 or white != 16312) return null;
     return gr3Shoulder(neutral, ramp, .prophoto, 0, false);
 }
 
-pub fn finishGr3Mono(rgba: [][4]u16, w: usize, mono_iso: u16, perturbed: bool) c_int {
+pub fn finishGr3Mono(rgba: [][4]u16, w: usize, mono_iso: u32, perturbed: bool) c_int {
     const allocator = std.heap.page_allocator;
     if (mono_iso == 100) {
         const table = &tables().decode;
@@ -1343,7 +1343,7 @@ test "Q3 Monochrome sensor response fades in and leaves white fixed" {
     try std.testing.expectEqual(1, monoLuminance(1, 1));
 }
 
-pub fn q3Noise(treatment: Treatment, has_look: bool, iso: u16, v2: bool) bayer.Q3Noise {
+pub fn q3Noise(treatment: Treatment, has_look: bool, iso: u32, v2: bool) bayer.Q3Noise {
     // Share the green estimate between Standard and Color before applying
     // the profile. Native Monochrome keeps its calibrated green plane.
     return .{

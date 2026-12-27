@@ -8,7 +8,7 @@ const detail = @import("canon_sensor_detail.zig");
 const shadow = @import("canon_shadow.zig");
 const Camera = [3]u16;
 
-fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, height: usize, orientation: u16) void {
+pub fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, height: usize, orientation: u16) void {
     const source = active[cr2.crop_y * stride + cr2.crop_x ..];
     if (orientation == 8) return @import("raw_blocks.zig").rotateLeft(source, out, stride, width, height);
     for (0..height) |y| {

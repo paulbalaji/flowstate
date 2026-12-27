@@ -67,7 +67,7 @@ pub fn atEndpoint(rgb: RGB) bool {
     return false;
 }
 
-pub fn filter(allocator: std.mem.Allocator, input: []const RGB, width: usize, first: usize, last: usize, iso: u16, scale: f64) ![]RGB {
+pub fn filter(allocator: std.mem.Allocator, input: []const RGB, width: usize, first: usize, last: usize, iso: u32, scale: f64) ![]RGB {
     const lab = try allocator.alloc(RGB, input.len);
     defer allocator.free(lab);
     const output = try allocator.alloc(RGB, last - first);

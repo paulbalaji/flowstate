@@ -15,24 +15,6 @@ pub const crop_y = 12;
 pub const width = 6000;
 pub const height = 4000;
 
-// Measured BlackLevel and WhiteLevel pairs. ISO alone cannot select them.
-pub const levels = [_][2]u16{
-    .{ 64, 16315 },
-    .{ 64, 16314 },
-    .{ 64, 16312 },
-    .{ 128, 16249 },
-    .{ 128, 16122 },
-    .{ 256, 15869 },
-    .{ 256, 15867 },
-    .{ 512, 15355 },
-    .{ 1024, 14322 },
-    .{ 1024, 15330 },
-    .{ 2048, 14306 },
-    .{ 2048, 14252 },
-    .{ 4032, 12199 },
-    .{ 4032, 12065 },
-};
-
 pub const Crop = struct {
     x: usize = crop_x,
     y: usize = crop_y,
@@ -87,8 +69,11 @@ fn sensorLevels(raw: Ifd) ![2]u16 {
     const black = dng.word(bytes, .little);
     for (1..4) |i| if (dng.word(bytes[i * 4 ..], .little) != black) return error.UnsupportedDng;
     const white = try long(raw, 50717);
-    for (levels) |pair| if (black == pair[0] and white == pair[1]) return pair;
-    return error.UnsupportedDng;
+    // Uniform 14-bit RGGB. Digital gain raises the pedestal and
+    // reserves roughly one to two pedestals at the bright end.
+    if (black < 32 or black > 4096 or white > 16383 or white < black + 7680 or
+        white + black > 16383 or white + 2 * black + 64 < 16383) return error.UnsupportedDng;
+    return .{ @intCast(black), @intCast(white) };
 }
 
 fn asShot(root: Ifd) ![3]f64 {
@@ -160,14 +145,12 @@ pub fn parse(data: []const u8) !Input {
     const baseline = @as(f64, @floatFromInt(num)) / @as(f64, @floatFromInt(den));
     if (@abs(baseline) > 4) return error.UnsupportedDng;
 
-    const children = try root.read(330, 4, 2);
-    const raw = try Ifd.init(data, .little, dng.word(children, .little));
-    const preview = try Ifd.init(data, .little, dng.word(children[4..], .little));
-    if (try long(preview, 254) != 1 or try long(raw, 254) != 0) return error.UnsupportedDng;
+    const raw = try Ifd.init(data, .little, dng.word(try root.subIfds(), .little));
+    if (try long(raw, 254) != 0) return error.UnsupportedDng;
     // Reject tiles, reordering, linearisation, black deltas and opcodes.
     for (raw.rows) |*row| switch (dng.short(row, .little)) {
         254, 256...259, 262, 273, 277...279, 282...284, 296, 33421, 33422 => {},
-        50711, 50713, 50714, 50717...50720, 50733, 50738, 50829, 51041 => {},
+        50711, 50713, 50714, 50717...50720, 50733, 50738, 50829, 51022, 51041 => {},
         else => return error.UnsupportedDng,
     };
     if (try long(raw, 256) != sensor_width or try long(raw, 257) != sensor_height or
@@ -186,7 +169,7 @@ pub fn parse(data: []const u8) !Input {
         return error.DamagedFile;
     return .{
         .payload = payload,
-        .noise = try @import("raw_noise.zig").fromDng(raw),
+        .noise = @import("raw_noise.zig").fromDng(raw) catch null,
         .neutral = try asShot(root),
         .baseline = baseline,
         .black = black,
@@ -280,9 +263,9 @@ test "GR III accepts unmirrored rotations and rejects other orientations" {
     }
 }
 
-test "GR III requires uniform black and a measured white for that black" {
+test "GR III accepts intermediate gain but refuses implausible 14-bit spans" {
     var data = fixture();
-    for (levels) |pair| {
+    for ([_][2]u16{ .{ 64, 16313 }, .{ 128, 16253 }, .{ 768, 15000 }, .{ 4032, 12065 } }) |pair| {
         for (0..4) |i| std.mem.writeInt(u32, data[608 + i * 4 ..][0..4], pair[0], .little);
         dng.field(&data, 370, .little, 50717, 4, 1, pair[1]);
         const input = try parse(&data);
@@ -290,7 +273,7 @@ test "GR III requires uniform black and a measured white for that black" {
         try std.testing.expectEqual(pair[1], input.white);
     }
     data = fixture();
-    for ([_]u32{ 16313, 16249, 0x10000 + 16314 }) |white| {
+    for ([_]u32{ 0, 64, 65, 12065, 16383, 16384, 0xffffffff }) |white| {
         dng.field(&data, 370, .little, 50717, 4, 1, white);
         try std.testing.expectError(error.UnsupportedDng, parse(&data));
     }
@@ -298,10 +281,13 @@ test "GR III requires uniform black and a measured white for that black" {
 
 test "GR III rejects changed layout, calibration and strip bounds" {
     const original = fixture();
+    var preview = original;
+    preview[458] ^= 1;
+    try std.testing.expectEqualSlices(u8, original[656..], (try parse(&preview)).payload);
     for ([_]usize{
         54,  78,  138, 150, 186, 198, 210, 222, 234, 246, 270, 282, 306,
-        318, 330, 342, 354, 414, 458, 480, 510, 530, 552, 584, 608, 620,
-        624, 636, 640, 652,
+        318, 330, 342, 354, 414, 480, 510, 530, 552, 584, 608, 620, 624,
+        636, 640, 652,
     }) |offset| {
         var data = original;
         data[offset] ^= 1;
@@ -317,7 +303,11 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     try std.testing.expectError(error.UnsupportedDng, parse(&data));
     data = original;
     data[176] += 1;
-    for ([_]u16{ 50974, 51008, 51009, 51022, 52547 }) |tag| {
+    for ([_]u16{ 51022, 51041 }) |tag| {
+        dng.field(&data, 430, .little, tag, 4, 1, 1);
+        try std.testing.expectEqualSlices(u8, original[656..], (try parse(&data)).payload);
+    }
+    for ([_]u16{ 50974, 51008, 51009, 52547 }) |tag| {
         dng.field(&data, 430, .little, tag, 4, 1, 1);
         try std.testing.expectError(error.UnsupportedDng, parse(&data));
     }
