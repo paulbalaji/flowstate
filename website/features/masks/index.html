@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Use a gradient, a brush or Subject to adjust one area of a photo. Check how masks behave when you crop, sync or import Lightroom edits.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/masks/">
+  <meta property="og:title" content="Edit part of a photo with masks · flowstate">
+  <meta property="og:description" content="Use a gradient, a brush or Subject to adjust one area of a photo. Check how masks behave when you crop, sync or import Lightroom edits.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/features/masks/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Masks, flowstate. Part of a picture: A red overlay marks the lodge and a few irises in front of it. The mask sliders are on the right">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Edit part of a photo with masks · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/masks/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now"><a href="/blog/0-5-0/">Since 0.5.0</a></p>
+        <h1 id="title">Masks</h1>
+      </div>
+      <p>Darken a sky without touching the hills, or lighten one face. A mask has its own sliders and changes only the part you choose.</p>
+    </section>
+
+    <section class="pick photo" role="radiogroup" aria-labelledby="hills-title">
+      <input id="hills-one" name="hills" type="radio">
+      <input id="hills-two" name="hills" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/masks-before.avif"><img src="/photos/masks-before.jpg" fetchpriority="high" width="1800" height="1200" alt="Snowy mountains under a bright sky, with dark hills in front"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/masks-after.avif"><img src="/photos/masks-after.jpg" fetchpriority="high" width="1800" height="1200" alt="A darker sky above the snowy peaks and more detail in the hills"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="hills-title">Two gradients</h2>
+        <p class="bar">
+          <label for="hills-one">Before</label>
+          <label for="hills-two">After</label>
+        </p>
+        <p>The sky gradient cuts Exposure by 1.2 stops and adds contrast. The gradient over the hills raises Exposure by 1.6 stops, lifts the shadows and warms them.</p>
+        <p class="note">Chief Mountain, exported in 0.5.0</p>
+      </div>
+    </section>
+
+    <section class="facts" id="ways" aria-labelledby="ways-title">
+      <h2 id="ways-title">Four ways to select</h2>
+      <ul>
+        <li><strong>Linear gradient</strong> Press M and drag across the sky or foreground. The adjustment fades along the line you draw.</li>
+        <li><strong>Radial gradient</strong> Press ⇧M and drag out an oval, for example around a face or a patch of light.</li>
+        <li><strong>Brush</strong> Paint the area yourself and hold Option to erase. Follow edges stops at a clear boundary such as a skyline. Leave it off for hair and fine leaves.</li>
+        <li><strong>Subject</strong> Click once to select the foreground. Your Mac makes the selection without uploading the photo.</li>
+      </ul>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/masks-subject-tall.avif"><source type="image/avif" srcset="/photos/masks-subject.avif"><img src="/photos/masks-subject.jpg" data-card="42% 24% 1.7" loading="lazy" width="2160" height="1440" alt="A red overlay marks the lodge and a few irises in front of it. The mask sliders are on the right"></picture>
+      <figcaption>Subject picked up a few irises along with the lodge. To leave the flowers out, choose Subtract and brush over them.</figcaption>
+    </figure>
+
+    <section class="prose" id="combine" aria-labelledby="combine-title">
+      <h2 id="combine-title">Combine selections</h2>
+      <div>
+        <p>Add a selection to a mask, subtract one or keep just the overlap. Invert the mask to edit everything outside it.</p>
+        <p>Each mask has white balance, tone, Texture, Clarity, Dehaze, Saturation, Sharpness and Noise. Amount turns all of them up or down together.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="keys" aria-labelledby="keys-title">
+      <h2 id="keys-title">Shortcuts</h2>
+      <dl class="shortcuts">
+        <div><dt><kbd>⇧</kbd> <kbd>W</kbd></dt><dd>Open Masking</dd></div>
+        <div><dt><kbd>M</kbd></dt><dd>Linear gradient</dd></div>
+        <div><dt><kbd>⇧</kbd> <kbd>M</kbd></dt><dd>Radial gradient</dd></div>
+        <div><dt><kbd>O</kbd></dt><dd>Show the overlay</dd></div>
+        <div><dt><kbd> [ </kbd> <kbd> ] </kbd></dt><dd>Brush size</dd></div>
+        <div><dt><kbd>⇧</kbd> <kbd> [ </kbd></dt><dd>Softer or harder brush</dd></div>
+        <div><dt><kbd>⌥</kbd></dt><dd>Erase while painting</dd></div>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move through the list</dd></div>
+        <div><dt><kbd>Delete</kbd></dt><dd>Remove the selected part</dd></div>
+      </dl>
+    </section>
+
+    <section class="facts" id="rest" aria-labelledby="rest-title">
+      <h2 id="rest-title">With the rest of your edits</h2>
+      <ul>
+        <li><strong>Crop and Transform</strong> A mask stays over the same area when you crop, turn or straighten.</li>
+        <li><strong>Copy and Sync</strong> Masking starts unticked, because a mask drawn for one photo rarely fits the next. Tick it and the masks are added to those already there.</li>
+        <li><strong>Photos with Subject</strong> If the photo you copy from uses Subject, Sync and Paste leave its masks out. Each photo needs a selection of its own.</li>
+        <li><strong>Presets</strong> Your own presets can carry masks. From Lightroom presets, linear and radial gradients apply, and the preset names the masks it can’t use.</li>
+      </ul>
+    </section>
+
+    <section class="prose" id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title">Where it falls short</h2>
+      <div>
+        <p>You can’t yet select by brightness or colour, or pick the sky or people as a mask of their own. Check the overlay around fine hair, spokes and glass. Subject can miss those edges.</p>
+        <p>We’ve compared masks in Develop with exports on JPEGs and other finished photos. We still need to do that for RAW files. Check one RAW export before sending a batch.</p>
+        <p>Masks from a Lightroom Classic catalogue stay in Lightroom.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/heal/">Heal small spots</a></strong> Cover dust and small marks.</li>
+        <li><strong><a href="/features/glow/">Glow</a></strong> Let bright light spill over its edge.</li>
+        <li><strong><a href="/features/presets/">Presets</a></strong> Choose which settings to reuse.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

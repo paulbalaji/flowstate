@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Check noisy RAW photos at 100% for coloured speckles on skin. In 0.5.0, deep blue or violet stage lights can also turn black.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/features/high-iso/">
+  <meta property="og:title" content="Photos at high ISO · flowstate">
+  <meta property="og:description" content="Check noisy RAW photos at 100% for coloured speckles on skin. In 0.5.0, deep blue or violet stage lights can also turn black.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/features/high-iso/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Photos at high ISO, Work in progress. Two drawings of a person with a red scarf. In the first, coloured dots cover the face. In the second the dots are fine and grey, and the scarf is still red">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Photos at high ISO · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/features/high-iso/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/" aria-current="true">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when"><a href="/roadmap/">Work in progress</a></p>
+        <h1 id="title">Photos at high ISO</h1>
+      </div>
+      <div>
+        <p>Supported RAWs open at any ISO. Zoom to 100% before you send out a low-light portrait. You may still see coloured speckles on skin.</p>
+      </div>
+    </section>
+
+    <figure>
+      <img src="/photos/iso-sketch.svg" width="824" height="240" alt="Two drawings of a person with a red scarf. In the first, coloured dots cover the face. In the second the dots are fine and grey, and the scarf is still red">
+      <figcaption>This sketch shows the aim on the right. The speckles lose their colour and the scarf stays red.</figcaption>
+    </figure>
+
+    <section class="prose" aria-labelledby="see-title">
+      <h2 id="see-title">What you may see</h2>
+      <div>
+        <p>On the EOS 5D Mark IV, the speckles may change abruptly around ISO 2000. We haven’t confirmed that yet.</p>
+        <p id="violet">Strong blue and violet stage light can turn black. The fix is in testing for 0.6.0. Those areas can still look darker than in the camera’s JPEG.</p>
+        <p>With a noisy photo, the shadows can shift while you drag a slider, or differ a little between Develop and the export.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="now-title">
+      <h2 id="now-title">What to try now</h2>
+      <div>
+        <p>If you see speckles, raise Colour under Noise Reduction in Develop. Check fine edges at 100% as you go.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="why-title">
+      <h2 id="why-title">Why not raise noise reduction?</h2>
+      <div>
+        <p>Stronger colour noise reduction can clear the speckles, but it can also strip colour from fine edges.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="done-title">
+      <h2 id="done-title">What has improved</h2>
+      <div>
+        <p>In 0.4.0 we raised the default colour noise reduction for new RAWs from 0 to 25. On the Leica Q3 and Ricoh GR III it also changes gradually with ISO. Earlier imports keep their settings.</p>
+        <p>0.5.0 opens the few files from the Leica Q3 and EOS R6 Mark III that 0.4.0 refused by mistake.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="far-title">
+      <h2 id="far-title">The Lightroom comparison</h2>
+      <div>
+        <p>We set aside 13 photos for the 0.3.0 comparison. None matched Lightroom closely in both Colour and Monochrome across Develop and export. Monochrome exports came closest. This was before the changes above.</p>
+        <p>The ISO settings we’ve checked vary by camera. <a href="/features/raw/">See the list</a></p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="next-title">
+      <h2 id="next-title">What we’re working on</h2>
+      <div>
+        <p>We still can’t reliably remove the speckles from skin at 100% while keeping colour in fine edges. There’s no release date for that fix.</p>
+        <p>Develop and the export should also show the same picture, and sliders should react as fast as on a clean photo.</p>
+        <p>Each camera needs checking at low, middle and high ISO on separate shoots.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

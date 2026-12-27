@@ -51,6 +51,7 @@ pub const Settings = extern struct {
     blacks: f32 = 0,
     highlights: f32 = 0,
     shadows: f32 = 0,
+    glow: @import("glow.zig").List = .{},
 
     regions: [4]f32 = @splat(0),
     splits: [3]f32 = .{ 25, 50, 75 },
@@ -187,6 +188,7 @@ pub fn applyRange(picture: *Picture, settings: Settings, scratch: Allocator, cac
         @import("develop_calibration.zig"),
         @import("develop_tone.zig"),
         @import("develop_local.zig"),
+        @import("glow.zig"),
         // Judge vibrance before the Mixer mutes colours or curves tint greys.
         @import("vibrance.zig"),
         @import("mixer.zig"),

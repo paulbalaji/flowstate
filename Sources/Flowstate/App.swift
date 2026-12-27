@@ -16,6 +16,10 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
         print("Use FLOWSTATE_\(name) instead of SILVERGRAIN_\(name).") // old name
         exit(1)
     }
+    if CommandLine.arguments.contains(menuCheck), variables["FLOWSTATE_HOME"] == nil {
+        print("\(menuCheck) needs a FLOWSTATE_HOME of its own.")
+        exit(1)
+    }
     if let home = variables["FLOWSTATE_HOME"], !keepSettings(in: URL(fileURLWithPath: home)) {
         print("Cannot keep the settings of a test run apart")
         exit(1)
@@ -36,10 +40,19 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
 }
 
 struct Flowstate: App {
+    static let help = URL(string: "https://github.com/paulbalaji/flowstate#readme")!
+    @NSApplicationDelegateAdaptor private var quitting: Quitting
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     private var library: Library? { projects.opening ? nil : projects.library }
+
+    init() {
+        // Not from the window: with some homes it never appears in the background.
+        if CommandLine.arguments.contains(menuCheck) { checkMenu(projects) }
+    }
+
     private var collection: String? {
         if case .album(let name) = library?.scope { return name }
         return nil
@@ -80,6 +93,8 @@ struct Flowstate: App {
             .frame(minWidth: WorkspaceLayout.minimum.width, minHeight: WorkspaceLayout.minimum.height)
             .preferredColorScheme(.dark).tint(.quietInk).focusEffectDisabled()
             .onAppear {
+                quitting.projects = projects
+                quitting.reopen = { openWindow(id: "main") }
                 // Test runs stay behind whatever is being used on this Mac.
                 if ProcessInfo.processInfo.environment["FLOWSTATE_BACKGROUND"] != nil {
                     NSApp.setActivationPolicy(.accessory)
@@ -99,13 +114,6 @@ struct Flowstate: App {
                 CommandGroup(replacing: .undoRedo) {
                     Button("Undo") {}.keyboardShortcut("z").disabled(true)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
-                }
-            } else if let library, library.holdingDrag, !library.editingText {
-                // The in-progress gesture owns Undo until it ends. Leave
-                // both stacks untouched, even when there is no saved edit.
-                CommandGroup(replacing: .undoRedo) {
-                    Button("Undo") { library.cancelHeldDrag() }.keyboardShortcut("z")
-                    Button("Redo") { library.cancelHeldDrag() }.keyboardShortcut("z", modifiers: [.command, .shift])
                 }
             } else if let library, let wait = library.catalogueWait, !library.editingText,
                library.waitsForCatalogue(redo: false) || library.waitsForCatalogue(redo: true) {
@@ -133,6 +141,9 @@ struct Flowstate: App {
                 Button("Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
                     .disabled(projects.busy || library?.current == nil)
+            }
+            CommandGroup(replacing: .help) {
+                Button("flowstate Help") { openURL(Self.help) }.keyboardShortcut("?")
             }
             CommandMenu("Library") {
                 Button("New Collection from Selection…") { library?.sheet = .album }
@@ -230,6 +241,7 @@ struct Workspace: View {
     @FocusedValue(\.slider) private var sliderFocused
     @FocusedValue(\.presetRow) private var presetFocused
     @ViewState private var tabbing = false
+    @ViewState private var undoCancels = false
     @ViewState private var stageSize = CGSize.zero
     private var state: sg_workspace { lib.workspace }
     @ViewState private var centre = CGPoint(x: 0.5, y: 0.5)
@@ -326,9 +338,9 @@ struct Workspace: View {
                             if change.count > 0 {
                                 Text("Review affected photos in **After update** until you close this catalogue or quit flowstate.")
                             }
-                            Text("Existing photos keep their noise settings. New RAW photos start with Colour at 25.")
+                            Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
                             Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
-                            Text("To go back, open the backup with your previous version of flowstate.")
+                            Text("Older versions can’t open this catalogue now. To go back, open a copy of the backup with your previous version of flowstate.")
                         }
                     }
                     HStack {
@@ -351,12 +363,12 @@ struct Workspace: View {
                     switch sheet {
                     case .savePreset, .renamePreset:
                         SettingsPicker(lib: lib, syncing: false,
-                                       groups: lib.editingPreset?.saved?.groups ?? lib.sheetSource?.presetGroups ?? [],
+                                       groups: lib.startingGroups,
                                        presetName: lib.editingPreset?.name ?? "", folder: lib.editingPreset?.group ?? "My Presets")
                     case .copySettings, .syncSettings:
-                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.sheetSource?.copyGroups ?? [])
+                        SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.startingGroups)
                     case .perspective:
-                        if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, photo: photo) }
+                        if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .ingest: ImportWorkspace(lib: lib).padding(12)
                     case .findOriginals: FindOriginals(lib: lib)
@@ -436,6 +448,8 @@ struct Workspace: View {
                 if layout.left > 0 { leftPanel(layout).focusSection() }
                 VStack(spacing: 0) {
                     ZStack {
+                        // Under a tool, for a click beside its marks.
+                        Color.clear.contentShape(Rectangle()).onTapGesture { focusPhoto() }
                         if lib.photos.isEmpty {
                             VStack(spacing: 12) {
                                 Text("No photos yet").font(.system(size: Style.title, weight: .medium)).foregroundStyle(Color.ink)
@@ -453,7 +467,8 @@ struct Workspace: View {
                                 Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
                             }
                         }
-                        .simultaneousGesture(TapGesture().onEnded { focusPhoto() })
+                        // A tool on the photo does this itself. As long as a tap is possible, macOS 27 drops every key.
+                        .simultaneousGesture(TapGesture().onEnded { focusPhoto() }, including: lib.toolOpen || lib.masking ? .subviews : .all)
                         .onAppear { photoTakesKeys() }
                         .onChange(of: browsing) { if browsing { lib.keyboard.arrived() } }
                         .onChange(of: lib.develop) { focusPhoto() }
@@ -903,6 +918,11 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
+        // The question before quitting can take the release and then keep the app open. Any other release can get
+        // lost too, and the next key finds the button up. Nothing here keeps ⌘Q from the menu.
+        let quits = event.modifierFlags.contains(.command) && event.characters(byApplyingModifiers: .command) == "q"
+        if lib.keyboard.drag != nil, quits || !lib.keyboard.buttonDown() { lib.releaseSlider() }
+        if quits { return false }
         if lib.presenting, event.keyCode == 53 {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
@@ -911,6 +931,17 @@ struct Workspace: View {
         if let entry = lib.keyboard.entry {
             if entry.takeKeyboard() { entry.window?.sendEvent(event) }
             return true
+        }
+        // During a drag Undo and Redo cancel that drag alone. The keys come here before the menu.
+        // The same press can repeat after the drag is gone.
+        if event.modifierFlags.contains(.command), event.modifierFlags.isDisjoint(with: [.option, .control]),
+           event.characters(byApplyingModifiers: .command) == "z" {
+            if lib.holdingDrag {
+                lib.cancelHeldDrag()
+                focusPhoto()
+                undoCancels = true
+            } else if !event.isARepeat { undoCancels = false }
+            if undoCancels { return true }
         }
         let owner = keyOwner
         if owner == .drag {
@@ -958,7 +989,12 @@ struct Workspace: View {
                                                   brushing: lib.masking && lib.masks.brush.armed, healing: lib.healing)
         else { return false }
         // The local monitor sees key events before SwiftUI controls.
-        if case .navigate = key, owner == .slider { return false }
+        if owner == .slider {
+            switch key {
+            case .navigate, .stepMask: return false
+            default: break
+            }
+        }
         if key == .space && lib.comparison == nil && owner != .photo && owner != .slider { return false }
         tabbing = false
         if event.isARepeat && !key.allowsRepeat { return true }

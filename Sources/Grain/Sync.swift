@@ -6,7 +6,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
     case profile, whiteBalance, exposure, contrast, highlights, shadows, whites, blacks
     case texture, clarity, dehaze, vibrance, saturation, parametricCurve, pointCurve
     case mixer, grayMixer, grading, calibration, sharpening, luminanceNoise, colorNoise
-    case distortion, lensVignette, transform, rotation, vignette, grain, crop, heal, masks
+    case distortion, lensVignette, transform, rotation, vignette, glow, grain, crop, heal, masks
 
     package var title: String {
         switch self {
@@ -37,6 +37,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .transform: "Transform"
         case .rotation: "Rotate (Transform)"
         case .vignette: "Post-Crop Vignette"
+        case .glow: "Glow"
         case .grain: "Grain"
         case .crop: "Crop & Rotation"
         case .heal: "Heal"

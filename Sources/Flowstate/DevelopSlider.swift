@@ -75,10 +75,7 @@ struct DevelopSlider: View {
     @Environment(\.targetAdjustment) private var targetAdjustment
     @Environment(\.activeAdjustment) private var activeAdjustment
     @Environment(Library.self) private var lib
-    @ViewState private var token: UUID?
     @ViewState private var drag = SliderScale.Drag()
-    @GestureState private var pressed = false
-    @ViewState private var clicks = DoubleClick()
     @ViewState private var editing = false
     @ViewState private var hovering = false
     @ViewState private var hoveringValue = false
@@ -162,30 +159,21 @@ struct DevelopSlider: View {
                 .background { if active { Color.clear.chip(.selected).padding(.horizontal, -4) } }
                 .frame(width: row.label_width + 8, height: row.label_height, alignment: .trailing).contentShape(Rectangle())
                 .padding(.leading, -8)
-                // Now, not after the wait for a second click. By then Tab may have moved on.
-                .simultaneousGesture(TapGesture().onEnded { focused = true })
-                .gesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { gesture in
-                    switch gesture {
-                    case .first: reset()
-                    case .second: targetAdjustment(title, $value, scale.range, scale.digits)
-                    }
+                // One gesture that acts at once. By the end of a wait for a second click Tab may have moved
+                // on, and next to another tap macOS 15 did not report that wait at all.
+                .simultaneousGesture(TapGesture().onEnded {
+                    focused = true
+                    if let event = NSApp.currentEvent, event.type == .leftMouseUp, event.clickCount == 2 { reset() } else { targetAdjustment(title, $value, scale.range, scale.digits) }
                 })
                 .accessibilityHidden(true)
                 .help("Click to target \(title) for + and −. Double-click to reset.")
             }
             GeometryReader { geo in
-                ZStack {
-                    rail(geo.size).allowsHitTesting(false)
-                    Color.clear
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
+                hold(rail(geo.size), width: geo.size.width)
                 #if TIMING
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { WindowTiming.sliders[title] = $0 }
                 #endif
-                .contentShape(Rectangle())
-                .gesture(slide(width: geo.size.width))
                 .onHover { hovering = $0 }
-                .pointer(.resizeLeftRight, dragging: pressed ? .resizeLeftRight : nil)
                 .accessibilityRepresentation {
                     Slider(value: Binding(get: { value }, set: { if available { commit(scale.rounded($0)) } }), in: scale.range) {
                         Text(spokenTitle)
@@ -213,18 +201,16 @@ struct DevelopSlider: View {
                         .accessibilityLabel(spokenTitle)
                         .pointer(.iBeam)
                     } else {
-                        Text(unit == "°" ? readout + unit : readout).font(.figures(Style.body)).tracking(unit == "°" ? -0.5 : 0)
+                        hold(Text(unit == "°" ? readout + unit : readout).font(.figures(Style.body)).tracking(unit == "°" ? -0.5 : 0)
                             .fixedSize()
                             .foregroundStyle(!available ? Color.disabledInk : edited ? .active : hoveringValue ? .ink : .quietInk)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                             .background(alignment: .trailing) {
                                 // Shows that the number can be typed or dragged.
                                 if hoveringValue, enabled { Color.clear.chip(.well).padding(.trailing, -4) }
-                            }
-                            .contentShape(Rectangle()).gesture(slide(width: nil)).onHover { hoveringValue = $0 }
-                            .pointer(.resizeLeftRight, dragging: pressed ? .resizeLeftRight : nil)
+                            }, width: nil, help: "Click to type a value or drag to adjust. Hold Shift for fine control.")
+                            .onHover { hoveringValue = $0 }
                             .accessibilityHidden(true)
-                            .help("Click to type a value or drag to adjust. Hold Shift for fine control.")
                     }
                 }.frame(width: row.field_width, height: row.field_height, alignment: .trailing)
             }
@@ -234,8 +220,6 @@ struct DevelopSlider: View {
         .focusable(available, interactions: .edit)
         .focusEffectDisabled().focused($focused).focusedValue(\.slider, true)
         .background(SliderRow(keyboard: lib.keyboard, enabled: enabled && placeholder == nil, focused: focused, focus: { focused = true }, step: { step($0, coarse: $1, fine: $2) }))
-        .onChange(of: pressed) { if !pressed { release() } }
-        .onDisappear { release() }
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
             guard !editing, available, key.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
             step(key.key == .upArrow || key.key == .rightArrow ? 1 : -1, coarse: key.modifiers.contains(.shift),
@@ -253,28 +237,14 @@ struct DevelopSlider: View {
             .frame(width: size.width, height: size.height)
     }
 
-    private func release() {
-        guard let token else { return }
-        if lib.keyboard.drag?.id == token { lib.cancelSlider() }
-        self.token = nil
-        drag = SliderScale.Drag()
-    }
-
-    private func slide(width: Double?) -> some Gesture {
-        DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true }.onChanged { event in
-            if token == nil {
-                token = lib.beginSlider()
-                focused = true
-            }
-            guard lib.ownsDrag(token) else { return }
-            if let next = scale.update(&drag, value: value, startX: event.startLocation.x,
-                                       x: event.location.x, width: width, fine: NSEvent.modifierFlags.contains(.shift)) {
+    /// The rail, or the number without a width.
+    private func hold(_ content: some View, width: Double?, help: String = "") -> some View {
+        content.hold(.resizeLeftRight, help: help) { press in
+            if press.first { focused = true }
+            if let next = scale.update(&drag, value: value, startX: press.start.x, x: press.point.x, width: width, fine: press.fine) {
                 value = next
             }
-        }.onEnded { event in
-            defer { release() }
-            guard lib.ownsDrag(token) else { return }
-            lib.keyboard.drag = nil
+        } ended: { press in
             switch drag.end(scrub: width == nil) {
             case .commit:
                 finishEdit()
@@ -284,8 +254,8 @@ struct DevelopSlider: View {
                 editing = true
             case .idle: break
             }
-            if width != nil, clicks.ends(event) { reset() }
-        }
+            if width != nil, press.double { reset() }
+        } reset: { drag = SliderScale.Drag() }
     }
 }
 
@@ -362,63 +332,5 @@ private struct SliderEntry: NSViewRepresentable {
             textView.selectAll(nil)
             return true
         }
-    }
-}
-
-/// Two presses that stay in place. On macOS 15 SwiftUI also takes a drag for the first click,
-/// so a click soon after a drag would reset what was just set.
-private struct DoubleClick {
-    private var last: Date?
-
-    mutating func ends(_ press: DragGesture.Value) -> Bool {
-        guard hypot(press.translation.width, press.translation.height) < 4 else { last = nil; return false }
-        if let last, press.time.timeIntervalSince(last) < NSEvent.doubleClickInterval { self.last = nil; return true }
-        last = press.time
-        return false
-    }
-}
-
-/// A drag on a curve or a wheel. It belongs to the photo it started on: photo keys wait for the
-/// release, and Esc or a change of photo ends it without saving.
-private struct PhotoDrag: ViewModifier {
-    let pressed: GestureState<Bool>
-    let changed: (DragGesture.Value) -> Void
-    let reset: () -> Void
-    let doubleClick: () -> Void
-    @Environment(Library.self) private var lib
-    @Environment(\.finishEdit) private var finishEdit
-    @Environment(\.focusPhoto) private var focusPhoto
-    @ViewState private var token: UUID?
-    @ViewState private var clicks = DoubleClick()
-
-    func body(content: Content) -> some View {
-        content.gesture(DragGesture(minimumDistance: 0).updating(pressed) { _, state, _ in state = true }.onChanged { event in
-            if token == nil { token = lib.beginSlider() }
-            guard lib.ownsDrag(token) else { return }
-            changed(event)
-        }.onEnded { event in
-            defer { release() }
-            guard lib.ownsDrag(token) else { return }
-            lib.keyboard.drag = nil
-            if clicks.ends(event) { doubleClick() }
-            finishEdit()
-            focusPhoto()
-        })
-        .onChange(of: pressed.wrappedValue) { if !pressed.wrappedValue { release() } }
-        .onDisappear { release() }
-    }
-
-    private func release() {
-        guard let token else { return }
-        if lib.keyboard.drag?.id == token { lib.cancelSlider() }
-        self.token = nil
-        reset()
-    }
-}
-
-extension View {
-    func photoDrag(_ pressed: GestureState<Bool>, changed: @escaping (DragGesture.Value) -> Void, reset: @escaping () -> Void = {},
-                   doubleClick: @escaping () -> Void = {}) -> some View {
-        modifier(PhotoDrag(pressed: pressed, changed: changed, reset: reset, doubleClick: doubleClick))
     }
 }

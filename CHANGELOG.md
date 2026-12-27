@@ -8,6 +8,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Tick **Track this folder** when adding a folder to review new photos as they arrive, including in subfolders. One Undo returns a reviewed batch to the list without deleting any files. Photos you have already copied or removed from the catalogue aren’t offered again.
+- Import remembers each photographer’s destination and subfolder choice in the project. Type a credit or choose one in the same field.
+
+### Changed
+
+- Import selects a connected card and shows the destination, selection size and free space together. It doesn’t start a copy that won’t fit. Click a folder to use it.
+- Eject a card from the list of sources in Import.
+- Stop during a copy says how many finished copies aren’t in the catalogue yet. The next import adds them without copying again.
+
+### Fixed
+
+- Dark skin in many RAW photos from ISO 1600 up keeps more of its natural colour instead of turning purple or grey, and freckles, blush and lips fade less.
+- In Masking, ↑ and ↓ now move a slider after you click its name. They used to choose another mask.
+
+## [0.5.2] - 2026-12-27
+
+### Fixed
+
+- An edited RAW photo whose drive is disconnected shows a preview with most of its edits again, marked **Preview out of date**, instead of **Preview unavailable**. Exposure, white balance, noise reduction and repairs come back with the drive.
+- In rare cases, flowstate quit when a drive with RAW photos went away at the wrong moment: while opening a photo with **Profile** showing in the Lens panel, while copying to that drive, or while using **Locate Original…** for a photo that was never fully added.
+- On macOS 15, a file on a damaged card that claimed an impossible size could make flowstate quit in Import. It now has no thumbnail.
+
+## [0.5.1] - 2026-12-27
+
+### Fixed
+
+- On macOS 27, Esc and ⌘Z now cancel a drag on a slider, the tone curve or a colour wheel, and ⌘Q saves it and quits. In 0.5.0, keys did nothing until you let go.
+- On macOS 27, keys work as soon as you press in the photo with Crop, Heal, a brush or a gradient. In 0.5.0, they did nothing for about half a second.
+- With scroll bars that always show, as with a mouse, **Tone Curve** and **Detail** no longer make flowstate hang at certain heights of a tall window. In 0.5.0, one processor core stayed busy and sliders stopped responding.
+- When you type a number and then drag another slider, ⌘Z undoes one at a time.
+- In Heal, switching apps while you hold **Threshold** brings back its earlier value.
+
+## [0.5.0] - 2026-12-27
+
+### Before you update
+
+- In 0.4.0, choose **File → Back Up Catalogue…** and back up your originals separately. Export any versions you want to keep.
+- Opening a catalogue in 0.5.0 updates it, and 0.4.0 can’t open it afterwards. flowstate first saves a dated backup beside it. To go back, open a copy of that backup in [flowstate 0.4.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0). It won’t include edits made since the update.
+- Photos with **Distortion** above 0 now crop in slightly, where 0.4.0 left empty edges. Rotate, offsets and Scale below 100 in **Transform** can also crop differently. Check these photos yourself, because **After update** doesn’t list RAW photos for this change.
+- If you skipped 0.4.0, read [its notes](#040---2026-12-27) too.
+
+### Added
+
 - Masks with linear and radial gradients. Draw them on the photo, add, subtract or intersect them, and give each mask its own sliders. Open Masking with ⇧W, or start a gradient with M or ⇧M. The list floats over the photo, where you can move it or fold it into a strip.
 - Paint masks with Brush. Change Size, Feather and Flow, follow clear edges or hold Option to erase. Undo removes one stroke at a time.
 - Linear and radial gradient masks in Lightroom XMP presets now apply, next to the masks already on the photo. The preset panel names any mask it cannot draw yet.
@@ -17,6 +60,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import Lightroom virtual copies with their own names, ratings and edits. Reconnecting the original brings its copies back too.
 - Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place. Undo the whole import in one step.
 - Bring supported Lightroom edits across, including crop and straighten. Unedited RAWs start with Colour noise reduction at 25, just as they do with Add. In Develop, open Presets to see what changed or stayed in Lightroom. Import again to pick up missing edits without replacing your own.
+- Combine up to five glows in Develop: Diffusion, Bloom, Halation, Motion and Streak. Each has its own controls and can be switched off without losing its settings. Presets, Copy and Sync include them. Auto Sync changes only the same glow on each photo.
+- On the website, a Features page shows Compare, masks, Heal, Glow, grain, presets and the Lightroom import on real photos.
 
 ### Changed
 
@@ -32,23 +77,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Transform still honours saved Rotate, Aspect, Scale and Offset values. It shows these values only when used and removes their sliders.
 - Add saves thumbnails and larger previews in the background so Grid scrolls faster. Loupe uses less memory at 100%, prepares nearby photos as you browse and says **Camera preview** when it shows the camera’s colours.
 - The first search in a small catalogue shows results without briefly clearing the grid. Clearing the search is faster too.
+- On the website, releases, the roadmap and the install steps now have their own pages.
+- Choosing another photo while you hold a slider keeps the adjustment as its own Undo step. Switching to another app still cancels it.
 
 ### Fixed
 
-- RAW photos from the EOS R6 Mark III at ISO 1600 to 2500 now get the same Colour noise reduction as at ISO 3200. Some had none, which left coloured speckles on skin and in shadows. The EOS 5D Mark IV and α7 IV also get the full effect at ISO 1600.
-- In deep blue stage light, high-ISO RAW photos no longer break hands and faces up into black specks.
-- Dark skin and shadows in RAW photos from ISO 1600 up no longer turn purple or grey when one colour is almost lost in noise. Colour noise reduction now follows the noise measured in each photo.
-- Freckles, blush and lips keep more of their colour in RAW photos from ISO 1600 up.
+- Quitting while photos export or copy from a card asks first and says how many are left. If you quit anyway, finished photos stay and flowstate takes up to ten seconds to remove the half-written one. After a crash, the next export to the same folder clears half-written files, except on network drives. An empty hidden file can stay behind. Closing the window no longer cancels an export or import.
+- **Help → flowstate Help** opens the guide on GitHub.
+- A number you typed into a slider is kept when you quit before pressing Return.
+- Undo after Paste, Sync, a preset, Auto or Reset keeps the edit you were making. Undo again to remove that edit.
+- If a drive disconnects while you are editing, the catalogue keeps the adjustment you started.
+- Leica Q3 photos taken at high ISO no longer fail to open as damaged when a few dead pixels sit at the edge of the sensor.
+- A few original CR3 photos from the EOS R6 Mark III no longer fail to open as unsupported.
 - Healed and cloned spots stay repaired while you paint a mask.
-- Undo while drawing a mask or moving a repair cancels just that gesture. Releasing the pointer keeps other edits that arrived while you were drawing.
+- Pasting or syncing the same Heal spots again no longer adds them twice.
+- Undo while you drag a crop, a mask or a repair cancels just that drag. Releasing the pointer keeps other edits that arrived while you were drawing. On macOS 27, keys do nothing until you let go of a slider, the tone curve or a colour wheel. Undo then takes back the whole drag.
 - Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.
+- Export, Copy, Sync and Save Preset use the settings you see when you confirm, even if Subject finishes after the dialogue opens.
 - Snapshots and recovered exports keep painted and Subject masks. Personal presets carry them between catalogues. If a mask is missing, its name appears and the other adjustments still apply.
 - Older catalogues remember which way up a photo goes once Develop or Export has checked the original.
 - Pasting a crop no longer skips photos just after reconnecting them or moving their folder. Export uses the known orientation when choosing between a RAW and its JPEG.
 - Export tells you to start again if a drive returns without a usable destination folder.
 - A single click in the filmstrip or grid selects the photo immediately. Double-clicking in the grid still opens Loupe.
+- On macOS 15, a click on a slider’s name chooses it for + and − again, and a double-click resets it.
+- Quick clicks on different sliders no longer reset one of them. ⌘Q works while you type a number.
 - VoiceOver in Compare skips photos and loading messages outside the visible selection.
-
 - Lightroom catalogue imports no longer report a skipped correction when Upright was off.
 - Lightroom import counts edits without a photo and photos without a matching original. It warns about damaged catalogues and skips mismatched and duplicate files.
 - Lightroom presets and catalogue imports keep the original tone curve between the first and last points.
@@ -276,7 +329,10 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/paulbalaji/flowstate/compare/v0.5.1...v0.5.2
+[0.5.1]: https://github.com/paulbalaji/flowstate/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/paulbalaji/flowstate/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/paulbalaji/flowstate/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/paulbalaji/flowstate/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/paulbalaji/flowstate/compare/v0.2.0...v0.3.0

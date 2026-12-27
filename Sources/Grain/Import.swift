@@ -86,13 +86,17 @@ extension Imaging {
 
     // The exclusive lock covers creation through publication. A retry may
     // only unlink an abandoned regular file with our entire staging name.
+    // An empty one may be new and not locked yet. On a network drive a lock may not reach another Mac.
     static func clearPartials(in folder: URL, directory: Int32) throws {
+        var disk = statfs()
+        guard fstatfs(directory, &disk) == 0, disk.f_flags & UInt32(MNT_LOCAL) != 0 else { return }
         for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
             guard name.hasPrefix(".flowstate-"), name.hasSuffix(".partial"),
                   let id = UUID(uuidString: String(name.dropFirst(11).dropLast(8))),
                   name == ".flowstate-\(id.uuidString).partial" else { continue }
             var info = stat()
-            guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { continue }
+            guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                  info.st_size > 0 else { continue }
             let fd = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_EXLOCK | O_CLOEXEC)
             guard fd >= 0 else { continue }
             defer { close(fd) }
@@ -220,6 +224,7 @@ extension Imaging {
             throw Failure("Invalid or unsupported image.")
         }
         var dngDigest: String?
+        var corrections: sg_lens_corrections?
         let image: CGImage
         if let bytes {
             if CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString {
@@ -236,6 +241,7 @@ extension Imaging {
             ] as CFDictionary) else { throw Failure("Cannot open the preview for \(input.lastPathComponent).") }
             image = embedded
             dngDigest = Self.dngDigest(input, bytes)
+            if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
         } else {
             if Self.raw.contains(input.pathExtension.lowercased()) {
                 let data = try Self.readCameraFile(input, limit: Self.originalLimit)
@@ -243,14 +249,13 @@ extension Imaging {
                     throw Failure("Original changed during import.")
                 }
                 dngDigest = Self.dngDigest(input, data)
+                corrections = LensCorrections.read(data)
                 image = try cameraPreview(data, edits: .rawDefaults)
             } else {
                 image = try savedPicture(input)
             }
         }
-        let corrections = bytes.flatMap { Self.raw.contains(input.pathExtension.lowercased()) ? LensCorrections.read($0) : nil }
-        let correctable = bytes == nil ? Self.supportsLensCorrection(input) : corrections?.adjustable == true
-        var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: correctable,
+        var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
         photo.dngDigest = dngDigest
         photo.picture = Picture(image)?.signature
@@ -260,7 +265,7 @@ extension Imaging {
             else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
         }
         // Ingest has already verified the original and any destination copy.
-        photo.requiresLensWarp = bytes == nil ? Self.requiredLensWarp(input, expected: nil) : corrections?.required ?? false
+        photo.requiresLensWarp = corrections?.required ?? false
         if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
         return photo
     }
@@ -564,6 +569,11 @@ package actor ImportBatch {
 
     package func plan(_ files: [URL], second: ImportBatch? = nil) throws -> (items: [File], failures: [String]) {
         var failures = [String]()
+        // A reviewed Add opens just the selected originals in place. Only
+        // Copy needs to plan names and include sidecars.
+        if destination == nil {
+            return (files.map { File(url: $0, name: $0.lastPathComponent, backupName: nil, exact: false, companions: []) }, [])
+        }
         let groups = try Self.families(files, failures: &failures)
         let primary = try destination.map { try names(groups, in: $0) }
         let backup = try second?.destination.map { try names(groups, in: $0) }

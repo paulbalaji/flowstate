@@ -141,7 +141,7 @@ final class MaskSession {
 
     var overlayShown: Bool {
         if newBrush { return pinned || shaped }
-        guard let selected, !selected.locked, !sliding else { return false }
+        guard let selected, !selected.locked, !(sliding && quiet) else { return false }
         return pinned || shaped
     }
 
@@ -244,13 +244,20 @@ final class MaskSession {
         guard !dragging, let mask = selectedIndex, let part = selectedPartIndex,
               var shape = items[mask].parts[part].gradient, shape.radial else { return }
         shape.feather = feather
-        (shaped, quiet) = (true, false)
+        (sliding, shaped, quiet) = (true, true, false)
         stage(.reshape(mask: mask, part: part, shape))
     }
 
     func finishSlider() {
         sliding = false
         host?.saveStagedMasks()
+    }
+
+    /// A gradient or stroke still being drawn is not the slider's to discard.
+    func cancelSlider() {
+        guard !dragging else { return }
+        sliding = false
+        host?.discardStagedMasks()
     }
 
     // MARK: Tool
@@ -468,7 +475,7 @@ extension Library: MaskHost {
         guard let active, change.id == active.id else { return }
         var edits = active.edits
         edits.masks = MaskSet.merging(edits.masks, from: change.before, to: change.after)
-        if edits != active.edits { commit(active, edits) }
+        saveGesture(active, edits)
     }
 
     func discardStagedMasks() {

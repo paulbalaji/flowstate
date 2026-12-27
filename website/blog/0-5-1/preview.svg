@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1096 308" font-family="system-ui, 'Helvetica Neue', sans-serif">
+<title>A pointer holds an Exposure slider away from where it started</title>
+<text x="0" y="84" fill="#cfcfcf" font-size="58" font-weight="600">Exposure</text>
+<text x="1096" y="84" fill="#cfcfcf" font-size="58" text-anchor="end">+1.35</text>
+<path d="M0 190H1096" stroke="#646464" stroke-width="8"/>
+<path d="M548 190H838" stroke="#b8b8b8" stroke-width="14"/>
+<path d="M548 214V230" stroke="#8c8c8c" stroke-width="6"/>
+<g transform="translate(516 142) scale(8)"><path d="M0 2.500Q0 0 2.500 0H5.500Q8 0 8 2.500V4.500Q7.700 8 4.500 12H3.500Q.3 8 0 4.500Z" fill="#0c0c0c" stroke="#8c8c8c" stroke-width=".5" stroke-dasharray="1 .8"/></g>
+<g transform="translate(806 142) scale(8)"><path d="M0 2.500Q0 0 2.500 0H5.500Q8 0 8 2.500V4.500Q7.700 8 4.500 12H3.500Q.3 8 0 4.500Z" fill="#f4f4f2"/></g>
+<path d="M846 176V286L872 262L890 300L908 292L891 255H926Z" fill="#0c0c0c" stroke="#f4f4f2" stroke-width="6" stroke-linejoin="round"/>
+</svg>

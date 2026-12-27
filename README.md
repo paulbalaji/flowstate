@@ -2,9 +2,9 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the catalogue. Your originals stay untouched.
 
-**[Download 0.4.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.5.2](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.2)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-[Compare photos at 100%](#check-focus-and-compare-photos), [crop and straighten](#crop-and-straighten) or [recover the edit behind an export](#find-the-edit-behind-an-export).
+New in 0.5.0: [masks, Heal, Glow, and Auto and guides in Transform](#heal-masks-glow-and-transform), [faster culling](#check-focus-and-compare-photos) and [importing a Lightroom Classic catalogue](#import-a-lightroom-classic-catalogue).
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -19,7 +19,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 ## Coming from Lightroom Classic
 
-**Start with one shoot.** Choose **Add** to leave your originals in place. Press G for Grid, E for Loupe, C for Compare and D for Develop. [Walk through a first shoot](#first-shoot) or [try the experimental catalogue import](#try-a-classic-catalogue-locally) outside the app.
+**Start with one shoot.** Choose **Add** to leave your originals in place. Press G for Grid, E for Loupe, C for Compare and D for Develop. [Walk through a first shoot](#first-shoot) or [import a Lightroom Classic catalogue](#import-a-lightroom-classic-catalogue).
 
 **Try a preset.** Rest the pointer on a Lightroom preset to preview it. Click the arrow to see which settings flowstate adapts or skips. Colour and Monochrome work without Lightroom, but colours and preset effects can differ.
 
@@ -28,8 +28,10 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 ## Before you rely on it
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Catalogue…** for your edits and collections.
-- **Review older edits.** Grain, RAW tones and crops combined with Transform can look different in 0.4.0. Export any versions you want to keep before updating.
+- **Export any versions you want to keep before updating.** 0.4.0 can’t open a catalogue after 0.5.0 has updated it. Photos with Distortion above 0 or with Rotate, offsets or Scale below 100 in Transform can crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
 - **Check your camera and file type below.** Only the listed RAW files open.
+- **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
+- **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
 
 ## Required RAW cameras
 
@@ -103,7 +105,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.4.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.5.2 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -134,7 +136,7 @@ Sort by import order, capture time or highest rating. Filter by rating, camera, 
 
 In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after dragging to see the detail in a tight crop. At 100%, one photo pixel fills one screen pixel, including on Retina. Click to zoom in on a detail, then drag to pan. Z or Space switches between the last two sizes. The same area stays in view when you step through photos or switch between Loupe and Develop. Reconnect offline originals to check focus.
 
-In the unreleased build, Add saves larger previews in the background. Loupe prepares the next two photos and one behind as you browse. On an unedited RAW, **Camera preview** means you’re seeing the camera’s colours. At 100%, Loupe uses that preview only if it covers the full photo. Wait for **Loading 100%** to clear before judging focus.
+Add saves larger previews in the background. Loupe prepares the next two photos and one behind as you browse. On an unedited RAW, **Camera preview** means you’re seeing the camera’s colours. At 100%, Loupe uses that preview only if it covers the full photo. Wait for **Loading 100%** to clear before judging focus.
 
 Press **C** in Library to compare up to six selected photos. With one selected, you’ll see its neighbour too. During Add you can compare photos that have finished loading.
 
@@ -143,13 +145,13 @@ Press **C** in Library to compare up to six selected photos. With one selected, 
 - Z or Space switches between Fit and 100%. Wait for the loading label to clear before judging focus.
 - Drag or press Shift with an arrow key to pan together. Press K to move one photo, then K again to keep that offset as you pan together. G returns to Grid.
 
-If two cameras disagree on the time, right-click selected photos and choose **Adjust capture time…**. The correction stays in the catalogue. JPEG and TIFF exports omit capture time.
+If two cameras disagree on the time, right-click selected photos and choose **Adjust Capture Time…**. The correction stays in the catalogue, and JPEG and TIFF exports include it.
 
 ### Use the keyboard
 
 On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. Press again to bring them back. Click a slider’s name, then use Tab and Shift-Tab to move between sliders. Tab after the last slider returns to the photo. To reach every control without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. Tab then always moves between controls.
 
-Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
+Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc or ⌘Z to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
 
 F shows the photo full view and F5 to F8 toggle each panel. Option-Tab and Option-Shift-Tab hide panels from anywhere except a text field. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. VoiceOver can adjust sliders, colour wheels and tone curves. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 
@@ -161,21 +163,23 @@ Drag inside the frame to move the photo or outside to turn it. To straighten, cl
 
 Return applies the crop and Escape cancels it. Moving to another photo or tool, or quitting, keeps the crop. Export, Copy and Sync use the crop on screen. Crops and angles imported from Lightroom open in the same tool.
 
-### Heal, masks and Transform
+### Heal, masks, Glow and Transform
 
-In the unreleased build, press ⇧W for **Masking**. Press M and drag for a linear gradient or ⇧M for a radial one. Choose **Subject** to select the foreground on this Mac. Add, subtract or intersect selections under the mask, then set its sliders. O shows the overlay, ↑ and ↓ move through the list and Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
+Press ⇧W for **Masking**. Press M and drag for a linear gradient or ⇧M for a radial one. Choose **Subject** to select the foreground on this Mac. Add, subtract or intersect selections under the mask, then set its sliders. O shows the overlay, ↑ and ↓ move through the list and Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
 
 Choose **Brush** to paint. Adjust Size with `[` and `]`, or hold Shift with those keys to change Feather. Flow sets how much a stroke adds. Turn on Follow edges for a clear boundary such as a skyline. Hold Option to erase from the selected brush. Esc discards the current stroke and Undo removes one finished stroke at a time.
 
-In the unreleased build, open **Transform** in Develop to straighten a building. Try **Auto** first. If it cannot find clear lines, the photo stays as it was. Choose **Guides** to draw along two to four edges that should be vertical or horizontal. Use **Vertical** and **Horizontal** to fine-tune the result. The crop trims empty corners automatically. Lightroom corrections with a saved result come across when selected. You can reset them in Transform.
+Open **Transform** in Develop to straighten a building. Try **Auto** first. If it cannot find clear lines, the photo stays as it was. Choose **Guides** to draw along two to four edges that should be vertical or horizontal. Use **Vertical** and **Horizontal** to fine-tune the result. The crop trims empty corners automatically. Lightroom corrections with a saved result come across when selected. You can reset them in Transform.
 
-In the unreleased build, press **Q** for **Heal**. Click a spot to choose a source automatically or drag to paint. Move either circle to refine the repair. Clone copies the source directly. Use **Show Spots** to find dust, **[** and **]** to resize, **H** to hide markers, and Delete to remove the selected repair. Escape stops a drag. Press Return, **Q** or Escape again to close Heal. Each repair must fit inside 1% of the photo. Copy and Sync leave Heal unchecked by default.
+Press **Q** for **Heal**. Click a spot to choose a source automatically or drag to paint. Move either circle to refine the repair. Clone copies the source directly. Use **Show Spots** to find dust, **[** and **]** to resize, **H** to hide markers, and Delete to remove the selected repair. Escape stops a drag. Press Return, **Q** or Escape again to close Heal. Each repair must fit inside 1% of the photo. Copy and Sync leave Heal unchecked by default.
+
+Use **+** beside **Glow** to add Diffusion, Bloom, Halation, Motion or Streak. Combine all five if you like, click the eye to compare each one, or double-click its name to reset it. Motion and Streak also have Direction.
 
 ### Share Develop settings
 
-Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. In the unreleased build, Copy and Sync start with the changes on this photo except Heal, masks, crop and 90° turns. Choosing Heal or Masking adds new repairs or masks once and keeps existing ones. Auto Sync leaves repairs alone. **Modified** restores that selection. In 0.4.0, manual lens corrections, Transform, crop and rotation start unchecked. White Balance only transfers between RAW photos or between finished pictures.
+Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Copy and Sync start with the changes on this photo except Heal, masks, crop and 90° turns. Choosing Heal or Masking adds new repairs or masks once and keeps existing ones. Auto Sync leaves repairs alone. **Modified** restores that selection. White Balance only transfers between RAW photos or between finished pictures.
 
-**Auto Sync** applies each change to the selection and switches off when you leave Develop. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
+**Auto Sync** applies each change to the selection and switches off when you leave Develop. A glow slider moves only the same glow on each photo, or adds that glow where there is none. Adding or deleting a glow does the same on all of them. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
 
 **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
@@ -187,7 +191,7 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 ### Name, size and post-process exports
 
-In the unreleased build, Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Skipped or failed files stay in the summary.
+Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Skipped or failed files stay in the summary.
 
 Under Metadata, click Credit to set the photographer, copyright and keywords for a selection. JPEGs and TIFFs include them by default if a selected photo has a credit or copyright.
 
@@ -196,11 +200,11 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - Set a prefix and starting number, or keep the original names. By default, existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged. With **Grain** on, a tight crop can grow to fit the requested size within the original frame. Full size keeps the crop’s own dimensions. Grain looks finer in smaller exports and stays the same size and strength when you crop at a fixed output size.
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
-- JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. **In development for 0.5.0** · They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank. RAWs are exact copies, including any location or edits already inside them.
+- JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank. RAWs are exact copies, including any location or edits already inside them.
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - With JPEGmini Pro installed, you can open finished JPEGs there. The app remembers this choice and cannot confirm the compression. **Check JPEGmini’s save settings first**, because it may replace your exports.
 
-If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings.
+If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
 
 ### Keep another edit
 
@@ -218,7 +222,7 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 
 Before updating an older catalogue, flowstate saves a dated backup beside it. An interrupted update leaves the previous catalogue intact. To go back, open a copy of the backup in your previous version of flowstate. It won’t include later edits.
 
-**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. For 0.3.0 and 0.3.1, check RAW photos with grain, changes to Highlights, Shadows, Whites or Blacks, or a crop together with Transform here.
+**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. If you update from 0.3.0 or 0.3.1, check RAW photos with grain, changes to Highlights, Shadows, Whites or Blacks, or a crop together with Transform here.
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the catalogue or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 
@@ -228,7 +232,15 @@ Reopening a project or the default catalogue on this Mac brings back your photo,
 
 **File → Back Up Catalogue…** saves edits, ratings and collections, **not your photographs**. **File → Restore Catalogue…** opens a backup as a new project. Opening the backup with ⌘O edits the backup itself. Close a project before moving its file. **Export Catalogue Metadata** writes every photo’s details, even those hidden by filters, and cannot be restored. Keep both files private. They contain file paths and can include camera serial numbers.
 
+### Import another photographer’s card
+
+From 0.6.0, open the project and click **Import photos…** when you insert the card. Type or choose a **Photographer**. Leave it blank to use the artist in each photo. Click a folder to choose it, or use **Other…** and press ⇧⌘G to type a path. Under **Where do they go?**, check the destination, selection size and free space before you click **Import**. If the copies don’t fit, Import says how much space is missing and doesn’t start. Photos already in the folder don’t count.
+
+A new photographer starts in the last folder you copied to and gets a subfolder there. Choose a different folder or untick **Create photographer subfolder** to copy directly into the chosen folder. Your choice stays when you correct the name. The project remembers it for each photographer after a successful copy. If you stop a copy, flowstate says how many finished copies aren’t in the catalogue yet. Import again to add them without copying them twice. If the drive can’t be verified, choose the destination again.
+
 ### Track a shoot folder
+
+From 0.6.0, tick **Track this folder** when adding one local folder in place. For cards and USB sticks, use **File → Track Folder…** instead. Click **Review new photos** in Library, check the selection and click **Import**. A photo that is already in the catalogue isn’t offered, even from another folder. Neither is one you removed from the catalogue. To bring it back, use **Import…**. After a drive reconnects, the review appears only if there are new photos. The batch appears once every photo has been read. If you stop before then, Add leaves all of them in the list, while Copy keeps the photos it has finished. One Undo removes the reviewed batch from the catalogue and leaves every file in place, including any copies. Right-click the folder and choose **Stop Tracking** to stop checking it.
 
 Browse by folder under **Folders** in the Library, even when a drive is offline. Choose **File → Track Folder…** to watch a folder and its subfolders. New photos wait for your review before import. Finish copying before you import them. Hidden files, links and photos stored only in the cloud are skipped.
 
@@ -248,7 +260,7 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 ## Save your own presets
 
-Edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, crop and rotation. In the unreleased build, tick Masking to take gradients, Brush and Subject into other catalogues. Heal stays out of presets. Save Preset lists any changes left out. Choose **Include** or **Include changes** to tick them all. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
+Edit a photo and press ⇧⌘N in Develop. You can also choose **Settings → Save Preset…** or **+** in the Presets panel. Name the preset and choose a folder or type a new one. Changed settings start checked except White Balance, Exposure, Masking, crop and rotation. Tick Masking to take gradients, Brush and Subject into other catalogues. Heal stays out of presets. Save Preset lists any changes left out. Choose **Include** or **Include changes** to tick them all. Tick any setting to include its current value, even zero. Unchecked settings stay as they are on each photo.
 
 Your folders appear above Lightroom’s. Click the arrow to see what will change. Click the name to apply it to this photo, or to the selection with Auto Sync on. ⌘Z undoes the whole change. Control-click a preset you made to rename it, move it, update it from the current photo or move it to the Trash.
 
@@ -256,11 +268,11 @@ If you replace a preset, press ⌘Z to restore the previous settings. All catalo
 
 ## Bring presets and catalogues from Lightroom
 
-The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Click the arrow beside a preset to see its settings. Clicking the preset applies it. Black and white profiles become Monochrome and other profiles become Colour. Presets that use Modern 01 adjust Saturation. Those that use B&W 03 adjust Contrast and the Aqua and Blue sliders in B&W Mix. You can change these settings after applying the preset. The unreleased build adds linear and radial gradients from XMP presets to existing masks. Other masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
+The app finds your installed Lightroom presets, both XMP and older `.lrtemplate` files. Use + under **Presets** to add others. Click the arrow beside a preset to see its settings. Clicking the preset applies it. Black and white profiles become Monochrome and other profiles become Colour. Presets that use Modern 01 adjust Saturation. Those that use B&W 03 adjust Contrast and the Aqua and Blue sliders in B&W Mix. You can change these settings after applying the preset. Linear and radial gradients from XMP presets are added to existing masks. Other masks and automatic B&W mixes are skipped. [How settings are mapped](docs/lightroom-coverage.md#preset-mapping).
 
 ### Import a Lightroom Classic catalogue
 
-**In development for 0.5.0. Only Lightroom Classic 16.1 has been verified.** Back up your catalogue and close Lightroom Classic. In the project where you want the photos, choose **File → Import Lightroom Catalogue…** and select the catalogue. Review what will come across before you click Import. flowstate leaves the Lightroom catalogue and original photos alone.
+**Only Lightroom Classic 16.1 has been verified.** Back up your catalogue and close Lightroom Classic. In the project where you want the photos, choose **File → Import Lightroom Catalogue…** and select the catalogue. Review what will come across before you click Import. flowstate leaves the Lightroom catalogue and original photos alone.
 
 Folders, stars, picks, rejects and ordinary collection memberships come across. Virtual copies keep their names, ratings and edits while sharing the original file. Copies that can’t be matched to an original stay in Lightroom. Photos with the same name in different folders stay separate. Offline photos keep their place. Reconnect the drive to see them and export.
 
@@ -268,13 +280,13 @@ The review counts edits without a photo, photos without a matching original and 
 
 New photos join existing collections with the same name. If several collections in Lightroom share a name, their memberships stay in Lightroom. Supported Develop settings come across, including crop and straighten. Photos may look different with flowstate’s Colour and Monochrome profiles. Unedited photos start as they do with Add. In Develop, open **Presets** to see what was imported, adapted or skipped for the current photo.
 
-Keep your Lightroom catalogue for masks, healing, Lens Blur, Glow, unrecognised edits, snapshots, history, stacks, smart collections, collection sets, colour labels, titles, captions, keywords and credits.
+Keep your Lightroom catalogue for masks, healing, Lens Blur, unrecognised edits, snapshots, history, stacks, smart collections, collection sets, colour labels, titles, captions, keywords and credits.
 
 Cancel leaves your project unchanged. **Undo Import** removes the new photos and restores earlier settings in one step. Import again to add new photos and bring edits to photos previously imported without them. Photos you’ve edited in flowstate stay as they are, even after Reset.
 
-### Try a Classic catalogue locally
+### Import from the command line
 
-This experimental import needs the [build tools](#build). It creates a new project and copies collections, ratings, flags, virtual copies and supported edits. Smart collections, masks, profiles and edit history do not transfer. Back up first, close Lightroom Classic and use an originals folder where every filename is unique.
+Most people should choose **File → Import Lightroom Catalogue…** instead. This older, experimental script needs the [build tools](#build). It creates a new project and copies collections, ratings, flags, virtual copies and supported edits. Smart collections, masks, profiles and edit history do not transfer. Back up first, close Lightroom Classic and use an originals folder where every filename is unique.
 
 ```sh
 catalogue=~/Pictures/Lightroom/Shoot.lrcat
@@ -288,7 +300,10 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ## Roadmap
 
-- **[0.4.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0), latest** · [Compare](https://github.com/paulbalaji/flowstate/issues/46) two to six photos at 100%, [crop freely and straighten](https://github.com/paulbalaji/flowstate/issues/51), and recover earlier settings with [Find Exported Edit…](https://github.com/paulbalaji/flowstate/issues/124). Save [your own presets](https://github.com/paulbalaji/flowstate/issues/25), try [four types of film grain](https://github.com/paulbalaji/flowstate/issues/128) and open supported RAWs at [any ISO](https://github.com/paulbalaji/flowstate/issues/126).
+- **[0.5.2](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.2), latest** · Edited RAWs show most of their edits while their drive is disconnected.
+- **[0.5.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.1)** · On macOS 27, keys work while you drag. **Tone Curve** and **Detail** no longer hang beside scroll bars that always show.
+- **[0.5.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0)** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [Heal](https://github.com/paulbalaji/flowstate/issues/22), [Glow](https://github.com/paulbalaji/flowstate/issues/37), [straightening buildings](https://github.com/paulbalaji/flowstate/issues/34), faster culling, [capture time in exports](https://github.com/paulbalaji/flowstate/issues/133), importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with supported edits, and opening a few Leica Q3 and EOS R6 Mark III RAWs that 0.4.0 refused.
+- **[0.4.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.4.0)** · [Compare](https://github.com/paulbalaji/flowstate/issues/46) two to six photos at 100%, [crop freely and straighten](https://github.com/paulbalaji/flowstate/issues/51), and recover earlier settings with [Find Exported Edit…](https://github.com/paulbalaji/flowstate/issues/124). Save [your own presets](https://github.com/paulbalaji/flowstate/issues/25), try [four types of film grain](https://github.com/paulbalaji/flowstate/issues/128) and open supported RAWs at [any ISO](https://github.com/paulbalaji/flowstate/issues/126).
 - **[0.3.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.1)** · Opens more RAWs that other apps changed before you imported them, and Nikon ZR photos marked as portrait.
 - **[0.3.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.3.0)** · [Colour and Monochrome](https://github.com/paulbalaji/flowstate/issues/74) without Lightroom Classic, a [new interface](https://github.com/paulbalaji/flowstate/issues/122) in neutral greys and [16-bit TIFFs](#export-tiffs). [High ISO comparisons](#required-raw-cameras) show where photos differed from Lightroom.
 - **[0.2.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.2.0)** · Silvergrain became flowstate. White balance uses Lightroom’s Temp and Tint numbers.
@@ -296,9 +311,9 @@ Use your own three paths. Keep the project outside the originals and the catalog
 
 ### What comes next
 
-- **0.5.0, in progress** · [Masks](https://github.com/paulbalaji/flowstate/issues/52), [healing](https://github.com/paulbalaji/flowstate/issues/22), Glow, [straightening buildings](https://github.com/paulbalaji/flowstate/issues/34), faster culling, [capture time in exports](https://github.com/paulbalaji/flowstate/issues/133) and importing a [Lightroom Classic catalogue](https://github.com/paulbalaji/flowstate/issues/53) with its edits.
-- **0.6.0, planned** · [Simpler import](https://github.com/paulbalaji/flowstate/issues/132), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134), [stacks for bursts](https://github.com/paulbalaji/flowstate/issues/48), [trying presets on a shoot](https://github.com/paulbalaji/flowstate/issues/136), [saving corrected capture times in originals](https://github.com/paulbalaji/flowstate/issues/133) and [taking edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with XMP files beside copied RAWs.
-- **0.7.0, planned** · [Even out a shoot](https://github.com/paulbalaji/flowstate/issues/135) by matching brightness and white balance across photos.
+- **0.6.0, in progress** · [Simpler import](https://github.com/paulbalaji/flowstate/issues/132), [stacks for bursts](https://github.com/paulbalaji/flowstate/issues/48), [trying presets on a shoot](https://github.com/paulbalaji/flowstate/issues/136), [strong blue and violet stage light](https://github.com/paulbalaji/flowstate/issues/126) that no longer turns black in RAWs, and previews that take up less space.
+- **0.7.0, planned** · [Seeing your projects](https://github.com/paulbalaji/flowstate/issues/139) as blocks of their photos, [saving corrected capture times in originals](https://github.com/paulbalaji/flowstate/issues/133), [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) by matching brightness and white balance, [taking edits to Lightroom](https://github.com/paulbalaji/flowstate/issues/137) with XMP files beside copied RAWs, and [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134).
+- **0.8.0, planned** · [Faster everywhere](https://github.com/paulbalaji/flowstate/issues/140), with less waiting when you open RAWs, drag sliders and export.
 - **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36) and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

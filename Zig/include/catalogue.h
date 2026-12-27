@@ -103,6 +103,11 @@ int32_t sg_catalogue_save(sg_catalogue *catalogue, const uint8_t *data, size_t l
                           const struct sg_brush_book *const *books, size_t count, const char *edited);
 void sg_catalogue_rows_close(sg_catalogue_rows *rows);
 
+sg_catalogue_rows *sg_catalogue_import_destinations(sg_catalogue *catalogue);
+sg_catalogue_rows *sg_catalogue_removed(sg_catalogue *catalogue);
+int32_t sg_catalogue_set_removed(sg_catalogue *catalogue, const char *digests, bool removed);
+int32_t sg_catalogue_save_destination(sg_catalogue *catalogue, const char *credit, const char *record);
+
 // Atomically replace only the tracked folders JSON array.
 int32_t sg_catalogue_save_tracked_folders(sg_catalogue *catalogue, const char *record);
 

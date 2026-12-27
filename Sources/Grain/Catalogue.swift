@@ -98,6 +98,7 @@ package struct Edits: Codable, Hashable, Sendable {
     package var colour: ColourEdits?
     package var finishing: FinishingEdits?
     package var masks: MaskRecord?
+    package var glow: GlowList?
     package var repairs: RepairRecord?
     package var exposure = 0.0
     package var contrast = 1.0
@@ -634,7 +635,8 @@ package final class Catalogue {
         fileprivate let classic: Bool
     }
 
-    package func remove(_ photos: [Photo], undoClassic: Bool = false, restoringEdits: [Photo] = []) throws -> Removal {
+    /// With `forgetting`, a tracked folder may offer the photos again.
+    package func remove(_ photos: [Photo], undoClassic: Bool = false, restoringEdits: [Photo] = [], forgetting: Bool = false) throws -> Removal {
         // A whole library can exceed SQLite's limit for a single JSON value.
         // Keep Undo in pages, all under one transaction.
         try check(sg_catalogue_begin_removal(db))
@@ -650,6 +652,7 @@ package final class Catalogue {
             pages.append(String(decoding: UnsafeBufferPointer(start: rows, count: length), as: UTF8.self))
         }
         for photo in restoringEdits { try writeClassicEdits(photo, undo: true) }
+        if !undoClassic && !forgetting { try setRemoved(photos, true) }
         try check(sg_catalogue_commit(db))
         return Removal(rows: pages, classic: undoClassic)
     }
@@ -662,7 +665,21 @@ package final class Catalogue {
             try check(sg_catalogue_restore(db, page, String(decoding: targets, as: UTF8.self), removal.classic))
         }
         for photo in reapplyingEdits { try writeClassicEdits(photo, undo: false) }
+        try setRemoved(photos, false)
         try check(sg_catalogue_commit(db))
+    }
+
+    private func setRemoved(_ photos: [Photo], _ removed: Bool) throws {
+        let digests = photos.filter { $0.virtualCopy == nil && !$0.needsDetails }.map(\.digest)
+        try check(sg_catalogue_set_removed(db, String(decoding: JSONEncoder().encode(digests), as: UTF8.self), removed))
+    }
+
+    /// The contents of originals that were removed from this catalogue.
+    package func removedOriginals() throws -> Set<String> {
+        guard let rows = sg_catalogue_removed(db) else { throw failure() }
+        defer { sg_catalogue_rows_close(rows) }
+        guard let data = try next(rows) else { return [] }
+        return try JSONDecoder().decode(Set<String>.self, from: data)
     }
 
     private var importOrder = [Photo.ID: Int64]()
@@ -872,6 +889,18 @@ package final class Catalogue {
         defer { sg_catalogue_rollback(db) }
         try check(sg_catalogue_put_filters(db, json))
         try check(sg_catalogue_commit(db))
+    }
+
+    package func importDestinations() throws -> [String: CardImport.Destination] {
+        guard let rows = sg_catalogue_import_destinations(db) else { throw failure() }
+        defer { sg_catalogue_rows_close(rows) }
+        guard let data = try next(rows) else { return [:] }
+        return try JSONDecoder().decode([String: CardImport.Destination].self, from: data)
+    }
+
+    package func remember(_ destination: CardImport.Destination, for credit: String) throws {
+        let record = String(decoding: try JSONEncoder().encode(destination), as: UTF8.self)
+        try check(sg_catalogue_save_destination(db, credit.catalogueText, record))
     }
 
     package func trackedFolders() throws -> [URL] {

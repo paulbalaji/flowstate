@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Check your camera, see which edits transfer and compare exports from one shoot before moving your Lightroom Classic catalogue.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://flowstate.rocks/lightroom/">
+  <meta property="og:title" content="Coming from Lightroom Classic · flowstate">
+  <meta property="og:description" content="Check your camera, see which edits transfer and compare exports from one shoot before moving your Lightroom Classic catalogue.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/lightroom/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Coming from Lightroom Classic, flowstate. Part of a picture: Twelve photos with stars and flags in Library. Folders and a collection appear on the left">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Coming from Lightroom Classic · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/lightroom/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when now">For 0.5.2</p>
+        <h1 id="title">Coming from Lightroom Classic</h1>
+      </div>
+      <p>Try one shoot before you move your catalogue. flowstate can import your ratings and the edits it supports, but its profiles give you different colours. Keep Lightroom Classic for printing, tethering and merging panoramas.</p>
+    </section>
+
+    <figure>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/lightroom-tall.avif"><source type="image/avif" srcset="/photos/lightroom.avif"><img src="/photos/lightroom.jpg" data-card="0% 0%" fetchpriority="high" width="2160" height="1440" alt="Twelve photos with stars and flags in Library. Folders and a collection appear on the left"></picture>
+      <figcaption>Library after importing a sample Lightroom catalogue made with public photos.</figcaption>
+    </figure>
+
+    <section class="prose" id="short" aria-labelledby="short-title">
+      <h2 id="short-title">Before you switch</h2>
+      <div>
+        <p>You can sort a shoot, edit with sliders, masks and presets, then deliver JPEGs or TIFFs. flowstate is free and works without an account or an internet connection.</p>
+        <p>If you shoot RAW, check that your camera is <a href="/features/raw/">one of the seven</a> supported. Read what’s missing below and keep your Lightroom catalogue. This is still an early preview.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="across" aria-labelledby="across-title">
+      <h2 id="across-title">What comes across</h2>
+      <ul>
+        <li><strong>Your catalogue</strong> Folders, stars, flags, ordinary collections, virtual copies and supported edits. Checked with Lightroom Classic 16.1 only. <a href="/features/lightroom-import/">Check which edits transfer</a></li>
+        <li><strong>Your presets</strong> flowstate finds the ones you’ve installed and shows what each one changes, adapts or skips. <a href="/features/presets/">How presets work</a></li>
+        <li><strong>Keyboard shortcuts</strong> G, E, D, R, P, X, the stars and most other keys are the same. <a href="/shortcuts/">All shortcuts</a></li>
+        <li><strong>Nothing is moved</strong> The import leaves the Lightroom catalogue and the originals as they are. If Lightroom later saves metadata into a file, flowstate checks that the picture is unchanged and stops the export for that photo if it can’t tell.</li>
+      </ul>
+    </section>
+
+    <section class="facts" id="different" aria-labelledby="different-title">
+      <h2 id="different-title">What works differently</h2>
+      <ul>
+        <li><strong>Colour</strong> flowstate has its own two profiles, Colour and Monochrome. The same photo with the same settings looks different. <a href="/features/profiles/">Why there are two</a></li>
+        <li><strong>Where edits are kept</strong> Only in the catalogue. flowstate doesn’t write XMP files, and it doesn’t read edits from them when you add photos.</li>
+        <li><strong>Auto</strong> It moves Exposure and leaves the other sliders alone.</li>
+        <li><strong>Compare</strong> Two photos or six, it’s the same view. There’s no separate Survey.</li>
+        <li><strong>Finding an edit</strong> Drop an exported JPEG on the window to get back to the photo and the settings behind it. <a href="/features/find-exported-edit/">How that works</a></li>
+      </ul>
+    </section>
+
+    <section class="prose" id="missing" aria-labelledby="missing-title">
+      <h2 id="missing-title">What’s missing</h2>
+      <div>
+        <p><strong>Library</strong> has no colour labels, keyword sets, collection sets or smart collections with several rules. <a href="/features/stacks/">Stacks</a> are planned for 0.6.0.</p>
+        <p><strong>Develop</strong> has no masks yet for the sky, people, a brightness range or a colour. It also lacks Point Color, AI Denoise, Super Resolution, <a href="/features/lens-blur/">Lens Blur</a> and a tool for <a href="/features/remove-objects/">removing larger objects</a>. To keep editing in Photoshop or another editor, export a 16-bit TIFF. There’s no round trip.</p>
+        <p><strong>Export</strong> has no watermarks, output sharpening, DNG or PSD. There’s no soft proofing either.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="never" aria-labelledby="never-title">
+      <h2 id="never-title">What we don’t plan</h2>
+      <div>
+        <p>We don’t plan to add printing, books, slideshows, web galleries or maps. Tethered shooting, HDR and panorama merging, and finding faces are also out of scope.</p>
+      </div>
+    </section>
+
+    <section class="steps" id="try" aria-labelledby="try-title">
+      <h2 id="try-title">Try it on one shoot</h2>
+      <ol>
+        <li><a href="/install/">Install flowstate</a> and check that your camera’s files open.</li>
+        <li>Make a new project with ⌥⌘N and add one folder with ⇧⌘I. Add leaves the files where they are.</li>
+        <li>Pick, edit and export as you would for a real job. Put the exports next to the ones from Lightroom and look at skin, skies and dark areas.</li>
+        <li>If the results work for you, import your catalogue into the same or another project. One Undo takes it back.</li>
+      </ol>
+    </section>
+
+    <section class="prose" id="back" aria-labelledby="back-title">
+      <h2 id="back-title">Going back to Lightroom</h2>
+      <div>
+        <p>Your originals never changed and your Lightroom catalogue is still there. Edits you make in flowstate stay in flowstate for now. <a href="/features/lightroom-export/">Taking them to Lightroom</a> is planned for 0.7.0.</p>
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/lightroom-import/">Import a catalogue</a></strong> Step by step, with everything that stays behind.</li>
+        <li><strong><a href="/features/raw/">RAW files</a></strong> Check your camera first.</li>
+        <li><strong><a href="/roadmap/">Roadmap</a></strong> What comes next.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

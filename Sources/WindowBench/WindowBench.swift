@@ -18,6 +18,7 @@ private let quietTime = 300.0
 
 @main @MainActor enum WindowBench {
     static func main() async {
+        reportCrashesHere()
         do {
             if let root = ProcessInfo.processInfo.environment["FLOWSTATE_TIMING_ROOT"] {
                 try measure(URL(fileURLWithPath: root))

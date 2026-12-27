@@ -1628,3 +1628,204 @@ kernel void paint(device const uchar4 *source, device ushort *mask, constant Pas
     ushort next = ushort(round(clamp(float(base[slot]) + 65535.f * p.flow * amount, 0.f, 65535.f)));
     mask[i] = p.flow < 0 ? min(mask[i], next) : max(mask[i], next);
 }
+
+// Glow uses linear light after local tone and before colour and curves.
+// All entries read the same image. Only glowFinish changes that image.
+struct GlowShape { uint width, height, step, cols, rows; };
+struct GlowMask { GlowShape shape; float lo, width, gain, narrow, wide, blue; };
+struct GlowLevel { uint width, height, offset; };
+struct GlowExpand { GlowLevel level; float weight; uint base, last; };
+struct GlowTrail { uint width, height, field, lines, stride; float slope, decay; };
+struct GlowLayer { uint width, field, target; RGB tint; float crossing; };
+struct Diffusion { RGB tint; float amount, lo, width, wide; };
+struct GlowMix { GlowShape shape; float pitch[2]; uint origin[2]; float radial; uint count, added; Diffusion diffuse[5]; };
+
+float glowSmooth(float t) {
+    float x = saturate(t);
+    return x*x*(3-2*x);
+}
+
+float glowBrightness(float3 c) {
+    return c.g + .26f*(c.r-c.g) + .17f*(c.b-c.g);
+}
+
+kernel void glowSource(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
+                       constant GlowShape &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    uint2 start = pos*p.step, end = min(start+p.step, uint2(p.width,p.height));
+    float3 sum = 0;
+    for (uint y = start.y; y < end.y; ++y)
+        for (uint x = start.x; x < end.x; ++x)
+            sum += float3(src[y*p.width+x]);
+    float scale = 1.f/float((end.x-start.x)*(end.y-start.y));
+    dst[pos.y*p.cols+pos.x] = clamp(sum*scale, 0.f, 4.f);
+}
+
+kernel void glowGate(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
+                     constant GlowMask &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    uint w = p.shape.cols, h = p.shape.rows, i = pos.y*w+pos.x;
+    float3 c = src[i];
+    if (features == 0) {
+        dst[i] = c;
+        return;
+    }
+    float clipped = min(1.f,glowBrightness(c));
+    float l2 = clipped*clipped, l4 = l2*l2, l9 = l4*l4*clipped, l12 = l4*l4*l4, l24 = l12*l12;
+    float3 power = c*(2.2f+7.7f*l9+8.7f*l24*l24*clipped);
+    float3 surround = (float3(src[pos.y ? i-w : i])+float3(src[pos.y+1 < h ? i+w : i])
+                     + float3(src[pos.x ? i-1 : i])+float3(src[pos.x+1 < w ? i+1 : i]))*.25f;
+    float l = glowBrightness(c), nearby = glowBrightness(surround), peak = glowBrightness(power);
+    float hot = glowSmooth((peak-1.5f)/9), neighbour = (nearby-l)*(1-hot);
+    float spread = l-min(c.r,min(c.g,c.b)), key = l;
+    if (features == 1) {
+        key = l+.41f*neighbour-(.034f+.25f*p.narrow)*spread+(1-.3f*p.narrow)*hot*(1-l);
+        float3 rim = (surround-nearby)+(c-l);
+        float3 a = abs(rim);
+        float chroma = 5*glowSmooth((l-.52f)/.32f)/(1+8*max(a.r,max(a.g,a.b)));
+        float core = glowSmooth((peak-1.5f)/3)*(1-min(1.f,nearby))*(1-p.wide)*(1-p.narrow);
+        power = max(0.f,power+(peak*chroma)*rim)*(1+1.4f*core);
+    } else if (features == 2) {
+        key = l+(.38f+.12f*p.wide)*neighbour+.48f*hot*(1-l)
+            -(1-p.wide)*p.blue*1.5f*max(0.f,c.b-c.r)-(.06f+.17f*p.narrow)*spread;
+        float blue = glowSmooth((surround.b-surround.g)/.065f);
+        power = peak*(1-.75f*p.blue*(1-p.wide)*blue);
+    }
+    dst[i] = power*(glowSmooth((key-p.lo)/p.width)*p.gain);
+}
+
+float3 glowRow(device const RGB *src, uint x, uint last) {
+    return (float3(src[x ? x-1 : 0])+float3(src[min(last,x+2)])
+           +3*(float3(src[x])+float3(src[min(last,x+1)])))*.125f;
+}
+
+// Adjacent levels occupy disjoint ranges. The expansion has its own
+// copy so another Spread or Direction can reuse all the reductions.
+kernel void glowReduce(device RGB *grid [[buffer(0)]], constant GlowLevel &p [[buffer(5)]],
+                       uint2 pos [[thread_position_in_grid]]) {
+    uint w = p.width, x = pos.x*2, y = pos.y*2;
+    device RGB *src = grid+p.offset;
+    float3 a = glowRow(src+(y ? y-1 : 0)*w,x,w-1);
+    float3 b = glowRow(src+y*w,x,w-1);
+    float3 c = glowRow(src+min(y+1,p.height-1)*w,x,w-1);
+    float3 d = glowRow(src+min(y+2,p.height-1)*w,x,w-1);
+    src[w*p.height+pos.y*((w+1)/2)+pos.x] = (a+d+3*(b+c))*.125f;
+}
+
+float3 glowSample(device const RGB *grid, uint w, uint h, uint2 pos, float2 step) {
+    float2 at = max(0.f,(float2(pos)+.5f)/step-.5f);
+    uint2 lo = min(uint2(at),uint2(w-1,h-1)), hi = min(lo+1,uint2(w-1,h-1));
+    float2 t = at-floor(at);
+    float3 a = grid[lo.y*w+lo.x], b = grid[lo.y*w+hi.x];
+    float3 c = grid[hi.y*w+lo.x], d = grid[hi.y*w+hi.x];
+    float3 top = a+t.x*(b-a), bottom = c+t.x*(d-c);
+    return top+t.y*(bottom-top);
+}
+
+kernel void glowExpand(device RGB *grid [[buffer(0)]], constant GlowExpand &p [[buffer(5)]],
+                       uint2 pos [[thread_position_in_grid]]) {
+    uint w = p.level.width, h = p.level.height;
+    uint i = p.level.offset+pos.y*w+pos.x;
+    float3 value = float3(grid[i])*p.weight;
+    if (!p.last) value += glowSample(grid+p.base+p.level.offset+w*h,(w+1)/2,(h+1)/2,pos,float2(2));
+    grid[p.base+i] = value;
+}
+
+// One recurrence per sheared scanline. Store adjacent lines together
+// so a SIMD group always writes consecutive values.
+float glowOffset(constant GlowTrail &p, uint x, uint width) {
+    return p.slope < 0 ? -p.slope*float(x) : p.slope*float(width-1-x);
+}
+
+float3 glowTap(device const RGB *grid, constant GlowTrail &p, uint x, int y) {
+    bool vertical = features & 1;
+    if (y < 0 || uint(y) >= (vertical ? p.width : p.height)) return 0;
+    return grid[p.field+(vertical ? x*p.width+uint(y) : uint(y)*p.width+x)];
+}
+
+kernel void glowTrail(device RGB *grid [[buffer(0)]], constant GlowTrail &p [[buffer(5)]],
+                      uint j [[thread_position_in_grid]]) {
+    uint width = features & 1 ? p.height : p.width;
+    bool both = features & 2, backwards = features & 4;
+    device RGB *line = grid+p.lines+j;
+    float3 sum = 0;
+    for (uint k = 0; k < width; ++k) {
+        uint x = (both || backwards) ? width-1-k : k;
+        float pos = float(j)-glowOffset(p,x,width);
+        int y = int(floor(pos));
+        float3 a = glowTap(grid,p,x,y), b = glowTap(grid,p,x,y+1);
+        float3 v = a+(b-a)*(pos-floor(pos));
+        if (both) line[x*p.stride] = sum;
+        sum = v+sum*p.decay;
+        if (!both) line[x*p.stride] = sum*(1-p.decay);
+    }
+    if (both) {
+        float3 forward = 0;
+        for (uint x = 0; x < width; ++x) {
+            float3 next = line[x*p.stride];
+            forward = sum+p.decay*(forward-next);
+            line[x*p.stride] = (forward+sum)*(1-p.decay);
+            sum = next;
+        }
+    }
+}
+
+kernel void glowRestore(device RGB *grid [[buffer(0)]], constant GlowTrail &p [[buffer(5)]],
+                        uint2 pos [[thread_position_in_grid]]) {
+    uint x = features ? pos.y : pos.x;
+    uint width = features ? p.height : p.width;
+    float y = float(features ? pos.x : pos.y)+glowOffset(p,x,width);
+    uint i = p.lines+x*p.stride+uint(y);
+    float3 a = grid[i], b = grid[i+1];
+    grid[p.field+pos.y*p.width+pos.x] = a+(y-floor(y))*(b-a);
+}
+
+kernel void glowAccumulate(device const RGB *grid [[buffer(0)]], device RGB *dst [[buffer(1)]],
+                           device const RGB *source [[buffer(2)]], constant GlowLayer &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    uint i = pos.y*p.width+pos.x;
+    float3 v = float3(grid[p.field+i])*float3(p.tint);
+    if (p.crossing>0) v *= 1-.75f*p.crossing*(1-glowSmooth(glowBrightness(source[i])/.12f));
+    if (features) v += float3(dst[p.target+i]);
+    dst[p.target+i] = v;
+}
+
+float3 glowScatter(float3 c, float3 light, float radial) {
+    float3 z = clamp(light,0.f,3.34f), root = sqrt(c);
+    float3 toe = root*(.9f+root*(2.62f+3*c));
+    float3 rise = sqrt(toe+z*(1.28f-2.05f*c));
+    float3 headroom = 1+c*(.90f*c-1.86f);
+    float3 roll = .74f-.32f*c-.03f*root;
+    float3 scale = 1+z*(roll+z*(.32f-.52f*c));
+    float3 high = saturate((c-.64f)*5);
+    float3 change = z*rise*headroom/scale*(1+.82f*radial*high*high*(3-2*high));
+    float3 room = 1-c, knee = (.25f*radial)*room;
+    float3 excess = max(0.f,change-(room-knee));
+    return min(1.f,c+min(change,room-knee)+excess*(knee/(knee+excess+1e-8f)));
+}
+
+kernel void glowFinish(device RGB *pixels [[buffer(0)]], device const RGB *fields [[buffer(1)]],
+                       constant GlowMix &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    uint w = p.shape.cols, h = p.shape.rows, j = pos.y*p.shape.width+pos.x;
+    float3 original = pixels[j], c = saturate(original);
+    uint2 at = pos+uint2(p.origin[0],p.origin[1]);
+    float2 pitch = float2(p.pitch[0],p.pitch[1]);
+    float3 change = 0;
+    for (uint i = 0; i < p.count; ++i) {
+        Diffusion d = p.diffuse[i];
+        float3 field = glowSample(fields+i*w*h,w,h,at,pitch);
+        float y = glowBrightness(c);
+        float mask = glowSmooth((y-d.lo)/d.width);
+        float3 blur = sqrt(field)*float3(d.tint);
+        float3 contrast = (blur-.51f)*2.5f*c*(1-c);
+        float3 soft = (blur-sqrt(c))*.94f*sqrt(c)*(1-.46f*c*c*c*c);
+        float shadow = glowSmooth((y-.04f)/.16f);
+        float3 delta = max(0.f,soft)*(1-shadow)+shadow*(contrast+soft);
+        float toe = .16f+.84f*glowSmooth(y/.04f);
+        float3 available = c+.01f+.35f*max(0.f,-delta);
+        float light = glowBrightness(field);
+        float fill = .08f*d.wide*glowSmooth((light-.07f)/.25f)*glowSmooth((light-y)/.17f);
+        float3 lift = max(0.f,blur*blur-c)*fill;
+        change += delta*c/available*(d.amount*mask*toe)+lift*(d.amount*mask);
+    }
+    float3 sharp = min(1.f,max(c*.25f,c+change));
+    if (features) sharp = glowScatter(sharp,glowSample(fields+p.count*w*h,w,h,at,pitch),p.radial);
+    pixels[j] = original+(sharp-c);
+}

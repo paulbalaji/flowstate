@@ -42,7 +42,7 @@ zip="$work/flowstate-$version.zip"
 ditto -c -k --keepParent "$app" "$zip"
 ditto -x -k "$zip" "$work/test"
 codesign --verify --strict "$work/test/flowstate.app"
-"$work/test/flowstate.app/Contents/MacOS/flowstate" --check-workspace
+for check in workspace controls; do "$work/test/flowstate.app/Contents/MacOS/flowstate" "--check-$check"; done
 (cd "$work" && shasum -a 256 "flowstate-$version.zip" > "flowstate-$version.zip.sha256")
 gh release create "$1" --verify-tag --title "flowstate $version" --notes-file "$work/notes.md" \
     "$zip" "$zip.sha256"

@@ -229,6 +229,16 @@ extension Checks {
             }
             return bytes
         }
+        let glow = try read(#"c:Glow="45" c:GlowStyle="3" c:GlowDirection="-90""#)
+        var lit = photo
+        glow.apply(to: &lit)
+        let trail = lit.edits.glow?.value.entries.0
+        try expect(trail?.style == 3 && trail?.direction == -90 && trail?.amount == 45 &&
+                   glow.unsupported.isEmpty, "A Motion preset keeps its direction and amount")
+        try read(#"c:GlowStyle="1" c:Exposure2012="1""#).apply(to: &lit)
+        try expect(lit.edits.glow != nil, "A preset without a Glow amount leaves the glows alone")
+        try read(#"c:Glow="0" c:GlowStyle="1""#).apply(to: &lit)
+        try expect(lit.edits.glow == nil && !lit.edits.modifiedGroups.contains(.glow), "A Glow amount of zero turns the glows off")
         let lens = try read(#"c:LensProfileEnable="1" c:LensProfileName="Private lens" c:LensProfileDigest="secret" c:EmbeddedLensProfileName="Private embedded" c:Exposure2012="1""#)
         var frame = photo
         frame.edits.lens = false

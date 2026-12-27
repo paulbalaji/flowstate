@@ -166,7 +166,7 @@ private struct DevelopPhoto: View {
             // Hold the saved picture above the canvas until the exact Fit is visible.
             if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil {
                 if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) {
-                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit().accessibilityHidden(true)
+                    Image(thumbnail, scale: 1, label: Text(photo.name)).resizable().scaledToFit().accessibilityHidden(true)
                         .allowsHitTesting(false)
                         .zIndex(opening == nil ? 0 : 1)
                         .transition(.asymmetric(insertion: .identity, removal: .opacity))
