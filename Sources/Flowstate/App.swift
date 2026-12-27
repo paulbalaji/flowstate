@@ -39,7 +39,7 @@ struct Flowstate: App {
     @Environment(\.openWindow) private var openWindow
     @ViewState private var projects = Projects()
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
-    private var library: Library? { projects.library }
+    private var library: Library? { projects.opening ? nil : projects.library }
     private var collection: String? {
         if case .album(let name) = library?.scope { return name }
         return nil
@@ -57,6 +57,8 @@ struct Flowstate: App {
             Group {
                 if MTLCreateSystemDefaultDevice() == nil {
                     ContentUnavailableView("flowstate needs Metal to show photos.", systemImage: "exclamationmark.triangle")
+                } else if projects.opening {
+                    ProgressView("Opening catalogue…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let library {
                     Workspace(lib: library, projects: projects, canvasShade: $canvasShade)
                         .modifier(CardMonitor(lib: library))
@@ -89,9 +91,9 @@ struct Flowstate: App {
                 ProjectActions(projects: projects).disabled(projects.busy)
                 Divider()
                 Button("Import…") { library?.sheet = .ingest }.keyboardShortcut("i")
-                    .disabled(library?.job != nil || library?.presenting == true)
+                    .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.sheet = .export }.keyboardShortcut("e")
-                    .disabled(library?.job != nil || library?.presenting == true || library?.current == nil)
+                    .disabled(projects.busy || library?.current == nil)
             }
             CommandMenu("Library") {
                 Button("New Collection from Selection…") { library?.sheet = .album }
@@ -258,6 +260,7 @@ struct Workspace: View {
                     StudioForm {
                         VStack(alignment: .leading, spacing: 10) {
                             if !change.changedRAW.isEmpty || !change.uncertainRAW.isEmpty {
+                                Text("Estimates based on camera and file type").foregroundStyle(Color.quietInk)
                                 let changed = change.changedRAW.values.reduce(0, +)
                                 Text("\(changed) RAW photo\(changed == 1 ? "" : "s") may look different.")
                                 cameraCounts(change.changedRAW)

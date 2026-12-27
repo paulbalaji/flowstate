@@ -55,7 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import, Export, Find Originals and the other dialogues share one layout. Paths show where they end, and empty views say what to do in one line.
 - Metadata folds. It starts closed in Develop. While you crop, only the crop controls show. Your open panels and the chosen Curve, Mixer and Grading tabs are still there afterwards.
 - The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
-- Opening an older catalogue saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Show the backup in Finder, continue where you were or review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
+- Opening an older catalogue shows progress while flowstate saves a dated backup beside it. The update lists RAW photos that may look different or no longer open. Show the backup in Finder, continue where you were or review affected photos in the grid until you close the catalogue. To go back, open the backup with your previous version of flowstate.
 - At 100%, Highlights, Shadows, Texture, Clarity, Dehaze, sharpening and noise reduction respond faster on RAW photos and can stay sharp as you drag. If you see a softer preview, fine detail fades in when you release the slider, unless Reduce Motion is on.
 - At 100% and 200%, panning brings the next area into focus sooner. Loading filmstrip thumbnails no longer holds up the first slider drag.
 - Sliders respond faster in Develop. The photo, Navigator, histogram and clipping warnings share the same preview.
@@ -104,8 +104,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Undoing a rating or flag after reconnecting a drive keeps the photo’s white balance.
 - Offline copies keep their own colour or black and white preview.
 - The review after an update includes RAW photos with sharpening or noise reduction switched off and their JPEG companions. Exporting a pair may now use the JPEG instead.
-- You can drag Colour noise reduction all the way to zero with the panel folded. RAW Temp shows settings up to 50,000 K.
-- Sync counts photos that need the original before white balance can be copied.
+- You can drag Colour noise reduction all the way to zero with the panel folded. RAW Temp shows settings up to 50,000 K. Keyboard adjustments use the limits of the current photo.
+- Sync keeps the white balance of photos waiting for their originals, even if the drive reconnects while Sync is open.
 - Presets that ask for automatic white balance no longer copy Temp and Tint from the original photo. Press ⇧⌘U to set white balance for the current photo.
 - A preset with sharpening and noise reduction at zero no longer switches a paired JPEG export to the RAW.
 - Export keeps virtual copies separate from the original RAW and JPEG pair.

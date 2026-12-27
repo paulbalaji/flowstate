@@ -537,9 +537,12 @@ final class Library {
         return model.positions(selected, visible: true).map { items[$0] }
     }
 
-    init(catalogue: Catalogue) throws {
+    convenience init(catalogue: Catalogue) throws {
+        try self.init(catalogue: catalogue, loaded: catalogue.loadUpdated())
+    }
+
+    init(catalogue: Catalogue, loaded: [Photo]) throws {
         self.catalogue = catalogue
-        let loaded = try catalogue.loadUpdated()
         viewer = Imaging(previews: catalogue.previews)
         if let change = catalogue.upgrade {
             model.updated = IndexSet(change.slots)
@@ -768,8 +771,11 @@ final class Library {
         guard !slots.isEmpty else { reportSkipped(all.count); return }
         do {
             let recipients = slots.filter { photos[$0].id != source?.id }
+            // A drive may have reconnected while Sync was open. Keep the
+            // white balances the dialogue promised to leave alone.
+            let pending = sheet == .syncSettings ? Set(sheetSelection.filter(\.pendingBalance).map(\.id)) : []
             let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
-                                                       groups: groups, previous: source?.edits)
+                                                       groups: groups, previous: source?.edits, preservingBalance: pending)
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             updateEdits(Set(replacements.keys)) { photo in

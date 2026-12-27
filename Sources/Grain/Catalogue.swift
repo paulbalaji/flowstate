@@ -399,7 +399,7 @@ package final class Catalogue {
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
                 let changedProfile = profile.map { $0 != "Standard" && $0 != Profile.colour.rawValue } ?? false
-                if changedProfile || (photo.isRaw && !photo.edits.lens) || (photo.edits != Edits() && photo.hasDeliveryEdits) {
+                if !photo.isRaw && (changedProfile || (photo.edits != Edits() && photo.hasDeliveryEdits)) {
                     affected.insert(photos.count)
                 }
                 changes.append(photo)

@@ -46,6 +46,10 @@ extension View {
     func adjustmentGroup(_ name: String) -> some View { modifier(AdjustmentGroup(name: name)) }
 }
 
+extension Photo {
+    var temperatureRange: ClosedRange<Double> { 2000...(isRaw ? 50000 : 10000) }
+}
+
 struct AdjustmentTarget {
     let name: String
     let value: Binding<Double>
@@ -72,7 +76,8 @@ struct AdjustmentTarget {
             guard lib.cropTool, lib.cropEdits.framing == nil, lib.cropEdits.crop != .original else { return }
         }
         let current = value.wrappedValue
-        let next = scale.stepped(current, direction: direction, coarse: coarse, fine: fine)
+        let currentScale = name == "Basic/Temp" ? SliderScale(photo.temperatureRange, digits: scale.digits) : scale
+        let next = currentScale.stepped(current, direction: direction, coarse: coarse, fine: fine)
         guard next != current else { return }
         value.wrappedValue = next
         if !crop, let draft = lib.draft, draft.id == photo.id {

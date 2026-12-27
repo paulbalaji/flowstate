@@ -382,7 +382,7 @@ package actor Imaging {
         guard let previous = photo.rendering?.earlier, previous.version < 3 else { return nil }
         let pictures = previous.edits.lens ? ["1", "edge-1", "optics", "zr-2"] : ["0", "edge-0", "q3-0", "1", "edge-1", "optics", "zr-2"]
         if !previous.relativeBalance, let profile = previous.profile,
-           let image = older(Self.key(photo, Self.balanceKey(previous.edits)), edge: edge, profile: profile) {
+           let image = older(Self.key(photo, Self.balanceKey(Self.baked(previous.edits))), edge: edge, profile: profile) {
             return image
         }
         for picture in pictures {

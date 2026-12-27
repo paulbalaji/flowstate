@@ -102,7 +102,8 @@ extension Edits {
 
     // RAW temperature and tint are absolute. A finished picture has only
     // shifts from its own white balance. Neither pair transfers to the other.
-    package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?) throws -> (edits: [Edits], skipped: Int) {
+    package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
+                          preservingBalance: Set<Photo.ID> = []) throws -> (edits: [Edits], skipped: Int) {
         var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
         var skipped = 0
@@ -110,7 +111,7 @@ extension Edits {
             // A relative RAW adjustment belongs to the offline original.
             // Copy it only once its own As Shot value has been resolved.
             let pending = fromRaw && relativeBalance
-            for i in photos.indices where pending || photos[i].isRaw != fromRaw {
+            for i in photos.indices where pending || photos[i].isRaw != fromRaw || preservingBalance.contains(photos[i].id) {
                 let target = photos[i].edits
                 values[i].white = photos[i].isRaw ? target.white : nil
                 values[i].warmth = photos[i].isRaw ? 0 : target.warmth

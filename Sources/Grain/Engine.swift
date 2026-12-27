@@ -313,7 +313,7 @@ package actor EngineQueue {
 extension Imaging {
     // Apply exposure before the camera curve, and white balance and B&W Mix
     // while the RAW colours are still available.
-    private static func baked(_ edits: Edits) -> Edits {
+    static func baked(_ edits: Edits) -> Edits {
         var saved = Edits()
         saved.profile = edits.profile
         saved.white = edits.white

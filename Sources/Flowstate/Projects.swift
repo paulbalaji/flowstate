@@ -13,7 +13,9 @@ final class Projects {
     private(set) var library: Library?
     private(set) var startupError: String?
     private var restoring = false
-    var busy: Bool { restoring || library?.job != nil || library?.presenting == true || library?.drafting == true }
+    private(set) var opening = false
+    private var launchProject: URL?
+    var busy: Bool { opening || restoring || library?.job != nil || library?.presenting == true || library?.drafting == true }
     var current: URL? { library?.catalogue.projectURL }
     var title: String { current?.deletingPathExtension().lastPathComponent ?? "Default catalogue" }
     var recent: [URL] {
@@ -27,25 +29,44 @@ final class Projects {
         else { open(nil) }
     }
 
+    // The background task owns the connection until the backup and upgrade
+    // are complete. Only the main actor uses it after the handover.
+    @concurrent private static func prepare(_ file: URL?, root: URL, create: Bool) async throws -> sending (Catalogue, [Photo]) {
+        let db: Catalogue
+        if let file { db = try Catalogue.project(file, cache: root, create: create) }
+        else { db = try Catalogue(at: root) }
+        return try (db, db.loadUpdated())
+    }
+
     func open(_ url: URL?, create: Bool = false) {
+        // Finder can deliver a project while the default catalogue is opening.
+        if opening, library == nil, let url, !create { launchProject = url; return }
         guard !busy else {
             library?.error = "Finish the current operation before switching projects."
             return
         }
         let file = create ? url : url?.standardizedFileURL.resolvingSymlinksInPath()
-        do {
-            let db: Catalogue
-            if let file { db = try Catalogue.project(file, cache: root, create: create) }
-            else { db = try Catalogue(at: root) }
-            let next = try Library(catalogue: db)
-            if let library { library.undo?.removeAllActions(withTarget: library) }
-            library?.stopMonitoring()
-            library?.heldPanel = nil
-            library = next
-            if let file { NSDocumentController.shared.noteNewRecentDocumentURL(file) }
-        } catch {
-            if let library { library.error = error.localizedDescription }
-            else { startupError = error.localizedDescription }
+        opening = true
+        Task {
+            defer {
+                opening = false
+                if let url = launchProject {
+                    launchProject = nil
+                    open(url)
+                }
+            }
+            do {
+                let (db, photos) = try await Self.prepare(file, root: root, create: create)
+                let next = try Library(catalogue: db, loaded: photos)
+                if let library { library.undo?.removeAllActions(withTarget: library) }
+                library?.stopMonitoring()
+                library?.heldPanel = nil
+                library = next
+                if let file { NSDocumentController.shared.noteNewRecentDocumentURL(file) }
+            } catch {
+                if let library { library.error = error.localizedDescription }
+                else { startupError = error.localizedDescription }
+            }
         }
     }
 
