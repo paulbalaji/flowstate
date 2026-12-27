@@ -6,10 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Added
-
-- On the website, a Features page shows Compare, masks, Heal, Glow, grain, presets and the Lightroom import on real photos.
-
 ## [0.5.0] - 2026-12-27
 
 ### Before you update
@@ -31,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Choose **File → Import Lightroom Catalogue…** to review and add folders, stars, flags and ordinary collections from Lightroom Classic 16.1. Originals stay in place. Undo the whole import in one step.
 - Bring supported Lightroom edits across, including crop and straighten. Unedited RAWs start with Colour noise reduction at 25, just as they do with Add. In Develop, open Presets to see what changed or stayed in Lightroom. Import again to pick up missing edits without replacing your own.
 - Combine up to five glows in Develop: Diffusion, Bloom, Halation, Motion and Streak. Each has its own controls and can be switched off without losing its settings. Presets, Copy and Sync include them. Auto Sync changes only the same glow on each photo.
+- On the website, a Features page shows Compare, masks, Heal, Glow, grain, presets and the Lightroom import on real photos.
 
 ### Changed
 
