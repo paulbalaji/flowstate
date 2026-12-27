@@ -101,15 +101,26 @@ float3 mixer(float3 v, device const RGB *table) {
     if (all(band == 0)) return v;
     float s = min(1.f, span / peak);
     float strength = band.y > 0 ? band.y * (1 - s) : band.y;
-    float y = grey(v), exposure = exp2(2 * s * band.z);
-    float gain = exposure / (1 + (exposure - 1) * saturate(y));
-    if (band.x == 0 && band.y == 0) return v * gain;
-    float chroma = span * (1 + strength);
+    float y = grey(v), light = saturate(y), headroom = 1 - light * light;
+    float value = min(1.f, peak);
+    float amount = 3 * s * abs(band.z) * sqrt(value);
+    float gain = band.z < 0 ? 1 / (1 + amount * headroom) : (1 + amount) / (1 + amount * value);
+    float level = peak + 0.5f * span * min(0.f, band.y);
+    float width = span * (1 + strength);
+    float fraction = level > 0 ? min(1.f, width / level) : 1;
+    float stretch = 2 * abs(band.z) * value;
+    float chroma = band.z < 0 ? width * (1 + stretch) / (1 + stretch * fraction)
+                              : width / (1 + stretch * (1 - fraction));
     float h = angle + band.x;
     h = h < 0 ? h + 360 : h >= 360 ? h - 360 : h;
     float3 tint =
         saturate(float3(h < 180 ? 120 - h : h - 240, h < 120 ? h : 240 - h, h < 240 ? h - 120 : 360 - h) / 60);
-    return gain * (y + chroma * (tint - grey(tint)));
+    float centre = grey(tint);
+    float shift = fma(chroma, centre - 1, level - y);
+    float room = shift < 0 ? light : 1 - light;
+    float keep = room > 0 ? headroom * room / (room + abs(shift)) : 0;
+    float top = fma(shift, keep - 1, level);
+    return gain * fma(float3(chroma), tint - 1, float3(top));
 }
 float3 monochrome(float3 v, float3 guide, device const RGB *table) {
     float peak = high(guide), span = peak - low(guide);

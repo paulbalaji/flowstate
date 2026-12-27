@@ -28,6 +28,26 @@ pub fn wheel(controls: [8]d.Control) !Wheel {
             };
         }
     }
+    // At full travel neighbouring colours can cross. Bound the drop in
+    // rotation per degree in both directions and split the correction.
+    // One warm-up lap carries the constraint across the red seam.
+    const limit = 0.95;
+    var upper: [360]f32 = undefined;
+    var high = result[359].hue;
+    var low = result[0].hue;
+    for (0..360) |i| {
+        high = @max(result[i].hue, high - limit);
+        low = @min(result[359 - i].hue, low + limit);
+    }
+    for (0..360) |i| {
+        high = @max(result[i].hue, high - limit);
+        upper[i] = high;
+    }
+    for (0..360) |step| {
+        const i = 359 - step;
+        low = @min(result[i].hue, low + limit);
+        result[i].hue = (upper[i] + low) * 0.5;
+    }
     result[360] = result[0];
     return result;
 }
@@ -59,7 +79,11 @@ fn rows(table: *const Wheel, picture: *d.Picture, first: usize, end: usize) void
         const peak = @max(r, g, b);
         const span = peak - @min(r, g, b);
         if (span == 0 or peak <= 0) continue;
-        const hue: f32 = @floatCast(60 * hueSector(r, g, b, peak, span));
+        // Select the channels before the division, as in the preview.
+        const first_channel: f64 = if (peak == r) g else if (peak == g) b else r;
+        const second_channel: f64 = if (peak == r) b else if (peak == g) r else g;
+        const base: f64 = if (peak == r) (if (first_channel < second_channel) 360 else 0) else if (peak == g) 120 else 240;
+        const hue: f32 = @floatCast(base + (first_channel - second_channel) * 60 / span);
         const band = sample(table, hue);
         const turn = band.hue;
         const sat = band.saturation;
@@ -68,24 +92,81 @@ fn rows(table: *const Wheel, picture: *d.Picture, first: usize, end: usize) void
 
         const s = @min(1, span / peak);
         const strength = if (sat > 0) sat * (1 - s) else sat;
-        // Change luminance with a monotone exposure curve. For a fixed
-        // colour the multiplier at black is constant, and white stays
-        // white. Deriving gain from the brightest channel instead made
-        // the weak channels fall on saturated blue ramps.
+        // The same hue patch responds less near black. Scale the move
+        // with the square root of the peak and taper lifts to keep the
+        // strongest channel below white. Taper cuts by luminance so
+        // the weaker channels keep rising after the peak hits white.
         const y: f32 = @floatCast(scene.luminance(.{ r, g, b }));
-        const exposure = @exp2(2 * s * lum);
-        const gain = exposure / (1 + (exposure - 1) * std.math.clamp(y, 0, 1));
-        if (turn == 0 and sat == 0) {
-            for (rgb) |*v| v.* *= gain;
-            continue;
-        }
-        // A hue rotation or saturation change must not undo that curve.
-        // Centre the new chroma vector on the original luminance.
-        const chroma = span * (1 + strength);
+        const light = std.math.clamp(y, 0, 1);
+        const headroom = 1 - light * light;
+        const value = @min(1, peak);
+        const amount = 3 * s * @abs(lum) * @sqrt(value);
+        const lift = if (lum < 0) 0 else amount;
+        const gain = (1 + lift) / (1 + amount * (if (lum < 0) headroom else value));
+        // Hue rotates around the peak. Desaturation draws both extrema
+        // towards their midpoint. Limit the resulting luminance shift
+        // smoothly at either end, without changing the new hue or span.
+        const level = peak + 0.5 * span * @min(0, sat);
+        // Bright patches lose saturation on a lift and gain it on a cut.
+        // Scale the ratio of chroma to the neutral component. This keeps
+        // greys and fully saturated colours fixed without clipping.
+        const width = span * (1 + strength);
+        const fraction = if (level > 0) @min(1, width / level) else 1;
+        const stretch = 2 * @abs(lum) * value;
+        const extra = if (lum < 0) stretch else 0;
+        const weight = if (lum < 0) fraction else 1 - fraction;
+        const chroma = width * (1 + extra) / (1 + stretch * weight);
         const tint = colour.hueVector(hue + turn);
-        const centre = scene.luminance(tint);
-        inline for (0..3) |c| rgb[c] = gain * (y + chroma * @as(f32, @floatCast(tint[c] - centre)));
+        const centre: f32 = @floatCast(scene.luminance(tint));
+        const shift = @mulAdd(f32, chroma, centre - 1, level - y);
+        const room = if (shift < 0) light else 1 - light;
+        // Anchor the result at the peak to avoid subtracting and adding
+        // the same chroma when the requested shift fits.
+        const keep = if (room > 0) headroom * room / (room + @abs(shift)) else 0;
+        const top = @mulAdd(f32, shift, keep - 1, level);
+        inline for (0..3) |c| rgb[c] = gain * @mulAdd(f32, chroma, @as(f32, @floatCast(tint[c])) - 1, top);
     }
+}
+
+test "opposing hue edits preserve colour order across the red seam and every band" {
+    var strip: [361][3]f32 = undefined;
+    var picture = d.Picture{ .pixels = @ptrCast(&strip), .width = strip.len, .height = 1, .full_long_edge = strip.len };
+    for ([_]f32{ -100, 100 }) |amount| {
+        var settings = d.Settings{};
+        for (&settings.mixer, 0..) |*band, i| band.hue = if (i % 2 == 0) amount else -amount;
+        for (&strip, 0..) |*rgb, i| {
+            const tint = colour.hueVector(@floatFromInt(i));
+            inline for (rgb, 0..) |*v, c| v.* = @floatCast(0.1 + 0.6 * tint[c]);
+        }
+        try apply(&picture, settings, std.testing.allocator);
+        var previous: ?f64 = null;
+        for (strip) |rgb| {
+            const r, const g, const b = rgb;
+            const peak = @max(r, g, b);
+            const hue = hueSector(r, g, b, peak, peak - @min(r, g, b));
+            if (previous) |last| {
+                const step = @mod(hue - last, 6);
+                try std.testing.expect(step > 0 and step < 1);
+            }
+            previous = hue;
+        }
+    }
+}
+
+test "blue luminance lifts midtones without a strong gain near black" {
+    var strip = [_][3]f32{
+        .{ 0.002, 0.0025, 0.004 },
+        .{ 0.1, 0.125, 0.2 },
+        .{ 0.5, 0.625, 1 },
+    };
+    var picture = d.Picture{ .pixels = @ptrCast(&strip), .width = strip.len, .height = 1, .full_long_edge = strip.len };
+    var settings = d.Settings{};
+    settings.mixer[5].luminance = 50;
+    try apply(&picture, settings, std.testing.allocator);
+    try std.testing.expect(strip[0][2] >= 0.004 and strip[0][2] < 0.0044);
+    try std.testing.expect(strip[1][2] > 0.24);
+    try std.testing.expect(strip[2][2] <= 1);
+    try std.testing.expect(strip[2][0] > 0.55);
 }
 
 test "mixer keeps increasing colour ramps ordered through every band" {

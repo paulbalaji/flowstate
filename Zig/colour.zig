@@ -31,7 +31,9 @@ pub fn smooth(v: f64) f64 {
 }
 
 pub fn hueVector(hue: f64) RGB {
-    const h = @rem(hue + 360, 360) / 60;
+    // Controls rotate by less than one turn.
+    const degrees = if (hue < 0) hue + 360 else if (hue >= 360) hue - 360 else hue;
+    const h = degrees * (1.0 / 60.0);
     return .{ clamp(@abs(h - 3) - 1), clamp(2 - @abs(h - 2)), clamp(2 - @abs(h - 4)) };
 }
 
