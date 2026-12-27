@@ -1,0 +1,49 @@
+#ifndef FLOWSTATE_MODEL_H
+#define FLOWSTATE_MODEL_H
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+typedef struct sg_model sg_model;
+// Offsets into the shared byte buffer for a batch. No input pointer escapes.
+typedef struct { size_t start, length; } sg_span;
+typedef struct {
+    sg_span key, digest, folder, credit, albums, search;
+    sg_span camera, body, lens, capture;
+    double focal, aperture, iso, shutter;
+    int64_t rating;
+    uint8_t flag;
+    bool copy;
+} sg_record;
+typedef struct { sg_span text; double number; uint8_t kind; } sg_value;
+typedef struct { sg_value low, high; uint8_t field; } sg_constraint;
+typedef struct {
+    sg_span term, credit, words;
+    int64_t stars;
+    uint8_t scope, ordering;
+    bool exact, recursive;
+} sg_query;
+enum { SG_ALL, SG_PICKS, SG_REJECTS, SG_DUPLICATES, SG_UNAVAILABLE, SG_FOLDER, SG_ALBUM };
+enum { SG_ADDED, SG_TIME, SG_RATING };
+sg_model *sg_model_create(void);
+void sg_model_destroy(sg_model *model);
+// Existing slots keep their identity even when a file moves. Append in order.
+void sg_model_update(sg_model *model, const uint8_t *bytes, const sg_record *records, const size_t *slots, size_t count);
+void sg_model_offline(sg_model *model, const size_t *slots, size_t count);
+// Output capacity is the catalogue size. A facet query also writes frequencies.
+size_t sg_model_query(sg_model *model, sg_query query, const uint8_t *bytes,
+                     const sg_constraint *ranges, size_t count, size_t *slots, int32_t facet, size_t *frequencies);
+size_t sg_model_find(const sg_model *model, const char *key, bool visible);
+bool sg_model_identities(const sg_model *model, const uint8_t *bytes, const sg_span *keys, size_t count, uint64_t *ids);
+size_t sg_model_positions(const sg_model *model, const uint8_t *bytes, const sg_span *keys, size_t count, bool visible, size_t *out);
+bool sg_model_duplicate(const sg_model *model, const char *digest);
+// Group replacement, Auto Sync or modified controls on one encoded batch.
+uint8_t *sg_edits(const uint8_t *data, size_t count, size_t *size);
+typedef struct sg_inverse sg_inverse;
+sg_inverse *sg_inverse_create(const sg_model *model, const size_t *slots, size_t count, const uint8_t *data, size_t length);
+void sg_inverse_destroy(sg_inverse *action);
+// Borrows the snapshots from action. Resolves every identity or returns NULL.
+const uint8_t *sg_inverse_resolve(const sg_model *model, const sg_inverse *action, size_t *slots, size_t count, size_t *length);
+void sg_history_push(sg_model *model, size_t slot, const uint8_t *data, size_t length);
+uint8_t *sg_history(const sg_model *model, size_t slot, size_t *length);
+#endif

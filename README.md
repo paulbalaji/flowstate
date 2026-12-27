@@ -17,6 +17,8 @@ A photo workspace for the Mac, for people who know Lightroom. Import a shoot, cu
 
 Photos from Glacier National Park, National Park Service. [Credits](docs/screenshots.md)
 
+Sort the Library by import order, capture time or highest rating.
+
 ## Before you rely on it
 
 - **Colour in Develop does not match Lightroom unless you choose an [Adobe profile](#use-an-adobe-profile-in-develop).** RAW files with other profiles use Apple’s RAW decoder, in Develop and in JPEGs.

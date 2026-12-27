@@ -17,6 +17,8 @@
 #include "render.h"
 #include "develop.h"
 #include "catalogue.h"
+#include "model.h"
+#include "jobs.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -199,9 +201,6 @@ bool sg_nef_requires_warp(const uint8_t *bytes, size_t len);
 
 // Synchronous calls, no allocation and no retained pointers. Caller owns
 // aligned, non-overlapping buffers. 0 = success, 1 = invalid arguments.
-int32_t sg_focus(const uint8_t *pixels, size_t byte_count, size_t width,
-                 size_t height, size_t stride, double *result);
-
 // 8 mixer bands (red through magenta), 3 primaries (RGB), 4 wheels
 // (shadows, midtones, highlights, global). mix enables the hue adjustments.
 // Output is 33^3 RGBA samples, red varying fastest. Counts are in elements.

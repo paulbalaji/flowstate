@@ -195,7 +195,6 @@ extension Imaging {
         let image = try render(decode(input, edge: 2048, lens: true), edits: Edits(), edge: 2048)
         let sample = try render(CIImage(cgImage: image), edits: Edits(), edge: 512)
         let tags = Self.classify(sample)
-        let sharpness = try Self.focus(sample)
         let camera = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? image.width
         let height = properties[kCGImagePropertyPixelHeight] as? Int ?? image.height
@@ -205,7 +204,7 @@ extension Imaging {
                      camera: camera,
                      lens: exif[kCGImagePropertyExifLensModel] as? String ?? aux[kCGImagePropertyExifAuxLensModel] as? String ?? "",
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
-                     settings: settings.joined(separator: "  ·  "), tags: tags, focus: sharpness,
+                     settings: settings.joined(separator: "  ·  "), tags: tags,
                      correctable: Self.supportsLensCorrection(input))
         photo.exif = metadata
         photo.rendering = Rendering()
@@ -233,20 +232,6 @@ extension Imaging {
             .map { $0.identifier.replacingOccurrences(of: "_", with: " ") }
     }
 
-    // Variance of the discrete Laplacian on a common preview size. Compare similar compositions.
-    private static func focus(_ image: CGImage) throws -> Double {
-        let w = image.width, h = image.height
-        guard w > 2, h > 2 else { return 0 }
-        var pixels = [UInt8](repeating: 0, count: w * h)
-        try pixels.withUnsafeMutableBytes { bytes in
-            guard let context = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8,
-                                    bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else {
-                throw Failure("Could not measure sharpness.")
-            }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        }
-        return try zigFocus(pixels, width: w, height: h, stride: w)
-    }
 }
 
 // Rebuild the destination index for each import so external changes are visible.
@@ -337,16 +322,19 @@ package actor ImportBatch {
         guard let stamp = try FileStamp(target), recovery == nil || stamp == recovery?.stamp else {
             throw Failure("The destination changed during import.")
         }
-        known[target.path] = digest
         if destination != nil, recovery == nil {
             verified[digest, default: []].append((target, stamp))
         }
         return Original(source: url, url: target, digest: digest, stamp: stamp)
     }
 
-    package func open(_ item: Original) async throws -> Photo {
+    package func open(_ item: Original, publish: @MainActor @Sendable (Photo) async throws -> Void) async throws -> Photo {
+        try Task.checkCancellation()
         let photo = try await engine.read(item.url, digest: item.digest, photographer: photographer)
         guard try FileStamp(item.url) == item.stamp else { throw Failure("The file changed during import.") }
+        try Task.checkCancellation()
+        try await publish(photo)
+        known[photo.id] = photo.digest
         return photo
     }
 }

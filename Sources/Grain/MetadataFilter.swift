@@ -98,17 +98,16 @@ package struct MetadataFilter: Codable, Sendable, Equatable {
     package init() {}
 
     package func matches(_ photo: Photo, excluding field: MetadataField? = nil) -> Bool {
-        ranges.allSatisfy { key, range in key == field || range.contains(key.value(of: photo)) }
+        var filter = self
+        if let field { filter.ranges[field] = nil }
+        return PhotoModel.matches(photo, filter: SavedFilter(name: "", metadata: filter))
     }
 
-    // Counts include all other active constraints, so changing a facet never
-    // hides its own alternative values.
     package func counts(for field: MetadataField, in photos: [Photo]) -> [MetadataValue: Int] {
-        var result = [MetadataValue: Int]()
-        for photo in photos where matches(photo, excluding: field) {
-            result[field.value(of: photo), default: 0] += 1
-        }
-        return result
+        let model = PhotoModel()
+        model.update(photos, at: Array(photos.indices))
+        let result = model.query(SavedFilter(name: "", metadata: self), facet: field)
+        return Dictionary(uniqueKeysWithValues: zip(result.slots, result.counts).map { (field.value(of: photos[$0]), $1) })
     }
 
     package mutating func select(_ field: MetadataField, value: MetadataValue, through end: MetadataValue? = nil) {

@@ -148,7 +148,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     var record: [String: Any] = [
         "url": url.absoluteString, "digest": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
         "width": width, "height": height, "camera": camera, "lens": "", "capture": "2026:04:20 05:12:09", "settings": "",
-        "tags": [], "focus": 0, "correctable": false, "flag": "none", "rating": 0, "photographer": "",
+        "tags": [], "correctable": false, "flag": "none", "rating": 0, "photographer": "",
         "albums": ["Set"], "edits": try JSONSerialization.jsonObject(with: JSONEncoder().encode(Edits()))
     ]
     if let iso { record["exif"] = ["iso": iso] }
@@ -589,7 +589,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     expected.basic?.shadows = 0
     let after = lib.photos.map(\.edits)
     guard lib.photos.first(where: { $0.id == second.id })?.edits == expected,
-          lib.history[first.id]?.count == 1, try catalogue.load().map(\.edits) == after else {
+          lib.history(first.id)?.count == 1, try catalogue.load().map(\.edits) == after else {
         throw Failure("Auto Sync missed a secondary-only Tone adjustment")
     }
     // An explicit empty group would itself add an undo step.
@@ -1034,7 +1034,7 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     guard library.unavailableCount == 0, library.scope == .all, undo.canUndo, library.selected == Set(family.map(\.id)),
           library.selection.count == 2, library.selection.allSatisfy({ $0.url == moved }),
           let active = library.active, active.virtualCopy == "proof", active.edits.exposure == 1,
-          library.history[active.id] == [Edits()], library.history[copy.id] == nil else {
+          library.history(active.id) == [Edits()], library.history(copy.id) == nil else {
         throw Failure("Stale workspace after relink")
     }
 
@@ -1088,12 +1088,12 @@ private func compressedARW(_ url: URL, iso: Int) throws -> Photo {
     let extra = root.appending(path: "extra.dng").resolvingSymlinksInPath()
     try FileManager.default.moveItem(at: final, to: archive)
     try Data("other".utf8).write(to: extra)
-    let history = library.history[proof.id]
+    let history = library.history(proof.id)
     library.applyRelinks([final: try catalogue.relink(proof, to: archive),
                           other.url: try catalogue.relink(other, to: extra)])
     guard let activeCopy = library.active, activeCopy.url == archive, activeCopy.virtualCopy == "proof",
           library.selected == [archive.path, activeCopy.id, extra.path],
-          history != nil, library.history[activeCopy.id] == history, library.history[proof.id] == nil else {
+          history != nil, library.history(activeCopy.id) == history, library.history(proof.id) == nil else {
         throw Failure("Batch recovery lost selection or Develop history")
     }
     undo.redo()

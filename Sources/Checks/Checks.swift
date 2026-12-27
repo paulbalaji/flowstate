@@ -130,7 +130,6 @@ import UniformTypeIdentifiers
         try expect(try Data(contentsOf: copy.url) == original && copy.digest == photo.digest && plain.digest != photo.digest,
                    "copy from card and exact duplicate detection")
         try await expectError("copy collision") { _ = try await engine.ingest(input, copyTo: root) }
-        try expect(photo.focus > plain.focus, "edge detail ranks above a flat frame")
         try expect(photo.camera == "Test Camera" && photo.matches("camera sample") && photo.settings.contains("1/100"), "EXIF and search")
         print("Vision labels for synthetic stripes", photo.tags)
         try library.save([photo, plain, copy])
