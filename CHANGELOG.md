@@ -33,9 +33,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Transform still honours saved Rotate, Aspect, Scale and Offset values. It shows these values only when used and removes their sliders.
 - Add saves thumbnails and larger previews in the background so Grid scrolls faster. Loupe uses less memory at 100%, prepares nearby photos as you browse and says **Camera preview** when it shows the camera’s colours.
 - The first search in a small catalogue shows results without briefly clearing the grid. Clearing the search is faster too.
+- On the website, releases, the roadmap and the install steps now have their own pages.
 
 ### Fixed
 
+- Undo after Paste, Sync, a preset, Auto or Reset keeps the edit you were making. Undo again to remove that edit.
+- If a drive disconnects while you are editing, the catalogue keeps the adjustment you started.
 - Healed and cloned spots stay repaired while you paint a mask.
 - Undo while drawing a mask or moving a repair cancels just that gesture. Releasing the pointer keeps other edits that arrived while you were drawing.
 - Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.

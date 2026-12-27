@@ -242,7 +242,7 @@ struct Inspector: View {
             section("Effects") { EffectsPanel(value: staged(\.finishing, FinishingEdits())) }
             section("Calibration") { CalibrationPanel(value: colourEdits) }
         }
-        .environment(\.finishEdit, { if let draft = lib.draft, draft.id == photo.id { commit(draft.edits) } })
+        .environment(\.finishEdit, { lib.finishAdjustment(on: photo.id) })
     }
 
     private func section<Content: View>(_ label: String, open: Bool = false, @ViewBuilder content: @escaping () -> Content) -> some View {
@@ -441,13 +441,6 @@ struct Inspector: View {
             updated[keyPath: key] = value
             lib.commit(current, updated)
         })
-    }
-
-    private func commit(_ updated: Edits) {
-        lib.draft = nil
-        lib.before = false
-        guard updated != photo.edits else { return }
-        lib.commit(photo, updated)
     }
 }
 

@@ -305,3 +305,89 @@ private let drawingSize = CGSize(width: 480, height: 320)
     try waitFor("settled crop") { frames.count == 2 }
     guard frames[1].width > frames[0].width else { throw Failure("The settled crop is no sharper") }
 }
+
+@MainActor func checkHeldEdits(_ root: URL, offline: Bool) throws {
+    enum Tool: CaseIterable { case brush, gradient, heal, crop, level, slider, glow }
+    enum Action { case disconnect, paste, sync, preset, auto, reset }
+    let actions: [Action] = offline ? [.disconnect] : [.paste, .sync, .preset, .auto, .reset]
+    for (tool, action) in Tool.allCases.flatMap({ tool in actions.map { (tool, $0) } }) {
+        let name = "\(tool) before \(action)"
+        let lib = try localLibrary(root.appending(path: name))
+        let source = lib.photos[0]
+        lib.select(lib.photos[1])
+        lib.change { $0.edits.exposure = 1 }
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.exposure])
+        lib.select(source)
+        if tool == .heal {
+            try repair(lib, at: 0.55, mode: "clone")
+            lib.send(.heal)
+            lib.heal.selected = 0
+        }
+        if action == .auto || action == .sync { lib.change { $0.edits.exposure = -2 } }
+        if action == .sync { lib.selected.insert(lib.photos[1].id) }
+        let before = lib.photos.map(\.edits)
+        let undo = UndoManager()
+        lib.undo = undo
+        let masks = lib.masks
+        switch tool {
+        case .brush: try paint(lib, release: false)
+        case .gradient:
+            lib.send(.gradient(radial: false))
+            masks.learnFrame(of: source, portrait: false)
+            guard masks.press(at: CGPoint(x: 100, y: 30), in: drawingSize) else { throw Failure(name) }
+            masks.pull(to: CGPoint(x: 110, y: 190), in: drawingSize, shift: false)
+        case .heal: lib.heal.update(lib) { $0.opacity = 0.5 }
+        case .crop, .level:
+            lib.send(.crop)
+            lib.crop.learn(source, shown: drawingSize, turns: 0)
+            if tool == .level {
+                lib.crop.press(.level)
+                lib.crop.levelLine = CGSize(width: 120, height: 15)
+            } else { lib.crop.angle = 7 }
+        case .slider:
+            _ = lib.beginSlider()
+            lib.draft = lib.active
+            lib.draft?.edits.warmth = 500
+        case .glow:
+            _ = lib.beginSlider()
+            lib.draft = lib.active
+            var list = sg_glow_list()
+            _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 1)
+            lib.draft?.edits.glow = try GlowList(list)
+        }
+        switch action {
+        case .disconnect:
+            lib.startMonitoring()
+            defer { lib.stopMonitoring() }
+            let away = source.url.appendingPathExtension("away")
+            try FileManager.default.moveItem(at: source.url, to: away)
+            lib.showOriginalIssues([source.url: .offline])
+            try FileManager.default.moveItem(at: away, to: source.url)
+            lib.paste()
+            guard lib.originalOffline, lib.photos[0].edits.exposure == 0 else { throw Failure("Started an offline edit during \(name)") }
+        case .paste: lib.paste()
+        case .sync: lib.syncImmediately()
+        case .preset:
+            let store = PresetStore(root: root.appending(path: name).appending(path: "Presets"))
+            lib.apply(try store.save(name: "Exposure", folder: "Test", edits: before[1], groups: [.exposure]))
+        case .auto:
+            lib.autoAdjust(lib.photos[0], whiteBalance: false)
+            try waitFor(name) { lib.job == nil }
+        case .reset: lib.commit(source, Edits(), reset: true)
+        }
+        let result = lib.photos.map(\.edits)
+        if !offline { undo.undo() }
+        let held = lib.photos.map(\.edits)
+        guard held[0] != before[0], held[0].exposure == before[0].exposure, held[1] == before[1], lib.draft == nil,
+              lib.keyboard.drag == nil, try lib.catalogue.load().map(\.edits) == held else { throw Failure("Lost \(name)") }
+        undo.undo()
+        guard lib.photos.map(\.edits) == before, !undo.canUndo else { throw Failure("Wrong Undo boundary for \(name)") }
+        undo.redo()
+        guard lib.photos.map(\.edits) == held else { throw Failure("Redo lost \(name)") }
+        if !offline {
+            undo.redo()
+            guard held != result, lib.photos.map(\.edits) == result else { throw Failure("Redo lost command in \(name)") }
+        }
+    }
+}

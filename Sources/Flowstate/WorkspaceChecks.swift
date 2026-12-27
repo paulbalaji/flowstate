@@ -138,6 +138,12 @@ import os
         print("PASS Heal drag cancellation, current edits, rotation, Undo, Redo and reopening")
         if try checkGlow(root) { print("PASS Glow rows select, hide, delete and undo one step at a time") }
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
+        for offline in [true, false] {
+            check(offline ? "Disconnect keeps the held edit" : "Undo a command separately from the held edit") {
+                try checkHeldEdits(root, offline: offline)
+                return true
+            }
+        }
         check("Undo while holding a mask and a late adjustment during a drag") {
             try checkDragUndo(root)
             return true
@@ -3675,9 +3681,9 @@ private func checkImportSafety() throws -> Bool {
 
     lib.cancelPresentation()
     lib.select(photos[0])
-    UserDefaults.standard.removeObject(forKey: "previousExport")
+    lib.previousExport = nil
     let window = NSApp?.currentEvent?.window ?? NSApp?.keyWindow
-    let state = "job \(lib.job != nil), presenting \(lib.presenting), error \(lib.error as Any), summary \(lib.exportSummary != nil), draft \(lib.draft != nil), selected \(lib.selected.count), event \(String(describing: NSApp?.currentEvent?.type.rawValue)), window \(String(describing: window?.title)) first \(String(describing: window?.firstResponder)), stored \(UserDefaults.standard.data(forKey: "previousExport") != nil)"
+    let state = "job \(lib.job != nil), presenting \(lib.presenting), error \(lib.error as Any), summary \(lib.exportSummary != nil), draft \(lib.draft != nil), selected \(lib.selected.count), event \(String(describing: NSApp?.currentEvent?.type.rawValue)), window \(String(describing: window?.title)) first \(String(describing: window?.firstResponder)), stored \(lib.previousExport != nil)"
     lib.exportAgain()
     guard lib.sheet == .export, lib.job == nil else { throw Failure("Export Again guessed a destination. Before: \(state). After: sheet \(String(describing: lib.sheet)), job \(lib.job != nil)") }
     lib.cancelPresentation()

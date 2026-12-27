@@ -255,8 +255,18 @@ final class Library {
     /// Saves what the open tool did so far. Only Escape and Cancel throw a crop away. False if it could not be saved.
     @discardableResult
     func keepTool() -> Bool {
-        guard toolOpen || masking && (masks.dragging || masks.sliding) else { return true }
+        let slider = keyboard.drag != nil && !presenting
+        guard slider || toolOpen || masking && (masks.dragging || masks.sliding) else { return true }
+        // A command such as Paste can finish a gesture in the same event.
+        // Register its edit separately before the command gets its turn.
+        let previous = ownUndoStep
+        ownUndoStep = true
+        defer { ownUndoStep = previous }
         guard WorkspaceKeys.finishEntry() else { return false }
+        if slider {
+            keyboard.drag = nil
+            if stagedMasks == nil, heal.staged == nil, let active { finishAdjustment(on: active.id) }
+        }
         if masking {
             masks.finish()
             return error == nil
@@ -265,6 +275,7 @@ final class Library {
             if let drag = heal.drag { drag.release() } else { heal.finish(self) }
             return error == nil
         }
+        guard cropTool else { return error == nil }
         // Undo of single drags ends here, so the last one needs no step.
         leaving = true
         crop.release()
@@ -273,23 +284,34 @@ final class Library {
         guard let pending = pendingCrop, let current else { return true }
         // The steps go before the saved crop takes their place in Undo.
         pendingCrop = nil
-        if save(pending, to: current, alone: true) { return true }
+        if save(pending, to: current) { return true }
         pendingCrop = pending
         return false
     }
 
     @discardableResult
-    private func save(_ pending: Edits, to id: Photo.ID, alone: Bool = false) -> Bool {
+    private func save(_ pending: Edits, to id: Photo.ID) -> Bool {
         guard let photo = photos.first(where: { $0.id == id }) else { return true }
         var updated = photo.edits
         updated.apply(pending, groups: [.crop])
         guard updated != photo.edits else { return true }
-        // Undo joins everything done in one event. The crop stays a step of its own when Paste or Reset follows at once.
-        ownUndoStep = alone
-        defer { ownUndoStep = false }
-        // Saving needs only the catalogue. Never lose a crop to a drive that went away meanwhile.
-        if isGone(photo) { change([id]) { $0.edits = updated } } else { commit(photo, updated) }
+        saveGesture(photo, updated)
         return error == nil
+    }
+
+    func finishAdjustment(on id: Photo.ID) {
+        guard let active, active.id == id, let draft, draft.id == id else { return }
+        self.draft = nil
+        before = false
+        saveGesture(active, draft.edits)
+    }
+
+    // A gesture already in progress needs only the catalogue. A drive can
+    // disappear before release, even while a draft pauses the monitor.
+    func saveGesture(_ photo: Photo, _ edits: Edits) {
+        guard edits != photo.edits else { return }
+        if isGone(photo) { change([photo.id]) { $0.edits = edits } }
+        else { commit(photo, edits) }
     }
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
@@ -642,8 +664,9 @@ final class Library {
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
         guard issues != originalIssues else { return }
+        // Finish while the tool still owns its source and can read the draft.
+        if let active, issues[active.url] == .offline, !originalOffline, keepTool() { endTools() }
         originalIssues = issues
-        if originalOffline, keepTool() { endTools() }
         // What was read from a file that is not the original doesn't count.
         for slot in photos.indices where photos[slot].orientationRead != nil {
             guard let issue = issues[photos[slot].url], issue != .offline else { continue }
@@ -1210,7 +1233,7 @@ final class Library {
     }
 
     func resetBasic(_ group: BasicGroup) {
-        guard develop, draft == nil, let photo = active, canEdit(photo) else { return }
+        guard develop, keepTool(), draft == nil, let photo = active, canEdit(photo) else { return }
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         // A control can be neutral on the active photo and adjusted on a sibling.
         // Reset the group independently instead of copying the active photo's changes.
@@ -2116,9 +2139,20 @@ final class Library {
     var exportNotice: String?
     var replacement: DeliveryBatch?
 
+    // Read once. macOS may still return the old setting right after a change.
+    private static var savedExport: DeliveryBatch.Previous??
     var previousExport: DeliveryBatch.Previous? {
-        guard let data = UserDefaults.standard.data(forKey: "previousExport") else { return nil }
-        return try? JSONDecoder().decode(DeliveryBatch.Previous.self, from: data)
+        get {
+            if let known = Self.savedExport { return known }
+            let saved = UserDefaults.standard.data(forKey: "previousExport")
+                .flatMap { try? JSONDecoder().decode(DeliveryBatch.Previous.self, from: $0) }
+            Self.savedExport = .some(saved)
+            return saved
+        }
+        set {
+            Self.savedExport = .some(newValue)
+            UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "previousExport")
+        }
     }
 
     func exportAgain() {
@@ -2186,7 +2220,7 @@ final class Library {
     }
 
     private func deliver(_ batch: DeliveryBatch) async throws {
-        UserDefaults.standard.set(try JSONEncoder().encode(batch.previous), forKey: "previousExport")
+        previousExport = batch.previous
         if batch.options.format.includesJPEG, await JPEGmini.application() != nil {
             UserDefaults.standard.set(batch.options.jpegmini, forKey: "openExportsInJPEGmini")
         }
