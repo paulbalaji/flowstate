@@ -192,7 +192,7 @@ struct DevelopSlider: View {
                             .pointer(.resizeLeftRight, dragging: pressed ? .resizeLeftRight : nil)
                             .help("Click to type a value or drag to adjust. Hold Shift for fine control.")
                     }
-                }.frame(width: row.field_width, height: row.field_height)
+                }.frame(width: row.field_width, height: row.field_height, alignment: .trailing)
             }
         }
         .padding(.trailing, row.trailing)

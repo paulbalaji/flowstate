@@ -6,8 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Free crop. Drag a corner or an edge, drag inside the frame to move the photo and outside it to turn the photo. The lock keeps the shape.
+- An Angle slider and a straighten tool in Crop. Draw a line along the horizon and the photo turns to match.
+- Crops and angles imported from Lightroom open in the crop tool, where you can change them.
+
 ### Changed
 
+- The crop menu lists each shape once: Original, 1:1, 4:5, 2:3, 16:9 and Custom. Press X to switch between landscape and portrait.
+- An unfinished crop is kept when you go to another photo, tool or project, or quit. Only Escape and Cancel discard it.
+- A crop now stays in place when you use Transform, as in Lightroom. Photos that have both an angled or imported crop and Transform settings will look different.
 - Tab and Shift-Tab move between controls. Use the arrows to adjust a focused slider. Hold Option with Tab or Shift-Tab to hide the side panels or all panels.
 - An empty library shows where the first photos will go. Photos waiting for export dim in the filmstrip until written.
 - The first time you open a photo directly from the grid in Develop, it brightens over a fifth of a second. Reduce Motion turns this off.
@@ -21,9 +30,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Adobe Color and Adobe Monochrome in Develop, for [certain files](https://github.com/paulbalaji/flowstate/blob/main/README.md#required-raw-cameras) from all seven cameras, both Canons included. They need Lightroom Classic installed. Previews, thumbnails and JPEGs use the profile and your edits.
 - Temp and Tint in Kelvin with Lightroom's numbers, for photos with an Adobe profile.
-- Free crop. Drag a corner or an edge, drag inside the frame to move the photo and outside it to turn the photo. The lock keeps the shape.
-- An Angle slider and a straighten tool in Crop. Draw a line along the horizon and the photo turns to match.
-- Crops and angles imported from Lightroom open in the crop tool, where you can change them.
 
 ### Changed
 
@@ -33,9 +39,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - While an original is offline, its photo can show an older preview, marked as out of date.
 - **Enable Profile Corrections** has no effect with the new Adobe profiles, so it is greyed out there. It still works for RAW files with other profiles.
 - A photo that needs more memory than your Mac has shows an error instead of opening.
-- The crop menu lists each shape once: Original, 1:1, 4:5, 2:3, 16:9 and Custom. Press X to switch between landscape and portrait.
-- An unfinished crop is kept when you go to another photo, tool or project, or quit. Only Escape and Cancel discard it.
-- A crop now stays in place when you use Transform, as in Lightroom. Photos that have both an angled or imported crop and Transform settings will look different.
 - The pointer shows what a drag will do on sliders, curves, colour wheels and the crop frame.
 
 ### Removed
