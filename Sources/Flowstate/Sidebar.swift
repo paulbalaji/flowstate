@@ -17,9 +17,9 @@ struct Sidebar: View {
                 ScrollView {
                     VStack(spacing: Style.groupGap) {
                         if lib.develop {
-                            PresetPanel(lib: lib, scroll: scroll)
+                            PresetPanel(lib: lib, scroll: scroll).disabled(lib.originalOffline)
                             SnapshotPanel(lib: lib)
-                            EditHistory(lib: lib)
+                            EditHistory(lib: lib).disabled(lib.originalOffline)
                             CollectionPanel(lib: lib)
                         } else {
                             places

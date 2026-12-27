@@ -32,7 +32,7 @@ struct PresetPanel: View {
             LazyVStack(spacing: 0) {
                 // A click must never change more photos than people expect.
                 if lib.selected.count > 1, !empty {
-                    Text(lib.autoSync ? "Applies to all \(lib.selected.count) photos" : "Applies to this photo only")
+                    Text(lib.autoSync ? "Applies to the selection" : "Applies to this photo only")
                         .lineLimit(1).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
                         .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
                 }

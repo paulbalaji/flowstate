@@ -67,6 +67,7 @@ final class Library {
                 keyboard.drag = nil
                 draft = nil
                 pendingCrop = nil
+                if (cropTool || sampling) && originalOffline { endTools() }
                 heldPanel = nil
                 opening = nil
                 if let current, develop || loupe || workspace.full { opened.insert(current) }
@@ -116,6 +117,7 @@ final class Library {
     @discardableResult
     func send(_ action: WorkspaceShortcut) -> Bool {
         if let comparison { return comparison.send(action, in: self) }
+        if (action == .crop || action == .balance) && originalOffline { return true }
         if action == .comparePhotos {
             guard let session = Compare(self) else { return false }
             send(.grid)
@@ -498,8 +500,13 @@ final class Library {
 
     func issue(for photo: Photo) -> OriginalIssue? { originalIssues[photo.url] }
 
+    var originalOffline: Bool { active.flatMap(issue(for:)) == .offline }
+
     private func canEdit(_ photo: Photo) -> Bool {
-        viewer.canEdit(photo, issue: issue(for: photo))
+        let issue = issue(for: photo)
+        guard issue != .offline, viewer.canEdit(photo, issue: issue) else { return false }
+        // A drive can go away while an open dialogue or slider pauses the monitor.
+        return monitor == nil || FileManager.default.fileExists(atPath: photo.url.path)
     }
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) throws -> Bool {
@@ -522,6 +529,7 @@ final class Library {
         originalRevision &+= 1
         guard issues != originalIssues else { return }
         originalIssues = issues
+        if originalOffline { endTools() }
         indexAvailability()
         if scope == .unavailable { refresh() }
     }
@@ -955,6 +963,7 @@ final class Library {
         if sync && !reset {
             apply(edits, raw: photo.isRaw, to: selected, from: photo)
         } else {
+            guard !sync || canEdit(photo) else { reportSkipped(1); return }
             updateEdits(sync ? selected : [photo.id]) { $0.edits = reset ? $0.initialEdits : edits }
         }
     }
@@ -988,7 +997,7 @@ final class Library {
     }
 
     func resetBasic(_ group: BasicGroup) {
-        guard develop, draft == nil, let photo = active else { return }
+        guard develop, draft == nil, let photo = active, canEdit(photo) else { return }
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         // A control can be neutral on the active photo and adjusted on a sibling.
         // Reset the group independently instead of copying the active photo's changes.
@@ -1056,7 +1065,7 @@ final class Library {
     }
 
     var hasRecipients: Bool { selected.count > 1 && current.map(selected.contains) == true }
-    var canSync: Bool { develop && hasRecipients }
+    var canSync: Bool { develop && hasRecipients && !originalOffline }
 
     func matchTotalExposures() {
         guard hasRecipients, !presenting, job == nil, draft == nil else { return }
@@ -1133,8 +1142,12 @@ final class Library {
         sheet = nil
     }
 
+    var canPaste: Bool {
+        copied != nil && current != nil && (!originalOffline || (sg_mark_selection(workspace) && hasRecipients))
+    }
+
     func paste() {
-        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, let copied, let current else { return }
+        guard !presenting, WorkspaceKeys.finishEntry(), draft == nil, canPaste, let copied, let current else { return }
         let batch = sg_mark_selection(workspace) || sg_sync_selection(workspace, selected.contains(current))
         let targets = batch ? selected : [current]
         apply(copied.edits, raw: copied.raw, to: targets, groups: copied.groups,
@@ -1995,12 +2008,9 @@ extension Library {
     }
 
     func applySnapshot(_ snapshot: Photo.Snapshot) {
-        guard canVersion, WorkspaceKeys.finishEntry(), var photo = active,
-              let i = model.find(photo.id), photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true,
-              photo.edits != snapshot.edits else { return }
-        // A saved state belongs to one version, even with Auto Sync on or the original offline.
-        before = false
-        photo.edits = snapshot.edits
-        saveChanges(at: [i], [photo])
+        guard canVersion, WorkspaceKeys.finishEntry(), let photo = active,
+              photo.snapshots?.contains(where: { $0.id == snapshot.id }) == true else { return }
+        // A snapshot belongs to one version, even with Auto Sync on.
+        updateEdits([photo.id]) { $0.edits = snapshot.edits }
     }
 }

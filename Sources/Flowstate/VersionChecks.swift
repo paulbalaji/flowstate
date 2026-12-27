@@ -74,6 +74,9 @@ import Grain
     }
     library.clearFilters()
     library.scope = .all
+    try bytes.write(to: url)
+    try Data([4]).write(to: raw.url)
+    library.showOriginalIssues([:])
     library.select(copy)
     library.send(.develop)
     try step { library.beginSnapshot(); library.saveSnapshot(" ") }
@@ -114,7 +117,9 @@ import Grain
         </r:RDF>
         """.utf8).write(to: xmp)
     guard let preset = Preset.discover(in: [xmp]).presets.first else { throw Failure("Missing preset") }
-    try step { library.change { preset.apply(to: &$0) } }
+    try checkOfflineEdits(root, preset: preset)
+    print("PASS saved preview blocks edits, mixed batches skip offline originals and reconnect restores editing")
+    try step { library.apply(preset, to: library.selected) }
     guard library.photos.map(\.edits.exposure) == [1, 2, 2] else { throw Failure("Preset targets") }
     var options = ExportOptions()
     options.format = .both
@@ -123,7 +128,6 @@ import Grain
         throw Failure("Copies broke RAW pairing or numbering")
     }
     let history = library.history(copy.id)
-    try bytes.write(to: url)
     try step { library.askToRemove(); library.confirmRemoval() }
     guard try catalogue.load().map(\.id) == [photo.id, raw.id], try Data(contentsOf: url) == bytes else {
         throw Failure("Copy removal affected original")
@@ -148,6 +152,94 @@ import Grain
 }
 
 private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+
+@MainActor private func checkOfflineEdits(_ root: URL, preset: Preset) throws {
+    let drive = root.appending(path: "Drive"), away = root.appending(path: "Away")
+    let file = drive.appending(path: "Proof.png")
+    try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: false)
+    try portraitPNG.write(to: file)
+    let db = try Catalogue(at: root.appending(path: "Offline edits"))
+    var source = try workspacePhoto(root.appending(path: "Source.png"), bytes: portraitPNG)
+    try portraitPNG.write(to: source.url)
+    let other = source.copyVersion()
+    source.edits.exposure = -1
+    try db.save([source, other])
+    let lib = try Library(catalogue: db)
+    lib.ingest([file], destination: nil, photographer: "")
+    defer { lib.stopMonitoring() }
+    try waitForJob(lib)
+    guard let photo = lib.photos.first(where: { $0.url == file }) else { throw Failure("Missing offline fixture") }
+    lib.select(photo)
+    lib.send(.develop)
+    lib.beginSnapshot()
+    lib.saveSnapshot("Original")
+    guard let snapshot = lib.active?.snapshots?.first else { throw Failure("Missing snapshot") }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    var edits = photo.edits
+    edits.exposure = 1
+    undo.beginUndoGrouping()
+    lib.commit(photo, edits)
+    // Try another edit before the monitor can report the missing drive.
+    try FileManager.default.moveItem(at: drive, to: away)
+    lib.commit(photo, photo.edits)
+    undo.endUndoGrouping()
+    guard lib.active?.edits == edits else { throw Failure("Edit raced the drive check") }
+    lib.startMonitoring()
+    try waitFor("Missing original went unnoticed") { lib.issue(for: photo) == .offline }
+    undo.undo()
+    guard lib.active?.edits == photo.edits else { throw Failure("Offline Undo") }
+    lib.run { _ = try await lib.viewer.load(photo, edge: 640) }
+    try waitForJob(lib)
+    undo.redo()
+    lib.undo = nil
+    guard lib.active?.edits == edits else { throw Failure("Offline Redo") }
+    lib.commit(photo, photo.edits)
+    lib.commit(photo, photo.edits, reset: true)
+    lib.applySnapshot(snapshot)
+    lib.send(.crop)
+    guard !lib.cropTool else { throw Failure("Offline crop opened") }
+    guard lib.active?.edits == edits else { throw Failure("Saved preview accepted an invisible edit") }
+
+    lib.select(source)
+    lib.selected = [source.id, other.id, photo.id]
+    lib.beginSettings(.copySettings)
+    lib.confirmSettings([.exposure])
+    lib.autoSync = true
+    func check(_ exposure: Double) throws {
+        let saved = try db.load()
+        guard saved.map(\.edits.exposure) == [exposure, exposure, 1], saved.last?.edits == edits else {
+            throw Failure("Mixed selection changed the wrong photos")
+        }
+    }
+    lib.syncImmediately()
+    try check(-1)
+    lib.apply(preset, to: lib.selected)
+    try check(2)
+    lib.paste()
+    try check(-1)
+    var adjustment = source.edits
+    adjustment.exposure = 3
+    lib.commit(source, adjustment)
+    try check(3)
+
+    lib.select(photo)
+    lib.change {
+        $0.rating = 4
+        $0.flag = .pick
+        $0.editKeywords("Proof", replacing: [])
+        $0.albums.insert("Print")
+    }
+    try FileManager.default.moveItem(at: away, to: drive)
+    lib.monitor?.request()
+    try waitFor("Original did not return") { lib.issue(for: photo) == nil }
+    lib.commit(photo, adjustment)
+    guard lib.current == photo.id, let saved = try db.load().last, saved.edits == adjustment,
+          saved.rating == 4, saved.flag == .pick, saved.keywords == ["Proof"], saved.albums.contains("Print") else {
+        throw Failure("Reconnect left Develop disabled or lost offline marks")
+    }
+}
 
 @MainActor private func waitForJob(_ lib: Library) throws {
     let end = Date(timeIntervalSinceNow: 10)
