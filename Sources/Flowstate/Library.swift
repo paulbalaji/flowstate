@@ -220,8 +220,12 @@ final class Library {
     var presenting: Bool { sheet != nil || error != nil }
 
     func cancelPresentation() {
-        if error != nil { error = nil }
-        else if subsetAction != nil { subsetAction = nil }
+        if error != nil {
+            error = nil
+            // UndoManager has finished moving the failed group to the other stack.
+            if undo?.redoActionName == "Retry Undo" { undo?.redo() }
+            else if undo?.undoActionName == "Retry Redo" { undo?.undo() }
+        } else if subsetAction != nil { subsetAction = nil }
         else { sheet = nil }
     }
 
@@ -767,14 +771,7 @@ final class Library {
         do {
             let prior = indices.map { photos[$0] }
             try catalogue.save(changed)
-            undo?.registerUndo(withTarget: self) { library in
-                MainActor.assumeIsolated {
-                    let restored = zip(indices, prior).map { i, old in
-                        library.photos[i].restoringChanges(from: old)
-                    }
-                    library.saveChanges(at: indices, restored)
-                }
-            }
+            registerUndo(at: indices, prior)
             for (i, p) in zip(indices, changed) {
                 if photos[i].edits != p.edits, p.id == current {
                     // Undo, Reset or Paste may replace the underlying crop.
@@ -790,7 +787,29 @@ final class Library {
             }
             if case .album(let title) = scope, !photos.contains(where: { $0.albums.contains(title) }) { scope = .all }
             index()
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            self.error = error.localizedDescription
+            guard let undo, undo.isUndoing || undo.isRedoing else { return }
+            // Moving this group back only restores the retry, without writing any photos.
+            undo.registerUndo(withTarget: self) { library in
+                MainActor.assumeIsolated {
+                    library.registerUndo(at: indices, changed)
+                    library.undo?.setActionName("")
+                }
+            }
+            undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
+        }
+    }
+
+    private func registerUndo(at indices: [Int], _ prior: [Photo]) {
+        undo?.registerUndo(withTarget: self) { library in
+            MainActor.assumeIsolated {
+                let restored = zip(indices, prior).map { i, old in
+                    library.photos[i].restoringChanges(from: old)
+                }
+                library.saveChanges(at: indices, restored)
+            }
+        }
     }
 
     func run(_ operation: @escaping @MainActor () async throws -> Void) {
@@ -861,7 +880,13 @@ final class Library {
         run { [self] in
             status = "Preparing import…"
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
-            let batch = try await ImportBatch(engine: worker, destination: destination, photographer: photographer, library: photos)
+            let batch: ImportBatch
+            do {
+                batch = try await ImportBatch(engine: worker, destination: destination, photographer: photographer, library: photos)
+            } catch is CancellationError {
+                status = "Cancelled  ·  0 imported  ·  0 skipped  ·  0 failed"
+                return
+            }
             var added = 0, skipped = 0
             var failures = [String]()
             var first: Photo?
@@ -875,7 +900,7 @@ final class Library {
                 }
             }
             for (i, file) in files.enumerated() {
-                try Task.checkCancellation()
+                if Task.isCancelled { break }
                 status = "Importing \(i+1) of \(files.count)  ·  \(file.lastPathComponent)"
                 do {
                     try await discovery?.validateAddition(file)
@@ -887,11 +912,14 @@ final class Library {
                     if first == nil { first = photo }
                     added += 1
                     if added == 1 || added % 25 == 0 { index() }
-                } catch is CancellationError { throw CancellationError() }
-                catch { failures.append("\(file.lastPathComponent) · \(error.localizedDescription)") }
+                } catch is CancellationError { break }
+                catch { failures.append("\(file.path) · \(error.localizedDescription)") }
             }
-            status = "\(added) imported  ·  \(skipped) skipped  ·  \(failures.count) failed"
-            if !failures.isEmpty { error = failures.prefix(6).joined(separator: "\n") }
+            let counts = "\(added) imported  ·  \(skipped) skipped  ·  \(failures.count) failed"
+            status = Task.isCancelled ? "Cancelled  ·  " + counts : counts
+            if !failures.isEmpty || error != nil {
+                error = ([error, status].compactMap { $0 } + failures).joined(separator: "\n")
+            }
         }
     }
 

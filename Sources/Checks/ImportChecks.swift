@@ -61,8 +61,10 @@ extension Checks {
         let renamed = cardA.appending(path: "renamed.jpg")
         try manager.copyItem(at: a, to: renamed)
         let next = try await ImportBatch(engine: engine, destination: folderC, photographer: "", library: reopened)
-        try expect(try await next.add(renamed) == nil, "existing catalogue copy elsewhere skips renamed card photo")
-        try expect(try manager.contentsOfDirectory(atPath: folderC.path).isEmpty, "skipped transfer writes no files")
+        let third = folderC.appending(path: renamed.lastPathComponent)
+        try expect(try await next.add(renamed)?.url == third && Data(contentsOf: third) == originalA,
+                   "a catalogue copy elsewhere cannot suppress transfer to the chosen folder")
+        try manager.removeItem(at: third)
 
         try originalA.write(to: sam.url)
         let references = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: reopened)
