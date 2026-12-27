@@ -1425,6 +1425,10 @@ let menuCheck = "--check-menu"
     guard (window.firstResponder as? NSTextView)?.string == "px5" else { throw Failure("The photographer's name lost a key") }
     try key(53, "\u{1b}")
     guard lib.sheet == nil else { throw Failure("Escape does not close Import") }
+    try stage.photoHasKeys(after: "Escape")
+    try key(23, "5")
+    guard lib.photos[0].rating == 5, lib.filter.search.isEmpty else { throw Failure("5 does not rate the photo after Escape: \(stage.state)") }
+    try key(29, "0")
     try untouched("Escape")
 
     try open()
