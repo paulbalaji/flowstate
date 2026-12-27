@@ -1,4 +1,5 @@
 #import <Metal/Metal.h>
+#include "preview.h"
 
 // Zig plans the passes and owns the lifetime of the picture. All offsets,
 // dimensions and byte counts are for tightly packed buffers.
@@ -42,13 +43,14 @@ bool sg_metal_available(void) {
     @autoreleasepool { return MTLCreateSystemDefaultDevice() != nil; }
 }
 
-void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void *samples,
-                       void **pixels, void **output, void **data) {
+void *sg_metal_library(void) {
     @autoreleasepool {
         static dispatch_once_t once;
         dispatch_once(&once, ^{
             id<MTLDevice> device = MTLCreateSystemDefaultDevice();
             if (!device) return;
+            NSError *error = nil;
+#ifdef METAL_SOURCE
             MTLCompileOptions *options = [MTLCompileOptions new];
             // The language of macOS 14, so every Mac compiles the same shader.
             options.languageVersion = MTLLanguageVersion3_1;
@@ -58,13 +60,30 @@ void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void *sa
             } else {
                 options.fastMathEnabled = NO;
             }
-            NSError *error = nil;
-            library = [device newLibraryWithSource:[NSString stringWithUTF8String:source] options:options error:&error];
+            NSString *text = [[NSString alloc] initWithBytes:shader length:shader_len encoding:NSUTF8StringEncoding];
+            library = [device newLibraryWithSource:text options:options error:&error];
+#else
+            dispatch_data_t data = dispatch_data_create(shader, shader_len, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+            library = [device newLibraryWithData:data error:&error];
+#endif
             if (!library) NSLog(@"Develop preview failed: %@", error);
             pipelines = [NSCache new];
             pipelines.countLimit = 128;
         });
-        if (!library) return NULL;
+        return (__bridge void *)library;
+    }
+}
+
+#ifdef CHECK_METAL
+int main(void) {
+    return sg_metal_available() && !sg_metal_library();
+}
+#endif
+
+void *sg_metal_prepare(size_t bytes, size_t tables, void *samples,
+                       void **pixels, void **output, void **data) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return NULL;
         SGPreview *picture = [SGPreview new];
         picture->queue = [library.device newCommandQueue];
         const size_t sizes[] = {bytes, bytes / 3 * 2, tables};
@@ -90,9 +109,14 @@ void *sg_metal_prepare(const char *source, size_t bytes, size_t tables, void *sa
     }
 }
 
-bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, double *seconds) {
+bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, double *seconds, void *target) {
     @autoreleasepool {
         SGPreview *picture = (__bridge SGPreview *)handle;
+        id<MTLTexture> texture = (__bridge id<MTLTexture>)target;
+        if (texture && (count == 0 || texture.width != passes[count - 1].width ||
+                        texture.height != passes[count - 1].height ||
+                        texture.pixelFormat != MTLPixelFormatRGBA16Unorm ||
+                        !(texture.usage & MTLTextureUsageShaderWrite))) return false;
         for (unsigned i = 3; i < 11; ++i) {
             if (sizes[i] <= picture->buffers[i].length) continue;
             picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModePrivate];
@@ -109,6 +133,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
                 [encoder endEncoding];
                 return false;
             }
+            if (texture && i == count - 1) [encoder setTexture:texture atIndex:0];
             [encoder setComputePipelineState:state];
             for (unsigned j = 0; j < 4; ++j)
                 [encoder setBuffer:picture->buffers[pass->slots[j]] offset:0 atIndex:j];

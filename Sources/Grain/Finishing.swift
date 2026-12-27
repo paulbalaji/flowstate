@@ -1,3 +1,14 @@
+package enum GrainType: UInt32, Codable, CaseIterable, Sendable {
+    case standard, speckled, coarse, softColour, nightColour
+}
+
+// Catalogues saved before the grain picker have only the three sliders.
+private extension KeyedDecodingContainer {
+    func decode(_ type: GrainType.Type, forKey key: Key) throws -> GrainType {
+        try decodeIfPresent(type, forKey: key) ?? .standard
+    }
+}
+
 package struct FinishingEdits: Codable, Hashable, Sendable {
     package var sharpen = 0.0
     package var radius = 1.0
@@ -30,6 +41,7 @@ package struct FinishingEdits: Codable, Hashable, Sendable {
     package var feather = 50.0
     package var highlights = 0.0
 
+    package var grainType = GrainType.standard
     package var grain = 0.0
     package var size = 25.0
     package var roughness = 50.0
@@ -68,6 +80,8 @@ package struct FinishingEdits: Codable, Hashable, Sendable {
         case "GrainFrequency" where (0...100).contains(value): roughness = value
         default: return false
         }
+        // An imported Lightroom grain recipe always uses Standard.
+        if key.hasPrefix("Grain") { grainType = .standard }
         return true
     }
 }

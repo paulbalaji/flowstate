@@ -2,6 +2,7 @@
 //! as the export path. The native boundary only dispatches Metal commands.
 const std = @import("std");
 const d = @import("develop.zig");
+const rgb_source = @import("rgb_develop.zig");
 const raw = @import("raw_develop.zig");
 const gamut = @import("gamut.zig");
 const sdr = @import("sdr_profile.zig");
@@ -17,6 +18,7 @@ const Pixel = [4]u16;
 const geometry = @import("geometry.zig");
 const Mask = @import("vignette.zig").Mask;
 const Span = @import("grain.zig").Span;
+const FieldKey = @import("grain.zig").FieldKey;
 const Falloff = extern struct { width: u32, height: u32, strength: f32, power: f32 };
 const Effects = extern struct {
     width: u32,
@@ -28,8 +30,10 @@ const Effects = extern struct {
     darken: u32 = 0,
     amplitude: [2]f32 = @splat(0),
     taper: f32 = 0,
+    slope: f32 = 0,
+    dye: [2]f32 = @splat(0),
 };
-const Grain = extern struct { width: u32, cells: [2]f32, reject: [2]f32, seeds: [2]u32 };
+const Grain = extern struct { width: u32, whole: [2]f32, seeds: [2]u32 };
 const Geometry = extern struct {
     width: u32,
     height: u32,
@@ -56,8 +60,8 @@ fn pair(v: @Vector(2, f64)) [2]f32 {
 
 const Metal = opaque {};
 extern fn sg_metal_available() bool;
-extern fn sg_metal_prepare([*:0]const u8, usize, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
-extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64) bool;
+extern fn sg_metal_prepare(usize, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables) ?*Metal;
+extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_release(*Metal) void;
 
 const Pass = extern struct {
@@ -149,7 +153,7 @@ const Plan = struct {
         };
         const stride: usize = switch (kind) {
             0, 1 => 32,
-            3 => 16,
+            3 => 12,
             else => 8,
         };
         self.sizes[6] = @max(self.sizes[6], w * h * stride);
@@ -158,6 +162,11 @@ const Plan = struct {
         // overwriting the cached spatial result or geometry.
         const dst: u32 = if (kind == 3) (if (src == 7) 8 else 7) else next(src);
         self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
+        if (kind == 3) {
+            self.add("soften", 0, w, h, .{ src, 6, 0, 0 }, data);
+            self.add("soften", 1, w, h, .{ 6, dst, 0, 0 }, data);
+            return;
+        }
         self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, noise }, data);
         self.add("down", kind, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
     }
@@ -290,6 +299,7 @@ const Tables = extern struct {
     neutral: sdr.Linear,
     warm_cast: f32,
     source_tone: tone.Table,
+    profile_tone: tone.Table,
     contrast: tone.Table,
     ends: tone.Table,
     point: [4]curves.Table,
@@ -309,6 +319,8 @@ const Colour = extern struct {
     hues: [3]f32,
     sat: [3]f32,
     count: u32,
+    profile_saturation: f32 = 1,
+    contrast: u32,
 };
 
 const Source = extern struct {
@@ -326,9 +338,8 @@ const Preview = struct {
     frame: ?*const raw.Prepared,
     linear: bool,
     previous: ?raw.Settings = null,
-    cells: [2]f64 = .{ 0, 0 },
-    reject: f32 = 0,
-    grain_size: [2]usize = .{ 0, 0 },
+    rgb_profile: ?[2]f32 = null,
+    grain_key: ?FieldKey = null,
     spatial_slot: u32 = 4,
     edits: restart.Cache = .{},
 
@@ -354,10 +365,19 @@ const Preview = struct {
         if (self.frame) |frame| {
             flags |= 2;
             sensor = .{ .pivot_ev = frame.pivot_ev };
-            if (frame.rotation == .half) flags |= 1 << 26;
+            if (frame.reduced and frame.rotation == .half) flags |= 1 << 26;
             try self.camera(frame, options);
-        } else if (options.exposure_ev > 0) {
-            @import("rgb_develop.zig").buildExposure(&t.source_tone, options.exposure_ev);
+        } else if (options.custom_white) {
+            const light = try rgb_source.lighting(.{ .exposure_ev = options.exposure_ev, .temperature = options.temperature, .tint = options.tint });
+            if (light) |columns| {
+                for (columns, 0..) |column, c| {
+                    inline for (0..3) |r| t.camera_matrix[r][c] = column[r];
+                }
+                flags |= 1 << 29;
+            }
+        }
+        if (self.frame == null and options.exposure_ev > 0) {
+            rgb_source.buildExposure(&t.source_tone, options.exposure_ev);
         }
         if (!std.meta.eql(s.calibration, @TypeOf(s.calibration){})) {
             try s.calibration.validate();
@@ -366,10 +386,8 @@ const Preview = struct {
 
         if (!(@abs(s.contrast) <= 100 and @abs(s.whites) <= 100 and @abs(s.blacks) <= 100 and
             @abs(s.vibrance) <= 100 and @abs(s.saturation) <= 100)) return error.InvalidAmount;
-        if (s.contrast != 0) {
-            tone.build(&t.contrast, sensor, s, true);
-            flags |= 8;
-        }
+        // Exposure and Contrast share the pipeline already on screen.
+        if (s.contrast != 0) tone.build(&t.contrast, sensor, s, true);
         if (s.whites != 0 or s.blacks != 0) {
             tone.build(&t.ends, sensor, s, false);
             flags |= 16;
@@ -393,7 +411,7 @@ const Preview = struct {
         } else if (options.monochrome or s.black_and_white) {
             // Hue and gamut adjustments in the camera step preserve Y.
             // Keep RGB only when another control still needs the channels.
-            const needs_colour = flags & (4 | 8 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
+            const needs_colour = s.contrast != 0 or flags & (4 | 16 | 32 | 64 | 128 | 256 | 512) != 0 or s.highlights != 0 or s.shadows != 0;
             flags |= if (self.frame != null and !needs_colour) @as(u32, 1 << 15) else 2048;
         }
         if (s.vibrance != 0 and !grey and !options.monochrome and !s.black_and_white) flags |= 4096;
@@ -410,20 +428,29 @@ const Preview = struct {
             .exposure = @floatCast(@exp2(options.exposure_ev)),
             .count = @intCast(self.width * self.height),
             .vibrance = s.vibrance / 100,
+            .contrast = @intFromBool(s.contrast != 0),
             .saturation = 1 + s.saturation / 100,
             .tint = s.calibration.shadow_tint,
             .hues = s.calibration.hue,
             .sat = s.calibration.saturation,
         };
+        // Finished-picture profiles apply contrast and saturation ahead of
+        // Calibration. Reuse the RAW tone table since these are exclusive.
+        if (self.rgb_profile) |profile| {
+            tone.build(&t.profile_tone, null, .{ .contrast = profile[0] }, true);
+            data.profile_saturation = 1 + profile[1] / 100;
+            flags |= 1 << 30;
+        }
         var src: u32 = 0;
         if (s.highlights != 0 or s.shadows != 0) {
-            // Camera, Calibration, Contrast, and endpoints.
-            const early = 2 | 4 | 8 | 16 | (1 << 26);
+            // Camera, RGB lighting and profiles, Calibration, Contrast and endpoints.
+            const early = 2 | 4 | 16 | (1 << 26) | (3 << 29);
             plan.sizes[3] = self.width * self.height * 12;
             plan.add("colour", flags & early, self.width, self.height, .{ 0, 3, 0, 0 }, data);
             try plan.local(self.width, self.height, s);
             flags &= ~@as(u32, early);
             data.exposure = 1;
+            data.contrast = 0;
             src = 3;
         }
         plan.add("colour", flags, self.width, self.height, .{ src, dst, 0, 0 }, data);
@@ -490,10 +517,7 @@ const Preview = struct {
             data.darken = @intFromBool(mask.darken);
         }
         if (s.grain != 0) {
-            const edge: f64 = @floatFromInt(@max(g.width, g.height));
-            const native = @max(edge, @round(@max(g.size[0], g.size[1]) * @as(f64, @floatFromInt(self.edge)) / @as(f64, @floatFromInt(@max(w, h)))));
-            const scale = @as(f32, @floatCast(edge)) / @as(f32, @floatCast(native));
-            const grain = try @import("grain.zig").Plan.init(@intFromFloat(native), scale, s);
+            const grain = try @import("grain.zig").Plan.init(g.grain_edge, self.edge, s);
             if (grain.radius > 0) {
                 if (grain.radius > 2048) return error.InvalidPicture;
                 if (s.vignette != 0) {
@@ -502,39 +526,49 @@ const Preview = struct {
                     input = 8;
                     flags = 0;
                 }
-                plan.window(input, g.width, g.height, 3, grain.radius * scale, 0, 0, 0);
-                plan.window(7, g.width, g.height, 3, grain.radius * scale, 0, 0, 0);
+                plan.window(input, g.width, g.height, 3, grain.radius, 0, 0, 0);
+                plan.window(7, g.width, g.height, 3, grain.radius, 0, 0, 0);
                 input = 8;
             }
             const fine, const coarse = grain.layers;
-            const cells = [2]f64{ fine.cell, coarse.cell };
+            const key = FieldKey.init(g.width, g.height, g.grain_edge, self.edge, s);
             plan.sizes[10] = area * 8;
-            const dims = [2]usize{ g.width, g.height };
-            if (!std.meta.eql(self.cells, cells) or self.reject != coarse.reject or self.grain_size[0] != dims[0] or self.grain_size[1] != dims[1]) {
+            if (self.grain_key == null or !std.meta.eql(self.grain_key.?, key)) {
                 for (0..@max(g.width, g.height)) |i| {
-                    inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, 1 / cells[k]);
+                    inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, grain.layers[k]);
                 }
                 plan.add("grainField", 0, g.width, g.height, .{ 10, 0, 0, 0 }, Grain{
                     .width = @intCast(g.width),
-                    .cells = .{ @floatCast(fine.cell), @floatCast(coarse.cell) },
-                    .reject = .{ fine.reject, coarse.reject },
+                    .whole = .{ fine.whole(), coarse.whole() },
                     .seeds = .{ fine.seed, coarse.seed },
                 });
-                self.reject = coarse.reject;
-                self.cells = cells;
-                self.grain_size = dims;
+                self.grain_key = key;
             }
             data.amplitude = .{ fine.amplitude, coarse.amplitude };
             data.taper = grain.taper;
+            data.slope = grain.slope;
+            data.dye = .{ fine.dye, coarse.dye };
             flags |= 2;
         }
         if (self.linear) flags |= 1 << 27;
         plan.add("deliver", flags, g.width, g.height, .{ input, 1, if (s.grain != 0) 10 else 0, 0 }, data);
     }
 
-    fn render(self: *Preview, options: raw.Settings, seconds: *f64) !void {
+    fn submit(self: *Preview, plan: *Plan, seconds: *f64, target: ?*anyopaque) !void {
+        if (target != null) {
+            const final = &plan.passes[plan.count - 1];
+            final.features |= 1 << 28;
+            // Finished-picture export encodes ProPhoto directly. Only the
+            // camera pipeline and explicit destinations compress gamut.
+            if (self.frame == null and !self.linear) final.features |= 1 << 31;
+        }
+        if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, seconds, target)) return error.Metal;
+    }
+
+    fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque) !void {
         if (!(@abs(options.exposure_ev) <= 5)) return error.InvalidAmount;
-        const s = if (options.develop) |settings| settings.* else d.Settings{};
+        var s = if (options.develop) |settings| settings.* else d.Settings{};
+        if (options.monochrome) s.black_and_white = true;
         var plan = Plan{};
         const w = self.width;
         const h = self.height;
@@ -547,28 +581,52 @@ const Preview = struct {
         const first = if (same) self.edits.changed(s) else restart.Stage.calibration;
         errdefer {
             self.previous = null;
-            self.cells = .{ 0, 0 };
+            self.grain_key = null;
         }
         // With no later controls, specialise away the intermediate.
-        if (s.texture == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and
-            s.sharpen == 0 and s.lens_amount == 0 and s.vignette == 0 and s.grain == 0 and
-            geometry.unchanged(w, h, s))
-        {
+        if (colourOnly(w, h, s)) {
             self.previous = null;
             try self.colour(&plan, options, s, 1, true);
-            if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, seconds)) return error.Metal;
+            try self.submit(&plan, seconds, target);
             return;
         }
         plan.sizes[4] = w * h * 12;
         if (@backingInt(first) < @backingInt(restart.Stage.texture)) try self.colour(&plan, options, s, 4, false);
         if (@backingInt(first) < @backingInt(restart.Stage.distortion)) self.spatial_slot = try plan.spatial(w, h, self.edge, s);
         try self.finish(&plan, s, self.spatial_slot, first);
-        if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, seconds)) return error.Metal;
+        try self.submit(&plan, seconds, target);
         try self.edits.remember(s);
         self.edits.stage = .grain;
         self.previous = camera_settings;
     }
 };
+
+fn colourOnly(w: usize, h: usize, s: d.Settings) bool {
+    return s.texture == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and
+        s.sharpen == 0 and s.lens_amount == 0 and s.vignette == 0 and s.grain == 0 and geometry.unchanged(w, h, s);
+}
+
+// Direct camera samples can use the same fused colour pass at any position.
+// A scene key, pyramid or neighbourhood must never be measured on a section.
+pub export fn sg_preview_local(w: usize, h: usize, s: *const d.Settings) bool {
+    return s.highlights == 0 and s.shadows == 0 and colourOnly(w, h, s.*);
+}
+
+pub export fn sg_preview_region(frame: *const raw.Prepared, rect: @import("region.zig").Rect) ?*Preview {
+    if (frame.reduced or frame.colour.storage.len < frame.width * frame.height or
+        rect.x +| rect.width > frame.width or rect.y +| rect.height > frame.height) return null;
+    var input: [*]f32 = undefined;
+    const preview = sg_preview_prepare(rect.width, rect.height, @max(rect.width, rect.height), null, &input) orelse return null;
+    preview.frame = frame;
+    for (0..rect.height) |y| {
+        for (0..rect.width) |x| {
+            const pixel = frame.colour.storage[frame.sensorIndex(x + rect.x, y + rect.y)];
+            const dest = input[3 * (y * rect.width + x) ..][0..3];
+            inline for (pixel, dest) |v, *c| c.* = @floatFromInt(v);
+        }
+    }
+    return preview;
+}
 
 pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*const Source, input: *[*]f32) ?*Preview {
     if (w == 0 or h == 0 or edge > std.math.maxInt(u32) or @max(w, h) > @min(edge, 4096)) return null;
@@ -583,7 +641,7 @@ pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*cons
     var output: [*]Pixel = undefined;
     var tables: *Tables = undefined;
     const samples = if (src.frame) |frame| frame.colour.averages.ptr else null;
-    const metal = sg_metal_prepare(@embedFile("preview.metal"), w * h * 12, @sizeOf(Tables), samples, input, &output, &tables) orelse {
+    const metal = sg_metal_prepare(w * h * 12, @sizeOf(Tables), samples, input, &output, &tables) orelse {
         allocator.destroy(p);
         return null;
     };
@@ -598,8 +656,40 @@ pub export fn sg_preview_prepare(w: usize, h: usize, edge: usize, source: ?*cons
 }
 
 pub export fn sg_preview_render(p: *Preview, options: *const raw.Settings, seconds: *f64) ?[*]const Pixel {
-    p.render(options.*, seconds) catch return null;
+    p.render(options.*, seconds, null) catch return null;
     return p.output;
+}
+
+// Decode once into the shared input with the same table as export. Alpha
+// needs a separate geometry plane and stays with the RGBA export stages.
+pub export fn sg_preview_decode(input: [*]f32, source: [*]const Pixel, w: usize, h: usize) bool {
+    if (w == 0 or h == 0 or @max(w, h) > 4096) return false;
+    const pixels = source[0 .. w * h];
+    for (pixels) |pixel| if (pixel[3] != 65535) return false;
+    var picture = d.Picture{ .pixels = input[0 .. w * h * 3], .width = w, .height = h, .full_long_edge = @max(w, h) };
+    const job = rgb_source.Source{ .pixels = pixels, .light = null, .response = null };
+    d.parallel(&picture, &job, rgb_source.Source.rows) catch return false;
+    return true;
+}
+
+pub export fn sg_preview_texture(p: *Preview, settings: *const raw.Settings, target: *anyopaque) bool {
+    var seconds: f64 = undefined;
+    p.render(settings.*, &seconds, target) catch return false;
+    return true;
+}
+
+pub export fn sg_rgb_texture(p: *Preview, settings: *const rgb_source.Settings, target: *anyopaque) bool {
+    if (p.frame != null) return false;
+    const profile: ?[2]f32 = if (settings.profile) |s| .{ s.contrast, s.saturation } else null;
+    if (!std.meta.eql(profile, p.rgb_profile)) p.previous = null;
+    p.rgb_profile = profile;
+    return sg_preview_texture(p, &.{
+        .exposure_ev = settings.exposure_ev,
+        .temperature = settings.temperature,
+        .tint = settings.tint,
+        .custom_white = settings.temperature != 6500 or settings.tint != 0,
+        .develop = settings.develop,
+    }, target);
 }
 
 pub export fn sg_preview_release(p: ?*Preview) void {
@@ -643,7 +733,7 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
         .grain = 24,
     };
     var scratch: [w * h * 3]f32 = undefined;
-    for (0..7) |step| {
+    for (0..10) |step| {
         switch (step) {
             0 => {},
             1 => s.grain = 43,
@@ -651,7 +741,13 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
             3 => s.turns = 2,
             4 => s.clarity = -35,
             5 => s.dehaze = -25,
-            else => s.calibration.shadow_tint = 15,
+            6 => s.calibration.shadow_tint = 15,
+            7 => {
+                s.grain_type = 4;
+                s.size = 60;
+            },
+            8 => s.grain_type = 2,
+            else => s.grain_type = 0,
         }
         @memcpy(&scratch, pixels[0..scratch.len]);
         var picture = d.Picture{ .width = w, .height = h, .full_long_edge = 415, .pixels = &scratch };
@@ -665,6 +761,67 @@ test "preview restarts keep signed shadows, local tone, transformed edges and gr
             }
         }
     }
+}
+
+// A flat patch isolates the field integral from image resampling. A
+// moderate Amount keeps all channels below the sample limiter.
+fn checkGrainReduction(metal: ?*Preview) !void {
+    const w = 4096;
+    const h = 32;
+    const full = try std.testing.allocator.alloc(f32, w * h * 3);
+    defer std.testing.allocator.free(full);
+    const small = try std.testing.allocator.alloc(f32, full.len);
+    defer std.testing.allocator.free(small);
+    for (0..5) |kind| {
+        var s = d.Settings{ .grain = 25, .grain_type = @intCast(kind) };
+        @memset(full, 0.4);
+        var pic = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = full };
+        try d.apply(&pic, s, std.testing.allocator);
+        for ([_]usize{ 2, 16 }) |factor| {
+            s.edge = w / factor;
+            for ([_]f64{ 0, 0.375 }) |margin| {
+                s.crop = .{ margin, margin, 1 - margin, 1 - margin };
+                var seconds: f64 = undefined;
+                const out = if (metal) |preview| sg_preview_render(preview, &.{ .develop = &s }, &seconds) orelse return error.Metal else null;
+                if (out == null) {
+                    @memset(small, 0.4);
+                    var export_pic = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = small };
+                    try d.apply(&export_pic, s, std.testing.allocator);
+                    try std.testing.expectEqual(s.edge, export_pic.width);
+                    try std.testing.expectEqual(h / factor, export_pic.height);
+                }
+                for (0..h / factor) |y| {
+                    const rows = pic.rows(y * factor, (y + 1) * factor);
+                    for (0..s.edge) |x| {
+                        var mean: [3]f64 = @splat(0);
+                        for (0..factor) |j| {
+                            for (rows[j * w + x * factor ..][0..factor]) |pixel| {
+                                for (&mean, pixel) |*sum, v| sum.* += v;
+                            }
+                        }
+                        const i = y * s.edge + x;
+                        for (mean, 0..) |sum, c| {
+                            const expected = sum / @as(f64, @floatFromInt(factor * factor));
+                            const actual: f64 = if (out) |data| @as(f64, @floatFromInt(data[i][c])) / 65535 else small[i * 3 + c];
+                            try std.testing.expectApproxEqAbs(expected, actual, @as(f64, if (out == null) 1e-6 else 0.00002));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "small exports integrate the same grain for the whole photo and a quarter crop" {
+    try checkGrainReduction(null);
+}
+
+test "Metal previews and thumbnails integrate the same grain for the whole photo and a quarter crop" {
+    var pixels: [*]f32 = undefined;
+    const preview = sg_preview_prepare(2048, 16, 4096, &.{ .matrix = &gamut.prophoto }, &pixels) orelse return unavailable();
+    defer sg_preview_release(preview);
+    @memset(pixels[0 .. 2048 * 16 * 3], 0.4);
+    try checkGrainReduction(preview);
 }
 
 test "reduced RAW keeps fractional camera colours and reverses the crop across profile and exposure changes" {
@@ -700,6 +857,37 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
         const actual = sg_preview_render(preview, &options, &seconds) orelse return error.Metal;
         for (expected, actual[0..w]) |reference, result| {
             for (reference, result) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+        }
+    }
+}
+
+test "live RAW sections rotate the sensor once and keep the same pixels across exposure changes" {
+    var samples: [8][3]u16 = .{
+        @splat(0),                .{ 335, 690, 432 },       .{ 5111, 12456, 16789 }, @splat(1256),
+        .{ 27391, 34012, 26098 }, .{ 65535, 33012, 21005 }, @splat(65535),           @splat(7521),
+    };
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .storage = &samples },
+        .width = 4,
+        .height = 2,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+        .rotation = .half,
+    };
+    const rect = @import("region.zig").Rect{ .x = 1, .width = 2, .height = 2 };
+    const section = sg_preview_region(&frame, rect) orelse return unavailable();
+    defer sg_preview_release(section);
+    for ([_]f64{ 0, -1.25, 1.5 }) |ev| {
+        const edits = d.Settings{};
+        const options = raw.Settings{ .exposure_ev = ev, .develop = &edits };
+        var full: [8]Pixel = undefined;
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, &full, 4, 2, &options));
+        var seconds: f64 = undefined;
+        const actual = sg_preview_render(section, &options, &seconds) orelse return error.Metal;
+        for (actual[0..4], [_]usize{ 1, 2, 5, 6 }) |pixel, i| {
+            for (full[i], pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
         }
     }
 }

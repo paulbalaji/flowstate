@@ -95,6 +95,7 @@ import UniformTypeIdentifiers
         try await exportFailureChecks(engine: engine, root: root)
         try await editSettingsChecks(root: root)
         try await engineChecks(photo, root: root)
+        try await canvasChecks(root)
         try await identityReplayChecks(root: root)
         try await originalAuditChecks(root: root)
         try await discoveryChecks(root: root)
@@ -328,7 +329,11 @@ import UniformTypeIdentifiers
         try Data(inactive.utf8).write(to: xmp)
         guard let dormant = Preset.discover(in: [xmp]).presets.first else { throw Failure("Missing preset.") }
         negative.edits = Edits()
+        var styled = FinishingEdits()
+        styled.grainType = .nightColour
+        negative.edits.finishing = styled
         dormant.apply(to: &negative)
+        try expect(negative.edits.finishing?.grainType == .standard, "Lightroom grain uses Standard")
         dormant.apply(to: &renderedSibling)
         try expect(renderedSibling.edits.modifiedGroups == [.sharpening, .luminanceNoise, .colorNoise,
                     .grading, .parametricCurve, .lensVignette, .vignette, .grain],

@@ -4,6 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 action=$1
 build=(swift build -c release)
+unset FLOWSTATE_TIMING
+if [[ $action == timing ]]; then
+    # The hooks need a compile flag. Keep these objects away from the app's.
+    export FLOWSTATE_TIMING=1
+    build+=(--scratch-path .build/timing)
+fi
 # The library needs no engine, so it can compile at the same time.
 if [[ $action == library ]]; then exec "${build[@]}" --target Grain >&2; fi
 engine=$2
@@ -34,6 +40,7 @@ case "$action" in
     render) tool RenderPairs "$@"; exit ;;
     bench) tool KernelBench "$@"; exit ;;
     workflow) tool WorkflowBench "$@"; exit ;;
+    timing) tool WindowBench "$@"; exit ;;
     app) ;;
     *) exit 2 ;;
 esac

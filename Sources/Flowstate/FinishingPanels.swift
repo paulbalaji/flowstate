@@ -140,6 +140,15 @@ struct GrainPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            StudioPicker("Grain type", selection: $value.grainType, options: GrainType.allCases) { type in
+                switch type {
+                case .standard: "Standard"
+                case .speckled: "Speckled"
+                case .coarse: "Coarse"
+                case .softColour: "Soft Colour"
+                case .nightColour: "Night Colour"
+                }
+            }
             DevelopSlider("Amount", value: $value.grain, range: 0...100)
             DevelopSlider("Size", value: $value.size, range: 0...100, neutral: 25)
                 .available(when: value.grain > 0)

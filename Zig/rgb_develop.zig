@@ -124,7 +124,7 @@ pub fn buildExposure(table: *tone.Table, ev: f64) void {
 // Combine negative exposure and white balance in one matrix. The
 // picture is already balanced, so 6500 K and 0 mean as it is. Scaling the
 // Bradford cones moves the chosen white to that point.
-fn lighting(edits: Settings) !?[3]@Vector(3, f32) {
+pub fn lighting(edits: Settings) !?[3]@Vector(3, f32) {
     const gain = @exp2(@min(0, edits.exposure_ev));
     if (gain == 1 and edits.temperature == 6500 and edits.tint == 0) return null;
     const from = try wb.sliderCones(edits.temperature, edits.tint);
@@ -148,12 +148,12 @@ fn encodeRows(output: []Pixel, picture: *stages.Picture, first: usize, end: usiz
     }
 }
 
-const Source = struct {
+pub const Source = struct {
     pixels: []const Pixel,
     light: ?[3]@Vector(3, f32),
     response: ?*const tone.Table,
 
-    fn rows(self: *const Source, picture: *stages.Picture, first: usize, end: usize) void {
+    pub fn rows(self: *const Source, picture: *stages.Picture, first: usize, end: usize) void {
         const table = &sdr.tables().decode;
         for (picture.rows(first, end), self.pixels[first * picture.width .. end * picture.width]) |*rgb, pixel| {
             for (rgb, pixel[0..3]) |*v, code| v.* = @floatCast(table[code]);

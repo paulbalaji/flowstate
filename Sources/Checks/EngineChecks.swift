@@ -237,6 +237,7 @@ extension Checks {
         let several = try await time { edited(&$0) }, all = try await time { edited(&$0); costly(&$0) }
         print("Timing \(name): exposure with several controls set \(several), with every control set \(all)")
 
+        try await checkRawCanvas(photo, viewer: engine)
         let monochrome = try await bytes(engine.preview(mono, edge: 2048))
         try expect(try bytes(colour) != monochrome, "\(name) profiles differ")
         var tinted = 0

@@ -1,6 +1,8 @@
 import AppKit
+import CoreImage
 import Grain
 import Flowstate
+import Metal
 import SwiftUI
 
 // Render the real SwiftUI workspace in an isolated window. Never capture the
@@ -13,6 +15,33 @@ enum Screenshots {
             FileHandle.standardError.write(Data("Capture failed: \(error.localizedDescription)\n".utf8))
             exit(1)
         }
+    }
+
+    // cacheDisplay omits CAMetalLayer contents. Composite those same textures
+    // into the offscreen bitmap only in this tool. No screen recording needed.
+    private static func includePhotos(_ view: NSView, in bitmap: NSBitmapImageRep) throws {
+        // Virtual CI hosts can still check the workspace layout.
+        guard MTLCreateSystemDefaultDevice() != nil else {
+            print("SKIP photo composition without a Metal device")
+            return
+        }
+        guard let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext,
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw Failure("No photo context.") }
+        let ci = CIContext()
+        func draw(_ child: NSView) throws {
+            if let surface = child as? PhotoSurface {
+                guard let frame = try surface.captureTexture(),
+                      let source = CIImage(mtlTexture: frame, options: [.colorSpace: space]) else {
+                    throw Failure("Photo is not ready.")
+                }
+                let upright = source.transformed(by: CGAffineTransform(translationX: 0, y: source.extent.height).scaledBy(x: 1, y: -1))
+                guard let image = ci.createCGImage(upright, from: upright.extent) else { throw Failure("No photo.") }
+                let rect = child.convert(child.bounds, to: nil)
+                context.draw(image, in: rect)
+            }
+            for subview in child.subviews { try draw(subview) }
+        }
+        try draw(view)
     }
 
     private static func capture() async throws {
@@ -50,6 +79,11 @@ enum Screenshots {
             try catalogue.save([photo])
         }
         _ = NSApplication.shared
+        if let device = MTLCreateSystemDefaultDevice() {
+            NSLog("Offscreen capture on %@. Compositing prepared textures without presenting drawables.", device.name)
+        } else {
+            NSLog("No Metal device. Capturing the workspace layout only.")
+        }
         for name in ["develop", "library"] {
             let view = try previewWorkspace(catalogue: catalogue, develop: name == "develop")
             let size = CGSize(width: 1320, height: 830)
@@ -58,11 +92,14 @@ enum Screenshots {
                                   backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = host
+            NSLog("Laying out %@", name)
             window.layoutIfNeeded()
             try await Task.sleep(for: .seconds(2))
             host.layoutSubtreeIfNeeded()
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("No bitmap.") }
+            NSLog("Capturing %@", name)
             host.cacheDisplay(in: host.bounds, to: bitmap)
+            try includePhotos(host, in: bitmap)
             guard let bytes = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.94]) else { throw Failure("Cannot encode screenshot.") }
             try bytes.write(to: directory.appending(path: name + ".jpg"), options: .atomic)
             print("Captured \(name) \(bitmap.pixelsWide) × \(bitmap.pixelsHigh)")

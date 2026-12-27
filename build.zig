@@ -31,9 +31,10 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     }) });
 
-    const metal = b.addSystemCommand(&.{ "xcrun", "clang", "-target", "arm64-apple-macos14", "-isysroot", sdk, "-fobjc-arc", "-O2", "-c" });
+    const metal = b.addSystemCommand(&.{"bash"});
+    metal.addFileArg(b.path("Zig/metal.sh"));
+    metal.addFileArg(b.path("Zig/preview.metal"));
     metal.addFileArg(b.path("Zig/preview.m"));
-    metal.addArg("-o");
     const preview = metal.addOutputFileArg("preview.o");
 
     // Use Apple's linker for the SDK's SQLite stubs, including arm64e SDKs.
@@ -70,6 +71,7 @@ pub fn build(b: *std.Build) void {
         .{ "test", "Run engine tests, rendering parity and integration checks" },
         .{ "bench", "Benchmark Swift and Zig kernels" },
         .{ "workflow", "Measure import, preview and delivery on generated photographs" },
+        .{ "timing", "Measure input to displayed frame in the app window" },
         .{ "screenshots", "Capture the documentation workspaces using demo photos" },
         .{ "render", "Run the private comparison renderer" },
     }) |step| {

@@ -44,58 +44,215 @@ struct FrameView: View {
     var openingIn: Library?
     /// A word on the photo itself, not on the space around it.
     var plate: String?
+    var scrubbing = false
     var cropEditor: Library?
     var sampling: ((CGPoint) -> Void)?
+    var zoom = 0
+    var centre: Binding<CGPoint> = .constant(CGPoint(x: 0.5, y: 0.5))
+    var toggleZoom: (() -> Void)?
+    static var profileBadge: some View {
+        Image(systemName: "camera.filters").font(.system(size: 9)).foregroundStyle(Color.warning).photoPlate(3)
+    }
+
+    private struct Source: Hashable {
+        let engine: ObjectIdentifier
+        let path: Photo.ID
+        let digest: String
+        let before: Bool
+        let profile: Profile
+        let revision: Int
+    }
+
+    var body: some View {
+        let source = Source(engine: ObjectIdentifier(engine), path: photo.id, digest: photo.digest, before: before,
+                            profile: before ? .colour : photo.edits.profile, revision: originalRevision)
+        if edge == 640 {
+            Thumbnail(engine: engine, photo: photo, originalRevision: originalRevision, photoOpacity: photoOpacity)
+        } else {
+            var picture: Photo {
+                var copy = photo
+                if before { copy.edits = Edits() }
+                return copy
+            }
+            DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
+                         cropEditor: before ? nil : cropEditor, sampling: sampling, main: edge == 2048, scrubbing: scrubbing,
+                         zoom: zoom, centre: centre, toggleZoom: toggleZoom, openingIn: openingIn, plate: plate)
+                .id(source)
+        }
+    }
+}
+
+private struct DevelopPhoto: View {
+    let engine: Imaging
+    let photo: Photo
+    let revision: Int
+    let clipping: Bool
+    let cropEditor: Library?
+    let sampling: ((CGPoint) -> Void)?
+    let main: Bool
+    let scrubbing: Bool
+    let zoom: Int
+    let centre: Binding<CGPoint>
+    let toggleZoom: (() -> Void)?
+    let openingIn: Library?
+    let plate: String?
+    @Environment(\.displayScale) private var scale
+    @ViewState private var start: CGPoint?
+    @ViewState private var native: CGSize?
+    // Only picking tools need to observe every displayed edit. The
+    // placeholder leaves once and does not invalidate the view per frame.
+    @Observable final class Display {
+        var edits: Edits?
+    }
+    @ViewState private var display = Display()
+    @ViewState private var shown = false
+    @ViewState private var size: CGSize?
+    @ViewState private var outdated = false
+    @ViewState private var failure: String?
+    @ViewState private var loading = false
+
+    var body: some View {
+        let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
+        ZStack {
+            // The first drawable must be visible as soon as Metal presents it.
+            if broken == nil, failure == nil, !shown, zoom == 0 {
+                if let thumbnail = engine.cachedPreview(photo, edge: 640) {
+                    Image(decorative: thumbnail, scale: 1).resizable().scaledToFit()
+                } else {
+                    Color.clear.overlay { if loading { ProgressView().controlSize(.small) } }
+                        .task {
+                            do {
+                                try await Task.sleep(for: .milliseconds(180))
+                                loading = true
+                            } catch { }
+                        }
+                }
+            }
+            if broken == nil {
+                GeometryReader { area in
+                    let dimensions = native ?? size ?? CGSize(width: 1, height: 1)
+                    let factor = zoom == 0 ? min(area.size.width / dimensions.width, area.size.height / dimensions.height)
+                                           : CGFloat(zoom) / scale
+                    let visible = CGSize(width: min(area.size.width, dimensions.width * factor),
+                                         height: min(area.size.height, dimensions.height * factor))
+                    let pixels = WorkspaceLayout.viewport(photo: dimensions,
+                        backing: CGSize(width: (visible.width * scale).rounded(), height: (visible.height * scale).rounded()),
+                        centre: centre.wrappedValue, zoom: zoom)
+                    canvas(dimensions, pixels)
+                        .frame(width: visible.width, height: visible.height)
+                        .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
+                        .frame(width: area.size.width, height: area.size.height)
+                }
+            }
+            if let reason = broken ?? failure {
+                Label(reason, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Color.warning).photoPlate().help(reason)
+            } else if shown && outdated {
+                let reason = engine.engineFailure(photo)
+                Label(reason.map { "Preview out of date. " + $0 } ?? "Preview out of date", systemImage: "clock.arrow.circlepath")
+                    .font(.system(size: Style.small)).foregroundStyle(Color.warning).photoPlate()
+                    .help(reason ?? "Reconnect the original to try updating this preview.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(4)
+            }
+        }
+    }
+
+    private func canvas(_ dimensions: CGSize, _ pixels: CGRect) -> some View {
+        PhotoCanvas(engine: engine, picture: photo, revision: revision, clipping: clipping, main: main,
+                    scrubbing: scrubbing, viewport: pixels, canvas: dimensions, zoom: native == nil ? 0 : zoom,
+                    prepared: { preview, full in
+            if size != preview { size = preview }
+            if native != full { native = full }
+        }) { result in
+            switch result {
+            case .success(let frame):
+                display.edits = photo.edits
+                if !shown { shown = true }
+                if outdated != frame.outdated { outdated = frame.outdated }
+                if failure != nil { failure = nil }
+            case .failure(let error): failure = error.localizedDescription
+            }
+        }
+        .opacity(failure == nil ? 1 : 0)
+        .modifier(FirstOpening(library: openingIn, id: photo.id))
+        .overlay {
+            if let size, failure == nil {
+                if let cropEditor, display.edits == photo.edits, cropEditor.cropEdits.framing == nil {
+                    CropGuide(lib: cropEditor, image: size, id: photo.id)
+                } else if let sampling, display.edits == photo.edits {
+                    GeometryReader { geo in
+                        Color.clear.contentShape(Rectangle()).onTapGesture { pt in
+                            sampling(point(pt, geo.size, pixels, dimensions))
+                        }.pointer(.crosshair)
+                    }
+                } else if let toggleZoom, cropEditor == nil, sampling == nil {
+                    GeometryReader { geo in
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture { pt in
+                                centre.wrappedValue = point(pt, geo.size, pixels, dimensions)
+                                toggleZoom()
+                            }
+                            .simultaneousGesture(DragGesture(minimumDistance: 3)
+                                .onChanged { drag in
+                                    guard zoom > 0 else { return }
+                                    let initial = start ?? CGPoint(x: pixels.midX, y: pixels.midY)
+                                    if start == nil { start = initial }
+                                    let delta = scale / CGFloat(zoom)
+                                    centre.wrappedValue = CGPoint(
+                                        x: min(1, max(0, (initial.x - drag.translation.width * delta) / dimensions.width)),
+                                        y: min(1, max(0, (initial.y - drag.translation.height * delta) / dimensions.height)))
+                                }
+                                .onEnded { _ in start = nil })
+                            .pointer(zoom == 0 ? .pointingHand : .openHand, dragging: start == nil ? nil : .closedHand)
+                    }
+                }
+            }
+        }
+    }
+
+    private func point(_ pt: CGPoint, _ size: CGSize, _ pixels: CGRect, _ photo: CGSize) -> CGPoint {
+        CGPoint(x: (pixels.minX + pt.x * pixels.width / size.width) / photo.width,
+                y: (pixels.minY + pt.y * pixels.height / size.height) / photo.height)
+    }
+}
+
+private struct Thumbnail: View {
+    let engine: Imaging
+    let photo: Photo
+    let originalRevision: Int
+    let photoOpacity: Double
+    private let edge = 640
     @ViewState private var rendered: (request: Request, image: CGImage, outdated: Bool, revision: Int, profiled: Bool)?
     @ViewState private var failure: (request: Request, revision: Int, reason: String)?
     @ViewState private var loading: Request?
 
-    static var profileBadge: some View {
-        Image(systemName: "camera.filters").font(.system(size: 9)).foregroundStyle(Color.warning).photoPlate(3)
+    private struct Work: Equatable {
+        let request: Request
+        let retry: Int?
     }
 
     private struct Request: Equatable {
         let path: Photo.ID
         let digest: String
-        let edge: Int
         let originalRevision: Int
-        let before: Bool
-        var edits: Edits
+        let edits: Edits
 
         func sameSource(as other: Request) -> Bool {
-            path == other.path && digest == other.digest && before == other.before && edge == other.edge
+            path == other.path && digest == other.digest
         }
     }
 
-    // A RAW exposure decode may take longer than the interval between
-    // pointer events. Keep that task alive until it publishes a frame.
-    // Its completion starts only the latest pending exposure. All other
-    // changes (including switching photographs) still cancel immediately.
-    private enum Work: Equatable {
-        case frame(Request)
-        case retry(Request, Int)
-        case exposure(Request, completed: Request?, failed: Request?)
-    }
-
-    private func work(_ request: Request, ready: Bool) -> Work {
-        guard !ready, photo.isRaw, edge == 2048 else { return .frame(request) }
-        var base = request
-        base.edits.exposure = 0
-        base.edits.white = nil
-        return .exposure(base, completed: rendered?.request, failed: failure?.request)
-    }
-
     var body: some View {
-        let request = Request(path: photo.id, digest: photo.digest, edge: edge,
-                              originalRevision: photo.retryPreviewOnReconnect(edge: edge, original: before) ? originalRevision : 0,
-                              before: before, edits: before ? Edits() : photo.edits)
+        let request = Request(path: photo.id, digest: photo.digest,
+                              originalRevision: photo.retryPreviewOnReconnect(edge: edge) ? originalRevision : 0,
+                              edits: photo.edits)
         let outdated = rendered?.request == request && rendered?.outdated == true && rendered?.revision != originalRevision
         let ready = outdated ? nil : rendered?.request == request ? rendered?.image
-            : engine.cachedPreview(photo, edge: edge, original: before)
+            : engine.cachedPreview(photo, edge: edge)
         // Keep the last complete edit until its replacement arrives. Across
         // selections, use only the new photograph's matching filmstrip pixels.
         let retained = rendered?.request.sameSource(as: request) == true ? rendered?.image : nil
-        let current = ready ?? retained ?? (edge == 640 ? nil : engine.cachedPreview(photo, edge: 640, original: before))
+        let current = ready ?? retained
         let failed = failure?.request == request ? failure : nil
         let retry = photo.retryFailedThumbnail(edge: edge, failedAt: failed?.revision, revision: originalRevision)
         // Let upgraded photos ask for their earlier preview even if the new
@@ -103,35 +260,16 @@ struct FrameView: View {
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
         let error = broken ?? (retry ? nil : failed?.reason)
         let image = error != nil && photo.isRaw ? nil : current
-        let task = retry || outdated ? Work.retry(request, originalRevision) : work(request, ready: ready != nil)
+        let task = Work(request: request, retry: retry || outdated ? originalRevision : nil)
 
+        #if TIMING
+        let input = WindowTiming.input
+        let _ = WindowTiming.thumbnail(image, photo: photo.id.value)
+        #endif
         // Attach the render task to a stable parent, not the changing children.
         ZStack {
             if let image {
                 Image(decorative: image, scale: 1).resizable().scaledToFit().opacity(photoOpacity)
-                    .modifier(FirstOpening(library: openingIn, id: photo.id))
-                    .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
-                    .overlay { if clipping { ClippingOverlay(image: image) } }
-                    .overlay {
-                        if let cropEditor, !before, error == nil,
-                           ready != nil || (retained != nil && rendered?.request.edits.turns == request.edits.turns &&
-                                           rendered?.request.edits.framing == request.edits.framing &&
-                                           rendered?.request.edits.crop == request.edits.crop),
-                           cropEditor.cropEdits.framing == nil {
-                            CropGuide(lib: cropEditor, image: image, id: photo.id)
-                                .id(photo.id)
-                        }
-                    }
-                    .overlay {
-                        if let sampling, ready != nil, error == nil {
-                            GeometryReader { geo in
-                                Color.clear.contentShape(Rectangle()).onTapGesture { pt in
-                                    sampling(CGPoint(x: pt.x / geo.size.width, y: pt.y / geo.size.height))
-                                }
-                                .pointer(.crosshair)
-                            }
-                        }
-                    }
             } else if error == nil || photo.isRaw {
                 Color.clear
                     .overlay { if error == nil, loading == request { ProgressView().controlSize(.small) } }
@@ -142,8 +280,8 @@ struct FrameView: View {
                         } catch { /* The frame arrived or the request changed. */ }
                     }
             }
-            if edge == 640, error == nil, rendered?.request == request, rendered?.profiled == false, rendered?.outdated == false {
-                Self.profileBadge
+            if error == nil, rendered?.request == request, rendered?.profiled == false, rendered?.outdated == false {
+                FrameView.profileBadge
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .help("Open this photo in Develop to see \(photo.edits.profile.title).")
             }
@@ -155,26 +293,31 @@ struct FrameView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(4)
             }
             if let error {
-                Label(edge == 640 ? "Preview unavailable" : error, systemImage: "exclamationmark.triangle")
+                Label("Preview unavailable", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.warning).photoPlate().help(error)
             }
         }
-        .task(id: task, priority: edge == 2048 ? .userInitiated : .medium) {
+        .task(id: task, priority: .medium) {
             guard error == nil, outdated || rendered?.request != request else { return }
             loading = nil
+            #if TIMING
+            let requested = CACurrentMediaTime()
+            defer {
+                if ready == nil { WindowTiming.waited(.thumbnail, requested, CACurrentMediaTime()) }
+            }
+            #endif
             do {
                 let result: Imaging.Preview
                 if let ready { result = (ready, false) }
                 else {
-                    // Keep Navigator from starting a second RAW decode during a drag.
-                    if edge == 512, photo.isRaw, retained != nil {
-                        try await Task.sleep(for: .milliseconds(100))
-                    }
-                    result = try await engine.load(photo, edge: edge, original: before)
+                    result = try await engine.thumbnail(photo)
                 }
                 try Task.checkCancellation()
+                #if TIMING
+                if ready == nil { WindowTiming.rendered(result.image, input: input, requested: requested) }
+                #endif
                 failure = nil
-                rendered = (request, result.image, result.outdated, originalRevision, before || engine.showsProfile(photo))
+                rendered = (request, result.image, result.outdated, originalRevision, engine.showsProfile(photo))
             } catch {
                 if !Task.isCancelled { failure = (request, originalRevision, error.localizedDescription) }
             }
@@ -207,7 +350,7 @@ private struct FirstOpening: ViewModifier {
 // so the main preview can keep its uncropped pixels.
 private struct CropGuide: View {
     let lib: Library
-    let image: CGImage
+    let image: CGSize
     let id: Photo.ID
     @GestureState private var dragging = false
     @ViewState private var origin: CGPoint?

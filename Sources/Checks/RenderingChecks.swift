@@ -25,7 +25,10 @@ extension Checks {
         let manager = FileManager.default
         let source = folder.appending(path: "versions.jpg")
         try fixture(at: source, stripes: false)
-        let photos = edited(try await Imaging(previews: folder).ingest(source))
+        var photos = edited(try await Imaging(previews: folder).ingest(source))
+        var finish = FinishingEdits()
+        finish.grain = 40
+        photos[1].edits.finishing = finish
         try manager.removeItem(at: source)
         for version in [2, 3] {
             let name = "Offline-\(version)"
@@ -34,7 +37,7 @@ extension Checks {
             try run(file, """
                 DROP TABLE exports;
                 DROP TABLE export_values;
-                UPDATE photos SET rendering='{"version":\(version)}', record=json_remove(record,'$.picture');
+                UPDATE photos SET rendering='{"version":\(version)}', record=json_remove(record,'$.picture','$.edits.finishing.grainType');
                 """)
             let opened = try Catalogue.project(file, cache: folder)
             let updated = try opened.loadUpdated()

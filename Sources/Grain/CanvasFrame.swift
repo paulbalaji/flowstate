@@ -1,0 +1,173 @@
+import CoreImage
+import GrainZig
+import Metal
+
+// Immutable after publication. The command buffer retains the texture through
+// presentation, even if another edit replaces this frame in the meantime.
+package final class CanvasFrame: @unchecked Sendable {
+    package let texture: MTLTexture
+    private let renderer: Renderer
+    private var queue: MTLCommandQueue { renderer.queue }
+    package let outdated: Bool
+    package var width: Int { texture.width }
+    package var height: Int { texture.height }
+
+    final class Renderer {
+        let queue: MTLCommandQueue
+        let pipeline: MTLRenderPipelineState
+        let histogram: MTLComputePipelineState
+
+        init() throws {
+            guard let ptr = sg_metal_library(),
+                  let library = Unmanaged<AnyObject>.fromOpaque(ptr).takeUnretainedValue() as? MTLLibrary,
+                  let function = library.makeFunction(name: "photoHistogram"),
+                  let queue = library.device.makeCommandQueue() else { throw Failure("Metal is unavailable.") }
+            self.queue = queue
+            histogram = try library.device.makeComputePipelineState(function: function)
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = library.makeFunction(name: "photoVertex")
+            descriptor.fragmentFunction = library.makeFunction(name: "photoFragment")
+            descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
+            pipeline = try library.device.makeRenderPipelineState(descriptor: descriptor)
+        }
+    }
+
+    init(renderer: Renderer, context: CIContext, image: CIImage, outdated: Bool) throws {
+        self.outdated = outdated
+        self.renderer = renderer
+        let queue = renderer.queue
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
+            width: Int(image.extent.width), height: Int(image.extent.height), mipmapped: false)
+        descriptor.storageMode = .private
+        descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
+        guard let texture = queue.device.makeTexture(descriptor: descriptor),
+              let command = queue.makeCommandBuffer() else { throw Failure("Could not create the preview.") }
+        self.texture = texture
+        // Core Image's origin is bottom left. The canvas samples from the top.
+        let upright = image.transformed(by: CGAffineTransform(translationX: 0, y: image.extent.height).scaledBy(x: 1, y: -1))
+        context.render(upright, to: texture, commandBuffer: command, bounds: image.extent, colorSpace: Imaging.rgb)
+        command.commit()
+        command.waitUntilCompleted()
+        guard command.status == .completed else { throw Failure("Could not draw the preview.") }
+    }
+
+    package func histogram() throws -> [UInt32] {
+        let count = 3 * 256
+        guard let bins = queue.device.makeBuffer(length: count * MemoryLayout<UInt32>.stride, options: .storageModeShared),
+              let command = queue.makeCommandBuffer(),
+              let encoder = command.makeComputeCommandEncoder() else { throw Failure("Could not build the histogram.") }
+        let values = bins.contents().bindMemory(to: UInt32.self, capacity: count)
+        values.initialize(repeating: 0, count: count)
+        encoder.setComputePipelineState(renderer.histogram)
+        encoder.setTexture(texture, index: 0)
+        encoder.setBuffer(bins, offset: 0, index: 0)
+        let groups = min(512, (width * height + 255) / 256)
+        encoder.dispatchThreadgroups(MTLSize(width: groups, height: 1, depth: 1),
+                                     threadsPerThreadgroup: MTLSize(width: 256, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        guard command.status == .completed else { throw Failure("Could not build the histogram.") }
+        return withExtendedLifetime(bins) { Array(UnsafeBufferPointer(start: values, count: count)) }
+    }
+
+    package func draw(to target: MTLTexture, clipping: Bool, viewport: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1),
+                      canvas: CGSize = CGSize(width: 1, height: 1), detail: CanvasFrame? = nil, region: CGRect = .zero) -> MTLCommandBuffer? {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let command = queue.makeCommandBuffer(),
+              let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        var flag: UInt32 = clipping ? 1 : 0
+        encoder.setRenderPipelineState(renderer.pipeline)
+        encoder.setFragmentTexture(texture, index: 0)
+        encoder.setFragmentTexture(detail?.texture ?? texture, index: 1)
+        var coordinates = (SIMD4<Float>(Float(viewport.minX), Float(viewport.minY), Float(viewport.width), Float(viewport.height)),
+                           SIMD4<Float>(Float(canvas.width), Float(canvas.height), Float(region.minX), Float(region.minY)),
+                           SIMD4<Float>(Float(region.width), Float(region.height), 0, 0))
+        encoder.setFragmentBytes(&coordinates, length: MemoryLayout.size(ofValue: coordinates), index: 1)
+        encoder.setFragmentBytes(&flag, length: MemoryLayout.size(ofValue: flag), index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+        return command
+    }
+}
+
+// Only Imaging accesses this mutable preview. Source identity changes on
+// re-decode, including replacement of an original at the same URL.
+final class PicturePreview {
+    // Zig borrows camera averages until sg_preview_release. Retain the
+    // owner even if the frame is evicted while this preview is current.
+    let camera: EngineFrame?
+    let source: CIImage?
+    private let handle: OpaquePointer
+    private let width, height: Int
+    let opaque: Bool
+
+    init(_ camera: EngineFrame, region: CGRect) throws {
+        self.camera = camera
+        source = nil
+        (width, height) = (Int(region.width), Int(region.height))
+        let rect = sg_region(x: Int(region.minX), y: Int(region.minY), width: width, height: height)
+        guard let prepared = sg_preview_region(camera.handle, rect) else {
+            throw Failure("Could not prepare the full-size preview.")
+        }
+        handle = prepared
+        opaque = true
+    }
+
+    init(_ camera: EngineFrame) throws {
+        self.camera = camera
+        source = nil
+        (width, height) = (camera.width, camera.height)
+        var input: UnsafeMutablePointer<Float>?
+        var info = sg_preview_source(frame: camera.handle, matrix: nil)
+        guard let prepared = sg_preview_prepare(width, height, camera.nativeEdge, &info, &input) else {
+            throw Failure("Could not prepare the preview.")
+        }
+        handle = prepared
+        opaque = true
+    }
+
+    init(_ source: CIImage, samples: [UInt16], nativeEdge: Int) throws {
+        camera = nil
+        self.source = source
+        width = Int(source.extent.width)
+        height = Int(source.extent.height)
+        var input: UnsafeMutablePointer<Float>?
+        guard let prepared = sg_preview_prepare(width, height, max(nativeEdge, width, height), nil, &input) else {
+            throw Failure("Could not prepare the preview.")
+        }
+        handle = prepared
+        opaque = sg_preview_decode(input, samples, width, height)
+    }
+
+    deinit { sg_preview_release(handle) }
+
+    func render(_ edits: Edits, device: MTLDevice) throws -> CIImage {
+        try edits.withEngineSettings(edge: 0) { develop in
+            var w = 0, h = 0
+            guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Unorm, width: w, height: h, mipmapped: false)
+            descriptor.storageMode = .private
+            descriptor.usage = [.shaderRead, .shaderWrite]
+            guard let space = Imaging.proPhotoSpace(), let target = device.makeTexture(descriptor: descriptor) else {
+                throw Failure("Could not create the preview.")
+            }
+            let texture = Unmanaged.passUnretained(target as AnyObject).toOpaque()
+            let ok: Bool
+            if let camera {
+                var settings = camera.settings(edits)
+                settings.develop = develop
+                ok = sg_preview_texture(handle, &settings, texture)
+            } else {
+                ok = edits.withPictureSettings(develop) { sg_rgb_texture(handle, &$0, texture) }
+            }
+            guard ok, let image = CIImage(mtlTexture: target, options: [.colorSpace: space]) else {
+                throw Failure("Could not draw the preview.")
+            }
+            return image.transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(h)).scaledBy(x: 1, y: -1))
+        }
+    }
+}
