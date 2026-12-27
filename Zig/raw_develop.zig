@@ -45,7 +45,7 @@ const Plane = struct {
 };
 
 const raw_noise = @import("raw_noise.zig");
-const shared = @import("pages.zig");
+const pages = @import("pages.zig");
 const measured = @import("camera_profiles.zig");
 const Model = union(measured.Body) {
     r6: struct { cal: @import("r6_mosaic.zig").Calibration, geometry: @import("r6_geometry.zig").Geometry },
@@ -527,7 +527,7 @@ const Repairs = struct {
         const det = @reduce(.Add, a * cross(b, c));
         if (!(@abs(det) > 0)) return error.InvalidMatrix;
         const rows = [3]@Vector(3, f64){ cross(b, c), cross(c, a), cross(a, b) };
-        for (&result.inverse, 0..) |*column, i| column.* = @as(@Vector(3, f64), .{ rows[0][i], rows[1][i], rows[2][i] }) / @as(@Vector(3, f64), @splat(det));
+        inline for (&result.inverse, 0..) |*column, i| column.* = @as(@Vector(3, f64), .{ rows[0][i], rows[1][i], rows[2][i] }) / @as(@Vector(3, f64), @splat(det));
         return result;
     }
 
@@ -576,7 +576,7 @@ pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_reco
     if (reduced) dst.colour.averages = allocator.dupe(Linear, src.colour.averages) catch {
         allocator.destroy(dst);
         return 4;
-    } else dst.colour.storage = shared.copy(Camera, src.colour.storage) catch {
+    } else dst.colour.storage = pages.copy(Camera, src.colour.storage) catch {
         allocator.destroy(dst);
         return 4;
     };
