@@ -30,8 +30,8 @@ extension Edits {
 // Owns one prepared original. ARC releases it once, after the last render
 // that uses it, including on eviction, cancellation and project close.
 package final class EngineFrame: @unchecked Sendable {
-    private let handle: OpaquePointer
-    let width, height: Int
+    let handle: OpaquePointer
+    let width, height, nativeEdge: Int
     private let asShot: sg_raw_settings
 
     init(_ raw: Data) throws {
@@ -52,10 +52,12 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_release(frame)
             throw Failure("Could not read this photo’s white balance.")
         }
+        nativeEdge = max(w, h)
         (handle, width, height, asShot) = (frame, w, h, settings)
     }
 
     private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int) {
+        nativeEdge = source.nativeEdge
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
     }
 
@@ -93,9 +95,7 @@ package final class EngineFrame: @unchecked Sendable {
         }
     }
 
-    // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
-    func image(_ edits: Edits, edge: Int, geometryOnly: Bool) throws -> CGImage {
-        let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
+    func settings(_ edits: Edits) -> sg_raw_settings {
         var settings = asShot
         settings.exposure_ev = edits.exposure
         settings.cancelled = Imaging.cancelled(width, height)
@@ -104,6 +104,13 @@ package final class EngineFrame: @unchecked Sendable {
             settings.temperature = min(max(white.temperature, 2000), 50_000)
             settings.tint = min(max(white.tint, -150), 150)
         }
+        return settings
+    }
+
+    // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
+    func image(_ edits: Edits, edge: Int, geometryOnly: Bool) throws -> CGImage {
+        let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
+        var settings = settings(edits)
         return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly) { develop in
             settings.develop = develop
             return try Imaging.engineImage(width, height, develop) { output, w, h in

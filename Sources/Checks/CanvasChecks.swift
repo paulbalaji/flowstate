@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 extension Checks {
     static func canvasChecks(_ root: URL) async throws {
-        guard let device = MTLCreateSystemDefaultDevice() else { print("SKIP no Metal device"); return }
+        guard MTLCreateSystemDefaultDevice() != nil else { print("SKIP no Metal device"); return }
         let file = root.appending(path: "canvas.png")
         defer { try? FileManager.default.removeItem(at: file) }
         let colour = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -44,20 +44,46 @@ extension Checks {
             frames.append((frame, reference))
         }
         // Read the first frame last to catch reuse of a published destination.
-        for (frame, reference) in frames.reversed() {
+        try await compareCanvas(frames.reversed(), clipping: true)
+        print("PASS Metal canvas colour, orientation, crop, clipping, histogram and retained frames")
+    }
+
+    static func checkRawCanvas(_ original: Photo, viewer: Imaging) async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { print("SKIP no Metal device"); return }
+        for profile in Profile.allCases {
+            var photo = original
+            photo.edits.profile = profile
+            if profile.isMonochrome {
+                photo.edits.turns = 1
+                photo.edits.white = WhiteBalance(5200, 8)
+            } else {
+                photo.edits.exposure = 0.65
+                photo.edits.contrast = 1.08
+            }
+            let frame = try await viewer.canvas(photo, revision: 0)
+            let reference = try await viewer.preview(photo, edge: 2048)
+            try await compareCanvas([(frame, reference)], clipping: false)
+        }
+        print("PASS RAW canvas against both profiles on \(original.camera)")
+    }
+
+    private static func compareCanvas(_ frames: [(CanvasFrame, CGImage)], clipping: Bool) async throws {
+        let colour = CGColorSpace(name: CGColorSpace.sRGB)!
+        let layout = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        for (frame, reference) in frames {
             let w = reference.width, h = reference.height
             guard frame.width == w, frame.height == h else { throw Failure("Canvas crop size") }
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
             descriptor.storageMode = .shared
             descriptor.usage = .renderTarget
-            let target = device.makeTexture(descriptor: descriptor)!
+            guard let target = frame.texture.device.makeTexture(descriptor: descriptor) else { throw Failure("Canvas target") }
             var expected = [UInt8](repeating: 0, count: w * h * 4)
             expected.withUnsafeMutableBytes { bytes in
                 let context = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8,
                                         bytesPerRow: w * 4, space: colour, bitmapInfo: layout)!
                 context.draw(reference, in: CGRect(x: 0, y: 0, width: w, height: h))
             }
-            for clipping in [false, true] {
+            for clipping in clipping ? [false, true] : [false] {
                 guard let command = frame.draw(to: target, clipping: clipping) else { throw Failure("Canvas draw failed") }
                 let status = await withCheckedContinuation { continuation in
                     command.addCompletedHandler { continuation.resume(returning: $0.status) }
@@ -85,6 +111,5 @@ extension Checks {
                 }
             }
         }
-        print("PASS Metal canvas colour, orientation, crop, clipping, histogram and retained frames")
     }
 }

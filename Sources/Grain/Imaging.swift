@@ -66,27 +66,41 @@ package actor Imaging {
     private var canvasRenderer: CanvasFrame.Renderer?
     private var lastCanvas: (id: String, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
 
-    package func canvas(_ photo: Photo, revision: Int) throws -> CanvasFrame {
+    package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
+        // Coalesce cold requests with preparation for the inspector. The
+        // actor stays available for thumbnails while the original loads.
+        if photo.isRaw, !hasEngineFrame(photo) {
+            if case .failed(let reason) = try await prepareEngine(photo) { throw Failure(reason) }
+        }
         try Task.checkCancellation()
         if let lastCanvas, lastCanvas.id == photo.id, lastCanvas.digest == photo.digest,
            lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
         let frame = try autoreleasepool {
-            if !photo.isRaw, let source = try picturePreview(photo) {
+            if photo.isRaw {
+                if let camera = engine.frame(photo.digest) {
+                    if livePicture?.camera !== camera {
+                        livePicture = nil
+                        livePicture = try PicturePreview(camera)
+                    }
+                } else {
+                    livePicture = nil
+                }
+            } else if let source = try picturePreview(photo) {
                 if livePicture?.source !== source {
                     livePicture = nil
                     let samples = try proPhoto(source, Int(source.extent.width), Int(source.extent.height))
                     livePicture = try PicturePreview(source, samples: samples, nativeEdge: max(photo.width, photo.height))
                 }
-                if let livePicture, livePicture.opaque {
-                    let image = try livePicture.render(photo.edits, device: renderer.queue.device)
-                    return try CanvasFrame(renderer: renderer, context: context, image: image, outdated: false)
-                }
             } else {
                 livePicture = nil
             }
-            // RAW treatments, saved proxies and transparent pixels need their
+            if let livePicture, livePicture.opaque {
+                let image = try livePicture.render(photo.edits, device: renderer.queue.device)
+                return try CanvasFrame(renderer: renderer, context: context, image: image, outdated: false)
+            }
+            // Saved proxies and transparent pixels need their
             // export stages. Never retry a failed live edit with different pixels.
             let picture = try load(photo, edge: 2048)
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),

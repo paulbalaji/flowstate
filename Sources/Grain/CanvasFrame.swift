@@ -91,12 +91,29 @@ package final class CanvasFrame: @unchecked Sendable {
 // Only Imaging accesses this mutable preview. Source identity changes on
 // re-decode, including replacement of an original at the same URL.
 final class PicturePreview {
-    let source: CIImage
+    // Zig borrows camera averages until sg_preview_release. Retain the
+    // owner even if the frame is evicted while this preview is current.
+    let camera: EngineFrame?
+    let source: CIImage?
     private let handle: OpaquePointer
     private let width, height: Int
     let opaque: Bool
 
+    init(_ camera: EngineFrame) throws {
+        self.camera = camera
+        source = nil
+        (width, height) = (camera.width, camera.height)
+        var input: UnsafeMutablePointer<Float>?
+        var info = sg_preview_source(frame: camera.handle, matrix: nil)
+        guard let prepared = sg_preview_prepare(width, height, camera.nativeEdge, &info, &input) else {
+            throw Failure("Could not prepare the preview.")
+        }
+        handle = prepared
+        opaque = true
+    }
+
     init(_ source: CIImage, samples: [UInt16], nativeEdge: Int) throws {
+        camera = nil
         self.source = source
         width = Int(source.extent.width)
         height = Int(source.extent.height)
@@ -120,8 +137,14 @@ final class PicturePreview {
             guard let space = Imaging.proPhotoSpace(), let target = device.makeTexture(descriptor: descriptor) else {
                 throw Failure("Could not create the preview.")
             }
-            let ok = edits.withPictureSettings(develop) { settings in
-                sg_rgb_texture(handle, &settings, Unmanaged.passUnretained(target as AnyObject).toOpaque())
+            let texture = Unmanaged.passUnretained(target as AnyObject).toOpaque()
+            let ok: Bool
+            if let camera {
+                var settings = camera.settings(edits)
+                settings.develop = develop
+                ok = sg_preview_texture(handle, &settings, texture)
+            } else {
+                ok = edits.withPictureSettings(develop) { sg_rgb_texture(handle, &$0, texture) }
             }
             guard ok, let image = CIImage(mtlTexture: target, options: [.colorSpace: space]) else {
                 throw Failure("Could not draw the preview.")
