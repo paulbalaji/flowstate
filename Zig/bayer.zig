@@ -263,6 +263,8 @@ fn greenStrip(levels: Levels, frame: *const Frame, begin: usize, end: usize, sta
             while (next <= y + 2) : (next += 1)
                 cache.fill(levels, frame, start, stop, next);
         }
+        var pending_x: usize = 0;
+        var pending: u16 = undefined;
         for (start..stop) |x| {
             const left2, const left, _, const right, const right2 = neighbors(x, width);
             const c: i32 = rows[2][x];
@@ -276,8 +278,17 @@ fn greenStrip(levels: Levels, frame: *const Frame, begin: usize, end: usize, sta
                 const green = if ((levels.relative or levels.edge_green) and interior and c != levels.white) green: {
                     const code = if (pooled and x >= 4 and x + 4 < width)
                         cache.twice(levels, noise, x - start, y)
-                    else
-                        direction(levels, c, frame.directionRatio(y), noise, rows, x).direct(levels, noise);
+                    else if (x == pending_x)
+                        pending
+                    else direct: {
+                        // A clipped or pooled second site ignores its cached estimate.
+                        const step: usize = if (x + 4 < width) 2 else 0;
+                        const d = direction(levels, frame.directionRatio(y), noise, rows, x, step);
+                        const values = d.direct(levels, noise);
+                        pending_x = x + step;
+                        pending = values[1];
+                        break :direct values[0];
+                    };
                     // Both fades can apply on a saturated coloured edge.
                     const shadow = if (code < 1024) blend(greenEstimate(levels, c, n, h, v, true), code, code) else code;
                     const headroom = 65535 - measured;
@@ -353,65 +364,88 @@ fn colourRows(comptime phase: usize, frame: *const Frame, begin: usize, end: usi
     }
 }
 
-// Work in positive camera codes, retaining a pedestal to limit shadow gain.
-fn lifted(levels: Levels, code: i32) f64 {
-    return @as(f64, @floatFromInt(@max(0, code - levels.black))) + 192;
+// Two sites of the same colour, two columns apart. Repeat the last
+// site for an unpaired tail so both lanes always have a valid halo.
+const Pair = @Vector(2, f64);
+
+inline fn both(value: f64) Pair {
+    return @splat(value);
+}
+
+inline fn lifted(levels: Levels, row: []const u16, x: usize, step: usize) Pair {
+    const codes: @Vector(2, i32) = .{ row[x], row[x + step] };
+    const black: @Vector(2, i32) = @splat(levels.black);
+    return @as(Pair, @floatFromInt(@max(codes, black) - black)) + both(192);
 }
 
 const Estimate = struct {
-    value: f64,
-    cost: f64,
+    value: Pair,
+    cost: Pair,
 
-    fn along(levels: Levels, centre: f64, n: f64, noise: Q3Noise, offset: f64, a: u16, b: u16, l: u16, r: u16) Estimate {
-        const gl = lifted(levels, a);
-        const gr = lifted(levels, b);
-        const cl = lifted(levels, l) + offset;
-        const cr = lifted(levels, r) + offset;
+    inline fn along(centre: Pair, n: f64, noise: Q3Noise, gl: Pair, gr: Pair, cl: Pair, cr: Pair) Estimate {
         const green = @sqrt(gl * gr);
         const colour = @sqrt(cl * cr);
         const delta = centre - colour;
         // Trust the colour ratio more where green rises above the
         // estimated noise floor. Keep a third of the shift in shadows.
-        const signal = green - 192;
+        const signal = green - both(192);
         const floor = @as(f64, @floatFromInt(noise.iso)) / 4;
-        const w = if (noise.iso != 0) signal * signal / (signal * signal + floor * floor) else 0;
+        const w = if (noise.iso != 0) signal * signal / (signal * signal + both(floor * floor)) else both(0);
         // A smaller curvature correction limits chroma errors where
         // the same green estimate feeds the missing red or blue.
-        const exponent = (n + isoStrength(noise.iso) * ((1 + 2 * w) / 3) * (1 - n)) / 2;
-        const q = exponent * (1 - noise.colourStrength() / 8);
+        const exponent = (both(n) + both(isoStrength(noise.iso)) * ((both(1) + both(2) * w) / both(3)) * both(1 - n)) / both(2);
+        const q = exponent * both(1 - noise.colourStrength() / 8);
         // First-order rational approximation of (centre/colour)^q
         // about unity, matching its linear and quadratic terms.
-        const gain = 1 + q * delta / (colour + 0.5 * (1 - q) * delta);
-        const slope = 2 * (gl - gr) / (gl + gr);
-        const mismatch = slope - 2 * (cl - cr) / (cl + cr);
-        const bend = 4 * delta / (centre + colour);
+        const gain = both(1) + q * delta / (colour + both(0.5) * (both(1) - q) * delta);
+        const slope = both(2) * (gl - gr) / (gl + gr);
+        const mismatch = slope - both(2) * (cl - cr) / (cl + cr);
+        const bend = both(4) * delta / (centre + colour);
         const change = @abs(slope) + @max(@abs(mismatch), @abs(bend));
         return .{ .value = green * gain, .cost = change };
     }
 };
 
 const Direction = struct {
-    h: f64,
-    v: f64,
-    wh: f64,
-    wv: f64,
+    h: Pair,
+    v: Pair,
+    wh: Pair,
+    wv: Pair,
 
-    fn direct(d: Direction, levels: Levels, noise: Q3Noise) u16 {
-        return relativeGreen(levels, noise, d.h, d.v, (d.h * d.wh + d.v * d.wv) / (d.wh + d.wv));
+    inline fn direct(d: Direction, levels: Levels, noise: Q3Noise) [2]u16 {
+        const mean = (d.h * d.wh + d.v * d.wv) / (d.wh + d.wv);
+        var values: [2]u16 = undefined;
+        inline for (0..2) |i| values[i] = relativeGreen(levels, noise, d.h[i], d.v[i], mean[i]);
+        return values;
     }
 };
 
-fn direction(levels: Levels, c: i32, n: f64, noise: Q3Noise, rows: [5][]const u16, x: usize) Direction {
+inline fn direction(levels: Levels, n: f64, noise: Q3Noise, rows: [5][]const u16, x: usize, step: usize) Direction {
     // In noisy Q3 frames, match the colour pedestal to the
     // as-shot neutral and move the curvature exponent towards 1/2.
-    const strength = isoStrength(noise.iso);
-    const offset = 192 * (n - 1) * strength;
-    const centre = lifted(levels, c) + offset;
-    const h = Estimate.along(levels, centre, n, noise, offset, rows[2][x - 1], rows[2][x + 1], rows[2][x - 2], rows[2][x + 2]);
-    const v = Estimate.along(levels, centre, n, noise, offset, rows[1][x], rows[3][x], rows[0][x], rows[4][x]);
+    const offset = both(192 * (n - 1) * isoStrength(noise.iso));
+    const centre = lifted(levels, rows[2], x, step) + offset;
+    const h = Estimate.along(
+        centre,
+        n,
+        noise,
+        lifted(levels, rows[2], x - 1, step),
+        lifted(levels, rows[2], x + 1, step),
+        lifted(levels, rows[2], x - 2, step) + offset,
+        lifted(levels, rows[2], x + 2, step) + offset,
+    );
+    const v = Estimate.along(
+        centre,
+        n,
+        noise,
+        lifted(levels, rows[1], x, step),
+        lifted(levels, rows[3], x, step),
+        lifted(levels, rows[0], x, step) + offset,
+        lifted(levels, rows[4], x, step) + offset,
+    );
     // Use a common floor when neither axis is resolved. On a sharp
     // stripe a flat axis should win without contamination from across it.
-    const floor = @max(0, 0.375 - @max(h.cost, v.cost));
+    const floor = @max(both(0), both(0.375) - @max(h.cost, v.cost));
     const wh = @max(floor, v.cost) * @max(floor, v.cost);
     const wv = @max(floor, h.cost) * @max(floor, h.cost);
     return .{ .h = h.value, .v = v.value, .wh = wh, .wv = wv };
@@ -431,9 +465,14 @@ const Directions = struct {
         const ratio = frame.directionRatio(y);
         // Clipped sites still vote, even though their own output uses the fallback.
         var x = @max(start -| 2, 2) + (y & 1);
-        while (x < @min(stop + 2, w - 2)) : (x += 2) {
-            const d = direction(levels, rows[2][x], ratio, frame.noise, rows, x);
-            self.ring[y % 5][(x + 2 - start) / 2] = .{ .h = d.h, .v = d.v, .share = d.wh / (d.wh + d.wv) };
+        const end = @min(stop + 2, w - 2);
+        while (x < end) : (x += 4) {
+            const step: usize = if (x + 2 < end) 2 else 0;
+            const d = direction(levels, ratio, frame.noise, rows, x, step);
+            const share = d.wh / (d.wh + d.wv);
+            const i = (x + 2 - start) / 2;
+            self.ring[y % 5][i] = .{ .h = d.h[0], .v = d.v[0], .share = share[0] };
+            if (step != 0) self.ring[y % 5][i + 1] = .{ .h = d.h[1], .v = d.v[1], .share = share[1] };
         }
     }
 
