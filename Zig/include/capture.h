@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_CAPTURE_H
-#define SILVERGRAIN_CAPTURE_H
+#ifndef FLOWSTATE_CAPTURE_H
+#define FLOWSTATE_CAPTURE_H
 
 #include <stdbool.h>
 #include <stddef.h>

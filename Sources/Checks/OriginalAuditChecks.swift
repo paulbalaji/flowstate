@@ -8,7 +8,7 @@ extension Checks {
         let cache = folder.appending(path: "AuditCache")
         try files.createDirectory(at: cache, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
-        let project = folder.appending(path: "Studio.silvergrain")
+        let project = folder.appending(path: "Studio.flowstate")
         let catalogue = try Catalogue.project(project, cache: folder, create: true)
         let viewer = Imaging(previews: catalogue.previews)
         let source = folder.appending(path: "first-original.jpg")

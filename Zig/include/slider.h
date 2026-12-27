@@ -1,5 +1,5 @@
-#ifndef SILVERGRAIN_SLIDER_H
-#define SILVERGRAIN_SLIDER_H
+#ifndef FLOWSTATE_SLIDER_H
+#define FLOWSTATE_SLIDER_H
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

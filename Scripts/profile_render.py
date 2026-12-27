@@ -225,7 +225,7 @@ def _sony_mono_contrast(gray):
 
 
 def _check_canon_iso100(meta):
-    if (meta.get("model") != "Canon EOS 5D Mark IV" or meta.get("decoder") != "silvergrain-cr2"
+    if (meta.get("model") != "Canon EOS 5D Mark IV" or meta.get("decoder") != "flowstate-cr2"
             or meta.get("demosaic") != "5d4-directional" or meta.get("iso") != 100
             or meta.get("black") != [512, 511, 511, 512] or meta.get("white") != 16383
             or meta.get("crop") != [12, 12, 6720, 4480] or meta.get("orientation") != 1):
@@ -302,7 +302,7 @@ def render(folder, profile, output, stage="tone", kelvin=0, baseline=0, referenc
                 or import_detail or import_iso is not None or monochrome_profile is not None):
             raise ValueError("5D Mark IV +1 EV requires the controlled ISO 100 ProPhoto neutral or Adobe Color recipe")
     if canon_color_detail:
-        if (meta["model"] != "Canon EOS 5D Mark IV" or meta.get("decoder") != "silvergrain-cr2"
+        if (meta["model"] != "Canon EOS 5D Mark IV" or meta.get("decoder") != "flowstate-cr2"
                 or meta.get("demosaic") != "5d4-directional" or not 2500 <= meta.get("iso", 0) <= 8000
                 or len(meta.get("black", [])) != 4 or any(b not in (2047, 2048) for b in meta["black"])
                 or meta["crop"] != [12, 12, 6720, 4480] or meta["orientation"] not in (1, 8)

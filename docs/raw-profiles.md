@@ -1,8 +1,8 @@
 # RAW profiles and lens corrections
 
-Silvergrain uses Core Image for RAW development unless a photo has an [Adobe profile](../README.md#use-an-adobe-profile-in-develop). Unedited profile TIFFs and Adobe profiles in Develop use a [shared RAW path](reference-rendering.md#current-raw-comparison-path). The offline replay commands in the experiments below are historical. A preset can describe several distinct operations. Treating them as one switch loses information.
+flowstate uses Core Image for RAW development unless a photo has an [Adobe profile](../README.md#use-an-adobe-profile-in-develop). Unedited profile TIFFs and Adobe profiles in Develop use a [shared RAW path](reference-rendering.md#current-raw-comparison-path). The offline replay commands in the experiments below are historical. A preset can describe several distinct operations. Treating them as one switch loses information.
 
-| Stage | What Silvergrain does |
+| Stage | What flowstate does |
 | --- | --- |
 | Camera colour | Develop uses the system decoder, or the camera profile from Lightroom Classic with Adobe Color or Adobe Monochrome. Profile exports apply the camera profile matrices and hue tables to camera RGB. |
 | White balance | As Shot resets relative temperature and tint to the decoder default. A preset that omits white balance preserves existing adjustments. Custom temperature and tint are still approximations. With an Adobe profile, Temp and Tint are absolute values applied to the RAW. |
@@ -11,7 +11,7 @@ Silvergrain uses Core Image for RAW development unless a photo has an [Adobe pro
 | Optional lens profile | Where available, map LensProfileEnable to the lens correction switch. A named LCP, its strength controls and independent automatic lateral CA are still unsupported. |
 | Framing | Apply manual distortion and lens falloff around the original centre before an imported crop. Keep post-crop effects relative to the cropped image. |
 
-On [verified Q3 and ZR layouts](reference-rendering.md#embedded-lens-correction-in-the-app), Silvergrain disables vendor correction and uses the embedded distortion and channel coefficients. The app falls back to Apple if the layout, decoder or kernel is unsupported.
+On [verified Q3 and ZR layouts](reference-rendering.md#embedded-lens-correction-in-the-app), flowstate disables vendor correction and uses the embedded distortion and channel coefficients. The app falls back to Apple if the layout, decoder or kernel is unsupported.
 
 The comparison report counts requests, available Apple switches, mapped switches, required warps, applied profiles and verified pixel effects separately. A decoder capability flag cannot establish which coefficients ran. The DNG reader inspects classic TIFF IFD0 and immediate SubIFDs. It recognises the original version 1.3 rectilinear opcode. It does not resample an already corrected image.
 
@@ -38,7 +38,7 @@ We used 14 originals to choose or check corrections during development. Those 28
 
 Apple RAW exports did not align with Lightroom on any of the 76 R6 comparisons or on 24 of 26 Sony comparisons. Only 88 of 198 aligned overall. Geometry affects the delivered image, so these comparisons cannot establish relative colour accuracy in isolation.
 
-The [endpoint measure](reference-rendering.md) counts each fully black or white pixel in Silvergrain where Lightroom retained at least one channel away from that limit. Before correction, 45 exports exceeded 0.05% additional white and two exceeded 0.05% additional black, all on the 5D Mark IV. None now exceeds either limit. On rotated ISO 400 file `ac22a3e4`, additional white fell from 2.778% to zero in Monochrome.
+The [endpoint measure](reference-rendering.md) counts each fully black or white pixel in flowstate where Lightroom retained at least one channel away from that limit. Before correction, 45 exports exceeded 0.05% additional white and two exceeded 0.05% additional black, all on the 5D Mark IV. None now exceeds either limit. On rotated ISO 400 file `ac22a3e4`, additional white fell from 2.778% to zero in Monochrome.
 
 High noise can push the lowest single samples to zero. The 5D Mark IV, R6 Mark III and α7 IV share an estimate from 8 × 8 blocks to reduce the resulting shadow lift. On R6 Mark III and lossless α7 IV Monochrome exports, saturated lights were also too dark. Converting to grey after both tone curves gave too little weight to saturated blue. The correction uses the earlier projection when it is brighter, fading out in shadows.
 
@@ -162,7 +162,7 @@ This opt-in as-shot test reads the original once. It accepts only zero user expo
 
 Zig interpolates the mosaic before rotation and applies the bicubic lens correction over the active margins. Eight workers read the same corrected crop, including adjacent rows across strip boundaries. The resulting opaque sRGB16 pixels go directly to the shared ImageIO encoders and exclusive publication step. The TIFF retains 16-bit channels. JPEG uses the standard quality of 0.92. The desktop app and normal RenderPairs batches continue to use their existing decoder.
 
-All seven tested TIFFs matched the decoded RGB16 values from the [offline fitted renderer](#render-without-a-lightroom-capture) exactly, including the portrait frame. That is 1,266,693,120 channel values. The files differ in container and ICC version. Each JPEG declared sRGB through EXIF and preserved the upright crop. The 95th percentile of absolute channel differences from the quantised reference ranged from 3 to 8 RGB8 codes per frame. The portrait and one landscape scene repeated exactly within each format. These checks establish export fidelity to Silvergrain’s renderer. Use registered wide-gamut comparisons for Lightroom colour scores.
+All seven tested TIFFs matched the decoded RGB16 values from the [offline fitted renderer](#render-without-a-lightroom-capture) exactly, including the portrait frame. That is 1,266,693,120 channel values. The files differ in container and ICC version. Each JPEG declared sRGB through EXIF and preserved the upright crop. The 95th percentile of absolute channel differences from the quantised reference ranged from 3 to 8 RGB8 codes per frame. The portrait and one landscape scene repeated exactly within each format. These checks establish export fidelity to flowstate’s renderer. Use registered wide-gamut comparisons for Lightroom colour scores.
 
 Set `RENDER_PAIRS` to the built executable and run `python -m unittest Scripts.test_reference_render`. Set `Q3_DNG` and `Q3_DCP` for the full-size test.
 
@@ -195,7 +195,7 @@ The mean fell on all three. The largest single difference rose on two.
 
 ### Export a controlled Q3 TIFF
 
-The [Leica Q3 profile export](../README.md#export-an-unedited-tiff) uses the same 0 EV renderer as `--q3-sdr` below. It requires the full-size 60 MP DNG layout, EXIF orientation 1, 3, 6 or 8, ISO 100–50000 and the local **LEICA Q3 Adobe Standard v2** DCP. Silvergrain checks the camera and ISO again in the original and verifies the profile name inside the DCP. A renamed first-generation profile is rejected. The command skips Develop adjustments and crops.
+The [Leica Q3 profile export](../README.md#export-an-unedited-tiff) uses the same 0 EV renderer as `--q3-sdr` below. It requires the full-size 60 MP DNG layout, EXIF orientation 1, 3, 6 or 8, ISO 100–50000 and the local **LEICA Q3 Adobe Standard v2** DCP. flowstate checks the camera and ISO again in the original and verifies the profile name inside the DCP. A renamed first-generation profile is rejected. The command skips Develop adjustments and crops.
 
 Import Detail and Monochrome’s local contrast approximation stay at ISO 100–500. Above that range the two profile exports use the original’s ISO for the existing sensor noise response. Orientations 3 and 6 use the sampling grids for 1 and 8 respectively, followed by a half turn after detail processing. We tested these two orientations on copies of public Q3 originals with only the EXIF orientation changed. The [high-ISO comparisons](reference-rendering.md#reconstruct-high-iso-q3-adobe-color) missed the Adobe Color targets. Keep these controlled exports separate from untouched imports and from the optional Monochrome replay. For a real desktop test, set `Q3_DNG` and point `Q3_PROFILE_RESOURCES` at Lightroom Classic’s Resources folder before running `Scripts/zig.sh test`.
 
@@ -513,7 +513,7 @@ instead reruns the filter on Lightroom’s colour-only image.
 
 ### Render without a Lightroom capture
 
-The offline renderer can use a fitted SDR curve for a profile without an explicit tone curve. For a supported 60 MP Q3, point `raw` at the original DNG and `dcp` at a matching local camera profile. Use fresh destinations. This produces a tagged 16-bit sRGB TIFF without a reference TIFF, catalogue, chart capture or LibRaw. Develop and JPEG export use Apple RAW unless the photo has an Adobe profile. Silvergrain does not bundle third-party camera profiles.
+The offline renderer can use a fitted SDR curve for a profile without an explicit tone curve. For a supported 60 MP Q3, point `raw` at the original DNG and `dcp` at a matching local camera profile. Use fresh destinations. This produces a tagged 16-bit sRGB TIFF without a reference TIFF, catalogue, chart capture or LibRaw. Develop and JPEG export use Apple RAW unless the photo has an Adobe profile. flowstate does not bundle third-party camera profiles.
 
 ```sh
 py=.build/metrics-env/bin/python
@@ -527,7 +527,7 @@ Choose either `--fitted-tone` or `--measured-tone` at the tone stage. Both requi
 
 The fit uses paired synthetic identity and default neutral ramps at process 15.4. Fit cubic Hermite values and shared slopes by least squares at even sample indices, with the endpoints pinned to black and white. The 12 knots concentrate on the toe. No camera scenes enter the fit. Across all 4,097 linear samples the maximum absolute luminance difference from the measured response was 0.000088. The curve is strictly increasing.
 
-At [b2b9310](https://github.com/paulbalaji/silvergrain/commit/b2b9310182ae31c6156a8a6a1aa40f04aeaa9795), replacing the measured response preserved all 48 individual pass or fail decisions. Each row counts full-resolution comparisons. The last three columns give the largest absolute change on any one frame. Mean error rose slightly in aggregate. Keep using the measured curve for controlled experiments.
+At [b2b9310](https://github.com/paulbalaji/flowstate/commit/b2b9310182ae31c6156a8a6a1aa40f04aeaa9795), replacing the measured response preserved all 48 individual pass or fail decisions. Each row counts full-resolution comparisons. The last three columns give the largest absolute change on any one frame. Mean error rose slightly in aggregate. Keep using the measured curve for controlled experiments.
 
 | Treatment | Passed with measured curve | Passed with fit | Largest change in mean ΔE00 | Largest change in p95 ΔE00 | Largest change in Y SSIM |
 |---|---:|---:|---:|---:|---:|
@@ -809,7 +809,7 @@ LIBRAW_ROOT="$PWD/.build/LibRaw" Scripts/profile-probe.sh Frame.dng Camera.dcp 5
 
 Use `auto` to estimate the illuminant from camera neutral and the profile colour matrices, or supply the temperature in kelvin. It only weights the two calibrations in reciprocal temperature. The as-shot camera multipliers still determine neutral. The probe samples up to 65,536 positions and emits counts for each table changing a channel by more than 1e-7, plus the mean absolute channel change from matrix-only RGB on a 0–1 scale. This measures table activity. It gives no accuracy score against another renderer.
 
-Exit codes distinguish unreadable or unrecognised profiles (1), wrong camera (2), unsupported pipeline (3) and input or decode errors (4). The supported path assumes a three-colour SDR mosaic, unity analog balance, identity camera calibration and matching forward matrices. It omits baseline exposure, custom tone curves, separate XMP looks and lens processing. Never apply a camera-space matrix to Core Image’s developed RGB. The [reference renderer task](https://github.com/paulbalaji/silvergrain/issues/107) tracks the missing stages.
+Exit codes distinguish unreadable or unrecognised profiles (1), wrong camera (2), unsupported pipeline (3) and input or decode errors (4). The supported path assumes a three-colour SDR mosaic, unity analog balance, identity camera calibration and matching forward matrices. It omits baseline exposure, custom tone curves, separate XMP looks and lens processing. Never apply a camera-space matrix to Core Image’s developed RGB. The [reference renderer task](https://github.com/paulbalaji/flowstate/issues/107) tracks the missing stages.
 
 The Zig reader accepts SDR profiles that reach white before the final input, consistent with the DNG SDK curve validator. Of 4,451 local DCP files, 4,413 parsed after this change (4,312 previously). The same 30 dynamic range and 8 matrix cases remain unsupported. Parsing a profile establishes neither camera compatibility nor a match to a rendered look.
 
@@ -873,7 +873,7 @@ capture. Keep the same neutral and Look exports for both replays.
 "$py" Scripts/look_replay.py .build/paired "$look" --fitted-tone
 ```
 
-Repeat with `--neutral` and one Silvergrain neutral TIFF per frame, in capture
+Repeat with `--neutral` and one flowstate neutral TIFF per frame, in capture
 order. A smaller error with the Lightroom neutral points to differences
 before the Look or in spatial processing. The replay cannot separate those
 causes. Use `--look-plus-one` only with a matching +1 EV Look capture.
@@ -982,7 +982,7 @@ LIBRAW_ROOT="$PWD/.build/LibRaw" Scripts/profile-probe.sh "$cr3" "$canon_dcp" au
 "$py" Scripts/reference_score.py .build/canon-neutral.tif "$neutral" "$repeat"
 ```
 
-Compare native DHT, then the recorded levels alone, then add the reference DNG, then the shoulder. The probe requires equal channel black levels matching the Canon average and a specular white level matching all four linear maxima. It sets the post-black span before interpolation. Check the decoder against the paired DNG every time. The two [initial comparisons](https://github.com/paulbalaji/silvergrain/issues/118) used ISO 100 and +0.26 EV. Other exposures, bodies and lenses need independent checks.
+Compare native DHT, then the recorded levels alone, then add the reference DNG, then the shoulder. The probe requires equal channel black levels matching the Canon average and a specular white level matching all four linear maxima. It sets the post-black span before interpolation. Check the decoder against the paired DNG every time. The two [initial comparisons](https://github.com/paulbalaji/flowstate/issues/118) used ISO 100 and +0.26 EV. Other exposures, bodies and lenses need independent checks.
 
 **Leica Q3 synthetic controls.** Use a Q3 DNG for camera identity and calibration tags only. Run the [capture script](reference-rendering.md#reuse-the-silvergrain-catalogue) between these commands.
 
@@ -1037,7 +1037,7 @@ Scripts/zig.sh render -- --r6-sdr "$cr3" "$canon_dcp" cr3-color.tif "$color_xmp"
 Scripts/zig.sh render -- --r6-sdr "$cr3" "$canon_dcp" cr3-mono-plus.tif "$mono_xmp" --perturbed
 ```
 
-Silvergrain checks the camera, lens, crop, levels and lossless CRX layout before rendering. The native decoder recovered the same 7144 × 4760 RGGB mosaic as the paired lossless DNG on all 15 public files. Every one of the 34,005,440 sensor samples per frame matched, including the margins.
+flowstate checks the camera, lens, crop, levels and lossless CRX layout before rendering. The native decoder recovered the same 7144 × 4760 RGGB mosaic as the paired lossless DNG on all 15 public files. Every one of the 34,005,440 sensor samples per frame matched, including the margins.
 
 Zig derives the As Shot gains and daylight calibration from Canon ColorData v66. It fits red and blue radial displacement separately against the recorded radii and leaves green fixed. The ISO 100 recipe assumes a +0.26 EV baseline and the matching Adobe calibration signature. The daylight reference, radial normalization and correction limit are empirical. The sensor crop, relative Bayer interpolation and subsequent processing are shared with the DNG path.
 
@@ -2922,10 +2922,10 @@ whole pipeline. It cannot identify Lightroom's interpolation code.
 
 Vary the signal along x, then along x+y, with periods of 4, 6, 8 and 12
 pixels along x. At amplitude 64 and period 6 the red-only pattern gave
-the following gains. The Silvergrain column uses the ISO 100 Q3 Bayer
+the following gains. The flowstate column uses the ISO 100 Q3 Bayer
 stage at `9c57e00` before downstream processing. The charts have no ISO tag.
 
-| Stripe coordinate | Silvergrain mosaic | Lightroom Standard mosaic | Lightroom Color mosaic | Lightroom Color LinearRaw |
+| Stripe coordinate | flowstate mosaic | Lightroom Standard mosaic | Lightroom Color mosaic | Lightroom Color LinearRaw |
 | --- | ---: | ---: | ---: | ---: |
 | x | 0.1595 | 0.3486 | 0.3489 | −0.0002 |
 | x+y | 0.3197 | 0.3486 | 0.3489 | −0.0002 |
@@ -2945,7 +2945,7 @@ axis predicts 0.375 for both. Here are the mean absolute gain errors
 over 32 groups per row (eight frequencies, two amplitudes and two
 sites), using the known rounded chart samples.
 
-| Profile | Modulation | Silvergrain | Horizontal | Stronger variation | Weaker variation |
+| Profile | Modulation | flowstate | Horizontal | Stronger variation | Weaker variation |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Standard | Red or blue alone | 0.10714 | 0.00984 | 0.14323 | 0.08299 |
 | Color | Red or blue alone | 0.10673 | 0.00943 | 0.14366 | 0.08174 |
@@ -3053,7 +3053,7 @@ This offline treatment filters the camera profile's linear ProPhoto output befor
 
 The filter approximates the shot-noise contribution to chroma variance as `(ISO / 100) × 48 / max(24, L* + 16)`. The cube-root part of Lab makes shot-noise variance approximately proportional to the inverse cube root of luminance. The denominator stops changing at the linear toe. The strength is held at the nearest tested limit outside ISO 100 to 500. The scale is an estimate from development scenes. It does not model individual sensors or read noise.
 
-On 16 public development scenes, compare with [21a0b73](https://github.com/paulbalaji/silvergrain/commit/21a0b73a09253883c835620cfdc76fa441071b72). Use the same Lightroom Classic 16.1 process 15.4 untouched imports, camera settings, sharpening, repeat and registration checks. The measured response and fitted response each covered 655,391,232 RGB16 pixels. Two additional Leica Q3 frames passed with both responses. With the measured response their mean ΔE00 fell from 1.18792 to 0.99931 and from 1.28928 to 0.98813. The first is close to the 1.0 limit.
+On 16 public development scenes, compare with [21a0b73](https://github.com/paulbalaji/flowstate/commit/21a0b73a09253883c835620cfdc76fa441071b72). Use the same Lightroom Classic 16.1 process 15.4 untouched imports, camera settings, sharpening, repeat and registration checks. The measured response and fitted response each covered 655,391,232 RGB16 pixels. Two additional Leica Q3 frames passed with both responses. With the measured response their mean ΔE00 fell from 1.18792 to 0.99931 and from 1.28928 to 0.98813. The first is close to the 1.0 limit.
 
 | Measured tone, equal frame weights | After the Look | Before the Look with ISO scaling |
 |---|---:|---:|
@@ -3086,7 +3086,7 @@ The offline import filter keeps D50 lightness fixed. It estimates colour at radi
 
 Fitting colour to lightness alone can tint a thin neutral highlight crossing a colour edge. The filter blends the two estimates using their distance from each other and the difference between the first estimate and the input. If the first estimate matches the input, the filter keeps it. The RGB16 conversion retains the original pixels at or outside the gamut boundary. Sharpening follows colour filtering.
 
-Compared with [e3d8371](https://github.com/paulbalaji/silvergrain/commit/e3d8371faa95f3df907a54ceaf2217d06d5fd5ce), the new filter lowered mean ΔE00 on all 16 eligible untouched imports from Lightroom Classic 16.1, process 15.4. One more lossless ZR scene passed. Its mean fell from 1.01885 to 0.99739, close to the strict 1.0 cutoff. All previous passes held. The camera settings, [sharpening](#sharpening-fine-detail) and gates stayed fixed.
+Compared with [e3d8371](https://github.com/paulbalaji/flowstate/commit/e3d8371faa95f3df907a54ceaf2217d06d5fd5ce), the new filter lowered mean ΔE00 on all 16 eligible untouched imports from Lightroom Classic 16.1, process 15.4. One more lossless ZR scene passed. Its mean fell from 1.01885 to 0.99739, close to the strict 1.0 cutoff. All previous passes held. The camera settings, [sharpening](#sharpening-fine-detail) and gates stayed fixed.
 
 | Measured tone, equal frame weights | Before | After |
 |---|---:|---:|
@@ -3106,7 +3106,7 @@ The combined treatment filters colour first. Two binomial blurs estimate detail 
 
 On a monotone edge, cap overshoot at 0.008 beyond the local range. Allow extra contrast only where both neighbours along a horizontal, vertical or diagonal line are darker than a peak or lighter than a trough. Add half the smaller difference, up to 0.024 extra. Noisy or curved edges can still qualify. This offline simulation does not implement Lightroom slider values.
 
-On the same 16 eligible full-size untouched imports as [87e07ed](https://github.com/paulbalaji/silvergrain/commit/87e07eda5d9f7914735c13f0c2f4163900fe9c59), changing only sharpening improved all four measures on every frame. The GR III moved from failing two thresholds to passing all three. Its mean ΔE00 fell from 1.027 to 0.991 and Y SSIM rose from 0.98958 to 0.99325. This is one scene. The 5D IV and α7 IV each have one scene too. The other 13 are seven Q3 and six ZR frames.
+On the same 16 eligible full-size untouched imports as [87e07ed](https://github.com/paulbalaji/flowstate/commit/87e07eda5d9f7914735c13f0c2f4163900fe9c59), changing only sharpening improved all four measures on every frame. The GR III moved from failing two thresholds to passing all three. Its mean ΔE00 fell from 1.027 to 0.991 and Y SSIM rose from 0.98958 to 0.99325. This is one scene. The 5D IV and α7 IV each have one scene too. The other 13 are seven Q3 and six ZR frames.
 
 | Measured tone, equal frame weights | Before | After |
 |---|---:|---:|
@@ -3240,7 +3240,7 @@ On one Adobe Standard frame per Sony α7 III–V and α7R III–V, the three opt
 
 On the generated target at process version 15.4, these are median 8-bit values in the central 96 × 90 pixels of the 18% step. Full-size sRGB JPEG quality was set to maximum on both sides. This run used the delivery engine with quality 1.0, while the standard comparison command defaults to 0.92.
 
-| Single change | Lightroom Classic | Silvergrain |
+| Single change | Lightroom Classic | flowstate |
 | --- | ---: | ---: |
 | Reset | 166 | 165 |
 | Exposure +1 EV | 212 | 225 |
@@ -3253,7 +3253,7 @@ The synthetic target isolates differences without a vendor profile. It cannot es
 
 For a lens control, generate two more targets with `--warp optional` and `--warp required`. Both add the same radial displacement. Render each of the three DNGs with LensProfileEnable off and on. Check that the required pair keeps the correction, the optional pair changes where supported, and the plain pair stays identical. Compare the corrected image with the uncorrected grid as a positive control.
 
-Replaying the complete As Shot recipes should reproduce the same Silvergrain output as replaying the isolated controls above. Check the destination JPEG for embedded camera settings even when an export requests minimal metadata. Separate any recipe from the test copy without recompression and verify the decoded pixel hash before comparing.
+Replaying the complete As Shot recipes should reproduce the same flowstate output as replaying the isolated controls above. Check the destination JPEG for embedded camera settings even when an export requests minimal metadata. Separate any recipe from the test copy without recompression and verify the decoded pixel hash before comparing.
 
 ## Evidence and next checks
 
@@ -3271,7 +3271,7 @@ For a direct lossless NEF comparison use [the native SDR command](#render-a-niko
 LIBRAW_ROOT="$PWD/.build/LibRaw" Scripts/zr-probe.sh Sample.NEF .build/Probe.tif
 ```
 
-Two public NEFs produced 6048 × 4032 frames from 6064 × 4040 mosaics. The HE★ crop aligned with the lens-disabled Lightroom reference in all 25 checked tiles. The lossless file still showed position-dependent shifts. Colour differed on both files. The app continues to use Core Image. See [#108](https://github.com/paulbalaji/silvergrain/issues/108) for sample links and outstanding checks.
+Two public NEFs produced 6048 × 4032 frames from 6064 × 4040 mosaics. The HE★ crop aligned with the lens-disabled Lightroom reference in all 25 checked tiles. The lossless file still showed position-dependent shifts. Colour differed on both files. The app continues to use Core Image. See [#108](https://github.com/paulbalaji/flowstate/issues/108) for sample links and outstanding checks.
 
 ## Render Nikon ZR High Efficiency★ comparisons
 
@@ -3443,7 +3443,7 @@ on the original grid, where it fell from 0.3707 to 0.3552 across
 
 ## Recover an unsupported mosaic
 
-Two original files failed in the macOS 27.3 decoder. For those specific modes, the offline converter writes an uncompressed mosaic DNG that Silvergrain can open. Use the [pinned LibRaw build](#run-the-camera-space-probe) and the [comparison environment](lightroom-rendering.md#compare-with-lightroom-locally). Use a new destination on a local volume that supports hard links.
+Two original files failed in the macOS 27.3 decoder. For those specific modes, the offline converter writes an uncompressed mosaic DNG that flowstate can open. Use the [pinned LibRaw build](#run-the-camera-space-probe) and the [comparison environment](lightroom-rendering.md#compare-with-lightroom-locally). Use a new destination on a local volume that supports hard links.
 
 ```sh
 export LIBRAW_ROOT="$PWD/.build/LibRaw"
@@ -5803,12 +5803,12 @@ curve also recovered the one additional alignment tile missed by the
 control in each profile. Across 292,565,952 neighbouring pairs per
 profile, Adobe Color missed 55,972 fewer brightness changes and 3,081
 more colour changes. Monochrome mean Y SSIM fell from 0.995580 to
-0.995578. All 24 Silvergrain outputs for zero exposure and untouched
+0.995578. All 24 flowstate outputs for zero exposure and untouched
 import stayed pixel-identical to the previous version.
 
 We also checked what each profile changed relative to neutral on the
 five frames that matched between full runs. Each row pools 121,927,680
-pixels. The residual measures the RMS difference between Silvergrain's
+pixels. The residual measures the RMS difference between flowstate's
 profile change and Lightroom's change. The control and lifted curves
 both use +1 EV scene gain.
 
@@ -5819,7 +5819,7 @@ both use +1 EV scene gain.
 
 The final Monochrome score hides some local differences. Among
 72,864,411 pixels where Lightroom changed lightness by more than one
-L* unit, Silvergrain moved 1,946,093 in the opposite direction and
+L* unit, flowstate moved 1,946,093 in the opposite direction and
 changed 1,254,185 by less than 0.25 L*. These counts can overlap.
 
 #### Check ZR shadow colour at plus one EV
@@ -6065,7 +6065,7 @@ LibRaw unpacks the original NEF without interpolating it. The probe accepts only
 
 On the five additional neutral frames, disabling both camera filters alone dropped DHT/DCB from 1/5 to 0/5 passes. With directional interpolation, 2/5 passed with the filters and 4/5 without. Omit `--cross-chroma` and `--green-detail` for the directional comparison. Keep the same local profile, tone, lens, black and highlight settings in both arms.
 
-The [first directional test](https://github.com/paulbalaji/silvergrain/commit/9a2236f1e1d4c8b3d5682cdebe9e3517c2009110) included the original frame. These are equal-weight averages of 24,385,536-pixel comparisons on a single zoom lens. The previous column in each pair uses DHT/DCB with the filters. Every mean and p95 colour error decreased and every luminance SSIM increased. All 17 directional outputs repeated exactly in RGB16. All 153 required and 1,309 additional registration tiles aligned at zero displacement.
+The [first directional test](https://github.com/paulbalaji/flowstate/commit/9a2236f1e1d4c8b3d5682cdebe9e3517c2009110) included the original frame. These are equal-weight averages of 24,385,536-pixel comparisons on a single zoom lens. The previous column in each pair uses DHT/DCB with the filters. Every mean and p95 colour error decreased and every luminance SSIM increased. All 17 directional outputs repeated exactly in RGB16. All 153 required and 1,309 additional registration tiles aligned at zero displacement.
 
 | Treatment | Passed before | Passed after | Mean ΔE00 before | Mean ΔE00 after | Mean p95 ΔE00 before | Mean p95 ΔE00 after | Y SSIM before | Y SSIM after |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -7087,7 +7087,7 @@ normal Adobe Monochrome, including its built-in Clarity.
 | Monochrome path before the Look | 0.64322 | 0.88038 | 0.42215 | 976 |
 | Neutral path before tone mapping | 0.64431 | 0.88038 | 0.41390 | 944 |
 | Neutral RGB16 before colour detail | 0.64431 | 0.88038 | 0.41390 | 945 |
-| Final Silvergrain neutral RGB16 | 0.64340 | 0.87931 | 0.41371 | 921 |
+| Final flowstate neutral RGB16 | 0.64340 | 0.87931 | 0.41371 | 921 |
 | Lightroom neutral RGB16 | 0.48741 | 0.63002 | 0.25953 | 0 |
 
 Each column covers 144 million pixels. At +1 EV the first two
@@ -7105,10 +7105,10 @@ starting at zero-based row 2 and column 4. In decoded neutral RGB,
 express each channel as a fraction between the pixel minimum and
 maximum. Keep the original pixel if the donor has no channel span.
 Across 499,848 paired sites, response RMS was 0.41325 L* using
-Silvergrain neutral. Taking just the fractions from Lightroom gave
+flowstate neutral. Taking just the fractions from Lightroom gave
 0.41037 L*. Taking just the minimum and maximum gave 0.26158 L*.
 
-The Lightroom inputs are diagnostic controls. Using Silvergrain's
+The Lightroom inputs are diagnostic controls. Using flowstate's
 neutral still raised response RMS on sample 23 from the default
 0.51282 to 0.58973 L*. Keep the existing renderer and investigate
 the neutral channel range before changing the hue weights.
@@ -7149,7 +7149,7 @@ channels before compression.
 | After LookTable | 0.63527 | 2.21916 | 6 | 1.51451 |
 
 The first three metrics cover 768 patches. The last column measures
-the RMS length of the difference between Silvergrain and Lightroom
+the RMS length of the difference between flowstate and Lightroom
 0 to +1 EV Lab changes on the same 720 non-grey band samples.
 At +1 EV all four placements gave identical grey patch codes.
 
@@ -7184,11 +7184,11 @@ For replay, decode the neutral ProPhoto codes, invert the fitted camera
 curve and apply Adobe Color. Apply detail once, either to the decoded
 neutral or to the replayed Color codes. Native Color skips the neutral
 round trip. On samples 23, 28, 29, 41, 43 and 57, the sampled native
-codes matched all 24 full-size Silvergrain controls exactly across both
+codes matched all 24 full-size flowstate controls exactly across both
 profiles and exposures.
 
 Over 1,916,084 paired sites, subtract Lightroom's 0 to +1 EV change
-in Lab from Silvergrain's. Report the RMS length of that vector and
+in Lab from flowstate's. Report the RMS length of that vector and
 count lengths of at least 3 Lab units. Absolute scores are mean ΔE00
 against Adobe Color at each exposure.
 
@@ -8066,7 +8066,7 @@ import passed 8/10. Develop and JPEG export use Apple RAW unless the photo has a
 
 ### Six-camera offline comparison
 
-This comparison starts with the same 48 eligible pairs and the [earlier sensor paths](https://github.com/paulbalaji/silvergrain/tree/cca831c). It includes the new directional ZR and GR III paths, the edge changes on Q3 and ZR and the highlight guard. Both arms use the measured response. The averages weight each full-resolution frame equally.
+This comparison starts with the same 48 eligible pairs and the [earlier sensor paths](https://github.com/paulbalaji/flowstate/tree/cca831c). It includes the new directional ZR and GR III paths, the edge changes on Q3 and ZR and the highlight guard. Both arms use the measured response. The averages weight each full-resolution frame equally.
 
 | Treatment | Passed before | Passed after | Mean ΔE00 before | Mean ΔE00 after | Mean p95 ΔE00 before | Mean p95 ΔE00 after | Y SSIM before | Y SSIM after |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -9100,7 +9100,7 @@ standard import. The six ISO 100 to 250 controls use the standard path.
 
 #### Check the converted α7 IV warp
 
-For a second neutral measurement, replace `--lens-source "$raw"` above with `--camera-warp --bicubic`. Use the same directional probe and conversion. The DNG declares all 7040 columns active. Its optical centre is (3520, 2344) and its radius is half the stored diagonal. The decoder supplies only 7028 columns. Silvergrain keeps the DNG coordinates and rejects a sample if its filter needs any missing column.
+For a second neutral measurement, replace `--lens-source "$raw"` above with `--camera-warp --bicubic`. Use the same directional probe and conversion. The DNG declares all 7040 columns active. Its optical centre is (3520, 2344) and its radius is half the stored diagonal. The decoder supplies only 7028 columns. flowstate keeps the DNG coordinates and rejects a sample if its filter needs any missing column.
 
 An independent check projected the two ARW tag 0x7035 tables onto the DNG radial polynomial. At each of the 16 radii r = i/15, fit the displacement r × knot[i] / 2,048,000 by least squares on r, r³, r⁵ and r⁷. Add one to the constant term of the resulting scale polynomial. On this exposure the eight coefficients matched the conversion within 2 × 10⁻¹⁵. The same cubic sampler produced identical camera values across all three planes. This check uses no Lightroom image pixels to determine the warp.
 
@@ -9646,7 +9646,7 @@ Pass `--relative` after the new output directory in the
 .build/toolchain/bin/python-zig run Zig/q3_render.zig -OReleaseSafe -- "$raw" "$frame" --relative
 ```
 
-The optional export records `silvergrain-q3-relative` in the frame
+The optional export records `flowstate-q3-relative` in the frame
 metadata. The default export, `--q3-profile`, ordinary RenderPairs batches
 and the app keep their existing decoders. This experiment applies only to the Q3 sensor path.
 
@@ -10217,7 +10217,7 @@ to 99.93% on controlled Adobe Color and 99.78% to 99.96% on neutral.
 A separate check sampled the existing black estimate before local
 chroma filtering on the 17-pixel grid. For E with D outside, controlled
 Adobe Color darkened by 0.199 L* on 5,611 shadow sites. The isolated
-Silvergrain adjustment brightened them by 0.075 L*. Test the scene
+flowstate adjustment brightened them by 0.075 L*. Test the scene
 estimate before tuning local detail. These interventions do not add
 independent originals or change desktop rendering.
 
@@ -10649,14 +10649,14 @@ It does not measure a native RAW render or untouched import.
 ### Measure the Q3 import response offline
 
 [This diagnostic](../Scripts/q3_response.py) measures how much of the
-remaining error can be predicted from two current Silvergrain renders.
+remaining error can be predicted from two current flowstate renders.
 The Python script fits in memory and prints one JSON record per
 evaluation. It saves neither fitted weights nor a corrected TIFF.
 The app stays unchanged.
 
 Use public 60 MP Leica Q3 DNGs at ISO 100 to 500, the local Adobe
 Standard v2 DCP and the Adobe Color Look. Use As Shot white balance
-and 0 EV. RenderPairs can produce both Silvergrain inputs from one
+and 0 EV. RenderPairs can produce both flowstate inputs from one
 decode. Set `raw`, `dcp` and `color_xmp` to the local files. Choose a
 new folder for each exposure.
 
@@ -10673,12 +10673,12 @@ command exports different intermediate images for replay.
 
 Add the two independent Lightroom exports to the same folder. All
 four files must be upright ProPhoto RGB16 TIFFs. The table gives
-the separate commands for checking the two Silvergrain outputs.
+the separate commands for checking the two flowstate outputs.
 
 | File | Producer |
 | --- | --- |
-| `color.tif` | [Silvergrain controlled Color](#render-a-q3-sdr-comparison) with `--q3-sdr` |
-| `import.tif` | [Silvergrain untouched import](#compare-a-q3-untouched-import) with `--q3-import` |
+| `color.tif` | [flowstate controlled Color](#render-a-q3-sdr-comparison) with `--q3-sdr` |
+| `import.tif` | [flowstate untouched import](#compare-a-q3-untouched-import) with `--q3-import` |
 | `imported.tif` | Lightroom Classic untouched Adobe Color import |
 | `repeat.tif` | Second independent Lightroom export of that import |
 
@@ -10716,7 +10716,7 @@ import. A different pixel hash alone cannot establish a new exposure.
 The model trains on 273 blocks from each calibration frame. It reads
 the central colour, local contrast and derivatives of the import and
 the difference between the import and controlled Color. It predicts
-a D50 Lab change. Prediction reads only Silvergrain pixels. The two
+a D50 Lab change. Prediction reads only flowstate pixels. The two
 Lightroom exports provide a checked training target or evaluation pair.
 
 A 3×3 lightness variance of `v` in controlled Color scales the change
@@ -10753,7 +10753,7 @@ RGB16 order were `d8ea939ad8f5c8b9` and `447d5c6e55ae576b`.
 Both pairs describe the same exposure.
 
 We also ran the prototype on all 17 photos at full size. All 34
-Silvergrain input renders matched `8f7046c` pixel for pixel. For each
+flowstate input renders matched `8f7046c` pixel for pixel. For each
 photo the Lightroom import matched its repeat and all nine registration
 tiles aligned. The prototype converted even unchanged Lab pixels back to
 RGB16. The script preserves those original RGB16 pixels to avoid one-code
@@ -10905,7 +10905,7 @@ extra missed luminance transitions respectively.
 
 ### Calibrate an offline Q3 import replay
 
-This local experiment estimates how much detail the two Silvergrain
+This local experiment estimates how much detail the two flowstate
 renders can recover together. It fits a small convolutional model on
 paired exports. The app and `--q3-import` stay unchanged. Keep originals,
 exports, profiles and fitted weights local. The weights depend on the
@@ -10965,7 +10965,7 @@ renderer="$(swift build -c release --show-bin-path)/RenderPairs"
 
 Apply the same weights to all seven pairs. Specify the original DNG
 orientation, 1 for landscape or 8 for the rotated frame C. The replay
-reads only the two Silvergrain renders and the weights. Score the result
+reads only the two flowstate renders and the weights. Score the result
 separately against both Lightroom exports.
 
 ```sh
@@ -11346,7 +11346,7 @@ and desktop renderer.
 
 ### Calibrate high ISO Q3 imports offline
 
-This experiment uses two full-size Silvergrain renders of an upright
+This experiment uses two full-size flowstate renders of an upright
 60 MP Leica Q3 DNG at ISO 3200 to 12500. It estimates the **untouched
 Adobe Color import**. It leaves the desktop renderer and the native
 detail command unchanged. Keep the originals, profiles, captures and

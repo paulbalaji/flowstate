@@ -18,7 +18,7 @@ import tifffile
 
 
 BLACK, WHITE = 512, 16383
-MODEL = "Silvergrain Synthetic Bayer 1"
+MODEL = "flowstate Synthetic Bayer 1"
 
 
 def mosaic(*, surround=None):
@@ -58,7 +58,7 @@ def write_target(path, *, warp=None, surround=None):
     # XYZ D65 to linear sRGB primaries, expressed as signed rationals.
     matrix = (32405, -15371, -4985, -9693, 18760, 415, 556, -2040, 10572)
     tags = [
-        (271, "s", 0, "Silvergrain", False),
+        (271, "s", 0, "flowstate", False),
         (272, "s", 0, MODEL, False),
         (274, "H", 1, 1, False),
         (33421, "H", 2, (2, 2), False),
