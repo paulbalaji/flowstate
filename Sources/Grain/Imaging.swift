@@ -112,9 +112,9 @@ package actor Imaging {
 
     // The closest saved picture when the right one is missing. The newest
     // version comes first, then the latest file.
-    private func older(_ key: PreviewKey, edge: Int) -> CGImage? {
+    private func older(_ key: PreviewKey, edge: Int, profile: String? = nil) -> CGImage? {
         let found = savedFiles(key.digest).compactMap { name -> (version: Int, date: Date, url: URL)? in
-            guard let version = key.version(ofOlder: name) else { return nil }
+            guard let version = key.version(ofOlder: name, profile: profile) else { return nil }
             let url = previews.appending(path: name)
             let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             return (version, date ?? .distantPast, url)
@@ -282,9 +282,10 @@ package actor Imaging {
     // white balance and B&W mix. Never borrow another copy’s finished edits.
     private func previousRAW(_ photo: Photo, edge: Int) -> CGImage? {
         guard let previous = photo.rendering?.earlier, previous.version < 3 else { return nil }
-        var pictures = previous.edits.lens ? ["1", "edge-1", "optics", "zr-2"] : ["0", "edge-0", "q3-0", "1", "edge-1", "optics", "zr-2"]
-        if !previous.relativeBalance {
-            pictures.insert(Self.balanceKey(previous.edits), at: 0)
+        let pictures = previous.edits.lens ? ["1", "edge-1", "optics", "zr-2"] : ["0", "edge-0", "q3-0", "1", "edge-1", "optics", "zr-2"]
+        if !previous.relativeBalance, let profile = previous.profile,
+           let image = older(Self.key(photo, Self.balanceKey(previous.edits)), edge: edge, profile: profile) {
+            return image
         }
         for picture in pictures {
             if let image = older(Self.key(photo, picture), edge: edge) { return image }

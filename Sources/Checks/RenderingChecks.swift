@@ -62,6 +62,12 @@ extension Checks {
         try FileManager.default.copyItem(at: source, to: preview)
         let offline = try await Imaging(previews: project.previews).load(reopened[0], edge: 640)
         try expect(offline.outdated && offline.image.width > 0, "an offline RAW can still show its earlier import")
+        let key = PreviewKey(digest: raw.digest, version: 3, decoder: "raw", picture: "asshot")
+        let colour = "\(raw.digest)-v2.zig.adobecolor_abc.asshot.jpg"
+        let mono = "\(raw.digest)-v2.zig.adobemonochrome_xyz.asshot.jpg"
+        try expect(key.version(ofOlder: colour, profile: names[4]) == 2 && key.version(ofOlder: mono, profile: names[4]) == nil &&
+                   key.version(ofOlder: mono, profile: names[5]) == 2 && key.version(ofOlder: colour, profile: names[5]) == nil,
+                   "offline copies with the same white balance keep their own profile")
         let copiesOnDisk = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
         guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v3 ") }) else {
             throw Failure("Missing backup before the treatment update")
