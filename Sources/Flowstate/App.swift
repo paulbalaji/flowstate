@@ -905,8 +905,12 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        // Quitting saves what is still held or typed, so nothing here keeps ⌘Q from the menu.
-        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" { return false }
+        // Nothing here keeps ⌘Q from the menu. A held slider is saved first, since the menu bar lights up
+        // before the app quits, and that ends the drag as if it had been called off.
+        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" {
+            if lib.keyboard.drag != nil { _ = lib.keepTool() }
+            return false
+        }
         if lib.presenting, event.keyCode == 53 {
             if !event.isARepeat { lib.cancelPresentation() }
             return true
