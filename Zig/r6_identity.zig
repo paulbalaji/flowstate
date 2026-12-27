@@ -53,6 +53,7 @@ pub const Levels = enum {
 const Rotation = @import("raw_rotation.zig").Rotation;
 
 pub const Identity = struct {
+    iso: u16,
     levels: Levels,
     rotation: Rotation,
     prime: ?u16,
@@ -129,6 +130,7 @@ pub fn read(boxes: cr3.Container) !Identity {
     const prime = try calibratedPrime(exif, maker, boxes.lens);
     const levels = try Levels.parse(iso, short(boxes.color, 656));
     return .{
+        .iso = iso,
         .prime = prime,
         .neutral = try asShot(boxes.color, levels),
         .levels = levels,

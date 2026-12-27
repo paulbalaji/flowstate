@@ -14,7 +14,7 @@ pub const Input = struct {
     profile: @import("dcp.zig").Profile,
     neutral: [3]f64,
     baseline: f64,
-    noise: ?[2]f64,
+    noise: ?@import("raw_noise.zig").Model,
     black: u16,
     white: u16,
     bggr: bool,
@@ -108,7 +108,7 @@ pub fn parse(data: []const u8) !Input {
     _ = try @import("dcp_neutral.zig").adaptedForward(profile, neutral);
     const corrections = if (raw.find(51022)) |entry| try raw.read(51022, 7, dng.word(entry[4..], .big)) else &.{};
     try opcodes(corrections, width, height, null);
-    return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = try phone.noise(raw), .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections };
+    return .{ .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = try @import("raw_noise.zig").fromDng(raw), .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections };
 }
 
 const Job = struct { pixels: []Camera, allocator: Allocator };

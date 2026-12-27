@@ -15,7 +15,7 @@ pub const Input = struct {
     lut: [1024]u16,
     tiles: Tiles,
     jxl: bool,
-    noise_profile: ?[2]f64,
+    noise_profile: ?@import("raw_noise.zig").Model,
 };
 
 fn long(ifd: Ifd, tag: u16) !u32 {
@@ -59,17 +59,6 @@ pub const Tiles = struct {
         return self.bytes[start..][0..dng.word(self.sizes[i * 4 ..], .big)];
     }
 };
-
-pub fn noise(raw: Ifd) !?[2]f64 {
-    if (raw.find(51041) == null) return null;
-    const values = try raw.read(51041, 12, 2);
-    var result: [2]f64 = undefined;
-    for (&result, 0..) |*v, i| {
-        v.* = @bitCast(std.mem.readInt(u64, values[i * 8 ..][0..8], .big));
-        if (!std.math.isFinite(v.*) or v.* < 0) return error.UnsupportedDng;
-    }
-    return result;
-}
 
 pub fn module(root: Ifd) ![:0]const u8 {
     const entry = root.find(50708) orelse return error.MissingTag;
@@ -174,7 +163,7 @@ pub fn parse(data: []const u8) !Input {
 
     input.tiles = try Tiles.init(raw);
     input.jxl = try raw.matches(259, &.{52546});
-    input.noise_profile = try noise(raw);
+    input.noise_profile = try @import("raw_noise.zig").fromDng(raw);
     return input;
 }
 

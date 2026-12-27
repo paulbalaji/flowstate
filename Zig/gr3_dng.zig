@@ -40,6 +40,7 @@ pub const Crop = struct {
 
 pub const Input = struct {
     payload: []const u8,
+    noise: ?@import("raw_noise.zig").Model = null,
     neutral: [3]f64,
     baseline: f64,
     black: u16,
@@ -164,7 +165,7 @@ pub fn parse(data: []const u8) !Input {
     // Reject tiles, reordering, linearisation, black deltas and opcodes.
     for (raw.rows) |*row| switch (dng.short(row, .little)) {
         254, 256...259, 262, 273, 277...279, 282...284, 296, 33421, 33422 => {},
-        50711, 50713, 50714, 50717...50720, 50733, 50738, 50829 => {},
+        50711, 50713, 50714, 50717...50720, 50733, 50738, 50829, 51041 => {},
         else => return error.UnsupportedDng,
     };
     if (try long(raw, 256) != sensor_width or try long(raw, 257) != sensor_height or
@@ -183,6 +184,7 @@ pub fn parse(data: []const u8) !Input {
         return error.DamagedFile;
     return .{
         .payload = payload,
+        .noise = try @import("raw_noise.zig").fromDng(raw),
         .neutral = try asShot(root),
         .baseline = baseline,
         .black = black,

@@ -44,6 +44,7 @@ const Plane = struct {
     pooled: f64 = 0,
 };
 
+const raw_noise = @import("raw_noise.zig");
 const measured = @import("camera_profiles.zig");
 const Model = union(measured.Body) {
     r6: struct { cal: @import("r6_mosaic.zig").Calibration, geometry: @import("r6_geometry.zig").Geometry },
@@ -66,6 +67,7 @@ pub const Prepared = struct {
     neutral: [3]f64,
     baseline: f64,
     iso: u16 = 0,
+    noise: ?raw_noise.Model = null,
     black: u16 = 0,
     white: u16 = 0,
     rotation: @import("raw_rotation.zig").Rotation = .none,
@@ -202,7 +204,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (options.imported or options.detail) return 8;
         const w, const h = file.dimensions();
         const cal = file.cal;
-        frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .rotation = cal.rotation, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
+        frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .rotation = cal.rotation, .iso = cal.iso, .noise = cal.noise, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
         frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
         frame.colour.floor = r6.prepare(data, file, options.lens, frame.colour.storage) catch |err| {
             return if (err == error.UnsupportedLens) 1 else 5;
@@ -219,6 +221,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
             .baseline = input.baseline,
             .rotation = if (input.reverse()) .half else .none,
             .iso = gr3.importIso(data) catch return 9,
+            .noise = input.noise,
             .black = input.black,
             .white = input.white,
         };
@@ -236,6 +239,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         };
         frame.* = .{
             .model = .{ .iphone = calibration },
+            .noise = input.noise_profile,
             .width = input.rotation.size(input.tiles.height, input.tiles.width)[0],
             .height = input.rotation.size(input.tiles.height, input.tiles.width)[1],
             .rotation = input.rotation,
@@ -247,7 +251,8 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
     } else |_| if (@import("iphone_mosaic.zig").parse(data)) |input| {
         if (options.imported or options.detail) return 8;
         frame.* = .{
-            .model = .{ .iphone = .{ .model = input.model, .first = input.profile.matrix1.?, .second = input.profile.matrix2.?, .analog = @splat(1), .embedded = null, .sites = &.{}, .bayer = true, .noise = input.noise } },
+            .model = .{ .iphone = .{ .model = input.model, .first = input.profile.matrix1.?, .second = input.profile.matrix2.?, .analog = @splat(1), .embedded = null, .sites = &.{}, .bayer = true } },
+            .noise = input.noise,
             .camera_profile = input.profile,
             .rotation = input.rotation,
             .width = input.rotation.size(input.width, input.height)[0],
@@ -316,6 +321,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         frame.* = .{
             .model = .q3,
             .camera_profile = cal.profile,
+            .noise = cal.noise,
             .rotation = if (grid.reversed()) .half else .none,
             .width = w,
             .height = h,
@@ -361,6 +367,14 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     if (status != 0) {
         sg_raw_release(frame);
         return status;
+    }
+    if (frame.noise == null) {
+        const calibrated = switch (frame.model) {
+            .r6 => |v| v.cal.levels == .high,
+            .canon5d4 => |v| v.high_pedestal,
+            else => true,
+        };
+        if (calibrated) frame.noise = raw_noise.measured(frame.model, frame.iso);
     }
     if (measured.cameras.get(frame.model).matrices) |p|
         frame.camera_profile = p;
