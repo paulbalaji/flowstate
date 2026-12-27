@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Strong blue and violet light, as from stage lamps and LED signs, no longer turns black in RAW photos, at any ISO. It can still look darker than in the camera’s JPEG.
+
 ## [0.5.0] - 2026-12-27
 
 ### Before you update
