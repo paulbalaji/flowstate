@@ -42,6 +42,7 @@ bool sg_q3_profile_v2(const uint8_t *dcp, size_t len);
 // and, when another interpolation is needed, a copy of the compressed RAW.
 // ProRAW may also retain its embedded profile. The caller may release
 // the input bytes when preparation returns.
+// 1 means another camera or layout, 5 a damaged file, 9 a missing or unusable ISO.
 // On success (0) the caller owns *out. Release each handle once, after
 // outstanding reads finish. On failure *out is unchanged.
 typedef struct sg_raw_frame sg_raw_frame;
@@ -66,7 +67,6 @@ int32_t sg_raw_reduce(const sg_raw_frame *source, size_t width, size_t height,
 // The whole photo at a smaller size, or the area that covers these fractions
 // (left, top, right, bottom) of the shown picture. Only the crop, rotation,
 // Transform and distortion of settings count. 3 if the area is not in the photo.
-int32_t sg_raw_meter_whole(const sg_raw_frame *source, size_t width, size_t height, sg_raw_frame **out);
 int32_t sg_raw_meter_area(const sg_raw_frame *source, const sg_develop_settings *settings,
                           const double sides[4], sg_raw_frame **out, size_t size[2]);
 const char *sg_raw_camera(const sg_raw_frame *frame);
@@ -154,9 +154,8 @@ int32_t sg_raw_as_shot(const sg_raw_frame *frame, const uint8_t *profile,
 // of at least output width * 8 bytes. rgba_len is the capacity in bytes.
 // The last row needs no trailing padding. Padding is left untouched.
 // Exposure interpolates the calibrated responses at both sizes.
-// Output is upright opaque ProPhoto RGBA16. High-ISO colour treatments
-// can retain the original until sensor-scale filtering finishes. A reduced
-// frame may outlive its source. Discard output on failure.
+// Output is upright opaque ProPhoto RGBA16. Reduced frames share the colour
+// interpolation and omit native-scale detail. Discard output on failure.
 int32_t sg_raw_render(const sg_raw_frame *frame, const uint8_t *profile,
                     size_t profile_len, uint16_t *rgba, size_t width, size_t height,
                     size_t rgba_len, size_t row_bytes,
@@ -187,9 +186,9 @@ int32_t sg_rgb_look(const uint16_t *source, size_t width, size_t height,
 // camera profile to load, or returns NULL when the file is unsupported.
 bool sg_raw_offered(const char *model, int64_t iso);
 const char *sg_raw_profile_name(const uint8_t *bytes, size_t len);
-
-// Original CR3 with a measured RF lens table. Does not decode the mosaic.
-bool sg_r6_lens_supported(const uint8_t *bytes, size_t len);
+// A file from a supported camera whose picture is cut short. The checks above
+// decline it like another layout, so ask this first.
+bool sg_raw_damaged(const uint8_t *bytes, size_t len);
 
 bool sg_r6_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);

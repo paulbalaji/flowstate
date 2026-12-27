@@ -148,9 +148,9 @@ pub fn parse(data: []const u8) !Input {
         return error.UnsupportedDng;
 
     const black, const white = try sensorLevels(raw);
-    const payload = try dng.region(data, try long(raw, 273), try long(raw, 279));
+    const payload = dng.region(data, try long(raw, 273), try long(raw, 279)) catch return error.DamagedFile;
     if (!std.mem.startsWith(u8, payload, "\xff\xd8") or !std.mem.endsWith(u8, payload, "\xff\xd9"))
-        return error.UnsupportedJpeg;
+        return error.DamagedFile;
     return .{
         .payload = payload,
         .neutral = try asShot(root),
@@ -286,9 +286,9 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     }
     data = original;
     data[659] = 0;
-    try std.testing.expectError(error.UnsupportedJpeg, parse(&data));
+    try std.testing.expectError(error.DamagedFile, parse(&data));
     dng.field(&data, 250, .little, 273, 4, 1, 0xffffffff);
-    try std.testing.expectError(error.InvalidOffset, parse(&data));
+    try std.testing.expectError(error.DamagedFile, parse(&data));
     dng.field(&data, 250, .little, 273, 4, 2, 656);
     try std.testing.expectError(error.InvalidDirectory, parse(&data));
 }

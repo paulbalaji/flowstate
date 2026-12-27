@@ -26,7 +26,7 @@ package enum ProfileCamera: String, Sendable {
     }
 
     // Check everything the file itself can decide before profiles are read.
-    package func profileName(for raw: Data, imported: Bool = false, r6Lens: Bool = false) throws -> String {
+    package func profileName(for raw: Data, imported: Bool = false) throws -> String {
         func check(_ supported: (UnsafePointer<UInt8>?, Int) -> Bool) -> Bool {
             raw.withUnsafeBytes { supported($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         }
@@ -34,43 +34,42 @@ package enum ProfileCamera: String, Sendable {
         case .canon5d4:
             guard check({ sg_5d4_profile_supported($0, $1, imported) }) else {
                 let scope = imported ? "upright at ISO 100" : "upright or rotated left at ISO 100–6400"
-                throw UnsupportedOriginal("Expected a full-size 5D Mark IV CR2, \(scope).")
+                throw Failure("Expected a full-size 5D Mark IV CR2, \(scope).")
             }
             return "Canon EOS 5D Mark IV Adobe Standard"
         case .r6:
             var width = 0, height = 0
-            guard check({ sg_r6_dimensions($0, $1, &width, &height) }) else { throw UnsupportedOriginal(Self.invalidR6) }
-            guard !r6Lens || check({ sg_r6_lens_supported($0, $1) }) else { throw UnsupportedOriginal(Self.invalidR6Lens) }
+            guard check({ sg_r6_dimensions($0, $1, &width, &height) }) else { throw Failure(Self.invalidR6) }
             return "Canon EOS R6 Mark III Adobe Standard"
         case .gr3:
             guard check({ sg_gr3_profile_supported($0, $1, imported) }) else {
-                throw UnsupportedOriginal("Expected a supported full-size GR III DNG.")
+                throw Failure("Expected a supported full-size GR III DNG.")
             }
             return "RICOH GR III Adobe Standard"
         case .q3:
             guard check({ sg_q3_profile_supported($0, $1, imported) }) else {
                 let maximum = imported ? 500 : 50000
-                throw UnsupportedOriginal("Expected a supported 60 MP Leica Q3 DNG at ISO 100–\(maximum).")
+                throw Failure("Expected a supported 60 MP Leica Q3 DNG at ISO 100–\(maximum).")
             }
             return "LEICA Q3 Adobe Standard v2"
         case .a7iv:
             guard check({ sg_a7iv_profile_supported($0, $1, imported) }) else {
-                throw UnsupportedOriginal("Expected an upright Sony α7 IV ARW, compressed at ISO 100–250 or lossless at ISO 100–6400.")
+                throw Failure("Expected an upright Sony α7 IV ARW, compressed at ISO 100–250 or lossless at ISO 100–6400.")
             }
             guard !imported || check({ sg_a7iv_import_lens($0, $1) != 0 }) else {
-                throw UnsupportedOriginal("Sharpening and noise reduction are not available for this Sony α7 IV lens or capture setting.")
+                throw Failure("Sharpening and noise reduction are not available for this Sony α7 IV lens or capture setting.")
             }
             return "Sony ILCE-7M4 Adobe Standard"
         case .zr:
             guard check({ sg_zr_profile_supported($0, $1, imported) }) else {
-                throw UnsupportedOriginal("Expected a supported upright lossless Nikon ZR NEF at ISO 100–400.")
+                throw Failure("Expected a supported upright lossless Nikon ZR NEF at ISO 100–400.")
             }
             return "Nikon ZR Adobe Standard"
         case .iphone:
             return try raw.withUnsafeBytes { bytes in
                 guard let source = bytes.bindMemory(to: UInt8.self).baseAddress,
                       let model = sg_iphone_profile_model(source, bytes.count) else {
-                    throw UnsupportedOriginal("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
+                    throw Failure("Expected a supported 48 MP ProRAW DNG from an iPhone 18 Pro.")
                 }
                 return "Apple " + String(cString: model) + " Adobe Standard"
             }
@@ -82,13 +81,6 @@ package enum ProfileCamera: String, Sendable {
     fileprivate static let invalidR6Lens = "Expected an upright ISO 100 R6 Mark III CR3 with a supported RF lens table."
 }
 
-// The renderer does not cover this file yet. Thrown before decoding. JPEG export
-// may use Apple RAW instead. Every other error fails the photo.
-package struct UnsupportedOriginal: LocalizedError {
-    package let errorDescription: String?
-    init(_ message: String) { errorDescription = message }
-}
-
 package enum ExportProfile: String, Sendable {
     // Scripts pass these values to RenderPairs. Keep them independent of app wording.
     case color, importColor = "import", monochrome = "mono"
@@ -98,8 +90,8 @@ package enum ExportProfile: String, Sendable {
     package var profileName: String { self == .monochrome ? "Adobe Monochrome" : "Adobe Color" }
     package var title: String { profileName + (self == .importColor ? " with Sharpening and Noise Reduction" : "") }
 
-    func read(for camera: ProfileCamera, raw: Data, r6Lens: Bool, from resources: URL) throws -> (Data, ProfileFile) {
-        let name = try camera.profileName(for: raw, imported: self == .importColor, r6Lens: r6Lens)
+    func read(for camera: ProfileCamera, raw: Data, from resources: URL) throws -> (Data, ProfileFile) {
+        let name = try camera.profileName(for: raw, imported: self == .importColor)
         do {
             let dcp = try Self.camera(name, from: resources)
             if camera == .q3 {
@@ -138,11 +130,6 @@ package enum ExportProfile: String, Sendable {
     }
 }
 
-// Lightroom opens ProRAW with the DNG's embedded profile instead of Adobe Color.
-package enum LightroomProfile: Equatable, Sendable {
-    case adobe(ExportProfile), embedded
-}
-
 extension Photo {
     package var exportProfiles: [ExportProfile] {
         guard let camera = profileCamera else { return [] }
@@ -155,24 +142,6 @@ extension Photo {
         default: camera.supportsImportDetail
         }
         return offerImport ? [.color, .importColor, .monochrome] : [.color, .monochrome]
-    }
-
-    // Lightroom's default profile for JPEGs, or nil if the renderer would drop an
-    // edit or disagree with the lens switch. Crop and rotation happen afterwards.
-    package var lightroomProfile: LightroomProfile? {
-        guard let camera = profileCamera else { return nil }
-        let imported = exportProfiles.contains(.importColor)
-        // Only the ISO 100 ZR import checks mandatory distortion and shading.
-        if camera == .zr && !imported { return nil }
-        let corrects = switch camera {
-        case .q3, .zr: true
-        case .a7iv: imported
-        case .r6: edits.lens
-        case .canon5d4, .gr3, .iphone: false
-        }
-        let edited = hasDeliveryEdits(except: [.crop, .lensProfile])
-        guard sg_delivery_match(edited, correctable, edits.lens, corrects) else { return nil }
-        return camera == .iphone ? .embedded : .adobe(imported ? .importColor : .color)
     }
 
     // Menu hint only. Recheck the layout and ISO on the verified original.
@@ -203,46 +172,19 @@ extension Imaging {
     }
 
     private static func renderProfile(_ profile: ExportProfile, raw: Data, camera: ProfileCamera,
-                                      resources: URL, r6Lens: Bool = false) throws -> CGImage {
-        let (dcp, file) = try profile.read(for: camera, raw: raw, r6Lens: r6Lens, from: resources)
+                                      resources: URL) throws -> CGImage {
+        let (dcp, file) = try profile.read(for: camera, raw: raw, from: resources)
         let imported = profile == .importColor
         let shading = camera == .a7iv && imported ? try SonyShading.read(for: raw, from: resources) : nil
         return try renderProfileTIFF(raw, camera: camera, dcp: dcp, profile: file, imported: imported,
-                                     r6Lens: r6Lens, sonyShading: shading)
+                                     sonyShading: shading)
     }
 
-    // A photo with an Adobe profile exports through the engine that drew its
-    // preview. Pass resources to match Lightroom's default look on the rest.
-    // Nil means there is no match for the photo and it stays on Apple RAW. An
-    // Adobe profile that is not available, a changed original, cancellation or
-    // a failure in the engine is an error.
-    func matchedFrame(_ photo: Photo, edge: Int, resources: URL?, format: CIFormat = .RGBA8,
-                      outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage? {
+    // Every edit at full size, from the engine that drew the preview.
+    func engineExport(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace) throws -> CGImage {
         try Task.checkCancellation()
-        if photo.edits.profile.usesEngine {
-            let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
-            return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
-        }
-        guard let resources, let camera = photo.profileCamera, let profile = photo.lightroomProfile,
-              let stamp = try FileStamp(photo.url), stamp.size <= Self.originalLimit else { return nil }
-        let image: CGImage
-        do {
-            let raw = try Self.verifiedOriginal(photo)
-            image = switch profile {
-            case .embedded: try Self.renderProRAW(raw)
-            case .adobe(let profile):
-                try Self.renderProfile(profile, raw: raw, camera: camera, resources: resources,
-                                       r6Lens: camera == .r6 && photo.edits.lens)
-            }
-        } catch is UnsupportedOriginal {
-            return nil
-        } catch let error as Failure {
-            throw Failure("Could not match Lightroom. \(error.localizedDescription)")
-        }
-        var geometry = Edits()
-        geometry.apply(photo.edits, groups: [.crop])
-        return try develop(CIImage(cgImage: image), edits: geometry, edge: edge, nativeEdge: 0,
-                           format: format, outputSpace: outputSpace)
+        let frame = try EngineFrame(Self.verifiedOriginal(photo), lightroom: lightroom)
+        return try develop(frame, edits: photo.edits, edge: edge, format: format, outputSpace: outputSpace)
     }
 
     package static func renderProfileTIFF(_ raw: Data, camera: ProfileCamera, dcp: Data?, profile: ProfileFile?,

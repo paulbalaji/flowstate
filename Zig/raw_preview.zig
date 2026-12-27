@@ -46,11 +46,17 @@ const Preview = struct {
             const rgb = if (point.treatment == .monochrome) blk: {
                 const code = if (point.gr3_hue) |projection|
                     try point.gr3HueCode(0, projection)
-                else if (point.hue_projection) val: {
+                else if (point.r6_hue_weight) |weight| val: {
+                    var plain = point.*;
+                    plain.sensor.r6.extended = false;
+                    break :val try point.r6HueCode(&plain, 0, weight);
+                } else if (point.hue_projection) val: {
                     const mono = @import("mono_projection.zig");
-                    const pair = mono.pack(point.look.?, point.response, try point.linearPixel(0));
-                    break :val mono.uniform(pair, if (point.sensor == .iphone) .iphone else .a7iv);
-                } else point.monoCode(try point.develop(0));
+                    var pair = mono.pack(point.look.?, point.response, try point.linearPixel(0));
+                    if (point.sensor == .iphone) break :val mono.uniform(pair, .iphone);
+                    pair[0] = sdr.monoLights(pair[0], pair[1]);
+                    break :val mono.uniform(pair, .a7iv);
+                } else @import("canon_mono.zig").previewCode(point.monoCode(try point.develop(0)), point.canon_plus);
                 break :blk @as([3]f64, @splat(sdr.tables().decode[code]));
             } else try point.develop(0);
             word = @bitCast((try point.extended(0, rgb)) ++ [1]f32{@bitCast(self.cube.generation)});
