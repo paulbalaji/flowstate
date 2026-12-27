@@ -151,7 +151,7 @@ If two cameras disagree on the time, right-click selected photos and choose **Ad
 
 On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. Press again to bring them back. Click a slider’s name, then use Tab and Shift-Tab to move between sliders. Tab after the last slider returns to the photo. To reach every control without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. Tab then always moves between controls.
 
-Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. On macOS 27, keys do nothing until you let go of a slider, the tone curve or a colour wheel. Then ⌘Z undoes the whole drag. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
+Use the arrow keys on a focused slider, with Shift for larger steps or Option for fine adjustments. Press Esc or ⌘Z to cancel a drag on a slider, the tone curve or a colour wheel. After a drag or a change of photo, Left and Right move between photos again. Space opens Loupe or toggles zoom, even on a focused slider.
 
 F shows the photo full view and F5 to F8 toggle each panel. Option-Tab and Option-Shift-Tab hide panels from anywhere except a text field. Right-click the photo in Loupe or Develop to change the **Background Colour** from Darker Grey. VoiceOver can adjust sliders, colour wheels and tone curves. See the [full shortcut list](docs/lightroom-coverage.md#mac-shortcuts).
 

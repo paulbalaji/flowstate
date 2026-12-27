@@ -46,11 +46,66 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     var panel = true
     /// What the slider shows, for those that change a tool and not the photo.
     var value: () -> String = { "" }
+    /// One step up or down with VoiceOver.
+    var voice: ((_ up: Bool) -> Void)?
+}
+
+/// Without input there is nothing more to draw. A view that keeps changing itself keeps the Mac busy.
+@MainActor private func rest(_ view: SpokenView, _ name: String) throws {
+    let start = view.layouts()
+    var last = -1, waits = 0
+    while view.layouts() != last {
+        last = view.layouts()
+        waits += 1
+        guard waits < 40 else { throw Failure("\(name) never comes to rest: \(last - start) layouts without input") }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    }
+    if waits > 4 { print("  \(name) comes to rest after \(last - start) layouts") }
+}
+
+/// Makes the window as high as it takes for the content to just miss fitting, with and without a scroll bar beside it.
+@MainActor private func squeeze(_ view: SpokenView, _ scroll: NSScrollView, _ name: String) throws {
+    guard let window = view.host.window, let content = scroll.documentView else { return }
+    let size = window.frame.size
+    for short in [8.0, -9] {
+        let missing = content.frame.height - scroll.contentView.bounds.height - short
+        window.setContentSize(CGSize(width: size.width, height: window.frame.height + missing))
+        try rest(view, "\(name) in a window that is slightly too low")
+    }
+    window.setContentSize(size)
+    try rest(view, name)
+}
+
+/// Whether scroll bars are permanent. AppKit only asks the settings when it starts.
+@MainActor private enum ScrollBars {
+    static var permanent = true
+    static func set(_ permanent: Bool) {
+        self.permanent = permanent
+        let style: @convention(block) (AnyObject) -> Int = { _ in MainActor.assumeIsolated { (Self.permanent ? NSScroller.Style.legacy : .overlay).rawValue } }
+        let method = class_getClassMethod(NSScroller.self, #selector(getter: NSScroller.preferredScrollerStyle))
+        if let method { method_setImplementation(method, imp_implementationWithBlock(style)) }
+        NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+    }
+}
+
+/// Where the table is and what has failed so far, so that a wait that never ends can say both.
+@MainActor private final class Trail {
+    var place = "opening the workspace", step = ""
+    var failures = [String]()
+}
+
+@MainActor func checkHeldControls(_ root: URL) throws -> String {
+    let trail = Trail()
+    ScrollBars.set(true)
+    do { return try holdEverything(root, trail) } catch {
+        let place = trail.step.isEmpty ? trail.place : trail.place + ", " + trail.step
+        throw Failure((["\(place): \(error.localizedDescription)"] + trail.failures).joined(separator: "\n"))
+    }
 }
 
 /// Puts every slider the panels show, and the drags on the photo, through the same endings. The sliders come
 /// from the panels, so a new one is part of this without being named here.
-@MainActor func checkHeldControls(_ root: URL) throws -> String {
+@MainActor private func holdEverything(_ root: URL, _ trail: Trail) throws -> String {
     guard hasSession else { return "SKIP held controls · no macOS GUI session" }
     let lib = try localLibrary(root.appending(path: "Held controls"))
     let projects = Projects(library: lib)
@@ -95,9 +150,9 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             let size = SliderScale.row, named = row.bounds.height > size.rail_height + 1
             let shift = named ? (size.label_width - size.field_width) / 2 : 0
             let middle = window.convertPoint(fromScreen: CGPoint(x: place.midX + shift, y: place.midY))
-            return Control(name: spoken.label(found.element), from: middle, to: CGPoint(x: middle.x + 24, y: middle.y), row: row) {
+            return Control(name: spoken.label(found.element), from: middle, to: CGPoint(x: middle.x + 24, y: middle.y), row: row, value: {
                 spoken.read(found.element, "accessibilityValue").map { "\($0)" } ?? ""
-            }
+            }, voice: { _ = found.element.perform(Selector(("accessibilityPerform" + ($0 ? "Increment" : "Decrement")))) })
         }.sorted { ($1.from.y, $0.from.x) < ($0.from.y, $1.from.x) }
     }
     let press = Selector(("accessibilityPerformPress"))
@@ -112,6 +167,19 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     // MARK: Two photos that differ in everything
 
     try update()
+    // Bars that fade away leave the panels the whole width, and a change counts while the app runs.
+    func panelWidth(permanent: Bool) throws -> CGFloat {
+        ScrollBars.set(permanent)
+        try rest(spoken, "The workspace with other scroll bars")
+        return lib.keyboard.rows.allObjects.first { $0.window != nil }?.bounds.width ?? 0
+    }
+    if !lib.develop { lib.send(.develop) }
+    try update()
+    let whole = try panelWidth(permanent: false), beside = try panelWidth(permanent: true)
+    let room = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+    guard whole - beside == room, try panelWidth(permanent: false) == whole, try panelWidth(permanent: true) == beside else {
+        throw Failure("The panels are \(whole) points wide, or \(beside) beside a permanent scroll bar of \(room)")
+    }
     lib.undo = undo
     lib.panels.mixer = "All"
     for (photo, styles) in [(first, [1, 3]), (second, [3, 4])] {
@@ -134,6 +202,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         // Detail folds its fine points, and Lens Corrections starts on its other tab.
         for heading in headings() where heading.closed && !panels.contains(heading.name) { _ = heading.element.perform(press) }
         if spoken.contains("Manual") { try spoken.press("Manual") }
+        try rest(spoken, panel)
         try update()
     }
     typealias Scene = (name: String, open: () throws -> Void, drags: () throws -> [Control])
@@ -161,7 +230,11 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
     for photo in [second, first] {
         lib.select(photo)
         for scene in scenes {
+            trail.place = "setting up \(scene.name) on photo \(photo.id == first.id ? 1 : 2)"
             try scene.open()
+            if photo.id == second.id, let scroll = lib.keyboard.rows.allObjects.first(where: { $0.window != nil })?.enclosingScrollView {
+                try squeeze(spoken, scroll, scene.name)
+            }
             var left = try sliders().map(\.name)
             // Some work only once another one is up, a vignette's Highlights only when its Amount is below zero.
             for direction in [1, 1, -1, -1, -1, 1] where !left.isEmpty {
@@ -175,6 +248,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         }
         lib.panels.grading = "Three-way"
     }
+    trail.place = "setting up repairs and masks"
     lib.select(second)
     try repair(lib, at: 0.7, mode: "clone")
     lib.select(first)
@@ -233,7 +307,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
 
     // MARK: One control, one ending
 
-    var failures = [String](), cells = 0
+    var cells = 0
     func shown() -> Edits { lib.current == first.id ? lib.cropPreview(lib.photos[0]).edits : lib.photos[0].edits }
     /// An edit that is finished and stays, whatever happens to the drag after it.
     var finished = [Edits]()
@@ -262,6 +336,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
                 return view is CropPointerView || view is HealInput.SpotView || view is MaskMarksView
             }
         }
+        trail.step = "after the press"
         try window.send(.leftMouseDown, at: control.from)
         // What a tool is set to stays, so the next drag goes to the other side.
         var end = control.to
@@ -275,11 +350,9 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         let held = shown(), turned = control.value(), found = try kind(of: control, before[0])
         guard lib.holdingDrag else { throw Failure("does not start") }
         guard !control.panel || held != before[0] || turned != start else { throw Failure("changes nothing") }
-        var dropped = false
+        trail.step = "while held"
         switch ending {
         case .release, .sync: break
-        // The limit in the README: macOS drops the key, and the release saves.
-        case .escape where window.dropsKeys, .undo where window.dropsKeys: dropped = true
         case .escape: try key(53, "\u{1b}")
         case .undo:
             try undoKey()
@@ -291,16 +364,21 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         case .drive:
             try FileManager.default.moveItem(at: first.url, to: away)
             lib.showOriginalIssues([first.url: .offline])
-        case .quit: NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+        case .quit:
+            var left = false
+            try key(12, "q", .command) { left = true }
+            guard left else { throw Failure("⌘Q does not reach the menu") }
+            NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
         case .copy:
             lib.beginSettings(.copySettings)
             lib.confirmSettings(Set(EditGroup.allCases))
         case .dialogue: lib.sheet = .export
         }
-        if ending != .release, ending != .sync, !dropped {
+        if ending != .release, ending != .sync {
             try update()
             try window.send(.leftMouseDragged, at: CGPoint(x: end.x + 6, y: end.y + 2))
         }
+        trail.step = "after the button came up"
         try window.send(.leftMouseUp, at: end)
         try update()
         if ending == .drive {
@@ -313,7 +391,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         // A drag on the photo goes on while another app is in front, or ends as the dialogue opens.
         let canvas = !control.panel
         let kept: Bool
-        if ending != .dialogue { kept = ending.keeps || dropped || canvas && ending == .focus }
+        if ending != .dialogue { kept = ending.keeps || canvas && ending == .focus }
         else if canvas || lib.cropTool { kept = lib.photos[0].edits != before[0] }
         else { kept = held != before[0] && shown() == held }
         if lib.presenting { lib.cancelPresentation() }
@@ -344,6 +422,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             throw Failure("Auto Sync sent \(sent) and changed \(others)")
         }
         // One step for a kept drag, none for the others. Either way the edit before it is next.
+        trail.step = "Undo after it"
         if after != before {
             try undoKey()
             guard lib.photos.map(\.edits) == before else { throw Failure("one Undo does not take back the drag alone") }
@@ -364,6 +443,8 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
 
     var seen = Set<String>(), done = Set<String>()
     for scene in scenes {
+        trail.place = "opening \(scene.name)"
+        let earlier = (cells, ContinuousClock.now)
         try scene.open()
         try edit()
         func look() throws -> [Control] { try sliders() + scene.drags() }
@@ -379,8 +460,11 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
                 }
                 guard let control = controls.first(where: { $0.name == name }) else { throw Failure("\(name) is gone") }
                 cells += 1
+                trail.place = "\(name), \(ending.rawValue)"
+                defer { trail.step = "" }
                 do { return try run(control, ending) } catch {
-                    failures.append("\(name), \(ending.rawValue): \(error.localizedDescription)")
+                    trail.failures.append("\(trail.place), \(trail.step): \(error.localizedDescription)")
+                    trail.step = "starting again after a failure"
                     // Start again from a clean state, so that one fault is reported once.
                     if FileManager.default.fileExists(atPath: away.path) { try? FileManager.default.moveItem(at: away, to: first.url) }
                     lib.showOriginalIssues([:])
@@ -403,13 +487,23 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             guard let found = try attempt(.sync) else { continue }
             let new = seen.insert(found).inserted
             if new || found == "tool" { _ = try attempt(.escape) }
-            // Where macOS keeps Escape from a slider, another app is what calls it off.
-            if !new, found == "tool" { _ = try attempt(.focus) }
             if new {
+                if let control = controls.first(where: { $0.name == name }), let voice = control.voice, control.row?.window != nil {
+                    let before = control.value()
+                    for up in [true, false] where control.value() == before {
+                        voice(up)
+                        try update()
+                    }
+                    if control.value() == before { trail.failures.append("\(name) does not move with VoiceOver") }
+                    if found != "tool" { try undoKey() }
+                    try edit()
+                }
                 for ending in Ending.allCases where ![.sync, .escape].contains(ending) { _ = try attempt(ending) }
             }
         }
+        print("  \(scene.name): \(cells - earlier.0) endings in \(earlier.1.duration(to: .now).formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 1))))")
     }
-    if !failures.isEmpty { throw Failure("\(failures.count) of \(cells) endings\n" + failures.joined(separator: "\n")) }
+    trail.place = "\(trail.failures.count) of \(cells) endings"
+    guard trail.failures.isEmpty else { throw Failure("failed") }
     return "PASS \(done.count) controls end a held drag as they should, \(cells) endings for \(seen.sorted().joined(separator: ", "))"
 }

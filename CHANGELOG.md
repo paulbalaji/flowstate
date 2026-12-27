@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On macOS 27, Esc and ⌘Z now cancel a drag on a slider, the tone curve or a colour wheel, and ⌘Q saves it and quits. In 0.5.0, keys did nothing until you let go.
+- On macOS 27, keys work as soon as you press in the photo with Crop, Heal, a brush or a gradient. In 0.5.0, they did nothing for about half a second.
+- With scroll bars that always show, as with a mouse, **Tone Curve** and **Detail** no longer make flowstate hang at certain heights of a tall window. In 0.5.0, one processor core stayed busy and sliders stopped responding.
+- When you type a number and then drag another slider, ⌘Z undoes one at a time.
 - In Heal, switching apps while you hold **Threshold** brings back its earlier value.
 
 ## [0.5.0] - 2026-12-27

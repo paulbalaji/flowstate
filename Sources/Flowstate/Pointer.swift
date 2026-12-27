@@ -29,10 +29,10 @@ private struct PointerArea: NSViewRepresentable {
 }
 
 /// Set the pointer rather than push it, so there is nothing to pop when a view goes away.
-final class PointerView: NSView {
+class PointerView: NSView {
     // Neighbouring sliders share one cursor, so remember which view set it.
     private static weak var owner: PointerView?
-    private let round: Bool
+    fileprivate let round: Bool
     private var cursor: NSCursor?
     private var held = false
 
@@ -100,6 +100,125 @@ final class PointerView: NSView {
 
     override func viewWillMove(toWindow window: NSWindow?) {
         if window == nil { show(nil, held: false) }
+        super.viewWillMove(toWindow: window)
+    }
+}
+
+/// A press on a control, in the coordinates of that control.
+struct Press {
+    let start: CGPoint
+    var point: CGPoint
+    var fine: Bool
+    var first = true
+    /// The second of two clicks in a row that both stayed in place. A click soon after a drag is none.
+    var double = false
+    var translation: CGSize { CGSize(width: point.x - start.x, height: point.y - start.y) }
+}
+
+extension View {
+    /// Everything in the panels that can be held: sliders, their numbers, the curve and the wheels.
+    /// The drag belongs to the photo it started on. Photo keys wait for the release, and Escape, Undo or a
+    /// change of photo ends it. `reset` follows every end, `ended` only a drag that counts.
+    func hold(_ cursor: NSCursor, dragging: NSCursor? = nil, round: Bool = false, help: String = "",
+              changed: @escaping (Press) -> Void, ended: @escaping (Press) -> Void, reset: @escaping () -> Void = {}) -> some View {
+        modifier(Hold(cursor: cursor, dragging: dragging ?? cursor, round: round, help: help, changed: changed, ended: ended, reset: reset))
+    }
+}
+
+private struct Hold: ViewModifier {
+    @Environment(Library.self) private var lib
+    @Environment(\.isEnabled) private var enabled
+    let cursor, dragging: NSCursor
+    let round: Bool
+    let help: String
+    let changed, ended: (Press) -> Void
+    let reset: () -> Void
+
+    func body(content: Content) -> some View {
+        content.allowsHitTesting(false).overlay(HoldArea(lib: lib, enabled: enabled, hold: self))
+            // The frame VoiceOver draws.
+            .contentShape(Rectangle()).accessibilityHint(help)
+    }
+}
+
+private struct HoldArea: NSViewRepresentable {
+    let lib: Library
+    let enabled: Bool
+    let hold: Hold
+
+    func makeNSView(context: Context) -> HoldView { HoldView(round: hold.round) }
+    func updateNSView(_ view: HoldView, context: Context) {
+        view.area = self
+        view.toolTip = hold.help.isEmpty ? nil : hold.help
+        view.point()
+    }
+}
+
+/// Takes the mouse in AppKit. While SwiftUI follows a drag, macOS 27 drops every key.
+final class HoldView: PointerView {
+    fileprivate var area: HoldArea?
+    private var token: UUID?
+    private var press: Press?
+    private var still = false
+
+    override var isFlipped: Bool { true }
+    override func isAccessibilityElement() -> Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = superview.map { convert(point, from: $0) } ?? point
+        guard area?.enabled == true, bounds.contains(local), !round || NSBezierPath(ovalIn: bounds).contains(local) else { return nil }
+        return self
+    }
+
+    fileprivate func point() {
+        guard let area else { return }
+        show(area.enabled || token != nil ? token == nil ? area.hold.cursor : area.hold.dragging : nil, held: token != nil)
+    }
+
+    private func move(_ event: NSEvent) {
+        guard let area, area.lib.ownsDrag(token) else { return }
+        press?.point = convert(event.locationInWindow, from: nil)
+        press?.fine = event.modifierFlags.contains(.shift)
+        if let press { area.hold.changed(press) }
+        press?.first = false
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let area else { return }
+        // A number typed elsewhere belongs to the edit before this one.
+        area.lib.finishTyping()
+        let start = convert(event.locationInWindow, from: nil)
+        (token, press) = (area.lib.beginSlider(), Press(start: start, point: start, fine: false))
+        point()
+        move(event)
+    }
+
+    override func mouseDragged(with event: NSEvent) { move(event) }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let area, var press else { return }
+        let before = still, owned = area.lib.ownsDrag(token)
+        press.point = convert(event.locationInWindow, from: nil)
+        still = hypot(press.translation.width, press.translation.height) < 4
+        press.double = before && still && event.clickCount == 2
+        if owned {
+            area.lib.keyboard.drag = nil
+            area.hold.ended(press)
+        }
+        drop()
+        area.hold.reset()
+    }
+
+    private func drop() {
+        if let token, area?.lib.keyboard.drag?.id == token { area?.lib.cancelSlider() }
+        (token, press) = (nil, nil)
+        point()
+    }
+
+    override func viewWillMove(toWindow window: NSWindow?) {
+        if window == nil, token != nil {
+            drop()
+            if let area { DispatchQueue.main.async { area.hold.reset() } }
+        }
         super.viewWillMove(toWindow: window)
     }
 }
