@@ -29,7 +29,10 @@ struct PresetPanel: View {
                     if let chosen, labels[chosen] == nil { self.chosen = nil }
                 }
                 if let preset = lib.presets.first(where: { $0.id == chosen }) {
-                    let skipped = Set(preset.unsupported.map { ["Look", "ProfileName", "CameraProfile", "CameraProfileDigest"].contains($0) ? "Profile" : $0 == "LensProfileEnable" ? "Lens profile" : $0 })
+                    let skipped = Set(preset.unsupported.map {
+                        if ["WhiteBalance", "Temperature", "Tint"].contains($0) { return "White balance" }
+                        return ["Look", "ProfileName", "CameraProfile", "CameraProfileDigest"].contains($0) ? "Profile" : $0 == "LensProfileEnable" ? "Lens profile" : $0
+                    })
                     if let adapted = preset.adaptedProfile {
                         Text("Adapted · " + adapted).foregroundStyle(Color.selectionInk).textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
@@ -37,6 +40,10 @@ struct PresetPanel: View {
                     if !skipped.isEmpty {
                         Text("Skipped · " + skipped.sorted().joined(separator: ", "))
                             .foregroundStyle(Color.selectionInk).textSelection(.enabled)
+                    }
+                    if preset.automaticWhiteBalance {
+                        Text("This preset asks for automatic white balance. Press ⇧⌘U to set it for this photo.")
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Button("Apply to \(lib.selected.count) selected") {
                         lib.draft = nil

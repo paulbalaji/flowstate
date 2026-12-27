@@ -57,10 +57,18 @@ extension Checks {
         let automatic = xml.replacingOccurrences(of: "Custom", with: "Auto")
             .replacingOccurrences(of: "2000", with: "10000")
         try Data(automatic.utf8).write(to: fixture)
-        let auto = Preset.discover(in: [fixture]).presets.first
-        auto?.apply(to: &existing)
-        try expect(auto?.unsupported.contains("WhiteBalance") == true && existing.warmth == 3500,
-                   "white balance modes remain distinct from raw temperature and tint values")
+        guard let auto = Preset.discover(in: [fixture]).presets.first else { throw Failure("Expected an Auto preset") }
+        existing.warmth = -300
+        existing.tint = 17
+        var raw = Edits()
+        raw.white = WhiteBalance(4300, 7)
+        auto.apply(to: &existing)
+        auto.apply(to: &raw, raw: true)
+        let white = ["WhiteBalance", "Temperature", "Tint"]
+        try expect(existing.warmth == -300 && existing.tint == 17 && raw.white == WhiteBalance(4300, 7) &&
+                   existing.exposure == 0.7 && raw.exposure == 0.7 &&
+                   Set(auto.unsupported).isSuperset(of: white) && Set(auto.supported).isDisjoint(with: white),
+                   "Auto presets leave each photo’s white balance intact while applying exposure")
         try pointPresetChecks(fixture)
         try await profilePresetChecks(photo, engine: engine, folder: folder)
         let external = "<!DOCTYPE x [<!ENTITY sample SYSTEM 'file:///never-read'>]>" + xml

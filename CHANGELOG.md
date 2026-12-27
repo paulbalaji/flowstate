@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Presets that ask for automatic white balance no longer copy Temp and Tint from the original photo. Press ⇧⌘U to set white balance for the current photo.
 - A preset with sharpening and noise reduction at zero no longer switches a paired JPEG export to the RAW.
 - Export keeps virtual copies separate from the original RAW and JPEG pair.
 - RAW thumbnails show a synced white balance even before you open the photo in Develop.

@@ -19,7 +19,8 @@ package struct Preset: Identifiable, Sendable {
     package let adaptedProfile: String?
     package let adaptedControls: [String: Double]
     private let requestedProfiles: [String]
-    private let asShot: Bool
+    private let whiteMode: sg_white_mode
+    package var automaticWhiteBalance: Bool { whiteMode == SG_WB_AUTO }
     private let controls: [String: Double]
     private let pointCurves: [Channel: PointCurve]
 
@@ -279,11 +280,13 @@ package struct Preset: Identifiable, Sendable {
             adaptedProfile = nil
             adaptedControls = [:]
         }
-        // In an As Shot recipe the numeric pair describes the source camera’s
-        // neutral. The RAW decoder already uses the target frame’s neutral.
-        let asShot = fields["WhiteBalance"] == "As Shot" && !ignored.contains("WhiteBalance")
+        whiteMode = ignored.contains("WhiteBalance") ? SG_WB_UNSUPPORTED : sg_preset_white_mode(fields["WhiteBalance"] ?? "")
+        let asShot = whiteMode == SG_WB_AS_SHOT
         for (key, text) in fields where !ignored.contains(key) && !requestedProfiles.contains(key) && key != "WhiteBalance" && key != Self.grayscale {
-            if asShot && (key == "Temperature" || key == "Tint") { continue }
+            if whiteMode != SG_WB_MANUAL && (key == "Temperature" || key == "Tint") {
+                if !asShot { ignored.insert(key) }
+                continue
+            }
             // flowstate only uses manual B&W Mix values.
             if key == "AutoGrayscaleMix", ["false", "0"].contains(text.lowercased()) { continue }
             guard let value = Double(text), value.isFinite else { ignored.insert(key); continue }
@@ -314,14 +317,13 @@ package struct Preset: Identifiable, Sendable {
                 ignored.insert(legacy)
             }
         }
-        if !asShot, let mode = fields["WhiteBalance"],
-           mode != "Custom" || settings["Temperature"] == nil || settings["Tint"] == nil {
+        if !asShot, fields["WhiteBalance"] != nil,
+           whiteMode != SG_WB_MANUAL || settings["Temperature"] == nil || settings["Tint"] == nil {
             ignored.insert("WhiteBalance")
         }
         guard asShot || !settings.isEmpty || !curves.isEmpty || !ignored.isEmpty else { throw Failure("No preset settings.") }
         id = url
         name = title.flatMap { $0.isEmpty ? nil : $0 } ?? url.deletingPathExtension().lastPathComponent
-        self.asShot = asShot
         settings.merge(adaptedControls) { _, adapted in adapted }
         controls = settings
         pointCurves = curves
@@ -370,6 +372,7 @@ package struct Preset: Identifiable, Sendable {
         if let value = controls["Contrast2012"] { edits.contrast = value }
         if let value = controls["Saturation"] { edits.saturation = value }
         if let value = controls["Vibrance"] { edits.vibrance = value }
+        let asShot = whiteMode == SG_WB_AS_SHOT
         if raw {
             // Lightroom always writes the pair. One alone needs the photo's own white.
             if asShot { edits.white = nil }

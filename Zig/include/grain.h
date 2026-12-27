@@ -111,6 +111,9 @@ const uint16_t *sg_preview_render(sg_preview *preview, const sg_raw_settings *se
                                   double *gpu_seconds);
 void sg_preview_release(sg_preview *preview);
 
+typedef enum { SG_WB_MANUAL, SG_WB_AS_SHOT, SG_WB_AUTO, SG_WB_UNSUPPORTED } sg_white_mode;
+sg_white_mode sg_preset_white_mode(const char *mode);
+
 // Pass the complete UTF-8 XMP or .lrtemplate file (8 MiB maximum).
 // On success the handle owns the settings, curves and strings.
 // The file buffer can be released immediately. Errors leave *out null.
