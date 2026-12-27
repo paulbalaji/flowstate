@@ -468,7 +468,7 @@ extension Library: MaskHost {
         guard let active, change.id == active.id else { return }
         var edits = active.edits
         edits.masks = MaskSet.merging(edits.masks, from: change.before, to: change.after)
-        if edits != active.edits { commit(active, edits) }
+        saveGesture(active, edits)
     }
 
     func discardStagedMasks() {

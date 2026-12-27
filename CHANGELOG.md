@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- If a drive disconnects while you are editing, the catalogue keeps the adjustment you started.
 - Healed and cloned spots stay repaired while you paint a mask.
 - Undo while drawing a mask or moving a repair cancels just that gesture. Releasing the pointer keeps other edits that arrived while you were drawing.
 - Moving on, saving settings or exporting keeps the last stroke even while its preview is still drawing.

@@ -255,8 +255,13 @@ final class Library {
     /// Saves what the open tool did so far. Only Escape and Cancel throw a crop away. False if it could not be saved.
     @discardableResult
     func keepTool() -> Bool {
-        guard toolOpen || masking && (masks.dragging || masks.sliding) else { return true }
+        let slider = keyboard.drag != nil && !presenting
+        guard slider || toolOpen || masking && (masks.dragging || masks.sliding) else { return true }
         guard WorkspaceKeys.finishEntry() else { return false }
+        if slider {
+            keyboard.drag = nil
+            if stagedMasks == nil, heal.staged == nil, let active { finishAdjustment(on: active.id) }
+        }
         if masking {
             masks.finish()
             return error == nil
@@ -265,6 +270,7 @@ final class Library {
             if let drag = heal.drag { drag.release() } else { heal.finish(self) }
             return error == nil
         }
+        guard cropTool else { return error == nil }
         // Undo of single drags ends here, so the last one needs no step.
         leaving = true
         crop.release()
@@ -287,9 +293,23 @@ final class Library {
         // Undo joins everything done in one event. The crop stays a step of its own when Paste or Reset follows at once.
         ownUndoStep = alone
         defer { ownUndoStep = false }
-        // Saving needs only the catalogue. Never lose a crop to a drive that went away meanwhile.
-        if isGone(photo) { change([id]) { $0.edits = updated } } else { commit(photo, updated) }
+        saveGesture(photo, updated)
         return error == nil
+    }
+
+    func finishAdjustment(on id: Photo.ID) {
+        guard let active, active.id == id, let draft, draft.id == id else { return }
+        self.draft = nil
+        before = false
+        saveGesture(active, draft.edits)
+    }
+
+    // A gesture already in progress needs only the catalogue. A drive can
+    // disappear before release, even while a draft pauses the monitor.
+    func saveGesture(_ photo: Photo, _ edits: Edits) {
+        guard edits != photo.edits else { return }
+        if isGone(photo) { change([photo.id]) { $0.edits = edits } }
+        else { commit(photo, edits) }
     }
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
@@ -642,8 +662,9 @@ final class Library {
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
         guard issues != originalIssues else { return }
+        // Finish while the tool still owns its source and can read the draft.
+        if let active, issues[active.url] == .offline, !originalOffline, keepTool() { endTools() }
         originalIssues = issues
-        if originalOffline, keepTool() { endTools() }
         // What was read from a file that is not the original doesn't count.
         for slot in photos.indices where photos[slot].orientationRead != nil {
             guard let issue = issues[photos[slot].url], issue != .offline else { continue }

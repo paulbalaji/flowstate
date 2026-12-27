@@ -269,3 +269,61 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let preview = try centre(live), exported = try centre(jpeg)
     guard exported < 150, abs(preview - exported) < 5 else { throw Failure("Clone under Brush: \(preview) vs \(exported)") }
 }
+
+@MainActor func checkHeldEdits(_ root: URL) throws {
+    enum Tool: CaseIterable { case brush, gradient, heal, crop, level, slider }
+    for tool in Tool.allCases {
+        let name = "\(tool) before " + "disconnect"
+        let lib = try localLibrary(root.appending(path: name))
+        let source = lib.photos[0]
+        lib.select(lib.photos[1])
+        lib.change { $0.edits.exposure = 1 }
+        lib.beginSettings(.copySettings)
+        lib.confirmSettings([.exposure])
+        lib.select(source)
+        if tool == .heal {
+            try repair(lib, at: 0.55, mode: "clone")
+            lib.send(.heal)
+            lib.heal.selected = 0
+        }
+        let before = lib.photos.map(\.edits)
+        let undo = UndoManager()
+        lib.undo = undo
+        let masks = lib.masks
+        switch tool {
+        case .brush: try paint(lib, release: false)
+        case .gradient:
+            lib.send(.gradient(radial: false))
+            masks.learnFrame(of: source, portrait: false)
+            guard masks.press(at: CGPoint(x: 100, y: 30), in: drawingSize) else { throw Failure(name) }
+            masks.pull(to: CGPoint(x: 110, y: 190), in: drawingSize, shift: false)
+        case .heal: lib.heal.update(lib) { $0.opacity = 0.5 }
+        case .crop, .level:
+            lib.send(.crop)
+            lib.crop.learn(source, shown: drawingSize, turns: 0)
+            if tool == .level {
+                lib.crop.press(.level)
+                lib.crop.levelLine = CGSize(width: 120, height: 15)
+            } else { lib.crop.angle = 7 }
+        case .slider:
+            _ = lib.beginSlider()
+            lib.draft = source
+            lib.draft?.edits.warmth = 500
+        }
+        lib.startMonitoring()
+        defer { lib.stopMonitoring() }
+        let away = source.url.appendingPathExtension("away")
+        try FileManager.default.moveItem(at: source.url, to: away)
+        lib.showOriginalIssues([source.url: .offline])
+        try FileManager.default.moveItem(at: away, to: source.url)
+        lib.paste()
+        guard lib.originalOffline, lib.photos[0].edits.exposure == 0 else { throw Failure("Started an offline edit during \(name)") }
+        let held = lib.photos.map(\.edits)
+        guard held[0] != before[0], held[0].exposure == 0, held[1] == before[1], lib.draft == nil,
+              lib.keyboard.drag == nil, try lib.catalogue.load().map(\.edits) == held else { throw Failure("Lost \(name)") }
+        undo.undo()
+        guard lib.photos.map(\.edits) == before, !undo.canUndo else { throw Failure("Wrong Undo boundary for \(name)") }
+        undo.redo()
+        guard lib.photos.map(\.edits) == held else { throw Failure("Redo lost \(name)") }
+    }
+}

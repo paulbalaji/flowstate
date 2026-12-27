@@ -137,6 +137,10 @@ import os
         try checkHeal(root)
         print("PASS Heal drag cancellation, current edits, rotation, Undo, Redo and reopening")
         print("PASS Crop opens without a change, Undo per drag, Cancel, Return, selection, Auto Sync and Undo")
+        check("Disconnect keeps the held edit") {
+            try checkHeldEdits(root)
+            return true
+        }
         check("Undo while holding a mask and a late adjustment during a drag") {
             try checkDragUndo(root)
             return true

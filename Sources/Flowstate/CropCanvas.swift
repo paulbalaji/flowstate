@@ -273,7 +273,12 @@ final class CropPointerView: NSView {
         }
         // Escape can end the drag while the button is still down.
         guard session.drag != nil else { return line(nil) }
-        if pressed.drag == .level { return line((pressed.point, last)) }
+        if pressed.drag == .level {
+            let drawn = CGSize(width: last.x - pressed.point.x, height: last.y - pressed.point.y)
+            // A very short line says nothing about the horizon.
+            session.levelLine = hypot(drawn.width, drawn.height) >= 20 ? drawn : nil
+            return line((pressed.point, last))
+        }
         func angle(_ p: CGPoint) -> Double { atan2(p.y - pressed.centre.y, p.x - pressed.centre.x) * 180 / .pi }
         let swept = (angle(last) - angle(pressed.point)).remainder(dividingBy: 360)
         session.pull(by: CGSize(width: (last.x - pressed.point.x) / pressed.scale, height: (last.y - pressed.point.y) / pressed.scale),
@@ -281,14 +286,11 @@ final class CropPointerView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let pressed else { return }
-        let drawn = CGSize(width: last.x - pressed.point.x, height: last.y - pressed.point.y)
-        self.pressed = nil
+        guard pressed != nil else { return }
+        pressed = nil
         line(nil)
         if moving, session.drag != nil {
-            // A very short line says nothing about the horizon.
-            let level = pressed.drag == .level && hypot(drawn.width, drawn.height) >= 20
-            settle { session.release(line: level ? drawn : nil) }
+            settle { session.release() }
         }
         moving = false
         updateCursor()

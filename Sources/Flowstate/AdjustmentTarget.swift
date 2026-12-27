@@ -93,8 +93,6 @@ struct AdjustmentTarget {
         value.wrappedValue = next
         if lib.masking { return lib.masks.finishSlider() }
         if crop { lib.crop.finish() }
-        else if let draft = lib.draft, draft.id == photo.id {
-            lib.commit(photo, draft.edits)
-        }
+        else { lib.finishAdjustment(on: photo.id) }
     }
 }
