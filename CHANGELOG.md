@@ -63,6 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Auto Sync switches off when you leave Develop, so Reset in Loupe affects only the photo on screen.
 - Copy no longer skips a photo just because it is on another card or in another folder.
 - Colour Mixer adjustments preserve more shadow detail and reduce unwanted brightness shifts when you lower saturation in presets.
+- An import you cancel, or one that loses its card, still lists the photos that failed.
 - A damaged or incomplete RAW file with an Adobe profile now says so instead of being reported as unsupported.
 - Strong negative Clarity keeps neighbouring dark tones in order against a bright background.
 - Strong Dehaze now fades smoothly into white.
