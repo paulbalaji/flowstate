@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The website now shows both workspaces, three versions of a Glacier National Park photograph and the roadmap.
 - Grain keeps its size when you crop a photo and view it at the same size. Existing edits with grain can look different.
 - Large catalogues open faster. The first search prepares results in the background.
 - Presets that use Modern 01 now adjust Saturation. B&W 03 adjusts Contrast and B&W Mix. You can change those sliders after applying the preset.
