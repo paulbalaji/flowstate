@@ -58,6 +58,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Grid and filmstrip previews use the same Exposure and Whites adjustments for RAW photos as Develop.
 - Offline photos keep their earlier previews, marked out of date. Editing one photo keeps the saved previews of copies in other projects.
 - Batch edits skip RAW photos that can’t be shown. You can still flag, rate and tag them.
+- Grain no longer forms a woven pattern in dark areas.
 - Retrying a copy after a failed save now adds the photo even if the drive changed the spelling of its filename.
 - Select All is unavailable until the first search finishes. Importing photos keeps the search active.
 - You can track two folders whose names use different spellings of the same Unicode character.

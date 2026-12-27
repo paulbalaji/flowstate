@@ -37,7 +37,7 @@ const Effects = extern struct {
     left: u32 = 0,
     top: u32 = 0,
 };
-const Grain = extern struct { width: u32, whole: [2]f32, seeds: [2]u32 };
+const Grain = extern struct { width: u32, whole: [2][2]f32, seeds: [2]u32 };
 const Geometry = extern struct {
     width: u32,
     height: u32,
