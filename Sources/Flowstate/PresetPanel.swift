@@ -80,6 +80,8 @@ struct PresetPanel: View {
         }
         .onChange(of: lib.current) { focused = nil }
         .onChange(of: lib.active?.digest) { focused = nil }
+        // The arrow keys go on from the preset that was clicked.
+        .onChange(of: session?.pinned?.id) { _, id in if let id { focused = id } }
         .onChange(of: focused) { if focused == nil { lib.endKeyboardPreview() } }
         .onDisappear { lib.endPreview() }
         .onChange(of: lib.personal.presets.isEmpty) { _, empty in
@@ -136,11 +138,10 @@ struct PresetPanel: View {
                 if preset.adaptedProfile != nil || !effect.adapted.isEmpty || !effect.skipped.isEmpty { explain(preset, true) }
             }
             HStack(spacing: 0) {
-                SidebarRow(title: preset.name, open: open, quiet: true, toggle: { explain(preset, !open) }, inset: inset,
+                SidebarRow(title: preset.name, open: open, quiet: true, toggle: { explain(preset, !open) }, inset: inset, ringed: focused == preset.id,
                            selected: session.map { $0.pinned?.id == preset.id } ?? lib.inUse(preset), action: apply)
                 .id(preset.id)
                 .focusable().focusEffectDisabled()
-                .focusRing(focused == preset.id)
                 .focused($focused, equals: preset.id)
                 .focusedValue(\.presetRow, true)
                 .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape]) { key in
@@ -167,7 +168,7 @@ struct PresetPanel: View {
                         }
                     }
                 }
-                if session == nil, usable {
+                if session == nil, usable, several > 1 {
                     Button("Try") { lib.tryPreset(preset) }
                         .buttonStyle(ToolButtonStyle(word: true, width: 35))
                         .disabled(!lib.canTryPreset)

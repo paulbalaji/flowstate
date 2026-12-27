@@ -124,7 +124,8 @@ import SwiftUI
     /// Why this photo keeps its own edits, apart from being left out.
     func reason(_ i: Int) -> String? {
         if changed.contains(items[i].id) { return "Changed since" }
-        return failures[items[i].id] ?? (plan.isEmpty ? nil : plan[i].skip?.title)
+        if failures[items[i].id] != nil { return "Can’t be shown" }
+        return plan.isEmpty ? nil : plan[i].skip?.title
     }
 
     func failed(_ id: Photo.ID, _ reason: String) {
@@ -146,10 +147,14 @@ import SwiftUI
         plan.indices.count { i in plan[i].skip.map(skip.contains) == true && !excluded.contains(items[i].id) }
     }
 
+    /// What every included photo misses. The bar says it once, so the tiles don’t.
+    private(set) var missingEverywhere = [String]()
+
     /// “3 without White Balance”, or how many miss something when that differs.
     var partial: String? {
         guard summary.partial > 0 else { return nil }
         let missing = Set(positions.map { plan[$0].missing }.filter { !$0.isEmpty })
+        if !missingEverywhere.isEmpty { return "Without \(missingEverywhere.joined(separator: ", "))" }
         return missing.count == 1 ? "\(summary.partial) without \(missing.first!.joined(separator: ", "))" : "\(summary.partial) in part"
     }
 
@@ -208,6 +213,7 @@ import SwiftUI
     private func review() {
         guard !plan.isEmpty else {
             positions = []
+            missingEverywhere = []
             summary = sg_preset_summary()
             summary.excluded = excluded.count
             return
@@ -219,6 +225,8 @@ import SwiftUI
         var indices = [Int](repeating: 0, count: candidates.count)
         summary = sg_preset_review(candidates, candidates.count, temporary == nil && pinned != nil && planned == pinned?.id, &indices)
         positions = Array(indices.prefix(summary.included))
+        let first = positions.first.map { plan[$0].missing } ?? []
+        missingEverywhere = positions.allSatisfy { plan[$0].missing == first } ? first : []
     }
 }
 
@@ -236,7 +244,7 @@ struct PresetTrialBar: View {
                 if counts.skipped > 0 {
                     Text("\(counts.skipped) skipped").foregroundStyle(Color.warning).help("These photos stay as they are. Each one says why.")
                 }
-                if let partial = session.partial { Text(partial).foregroundStyle(Color.warning).help("Each photo says what it leaves out.") }
+                if let partial = session.partial { Text(partial).foregroundStyle(Color.warning).help(session.missingEverywhere.isEmpty ? "Each photo says what it leaves out." : "These photos cannot take this part of the preset.") }
                 Spacer(minLength: 0)
                 Button("Cancel", action: lib.cancelPresentation).help("Cancel (Esc)")
                 Button(counts.included == 0 ? "Apply" : "Apply to \(counts.included)", action: lib.applyTrial)

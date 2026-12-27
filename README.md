@@ -248,7 +248,7 @@ Even with Auto Sync on, only the active photo previews the change. Copy, export 
 
 ### Try a preset on the selection
 
-**In development for 0.6.0.** Select photos in Library and click **Try**, or click **Try** beside a preset in Develop. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it to keep it in view. **Current** shows your saved edits. If you are in Compare, press G first.
+**In development for 0.6.0.** Select photos in Library and click **Try**. In Develop, select more than one photo and click **Try** beside a preset. The Grid shows just those photos. Rest the pointer on a preset or use ↑ and ↓ to see it on all of them, then click it to keep it in view. **Current** shows your saved edits. A RAW can take a few seconds the first time a preset changes its exposure or colour. Until then you see the photo as it was, with a progress mark. If you are in Compare, press G first.
 
 Click a photo to leave it out and click again to include it. **Apply** or ⌘Return saves the rest together, and one ⌘Z takes it all back. Esc leaves without saving anything. Offline photos are skipped, as are photos that change while you look. Each one says why. Masks in a preset are added to the ones a photo already has.
 

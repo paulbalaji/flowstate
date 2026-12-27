@@ -844,10 +844,11 @@ struct Workspace: View {
         let missing = change?.missing ?? []
         if reason == nil, let change { photo.edits = change.edits }
         let label = reason ?? (missing.isEmpty ? "" : "Without " + missing.joined(separator: ", "))
+        let shown = reason == nil && missing == session.missingEverywhere ? "" : label
         return tile(photo, height: grid.height, stars: grid.cell >= 190, trial: session)
             .overlay(alignment: .bottomTrailing) {
                 HStack(spacing: 5) {
-                    if !label.isEmpty { Text(label).lineLimit(1) }
+                    if !shown.isEmpty { Text(shown).lineLimit(1) }
                     if reason == nil || excluded { Image(systemName: excluded ? "circle" : "checkmark.circle.fill") }
                 }
                 .font(.system(size: Style.body)).foregroundStyle(Color.active).photoPlate(4).padding(5)
@@ -855,7 +856,7 @@ struct Workspace: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { session.toggle(id) }
-            .help(excluded ? "Click to include" : label.isEmpty ? "Click to leave out" : label)
+            .help(excluded ? "Click to include" : session.failures[id] ?? (label.isEmpty ? "Click to leave out" : label))
             .accessibilityValue(label.isEmpty ? "Included" : label)
     }
 
