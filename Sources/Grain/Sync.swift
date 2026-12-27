@@ -35,10 +35,10 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .distortion: "Distortion"
         case .lensVignette: "Lens Vignetting"
         case .transform: "Transform"
-        case .rotation: "Rotate"
+        case .rotation: "Rotate (Transform)"
         case .vignette: "Post-Crop Vignette"
         case .grain: "Grain"
-        case .crop: "Crop & Rotation"
+        case .crop: "Crop & 90° Turns"
         }
     }
 
@@ -65,6 +65,8 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
 }
 
 extension Edits {
+    // Photo-specific groups such as gradients belong here only by explicit
+    // selection. Heal belongs to the original and stays out of the picker.
     package var presetGroups: Set<EditGroup> {
         modifiedGroups.subtracting([.whiteBalance, .exposure, .crop, .rotation])
     }

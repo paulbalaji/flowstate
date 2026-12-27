@@ -34,8 +34,8 @@ struct PresetPanel: View {
                     }
                 }
             }
-        } actions: { shown in
-            HeadingMenu(title: "Add presets", shown: shown) { close in
+        } actions: { _ in
+            HeadingMenu(title: "Save or add presets", shown: true) { close in
                 Button("Save Preset…") { close(); lib.beginPreset() }.disabled(lib.current == nil || lib.draft != nil)
                 Button("Add Presets…") { close(); lib.choosePresets() }.disabled(lib.scanning)
                 Button("Read Presets Again") { close(); lib.loadPresets() }.disabled(lib.scanning)
