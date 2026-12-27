@@ -16,7 +16,7 @@ struct CollectionItem: Codable, Transferable {
     }
 }
 
-enum Scope: Hashable {
+enum Scope: Hashable, Codable {
     case all, picks, rejects, duplicates, unavailable, updated, rawReview, folder(String), album(String)
 
     var title: String {
@@ -34,7 +34,7 @@ enum Scope: Hashable {
     }
 }
 
-enum Ordering: String, CaseIterable {
+enum Ordering: String, CaseIterable, Codable {
     case added = "Import order", time = "Capture time", rating = "Highest rated"
 }
 
@@ -54,10 +54,12 @@ final class Library {
     private(set) var visible = VisiblePhotos()
     var selected = Set<Photo.ID>() { willSet { if newValue != selected { finishTyping() } } }
     @ObservationIgnored var appliedPreset: AppliedPreset?
+    @ObservationIgnored var gridPosition: Double?
     var current: Photo.ID? {
         willSet { if newValue != current { finishTyping() } }
         didSet {
             if oldValue != current {
+                if develop || loupe || workspace.full || comparison != nil { gridPosition = nil }
                 endPreview()
                 keyboard.drag = nil
                 draft = nil
@@ -637,8 +639,22 @@ final class Library {
         worker = Imaging(previews: catalogue.previews)
         trackedFolders = try catalogue.trackedFolders()
         savedFilters = try catalogue.savedFilters()
+        let position = ProjectPosition.read(catalogue)
+        if let position {
+            // Include search text in the initial index. Never publish a provisional
+            // selection or let a later search completion override the first click.
+            if !position.filter.search.isEmpty {
+                searchStarted = true
+                model.search = PhotoSearch([])
+            }
+            includeSubfolders = position.includeSubfolders
+            scope = position.scope
+            ordering = position.ordering
+            filter = position.filter
+        }
         photos = loaded
         index()
+        if let position { resume(position) }
         // Only edited, unfinished references survive an interrupted Add.
         // Resume their checked read before the original audit starts.
         let unfinished = photos.filter(\.needsDetails).map(\.url)
@@ -665,9 +681,35 @@ final class Library {
         }
     }
 
+    func visibleIndex(_ id: Photo.ID?) -> Int? {
+        model.find(id, visible: true)
+    }
+
+    private func resume(_ position: ProjectPosition) {
+        switch scope {
+        case .folder(let path) where folders.range(path, recursive: true).isEmpty,
+             .album(let path) where !albums.contains(path):
+            scope = .all
+        case .updated, .rawReview:
+            scope = .all
+        default: break
+        }
+        if scope == position.scope, let index = visibleIndex(position.photo),
+           visible[index].digest == position.digest {
+            select(visible[index])
+            gridPosition = position.scroll
+            if position.develop { send(.develop) }
+        } else {
+            let index = sg_nearest_visible(visible.count, position.index, visibleIndex(position.next) ?? -1,
+                                           visibleIndex(position.previous) ?? -1)
+            if index >= 0 { select(visible[index]) }
+        }
+    }
+
     func index(moved: Bool = false, changed: [Int] = [], restoring: [UInt64]? = nil) {
         // Compare keeps catalogue positions. Undo can remove a copy or insert it again.
         if moved { comparison = nil }
+        let photos = self.photos
         let rebuild = moved || folders.indexedCount != photos.count
         if rebuild {
             folders.update(photos, moved: moved)
@@ -1468,7 +1510,10 @@ final class Library {
         let stopped = missing.count { $0.reason == nil }
         let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
         var details = skipped
-        status = "\(written) exported  ·  \(skipped.count) skipped  ·  \(missing.count - stopped) failed"
+        let count = batch.options.format == .both ? (written == 1 ? "1 file" : "\(written) files") : photoCountLabel(written)
+        status = "\(count) exported"
+        if !skipped.isEmpty { status += "  ·  \(skipped.count) skipped" }
+        if missing.count > stopped { status += "  ·  \(missing.count - stopped) failed" }
         if stopped > 0 { status += "  ·  \(stopped) unfinished" }
         let rendered = results.compactMap(\.renderedJPEG)
         var handoffFailed = false

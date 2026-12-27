@@ -47,6 +47,14 @@ pub export fn sg_selection_anchor(visible_count: isize, selected_count: isize, a
     return if (active_selected) .keep else .first_selected;
 }
 
+// Prefer a surviving neighbour even if other photos ahead of it also disappeared.
+pub export fn sg_nearest_visible(count: isize, position: isize, next: isize, previous: isize) isize {
+    if (count <= 0) return -1;
+    if (next >= 0 and next < count) return next;
+    if (previous >= 0 and previous < count) return previous;
+    return std.math.clamp(position, 0, count - 1);
+}
+
 test "click replaces, Command toggles but retains the last selection" {
     var input = Input{ .visible_count = 10, .selected_count = 3 };
     try std.testing.expectEqual(Action.only, sg_select(input).action);

@@ -246,3 +246,51 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
               try Data(contentsOf: url) == bytes else { throw Failure("Undo failed to preserve the original and its edit") }
     }
 }
+
+@MainActor func checkProjectPosition(_ root: URL) throws {
+    let folder = root.appending(path: "Position")
+    let file = folder.appending(path: "Trip.flowstate")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let db = try Catalogue.project(file, cache: root, create: true)
+    var photos = try (0..<5).map { index in
+        var photo = try workspacePhoto(folder.appending(path: "frame-\(index).jpg"), bytes: Data([UInt8(index)]))
+        photo.rating = 4
+        return photo
+    }
+    let copy = photos[2].copyVersion()
+    try db.save(photos + [copy])
+    let lib = try Library(catalogue: db)
+    lib.scope = .folder(folder.path)
+    lib.includeSubfolders = false
+    lib.ordering = .rating
+    lib.filter = SavedFilter(name: "", search: "frame", stars: 3)
+    let end = Date(timeIntervalSinceNow: 5)
+    while lib.visible.isEmpty, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    lib.select(copy)
+    lib.send(.develop)
+    lib.send(.crop)
+    lib.autoSync = true
+    lib.savePosition()
+    lib.select(photos[1])
+    func reopen() throws -> Library { try Library(catalogue: Catalogue.project(file, cache: root)) }
+    let restored = try reopen()
+    guard restored.scope == lib.scope, !restored.includeSubfolders, restored.filter == lib.filter,
+          restored.ordering == .rating, restored.current == copy.id, restored.selected == [copy.id],
+          restored.develop, !restored.cropTool, !restored.autoSync else {
+        throw Failure("Reopening lost the selected copy or brought back a pending tool")
+    }
+    _ = try db.remove([copy])
+    let removed = try reopen()
+    guard !removed.develop, removed.current == photos[3].id else {
+        throw Failure("A deleted copy opened another photo in Develop or lost the neighbouring frame")
+    }
+    removed.scope = .album("Set")
+    removed.send(.develop)
+    removed.savePosition()
+    photos[3].rating = 1
+    try db.save([photos[3]])
+    let filtered = try reopen()
+    guard !filtered.develop, filtered.scope == .album("Set"), filtered.current == photos[4].id else {
+        throw Failure("A hidden photo opened the wrong edit")
+    }
+}
